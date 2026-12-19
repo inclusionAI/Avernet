@@ -1,8 +1,8 @@
+import { mountAgentExecutions } from "./agent-execution.js";
 import { withRequestCancellation } from './request-cancellation.js';
 import { AgentToolCallIdempotencyConflictError, AgentToolCallWorkloadConflictError } from "../repositories/repair/agent-tool-call-record.js";
 import { logRepairEvent, repairLogError } from "../services/repair/common/logging.js";
 import { resolveRepairRequestActor } from "../services/repair/common/request-actor.js";
-import { parseAgentExecutionTicket } from "../services/repair/common/agent-execution.js";
 import { AgentToolError } from "../services/repair/common/agent-tools/errors.js";
 import type { RecoveryActor, RecoveryRequest } from "../services/repair/session-recovery/contracts.js";
 import { MonitoringError, type DiagnosisItem } from "../services/monitoring/contracts.js";
@@ -124,35 +124,21 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
       await tasks().resume(String(req.params.taskId)); res.status(202).json({ status: "accepted", task_id: String(req.params.taskId) });
     } catch (error) { next(error); }
   });
-  const workerPath = "/internal/monitoring/session-recoveries/:taskId/executions/:executionId";
   const worker = () => { if (!supplied?.agent) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈执行服务未配置"); return supplied.agent; };
-  const verifyWorker = (req: Request, control = false, forBootstrap = false) => worker().verify(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), control, forBootstrap);
-  router.get(`${workerPath}/bootstrap`, async (req, res, next) => {
-    try { res.set("Cache-Control", "no-store").json(await worker().bootstrap(await verifyWorker(req, true, true))); } catch (error) { next(error); }
-  });
-  router.post(`${workerPath}/heartbeat`, json({ limit: "8kb", inflate: false }), async (req, res, next) => {
-    try { res.json(await worker().heartbeat(String(req.params.taskId), String(req.params.executionId), parseAgentExecutionTicket(req.header("authorization")), req.body?.ccSessionId)); } catch (error) { next(error); }
-  });
-  const toolRoutes = {
-    "/tools/session/read": "sessionRead", "/tools/session/trajectories": "trajectoryRead", "/tools/runtime/inspect": "inspect", "/tools/logs/search": "logs",
-    "/tools/apply-action": "apply", "/tools/retry-message": "retryMessage", "/tools/record-conclusion": "conclusion", "/tools/reconcile-write": "reconcileWrite", "/report": "report",
-  } as const;
-  for (const [path, method] of Object.entries(toolRoutes)) router.post(`${workerPath}${path}`, json({ limit: "128kb", inflate: false }), async (req, res, next) => {
-    try {
-      if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) throw new SessionRecoveryError(422, "invalid_session_recovery", "需要 JSON 对象");
-      res.json(await worker()[method as typeof toolRoutes[keyof typeof toolRoutes]](await verifyWorker(req), req.body));
-    } catch (error) { next(error); }
-  });
-  router.get(`${workerPath}/tools/tool-calls/:toolCallId`, async (req, res, next) => {
-    try { res.json(await worker().toolGet(await verifyWorker(req), String(req.params.toolCallId))); } catch (error) { next(error); }
+  mountAgentExecutions(router, "/internal/monitoring/session-recoveries", worker, {
+    invalidCode: "invalid_session_recovery", rateLimitCode: "recovery_bootstrap_rate_limited", label: "自愈",
+    bootstrap: (agent, task, req) => agent.bootstrap(task, req.query.assessment_hint === "1"),
   });
   router.use((error: unknown, req: Request, res: import("express").Response, next: import("express").NextFunction) => {
     if (!/^\/(?:internal\/)?monitoring\/session-recoveries(?:\/|$)/.test(req.path)) { next(error); return; }
+    const parserType = (error as { type?: string })?.type;
     const failure = error instanceof SessionRecoveryError || error instanceof BotRuntimeError || error instanceof AgentToolError ? error
       : error instanceof AgentToolCallIdempotencyConflictError ? new SessionRecoveryError(409, "recovery_request_conflict", "同一工具请求标识不能用于不同内容")
       : error instanceof AgentToolCallWorkloadConflictError ? new SessionRecoveryError(409, "recovery_execution_conflict", "执行授权已变化，不能继续当前操作")
-      : (error as { type?: string })?.type === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
-      : (error as { type?: string })?.type === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
+      : parserType === "entity.too.large" ? new SessionRecoveryError(413, "invalid_session_recovery", "请求过大")
+      : parserType === "encoding.unsupported" || parserType === "charset.unsupported"
+        ? new SessionRecoveryError(415, "invalid_session_recovery", "不支持的请求编码或字符集")
+      : parserType === "entity.parse.failed" ? new SessionRecoveryError(422, "invalid_session_recovery", "JSON 格式无效")
       : new SessionRecoveryError(503, "recovery_unavailable", "自愈发送服务暂不可用；发送结果可能未知");
     if (failure.status >= 500) logRepairEvent("session-recovery", "session_recovery_request", "failed", {
       operation: `${req.method} ${redactPersistableText(req.path, 1024)}`, ...repairLogError(error),

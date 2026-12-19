@@ -120,12 +120,23 @@ def test_runtime_kind_resolver_is_the_complete_truth_table(
     )
 
 
-def test_product_collet_content_contains_only_todo_title_and_description() -> None:
+def test_product_collet_content_includes_dima_url_when_present() -> None:
     first = build_product_collet_content(todo=_todo())
     second = build_product_collet_content(todo=_todo())
 
     assert first == second
     assert first == "标题：Implement Todo\n正文：Implement and verify"
+
+    with_source = _todo(
+        source_type="dima",
+        source_url="https://dima.example/workitem/DIM-1",
+    )
+    content = build_product_collet_content(todo=with_source)
+    assert content == (
+        "标题：Implement Todo\n"
+        "正文：Implement and verify\n"
+        "Dima URL：https://dima.example/workitem/DIM-1"
+    )
 
 
 class TestEnsureProductCollet:
@@ -211,6 +222,7 @@ def _pending_runtime_repository(*, binding_conflict: bool = False):
                 source_type="dima",
                 container_id="P1",
                 item_id="DIM-1",
+                url="https://dima.example/workitem/DIM-1",
             )
 
         def bind_product_collet(self, **kwargs: object) -> TodoRecord:
@@ -224,7 +236,6 @@ def _pending_runtime_repository(*, binding_conflict: bool = False):
 
 def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: object):
     from agentclaw.community.core.task.todos.bot_team_models import (
-        BotTeamDetail,
         BotTeamRecord,
         BotTeamRevisionRecord,
         BotTeamStatus,
@@ -262,8 +273,12 @@ def _service_for_pending_todo(profiles: RecordingProductProfiles, repository: ob
     )
 
     class BotTeams:
-        def get_bot_team(self, **kwargs: object) -> BotTeamDetail:
-            return BotTeamDetail(bot_team=bot_team, revisions=(revision,))
+        def get_pinned_bot_team_revision(
+            self, **kwargs: object
+        ) -> BotTeamRevisionRecord:
+            assert kwargs["bot_team_id"] == "todo_tpl_1"
+            assert kwargs["bot_team_revision_id"] == "todo_tplv_1"
+            return revision
 
     class Templates:
         def create_todo_from_template(self, **kwargs: object) -> TodoRecord:
@@ -288,7 +303,6 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     from agentclaw.community.core.task.todos.bot_team_models import (
         BotTeamRecord,
         BotTeamRevisionRecord,
-        BotTeamDetail,
         BotTeamStatus,
     )
     from agentclaw.community.core.task.todos.services.todo_product_creation_service import (
@@ -325,8 +339,12 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     )
 
     class BotTeams:
-        def get_bot_team(self, **kwargs: object) -> BotTeamDetail:
-            return BotTeamDetail(bot_team=bot_team, revisions=(revision,))
+        def get_pinned_bot_team_revision(
+            self, **kwargs: object
+        ) -> BotTeamRevisionRecord:
+            assert kwargs["bot_team_id"] == "todo_tpl_1"
+            assert kwargs["bot_team_revision_id"] == "todo_tplv_1"
+            return revision
 
     class Templates:
         def create_todo_from_template(self, **kwargs: object) -> TodoRecord:
@@ -348,6 +366,7 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
                 source_type="dima",
                 container_id="P1",
                 item_id="DIM-1",
+                url="https://dima.example/workitem/DIM-1",
             )
 
         def bind_product_collet(self, **kwargs: object) -> TodoRecord:
@@ -376,7 +395,11 @@ async def test_authenticated_actor_context_and_protocol_result_are_used_by_ensur
     assert len(profiles.calls) == 1
     call = profiles.calls[0]
     assert call["profile_id"] == 11
-    assert call["content"] == "标题：Implement Todo\n正文：Implement and verify"
+    assert call["content"] == (
+        "标题：Implement Todo\n"
+        "正文：Implement and verify\n"
+        "Dima URL：https://dima.example/workitem/DIM-1"
+    )
     context = call["context"]
     assert isinstance(context, ActorContext)
     assert context.actor == PrincipalRef("human", "creator_1")
@@ -459,6 +482,7 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
                 source_type="dima",
                 container_id="P1",
                 item_id="DIM-1",
+                url="https://dima.example/workitem/DIM-1",
             )
 
         def bind_product_collet(self, **kwargs: object) -> TodoRecord:
@@ -492,7 +516,9 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
     assert profiles.calls[1]["profile_id"] == 101
     assert profiles.calls[2]["profile_id"] == 101
     assert profiles.calls[2]["content"] == (
-        "标题：Implement Todo\n正文：Implement and verify"
+        "标题：Implement Todo\n"
+        "正文：Implement and verify\n"
+        "Dima URL：https://dima.example/workitem/DIM-1"
     )
     assert profiles.calls[0]["name"] == "todo_single_bot:todo_1"
     assert profiles.calls[1]["status"] is ProductProfileStatus.ONLINE
@@ -508,11 +534,11 @@ async def test_single_bot_todo_creates_a_stable_one_stage_product_runtime() -> N
         PrincipalRef("human", "creator_1"),
         "todo_product",
     )
-    assert repository.calls[0] == {
+    assert repository.calls[1] == {
         "todo_id": "todo_1",
         "product_collet_id": 22,
     }
-    assert repository.calls[1] == {
+    assert repository.calls[2] == {
         "todo_id": "todo_1",
         "expected_status": TodoStatus.NOT_STARTED,
         "new_status": TodoStatus.IN_PROGRESS,

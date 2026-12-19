@@ -9,6 +9,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
     ActorContext,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CurrentColletView,
     RolloutRepository,
     RuntimeSnapshot,
 )
@@ -28,6 +29,7 @@ from agentclaw.community.core.task.context_collab.l6_products.contracts import (
 
 @runtime_checkable
 class ProductProfileRepository(RolloutRepository, Protocol):
+    def get_current_collet(self, collet_id: int) -> CurrentColletView: ...
     def get_profile(self, profile_id: int) -> tuple[ProductProfile, PrincipalRef]: ...
     def get_profile_by_name(self, name: str) -> ProductProfile | None: ...
     def create_profile(
@@ -80,7 +82,7 @@ class ProductInteractionActivity(Protocol):
 
 @runtime_checkable
 class ProductProfileConfigRepository(Protocol):
-    """Human-only cross-scope capability; no overrides on ordinary repositories."""
+    """Human-only cross-scope legacy-config writes; reject non-legacy engines."""
 
     @abstractmethod
     def replace_config(

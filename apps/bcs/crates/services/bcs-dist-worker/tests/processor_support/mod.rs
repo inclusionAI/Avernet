@@ -101,6 +101,7 @@ impl DistRunnerCoreService for FinishingRunner {
                     source: CorrelationKey("n".into()),
                     artifact_id: ArtifactId("answer".into()),
                     class: OutputClass::Output,
+                    completion: ArtifactCompletion::Completed,
                     update: ArtifactUpdate::Upsert {
                         content: Payload::Inline(serde_json::json!("x".repeat(self.text))),
                     },
@@ -335,7 +336,6 @@ impl Fixture {
             TaskFeedStores {
                 documents: model.clone(),
                 streams: model.clone(),
-                index: model.clone(),
                 blobs: archive.clone(),
                 results: archive.clone(),
             },
@@ -486,6 +486,7 @@ impl Fixture {
             .admit(AdmitRequest {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: definition.sid.clone(),
                     tid: tid.clone(),

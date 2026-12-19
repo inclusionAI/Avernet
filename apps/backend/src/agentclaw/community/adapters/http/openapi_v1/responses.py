@@ -194,6 +194,7 @@ from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
 )
+from agentclaw.community.api.cli_market_service import CliMarketEntryNotFoundError
 from agentclaw.community.api.acli_cli_service import (
     AcliBotNotRunningError,
     AcliCliNameMismatchError,
@@ -210,6 +211,8 @@ from agentclaw.community.api.acli_cli_service import (
     AcliOperationNotFoundError,
     AcliRequestRejectedError,
     AcliStageNotAllowedError,
+    CliDeliveryNotRetryableError,
+    CliDeliverySupersededError,
 )
 from agentclaw.community.core.caller_identity.contracts import (
     CallerCallTypeInvalidError,
@@ -234,6 +237,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineRuntimeError,
     EngineStageNotLiveError,
     EngineStageReadOnlyError,
+    EngineRestartConflictError,
     EngineUpstreamError,
 )
 from agentclaw.community.core.gateway_principal import PrincipalVerificationError
@@ -298,6 +302,7 @@ from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneLockUnavailableError,
     SkillSetControlPlaneNotFoundError,
     SkillSetRuntimeReconcileError,
+    McpOwnerRequiredError,
     SkillSetAccessDeniedError,
     McpEndpointUnavailableError,
     McpPermissionDeniedError,
@@ -320,6 +325,7 @@ from agentclaw.community.plugin_api.passport import PassportError
 from agentclaw.community.core.errors import (
     CallbackAuthError,
     CallbackCorrelationError,
+    InheritedPassportScopeError,
 )
 from agentclaw.community.core.task.domain.errors import (
     DispatchInProgress,
@@ -425,6 +431,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     AcliGrantSyncError: (502, "The CLI grant could not be synchronized"),
     AcliMarketNotConfiguredError: (501, "The acli market is not configured"),
     AcliMarketUnavailableError: (502, "The acli market is unavailable"),
+    CliMarketEntryNotFoundError: (404, "Not found"),
     MissingPrincipalError: (401, "Unauthorized"),
     # Byte-identical to the line above, deliberately. "You sent no principal" and
     # "your principal did not verify" must be indistinguishable, or the response
@@ -635,6 +642,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     InvalidResourcePathError: (400, "Invalid resource path"),
     LocalSkillNotFoundError: (404, "Not found"),
     SkillSetControlPlaneNotFoundError: (404, "Not found"),
+    McpOwnerRequiredError: (403, McpOwnerRequiredError.MESSAGE),
     SkillSetAccessDeniedError: (403, "Forbidden"),
     McpEndpointUnavailableError: (
         422,
@@ -793,6 +801,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     EngineResourceNotFoundError: (404, "Not found"),
     EngineSessionCursorError: (422, "Invalid session source cursor or window"),
     EngineSessionScanDepthError: (422, "Session source scan depth limit reached; more sessions may exist"),
+    EngineRestartConflictError: (409, "Engine restart conflicts with existing connections"),
     EngineUpstreamError: (502, "Engine service error"),
     # Base of the Engine* errors above — LAST of its group.
     EngineRuntimeError: (500, "Internal error"),
@@ -933,29 +942,13 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     RepositoryCatalogSyncFailedError: 502103,
     **errors_skill_center.SKILL_CENTER_ENVELOPE_ERROR_CODES,
     SkillSetControlPlaneLockUnavailableError: 409209,
+    McpOwnerRequiredError: 403201,
     SkillSetAccessDeniedError: 403201,
     McpEndpointUnavailableError: 422211,
     McpPermissionDeniedError: 403202,
     ServicePublicationGateBlockedError: 403210,
     ServicePublicationGatePendingError: 409210,
 }
-
-_SKILL_SET_CONFLICT_CODES: dict[str, tuple[int, str]] = {
-    "RESOURCE_DIRECT_ACTIVE": (409201, "Resource is directly active"),
-    "RESOURCE_MANAGED_BY_SKILL_SET": (409202, "Resource is managed by a SkillSet"),
-    "RESOURCE_MANAGED_BY_PLATFORM_POLICY": (
-        409210,
-        "Resource is managed by the platform Default policy",
-    ),
-    "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET": (409203, "Resource belongs to another SkillSet"),
-    "SYSTEM_DEFAULT_IMMUTABLE": (409204, "System Default SkillSet is immutable"),
-    "SKILL_SET_ACTIVE": (409205, "Active SkillSet cannot be deleted"),
-    "SKILL_SET_NAME_CONFLICT": (409206, "SkillSet name already exists"),
-    "IDEMPOTENCY_KEY_REUSED": (409207, "Idempotency key was reused with a different request"),
-    "BOT_MUTATION_BUSY": (409208, "Another SkillSet mutation is in progress"),
-    "SKILL_SET_STATE_CHANGED_RETRY": (409211, "SkillSet state changed; retry the request"),
-}
-
 
 def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | None:
     """The enveloped response for ``exc``, or ``None`` if it is not mapped.
@@ -977,11 +970,17 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
             request,
             headers={"Retry-After": "10"},
         )
+    if isinstance(exc, InheritedPassportScopeError):
+        return error_response_for(403, exc.detail, request)
+    if isinstance(exc, CliDeliveryNotRetryableError):
+        return error_response_for(409, exc.detail, request, code=409212)
+    if isinstance(exc, CliDeliverySupersededError):
+        return error_response_for(409, exc.detail, request, code=409213)
     if isinstance(exc, SkillSetControlPlaneConflictError):
-        code, message = _SKILL_SET_CONFLICT_CODES.get(
+        code, message = errors_skill_center.SKILL_SET_CONFLICT_CODES.get(
             str(exc), (409000, "SkillSet state conflicts with this operation")
         )
-        return error_response_for(409, message, request, code=code)
+        return error_response_for(409, message, request, code=code, data=error_data(exc))
     if isinstance(exc, CronRelayError) and exc.error_code in (400, 403, 409):
         # These are domain rejections (including a non-ACTIVE device), not
         # engine outages. Use the fixed HTTP phrase, never internal error text.

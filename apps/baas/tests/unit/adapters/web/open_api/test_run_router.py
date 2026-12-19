@@ -527,21 +527,19 @@ class TestAbortRun:
         record = _make_run_record(metadata={"session_id": "sess-1"})
         mock_runner = AsyncMock()
         mock_runner.get_result = MagicMock(return_value=record)
-        mock_runner.abort = AsyncMock(return_value=None)
+        mock_runner.abort_run = AsyncMock(return_value=None)
 
         result = await abort_run(
             run_id="run-001",
             api_key_record=api_key,
             bot_runner=mock_runner,
+            bot_run_abort_service=mock_runner,
         )
 
         assert result.code == 0
         assert result.message == "success"
         assert result.data.ok is True
-        mock_runner.abort.assert_awaited_once_with(
-            session_id="sess-1",
-            run_id="run-001",
-        )
+        mock_runner.abort_run.assert_awaited_once_with("run-001")
 
     @pytest.mark.asyncio
     async def test_success_with_session_id_in_result_extra(self):
@@ -553,20 +551,18 @@ class TestAbortRun:
         )
         mock_runner = AsyncMock()
         mock_runner.get_result = MagicMock(return_value=record)
-        mock_runner.abort = AsyncMock(return_value=None)
+        mock_runner.abort_run = AsyncMock(return_value=None)
 
         result = await abort_run(
             run_id="run-001",
             api_key_record=api_key,
             bot_runner=mock_runner,
+            bot_run_abort_service=mock_runner,
         )
 
         assert result.code == 0
         assert result.data.ok is True
-        mock_runner.abort.assert_awaited_once_with(
-            session_id="sess-extra",
-            run_id="run-001",
-        )
+        mock_runner.abort_run.assert_awaited_once_with("run-001")
 
     @pytest.mark.asyncio
     async def test_success_with_empty_session_id(self):
@@ -575,20 +571,18 @@ class TestAbortRun:
         record = _make_run_record(metadata=None, result_extra=None)
         mock_runner = AsyncMock()
         mock_runner.get_result = MagicMock(return_value=record)
-        mock_runner.abort = AsyncMock(return_value=None)
+        mock_runner.abort_run = AsyncMock(return_value=None)
 
         result = await abort_run(
             run_id="run-001",
             api_key_record=api_key,
             bot_runner=mock_runner,
+            bot_run_abort_service=mock_runner,
         )
 
         assert result.code == 0
         assert result.data.ok is True
-        mock_runner.abort.assert_awaited_once_with(
-            session_id="",
-            run_id="run-001",
-        )
+        mock_runner.abort_run.assert_awaited_once_with("run-001")
 
     @pytest.mark.asyncio
     async def test_auth_fail_api_key_prefix_mismatch(self):
@@ -602,12 +596,13 @@ class TestAbortRun:
             run_id="run-001",
             api_key_record=api_key,
             bot_runner=mock_runner,
+            bot_run_abort_service=mock_runner,
         )
 
         assert result.code == OpenAPICode.BUSINESS_ERROR
         assert "Run not found" in result.message
         assert result.data is None
-        mock_runner.abort.assert_not_called()
+        mock_runner.abort_run.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_auth_fail_bot_id_mismatch(self):
@@ -621,12 +616,13 @@ class TestAbortRun:
             run_id="run-001",
             api_key_record=api_key,
             bot_runner=mock_runner,
+            bot_run_abort_service=mock_runner,
         )
 
         assert result.code == OpenAPICode.BUSINESS_ERROR
         assert "Run not found" in result.message
         assert result.data is None
-        mock_runner.abort.assert_not_called()
+        mock_runner.abort_run.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_key_error_returns_404(self):
@@ -640,6 +636,7 @@ class TestAbortRun:
                 run_id="run-404",
                 api_key_record=api_key,
                 bot_runner=mock_runner,
+                bot_run_abort_service=mock_runner,
             )
 
         assert exc.value.status_code == status.HTTP_404_NOT_FOUND
@@ -658,6 +655,7 @@ class TestAbortRun:
                 run_id="run-001",
                 api_key_record=api_key,
                 bot_runner=mock_runner,
+                bot_run_abort_service=mock_runner,
             )
 
         assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR

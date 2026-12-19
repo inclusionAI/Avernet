@@ -230,6 +230,16 @@ def test_every_grant_checked_operation_declares_its_modes_dependency(mode):
         key
         for key, ctx in _operations()
         if _depends_on(_dependant_of(ctx), dependency)
+        # Human-only Bot routes still use OwnerIdDep (also consumed by the
+        # centralized Check gate), which transitively declares the addressed
+        # grant dependency. That does not admit Apps: both REFUSED and its
+        # explicit refusal must hold. The refusal inventory below pins both;
+        # never exclude a route with only one of these protections.
+        and not (
+            mode is AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT
+            and ADMISSION.get(key) is AdmissionMode.REFUSED
+            and _depends_on(_dependant_of(ctx), refuse_app_only_caller)
+        )
     }
 
     unchecked = sorted(f"{m} {p}" for m, p in expected - actual)

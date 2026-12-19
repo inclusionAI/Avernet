@@ -1,5 +1,4 @@
 use super::*;
-use bcs_store_api::zset::{ZSetEntry, ZSetRange};
 use futures::stream::BoxStream;
 use publish::{task_status, terminal_status};
 use storage::bounded_bytes;
@@ -8,11 +7,8 @@ use storage::bounded_bytes;
 struct Cursor {
     tid: Tid,
     after: Option<EventId>,
-}
-#[derive(Serialize, Deserialize)]
-struct ListCursor {
-    binding: Digest,
-    after: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replay_through: Option<EventId>,
 }
 
 impl StoreTaskFeed {
@@ -21,6 +17,7 @@ impl StoreTaskFeed {
         sid: &Sid,
         tid: &Tid,
         after: Option<EventId>,
+        replay_through: Option<EventId>,
     ) -> Result<TaskCursor, StoreError> {
         Ok(TaskCursor {
             sid: sid.clone(),
@@ -37,13 +34,17 @@ impl StoreTaskFeed {
                 value: serde_json::to_string(&Cursor {
                     tid: tid.clone(),
                     after,
+                    replay_through: replay_through.filter(|end| Some(*end) > after),
                 })
                 .map_err(|_| invalid("output_cursor"))?,
             },
         })
     }
     pub(super) fn cursor_after(&self, cursor: &TaskCursor) -> Result<Option<EventId>, StoreError> {
-        let expected = self.cursor(&cursor.sid, &cursor.tid, None)?;
+        Ok(self.cursor_position(cursor)?.0)
+    }
+    pub(super) fn cursor_position(&self, cursor: &TaskCursor) -> Result<(Option<EventId>, Option<EventId>), StoreError> {
+        let expected = self.cursor(&cursor.sid, &cursor.tid, None, None)?;
         if cursor.token.backend != expected.token.backend
             || cursor.token.generation != expected.token.generation
             || cursor.token.value.len() > 1024
@@ -55,7 +56,7 @@ impl StoreTaskFeed {
         if value.tid != cursor.tid {
             return Err(invalid("output_cursor_task"));
         }
-        Ok(value.after)
+        Ok((value.after, value.replay_through))
     }
     pub(super) async fn stream_tail(&self, key: &str) -> Result<Option<EventId>, StoreError> {
         let page = self
@@ -118,6 +119,7 @@ impl StoreTaskFeed {
                 source,
                 artifact_id,
                 class,
+                completion,
                 update,
             } => {
                 if class == OutputClass::Thinking {
@@ -157,6 +159,7 @@ impl StoreTaskFeed {
                             source,
                             artifact_id,
                             class,
+                            completion,
                             update,
                         }],
                         &task.output_limits,
@@ -215,7 +218,7 @@ impl StoreTaskFeed {
                 content.snapshot = Payload::Inline(encode_json(&display)?);
                 let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(),
                     content, covered_through: None };
-                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None)? }));
+                return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, None, None)? }));
             }
             let stream_key = self.layout.ev(&task.sid)?;
             let final_snapshot = terminal_status(content.status).is_some();
@@ -290,7 +293,7 @@ impl StoreTaskFeed {
             }
             let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered };
             return Ok(Some(RestoredTask::Live {
-                cursor: self.cursor(&task.sid, tid, position)?,
+                cursor: self.cursor(&task.sid, tid, position, stream_tail)?,
                 view,
             }));
         }
@@ -314,107 +317,6 @@ impl StoreTaskFeed {
         }
         self.validate_stream_position(&cursor.sid, after).await?;
         Ok(ResumeCheck::Valid)
-    }
-
-    async fn list_tasks(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError> {
-        if filter.statuses.len() > 8 || page.limit.get() > 128 {
-            return Err(invalid("task_list_bound"));
-        }
-        let binding = digest_json(
-            &serde_json::json!({ "namespace": self.layout.namespace_identity(), "scope": scope, "sid":filter.sid, "statuses":filter.statuses }),
-        );
-        let after = match page.after {
-            None => None,
-            Some(token) => {
-                if token.0.len() > 1024 {
-                    return Err(invalid("task_list_cursor"));
-                }
-                let cursor: ListCursor =
-                    serde_json::from_str(&token.0).map_err(|_| invalid("task_list_cursor"))?;
-                if cursor.binding != binding || cursor.after.len() > 256 {
-                    return Err(invalid("task_list_cursor"));
-                }
-                Some(ZSetEntry {
-                    member: cursor.after,
-                    score: 0.0,
-                })
-            }
-        };
-        let members = self
-            .io(async {
-                self.stores
-                    .index
-                    .range(
-                        &self.layout.tasks(scope)?,
-                        &ZSetRange {
-                            min: Bound::Included(0.0),
-                            max: Bound::Included(0.0),
-                            after: after.clone(),
-                            limit: page.limit,
-                        },
-                    )
-                    .await
-                    .map_err(|e| crate::error::from_read(&e))
-            })
-            .await?;
-        if members.len() > page.limit.get() as usize {
-            return Err(invalid("task_list_count"));
-        }
-        let mut scanned = after.map(|entry| entry.member);
-        let mut bytes = 0usize;
-        let mut items = Vec::new();
-        let mut stopped = false;
-        let started = Instant::now();
-        for member in &members {
-            if started.elapsed() >= self.config.scan_duration {
-                if scanned.is_none() {
-                    return Err(unavailable("task_list_budget"));
-                }
-                stopped = true;
-                break;
-            }
-            let tid = Tid(member.member.clone());
-            if let Some(task) = self.task(scope, &tid).await? {
-                let task = task.value;
-                if filter.sid.as_ref().is_none_or(|sid| *sid == task.sid)
-                    && (filter.statuses.is_empty()
-                        || filter.statuses.contains(&task.content.status))
-                {
-                    let view = TaskView {
-                        scope: task.scope,
-                        sid: task.sid,
-                        tid,
-                        content: task.content,
-                        covered_through: task.snapshot_event_id,
-                    };
-                    let size = bounded_bytes(&view, self.config.page_bytes - 4096)?.len();
-                    if size > (self.config.page_bytes - 4096).saturating_sub(bytes) {
-                        stopped = true;
-                        break;
-                    }
-                    bytes += size;
-                    items.push(view);
-                }
-            }
-            scanned = Some(member.member.clone());
-        }
-        let next = if stopped || members.len() == page.limit.get() as usize {
-            scanned
-                .map(|after| {
-                    serde_json::to_string(&ListCursor { binding, after })
-                        .map(PageToken)
-                        .map_err(|_| invalid("task_list_cursor"))
-                })
-                .transpose()?
-        } else {
-            None
-        };
-        Ok(Page { items, next })
     }
 }
 
@@ -483,18 +385,5 @@ impl TaskReaderPort for StoreTaskFeed {
         after: TaskCursor,
     ) -> BoxStream<'static, Result<FollowItem, StoreError>> {
         self.follow_stream(scope, after)
-    }
-    async fn list(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError> {
-        tokio::time::timeout(
-            self.config.scan_duration,
-            self.list_tasks(scope, filter, page),
-        )
-        .await
-        .map_err(|_| unavailable("task_list_budget"))?
     }
 }

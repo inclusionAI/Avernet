@@ -9,8 +9,8 @@ site. Domain imports are ``TYPE_CHECKING``-only — see the module docstring in
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Mapping
-from typing import Protocol, TYPE_CHECKING, runtime_checkable
+from collections.abc import Callable, Mapping
+from typing import Any, Protocol, TYPE_CHECKING, runtime_checkable
 
 if TYPE_CHECKING:
     from agentclaw.community.core.access.models import AccessControlPolicyRecord, ConfigItemRecord, UserInfoRecord
@@ -20,6 +20,7 @@ if TYPE_CHECKING:
         ExecutionIdentityBinding,
         ExecutionIdentityType,
     )
+    from agentclaw.community.core.user_list.models import UserListEntry
 
 
 @runtime_checkable
@@ -74,6 +75,7 @@ class CallerIdentityRepositoryProtocol(Protocol):
         lock_epoch: int | None,
         effective_server_codes: set[str] | None = None,
         effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         allow_owner_transition: bool = False,
     ) -> CliCallTypeMutationResult:
         """Allow a final Owner aggregate only with trusted service authorization."""
@@ -95,7 +97,16 @@ class CallerIdentityRepositoryProtocol(Protocol):
         lock_epoch: int | None,
         effective_server_codes: set[str] | None = None,
         effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
     ) -> bool: ...
+
+    @abstractmethod
+    def recompute_draft_call_type(
+        self,
+        *,
+        bot_pk: int,
+        collect_effective_codes: Callable[[Mapping[str, Any]], tuple[set[str], set[str]]],
+    ) -> tuple[McpCallType, int, str] | None: ...
 
     @abstractmethod
     def list_draft_cli_call_types(
@@ -114,6 +125,8 @@ class CallerIdentityRepositoryProtocol(Protocol):
         call_type: McpCallType,
         modifier_id: str,
         effective_server_codes: set[str],
+        effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         lock_key: str,
         lock_holder_user_id: str,
         lock_epoch: int | None,
@@ -132,6 +145,8 @@ class CallerIdentityRepositoryProtocol(Protocol):
         previous_explicit_call_type: McpCallType | None,
         modifier_id: str,
         effective_server_codes: set[str],
+        effective_cli_codes: set[str] | None = None,
+        collect_effective_cli_codes: Callable[[Mapping[str, Any]], set[str]] | None = None,
         expected_revision: int,
         lock_key: str,
         lock_holder_user_id: str,
@@ -205,6 +220,17 @@ class UserListRepositoryProtocol(Protocol):
     ) -> bool: ...
 
     @abstractmethod
+    def get_entry(
+        self,
+        *,
+        entity_id: str,
+        user_list_type: str,
+        env: str | None = None,
+        subject_type: str = "user",
+        bot_types: tuple[str, ...] = ("all",),
+    ) -> UserListEntry | None: ...
+
+    @abstractmethod
     def set_membership(
         self,
         *,
@@ -214,6 +240,7 @@ class UserListRepositoryProtocol(Protocol):
         env: str | None = None,
         subject_type: str = "user",
         bot_type: str = "all",
+        business_ext: str | None = None,
     ) -> None: ...
 
 

@@ -12,6 +12,28 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+# Ordered candidate stages probed for read-only publish progress, keyed by
+# publication status. BUILDING/BUILT ride the verify track (their workflow lands
+# on verify); VALIDATING/VALIDATE_PUB are verify; SUCCESS/UPGRADED/ONLINE_PUB
+# are online; FAILED/RELEASED lost stage identity so probe online-first then
+# verify. DRAFT/unlisted → empty (caller 409s).
+_PROGRESS_STAGE_ORDER: dict[str, tuple[PublishStage, ...]] = {
+    PublishStatus.BUILDING.value: (PublishStage.VERIFY,),
+    PublishStatus.BUILT.value: (PublishStage.VERIFY,),
+    PublishStatus.VALIDATE_PUB.value: (PublishStage.VERIFY,),
+    PublishStatus.VALIDATING.value: (PublishStage.VERIFY,),
+    PublishStatus.SUCCESS.value: (PublishStage.ONLINE,),
+    PublishStatus.UPGRADED.value: (PublishStage.ONLINE,),
+    PublishStatus.ONLINE_PUB.value: (PublishStage.ONLINE,),
+    PublishStatus.FAILED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
+    PublishStatus.RELEASED.value: (PublishStage.ONLINE, PublishStage.VERIFY),
+}
+
+
+def progress_stage_order(status: str) -> tuple[PublishStage, ...]:
+    """Stages whose ``ext[stage]`` may hold the BaaS workflow id for ``status``."""
+    return _PROGRESS_STAGE_ORDER.get(status, ())
+
 
 class StageStatusMixin:
     """Stage-from-status helpers, mixed in."""

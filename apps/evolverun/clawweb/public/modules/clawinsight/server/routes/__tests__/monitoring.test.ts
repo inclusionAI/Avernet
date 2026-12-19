@@ -364,6 +364,7 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     const stored = await new BotDiagnosisRecoveryConfigRepository(db).find({ botId: 'mock-bot-oc', entityId: '001234', env: 'prod' });
     expect(stored).toMatchObject({ diagnosisEnabled: true, recoveryEnabled: true, version: 1 });
     expect(JSON.parse(stored!.configJson)).toEqual({ team_key: 'default',
+      active_engine: 'openclaw', bot_type: 'personal', high_protection: false,
       notifications: { owner: { enabled: true }, group: { enabled: true } } });
     expect((await configure(0)).status).toBe(409);
     principal.staffId = 'another-owner'; principal.isClawInsightAdmin = true;
@@ -402,8 +403,9 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     input.configJson = JSON.stringify({ team_key: '97', notifications: {
       owner: { enabled: true }, group: { enabled: true },
     } });
-    const expectedJson = input.configJson;
-    const written = { ...input, version: 1 };
+    const expectedJson = JSON.stringify({ ...JSON.parse(input.configJson),
+      active_engine: 'openclaw', bot_type: 'personal', high_protection: false });
+    const written = { ...input, configJson: expectedJson, version: 1 };
     expect(await put(input)).toMatchObject({ status: 200, body: { configuration: written }, cache: 'no-store' });
     expect(await call(path)).toMatchObject({ status: 200, body: { configuration: written } });
     expect(await call(configPath('mock-bot-te'))).toMatchObject({ status: 200, body: { configuration: null } });
@@ -420,7 +422,9 @@ describe('monitoring browser HTTP identity and enrollment boundary', () => {
     expect(await call(path)).toMatchObject({ status: 200,
       body: { configuration: { diagnosisEnabled: false, recoveryEnabled: false, version: 2, configJson: expectedJson } } });
     expect(await put({ ...input, version: 2, configJson: '{}' })).toMatchObject({ status: 200,
-      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: '{}' } } });
+      body: { configuration: { diagnosisEnabled: false, recoveryEnabled: true, version: 3, configJson: JSON.stringify({
+        active_engine: 'openclaw', bot_type: 'personal', high_protection: false, diagnosis_team_key: 'default',
+      }) } } });
     expect(await call(configPath('mock-bot-te'), { method: 'PUT', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input) })).toMatchObject({ status: 200 });
     principal.tenant = 'another-tenant';
@@ -505,11 +509,9 @@ describe("diagnosis report -> Bot recovery switch -> durable recovery task", () 
 
   it.each([
     { humanIntervention: true },
-    { decision: "PASS", handlerName: "COMPLETED" },
-    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", tcFaultLabel: null, confidence: null },
     { decision: "PASS", tcFaultLabel: null, confidence: null, humanIntervention: true },
-  ])("creates one durable recovery task for eligible v3 policy labels: %j", async patch => {
+  ])("creates one durable recovery task for eligible v4 policy labels: %j", async patch => {
     const { input, tasks, agent } = await automaticRecovery();
     const value = { ...input, ...patch };
     expect((await post(value)).status).toBe(201);
@@ -523,6 +525,8 @@ describe("diagnosis report -> Bot recovery switch -> durable recovery task", () 
   });
 
   it.each([
+    { decision: "PASS", handlerName: "COMPLETED" },
+    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", handlerName: "COMPLETED", tcFaultLabel: null, confidence: null },
     { decision: "PASS", handlerName: "COMPLETED", tcFaultLabel: null, confidence: null, humanIntervention: true },
     { schemaVersion: "claw-monitoring/diagnosis-event/v3" },
@@ -619,6 +623,10 @@ describe("recovery result receiver HTTP contract", () => {
   const result = { event_id: alert.eventId, task_id: "SR-http", result_version: 3,
     status: "completed", phase: "verify", waiting_reason: null, effect: "recovered", result_text: "已恢复", evidence_ids: [] };
   const report = (body: Record<string, unknown>) => post(body, "session-recovery-results");
+  beforeEach(async () => {
+    await db.exec("CREATE TABLE ce_tasks(task_id TEXT PRIMARY KEY, task_type TEXT, config_json TEXT)");
+    await db.exec("INSERT INTO ce_tasks VALUES (?, 'session_recovery', ?)", [result.task_id, JSON.stringify({ request: { event_id: alert.eventId } })]);
+  });
   it.each(["none", "performed", "unknown"])("accepts and stores intervention_status=%s over HTTP with legacy results", async intervention_status => {
     await post(alert);
     expect((await report(result)).status).toBe(200);
@@ -679,6 +687,32 @@ it("stores the complete v3 snapshot without leaking it in ACKs, UI DTOs or rejec
 
 describe("diagnosticExt monitoring storage", () => {
   const diagnosticExt = { usage: { input_tokens: 20, output_tokens: null } };
+  const cases: { id: string; valid: boolean; eventPatch: { diagnosticExt?: unknown } }[] = JSON.parse(
+    readFileSync(new URL("./diagnostic-ext-cases.json", import.meta.url), "utf8"));
+  it.each(cases)("checks wire case $id through storage", async ({ valid, eventPatch }) => {
+    const reply = await post({ ...unresolved, ...eventPatch });
+    expect(reply.status).toBe(valid ? 201 : 400);
+    const rows = await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose");
+    expect(rows).toHaveLength(valid ? 1 : 0);
+    if (valid) {
+      const value = rows[0].diagnostic_ext_json;
+      if (eventPatch.diagnosticExt === undefined) expect(value).toBeNull();
+      else expect(JSON.parse(String(value))).toEqual(eventPatch.diagnosticExt);
+    }
+  });
+  it.each([true, false])("keeps the first extension across mixed-version replay (newFirst=%s)", async newFirst => {
+    const measured = { ...diagnosticExt, context: { input_chars: 99 } };
+    const event = { ...unresolved, diagnosticExt: newFirst ? measured : diagnosticExt };
+    expect((await post(event)).status).toBe(201);
+    const replay = await post({ ...event, diagnosticExt: newFirst ? diagnosticExt : measured });
+    expect(replay.status).toBe(200);
+    expect(replay.body.duplicate).toBe(true);
+    expect(replay.body).not.toHaveProperty("diagnosticExt");
+    expect((await get(event.botId)).body.items[0]).not.toHaveProperty("diagnosticExt");
+    const rows = await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose");
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(String(rows[0].diagnostic_ext_json))).toEqual(event.diagnosticExt);
+  });
   it("stores partial usage for UNRESOLVED and keeps the first value on replay", async () => {
     const event = { ...unresolved, diagnosticExt };
     const first = await post(event);
@@ -692,8 +726,11 @@ describe("diagnosticExt monitoring storage", () => {
     expect((await get(event.botId)).body.items[0]).not.toHaveProperty("diagnosticExt");
     expect((await post({ ...event, systemDiagnosis: "changed diagnosis" })).status).toBe(409);
   });
-  it("stores SQL NULL for existing producers", async () => {
+  it("keeps SQL NULL when an old event is replayed with measured context", async () => {
     expect((await post(unresolved)).status).toBe(201);
+    const replay = await post({ ...unresolved, diagnosticExt: { ...diagnosticExt, context: { input_chars: 99 } } });
+    expect(replay.status).toBe(200);
+    expect(replay.body.duplicate).toBe(true);
     expect((await db.query("SELECT diagnostic_ext_json FROM insight_monitoring_diagnose"))[0].diagnostic_ext_json)
       .toBeNull();
   });
@@ -704,7 +741,8 @@ describe("diagnosticExt monitoring storage", () => {
     const rows = await db.query("SELECT event_id, diagnostic_ext_json FROM insight_monitoring_diagnose");
     expect(rows).toEqual([{ event_id: unresolved.eventId, diagnostic_ext_json: null }]);
   });
-  it.each([null, { usage: { input_tokens: -1, output_tokens: 2 } }, { usage: { input_tokens: 2 } },
+  it.each([null, { ...diagnosticExt, context: [] }, { ...diagnosticExt, context: { input_chars: [] } },
+    { usage: { input_tokens: -1, output_tokens: 2 } }, { usage: { input_tokens: 2 } },
     { usage: { input_tokens: 2, output_tokens: 3, total_tokens: 5 } }])("rejects invalid usage (%j)", async value => {
     expect((await post({ ...unresolved, diagnosticExt: value })).status).toBe(400);
     expect((await db.query("SELECT COUNT(*) AS n FROM insight_monitoring_diagnose"))[0].n).toBe(0);

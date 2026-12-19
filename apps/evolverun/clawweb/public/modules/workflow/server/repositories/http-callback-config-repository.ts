@@ -37,7 +37,7 @@ export type HttpCallbackConfigCreate = {
 
 export type HttpCallbackConfigUpdate = Partial<Omit<HttpCallbackConfigCreate, "configId" | "workflowId">>;
 
-const SELECT_COLUMNS = `id, config_id, workflow_id, name, url, secret, enabled, notify_on,
+const SELECT_COLUMNS = `id, config_id, workflow_id, name, url, COALESCE(secret, '') AS secret, enabled, notify_on,
   timeout_ms, max_retries, retry_delay_ms, include_node_output, gmt_create, gmt_modified` as const;
 
 export class HttpCallbackConfigRepository {
@@ -50,10 +50,10 @@ export class HttpCallbackConfigRepository {
     );
   }
 
-  async findByConfigId(configId: string): Promise<HttpCallbackConfigRow | null> {
+  async findByConfigId(configId: string, workflowId: string): Promise<HttpCallbackConfigRow | null> {
     const rows = await this.db.query<HttpCallbackConfigRow>(
-      `SELECT ${SELECT_COLUMNS} FROM http_callback_configs WHERE config_id = ?`,
-      [configId],
+      `SELECT ${SELECT_COLUMNS} FROM http_callback_configs WHERE config_id = ? AND workflow_id = ?`,
+      [configId, workflowId],
     );
     return rows[0] ?? null;
   }
@@ -74,7 +74,7 @@ export class HttpCallbackConfigRepository {
     const retryDelayMs = data.retryDelayMs ?? 1000;
     const includeNodeOutput = data.includeNodeOutput ? 1 : 0;
 
-    await this.db.exec(
+    const inserted = await this.db.exec(
       `INSERT INTO http_callback_configs
          (config_id, workflow_id, name, url, secret, enabled, notify_on,
           timeout_ms, max_retries, retry_delay_ms, include_node_output, gmt_create, gmt_modified)
@@ -83,11 +83,13 @@ export class HttpCallbackConfigRepository {
        timeoutMs, maxRetries, retryDelayMs, includeNodeOutput, now, now],
     );
 
-    const result = await this.findByConfigId(data.configId);
-    return result!;
+    if (inserted.affectedRows !== 1) throw new Error("Callback config was not inserted");
+    const result = await this.findByConfigId(data.configId, data.workflowId);
+    if (!result) throw new Error("Callback config disappeared during creation");
+    return result;
   }
 
-  async update(configId: string, data: HttpCallbackConfigUpdate): Promise<HttpCallbackConfigRow | null> {
+  async update(configId: string, workflowId: string, data: HttpCallbackConfigUpdate): Promise<HttpCallbackConfigRow | null> {
     const sets: string[] = [];
     const values: unknown[] = [];
 
@@ -101,24 +103,24 @@ export class HttpCallbackConfigRepository {
     if (data.retryDelayMs !== undefined) { sets.push("retry_delay_ms = ?"); values.push(data.retryDelayMs); }
     if (data.includeNodeOutput !== undefined) { sets.push("include_node_output = ?"); values.push(data.includeNodeOutput ? 1 : 0); }
 
-    if (sets.length === 0) return this.findByConfigId(configId);
+    if (sets.length === 0) return this.findByConfigId(configId, workflowId);
 
     sets.push("gmt_modified = ?");
     values.push(this.db.dialect.now());
-    values.push(configId);
+    values.push(configId, workflowId);
 
-    await this.db.exec(
-      `UPDATE http_callback_configs SET ${sets.join(", ")} WHERE config_id = ?`,
+    const result = await this.db.exec(
+      `UPDATE http_callback_configs SET ${sets.join(", ")} WHERE config_id = ? AND workflow_id = ?`,
       values,
     );
 
-    return this.findByConfigId(configId);
+    return result.affectedRows > 0 ? this.findByConfigId(configId, workflowId) : null;
   }
 
-  async deleteByConfigId(configId: string): Promise<boolean> {
+  async deleteByConfigId(configId: string, workflowId: string): Promise<boolean> {
     const result = await this.db.exec(
-      "DELETE FROM http_callback_configs WHERE config_id = ?",
-      [configId],
+      "DELETE FROM http_callback_configs WHERE config_id = ? AND workflow_id = ?",
+      [configId, workflowId],
     );
     return result.affectedRows > 0;
   }

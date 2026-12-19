@@ -418,6 +418,12 @@ def _prepare(args: argparse.Namespace) -> dict[str, Any]:
     return {"report": _report(args, "succeeded", "候选 Skill 工作区已准备", output=output), "output": output}
 
 
+def _ignored_skill_path(path: Path) -> bool:
+    # Match the file set used for Skill registration and application readback.
+    return (path.name == ".DS_Store" or path.parts[0] == "__MACOSX" or ".git" in path.parts
+            or "__pycache__" in path.parts or path.name.endswith((".pyc", ".pyo")))
+
+
 def _canonical_zip(directory: Path) -> bytes:
     if not directory.is_dir():
         raise RuntimeFailure("target Skill directory does not exist")
@@ -425,15 +431,18 @@ def _canonical_zip(directory: Path) -> bytes:
         path = Path(temporary.name)
     try:
         with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
-            files = sorted(item for item in directory.rglob("*") if item.is_file() or item.is_symlink())
+            files = []
+            for item in directory.rglob("*"):
+                if item.is_symlink():
+                    raise RuntimeFailure("target Skill symlinks are not allowed")
+                if item.is_file() and not _ignored_skill_path(item.relative_to(directory)):
+                    files.append(item)
             if not files:
                 raise RuntimeFailure("target Skill directory is empty")
             if len(files) > MAX_FILES:
                 raise RuntimeFailure("target Skill has too many files")
             total = 0
-            for item in files:
-                if item.is_symlink():
-                    raise RuntimeFailure("target Skill symlinks are not allowed")
+            for item in sorted(files):
                 total += item.stat().st_size
                 if total > MAX_EXPANDED_BYTES:
                     raise RuntimeFailure("target Skill exceeds size limit")

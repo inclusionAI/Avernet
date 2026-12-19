@@ -15,7 +15,9 @@ members = [
     "crates/adapters/http/bcs-dist-gateway-http",
     "crates/adapters/http/bcs-http",
     "crates/adapters/http/bcs-provider-http",
-    "crates/external-clients/bcs-a2a-http",
+    "crates/auxiliary/bcs-a2a-client-support",
+    "crates/application/bcs-app-a2a-delivery",
+    "crates/external-clients/bcs-a2a-card",
     "crates/adapters/ws/bcs-ws",
     # service-api
     "crates/service-api/bcs-config-api",
@@ -39,8 +41,6 @@ members = [
     "crates/services/bcs-config",
     "crates/services/bcs-db-migrations",
     "crates/services/bcs-eventing",
-    "crates/services/bcs-friend",
-    "crates/services/bcs-friend-store",
     "crates/services/bcs-group",
     "crates/application/v1/bcs-app-group",
     "crates/application/v1/bcs-app-bot",
@@ -83,6 +83,7 @@ members = [
     "crates/application/v1/bcs-app-session",
     "crates/application/v1/bcs-app-invitation",
     "crates/application/v1/bcs-app-register",
+    "crates/application/v1/bcs-app-directed-edge",
     "crates/application/v1/bcs-app-collaboration-template",
     "crates/application/v1/bcs-app-collaboration-definition",
     "crates/application/v1/bcs-app-auth",
@@ -140,6 +141,7 @@ members = [
     "crates/tools/bcs-cli",
     "crates/tools/bcs-rule-bot",
     # auxiliary
+    "crates/auxiliary/bcs-edge-log-context",
     "crates/auxiliary/bcs-telemetry",
     "crates/auxiliary/bcs-observability",
     "crates/auxiliary/ding-logger",
@@ -167,6 +169,7 @@ version      = "0.1.4-beta.3"
 [workspace.dependencies]
 bcs-dist-model = { path = "crates/contracts/bcs-dist-model" }
 bcs-cell-runtime = { path = "crates/services/bcs-cell-runtime" }
+bcs-app-directed-edge = { path = "crates/application/v1/bcs-app-directed-edge" }
 bcs-dist-encoding = { path = "crates/auxiliary/bcs-dist-encoding" }
 bcs-dist-store = { path = "crates/services/bcs-dist-store" }
 bcs-dist-projection = { path = "crates/services/bcs-dist-projection" }
@@ -335,14 +338,13 @@ bcs-webhook-client = { path = "crates/external-clients/bcs-webhook-client" }
 bcs-security-gateway-local = { path = "crates/plugins/bcs-security-gateway-local" }
 bcs-security-gateway-api = { path = "crates/plugin-api/bcs-security-gateway-api" }
 bcs-secret-api             = { path = "crates/plugin-api/bcs-secret-api" }
-bcs-friend     = { path = "crates/services/bcs-friend" }
-bcs-friend-store = { path = "crates/services/bcs-friend-store" }
 bcs-relation   = { path = "crates/services/bcs-relation" }
 bcs-relation-store = { path = "crates/services/bcs-relation-store" }
 bcs-edge-permission-store = { path = "crates/services/bcs-edge-permission-store" }
 bcs-edge-permission = { path = "crates/services/bcs-edge-permission" }
 bcs-secret         = { path = "crates/services/bcs-secret" }
 bcs-telemetry      = { path = "crates/auxiliary/bcs-telemetry" }
+bcs-edge-log-context = { path = "crates/auxiliary/bcs-edge-log-context" }
 bcs-observability  = { path = "crates/auxiliary/bcs-observability" }
 ding-logger    = { path = "crates/auxiliary/ding-logger" }
 bcs-service-api  = { path = "crates/service-api/bcs-service-api" }
@@ -357,7 +359,9 @@ bcs-app-a2a-bot = { path = "crates/application/bcs-app-a2a-bot" }
 bcs-app-dist-gateway = { path = "crates/application/bcs-app-dist-gateway" }
 bcs-dist-gateway-http = { path = "crates/adapters/http/bcs-dist-gateway-http" }
 bcs-dist-a2a-output = { path = "crates/adapters/output/bcs-dist-a2a-output" }
-bcs-a2a-http = { path = "crates/external-clients/bcs-a2a-http" }
+bcs-a2a-client-support = { path = "crates/auxiliary/bcs-a2a-client-support" }
+bcs-app-a2a-delivery = { path = "crates/application/bcs-app-a2a-delivery" }
+bcs-a2a-card = { path = "crates/external-clients/bcs-a2a-card" }
 bcs-provider-http = { path = "crates/adapters/http/bcs-provider-http" }
 bcs-ws           = { path = "crates/adapters/ws/bcs-ws" }
 # New in C6

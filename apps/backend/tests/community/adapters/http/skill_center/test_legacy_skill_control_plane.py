@@ -548,7 +548,7 @@ async def test_legacy_exact_set_routes_keep_the_target_owner_for_collaborators()
                 "gmt_modified": "",
             }
 
-        def delete_set(self, **kwargs):
+        async def delete_set(self, **kwargs):
             self.operations.append(("delete_set", kwargs))
 
         def list_skills(self, **kwargs):

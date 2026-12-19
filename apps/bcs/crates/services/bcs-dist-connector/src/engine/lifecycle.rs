@@ -150,7 +150,7 @@ impl ConnectorEngine {
             wake.await;
         }
         let stopped = self.stop_actors().await;
-        // A heartbeat spawned during the last run-loop iteration also sees
+        // A heartbeat spawned while the run loop was starting also sees
         // the quiet flag and is aborted before the run loop exits.
         loop {
             let mut task = lock(&self.inner.heartbeat);

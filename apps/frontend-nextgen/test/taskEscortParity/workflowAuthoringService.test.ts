@@ -328,20 +328,15 @@ it('serializes exact create, unified-save and snapshot publication wire contract
   expect(request.mock.calls[4][1].data).toMatchObject({ candidateCommit: b, expectedDraftToken: u, requestId, autoRun: false });
   expect(request.mock.calls.every(([, options]) => options.signal === signal && options.injectUserId === false && options.params === undefined)).toBe(true);
 });
-it('maps actual clone candidates and source preview with Git provenance', async () => {
+it('maps the selected source preview with Git provenance', async () => {
   const service = createWorkflowAuthoringService();
-  request.mockResolvedValueOnce({ data: [{ workflowId: 'source', title: '来源流程', packId: null, updatedAt: 1794902400000 }] });
-  await expect(service.listCloneCandidates(identity)).resolves.toEqual([{ workflowId: 'source', title: '来源流程', packId: null, updatedAt: 1794902400000 }]);
   request.mockResolvedValueOnce({ sourceWorkflowId: 'source', sourcePackId: 'source-pack', sourceTitle: '来源流程', baseCommit: a, scriptCount: 3 });
   await expect(service.readClonePreview('source', identity)).resolves.toMatchObject({ baseCommit: a, scriptCount: 3 });
-  expect(request.mock.calls[1][1].data).toEqual({ sourceWorkflowId: 'source' });
-  expect(request.mock.calls[1][0]).toBe(`${root}/workflows/clone/preview`);
+  expect(request.mock.calls[0][1].data).toEqual({ sourceWorkflowId: 'source' });
+  expect(request.mock.calls[0][0]).toBe(`${root}/workflows/clone/preview`);
 });
-it('rejects duplicate clone candidates and mismatched source previews', async () => {
+it('rejects a mismatched source preview', async () => {
   const service = createWorkflowAuthoringService();
-  const candidate = { workflowId: 'source', title: '来源流程', packId: 'source-pack', updatedAt: 1 };
-  request.mockResolvedValueOnce({ data: [candidate, candidate] });
-  await expect(service.listCloneCandidates(identity)).rejects.toThrow(/重复/);
   request.mockResolvedValueOnce({ sourceWorkflowId: 'other', sourcePackId: 'source-pack', sourceTitle: '来源流程', baseCommit: a, scriptCount: 3 });
   await expect(service.readClonePreview('source', identity)).rejects.toThrow(/来源/);
 });

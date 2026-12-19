@@ -173,7 +173,7 @@ def initialize_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
         graph = _build_initial_graph(self, task_info)
         if self._graph_repo is not None:
             self._graph_versions[task_id] = self._graph_repo.create_graph(
-                graph, runtime_status=Status.PENDING
+                graph, runtime_status=graph.effective_status
             )
         self._graphs[task_id] = graph
         return graph
@@ -182,8 +182,8 @@ def initialize_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
 def _build_initial_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
     task_id = task_info.task_id
     run_id = self._next_run_id()
-    # The graph starts measuring time at task creation. The root remains
-    # PENDING, while its start_time records initialization time.
+    # The graph starts measuring time at task creation. Centralized roots wait
+    # in PENDING; Relay roots run in the current Bot session immediately.
     started_at = int(time.time() * 1000)
     main_session_id = task_info.execution_config.get("main_session_id")
     lifecycle_stage = str(task_info.execution_config.get("lifecycle_stage") or "").strip()

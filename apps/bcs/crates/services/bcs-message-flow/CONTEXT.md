@@ -47,6 +47,75 @@ The guard adds no DB reads/writes or configuration. Existing Runs are not replay
 or changed. Generic message blocks and attachment-capable entry points are not
 part of this rule.
 
+## Chat gateway routing
+
+Only `start_bot_chat` on the ordinary async Bot endpoint may select A2A.
+The [admin API](../../adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
+and the endpoint share one rollout policy. Direct admission checks the target
+Bot UUID after authorization. Without `[chat_a2a_gateway]` or a rollout match,
+delivery uses WebSocket or a Provider webhook. This also applies to groups,
+tasks, system messages, workflow nodes and other entry points. Missing
+transport fails delivery. Card management and the distributed Connector's
+explicit Card selection remain available.
+
+For an included recipient, [Bot core](../bcs-bot/src/core/bot_delivery.rs)
+selects the first JSONRPC 1.0 interface in Card order that matches the
+configured HTTP or HTTPS origin (`base_url`) and one of these [destinations](../../contracts/bcs-domain/src/a2a.rs).
+The scheme must match exactly. A Card cannot downgrade an HTTPS origin to HTTP.
+Use HTTP only on a trusted transport that protects the gateway bearer and message contents.
+
+- `/rpc` requires a string `tenant` equal to the complete raw Bot UUID, such as
+  `plugin:42`. An encoded tenant such as `plugin%3A42` does not match that Bot.
+- `/a2a/agents/{bot_id}` requires the complete encoded Bot ID in one path
+  segment. The Card can spell a colon as `:`, `%3A` or `%3a`. Admission stores
+  and sends the canonical `%3A` spelling. A second encoding is never decoded.
+
+Extra path segments, queries and fragments do not match either form.
+Only a missing Card or missing matching interface permits fallback. A Plugin with
+current Provider affiliation can use the gateway without a webhook binding.
+Its fallback is WebSocket. A bound Gateway Bot falls back to its webhook.
+Once selected,
+gateway delivery requires `token_secret` from the host secret port on every
+operation. A failed send or uncertain outcome stays on the A2A path.
+
+[Version 2 queue projections](src/chat_routing.rs) require `chat_route` and
+pin the transport owner. Gateway sends also pin the interface, Card revision
+and any declared deduplication support. Send and callback recheck the transport
+owner and destination. Cancellation validates the saved owner and interface,
+then resolves the current gateway for the same Bot without consulting the allowlist.
+Provider callbacks cannot complete a pinned gateway run. Version 1 rows
+use WebSocket or Provider webhooks. Drain pinned rows before removing the
+gateway configuration.
+Disable new sends with `direct_a2a.mode = "disable"` while retaining the
+gateway configuration for outstanding Tasks.
+
+## Outbound A2A Run correlation
+
+[A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) uses the same
+[ChatRun storage](../bcs-chat-run-store/src/gateway_sql.rs)
+between submission and cancellation. A single joined lookup verifies the Run and
+loads the remote context for the environment, Bot and local session. If the
+mapping is absent, the sender omits `contextId`. Concurrent initial sends can
+reach the gateway before either response arrives and create separate remote
+contexts. The first committed mapping wins. A conflicting response fails to
+bind and leaves the stored mapping intact.
+
+The first Task binds its context and Task ID in one transaction. Later inline
+sends can overlap and update only their own Task ID. Managed sends retain
+queue scheduling.
+
+For cancellation the Run supplies the Bot, session and exact Task ID. The
+current matching interface on the configured gateway handles `CancelTask`.
+If the Card or matching interface is gone, the configured per-Bot endpoint
+handles cancellation. A missing gateway, mismatched identity or unusable
+credential prevents cancellation. Cancellation never switches to a webhook
+or WebSocket. The response must match both the Task and the remote context.
+
+ChatRun and managed delivery own terminal state. After first-response attempts
+are exhausted, inline chat fails with the remote result unconfirmed and can be
+resubmitted as a new Run. Queued chat retains the `unknown` delivery outcome.
+See [migration and retention](../../../migrations/README.md#chat-gateway-storage).
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify

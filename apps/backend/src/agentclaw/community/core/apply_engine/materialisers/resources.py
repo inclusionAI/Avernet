@@ -89,7 +89,8 @@ from agentclaw.community.core.apply_engine.registry import (
 from agentclaw.community.core.apply_engine.capabilities import (
     Category,
 )
-from agentclaw.community.core.ports.resource_file_port import WorkspaceEntry
+from agentclaw.community.core.apply_engine.resource_files import DeviceResource
+from agentclaw.community.core.ports.resource_file_port import ResourceFilePort, WorkspaceClearPort, WorkspaceEntry
 from agentclaw.community.core.ports.resource_rows_port import ResourceRowsPort, WrittenFile
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.protected_entries import is_protected_root_entry
@@ -304,8 +305,11 @@ class ResourcesMaterialiser(Materialiser):
         words.
         """
         try:
-            targets, entries = await self._workspace_snapshot(coords)
-            done = await asyncio.gather(*(self._remove(coords, entry) for entry in targets))
+            resources = self._resources
+            if isinstance(resources, WorkspaceClearPort):
+                resources = await resources.for_workspace_clear(**coords)
+            targets, entries = await self._workspace_snapshot(coords, resources=resources)
+            done = await asyncio.gather(*(self._remove(resources, coords, entry) for entry in targets))
         except Exception as exc:  # noqa: BLE001 — the report gets the stage's words, the log gets the cause
             raise ResourcesRootNotCleared() from exc
         if not all(done):
@@ -313,25 +317,29 @@ class ResourcesMaterialiser(Materialiser):
         return entries
 
     async def _workspace_snapshot(
-        self, coords: dict[str, str]
+        self, coords: dict[str, str], *, resources: ResourceFilePort | None = None,
     ) -> tuple[tuple[WorkspaceEntry, ...], tuple[WorkspaceEntry, ...]]:
         """Read the unprotected roots and their descendants without following protected trees."""
-        roots = await self._resources.list_entries(**coords)
+        resources = self._resources if resources is None else resources
+        roots = await resources.list_entries(**coords)
         _validate_workspace_listing(roots, shallow=True)
         targets = tuple(entry for entry in roots if not is_protected_root_entry(entry.path))
         entries = list(targets)
         for target in targets:
             if not target.is_dir:
                 continue
-            descendants = await self._resources.list_entries(**coords, prefix=target.path, recursive=True)
+            descendants = await resources.list_entries(**coords, prefix=target.path, recursive=True)
             _validate_workspace_listing(descendants, prefix=target.path)
             entries.extend(descendants)
         return targets, tuple(entries)
 
-    async def _remove(self, coords: dict[str, str], entry: WorkspaceEntry) -> bool:
+    @staticmethod
+    async def _remove(resources: ResourceFilePort, coords: dict[str, str], entry: WorkspaceEntry) -> bool:
         if entry.is_dir:
-            return await self._resources.delete_dir(**coords, path=entry.path)
-        return await self._resources.delete(**coords, path=entry.path)
+            return await resources.delete_dir(**coords, path=entry.path)
+        if isinstance(resources, DeviceResource):
+            return await resources.delete(**coords, path=entry.path, is_directory=False)
+        return await resources.delete(**coords, path=entry.path)
 
 
 def _validate_workspace_listing(

@@ -50,11 +50,20 @@ class BotRunRepository(Protocol):
         ...
 
     def update_status(self, run_id: str, status: str) -> None:
-        """更新运行状态
+        """更新状态
 
         Args:
             run_id: 运行ID
             status: 新状态 (PENDING/RUNNING/COMPLETED/FAILED/ABORTED)
+        """
+        ...
+
+    def mark_running(self, run_id: str) -> bool:
+        """Atomically transition a PENDING/RUNNING run to RUNNING; return whether it matched.
+
+        Terminal or missing runs return False and remain unchanged. Execution
+        callers must check the outcome before contacting the engine. RUNNING
+        remains eligible for queue recovery of an interrupted attempt.
         """
         ...
 
@@ -98,12 +107,43 @@ class BotRunRepository(Protocol):
         """
         ...
 
+    def begin_abort(self, run_id: str, reason: str) -> None:
+        """Mark ABORTED and atomically capture ownership for owner cancellation.
+
+        Store prior result RUNNING as ``abort_requires_engine`` in result_extra.
+        Terminal runs are unchanged. Engine-reported cancellation uses
+        ``update_aborted`` instead, because it needs no engine notification.
+        """
+        ...
+
+    def mark_abort_dispatched(self, run_id: str) -> None:
+        """Mark an ABORTED run safe for owner cancellation after engine dispatch.
+
+        Stores ``abort_dispatched=True`` in result_extra, preserving its session.
+        This records dispatch completion (including best-effort failure), not
+        confirmation that the engine stopped. Non-ABORTED runs are unchanged.
+        """
+        ...
+
     def update_timeout(self, run_id: str, error: str) -> None:
         """更新超时信息（标记为 TIME_OUT 状态）
 
         Args:
             run_id: 运行ID
             error: 超时错误信息
+        """
+        ...
+
+    def update_rate_limit(
+        self,
+        run_id: str,
+        error: str,
+        *,
+        error_code: str | None = None,
+    ) -> None:
+        """更新限流终态（标记为 RATE_LIMIT 状态）。
+
+        幂等：仅当记录处于 PENDING / RUNNING 时生效；已终态时 no-op。
         """
         ...
 

@@ -26,6 +26,7 @@ bindings exist so production routes can use ``Injected(...)``.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_transfer import AicodingArtifactTransferStrategy
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_config import parse_fastdisk_publish_config
@@ -97,6 +98,7 @@ from agentclaw.community.core.devices.services.device_context_resolver import (
     DeviceContextResolver,
 )
 from agentclaw.community.core.devices.services.device_service import DeviceService
+from agentclaw.community.core.acli_clis.repository.delivery import CliDeliveryRepository
 from agentclaw.community.core.service_bot.services.deploy.teclaw_file_promotion import (
     TeclawFilePromotion,
 )
@@ -275,6 +277,7 @@ class ServiceBotModule(Module):
             injector.get(BotRepository), injector.get(RuntimeBindingResolutionService),
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(FileCountRuntime), env_utils.get_current_env(),
+            injector.get(BuildIgnoreRepositoryProtocol), injector.get(EngineSandboxRegistry),
         )
 
     def configure(self, binder: Binder) -> None:
@@ -712,6 +715,7 @@ class ServiceBotModule(Module):
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: ApiBotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_deliveries: CliDeliveryRepository,
     ) -> PublishFlowService:
         """Construct ``PublishFlowService``.
 
@@ -723,6 +727,7 @@ class ServiceBotModule(Module):
         OSS client) power the teclaw build-time file snapshot.
         """
         return PublishFlowService(
+            cli_delivery_in_flight=cli_deliveries.has_in_flight,
             employee_publication_provider=lambda: injector.get(DigitalEmployeePublicationProtocol),
             bot_publish_service=bot_publish_service,
             bot_build_service=bot_build_service,
@@ -760,6 +765,8 @@ class ServiceBotModule(Module):
         registry: HandlerRegistry,
         flow: PublishFlowService,
         task_queue_service: TaskQueueService,
+        publishes: BotPublishRepositoryProtocol,
+        bindings: DeviceBindingRepository,
     ) -> PublishTaskLifecycle:
         """Register the durable publish task handlers into the shared
         ``HandlerRegistry``. A singleton ``Lifecycle`` so discovery runs its
@@ -885,6 +892,7 @@ class ServiceBotModule(Module):
         bot_service: BotService,
         device_service: DeviceServiceProtocol,
         eval_gate: ServiceBotEvalPlugin,
+        user_list_repository: UserListRepositoryProtocol,
     ) -> ServicePublicationFacade:
         """Construct the public publication facade from existing domain services."""
         return ServicePublicationFacade(
@@ -898,6 +906,7 @@ class ServiceBotModule(Module):
             bot_service=bot_service,
             device_service=device_service,
             eval_gate=eval_gate,
+            user_list_repo=user_list_repository,
         )
 
     @singleton
@@ -924,12 +933,14 @@ class ServiceBotModule(Module):
         bot_repo: BotRepository,
         collaborator_service: CollaboratorServiceProtocol,
         lock_service: CollaboratorLockServiceProtocol,
+        space_access: SpaceAccessServiceProtocol,
     ) -> ServiceEditLockService:
         """Construct edit locks without resolving the publication pipeline."""
         return ServiceEditLockService(
             bot_repo=bot_repo,
             collaborator_service=collaborator_service,
             lock_service=lock_service,
+            space_access=space_access,
         )
 
     @singleton

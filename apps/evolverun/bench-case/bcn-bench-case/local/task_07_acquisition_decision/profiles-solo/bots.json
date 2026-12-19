@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "HiddenBench 并购决策",
+  "entry_member": "analyst",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "analyst",
+      "profile": "analyst",
+      "name": "并购尽调分析员",
+      "summary": "并购尽调分析员，依据可见资料分析候选企业并形成并购判断。",
+      "domains": "business-analysis",
+      "skills": "evidence-analysis,decision-making",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

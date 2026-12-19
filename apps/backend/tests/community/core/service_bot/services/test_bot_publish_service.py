@@ -779,12 +779,60 @@ class TestOfflinePublish:
         assert result["success"] is True
         # VALIDATING 状态不调用 delete_bot
         mock_bot_service.delete_bot.assert_not_called()
-        # 验证状态更新为 DRAFT (#197 CAS-guarded VALIDATING→DRAFT)
-        mock_repo.update_status.assert_called_once_with(
-            1, PublishStatus.DRAFT, PublishStatus.VALIDATING
+        # 验证状态更新为 DRAFT 走 status+ext CAS(ext=None 时同等于全量清写),
+        # 且只清对应 stage 引用,不销毁现有 verify 运行时。
+        mock_repo.update_status.assert_not_called()
+        mock_repo.compare_and_set_status_with_ext.assert_called_once_with(
+            publish_id=1,
+            source_status=PublishStatus.VALIDATING,
+            target_status=PublishStatus.DRAFT,
+            ext={},
+            expected_ext=None,
         )
-        # 回退草稿只更新发布单状态，不销毁现有 verify 运行时。
         mock_publish_flow_service.enqueue_offline_destroy.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_offline_publish_validating_purges_stale_stage_refs(self):
+        """VALIDATING → DRAFT 回退须清掉残留 stage 发布引用(publish/restart)。
+
+        否则下次推进到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
+        progress_stage_order 探测到 ext["publish"]["verify"] 的上一轮 BaaS
+        发布 id,前端会暂时查到老的脏发布id进度。binding 保留
+        (#197 复用 verify 运行时设备)。
+        """
+        original = {
+            "publish": {"verify": 111, "online": 222},
+            "restart": {"verify": 333},
+            "binding": {"verify": "b-1"},
+        }
+        mock_repo = Mock()
+        mock_record = _create_mock_record(
+            record_id=1, status=PublishStatus.VALIDATING, ext=original
+        )
+        mock_repo.get_by_id.return_value = mock_record
+        mock_repo.compare_and_set_status_with_ext.return_value = _create_mock_record(
+            record_id=1, status=PublishStatus.DRAFT, ext={"binding": {"verify": "b-1"},
+            }
+        )
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: Mock(),
+        )
+
+        result = await service.offline_publish(publish_id=1)
+
+        assert result["success"] is True
+        # (#197) VALIDATING → DRAFT 走 status+ext CAS 写入,只清对应
+        # stage(VALIDATING → verify)的引用,online 数据不动。
+        kwargs = mock_repo.compare_and_set_status_with_ext.call_args.kwargs
+        assert kwargs["target_status"] == PublishStatus.DRAFT
+        assert kwargs["source_status"] == PublishStatus.VALIDATING
+        assert kwargs["ext"]["publish"] == {"online": 222}
+        assert kwargs["ext"]["restart"] == {}
+        assert kwargs["ext"]["binding"] == {"verify": "b-1"}
+        assert kwargs["expected_ext"]["publish"] == {"verify": 111, "online": 222}
+        mock_repo.update_status.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_offline_publish_not_found(self):
@@ -2335,11 +2383,11 @@ class TestCanRollback:
         assert "发布单不存在" in reason
 
     def test_can_rollback_not_success_status(self):
-        """状态不是 SUCCESS，不能回滚。"""
+        """状态不是 SUCCESS 或 FAILED，不能回滚。"""
         mock_repo = Mock()
         current_record = _create_mock_record(
             record_id=1,
-            status=PublishStatus.DRAFT,  # 非 SUCCESS
+            status=PublishStatus.DRAFT,  # 非 SUCCESS/FAILED
         )
         mock_repo.get_by_id.return_value = current_record
 
@@ -2347,7 +2395,7 @@ class TestCanRollback:
 
         can_rollback, reason = service.can_rollback(1)
         assert can_rollback is False
-        assert "只有 SUCCESS 状态" in reason
+        assert "只有 SUCCESS 或 FAILED" in reason
 
     def test_can_rollback_no_last_pub_id(self):
         """没有上一个版本（last_pub_id 为 0），不能回滚。"""
@@ -2494,6 +2542,116 @@ class TestCanRollback:
         assert can_rollback is True
         assert reason == "可以回滚"
 
+    def test_can_rollback_failed_current_with_success_target(self):
+        """失败回滚：当前 FAILED（失败前 ONLINE_PUB）+ 目标 SUCCESS（前驱未被顶替）可以回滚。"""
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # online 灰度失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.SUCCESS,  # 没被 supersede
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is True
+        assert reason == "可以回滚"
+
+    def test_can_rollback_verify_failure_not_eligible(self):
+        """试运行部署失败(失败前 source_status=BUILT)不归回滚,走 retry/reset_to_draft。
+
+        verify 与 online 灰度失败的发布单都落 FAILED,但 verify 用独立沙箱、online v1
+        未动,不应回滚(否则 execute_rollback 会在 v1 正常服务时无谓重打它)。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.BUILT.value},  # verify 环境失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.SUCCESS,
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is False
+        assert "试运行失败" in reason
+
+    def test_can_rollback_failed_current_rejects_upgraded_target(self):
+        """失败回滚目标状态配对校验：current FAILED + target UPGRADED 不允许。"""
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.UPGRADED,  # 失败回滚期望 SUCCESS
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is False
+        assert "目标版本状态不支持回滚" in reason
+
+    def test_can_rollback_success_current_rejects_success_target(self):
+        """双 SUCCESS 裂脑场景：current SUCCESS + target SUCCESS 不允许。
+
+        防止两个版本同时 SUCCESS 时把还在服务的前驱无谓重部署。失败回滚放开
+        target SUCCESS 仅在 current FAILED 时生效，current SUCCESS 仍要求 target UPGRADED。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.SUCCESS,
+            version=3,
+            last_pub_id=2,
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.SUCCESS,  # current SUCCESS 不允许 target SUCCESS
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is False
+        assert "目标版本状态不支持回滚" in reason
+
 
 class TestRollbackPublish:
     """rollback_publish 方法测试。"""
@@ -2566,6 +2724,55 @@ class TestRollbackPublish:
             target_publish_id=2,
             operator="user_001",
         )
+
+    @pytest.mark.asyncio
+    async def test_rollback_publish_purges_restart_online_ref(self):
+        """回滚 demote 只清对应 stage(online)的引用槽位 —— 含 restart。
+
+        get_publish_progress 口径是 restart 优先于 publish,现网清漏了
+        restart.online:回滚后 v_damp 重新推进回 ONLINE_PUB,进度会被老
+        restart 工作流 id 持续污读,直到下次 restart 覆盖。另一 stage
+        (verify)与 verify 槽位数据不动(对应 stage 原则)。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.SUCCESS,
+            version=3,
+            last_pub_id=2,
+            ext={
+                "publish": {"online": 222, "verify": 111},
+                "restart": {"online": 601, "verify": 602},
+                "binding": {"online": "b-1", "verify": "b-2"},
+            },
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.UPGRADED,
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.rollback_flip.return_value = (True, True)
+
+        mock_flow_service = MagicMock()
+        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
+            status=PublishStatus.ONLINE_PUB,
+            message="回滚发布已提交",
+        ))
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: mock_flow_service,
+        )
+
+        await service.rollback_publish(publish_id=3, operator="user_001", reason="回滚测试")
+
+        flip_kwargs = mock_repo.rollback_flip.call_args.kwargs
+        # 对应 stage(online)三个 section 的槽位全清
+        assert flip_kwargs["demoted_ext"]["publish"] == {"verify": 111}
+        assert flip_kwargs["demoted_ext"]["restart"] == {"verify": 602}
+        assert flip_kwargs["demoted_ext"]["binding"] == {"verify": "b-2"}
 
     @pytest.mark.asyncio
     async def test_rollback_publish_cannot_rollback(self):
@@ -2740,6 +2947,69 @@ class TestRollbackPublish:
         assert first_ext["binding"]["verify"] == 401
         assert first_ext["existing_key"] == "existing_value"
         assert "rollback" in first_ext
+
+    @pytest.mark.asyncio
+    async def test_rollback_publish_failed_current_asymmetric_flip(self):
+        """失败回滚 (current FAILED)：demote FAILED→DRAFT 单行 + target no-op。
+
+        前驱 v1 失败回滚时仍 SUCCESS（未被 supersede），不被翻也不打
+        rollback_restored_from（它从未离线、不算"被恢复"）。execute_rollback 复用
+        成功回滚那条 upgrade_async，BaaS update_device 自带销毁沙箱重建。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # online 灰度失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.SUCCESS,  # 没被 supersede
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.rollback_flip.return_value = (True, True)
+
+        mock_flow_service = MagicMock()
+        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
+            status=PublishStatus.ONLINE_PUB,
+            message="回滚发布已提交",
+        ))
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: mock_flow_service,
+        )
+
+        result = await service.rollback_publish(publish_id=3, operator="user_001", reason="灰度失败回滚")
+
+        assert result["rolled_back_publish_id"] == 3
+        assert result["rolled_back_status"] == "draft"
+        assert result["target_publish_id"] == 2
+
+        assert mock_repo.rollback_flip.call_count == 1
+        flip_kwargs = mock_repo.rollback_flip.call_args.kwargs
+        # 失败分支：demote FAILED→DRAFT，target SUCCESS→SUCCESS no-op
+        assert flip_kwargs["demoted_publish_id"] == 3
+        assert flip_kwargs["demoted_from_status"] == PublishStatus.FAILED.value
+        assert flip_kwargs["demoted_to_status"] == PublishStatus.DRAFT.value
+        assert "rollback" in flip_kwargs["demoted_ext"]
+        assert flip_kwargs["restored_publish_id"] == 2
+        assert flip_kwargs["restored_from_status"] == PublishStatus.SUCCESS.value
+        assert flip_kwargs["restored_to_status"] == PublishStatus.SUCCESS.value
+        # target 未打 rollback_restored_from（前驱从未离线）
+        assert "rollback_restored_from" not in flip_kwargs["restored_ext"]
+
+        # execute_rollback 复用成功回滚那条链
+        mock_flow_service.execute_rollback.assert_awaited_once_with(
+            current_publish_id=3,
+            target_publish_id=2,
+            operator="user_001",
+        )
 
 
 class TestGetBotStageBindingInfo:

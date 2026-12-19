@@ -87,6 +87,16 @@ class EngineInfo(BaseModel):
     active: bool = Field(description="Whether this is the bot's active engine.")
 
 
+class EngineRestartRequest(BaseModel):
+    """Optional request body for restarting the bot's engine process."""
+
+    force: bool = Field(
+        default=True,
+        description="Interrupt existing connections to restart. Defaults to true; "
+        "the public engine restart endpoint always forwards force=true to the daemon.",
+    )
+
+
 class EngineRestartResult(BaseModel):
     """Outcome of restarting the bot's engine process.
 
@@ -143,6 +153,7 @@ __all__ = [
     "EngineCapabilities",
     "EngineDefaultConfig",
     "EngineInfo",
+    "EngineRestartRequest",
     "EngineRestartResult",
     "EngineStatus",
 ]

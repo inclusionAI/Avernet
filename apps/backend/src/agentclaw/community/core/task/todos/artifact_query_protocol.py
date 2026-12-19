@@ -9,6 +9,7 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactDownload,
     TodoArtifactRecord,
 )
+from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 
 
 @runtime_checkable
@@ -22,7 +23,31 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         todo_id: str,
         actor_id: str,
         env: str | None = None,
+        include_history: bool = False,
     ) -> tuple[TodoArtifactRecord, ...]: ...
+
+    @abstractmethod
+    async def list_artifacts_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+        include_history: bool = False,
+    ) -> tuple[TodoArtifactRecord, ...]:
+        """List artifacts authorized by the active Todo execution credential."""
+        ...
+
+    @abstractmethod
+    async def get_source_for_execution(
+        self,
+        *,
+        todo_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoSourceSnapshot:
+        """Read source metadata authorized by the active execution credential."""
+        ...
 
     @abstractmethod
     async def read_file(
@@ -34,4 +59,16 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         env: str | None = None,
     ) -> TodoArtifactDownload:
         """Read one file artifact through the owning runtime."""
+        ...
+
+    @abstractmethod
+    async def read_file_for_execution(
+        self,
+        *,
+        todo_id: str,
+        artifact_id: str,
+        todo_execution_id: str,
+        execution_token: str,
+    ) -> TodoArtifactDownload:
+        """Read one file authorized by the active Todo execution credential."""
         ...

@@ -181,7 +181,7 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(query.mock.calls.some(([sql]) => sql.includes('schema_version'))).toBe(false);
   });
 
-  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 158, 159, 160, 161, 162, 163, 164, 165, 166, 200])('preserves version gating at %i when DDL is available', async current => {
+  it.each([0, 1, 2, 145, 146, 147, 148, 149, 150, 154, 155, 156, 158, 159, 160, 161, 162, 163, 164, 165, 166, 169, 170, 200])('preserves version gating at %i when DDL is available', async current => {
     const { db, exec, query } = createDb(dbType, { canDdl: true, current });
 
     await runMigrations(db, dbType);
@@ -208,6 +208,8 @@ describe.each(['mysql', 'zdas'] as const)('runMigrations on %s', dbType => {
     expect(exec.mock.calls.some(([sql]) => sql === runRecoveryBatchDdl(db))).toBe(current < 165);
     expect(exec.mock.calls.some(([sql]) => sql === runRecoveryLaunchOriginDdl)).toBe(current < 166);
     expect(exec.mock.calls.some(([sql, params]) => sql.includes('INSERT INTO schema_version') && [162, 163, 164].includes(Number(params?.[0])))).toBe(false);
+    expect(exec.mock.calls.some(([sql]) => sql.includes('CREATE TABLE IF NOT EXISTS workflow_notifications'))).toBe(false);
+    expect(exec.mock.calls.some(([sql]) => sql.includes('CREATE TABLE IF NOT EXISTS notification_deliveries'))).toBe(false);
     expect(query.mock.calls.some(([sql]) => sql.includes('run_logs') || sql.includes('flow_retry_requests'))).toBe(false);
   });
 
@@ -496,4 +498,27 @@ it('does not record v150 when a supplied MySQL association column is generated',
   };
   await runMigrations(db, 'mysql');
   expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [150, expect.any(String)]);
+});
+
+// Web v170 is retired, not rolled back or reused. Ordinary migrations still run.
+describe.each(['mysql', 'zdas'] as const)('retired notification schema on %s', dbType => {
+  it.each([0, 145, 147, 148, 169, 170, 200])('does not touch notification tables or record v170 at version %i', async current => {
+    const { db, exec, query } = createDb(dbType, { canDdl: true, current });
+
+    await runMigrations(db, dbType);
+
+    expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/\b(?:workflow_notifications|notification_deliveries)\b/i);
+    expect(query.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/\b(?:workflow_notifications|notification_deliveries)\b/i);
+    expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [170, expect.any(String)]);
+    expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/\b(?:UPDATE|DELETE FROM|DROP TABLE) schema_version\b/i);
+  });
+});
+
+it.each(['mysql', 'zdas'] as const)('does not apply or record the managed binding DDL at startup (%s)', async dbType => {
+  const { db, exec } = createDb(dbType, { canDdl: true, current: 169 });
+  await runMigrations(db, dbType);
+  expect(exec.mock.calls.map(([sql]) => sql).join('\n')).not.toMatch(/ALTER TABLE\s+bot_workflow_permissions|workflow_launch_admissions|workflow_instance_rollouts/i);
+  for (const version of [171, 173, 174, 175]) {
+    expect(exec).not.toHaveBeenCalledWith(ledgerInsert, [version, expect.any(String)]);
+  }
 });

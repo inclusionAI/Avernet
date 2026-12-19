@@ -59,26 +59,6 @@ pub trait RelationCoreService: Send + Sync {
         env: &str,
     ) -> ServiceResult<EnsureOwnerEdgesResult>;
 
-    /// Add the two friend edges for a friendship pair (called from
-    /// `FriendCoreService::add_friendship`).
-    ///
-    /// Writes (idempotently):
-    /// - `(from=a, to=b, env, kinds=0, allow=0, deny=0, is_creator=FALSE)`
-    /// - `(from=b, to=a, env, kinds=0, allow=0, deny=0, is_creator=FALSE)`
-    async fn add_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()>;
-
-    /// Remove the two friend edges (called from
-    /// `FriendCoreService::remove_friendship`).
-    ///
-    /// Owner edges (`is_creator=TRUE`) MUST be preserved.
-    async fn remove_friend_edges(&self, a: &str, b: &str, env: &str) -> ServiceResult<()>;
-
-    /// Remove all friend edges where `actor_id` participates (called from
-    /// `FriendCoreService::remove_all_friendships`).
-    ///
-    /// Owner edges (`is_creator=TRUE`) MUST be preserved.
-    async fn remove_all_friend_edges(&self, actor_id: &str, env: &str) -> ServiceResult<()>;
-
     /// Add a single one-way relation edge `(caller -> target)`.
     ///
     /// Used by the "invite a public actor to collaborate" path (caller subscribes
@@ -86,34 +66,4 @@ pub trait RelationCoreService: Send + Sync {
     /// `caller -> target` edge is written; the reverse edge is NOT inserted.
     async fn add_relation_edge(&self, caller: &str, target: &str, env: &str) -> ServiceResult<()>;
 
-    /// List "friends" of `actor_id` via the relation graph using the bidirectional
-    /// half-join semantics:
-    ///
-    /// ```sql
-    /// SELECT a.to_id FROM bcs_actor_relations a
-    /// INNER JOIN bcs_actor_relations b
-    ///   ON a.to_id = b.from_id AND a.from_id = b.to_id AND a.env = b.env
-    /// WHERE a.from_id = ? AND a.env = ? AND a.is_creator=FALSE AND b.is_creator=FALSE
-    /// ```
-    ///
-    /// One-way relation edges (e.g. invitation to public actor) and owner
-    /// edges (`is_creator=TRUE`) MUST NOT appear in the result.
-    async fn list_friends_via_relation(
-        &self,
-        actor_id: &str,
-        env: &str,
-    ) -> ServiceResult<Vec<String>>;
-}
-
-/// Synchronizes legacy friendship mutations into the edge-permission friend
-/// edge model while both friendship links coexist.
-#[async_trait]
-pub trait EdgePermissionFriendSyncService: Send + Sync {
-    /// Mirror an established legacy friendship into approved edge-permission
-    /// friend edges. Implementations must be idempotent.
-    async fn sync_add_friendship(&self, a: &str, b: &str) -> ServiceResult<()>;
-
-    /// Mirror removal of one legacy friendship into edge-permission friend-edge
-    /// revocation. Implementations must preserve unrelated non-friend grants.
-    async fn sync_remove_friendship(&self, a: &str, b: &str) -> ServiceResult<()>;
 }

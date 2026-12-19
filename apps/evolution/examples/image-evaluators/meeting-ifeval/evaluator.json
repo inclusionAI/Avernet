@@ -1,0 +1,7 @@
+{
+  "sdk": 1,
+  "id": "examples/meeting-ifeval",
+  "version": "1.0.0",
+  "entrypoint": "meeting_ifeval:build",
+  "gene": "skills"
+}

@@ -194,7 +194,6 @@ async fn public_invite_code_claim_returns_not_found_when_disabled() {
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(HeaderVerifier),
     )
     .with_invite_code_service(invite_code_service.clone());
@@ -223,7 +222,6 @@ async fn invite_code_routes_return_internal_when_the_service_is_missing() {
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(HeaderVerifier),
     )
     .with_invite_code_gate_enabled(true);

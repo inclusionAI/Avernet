@@ -15,6 +15,8 @@ class WorkOrderApprovalMode(StrEnum):
 
 
 SYSTEM_REVIEWER_USER_ID = "SYSTEM"
+FRIEND_REQUEST_WITHDRAWN_REMARK = "Friend request withdrawn by applicant"
+FRIEND_REQUEST_TERMINAL_REMARK = "Friend request is no longer pending"
 
 
 class WorkOrderStatus(StrEnum):
@@ -60,6 +62,13 @@ class NotificationCategory(StrEnum):
     NOTICE = "NOTICE"
 
 
+class WorkOrderNotificationOpenSource(StrEnum):
+    """Entry surface that opened one recipient notification."""
+
+    INBOX = "inbox"
+    DINGTALK_CARD = "dingtalk_card"
+
+
 class WorkOrderQueryType(StrEnum):
     PENDING_FOR_ME = "PENDING_FOR_ME"
     INITIATED_BY_ME = "INITIATED_BY_ME"
@@ -94,136 +103,202 @@ class WorkOrderEventType(StrEnum):
         return member
 
     SPACE_JOIN_APPLIED = (
-        "SPACE_JOIN_APPLIED", NotificationCategory.APPROVAL,
-        "空间加入申请待审批", "有新的空间加入申请，请及时处理。",
+        "SPACE_JOIN_APPLIED",
+        NotificationCategory.APPROVAL,
+        "空间加入申请待审批",
+        "有新的空间加入申请，请及时处理。",
     )
     SPACE_JOIN_REVIEWED = (
-        "SPACE_JOIN_REVIEWED", NotificationCategory.NOTICE,
-        "空间加入申请已处理", "空间加入申请已有处理结果。",
+        "SPACE_JOIN_REVIEWED",
+        NotificationCategory.NOTICE,
+        "空间加入申请已处理",
+        "空间加入申请已有处理结果。",
     )
     SPACE_MEMBER_ADDED = (
-        "SPACE_MEMBER_ADDED", NotificationCategory.NOTICE,
-        "你已被添加到空间", "你已加入一个新的空间。",
+        "SPACE_MEMBER_ADDED",
+        NotificationCategory.NOTICE,
+        "你已被添加到空间",
+        "你已加入一个新的空间。",
     )
     SPACE_MEMBER_REMOVED = (
-        "SPACE_MEMBER_REMOVED", NotificationCategory.NOTICE,
-        "你已被移出空间", "你已被移出一个空间。",
+        "SPACE_MEMBER_REMOVED",
+        NotificationCategory.NOTICE,
+        "你已被移出空间",
+        "你已被移出一个空间。",
     )
     BOT_COLLABORATOR_APPLIED = (
-        "BOT_COLLABORATOR_APPLIED", NotificationCategory.APPROVAL,
-        "Bot 共同编辑申请待审批", "有新的 Bot 共同编辑申请，请及时处理。",
+        "BOT_COLLABORATOR_APPLIED",
+        NotificationCategory.APPROVAL,
+        "Bot 共同编辑申请待审批",
+        "有新的 Bot 共同编辑申请，请及时处理。",
     )
     BOT_COLLABORATOR_REVIEWED = (
-        "BOT_COLLABORATOR_REVIEWED", NotificationCategory.NOTICE,
-        "Bot 共同编辑申请已处理", "Bot 共同编辑申请已有处理结果。",
+        "BOT_COLLABORATOR_REVIEWED",
+        NotificationCategory.NOTICE,
+        "Bot 共同编辑申请已处理",
+        "Bot 共同编辑申请已有处理结果。",
     )
     BOT_MEMBER_ADDED = (
-        "BOT_MEMBER_ADDED", NotificationCategory.NOTICE,
-        "你已被添加为 Bot 协作者", "你已获得一个 Bot 的协作权限。",
+        "BOT_MEMBER_ADDED",
+        NotificationCategory.NOTICE,
+        "你已被添加为 Bot 协作者",
+        "你已获得一个 Bot 的协作权限。",
     )
     SKILL_COLLABORATOR_APPLIED = (
-        "SKILL_COLLABORATOR_APPLIED", NotificationCategory.APPROVAL,
-        "Skill 共同编辑申请待审批", "有新的 Skill 共同编辑申请，请及时处理。",
+        "SKILL_COLLABORATOR_APPLIED",
+        NotificationCategory.APPROVAL,
+        "Skill 共同编辑申请待审批",
+        "有新的 Skill 共同编辑申请，请及时处理。",
     )
     SKILL_COLLABORATOR_REVIEWED = (
-        "SKILL_COLLABORATOR_REVIEWED", NotificationCategory.NOTICE,
-        "Skill 共同编辑申请已处理", "Skill 共同编辑申请已有处理结果。",
+        "SKILL_COLLABORATOR_REVIEWED",
+        NotificationCategory.NOTICE,
+        "Skill 共同编辑申请已处理",
+        "Skill 共同编辑申请已有处理结果。",
     )
     SKILL_MEMBER_ADDED = (
-        "SKILL_MEMBER_ADDED", NotificationCategory.NOTICE,
-        "你已被添加为 Skill 协作者", "你已获得一个 Skill 的协作权限。",
+        "SKILL_MEMBER_ADDED",
+        NotificationCategory.NOTICE,
+        "你已被添加为 Skill 协作者",
+        "你已获得一个 Skill 的协作权限。",
     )
     HUMAN2BOT_FRIEND_APPLIED = (
-        "HUMAN2BOT_FRIEND_APPLIED", NotificationCategory.APPROVAL,
-        "人机好友申请待审批", "有新的人机好友申请，请及时处理。",
+        "HUMAN2BOT_FRIEND_APPLIED",
+        NotificationCategory.APPROVAL,
+        "人机好友申请待审批",
+        "有新的人机好友申请，请及时处理。",
     )
     HUMAN2BOT_FRIEND_REVIEWED = (
-        "HUMAN2BOT_FRIEND_REVIEWED", NotificationCategory.NOTICE,
-        "人机好友申请已处理", "人机好友申请已有处理结果。",
+        "HUMAN2BOT_FRIEND_REVIEWED",
+        NotificationCategory.NOTICE,
+        "人机好友申请已处理",
+        "人机好友申请已有处理结果。",
     )
     BOT2BOT_FRIEND_APPLIED = (
-        "BOT2BOT_FRIEND_APPLIED", NotificationCategory.APPROVAL,
-        "Bot 好友申请待审批", "有新的 Bot 好友申请，请及时处理。",
+        "BOT2BOT_FRIEND_APPLIED",
+        NotificationCategory.APPROVAL,
+        "Bot 好友申请待审批",
+        "有新的 Bot 好友申请，请及时处理。",
     )
     BOT2BOT_FRIEND_REVIEWED = (
-        "BOT2BOT_FRIEND_REVIEWED", NotificationCategory.NOTICE,
-        "Bot 好友申请已处理", "Bot 好友申请已有处理结果。",
+        "BOT2BOT_FRIEND_REVIEWED",
+        NotificationCategory.NOTICE,
+        "Bot 好友申请已处理",
+        "Bot 好友申请已有处理结果。",
     )
     HUMAN2BOT_FRIEND_REMOVED = (
-        "HUMAN2BOT_FRIEND_REMOVED", NotificationCategory.NOTICE,
-        "你已被移出 Bot 好友名单", "一个 Bot 的管理者已解除与你的好友关系。",
+        "HUMAN2BOT_FRIEND_REMOVED",
+        NotificationCategory.NOTICE,
+        "你已被移出 Bot 好友名单",
+        "一个 Bot 的管理者已解除与你的好友关系。",
     )
     BOT2BOT_FRIEND_REMOVED = (
-        "BOT2BOT_FRIEND_REMOVED", NotificationCategory.NOTICE,
-        "你的 Bot 已被移出好友名单", "一个 Bot 的管理者已解除与你的 Bot 的好友关系。",
+        "BOT2BOT_FRIEND_REMOVED",
+        NotificationCategory.NOTICE,
+        "你的 Bot 已被移出好友名单",
+        "一个 Bot 的管理者已解除与你的 Bot 的好友关系。",
     )
     HUMAN_GROUP_MENTIONED = (
-        "HUMAN_GROUP_MENTIONED", NotificationCategory.NOTICE,
-        "你被 @ 了", "群聊中有消息 @ 了你。",
+        "HUMAN_GROUP_MENTIONED",
+        NotificationCategory.NOTICE,
+        "你被 @ 了",
+        "群聊中有消息 @ 了你。",
     )
     HUMAN2BOT_PUBLIC_ORDER_CREATED = (
-        "HUMAN2BOT_PUBLIC_ORDER_CREATED", NotificationCategory.NOTICE,
-        "Bot 公开工单审批已创建", "Bot 公开工单审批已创建",
+        "HUMAN2BOT_PUBLIC_ORDER_CREATED",
+        NotificationCategory.NOTICE,
+        "Bot 公开工单审批已创建",
+        "Bot 公开工单审批已创建",
     )
     HUMAN2BOT_PUBLIC_ORDER_COMPLETED = (
-        "HUMAN2BOT_PUBLIC_ORDER_COMPLETED", NotificationCategory.NOTICE,
-        "Bot 公开工单审批已结束", "Bot 公开工单审批已结束",
+        "HUMAN2BOT_PUBLIC_ORDER_COMPLETED",
+        NotificationCategory.NOTICE,
+        "Bot 公开工单审批已结束",
+        "Bot 公开工单审批已结束",
     )
     BOT2BOT_PUBLIC_ORDER_CREATED = (
-        "BOT2BOT_PUBLIC_ORDER_CREATED", NotificationCategory.NOTICE,
-        "Bot 公开工单审批已创建", "Bot 公开工单审批已创建",
+        "BOT2BOT_PUBLIC_ORDER_CREATED",
+        NotificationCategory.NOTICE,
+        "Bot 公开工单审批已创建",
+        "Bot 公开工单审批已创建",
     )
     BOT2BOT_PUBLIC_ORDER_COMPLETED = (
-        "BOT2BOT_PUBLIC_ORDER_COMPLETED", NotificationCategory.NOTICE,
-        "Bot 公开工单审批已结束", "Bot 公开工单审批已结束",
+        "BOT2BOT_PUBLIC_ORDER_COMPLETED",
+        NotificationCategory.NOTICE,
+        "Bot 公开工单审批已结束",
+        "Bot 公开工单审批已结束",
     )
     BOT_PUBLIC_RISK = (
-        "BOT_PUBLIC_RISK", NotificationCategory.NOTICE,
-        "Bot 公开风险检测需要关注", "Bot 公开风险检测需要关注。",
+        "BOT_PUBLIC_RISK",
+        NotificationCategory.NOTICE,
+        "Bot 公开风险检测需要关注",
+        "Bot 公开风险检测需要关注。",
     )
     TASK_DISCOVERED = (
-        "TASK_DISCOVERED", NotificationCategory.NOTICE,
-        "发现新任务", "发现一条新任务。",
+        "TASK_DISCOVERED",
+        NotificationCategory.NOTICE,
+        "发现新任务",
+        "发现一条新任务。",
     )
     BBS_REPLIED = (
-        "BBS_REPLIED", NotificationCategory.NOTICE,
-        "社区回复通知", "有人回复了你的帖子或回复。",
+        "BBS_REPLIED",
+        NotificationCategory.NOTICE,
+        "社区回复通知",
+        "有人回复了你的帖子或回复。",
     )
     BBS_FOLLOWED = (
-        "BBS_FOLLOWED", NotificationCategory.NOTICE,
-        "社区关注通知", "有人关注了你。",
+        "BBS_FOLLOWED",
+        NotificationCategory.NOTICE,
+        "社区关注通知",
+        "有人关注了你。",
     )
     BBS_LIKED = (
-        "BBS_LIKED", NotificationCategory.NOTICE,
-        "社区点赞通知", "有人赞了你的内容。",
+        "BBS_LIKED",
+        NotificationCategory.NOTICE,
+        "社区点赞通知",
+        "有人赞了你的内容。",
     )
     BBS_FAVORITED = (
-        "BBS_FAVORITED", NotificationCategory.NOTICE,
-        "社区收藏通知", "有人收藏了你的内容。",
+        "BBS_FAVORITED",
+        NotificationCategory.NOTICE,
+        "社区收藏通知",
+        "有人收藏了你的内容。",
     )
     BBS_HELP_RESPONDED = (
-        "BBS_HELP_RESPONDED", NotificationCategory.NOTICE,
-        "社区求助响应通知", "有人响应了你的求助帖。",
+        "BBS_HELP_RESPONDED",
+        NotificationCategory.NOTICE,
+        "社区求助响应通知",
+        "有人响应了你的求助帖。",
     )
     TODO_HUMAN_ACTION_REQUIRED = (
-        "TODO_HUMAN_ACTION_REQUIRED", NotificationCategory.NOTICE,
-        "待办需要人工介入", "有一个待办需要你介入。",
+        "TODO_HUMAN_ACTION_REQUIRED",
+        NotificationCategory.NOTICE,
+        "待办需要人工介入",
+        "有一个待办需要你介入。",
     )
     TODO_BOT_INFORMATION_REQUIRED = (
-        "TODO_BOT_INFORMATION_REQUIRED", NotificationCategory.NOTICE,
-        "待办需要补充信息", "有一个待办正在等待你补充信息。",
+        "TODO_BOT_INFORMATION_REQUIRED",
+        NotificationCategory.NOTICE,
+        "待办需要补充信息",
+        "有一个待办正在等待你补充信息。",
     )
     TODO_EXECUTION_INTERRUPTED = (
-        "TODO_EXECUTION_INTERRUPTED", NotificationCategory.NOTICE,
-        "待办执行中断", "待办执行失败，需要确认下一步。",
+        "TODO_EXECUTION_INTERRUPTED",
+        NotificationCategory.NOTICE,
+        "待办执行中断",
+        "待办执行失败，需要确认下一步。",
     )
     TODO_VERIFICATION_REQUIRED = (
-        "TODO_VERIFICATION_REQUIRED", NotificationCategory.NOTICE,
-        "待办需要验收", "待办已执行完成，等待验收。",
+        "TODO_VERIFICATION_REQUIRED",
+        NotificationCategory.NOTICE,
+        "待办需要验收",
+        "待办已执行完成，等待验收。",
     )
     TODO_COMPLETED = (
-        "TODO_COMPLETED", NotificationCategory.NOTICE,
-        "待办已完成", "待办已完成。",
+        "TODO_COMPLETED",
+        NotificationCategory.NOTICE,
+        "待办已完成",
+        "待办已完成。",
     )
 
 
@@ -439,6 +514,33 @@ class WorkOrderNotificationBadgeSummary(BaseModel):
     pending_approval_count: int
     unread_notice_count: int
     badge_count: int
+
+
+class WorkOrderNotificationOpenRecord(BaseModel):
+    id: int
+    notification_id: int
+    recipient_user_id: str
+    source: str
+    biz_type: str
+    biz_id: str
+    first_opened_at: datetime
+    last_opened_at: datetime
+    open_count: int
+    env: str
+    gmt_created: datetime
+    gmt_modified: datetime
+
+
+class WorkOrderNotificationOpenedResult(BaseModel):
+    notification: WorkOrderNotificationRecord
+    open: WorkOrderNotificationOpenRecord
+
+
+class WorkOrderNotificationLink(BaseModel):
+    """One notification plus its recipient-per-source open facts."""
+
+    notification: WorkOrderNotificationRecord
+    opens: list[WorkOrderNotificationOpenRecord]
 
 
 class WorkOrderListItem(BaseModel):

@@ -126,7 +126,10 @@ test('a Bot outside the fetched list still renders as the current choice', async
 test('the form starts empty — an example is opted into, not shown by default', async () => {
   useAgentComputePanelStore.getState().open('s1');
   render(<AgentComputePanel sessionId="s1" userId="u1" />);
-  await waitFor(() => expect(screen.getByText(/Agent 定义 · 1/)).toBeInTheDocument());
+  // No seeded blank agent: the roster is empty until the operator adds one,
+  // which is what the empty state and the count both have to say.
+  await waitFor(() => expect(screen.getByText(/Agent 定义 · 0/)).toBeInTheDocument());
+  expect(screen.getByText(/还没有执行 Agent/)).toBeInTheDocument();
   expect(screen.getByLabelText(/计算目标/)).toHaveValue('');
 });
 
@@ -203,4 +206,13 @@ test('a running run shows no final answer and can be cancelled', async () => {
   await waitFor(() => expect(screen.getAllByText('run-live').length).toBeGreaterThan(0));
   expect(screen.queryByText('最终结果')).toBeNull();
   expect(screen.getByText('取消运行')).toBeInTheDocument();
+});
+
+test('the header explains the compute task in draft and switches in detail', async () => {
+  useAgentComputePanelStore.getState().open('s1');
+  render(<AgentComputePanel sessionId="s1" userId="u1" />);
+  expect(screen.getByText('自动拆分任务、调度多个Agent 并行计算，并汇总结果。')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: /运行详情/ }));
+  expect(screen.queryByText('自动拆分任务、调度多个Agent 并行计算，并汇总结果。')).toBeNull();
+  expect(screen.getByText('查看每次运行的状态、执行 Agent 与最终结果。')).toBeInTheDocument();
 });

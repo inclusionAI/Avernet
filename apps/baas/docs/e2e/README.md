@@ -22,7 +22,7 @@
 
 - **Test first, refactor later** — build coverage to create a safety net, then split large files
 - **Only create SPI/stub infrastructure when tests depend on it** — existing stubs cover most needs
-- **No premature refactoring** — tech-debt from `tests/architecture/TECH-DEBT-CHECKLIST.md` gets addressed AFTER coverage
+- **No premature refactoring** — existing debt recorded by the [architecture tests](../../tests/architecture/) gets addressed AFTER coverage
 
 ## How to Use This Plan
 

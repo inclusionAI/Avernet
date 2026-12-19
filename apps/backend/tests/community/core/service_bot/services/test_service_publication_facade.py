@@ -89,6 +89,7 @@ def deps():
         bot_service=Mock(),
         device_service=Mock(),
         eval_gate=AsyncMock(),
+        user_list_repo=Mock(),
     )
     values.bot_repo.get_by_id_and_owner.return_value = {
         "id": 10,
@@ -132,6 +133,7 @@ def deps():
         bot_service=values.bot_service,
         device_service=values.device_service,
         eval_gate=values.eval_gate,
+        user_list_repo=values.user_list_repo,
     )
     return values
 
@@ -428,6 +430,170 @@ def test_upgrade_publication_creates_and_projects_the_next_draft(deps, monkeypat
     )
 
 
+def test_can_rollback_projects_target_version_for_eligible_publication(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2, ext={"rollback_restored_from": None})
+    online.last_pub_id = 1
+    predecessor = record(1, PublishStatus.UPGRADED, version=1)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.side_effect = lambda rid: {2: online, 1: predecessor}.get(rid)
+    deps.publish_service.can_rollback.return_value = (True, "可以回滚")
+
+    result = deps.facade.can_rollback("bot-1", 2, actor_id="admin", owner_id="owner")
+
+    assert result == {
+        "can_rollback": True,
+        "target_publish_id": 1,
+        "target_version": 1,
+    }
+    deps.publish_service.can_rollback.assert_called_once_with(2)
+
+
+def test_can_rollback_reports_reason_when_ineligible(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(1, PublishStatus.SUCCESS, version=1)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.can_rollback.return_value = (False, "没有可回滚的目标版本")
+
+    result = deps.facade.can_rollback("bot-1", 1, actor_id="admin", owner_id="owner")
+
+    assert result == {"can_rollback": False, "reason": "没有可回滚的目标版本"}
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_delegates_to_domain_service(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+        }
+    )
+
+    result = await deps.facade.rollback_publish(
+        "bot-1", 2, actor_id="admin", owner_id="owner"
+    )
+
+    assert result["target_publish_id"] == 1
+    deps.publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_delegates_failed_publication_to_domain(
+    deps, monkeypatch
+):
+    """FAILED(online 灰度失败)须透传给 domain 六条件裁决,由 domain 挡
+    verify 失败(source_status=BUILT)。facade 不在 seam 层复制状态过滤。"""
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    failed = record(2, PublishStatus.FAILED, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.publish_service.rollback_publish = AsyncMock(
+        return_value={
+            "rolled_back_publish_id": 2,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+        }
+    )
+
+    result = await deps.facade.rollback_publish(
+        "bot-1", 2, actor_id="admin", owner_id="owner"
+    )
+
+    assert result["target_publish_id"] == 1
+    deps.publish_service.rollback_publish.assert_awaited_once_with(
+        publish_id=2, operator="admin"
+    )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_rejects_non_rollbackable_status_publication(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    draft = record(2, PublishStatus.DRAFT, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = draft
+    deps.publish_service.rollback_publish = AsyncMock()
+
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.rollback_publish(
+            "bot-1", 2, actor_id="admin", owner_id="owner"
+        )
+    deps.publish_service.rollback_publish.assert_not_awaited()
+
+
+async def _rollback_with_domain_failure(deps, monkeypatch, failure):
+    """Drive rollback_publish into its try block (SUCCESS record) then raise ``failure``."""
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    online = record(2, PublishStatus.SUCCESS, version=2)
+    deps.collaborator_service.get_permission_level.return_value = PermissionLevel.ADMIN
+    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_service.rollback_publish = AsyncMock(side_effect=failure)
+    return await deps.facade.rollback_publish("bot-1", 2, actor_id="admin", owner_id="owner")
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_domain_not_found_to_conflict(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        PublishNotFoundError, PublishStatusInvalidError,
+    )
+    for failure in (PublishNotFoundError("gone"), PublishStatusInvalidError("bad state")):
+        with pytest.raises(ServicePublicationConflictError):
+            await _rollback_with_domain_failure(deps, monkeypatch, failure)
+        # Reset for the next iteration so get_by_id.return_value stays single.
+        deps.publish_service.rollback_publish = AsyncMock()
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_publish_service_error_to_conflict(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        BotPublishServiceError,
+    )
+    with pytest.raises(ServicePublicationConflictError):
+        await _rollback_with_domain_failure(
+            deps, monkeypatch, BotPublishServiceError("flip failed")
+        )
+
+
+@pytest.mark.asyncio
+async def test_rollback_publish_maps_flow_service_error_to_upstream(deps, monkeypatch):
+    from agentclaw.community.core.service_bot.services.publish_flow_service import (
+        PublishFlowServiceError,
+    )
+    with pytest.raises(ServiceContainerUpstreamError):
+        await _rollback_with_domain_failure(
+            deps, monkeypatch, PublishFlowServiceError("deploy submit failed")
+        )
+
+
 def test_upgrade_publication_rejects_a_publication_from_another_bot(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
@@ -465,19 +631,25 @@ def test_upgrade_publication_rejects_member_permission(deps):
     deps.publish_service.upgrade_publish.assert_not_called()
 
 
-def test_get_publish_progress_prefers_online_baas_workflow(deps, monkeypatch):
+def test_get_publish_progress_prefers_restart_workflow_for_online_stage(
+    deps, monkeypatch
+):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
     )
-    online = record(
+    # An online-stage publication mid-restart: the original release workflow
+    # (7701) still sits in ext["publish"]["online"] while the restart's fresh
+    # workflow (7702) is in ext["restart"]["online"]. Progress must follow the
+    # restart workflow, not the stale release one.
+    restarted = record(
         1,
-        PublishStatus.VALIDATING,
-        ext={"publish": {"online": 7701, "verify": 7700}},
+        PublishStatus.SUCCESS,
+        ext={"publish": {"online": 7701}, "restart": {"online": 7702}},
     )
-    deps.publish_repo.get_by_id.return_value = online
+    deps.publish_repo.get_by_id.return_value = restarted
     deps.flow_service.get_baas_publish_progress.return_value = {
-        "publish_id": 7701,
+        "publish_id": 7702,
         "status": "ACTIVE",
         "overall_progress": {"progress_percentage": 50},
     }
@@ -489,19 +661,26 @@ def test_get_publish_progress_prefers_online_baas_workflow(deps, monkeypatch):
         owner_id="owner",
     )
 
-    assert result["publish_id"] == 7701
+    assert result["publish_id"] == 7702
     deps.flow_service.get_baas_publish_progress.assert_called_once_with(
-        baas_publish_id=7701,
+        baas_publish_id=7702,
         include_devices=True,
     )
 
 
-def test_get_publish_progress_falls_back_to_verify_workflow(deps, monkeypatch):
+def test_get_publish_progress_verify_track_reads_only_verify(deps, monkeypatch):
     monkeypatch.setattr(
         "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
         lambda: "dev",
     )
-    verifying = record(1, PublishStatus.VALIDATING, ext={"publish": {"verify": 6600}})
+    # VALIDATING is on the verify track — only the verify workflow is read even
+    # when an online workflow also exists (e.g. a prior online release on the
+    # same record). Reading online here would surface the wrong stage.
+    verifying = record(
+        1,
+        PublishStatus.VALIDATING,
+        ext={"publish": {"online": 7701, "verify": 6600}},
+    )
     deps.publish_repo.get_by_id.return_value = verifying
 
     deps.facade.get_publish_progress(
@@ -517,6 +696,145 @@ def test_get_publish_progress_falls_back_to_verify_workflow(deps, monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "status",
+    [PublishStatus.BUILDING, PublishStatus.BUILT, PublishStatus.VALIDATE_PUB],
+)
+def test_get_publish_progress_verify_track_statuses_read_verify(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
+        include_devices=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "status",
+    [PublishStatus.SUCCESS, PublishStatus.UPGRADED, PublishStatus.ONLINE_PUB],
+)
+def test_get_publish_progress_online_track_statuses_read_online(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"online": 7701, "verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+@pytest.mark.parametrize("status", [PublishStatus.FAILED, PublishStatus.RELEASED])
+def test_get_publish_progress_failed_or_released_prefers_online_then_verify(
+    deps, monkeypatch, status
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # FAILED/RELEASED lost stage identity: probe online first, fall back to verify.
+    with_online_and_verify = record(
+        1, status, ext={"publish": {"online": 7701, "verify": 6600}}
+    )
+    deps.publish_repo.get_by_id.return_value = with_online_and_verify
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+    # Same status, only verify present → fall back to verify.
+    deps.flow_service.get_baas_publish_progress.reset_mock()
+    deps.publish_repo.get_by_id.return_value = record(
+        1, status, ext={"publish": {"verify": 6600}}
+    )
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6600,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_falls_back_to_publish_when_no_restart_workflow(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # No in-flight restart: ext["restart"] missing/empty → read ext["publish"]
+    # for the resolved stage.
+    published = record(
+        1,
+        PublishStatus.SUCCESS,
+        ext={"publish": {"online": 7701}},
+    )
+    deps.publish_repo.get_by_id.return_value = published
+
+    deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=7701,
+        include_devices=True,
+    )
+
+
+def test_get_publish_progress_restarts_verify_stage_prefers_restart_workflow(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # VALIDATING → verify stage; restart on verify must win over the original
+    # verify release workflow.
+    restarted = record(
+        1,
+        PublishStatus.VALIDATING,
+        ext={"publish": {"verify": 6600}, "restart": {"verify": 6601}},
+    )
+    deps.publish_repo.get_by_id.return_value = restarted
+
+    deps.facade.get_publish_progress(
+        "bot-1",
+        1,
+        actor_id="member",
+        owner_id="owner",
+    )
+
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=6601,
+        include_devices=True,
+    )
+
+
 def test_get_publish_progress_rejects_publication_without_baas_workflow(
     deps, monkeypatch
 ):
@@ -526,6 +844,32 @@ def test_get_publish_progress_rejects_publication_without_baas_workflow(
     )
     deps.publish_repo.get_by_id.return_value = record(
         1, PublishStatus.DRAFT, ext={"publish": {}}
+    )
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress(
+            "bot-1",
+            1,
+            actor_id="member",
+            owner_id="owner",
+        )
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
+def test_get_publish_progress_rejects_when_no_workflow_in_either_layer(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    # Neither the restart nor the publish layer carries an online or verify
+    # workflow id — 409, the BaaS query is never issued. (A status that does
+    # resolve a stage but lacks the workflow id, e.g. a pre-release FAILED,
+    # hits this same branch.)
+    deps.publish_repo.get_by_id.return_value = record(
+        1, PublishStatus.VALIDATING, ext={"publish": {}, "restart": {}}
     )
 
     with pytest.raises(ServicePublicationConflictError):
@@ -1359,6 +1703,42 @@ def test_reset_failed_to_draft_reuses_generic_service_with_exact_entity(deps):
     deps.lock_service.get_lock_info.assert_called_once_with("bot-1", "entity-1", "new-owner")
 
 
+def test_reset_failed_to_draft_purges_stale_stage_refs(deps):
+    """回退草稿须清掉残留的 stage 发布引用(publish/restart)。
+
+    否则下次推进到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
+    progress_stage_order 探测到 ext["publish"]["verify"] 的上一轮 BaaS
+    发布 id,前端会暂时查到老的脏发布id进度。binding 保留(复用设备)。
+    """
+    deps.bot_repo.get_by_id_and_entity.return_value = {
+        "id": 10, "bot_id": "bot-1", "entity_id": "entity-1",
+        "owner_id": "owner", "bot_type": "service", "env": "dev",
+    }
+    original = {
+        "source_status": "online_pub",
+        "publish": {"verify": 111, "online": 222},
+        "restart": {"verify": 333, "online": 444},
+        "binding": {"verify": "b-1"},
+    }
+    failed = record(91, PublishStatus.FAILED, version=3, ext=original)
+    deps.publish_repo.get_by_source_bot_and_version.return_value = failed
+    deps.publish_repo.list_by_source_bot.return_value = [failed]
+    deps.publish_service.update_publish_status_with_ext.return_value = record(
+        91, PublishStatus.DRAFT, version=3
+    )
+
+    deps.facade.reset_failed_to_draft("bot-1", 3, actor_id="actor", entity_id="entity-1")
+
+    args = deps.publish_service.update_publish_status_with_ext.call_args.kwargs
+    # 只清对应 stage(失败前 source_status=online_pub → online)的引用,
+    # 另一 stage(verify)的数据不动。
+    assert args["ext"]["publish"] == {"verify": 111}
+    assert args["ext"]["restart"] == {"verify": 333}
+    assert args["ext"]["binding"] == {"verify": "b-1"}
+    # expected_ext 是写前快照,原引用仍在,供 CAS 乐观锁比对。
+    assert args["expected_ext"]["publish"] == {"verify": 111, "online": 222}
+
+
 @pytest.mark.parametrize("case", ["missing", "wrong-bot", "wrong-env", "draft", "race", "denied", "locked", "personal"])
 def test_reset_failed_to_draft_refuses_without_unrelated_write(deps, case):
     deps.bot_repo.get_by_id_and_entity.return_value = {
@@ -1424,3 +1804,418 @@ def test_reset_failed_to_draft_refuses_stale_publication_without_write(deps):
         newer, level=PermissionLevel.OWNER, all_records=[stale, newer]
     )
     assert "reset_to_draft" not in latest_actions  # 新记录非 failed，本就不下发
+
+
+def _setup_scale_deps(
+    deps,
+    *,
+    bot_ext=None,
+    capacity="32",
+    supports_scale=True,
+    has_success=True,
+    has_binding=True,
+    bot_type="service",
+    permission=PermissionLevel.ADMIN,
+):
+    from agentclaw.community.core.user_list.models import UserListEntry
+    from agentclaw.community.core.user_list.server_managed import (
+        SERVICE_BOT_SCALE_USER_LIST_TYPE,
+    )
+
+    bot = {
+        "id": 10,
+        "bot_id": "bot-1",
+        "entity_id": "entity-1",
+        "owner_id": "owner-current",
+        "bot_type": bot_type,
+        "active_engine": "teclaw" if not supports_scale else "openclaw",
+        "env": "dev",
+        "ext": bot_ext,
+    }
+    deps.bot_repo.get_by_id_and_entity.return_value = bot
+    deps.collaborator_service.get_permission_level.return_value = permission
+    deps.flow_service.provider_behavior.return_value = SimpleNamespace(
+        supports_scale=supports_scale
+    )
+    deps.flow_service.scale_bot = AsyncMock(
+        return_value={
+            "success": True,
+            "publish_id": 50,
+            "bot_uuid": "BOT-UUID-1",
+            "target_count": 3,
+            "baas_publish_id": 700,
+        }
+    )
+    if has_success:
+        pub = record(
+            50,
+            PublishStatus.SUCCESS,
+            version=2,
+            ext={"binding": {"online": 88}} if has_binding else {},
+        )
+        deps.publish_repo.list_by_source_bot.return_value = [pub]
+    else:
+        deps.publish_repo.list_by_source_bot.return_value = [
+            record(49, PublishStatus.DRAFT, version=1)
+        ]
+    deps.publish_service.get_device_binding_by_id.return_value = (
+        SimpleNamespace(id=88, device_id="BOT-UUID-1") if has_binding else None
+    )
+    deps.user_list_repo.get_entry.return_value = (
+        UserListEntry(
+            entity_id="bot-1:entity-1",
+            subject_type="bot",
+            bot_type="service",
+            user_list_type=SERVICE_BOT_SCALE_USER_LIST_TYPE,
+            env="dev",
+            business_ext=f'{{"capacity": "{capacity}"}}' if capacity is not None else None,
+        )
+        if capacity is not None
+        else None
+    )
+    return bot
+
+
+@pytest.mark.asyncio
+async def test_scale_service_bot_preserves_sibling_config_fields_and_returns_result(
+    deps, monkeypatch
+):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={
+            "service_bot_config": {
+                "device_count": 1,
+                "cpu": "8",
+                "memory": "16",
+                "disk": "100",
+                "should_approval": True,
+            }
+        },
+        capacity="32",
+    )
+
+    result = await deps.facade.scale_service_bot(
+        "bot-1", 4, actor_id="admin-1", entity_id="entity-1"
+    )
+
+    assert result == {
+        "bot_id": "bot-1",
+        "entity_id": "entity-1",
+        "publication_id": 50,
+        "bot_uuid": "BOT-UUID-1",
+        "target_count": 4,
+        "per_instance_cpu": 8,
+        "cpu_source": "bot_config",
+        "required_cpu": 32,
+        "capacity_cpu": 32,
+        "baas_publish_id": 700,
+        "accepted": True,
+    }
+    deps.bot_service.update_bot_ext.assert_called_once_with(
+        "bot-1",
+        "owner-current",
+        {
+            "service_bot_config": {
+                "device_count": 4,
+                "cpu": "8",
+                "memory": "16",
+                "disk": "100",
+                "should_approval": True,
+            }
+        },
+    )
+    deps.flow_service.scale_bot.assert_awaited_once_with(
+        publish_id=50, operator="admin-1"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "expected_exc"),
+    [
+        ("non_service", ServicePublicationUnsupportedError),
+        ("teclaw", ServicePublicationUnsupportedError),
+        ("member_only", ServicePublicationNotFoundError),
+        ("no_success", ServicePublicationConflictError),
+        ("no_binding", ServicePublicationConflictError),
+        ("no_whitelist", "not_allowed"),
+        ("over_capacity", "capacity_exceeded"),
+    ],
+)
+async def test_scale_service_bot_preflight_blocks_before_writing_bot_ext(
+    deps, monkeypatch, case, expected_exc
+):
+    from agentclaw.community.core.service_bot.errors import (
+        ServiceBotScaleCapacityExceededError,
+        ServiceBotScaleNotAllowedError,
+    )
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={"service_bot_config": {"device_count": 1, "cpu": "8"}},
+        bot_type="personal" if case == "non_service" else "service",
+        supports_scale=case != "teclaw",
+        permission=PermissionLevel.MEMBER if case == "member_only" else PermissionLevel.ADMIN,
+        has_success=case != "no_success",
+        has_binding=case != "no_binding",
+        capacity=None if case == "no_whitelist" else ("16" if case == "over_capacity" else "32"),
+    )
+    exc_type = (
+        ServiceBotScaleNotAllowedError
+        if expected_exc == "not_allowed"
+        else (
+            ServiceBotScaleCapacityExceededError
+            if expected_exc == "capacity_exceeded"
+            else expected_exc
+        )
+    )
+
+    with pytest.raises(exc_type):
+        await deps.facade.scale_service_bot(
+            "bot-1", 3, actor_id="admin-1", entity_id="entity-1"
+        )
+    deps.bot_service.update_bot_ext.assert_not_called()
+    deps.flow_service.scale_bot.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_scale_service_bot_compensates_previous_device_count_and_translates_conflict(
+    deps, monkeypatch
+):
+    from agentclaw.community.core.service_bot.services.baas_service import (
+        BaasServiceError,
+    )
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={"service_bot_config": {"device_count": 1, "cpu": "8", "memory": "16"}},
+        capacity="32",
+    )
+    deps.flow_service.scale_bot = AsyncMock(
+        side_effect=BaasServiceError(
+            "Target count equals current count (3), no scaling needed"
+        )
+    )
+
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 3, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    assert deps.bot_service.update_bot_ext.call_count == 2
+    assert deps.bot_service.update_bot_ext.call_args_list[1].args == (
+        "bot-1",
+        "owner-current",
+        {"service_bot_config": {"device_count": 1, "cpu": "8", "memory": "16"}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_scale_service_bot_compensates_by_deleting_absent_device_count_and_raises_502(
+    deps, monkeypatch
+):
+    from agentclaw.community.core.service_bot.errors import ServicePublishUpstreamError
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={"service_bot_config": {"cpu": "8"}},
+        capacity="32",
+    )
+    deps.flow_service.scale_bot = AsyncMock(side_effect=RuntimeError("baas timeout"))
+
+    with pytest.raises(ServicePublishUpstreamError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    assert deps.bot_service.update_bot_ext.call_count == 2
+    restored_payload = deps.bot_service.update_bot_ext.call_args_list[1].args[2]
+    assert restored_payload == {"service_bot_config": {"cpu": "8"}}
+    assert "device_count" not in restored_payload["service_bot_config"]
+
+
+@pytest.mark.asyncio
+async def test_scale_service_bot_compensation_failure_does_not_mask_original_error(
+    deps, monkeypatch, caplog
+):
+    import logging
+    from agentclaw.community.core.service_bot.errors import ServicePublishUpstreamError
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={"service_bot_config": {"device_count": 1, "cpu": "4"}},
+        capacity="32",
+    )
+    deps.flow_service.scale_bot = AsyncMock(side_effect=RuntimeError("upstream 503"))
+    deps.bot_service.update_bot_ext.side_effect = [None, RuntimeError("db write fail")]
+
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(ServicePublishUpstreamError):
+            await deps.facade.scale_service_bot(
+                "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+            )
+    assert "service_publication.scale.compensate_failed" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_scale_service_bot_edge_cases_http_conflicts_missing_repo_and_publish_id(
+    deps, monkeypatch
+):
+    import httpx
+    from agentclaw.community.core.service_bot.errors import (
+        ServiceBotScaleNotAllowedError,
+        ServicePublishUpstreamError,
+    )
+    from agentclaw.community.core.service_bot.services.publish_exceptions import (
+        PublishStatusInvalidError,
+    )
+
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin.get_current_env",
+        lambda: "dev",
+    )
+    _setup_scale_deps(
+        deps,
+        bot_ext={"service_bot_config": {"device_count": 1, "cpu": "4"}},
+        capacity="32",
+    )
+
+    # 1) Missing binding record or missing device_id on online binding -> 409 before write
+    deps.publish_service.get_device_binding_by_id.return_value = None
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+    deps.publish_service.get_device_binding_by_id.return_value = SimpleNamespace(
+        id=88, device_id=""
+    )
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+    deps.bot_service.update_bot_ext.assert_not_called()
+    deps.publish_service.get_device_binding_by_id.return_value = SimpleNamespace(
+        id=88, device_id="BOT-UUID-1"
+    )
+
+    # 2) user_list_repo missing -> fail-closed 403
+    deps.facade._user_list_repo = None
+    with pytest.raises(ServiceBotScaleNotAllowedError) as exc_repo:
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+    assert exc_repo.value.reason == "repository_not_configured"
+    deps.facade._user_list_repo = deps.user_list_repo
+
+    # 2) PublishStatusInvalidError -> 409 Conflict
+    deps.flow_service.scale_bot = AsyncMock(side_effect=PublishStatusInvalidError("bad"))
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    # 3) httpx.HTTPStatusError 409 & 400 conflict -> 409 Conflict
+    req = httpx.Request("POST", "http://baas.test/scale")
+    resp_409 = httpx.Response(409, text="in flight", request=req)
+    deps.flow_service.scale_bot = AsyncMock(
+        side_effect=httpx.HTTPStatusError("409", request=req, response=resp_409)
+    )
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    resp_400_conflict = httpx.Response(400, text="Target count equals current count", request=req)
+    deps.flow_service.scale_bot = AsyncMock(
+        side_effect=httpx.HTTPStatusError("400", request=req, response=resp_400_conflict)
+    )
+    with pytest.raises(ServicePublicationConflictError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    resp_500 = httpx.Response(500, text="internal", request=req)
+    deps.flow_service.scale_bot = AsyncMock(
+        side_effect=httpx.HTTPStatusError("500", request=req, response=resp_500)
+    )
+    with pytest.raises(ServicePublishUpstreamError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    # 4) Missing baas_publish_id -> compensate and raise 502
+    deps.flow_service.scale_bot = AsyncMock(return_value={"success": True})
+    with pytest.raises(ServicePublishUpstreamError):
+        await deps.facade.scale_service_bot(
+            "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+        )
+
+    # 5) Nested data.publish_id fallback works
+    deps.flow_service.scale_bot = AsyncMock(
+        return_value={"success": True, "data": {"publish_id": 777}}
+    )
+    ok = await deps.facade.scale_service_bot(
+        "bot-1", 2, actor_id="admin-1", entity_id="entity-1"
+    )
+    assert ok["baas_publish_id"] == 777
+
+
+def test_retry_failed_devices_resolves_publication_and_uses_authorized_actor(deps):
+    deps.publish_repo.get_by_id.return_value = record(7, PublishStatus.FAILED)
+    expected = {"publication_id": 7, "baas_publish_id": 81, "accepted_count": 1}
+    deps.flow_service.retry_failed_devices.return_value = expected
+    value = deps.facade.retry_failed_devices("bot-1", 7, actor_id="member", owner_id="owner")
+    assert value == expected
+    deps.flow_service.retry_failed_devices.assert_called_once_with(7, operator="member", max_manual_retries=3)
+
+
+@pytest.mark.parametrize("fields", [{"source_bot_pk": 999}, {"source_bot_id": "other"}, {"env": "prod"}])
+def test_retry_failed_devices_rejects_foreign_publication_before_flow(deps, fields):
+    deps.publish_repo.get_by_id.return_value = record(7, PublishStatus.FAILED, **fields)
+    with pytest.raises(ServicePublicationNotFoundError):
+        deps.facade.retry_failed_devices("bot-1", 7, actor_id="owner", owner_id="owner")
+    deps.flow_service.retry_failed_devices.assert_not_called()

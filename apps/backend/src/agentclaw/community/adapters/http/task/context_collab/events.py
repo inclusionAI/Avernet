@@ -12,7 +12,7 @@ from agentclaw.community.api.task.rollout_progress_service import (
     RolloutProgressServiceProtocol,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
-    ProgressEvent,
+    parse_rollout_event,
 )
 from agentclaw.community.adapters.http.task.product_body_limits import (
     ProductBodyLimitRoute,
@@ -61,7 +61,7 @@ async def report_progress(
     )
     try:
         result = await service.report_internal(
-            ProgressEvent.from_dict(private_body.event),
+            parse_rollout_event(private_body.event),
             private_body.request_id,
         )
     except Exception as exc:

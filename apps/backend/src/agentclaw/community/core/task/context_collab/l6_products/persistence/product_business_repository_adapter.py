@@ -27,6 +27,7 @@ from agentclaw.community.core.task.context_collab.l5_methods.method_composition 
     MethodCompositionEdge,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CurrentColletView,
     RuntimeSnapshot,
     SessionRoute,
     StageRecord,
@@ -114,6 +115,9 @@ class ProductBusinessRepositoryAdapter:
         history = self.business.get_collet(collet_id, context)
         profile = self.business.get_profile(history.collet.profile_id).definition
         return self._snapshot(profile, history)
+
+    def get_current_collet(self, collet_id: int) -> CurrentColletView:
+        return self.business.get_current_collet(collet_id, current_actor_context())
 
     def locate(self, identity: int, kind: str) -> RuntimeSnapshot:
         context = current_actor_context()
@@ -282,6 +286,21 @@ class ProductBusinessRepositoryAdapter:
 
     def finish_intent(self, identity: int, state: str, fence: str = ""):
         self.business.finish_intent(identity, state, fence)
+
+    def get_open_clarification(self, stage_rollout_id: int):
+        return self.business.get_open_clarification(stage_rollout_id)
+
+    def list_clarifications(self, stage_rollout_ids: tuple[int, ...]):
+        return self.business.list_clarifications(stage_rollout_ids)
+
+    def open_clarification(self, snapshot, revision, **kwargs):
+        return self.business.open_clarification(snapshot, revision, **kwargs)
+
+    def record_clarification_result(self, **kwargs):
+        return self.business.record_clarification_result(**kwargs)
+
+    def close_clarification(self, snapshot, revision, **kwargs):
+        return self.business.close_clarification(snapshot, revision, **kwargs)
 
     def record_cancellation(
         self, stage_id: int, state: str, revision: int | None = None

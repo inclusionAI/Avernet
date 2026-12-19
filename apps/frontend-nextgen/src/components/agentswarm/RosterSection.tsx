@@ -92,9 +92,10 @@ export function RosterSection({
             <h3 className="text-sm font-semibold">Agent 定义 · {draft.refs.length}</h3>
             <div className="flex items-center gap-2">
               {/* PRD §3: one 添加 Agent menu offering 空白创建 / 我的 Agent 库 / 空间
-                  Bot / 专家市场. The latter three open one shared picker; the two
-                  catalogues are listed but disabled in this milestone rather
-                  than omitted, so the shape stays visible. */}
+                  Bot / 专家市场. The latter three open one shared picker, each
+                  starting on its own source. All three are live: 专家市场 was a
+                  disabled placeholder until the expert export landed, and
+                  leaving this item disabled kept the picker tab unreachable. */}
               <DropdownMenu open={addMenuOpen} onOpenChange={setAddMenuOpen}>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" size="sm" variant="outline">
@@ -131,7 +132,13 @@ export function RosterSection({
                   >
                     我的 Bot
                   </DropdownMenuItem>
-                  <DropdownMenuItem disabled title="专家市场本期暂未开放">
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setAddMenuOpen(false);
+                      setPickerSource('market');
+                      setPickerOpen(true);
+                    }}
+                  >
                     专家市场
                   </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -146,7 +153,7 @@ export function RosterSection({
           </div>
 
           <p className="text-xs leading-5 text-muted-foreground">
-            Agent 定义构成可用池，实际启动数由编排决定。空白新建的 Agent 会在提交时先保存到「我的 Agent 库」，再以定义引用提交。
+            Agent 定义构成可用池，实际启动数由编排决定。空白创建的 Agent 会在提交时先保存到「我的 Agent 库」，再以定义引用提交。
           </p>
 
           <AgentEditor

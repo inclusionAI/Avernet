@@ -5,6 +5,8 @@ import { Bot, CircleStop, LoaderCircle, User } from 'lucide-react';
 import { useState } from 'react';
 import {
   formatInteractionTime,
+  INTERACTION_RESPONSE_CLASSES,
+  INTERACTION_RESPONSE_LABELS,
   INTERACTION_STATE_CLASSES,
   INTERACTION_STATE_LABELS,
   TODO_ASSISTANT_NAME,
@@ -13,12 +15,14 @@ import {
 interface InteractionMessageProps {
   interaction: TodoProductInteraction;
   blocking: boolean;
+  canStop: boolean;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
 }
 
 export function InteractionMessage({
   interaction,
   blocking,
+  canStop,
   onCancel,
 }: InteractionMessageProps) {
   const isStopRequest = interaction.kind === 'stop_request';
@@ -91,8 +95,8 @@ export function InteractionMessage({
               <Badge className="border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
                 助手
               </Badge>
-              <Badge className="border border-border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                {interaction.response.type}
+              <Badge className={cn('border px-1.5 py-0.5 text-[10px]', INTERACTION_RESPONSE_CLASSES[interaction.response.type])}>
+                {INTERACTION_RESPONSE_LABELS[interaction.response.type]}
               </Badge>
               <time dateTime={interaction.updatedAt} className="text-xs text-muted-foreground/70">
                 {formatInteractionTime(interaction.updatedAt)}
@@ -117,16 +121,18 @@ export function InteractionMessage({
                 <LoaderCircle className="size-2.5 animate-spin" aria-hidden />
                 执行中
               </Badge>
-              <Button
-                type="button"
-                variant="outline"
-                className="h-6 rounded-md border-destructive px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
-                loading={canceling}
-                leftIcon={<CircleStop className="size-3" aria-hidden />}
-                onClick={() => void cancelInteraction()}
-              >
-                终止
-              </Button>
+              {canStop ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-6 rounded-md border-destructive px-2 text-[11px] text-destructive hover:bg-destructive hover:text-destructive-foreground"
+                  loading={canceling}
+                  leftIcon={<CircleStop className="size-3" aria-hidden />}
+                  onClick={() => void cancelInteraction()}
+                >
+                  终止
+                </Button>
+              ) : null}
             </div>
             <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground">
               待办助手正在处理，返回前暂不能继续发送。

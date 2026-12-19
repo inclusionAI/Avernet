@@ -15,6 +15,10 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoBotScopeError,
+    TodoBotTeamArchiveForbiddenError,
+    TodoBotTeamAutoImportUseError,
+    TodoBotTeamEditForbiddenError,
+    TodoTemplateNotFoundError,
     TodoTemplateValidationError,
 )
 from agentclaw.community.core.task.todos.services.todo_bot_team_service import (
@@ -55,6 +59,7 @@ def _bot_team_definition(name: str = "Coding delivery") -> BotTeamDefinition:
                 bot_ids=("bot_requirement",),
                 approval_required=False,
                 completion_gate="需求理解和验收项完整",
+                stage_instruction="执行前先阅读需求原文并保留待澄清问题。",
             ),
             BotTeamNode(
                 code="simulator_verification",
@@ -224,6 +229,33 @@ class _Bots:
         ]
 
 
+class _TemplateRepository:
+    def __init__(self, version: TodoTemplateVersionRecord | None = None) -> None:
+        self.version = version
+        self.calls: list[dict[str, Any]] = []
+
+    def get_version(
+        self,
+        *,
+        template_id: str,
+        template_version_id: str,
+    ) -> TodoTemplateVersionRecord:
+        self.calls.append(
+            {
+                "template_id": template_id,
+                "template_version_id": template_version_id,
+            }
+        )
+        version = self.version
+        if (
+            version is None
+            or version.template_id != template_id
+            or version.template_version_id != template_version_id
+        ):
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return version
+
+
 class _Templates:
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
@@ -337,6 +369,16 @@ class _Templates:
         return self.template
 
 
+class _AutoImports:
+    def __init__(self, rules=()) -> None:
+        self.rules = tuple(rules)
+        self.calls: list[dict[str, Any]] = []
+
+    def list_rules(self, **kwargs):
+        self.calls.append(kwargs)
+        return self.rules
+
+
 class _Profiles:
     def __init__(self) -> None:
         self.next_id = 100
@@ -351,23 +393,65 @@ class _Profiles:
         return SimpleNamespace(id=profile_id)
 
 
-def _service(*, available_bots: bool = True):
+def _service(*, available_bots: bool = True, auto_import_rules: tuple[Any, ...] = ()):
     templates = _Templates()
     access = _Access()
     bots = _Bots(available=available_bots)
+    auto_imports = _AutoImports(auto_import_rules)
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         access,
         bots,
+        auto_imports,
         _Profiles(),
         TodoBotTeamProductCompositionFactory(),
     )
-    return service, templates, access, bots
+    return service, templates, access, bots, auto_imports
+
+
+def test_get_pinned_revision_reads_repository_without_space_membership() -> None:
+    version = replace(
+        _version(
+            definition=TodoBotTeamService._to_template_definition(_bot_team_definition())
+        ),
+        product_profile_id=55,
+    )
+    templates = _Templates()
+    runtime_versions = _TemplateRepository(version)
+    access = _Access()
+    service = TodoBotTeamService(
+        templates,
+        runtime_versions,
+        access,
+        _Bots(),
+        _AutoImports(),
+        _Profiles(),
+        TodoBotTeamProductCompositionFactory(),
+    )
+
+    revision = service.get_pinned_bot_team_revision(
+        bot_team_id="todo_tpl_1",
+        bot_team_revision_id="todo_tplv_1",
+    )
+
+    assert revision.bot_team_revision_id == "todo_tplv_1"
+    assert revision.product_profile_id == 55
+    assert revision.nodes == _bot_team_definition().nodes
+    assert runtime_versions.calls == [
+        {
+            "template_id": "todo_tpl_1",
+            "template_version_id": "todo_tplv_1",
+        }
+    ]
+    # Runtime reads are independent of Human Space membership.
+    assert access.calls == []
+    assert templates.calls == []
 
 
 @pytest.mark.asyncio
 async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> None:
-    service, templates, access, bots = _service()
+    service, templates, access, bots, _auto_imports = _service()
 
     detail = await service.create_bot_team(
         space_id=7,
@@ -403,6 +487,10 @@ async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> N
         created_definition.stages[1].completion_condition
         == "Simulator 验证通过并给出结论"
     )
+    assert (
+        created_definition.stages[0].stage_instruction
+        == "执行前先阅读需求原文并保留待澄清问题。"
+    )
     assert [call["operation"] for call in templates.calls] == [
         "create_template",
         "publish_product_version",
@@ -414,7 +502,7 @@ async def test_create_bot_team_expands_nodes_and_publishes_first_revision() -> N
 async def test_update_bot_team_publishes_new_revision_without_mutating_old_revision() -> (
     None
 ):
-    service, templates, _access, _bots = _service()
+    service, templates, _access, _bots, _auto_imports = _service()
     await service.create_bot_team(
         space_id=7,
         actor_id="admin_1",
@@ -443,7 +531,7 @@ async def test_update_bot_team_publishes_new_revision_without_mutating_old_revis
 
 @pytest.mark.asyncio
 async def test_list_and_archive_keep_product_names_while_reusing_template_ids() -> None:
-    service, templates, _access, _bots = _service()
+    service, templates, _access, _bots, _auto_imports = _service()
     await service.create_bot_team(
         space_id=7,
         actor_id="admin_1",
@@ -470,8 +558,51 @@ async def test_list_and_archive_keep_product_names_while_reusing_template_ids() 
     assert templates.calls[-1]["operation"] == "archive_template"
 
 
+@pytest.mark.asyncio
+async def test_update_rejects_non_creator_before_mutating_revisions() -> None:
+    service, templates, _access, _bots, _auto_imports = _service()
+
+    with pytest.raises(TodoBotTeamEditForbiddenError):
+        await service.update_bot_team(
+            bot_team_id="todo_tpl_1",
+            actor_id="member_1",
+            definition=_bot_team_definition("Not allowed"),
+        )
+
+    assert [call["operation"] for call in templates.calls] == ["get_template"]
+
+
+def test_archive_rejects_non_creator() -> None:
+    service, templates, _access, _bots, auto_imports = _service()
+
+    with pytest.raises(TodoBotTeamArchiveForbiddenError):
+        service.archive_bot_team(
+            bot_team_id="todo_tpl_1",
+            actor_id="member_1",
+        )
+
+    assert auto_imports.calls == []
+    assert all(call["operation"] != "archive_template" for call in templates.calls)
+
+
+def test_archive_rejects_bot_team_selected_by_enabled_auto_import() -> None:
+    rule = SimpleNamespace(bot_id="todo_tpl_1")
+    service, templates, _access, _bots, auto_imports = _service(
+        auto_import_rules=(rule,),
+    )
+
+    with pytest.raises(TodoBotTeamAutoImportUseError):
+        service.archive_bot_team(
+            bot_team_id="todo_tpl_1",
+            actor_id="admin_1",
+        )
+
+    assert auto_imports.calls == [{"space_id": 7, "status": "enabled"}]
+    assert all(call["operation"] != "archive_template" for call in templates.calls)
+
+
 def test_get_rejects_template_definition_that_is_not_a_bot_team_shape() -> None:
-    service, templates, _access, _bots = _service()
+    service, templates, _access, _bots, _auto_imports = _service()
     templates.template = _template()
     templates.versions = [
         _version(definition=_template_definition(include_unpaired_human=True))
@@ -486,7 +617,7 @@ def test_get_rejects_template_definition_that_is_not_a_bot_team_shape() -> None:
 
 @pytest.mark.asyncio
 async def test_create_rejects_bot_outside_space_before_persisting_template() -> None:
-    service, templates, _access, _bots = _service(available_bots=False)
+    service, templates, _access, _bots, _auto_imports = _service(available_bots=False)
 
     with pytest.raises(TodoBotScopeError, match="not available"):
         await service.create_bot_team(

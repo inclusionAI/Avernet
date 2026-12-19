@@ -9,7 +9,7 @@ import { assertOrdinaryRequestSchema } from '../ordinary-run-request-repository.
 function seedLegacyWorkflowTables(raw: Database.Database): void {
   raw.exec(migrations.find(migration => migration.version === 15)!.sql[0]);
   raw.exec(sqliteTriggers.find(ddl => ddl.includes('trg_approval_cards_update'))!);
-  for (const version of [73, 95]) {
+  for (const version of [18, 73, 95]) {
     for (const ddl of migrations.find(m => m.version === version)!.sql) raw.exec(ddl);
   }
   raw.exec(sqliteTriggers.find(ddl => ddl.includes('trg_flow_retry_requests_update'))!);

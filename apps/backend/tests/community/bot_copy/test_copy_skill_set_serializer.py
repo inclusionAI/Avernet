@@ -439,3 +439,74 @@ def test_default_plus_ordinary_set_with_local_member_end_to_end_round_trip():
         skill_sets=segment,
     )
     validate_document(document, _CAPS)
+
+
+@pytest.mark.asyncio
+async def test_export_preserves_default_supply_after_a_cli_moves_to_an_ordinary_set():
+    from dataclasses import replace
+
+    from agentclaw.community.core.apply_engine.capabilities import Category
+    from agentclaw.community.core.apply_engine.desired_state import Declaration, DefaultSkillSetRef
+    from agentclaw.community.core.apply_engine.materialisers.capabilities_clis import (
+        resolve_clis,
+    )
+    from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import (
+        MANIFEST_STATE,
+    )
+    from agentclaw.community.core.bot_copy.manifest_document import (
+        build_manifest_document,
+        derive_direct_cli_codes,
+        derive_skill_sets_from_snapshot,
+    )
+    from tests.community.core.apply_engine._fakes import make_context
+    from tests.community.core.bot_config_manifest.compiler.test_compile import _compiler
+
+    default = SkillSetSnapshot(1, "default", None, True, True, (), ("default-mcp",))
+    ordinary = SkillSetSnapshot(
+        2, "tools", None, False, True, (), (), cli_codes=("moved-cli",),
+    )
+    snapshot = _snapshot(sets=(default, ordinary))
+    snapshot = replace(
+        snapshot,
+        scope=replace(
+            snapshot.scope,
+            platform_default_clis=frozenset({"moved-cli", "keep-cli", "disabled-cli"}),
+        ),
+        cli_exclusions=frozenset({(1, "moved-cli"), (1, "disabled-cli")}),
+        ordinary_cli_claims=frozenset({(2, "moved-cli")}),
+    )
+    document = build_manifest_document(
+        script_body="echo hi",
+        source_bot_id="src_1",
+        source_owner_id="u1",
+        skill_sets=derive_skill_sets_from_snapshot(snapshot),
+        task_nav=False,
+        direct_cli_codes=derive_direct_cli_codes(snapshot),
+    )
+    compiler, _ = _compiler(document)
+    compiled = await compiler.compile(
+        make_context(), MANIFEST_STATE, only={Category.CAPABILITIES},
+    )
+    target = compiled.state.capabilities.entries[0]
+    assert target.skill_sets.identities == ("default", "tools")
+    ordinary_target = target.skill_sets.entries[1]
+    assert ordinary_target.clis == ("moved-cli",)
+
+    destination = replace(
+        snapshot,
+        sets=(replace(default, id=10),),
+        cli_exclusions=frozenset(),
+        ordinary_cli_claims=frozenset(),
+    )
+    change, failures = resolve_clis("openclaw", target, destination, (ordinary_target,))
+    assert not failures
+    assert change.add_clis == {(10, "moved-cli"), (10, "disabled-cli")}
+    assert change.remove_clis == frozenset()
+
+    without_exclusion = replace(
+        target, skill_sets=Declaration((DefaultSkillSetRef(), ordinary_target)),
+    )
+    _, failures = resolve_clis("openclaw", without_exclusion, destination, (ordinary_target,))
+    assert [failure.reason for failure in failures] == [
+        "moved-cli: RESOURCE_MANAGED_BY_PLATFORM_POLICY",
+    ]

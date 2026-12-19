@@ -28,6 +28,8 @@ interface BotSessionFileOverlaysProps {
   onOpenUpload(): void;
   onAddToSession(): void;
   onReference(file: BotSessionFileView): void;
+  /** 「Bot 资源目录」Tab 文件行「引用到输入框」：路径文本直插输入框；缺省不渲染该按钮。 */
+  onReferenceResource?: (path: string) => void;
   /** 跳转 Bot 完整资源目录入口；不传则不渲染（好友 Bot 等场景）。 */
   resourceJump?: BotResourceJump;
   /** 「Bot 资源目录」只读 Tab（openspec add-chat-drawer-bot-resource-tab）。
@@ -82,6 +84,7 @@ export function BotSessionFileOverlays(props: BotSessionFileOverlaysProps) {
             onDelete={(file) => void files.deleteFile(file)}
             onDownload={(file) => void files.downloadFile(file)}
             onReference={props.onReference}
+            onReferenceResource={props.onReferenceResource}
             resourceJump={props.resourceJump}
             botResources={props.botResources}
             botResourceTabEnabled={props.botResourceTabEnabled}

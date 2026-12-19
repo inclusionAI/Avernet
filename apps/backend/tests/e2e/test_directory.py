@@ -108,6 +108,34 @@ def test_public_profile(sim_api, baseline, resource_registry, e2e_recorder):
         "public Bot address", target["bot_uuid"], f"{bot}:{sim_api.staff_id}"
     )
 
+    # Standalone Simulators can have a separate recommendation index with
+    # no background catalog synchronization. Only own this new Bot's worker.
+    if fuse_url := os.environ.get("SIM_BCSFUSE_URL"):
+        worker = f"{fuse_url.rstrip('/')}/v1/workers/{address}"
+
+        def remove_worker():
+            with httpx.Client(timeout=15, trust_env=False) as client:
+                assert client.delete(worker).status_code in (200, 404)
+                assert client.get(worker).status_code == 404
+
+        with httpx.Client(timeout=15, trust_env=False) as client:
+            existing = client.get(worker)
+            assert existing.status_code in (200, 404)
+            if existing.status_code == 404:
+                resource_registry.register("catalog worker", address, remove_worker)
+                synced = client.post(
+                    worker + "/sync",
+                    json={
+                        "name": name,
+                        "description": "Disposable local public catalog fixture",
+                        "availability": "public",
+                        "runtime_state": "online",
+                        "profile": {"display_name": name},
+                    },
+                )
+                assert synced.status_code == 200
+                assert synced.json()["worker_id"] == target["bot_uuid"]
+
     def recommended():
         rows = read("/discover", keyword=name)["items"]
         ids = [row["bot_uuid"] for row in rows]

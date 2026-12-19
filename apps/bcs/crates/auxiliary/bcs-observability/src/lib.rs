@@ -6,6 +6,7 @@
 
 pub mod business_warning;
 mod operation;
+pub use operation::{DispatchContext, current_trace_id, with_trace_id};
 pub use operation::{CurrentRequestId, Operation, observe_result, observe_key_result, observe_value, with_request_context, with_request_id, in_current_context, count, current_operation_id, current_request_id};
 
 /// Identifies this process instance across restarts, independently of tracing.

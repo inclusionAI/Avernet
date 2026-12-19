@@ -210,7 +210,10 @@ async fn add_participant_admits_protected_bot_reachable_from_driver_friend() {
     // group driver → admitted via the driver anchor.
     let fixture = eligibility_fixture("g1", "driver-bot", "human_manager").await;
     fixture.add_bot_with("px", "protected", "other-owner").await;
-    fixture.befriend("driver-bot", "px").await;
+    let seed = |from, to| bcs_test_support::friend_edges::seed_friend_grant(
+        fixture.profiles.as_ref(), fixture.edge_grants.as_ref(), from, to, "dev",
+    );
+    seed("driver-bot", "px").await;
 
     let outcome = create_session(
         &fixture,
@@ -224,17 +227,16 @@ async fn add_participant_admits_protected_bot_reachable_from_driver_friend() {
     .await;
     let session_id = outcome.session.session_id.clone();
 
-    let added = fixture
-        .service
-        .add_participant(AddSessionParticipant {
-            caller: human_principal("manager"),
-            session_id: session_id.clone(),
-            bot_uuid: "px".into(),
-            message_view_scope: None,
-        })
-        .await
-        .expect("driver-friend Bot should be admitted");
+    let add = AddSessionParticipant {
+        caller: human_principal("manager"), session_id, bot_uuid: "px".into(), message_view_scope: None,
+    };
+    assert!(matches!(fixture.service.add_participant(add.clone()).await,
+        Err(bcs_service_api::application::v1::ApplicationError::Forbidden(_))));
+    seed("px", "driver-bot").await;
+    fixture.friend_reads.reset();
+    let added = fixture.service.add_participant(add).await.expect("reciprocal driver friend");
     assert_eq!(added.actor_id, "px");
+    fixture.friend_reads.assert_anchors(&["human_manager", "driver-bot"]);
 }
 #[tokio::test]
 async fn add_participant_rejects_protected_bot_unreachable_from_all_anchors() {
@@ -254,6 +256,9 @@ async fn add_participant_rejects_protected_bot_unreachable_from_all_anchors() {
     .await;
     let session_id = outcome.session.session_id.clone();
 
+    fixture.friend_reads.reset();
+    let before = serde_json::to_value(fixture.session_repo.get(&session_id).await.unwrap()).unwrap();
+    let events = fixture.system_messages.events.lock().unwrap().len();
     let error = fixture
         .service
         .add_participant(AddSessionParticipant {
@@ -272,6 +277,8 @@ async fn add_participant_rejects_protected_bot_unreachable_from_all_anchors() {
         "expected Forbidden, got {error:?}",
     );
     assert_eq!(error.code(), "forbidden");
+    fixture.friend_reads.assert_anchors(&["human_manager", "driver-bot"]);
+    friend_admission::assert_no_mutation(&fixture, &session_id, before, events).await;
 }
 #[tokio::test]
 async fn add_participant_admits_protected_bot_owned_by_caller() {
@@ -292,6 +299,8 @@ async fn add_participant_admits_protected_bot_owned_by_caller() {
     .await;
     let session_id = outcome.session.session_id.clone();
 
+    fixture.friend_reads.reset();
+    fixture.friend_reads.fail.store(true, std::sync::atomic::Ordering::SeqCst);
     let added = fixture
         .service
         .add_participant(AddSessionParticipant {
@@ -303,6 +312,7 @@ async fn add_participant_admits_protected_bot_owned_by_caller() {
         .await
         .expect("caller-owned protected Bot should be admitted");
     assert_eq!(added.actor_id, "px");
+    fixture.friend_reads.assert_anchors(&[]);
 }
 #[tokio::test]
 async fn add_participant_admits_protected_bot_reachable_from_originator_friend() {
@@ -325,6 +335,7 @@ async fn add_participant_admits_protected_bot_reachable_from_originator_friend()
     .await;
     let session_id = outcome.session.session_id.clone();
 
+    fixture.friend_reads.reset();
     let added = fixture
         .service
         .add_participant(AddSessionParticipant {
@@ -336,6 +347,7 @@ async fn add_participant_admits_protected_bot_reachable_from_originator_friend()
         .await
         .expect("originator-friend Bot should be admitted");
     assert_eq!(added.actor_id, "px");
+    fixture.friend_reads.assert_anchors(&["human_manager", "driver-bot", "originator-bot"]);
 }
 #[tokio::test]
 async fn add_participant_rejects_hidden_bot_regardless_of_anchors() {

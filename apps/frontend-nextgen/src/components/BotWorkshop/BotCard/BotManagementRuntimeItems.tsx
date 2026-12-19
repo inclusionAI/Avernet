@@ -35,9 +35,6 @@ export function BotManagementRuntimeItems({
   const restartUnsupported = bot.runtime.engine === 'teclaw';
   const restartDeclared =
     bot.actions.includes('restart') || Boolean(bot.disabledActions.restart) || canRestartFailedServiceBot(bot);
-  const restartPublishDeclared =
-    bot.actions.includes('restart_publish') || Boolean(bot.disabledActions.restart_publish);
-  const restartPublishDisabledReason = bot.disabledActions.restart_publish;
   const restartDisabledReason = bot.disabledActions.restart;
   const engineRestartDeclared = bot.actions.includes('engine_restart') || Boolean(bot.disabledActions.engine_restart);
   const showEngineRestart = !isAgentCodingBot && (restartUnsupported || !isServiceBot || engineRestartDeclared);
@@ -149,31 +146,6 @@ export function BotManagementRuntimeItems({
                 }
               >
                 {actionLabel.restart}
-              </ActionHelp>
-            </Button>
-          ) : null}
-          {restartPublishDeclared ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full justify-start"
-              leftIcon={actionIcon.restart_publish}
-              disabled={restartUnsupported || lockedByOther || !bot.actions.includes('restart_publish')}
-              onClick={() => {
-                onClose();
-                onConfirm('restart_publish');
-              }}
-            >
-              <ActionHelp
-                description={
-                  restartUnsupported
-                    ? 'TeClaw 暂不支持重启发布'
-                    : restartPublishDisabledReason && !bot.actions.includes('restart_publish')
-                    ? restartPublishDisabledReason
-                    : '指重新启动该服务已发布环境（试运行环境／正式运行环境）的运行时，不影响草稿机器。'
-                }
-              >
-                {actionLabel.restart_publish}
               </ActionHelp>
             </Button>
           ) : null}

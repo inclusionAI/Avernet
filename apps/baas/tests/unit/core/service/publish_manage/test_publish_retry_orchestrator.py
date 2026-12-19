@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from secbaas.community.api.bot_manage import BotConfig
-from secbaas.community.api.device_manage import DeviceOperationOutcome
+from secbaas.community.api.device_manage import (
+    DestroyDeviceResponse,
+    DeviceOperationOutcome,
+)
 from secbaas.community.api.publish_manage import PublishConfig
 from secbaas.community.api.template_manage import (
     ArcaTemplateConfig,
@@ -150,12 +153,25 @@ class TestDriveRecordAttemptGuards:
         assert started is False
         svc._publish_record_repo.try_claim_retry.assert_not_called()
 
-    async def test_publish_deadline_stops_retry(self):
+    async def test_old_publish_with_budget_still_retries(self):
         svc = _make_service()
         rec = _make_record()
         svc._publish_record_repo.get_retry_state.return_value = _state()
         svc._publish_repo.get_by_id.return_value = _publish(
             created_offset_seconds=-7200
+        )
+        svc._publish_record_repo.try_claim_retry.return_value = True
+        svc._device_repo.get_by_device_uuid.return_value = MagicMock(
+            provider_device_id="prov-1"
+        )
+        svc._device_service.destroy_device_by_uuid = AsyncMock(
+            return_value=DestroyDeviceResponse(success=True)
+        )
+        svc._device_service.prepare_for_reprovision.return_value = True
+        svc._device_service.start_device = AsyncMock(
+            return_value=MagicMock(
+                operation_outcome=DeviceOperationOutcome.HOOK_PENDING
+            )
         )
         with _patch_env():
             started = await svc._drive_record_attempt(
@@ -165,8 +181,9 @@ class TestDriveRecordAttemptGuards:
                 publish_id=9,
                 failure_reason="boom",
             )
-        assert started is False
-        svc._publish_record_repo.try_claim_retry.assert_not_called()
+        assert started is True
+        svc._publish_record_repo.try_claim_retry.assert_called_once()
+        svc._device_service.start_device.assert_awaited_once()
 
     async def test_lost_claim_is_noop(self):
         svc = _make_service()
@@ -195,7 +212,9 @@ class TestDriveRecordAttemptOrdering:
         svc._device_repo.get_by_device_uuid.return_value = MagicMock(
             provider_device_id="prov-1"
         )
-        svc._device_service.destroy_device_by_uuid = AsyncMock(return_value=None)
+        svc._device_service.destroy_device_by_uuid = AsyncMock(
+            return_value=DestroyDeviceResponse(success=True)
+        )
         svc._device_service.prepare_for_reprovision.return_value = True
         svc._device_service.start_device = AsyncMock(
             return_value=MagicMock(operation_outcome=outcome)
@@ -225,6 +244,7 @@ class TestDriveRecordAttemptOrdering:
 
         async def _destroy(**_):
             order.append("destroy")
+            return DestroyDeviceResponse(success=True)
 
         svc._device_service.destroy_device_by_uuid.side_effect = _destroy
 
@@ -252,7 +272,8 @@ class TestDriveRecordAttemptOrdering:
         assert started is True
         assert order == ["claim", "destroy", "prepare", "create"]
 
-    async def test_failed_destroy_prevents_creation(self):
+    @pytest.mark.parametrize("raises", [True, False])
+    async def test_failed_destroy_prevents_creation(self, raises):
         svc = _make_service()
         rec = _make_record()
         svc._publish_record_repo.get_retry_state.return_value = _state()
@@ -262,7 +283,8 @@ class TestDriveRecordAttemptOrdering:
             provider_device_id="prov-1"
         )
         svc._device_service.destroy_device_by_uuid = AsyncMock(
-            side_effect=RuntimeError("destroy exploded")
+            side_effect=RuntimeError("destroy exploded") if raises else None,
+            return_value=DestroyDeviceResponse(success=False),
         )
 
         with _patch_env():
@@ -783,24 +805,18 @@ class TestRetryAllowedBranches:
             is False
         )
 
-    def test_database_now_failure_falls_back_to_host_clock(self):
+    def test_database_now_is_not_consulted(self):
         svc = _make_service()
         rec = _make_record()
         svc._provider_supports_retry = MagicMock(return_value=True)
-        svc._publish_repo.get_by_id.return_value = _publish()
-        svc._publish_record_repo.database_now.side_effect = RuntimeError("db down")
+        svc._publish_repo.get_by_id.return_value = _publish(
+            created_offset_seconds=-7200
+        )
 
-        with patch(
-            "secbaas.community.core.service.publish_manage"
-            "._publish_retry_orchestrator.naive_cst_now",
-            return_value=datetime(2026, 1, 1, 12, 0, 0),
-        ) as fallback:
-            result = svc._retry_allowed(
-                rec, _state(publish_max_retry_times=2), "t", "e"
-            )
-
-        fallback.assert_called_once()
-        assert result is True
+        assert (
+            svc._retry_allowed(rec, _state(publish_max_retry_times=2), "t", "e") is True
+        )
+        svc._publish_record_repo.database_now.assert_not_called()
 
     def test_non_dict_extra_config_uses_default_timeout(self):
         svc = _make_service()
@@ -1047,6 +1063,7 @@ class TestHookFailedReProvisions:
 
         async def _destroy(**_):
             order.append("destroy")
+            return DestroyDeviceResponse(success=True)
 
         svc._device_service.destroy_device_by_uuid.side_effect = _destroy
 

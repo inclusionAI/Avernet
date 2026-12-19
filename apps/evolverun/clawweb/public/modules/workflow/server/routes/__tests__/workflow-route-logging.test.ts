@@ -204,20 +204,6 @@ describe("workflow route exception logging without response changes", () => {
     expect(console.warn).not.toHaveBeenCalled();
   });
 
-  it("keeps callback failures sanitized in the response while retaining the original console Error", async () => {
-    const error = persistenceFailureOrigin();
-    const callbacks = { findByWorkflowId: vi.fn().mockRejectedValue(error) };
-    const router = Router();
-    router.use((req, _res, next) => { req.isAdmin = true; next(); });
-    router.use(createWorkflowsRouter(null, null, null, null, null, callbacks as never));
-    const base = await listen(router);
-    const response = await fetch(`${base}/wf-1/callback-configs`);
-    expect(response.status).toBe(500);
-    expect(await response.json()).toEqual({ error: "Internal Server Error", message: "Internal error" });
-    expect(console.error).toHaveBeenCalledWith("[workflows] GET callback-configs failed:", error.message, error.stack);
-    expect(error.stack).toContain("persistenceFailureOrigin");
-  });
-
   it("keeps accepted-run audit compensation at WARN without private diagnostics and preserves success", async () => {
     const error = persistenceFailureOrigin();
     const flowRunRepo = { findFullByFlowId: async () => ({ workflow_id: "wf-1", origin_bot_id: "bot-1:owner-1",

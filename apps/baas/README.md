@@ -29,6 +29,8 @@ This package provides the core server that manages AI bot lifecycles: creation, 
 
 ## Quick Start
 
+Run the following commands from `apps/baas/`.
+
 ```bash
 # Install dependencies
 uv sync
@@ -165,8 +167,8 @@ just test
 
 `bash scripts/ci_test.sh` (or `just test-ci`) enforces the same changed-line
 coverage gate (threshold 90) as the GitHub CI job in
-`.github/workflows/unit-tests.yml`: when `--base` is omitted it is derived via
-`singlebox/lib/resolve_base_ref.sh` (the merge base of `origin/dev` by default,
+[unit-tests.yml](../../.github/workflows/unit-tests.yml): when `--base` is omitted it is derived via
+[resolve_base_ref.sh](../../singlebox/lib/resolve_base_ref.sh) (the merge base of `origin/dev` by default,
 following the pre-push target contract `AVERNET_PRE_PUSH_MERGE_TARGET` >
 `avernet.prePush.mergeTarget` > `origin/dev`); if the target cannot be fetched,
 the gate fails loudly instead of silently skipping. `just test` runs only the

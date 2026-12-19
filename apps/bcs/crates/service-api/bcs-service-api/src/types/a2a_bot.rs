@@ -52,9 +52,6 @@ impl A2aCardSource {
         }
     }
 }
-/// Small availability projection. No Card or credential value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct A2aBotAvailability { pub bot_uuid:String, pub provider_id:String, pub provider_bot_ref:String, pub ready:bool, pub interfaces:Value, pub authentication:Value }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct A2aBotRecord {
     #[serde(default)]
@@ -98,6 +95,31 @@ pub struct A2aRegistrationCard {
 }
 
 pub use bcs_domain::a2a_management;
+pub use bcs_domain::a2a_card_bcs_interfaces;
+
+/// Result of reconciling one stored Card with the BCS interface policy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BcsInterfaceReconcileOutcome {
+    /// The normalized Card differed and was committed with revision + 1.
+    Rewritten,
+    /// Already normalized: nothing written or published.
+    Unchanged,
+    /// A concurrent writer won the revision fence; nothing overwritten.
+    Conflict,
+    /// The Card cannot be normalized or committed; nothing written.
+    Failed(String),
+}
+
+/// One page of a manual reconcile run; continue with `next_after` until it is None.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BcsInterfaceReconcilePage {
+    pub processed: u32,
+    pub rewritten: u32,
+    pub unchanged: u32,
+    pub conflicts: u32,
+    pub failed: Vec<String>,
+    pub next_after: Option<String>,
+}
 
 #[cfg(test)]
 mod tests {

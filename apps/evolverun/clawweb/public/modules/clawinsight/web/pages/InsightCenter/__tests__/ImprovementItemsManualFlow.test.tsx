@@ -1,9 +1,11 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 
 const mocks = vi.hoisted(() => ({
+  repairCreate: vi.fn(async () => ({ taskId: 'RR-manual' })),
+  repairBots: vi.fn(async () => ({ bots: [{ botId: 'bot-manual', activeEngine: 'openclaw' }] })),
   improvements: vi.fn(),
   improvement: vi.fn(),
   updateImprovement: vi.fn(),
@@ -143,8 +145,110 @@ describe('manual improvement flow', () => {
     renderItems()
 
     await user.click(await screen.findByRole('button', { name: '进入 Bot 修复' }))
-    expect(screen.getByTestId('location')).toHaveTextContent('/evolve/new?type=repair&improvementId=51')
+    expect(await screen.findByRole('dialog', { name: '任务修复' })).toBeVisible()
+    expect(screen.queryByRole('radio', { name: /持续授权/ })).toBeNull()
+    expect(screen.getByRole('button', { name: '发起修复' })).toBeDisabled()
+    await user.type(screen.getByLabelText('修复方向'), '补充权限')
+    await user.click(screen.getByRole('button', { name: '发起修复' }))
+    expect(mocks.repairCreate).toHaveBeenCalledWith(51, expect.objectContaining({
+      botId: 'bot-manual', repairDirection: '补充权限', persistAutoRepairGrant: false,
+    }), expect.any(String))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/RR-manual'))
     expect(mocks.updateImprovement).not.toHaveBeenCalled()
+  })
+
+  it('only links to the current repair while a manually assigned item is waiting for verification', async () => {
+    const running = detail({
+      status: 'IN_PROGRESS', latestEvolveTaskId: 'RR-current', latestEvolveTaskType: 'runtime_repair',
+      latestEvolveTaskStatus: 'waiting_effect', latestRepairResult: { version: 2, outcome: 'unknown', summary: '等待验证' },
+    })
+    mocks.improvements.mockResolvedValue({ items: [running], nextCursor: null, statusCounts: { active: 0, inProgress: 1, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue(running)
+    const user = userEvent.setup()
+    renderItems()
+
+    await user.click(await screen.findByRole('button', { name: '查看修复进度' }))
+    expect(screen.queryByRole('button', { name: /交给 Bot 修复|重新发起修复|我已自行修复/ })).not.toBeInTheDocument()
+    expect(screen.queryByText(/上次修复未解决/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/RR-current')
+  })
+
+  it('allows a new direction for a manual repair after an unresolved result', async () => {
+    const active = detail({
+      latestEvolveTaskId: 'RR-previous', latestEvolveTaskType: 'runtime_repair', latestEvolveTaskStatus: 'completed',
+      latestRepairResult: { version: 2, outcome: 'need_more_info', summary: null },
+    })
+    mocks.improvements.mockResolvedValue({ items: [active], nextCursor: null, statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue(active)
+    const user = userEvent.setup()
+    renderItems()
+    expect(await screen.findByText(/上次修复未解决.*缺少必要信息/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '重新发起修复' }))
+    expect(await screen.findByLabelText('修复方向')).toBeVisible()
+  })
+
+  it.each(['STILL_PRESENT', 'PENDING', 'INSUFFICIENT_DATA'])('prioritizes a new repair over the previous %s verification', async verificationStatus => {
+    const current = detail({
+      status: 'IN_PROGRESS', verificationStatus, handledAt: 1,
+      latestEvolveTaskId: 'RR-new', latestEvolveTaskType: 'runtime_repair',
+      latestEvolveTaskStatus: 'running', latestRepairResult: null, appliedEvolveTaskId: 'RR-old',
+    })
+    mocks.improvements.mockResolvedValue({ items: [current], nextCursor: null, statusCounts: { active: 0, inProgress: 1, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue(current)
+    const user = userEvent.setup()
+    renderItems()
+    await user.click(await screen.findByRole('button', { name: '查看修复进度' }))
+    expect(screen.queryByRole('button', { name: /重新发起修复|交给 Bot 修复|我已自行修复/ })).toBeNull()
+    expect(screen.queryByText(/自动验收中|验收未通过|等待运行数据|验收后发现问题仍然出现/)).toBeNull()
+    expect(screen.getByTestId('location')).toHaveTextContent('/evolve/repair-runs/RR-new')
+  })
+
+  it('submits manual verification after an unresolved result without applying the repair task', async () => {
+    const active = detail({
+      version: 5, latestEvolveTaskId: 'RR-previous', latestEvolveTaskType: 'runtime_repair', latestEvolveTaskStatus: 'completed',
+      latestRepairResult: { version: 2, outcome: 'unresolved', summary: '需手动修改配置' },
+    })
+    mocks.improvements.mockResolvedValue({ items: [active], nextCursor: null, statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue(active)
+    mocks.markHandled.mockClear().mockResolvedValue({ ...active, status: 'IN_PROGRESS', handledAt: 2, verificationStatus: 'PENDING', version: 6 })
+    const user = userEvent.setup()
+    renderItems()
+    await user.click(await screen.findByRole('button', { name: '我已自行修复，开始验收' }))
+    expect(mocks.markHandled).toHaveBeenCalledWith(51, 5)
+    expect(await screen.findByText('自动验收中')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /重新发起修复|查看修复进度|我已自行修复/ })).toBeNull()
+  })
+
+  it('keeps verification for the resolved repair that was applied to the current item', async () => {
+    const applied = detail({
+      status: 'IN_PROGRESS', verificationStatus: 'PENDING', handledAt: 2,
+      latestEvolveTaskId: 'RR-current', latestEvolveTaskType: 'runtime_repair', latestEvolveTaskStatus: 'completed',
+      appliedEvolveTaskId: 'RR-current', latestRepairResult: { version: 4, outcome: 'resolved', summary: '配置已更新' },
+    })
+    mocks.improvements.mockResolvedValue({ items: [applied], nextCursor: null, statusCounts: { active: 0, inProgress: 1, resolved: 0, archived: 0 } })
+    mocks.improvement.mockResolvedValue(applied)
+    renderItems()
+    await screen.findByRole('heading', { name: base.title })
+    expect(screen.getAllByText('自动验收中').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /查看修复进度|我已自行修复|交给 Bot 修复/ })).toBeNull()
+  })
+
+  it('does not let an administrator advance an active repair before its result has been consumed', async () => {
+    const pending = detail({
+      latestEvolveTaskId: 'RR-current', latestEvolveTaskType: 'runtime_repair',
+      latestEvolveTaskStatus: 'completed', latestRepairResult: null,
+    })
+    mocks.isAdmin.value = true
+    mocks.adminImprovements.mockResolvedValue({ items: [pending], nextCursor: null, statusCounts: { active: 1, inProgress: 0, resolved: 0, archived: 0 } })
+    mocks.adminImprovement.mockResolvedValue(pending)
+    try {
+      renderAdminItems()
+      expect(await screen.findByRole('button', { name: '查看修复进度' })).toBeVisible()
+      expect(screen.queryByLabelText('管理员推进目标状态')).toBeNull()
+      expect(screen.queryByRole('button', { name: /推进到系统验收|发起修复/ })).toBeNull()
+    } finally {
+      mocks.isAdmin.value = false
+    }
   })
 
   it('lets the Owner mark a manual improvement handled without starting a Bot repair', async () => {
@@ -192,7 +296,8 @@ describe('manual improvement flow', () => {
     const startButton = screen.getByRole('button', { name: '进入 Bot 修复' })
     expect(startButton).toBeInTheDocument()
     await user.click(startButton)
-    expect(screen.getByTestId('location')).toHaveTextContent('/evolve/new?type=repair&improvementId=51')
+    expect(await screen.findByRole('dialog', { name: '任务修复' })).toBeVisible()
+    expect(screen.queryByRole('radio', { name: /持续授权/ })).toBeNull()
   })
 
 })

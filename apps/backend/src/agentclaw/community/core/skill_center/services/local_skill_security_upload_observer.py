@@ -12,6 +12,7 @@ from agentclaw.community.core.repository.protocols.local_skill_security_observat
     LocalSkillSecurityObservationRepositoryProtocol,
     ObservationHandoffCancelledError,
 )
+from agentclaw.community.core.skill_center.local_skill_security_observation import LocalSkillSecurityIdentity
 from agentclaw.community.core.skill_center.services.local_skill_security_tasks import (
     enqueue_security_scan_task,
     enqueue_security_sync_task,
@@ -55,6 +56,9 @@ class NoopLocalSkillSecurityUploadHook:
         return None
 
     def record_handoff_timeout(self, **_kwargs: object) -> None:
+        return None
+
+    def record_deletions(self, **_kwargs: object) -> None:
         return None
 
     def record_deletion(self, **_kwargs: object) -> None:
@@ -106,6 +110,30 @@ class LocalSkillSecurityUploadObserver:
             env=env, bot_id=bot_id, owner_id=owner_id,
             skill_id=skill_id, actor_id=actor_id,
         )
+        self._sync_deletion(tenant, env, bot_id, owner_id, skill_id, identity)
+
+    def record_deletions(
+        self, *, bot_id: str, owner_id: str, actor_id: str, skill_ids: frozenset[int],
+    ) -> None:
+        tenant = get_current_avernet_tenant()
+        env = self._env_provider()
+        identities = self._repository.record_assets_deleted(
+            env=env, bot_id=bot_id, owner_id=owner_id,
+            skill_ids=skill_ids, actor_id=actor_id,
+        )
+        for skill_id in sorted(skill_ids):
+            try:
+                self._sync_deletion(tenant, env, bot_id, owner_id, skill_id, identities.get(skill_id))
+            except Exception:
+                logger.exception(
+                    "Local Skill deletion sync could not be recorded bot_id=%s skill_id=%s",
+                    bot_id, skill_id,
+                )
+
+    def _sync_deletion(
+        self, tenant: str, env: str, bot_id: str, owner_id: str, skill_id: int,
+        identity: LocalSkillSecurityIdentity | None,
+    ) -> None:
         if identity is None:
             logger.warning(
                 "Local Skill deletion has no recorded security identity "

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from sqlalchemy import insert
+
 from injector import inject
 
 from agentclaw.community.core.bot_collaborator.models import (
@@ -70,6 +72,12 @@ class BotCollabLogRepository(
     # ========================================================================
     # Query Operations
     # ========================================================================
+
+    def insert_batch(self, entries: list[dict[str, Any]]) -> None:
+        if entries:
+            env = get_current_env()
+            with self._db.orm_session() as db:
+                db.execute(insert(self._Log), [{"env": env, **entry} for entry in entries])
 
     def list_by_bot(
         self,

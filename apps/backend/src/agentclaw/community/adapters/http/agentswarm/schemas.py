@@ -207,6 +207,46 @@ class BotRefDTO(BaseModel):
     )
 
 
+class ExpertRefDTO(BaseModel):
+    """An agent described by an expert from the collaboration-square catalog.
+
+    The expert is exported at submit and the document snapshotted onto the run,
+    so the run executes what it was submitted with even if the catalog entry
+    changes afterwards. No definition is created and no bot is created: this is
+    a roster source, not a durable artifact.
+
+    Deliberately simpler than :class:`BotRefDTO`. An expert has no owner (the
+    catalog is platform-owned and scoped by tenant, never by the caller), no
+    ``bot_id``, and no identity source of its own — it therefore carries no
+    ``identity_bot_id`` and falls through to the run-level one, exactly as an
+    inline agent does.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    expert_id: str = Field(
+        max_length=64,
+        description=(
+            "The expert whose persona this agent is provisioned from. Resolved "
+            "in the caller's catalog scope; an expert outside it is refused "
+            "exactly as an unknown one."
+        ),
+    )
+    alias: str | None = Field(
+        default=None,
+        max_length=128,
+        description=(
+            "Optional catalog name to spawn this agent under. Defaults to the "
+            "expert's own name; a run may reference the same expert twice with "
+            "distinct aliases."
+        ),
+    )
+    role: str = Field(default="", max_length=20000)
+    instructions: str = Field(default="", max_length=20000)
+    engine: str | None = Field(default=None, max_length=64)
+    bot_type: str | None = Field(default=None, max_length=32)
+
+
 class SubmitRunDTO(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -218,7 +258,9 @@ class SubmitRunDTO(BaseModel):
         max_length=64,
         description=(
             "The roster as references to stored agent definitions. Supply "
-            "either this or `agents`, never both: mixing them is refused."
+            "either this or `agents`, never both: mixing them is refused. "
+            "This may be combined with `bot_refs` and `expert_refs`, which are "
+            "independent roster sources."
         ),
     )
     bot_refs: list[BotRefDTO] = Field(
@@ -227,8 +269,21 @@ class SubmitRunDTO(BaseModel):
         description=(
             "The roster as references to existing Bots. Each Bot's "
             "configuration is exported at submit and snapshotted onto the run. "
-            "Supply exactly one of `agents`, `agent_refs` or `bot_refs`: "
-            "mixing them is refused."
+            "Supply at least one of `agents`, `agent_refs`, `bot_refs` or "
+            "`expert_refs`. `bot_refs` and `expert_refs` compose freely with "
+            "each other and with `agent_refs`; inline `agents` is the one form "
+            "that cannot be combined with `agent_refs`."
+        ),
+    )
+    expert_refs: list[ExpertRefDTO] = Field(
+        default_factory=list,
+        max_length=64,
+        description=(
+            "The roster as references to experts from the collaboration-square "
+            "catalog. Each expert is exported at submit as a self-contained "
+            "document and snapshotted onto the run. Supply at least one of "
+            "`agents`, `agent_refs`, `bot_refs` or `expert_refs`; the reference "
+            "forms compose freely with one another."
         ),
     )
     provider: ProviderKind | None = None
@@ -248,26 +303,24 @@ class SubmitRunDTO(BaseModel):
     options: RunOptionsDTO | None = None
 
     @model_validator(mode="after")
-    def _exactly_one_roster_form(self) -> "SubmitRunDTO":
-        # Neither form is a malformed request; two together is ambiguous rather
-        # than a merge, so it is refused instead of guessing which one wins.
-        forms = [
-            name
-            for name, value in (
-                ("agents", self.agents),
-                ("agent_refs", self.agent_refs),
-                ("bot_refs", self.bot_refs),
-            )
-            if value
-        ]
-        if len(forms) > 1:
+    def _at_least_one_roster_form(self) -> "SubmitRunDTO":
+        # The three reference forms are roster *sources* and compose freely: a
+        # run whose executor is an existing Bot and whose reviewer is an expert
+        # is the ordinary case, and by the time the service sees them they are
+        # one catalog either way. Inline ``agents`` stays exclusive with
+        # ``agent_refs``: both are documents the caller authors directly, and
+        # merging them would have to decide what an inline name colliding with
+        # a definition alias means, which is a separate question.
+        if self.agents and self.agent_refs:
             raise ValueError(
-                "supply exactly one of 'agents', 'agent_refs' or 'bot_refs'; "
-                f"got {', '.join(repr(f) for f in forms)}"
+                "supply either 'agents' or 'agent_refs', not both; reference "
+                "forms 'bot_refs' and 'expert_refs' may be combined with "
+                "'agent_refs'"
             )
-        if not forms:
+        if not (self.agents or self.agent_refs or self.bot_refs or self.expert_refs):
             raise ValueError(
-                "a submit needs 'agents', 'agent_refs' or 'bot_refs'"
+                "a submit needs 'agents', 'agent_refs', 'bot_refs' or "
+                "'expert_refs'"
             )
         return self
 
@@ -391,6 +444,43 @@ class AgentCatalogSpecDTO(BaseModel):
         description=(
             "The source Bot's owner, reported beside the id because a bot_id is "
             "not globally unique."
+        ),
+    )
+    source_bot_name: str | None = Field(
+        default=None,
+        description=(
+            "The source Bot's display name, resolved when the detail is read. "
+            "The snapshot keeps the pair (bot_id, owner_id), not a name, so this "
+            "is the Bot's name *now* — a rename after submit changes it. Null "
+            "when the source has since been deleted, which is why a reader must "
+            "fall back to `source_bot_id`."
+        ),
+    )
+    definition_name: str | None = Field(
+        default=None,
+        description=(
+            "The stored definition's name, resolved when the detail is read, "
+            "for the same reason as `source_bot_name`: the snapshot keeps "
+            "`definition_id`, and a definition can be renamed or deleted after "
+            "the run. Null when it was deleted; fall back to `definition_id`."
+        ),
+    )
+    source_expert_id: str | None = Field(
+        default=None,
+        description=(
+            "The collaboration-square expert this entry was exported from; null "
+            "unless the run was submitted with `expert_refs`. Reported per "
+            "catalog entry like the Bot and definition fields, so a reader can "
+            "tell all three roster sources apart."
+        ),
+    )
+    source_expert_name: str | None = Field(
+        default=None,
+        description=(
+            "The expert's display name at submit, so a reader can show what the "
+            "operator picked instead of a catalogue slug. Captured with the id "
+            "on the run's snapshot; a later rename does not change what this "
+            "run reports."
         ),
     )
 

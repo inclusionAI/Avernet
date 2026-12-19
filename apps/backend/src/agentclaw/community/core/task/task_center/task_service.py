@@ -25,15 +25,16 @@ from agentclaw.community.core.repository.protocols.task import (
     TaskNodeRepositoryProtocol,
     TaskNodeRunInfoRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.task.core import (
+    DEFAULT_TASK_LIST_SORT,
+)
 from agentclaw.community.core.task.domain.models import (
     AcceptanceResult,
-    NodeAction,
     NodeOpResult,
     Status,
     TaskCallbackData,
     TaskExecutionGraph,
     TaskNode,
-    TaskStopResult,
     TaskNodePatch,
     TaskOpResult,
     TaskContext,
@@ -130,6 +131,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         task_context_service: "TaskContextServiceProtocol | None" = None,
         delivery_intents=None,
         intake_handler=None,
+        task_loop_skill_availability=None,
     ) -> None:
         """Build the facade from graph, execution ports and optional repositories.
 
@@ -158,6 +160,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         self._task_context_service = task_context_service
         self._delivery_intents = delivery_intents
         self._intake_handler = intake_handler
+        self._task_loop_skill_availability = task_loop_skill_availability
         self._centralized_adapter = self._build_centralized_adapter(
             bot=bot, bcs=bcs, discover=discover
         )
@@ -463,20 +466,14 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
                 return TaskOpResult(
                     task_id=previous.task_id, node_id=previous.task_id, success=True,
                     run_id=int(previous.graph_run_id or 0),
-                    extend_props={
-                        "orchestration_mode": previous_mode,
-                        "root_node_id": previous.task_id,
-                        **(
-                            {
-                                "root_execution_instruction":
-                                    self._build_relay_root_execution_instruction(
-                                        previous.task_id
-                                    )
-                            }
-                            if previous_mode == "relay"
-                            else {}
-                        ),
-                    },
+                    extend_props=(
+                        self._relay_root_result_props(previous.task_id)
+                        if previous_mode == "relay"
+                        else {
+                            "orchestration_mode": previous_mode,
+                            "root_node_id": previous.task_id,
+                        }
+                    ),
                 )
         request = normalize_owner_bot_id(request)
         requested_orchestration_mode = self._normalize_orchestration_mode(
@@ -541,20 +538,14 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
                 return TaskOpResult(
                     task_id=previous.task_id, node_id=previous.task_id, success=True,
                     run_id=int(previous.graph_run_id or 0),
-                    extend_props={
-                        "orchestration_mode": previous_mode,
-                        "root_node_id": previous.task_id,
-                        **(
-                            {
-                                "root_execution_instruction":
-                                    self._build_relay_root_execution_instruction(
-                                        previous.task_id
-                                    )
-                            }
-                            if previous_mode == "relay"
-                            else {}
-                        ),
-                    },
+                    extend_props=(
+                        self._relay_root_result_props(previous.task_id)
+                        if previous_mode == "relay"
+                        else {
+                            "orchestration_mode": previous_mode,
+                            "root_node_id": previous.task_id,
+                        }
+                    ),
                 )
         else:
             graph = self._graph.initialize_graph(task_info)
@@ -576,14 +567,9 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         )
         task_type = request.execution_config.get("task_type")
         if request.execution_config.get("orchestration_mode") == "relay":
-            instruction = self._build_relay_root_execution_instruction(task_id)
             result = TaskOpResult(
                 task_id=task_id, success=True, node_id=task_id, run_id=graph.run_id,
-                extend_props={
-                    "orchestration_mode": "relay",
-                    "root_node_id": task_id,
-                    "root_execution_instruction": instruction,
-                },
+                extend_props=self._relay_root_result_props(task_id),
             )
             if self._harness is not None:
                 self._register_harness_task(task_id)
@@ -866,9 +852,15 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         *,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> list[TaskInfoRecord]:
         return task_service_queries.list_tasks(
-            self, status, owner_user_id, keyword=keyword, task_ids=task_ids
+            self,
+            status,
+            owner_user_id,
+            keyword=keyword,
+            task_ids=task_ids,
+            sort_by=sort_by,
         )
 
     def list_tasks_page(
@@ -880,6 +872,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         *,
         keyword: str | None = None,
         task_ids: Sequence[str] | None = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> tuple[list[TaskInfoRecord], int]:
         return task_service_queries.list_tasks_page(
             self,
@@ -889,6 +882,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
             page_size,
             keyword=keyword,
             task_ids=task_ids,
+            sort_by=sort_by,
         )
 
     def list_bbs_tasks(

@@ -1,6 +1,6 @@
 [package]
 name = "bcs-a2a-binding-api"
-version.workspace = true
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,6 +10,9 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+bcs-dist-model.workspace = true
+bcs-service-api.workspace = true
+bcs-app-identity-api.workspace = true
 a2a = { package = "a2a-lf", version = "=0.4.2" }
 async-trait.workspace = true
 futures.workspace = true

@@ -14,6 +14,7 @@ import json
 from injector import inject
 from sqlalchemy.exc import SQLAlchemyError
 
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference
 from agentclaw.community.core.bot_management.collaboration_repair.profile import (
     avatar_from_record,
@@ -69,7 +70,8 @@ class SqlCollaborationRepairReadRepository(CollaborationRepairReadRepository):
 
         Fields read from the row: ``bot_id``, ``entity_id`` (stable
         address), ``bot_name``/``bot_desc`` (profile text), ``ext``
-        (avatar projection), ``owner_id`` (current Owner). The
+        (avatar projection), ``active_engine`` (A2A capability flag),
+        ``owner_id`` (current Owner). The
         session is still open here; the frozen facts are returned only
         after it closes.
         """
@@ -87,6 +89,7 @@ class SqlCollaborationRepairReadRepository(CollaborationRepairReadRepository):
                 name=bot.bot_name or bot.bot_id,
                 summary=bot.bot_desc or "",
                 avatar_url=avatar_url,
+                a2a_supported=resolve_bcn_a2a_supported(bot.active_engine),
             ),
             owner_user_id=bot.owner_id,
         )

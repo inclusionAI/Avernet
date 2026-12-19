@@ -1,5 +1,4 @@
 // Bot 详情主面板区:从 index.tsx 拆出的「当前子菜单 → 面板」分发视图。
-// 只做展示与分发,数据钩子仍留在页面(index.tsx)持有,避免两级重复拉取。
 import type { BotEditorPanelContext } from '@/capabilities/types';
 import type { ComponentType } from 'react';
 import { CapabilityPanel } from '@/components/BotWorkshop/Editor/CapabilityPanel';
@@ -59,6 +58,7 @@ export function DetailPanelContent({
   ownerId?: string;
   onOpenFolder: ReturnType<typeof useDesktopFolder>;
 }) {
+
   return editor.loading && (more || tab !== 'resource') ? (
     <Spin tip="加载编辑配置…" />
   ) : more === 'md' ? (
@@ -70,7 +70,13 @@ export function DetailPanelContent({
     />
   ) : more === 'channel' ? (
     <ChannelConfigPanel
+      botId={bot.id}
+      engine={bot.runtime.engine}
+      ownerId={ownerId ?? bot.ownerId}
       channels={advanced.channels}
+      loading={advanced.loading}
+      error={advanced.channelError}
+      onReload={advanced.reload}
       editable={editable}
       serviceBot={bot.serviceMode === 'service'}
       onCreate={advanced.createChannel}
@@ -114,6 +120,8 @@ export function DetailPanelContent({
     <DwsHostingPanel key={`${bot.id}:${bot.ownerId}`} botId={bot.id} />
   ) : tab === 'capability' ? (
     <CapabilityPanel
+      key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
+      cliOptions={{ serviceBot: bot.serviceMode === 'service' }}
       authenticatedUserId={authenticatedUserId}
       compact={compact}
       desktop={bot.deployment === 'local'}
@@ -121,7 +129,7 @@ export function DetailPanelContent({
       onLocalDelete={editor.deleteSkill}
       onLocalUpload={editor.uploadSkill}
       botId={bot.id}
-      ownerId={bot.ownerId}
+      ownerId={ownerId ?? bot.ownerId}
       skillSets={editor.skillSets}
       mySkills={editor.skills.filter((skill) => skill.source === 'local')}
       availableMcps={editor.availableMcps}
@@ -140,6 +148,8 @@ export function DetailPanelContent({
       onUploadSkillFolder={editor.uploadSkillFolder}
       onLoadCandidates={editor.loadCapabilityCandidates}
       candidatesLoading={editor.candidatesLoading}
+      mcpCandidatesHasMore={editor.mcpCandidatesHasMore}
+      onResetMcpCandidates={editor.resetMcpCandidates}
       onMcp={editor.setSkillSetMcp}
       mcpCallTypes={editor.mcpCallTypes}
       callerContextEditable={editable && editor.callerContextEditable}
@@ -172,6 +182,6 @@ export function DetailPanelContent({
       {bot.deployment === 'local' ? <LinkPanel botId={bot.id} editable={editable && isOwner} /> : null}
     </>
   ) : (
-    <TaskEscort bot={bot} />
+    <TaskEscort key={authenticatedUserId} bot={bot} />
   );
 }

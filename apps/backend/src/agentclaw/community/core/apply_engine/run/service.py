@@ -28,6 +28,7 @@ Nothing above the enqueue moved, and that is deliberate: the lock, the
 re-validation and the ``RUNNING`` row all still happen on the caller's thread, so
 every observable behaviour of ``POST …/config-manifest/apply`` is what it was.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -51,8 +52,12 @@ from agentclaw.community.core.apply_engine.compiler import (
 from agentclaw.community.core.apply_engine.carry_forward import (
     carry_forward,
 )
-from agentclaw.community.core.apply_engine.completion import CompletionPublisher, StateCompletionHandlers
+from agentclaw.community.core.apply_engine.completion import (
+    CompletionPublisher,
+    StateCompletionHandlers,
+)
 from agentclaw.community.core.apply_engine.context import ApplyContext
+from agentclaw.community.core.apply_engine.declared_state import artifact_categories_for
 from agentclaw.community.core.apply_engine.fetch_budget import fetch_budget_scope
 from agentclaw.community.core.apply_engine.delivery import (
     DeliveryStrategy,
@@ -83,7 +88,9 @@ from agentclaw.community.core.apply_engine.run.termination import (
     terminate_on_launch_failure,
     terminate_unstartable,
 )
-from agentclaw.community.core.apply_engine.run.context_builder import build_apply_context
+from agentclaw.community.core.apply_engine.run.context_builder import (
+    build_apply_context,
+)
 from agentclaw.community.core.apply_engine.run.report_codec import (
     report_from_payload,
 )
@@ -92,12 +99,15 @@ from agentclaw.community.core.apply_engine.run.capability_projection import (
     previous_projection_retry,
 )
 from agentclaw.community.core.apply_engine.run.mcp_permission_notes import (
-    ServerCheck, finish_permission_notes,
+    ServerCheck,
+    finish_permission_notes,
 )
 from agentclaw.community.core.skill_center.capability_projection_reconcile import (
     CapabilityProjectionReconcileProtocol,
 )
-from agentclaw.community.core.skill_center.mcp_apply_policy import manifest_mcp_install_scope
+from agentclaw.community.core.skill_center.mcp_apply_policy import (
+    manifest_mcp_install_scope,
+)
 from agentclaw.community.core.apply_engine.run.lock_reaper import (
     APPLY_LOCK_TTL_SECONDS,
     is_abandoned,
@@ -129,9 +139,12 @@ if TYPE_CHECKING:  # pragma: no cover - import-time cycle, see below
 logger = get_logger()
 
 
-
 def _mcp_install_policy(state: StateRef):
-    return manifest_mcp_install_scope() if state.kind == LEGACY_STATE.kind else nullcontext()
+    return (
+        manifest_mcp_install_scope()
+        if state.kind == LEGACY_STATE.kind
+        else nullcontext()
+    )
 
 
 class ManifestApplyBotMissingError(RuntimeError):
@@ -139,7 +152,6 @@ class ManifestApplyBotMissingError(RuntimeError):
 
     def __init__(self, bot_id: str) -> None:
         super().__init__(f"bot {bot_id} not found for a queued apply")
-
 
 
 class ApplyRunService(ApplyRunServiceProtocol):
@@ -249,9 +261,10 @@ class ApplyRunService(ApplyRunServiceProtocol):
         ``engine_type`` / ``bot_type`` from the creation request instead.
 
         ``actor_id`` and ``audit_actor`` are two different things and must not be
-        collapsed. ``actor_id`` is the **principal** every downstream
-        authorization check is made against — ``can_manage_bot``,
-        ``check_mcp_permission_detail``. ``audit_actor`` is a *label* for the
+        collapsed. ``actor_id`` is the principal for ``can_manage_bot``.
+        ``owner_id`` retains the supplied storage coordinate across retries.
+        MCP usage checks use the current Bot owner, resolved at execution.
+        ``audit_actor`` is a *label* for the
         record's actor column, and for an application caller it is a synthetic
         string (``app:<id>:on-behalf-of:<user>``) that is deliberately not a
         principal. Passing the label as the principal denied every application
@@ -285,7 +298,8 @@ class ApplyRunService(ApplyRunServiceProtocol):
             # the worker compiles from the same reference again, because the
             # compile fetches and a fetch does not belong on this thread.
             compiler.check(
-                build_apply_context(self._capabilities,
+                build_apply_context(
+                    self._capabilities,
                     bot_id=bot_id,
                     bot=bot,
                     owner_id=owner_id,
@@ -425,7 +439,10 @@ class ApplyRunService(ApplyRunServiceProtocol):
             # active has moved on from, a revision the model refuses). The
             # report says why, in the compiler's own words.
             logger.warning(
-                "[manifest_apply] compile refused, apply_id=%s, bot_id=%s: %s", apply_id, ctx.bot_id, exc
+                "[manifest_apply] compile refused, apply_id=%s, bot_id=%s: %s",
+                apply_id,
+                ctx.bot_id,
+                exc,
             )
             report = ApplyReport(
                 apply_id=apply_id,
@@ -479,7 +496,11 @@ class ApplyRunService(ApplyRunServiceProtocol):
                     # Before the lock is released, so the producer's record is in place before the
                     # bot's next apply can start.
                     publish_error = self._completion.publish(
-                        env=ctx.env, entity_id=ctx.entity_id, bot_id=ctx.bot_id, state=state, report=report
+                        env=ctx.env,
+                        entity_id=ctx.entity_id,
+                        bot_id=ctx.bot_id,
+                        state=state,
+                        report=report,
                     )
                     heard = publish_error is None
             finally:
@@ -565,12 +586,18 @@ class ApplyRunService(ApplyRunServiceProtocol):
         that run may have died before publishing; subscribers ignore a repeat.
         """
         with avernet_tenant_scope(str(payload.get("tenant") or "")):
-            env, entity_id, bot_id = str(payload["env"]), str(payload["entity_id"]), str(payload["bot_id"])
+            env, entity_id, bot_id = (
+                str(payload["env"]),
+                str(payload["entity_id"]),
+                str(payload["bot_id"]),
+            )
             apply_id = str(payload["apply_id"])
             state = state_of_payload(payload)
             publish_error: Exception | None = None
             try:
-                record = self._applies.get(env=env, entity_id=entity_id, bot_id=bot_id, apply_id=apply_id)
+                record = self._applies.get(
+                    env=env, entity_id=entity_id, bot_id=bot_id, apply_id=apply_id
+                )
                 if record is None:
                     return
                 if ApplyStatus(record.status) is ApplyStatus.RUNNING:
@@ -582,7 +609,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
                         started_at=parse_started_at(payload.get("started_at")),
                         finished_at=datetime.now(),
                         state=state,
-                        notes=("the apply task was given up before any run finished (deadline elapsed)",),
+                        notes=(
+                            "the apply task was given up before any run finished (deadline elapsed)",
+                        ),
                     )
                     self._applies.finish(
                         env=env,
@@ -599,7 +628,11 @@ class ApplyRunService(ApplyRunServiceProtocol):
                         status=ApplyStatus(record.status),
                     )
                 publish_error = self._completion.publish(
-                    env=env, entity_id=entity_id, bot_id=bot_id, state=state, report=report
+                    env=env,
+                    entity_id=entity_id,
+                    bot_id=bot_id,
+                    state=state,
+                    report=report,
                 )
             finally:
                 self._locks.release(
@@ -610,20 +643,37 @@ class ApplyRunService(ApplyRunServiceProtocol):
                 )
             if publish_error is not None:
                 logger.error(
-                    "[manifest_apply] could not publish a given-up apply, apply_id=%s: %r", apply_id, publish_error
+                    "[manifest_apply] could not publish a given-up apply, apply_id=%s: %r",
+                    apply_id,
+                    publish_error,
                 )
 
     def _publish_if_terminal(self, payload: dict) -> bool:
         """Publish a terminal stored report again and answer ``True``; ``False`` while the apply has not ended."""
-        env, entity_id, bot_id = str(payload["env"]), str(payload["entity_id"]), str(payload["bot_id"])
-        record = self._applies.get(env=env, entity_id=entity_id, bot_id=bot_id, apply_id=str(payload["apply_id"]))
+        env, entity_id, bot_id = (
+            str(payload["env"]),
+            str(payload["entity_id"]),
+            str(payload["bot_id"]),
+        )
+        record = self._applies.get(
+            env=env,
+            entity_id=entity_id,
+            bot_id=bot_id,
+            apply_id=str(payload["apply_id"]),
+        )
         if record is None or ApplyStatus(record.status) is ApplyStatus.RUNNING:
             return False
         report = report_from_payload(
-            json.loads(record.report) if record.report else {}, record=record, status=ApplyStatus(record.status)
+            json.loads(record.report) if record.report else {},
+            record=record,
+            status=ApplyStatus(record.status),
         )
         publish_error = self._completion.publish(
-            env=env, entity_id=entity_id, bot_id=bot_id, state=state_of_payload(payload), report=report
+            env=env,
+            entity_id=entity_id,
+            bot_id=bot_id,
+            state=state_of_payload(payload),
+            report=report,
         )
         if publish_error is not None:
             raise publish_error  # still locked: the queue's next re-run publishes again
@@ -637,7 +687,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
         )
         return True
 
-    def _rebuild(self, payload: dict) -> tuple[ApplyContext, DesiredStateCompiler, StateRef]:
+    def _rebuild(
+        self, payload: dict
+    ) -> tuple[ApplyContext, DesiredStateCompiler, StateRef]:
         """The context, and the compiler the payload's state reference names."""
         state = state_ref_from_payload(payload.get("state"))
         compiler = self._compiler_for(state)
@@ -654,7 +706,8 @@ class ApplyRunService(ApplyRunServiceProtocol):
             # would be a guess.
             raise ManifestApplyBotMissingError(bot_id)
         subject = payload.get("permission_subject")
-        ctx = build_apply_context(self._capabilities,
+        ctx = build_apply_context(
+            self._capabilities,
             bot_id=bot_id,
             bot=bot,
             owner_id=str(payload["owner_id"]),
@@ -667,7 +720,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
             # linkage column answers "what did THIS apply fetch" as an
             # indexed read.
             apply_id=str(payload["apply_id"]),
-            permission_subject=subject if isinstance(subject, str) and subject else None,
+            permission_subject=subject
+            if isinstance(subject, str) and subject
+            else None,
         )
         return ctx, compiler, state
 
@@ -705,7 +760,8 @@ class ApplyRunService(ApplyRunServiceProtocol):
         refusal is unwrapped to the error it carries.
         """
         compiler = self._compiler_for(state)
-        ctx = build_apply_context(self._capabilities,
+        ctx = build_apply_context(
+            self._capabilities,
             bot_id=bot_id,
             bot=bot,
             owner_id=owner_id,
@@ -717,15 +773,24 @@ class ApplyRunService(ApplyRunServiceProtocol):
             try:
                 if submitted_document is None:
                     compiled = await compiler.compile(ctx, state)
-                elif isinstance(compiler, SubmittedDocumentCompiler) and state.reference is None:
-                    compiled = await compiler.compile_submitted_document(ctx, submitted_document)
+                elif (
+                    isinstance(compiler, SubmittedDocumentCompiler)
+                    and state.reference is None
+                ):
+                    compiled = await compiler.compile_submitted_document(
+                        ctx, submitted_document
+                    )
                 else:
-                    raise ValueError("submitted documents require an unbound document compiler")
+                    raise ValueError(
+                        "submitted documents require an unbound document compiler"
+                    )
             except CompileRefused as exc:
                 domain_error = exc.domain_error
             else:
                 with _mcp_install_policy(state):
-                    report = await self._orchestrator(self.delivery_for_engine(ctx.engine_type)).apply(
+                    report = await self._orchestrator(
+                        self.delivery_for_engine(ctx.engine_type)
+                    ).apply(
                         ctx,
                         compiled.state,
                         # A dry run has no history entry to address.
@@ -830,23 +895,40 @@ class ApplyRunService(ApplyRunServiceProtocol):
         with fetch_budget_scope():
             # A creation half compiles only its own constructs: the pre-container
             # phase must not spend the fetch budget on skills it cannot deliver yet.
-            only = None if phase is None else frozenset(step.construct for step in strategy.steps_for(phase))
+            only = (
+                None
+                if phase is None
+                else frozenset(step.construct for step in strategy.steps_for(phase))
+            )
             compiled = await compiler.compile(ctx, state, only=only)
             projection = self._capability_projection
             if (
-                projection is None or not projection.defer_enabled
-                or state.kind != LEGACY_STATE.kind or phase is not None
-                or not strategy.needs_container() or compiled.state.capabilities is None
+                projection is None
+                or not projection.defer_enabled
+                or state.kind != LEGACY_STATE.kind
+                or phase is not None
+                or not strategy.needs_container()
+                or compiled.state.capabilities is None
             ):
                 projection = None
-            deferred = projection.deferred_apply(
-                bot_id=ctx.bot_id, entity_id=ctx.entity_id,
-                retry=previous_projection_retry(self._applies, ctx),
-            ) if projection is not None else nullcontext()
+            deferred = (
+                projection.deferred_apply(
+                    bot_id=ctx.bot_id,
+                    entity_id=ctx.entity_id,
+                    retry=previous_projection_retry(self._applies, ctx),
+                )
+                if projection is not None
+                else nullcontext()
+            )
             async with deferred as delivery:
                 with _mcp_install_policy(state):
                     report = await self._orchestrator(strategy).apply(
-                        dataclasses.replace(ctx, capability_write_scope=delivery.write_scope if delivery else None),
+                        dataclasses.replace(
+                            ctx,
+                            capability_write_scope=delivery.write_scope
+                            if delivery
+                            else None,
+                        ),
                         compiled.state,
                         apply_id=apply_id,
                         trigger=trigger,
@@ -856,6 +938,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
                     )
                 if delivery is not None:
                     report = await finish_capability_projection(delivery, report)
+            ctx = dataclasses.replace(
+                ctx, artifact_categories=artifact_categories_for(compiled.state)
+            )
             report = dataclasses.replace(report, state=state)
             try:
                 note = await strategy.finish(ctx, report)
@@ -870,7 +955,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
                 report = dataclasses.replace(report, notes=report.notes + (note,))
             if state.kind == LEGACY_STATE.kind:
                 if trigger != "create:pre_container":
-                    report = await finish_permission_notes(ctx, report, self._server_permission_check)
+                    report = await finish_permission_notes(
+                        ctx, report, self._server_permission_check
+                    )
             if projection is not None:
                 report = dataclasses.replace(report, finished_at=datetime.now())
             return report
@@ -880,7 +967,9 @@ class ApplyRunService(ApplyRunServiceProtocol):
         try:
             return self._compilers[state.kind]
         except KeyError:
-            raise ValueError(f"no compiler is registered for state kind {state.kind!r}") from None
+            raise ValueError(
+                f"no compiler is registered for state kind {state.kind!r}"
+            ) from None
 
     def _to_report(
         self, record: Any, *, entity_id: str, bot_id: str

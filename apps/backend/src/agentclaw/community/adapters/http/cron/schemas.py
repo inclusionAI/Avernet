@@ -20,6 +20,11 @@ class CronListApiResponse(ApiResponse):
     failed_targets: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class CronBotPageApiResponse(CronListApiResponse):
+    """Only explicit Bot-page requests expose this count."""
+    total: int = Field(ge=0)
+
+
 class CreateCronRequest(BaseModel):
     """创建定时任务请求"""
     runtime_stage: Literal["draft", "verify", "online"] | None = None

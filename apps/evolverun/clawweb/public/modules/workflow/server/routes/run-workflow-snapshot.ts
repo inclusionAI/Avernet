@@ -4,6 +4,7 @@ import { parse as parseYaml } from 'yaml';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import { productionRunSql } from '@avernet/clawweb-shared/server/services/run-purpose';
 import { WorkflowSnapshotRepository, parseWorkflowSnapshotBinding } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
+import { isMissingExecutionRecordWorkflowAssociation } from '../repositories/execution-record-workflow-repository.js';
 import type { RepairAuthorize } from './repair-batches.js';
 
 const id = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 255 && !/[\s\x00-\x1f\x7f/\\]/u.test(value);
@@ -35,9 +36,18 @@ export function createRunWorkflowSnapshotRouter(db: IDatabase, authorize: Repair
     if (!id(flowId) || Object.keys(req.query).length) { res.status(400).json({ error: 'Invalid request' }); return; }
     if (!db || db.dbType === 'noop' || typeof authorize !== 'function') { res.status(503).json({ error: 'Snapshot unavailable' }); return; }
     try {
-      const row = (await db.query<{ flow_id: string; workflow_id: string; workflow_snapshot_json: string | null }>(
-        `SELECT flow_id, workflow_id, workflow_snapshot_json FROM flow_runs WHERE flow_id = ? AND ${productionRunSql('flow_runs.flow_id')} LIMIT 1`, [flowId],
-      ))[0];
+      const select = (association: string) => db.query<{ flow_id: string; workflow_id: string; workflow_snapshot_json: string | null }>(
+        `SELECT flow_id, workflow_id, ${association} FROM flow_runs WHERE flow_id = ? AND ${productionRunSql('flow_runs.flow_id')} LIMIT 1`, [flowId],
+      );
+      // Externally provisioned databases may run current code before migration
+      // v145; without the association column no binding can exist, so identity
+      // stays unavailable instead of surfacing a schema error.
+      let row: { flow_id: string; workflow_id: string; workflow_snapshot_json: string | null } | undefined;
+      try { row = (await select('workflow_snapshot_json'))[0]; }
+      catch (error) {
+        if (!isMissingExecutionRecordWorkflowAssociation(error)) throw error;
+        row = (await select('NULL AS workflow_snapshot_json'))[0];
+      }
       if (!row || row.flow_id !== flowId || !id(row.workflow_id)) { res.status(404).json({ error: 'Run not found' }); return; }
       const actor = await authorize(req, row.workflow_id, 'view');
       if (!actor?.actorId?.trim()) { res.status(404).json({ error: 'Run not found' }); return; }

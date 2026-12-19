@@ -82,3 +82,19 @@ class ServicePublicationGatePendingError(ServicePublicationError):
         super().__init__(
             str(self.gate_result.get("display_message") or "评测认证处理中，请稍后再试")
         )
+
+
+class ServiceBotScaleNotAllowedError(ServicePublicationError):
+    """The service Bot is not allowlisted or has invalid scale capacity config."""
+
+    def __init__(self, message: str, *, reason: str = "not_allowed") -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+class ServiceBotScaleCapacityExceededError(ServicePublicationError):
+    """The requested scale count exceeds the Bot's configured CPU capacity."""
+
+    def __init__(self, message: str, *, reason: str = "capacity_exceeded") -> None:
+        super().__init__(message)
+        self.reason = reason

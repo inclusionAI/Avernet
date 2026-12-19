@@ -219,7 +219,7 @@ fn test_app_with_options(
     let provider_management = Arc::new(provider_management);
 
     let services = Services::builder()
-        .bot_query(Arc::new(bcs_bot::Bot::new(registry_service.clone())))
+        .bot_query(Arc::new(bcs_bot::Bot::new(registry_service.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo))))
         .registry(registry_service)
         .provider_core(provider_core)
         .provider_bot_core(provider_bot_core)
@@ -299,29 +299,13 @@ impl RelationCoreService for RecordingRelationCoreService {
         })
     }
 
-    async fn add_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_all_friend_edges(&self, _actor_id: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
     async fn add_relation_edge(&self, _caller: &str, _target: &str, _env: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn list_friends_via_relation(
-        &self,
-        _actor_id: &str,
-        _env: &str,
-    ) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
-    }
 }
 
 fn static_auth_chain(staff_no: &str, nick_name: &str) -> Arc<AuthPluginChain> {

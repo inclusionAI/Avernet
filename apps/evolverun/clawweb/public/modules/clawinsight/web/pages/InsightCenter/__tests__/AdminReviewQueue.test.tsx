@@ -3,12 +3,15 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  repairBots: vi.fn(async () => ({ bots: [{ botId: 'bot-1', botName: '测试 Bot', botType: 'personal', env: 'pre' }] })),
   adminImprovements: vi.fn(),
   adminImprovement: vi.fn(),
   reviewAdminImprovement: vi.fn(),
   adminExecuteOnce: vi.fn(),
 }))
 
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.navigate }))
 vi.mock('../../../api/insight', () => ({ insightApi: mocks }))
 vi.mock('../FailureTaskDrawer', () => ({
   default: ({ task }: { task: { sessionId: string; taskIndex: number } }) => <div>BAD_CASE:{task.sessionId}:{task.taskIndex}</div>,
@@ -60,34 +63,36 @@ function setup() {
 }
 
 describe('Admin review queue', () => {
-  it.each([false, true])('shows each manual repair evidence with deep diagnostics opt-out=%s', async (optOut) => {
+  it('shows manual repair evidence without a legacy execution mode', async () => {
     const evidence = [
       { sessionId: 'session-manual', taskIndex: 0, ordinal: 0, taskDescription: '读取项目配置', failureClass: 'CONFIG_MISSING', reasoningSummary: '缺少配置字段', payloadRef: 'oss://fixture', payloadEtag: 'etag', payloadVersionId: null },
       { sessionId: 'session-manual', taskIndex: 1, ordinal: 1, taskDescription: '执行服务检查', failureClass: 'TOOL_FAILURE', reasoningSummary: '诊断工具未授权', payloadRef: 'oss://fixture', payloadEtag: 'etag', payloadVersionId: null },
     ]
     const onDone = vi.fn()
     mocks.adminExecuteOnce.mockClear()
-    mocks.adminExecuteOnce.mockResolvedValue({ taskId: 'REPAIR-MANUAL-1' })
-    render(<AdminExecuteDialog item={{ ...items[1], status: 'ACTIVE', adminReviewStatus: 'APPROVED', evidence, evolveLinks: [] }} onClose={() => {}} onDone={onDone} />)
+    mocks.adminExecuteOnce.mockResolvedValue({ taskId: 'RR-MANUAL-1' })
+    render(<AdminExecuteDialog item={{ ...items[1], botOwnerUserId: 'source-owner', status: 'ACTIVE', adminReviewStatus: 'APPROVED', evidence, evolveLinks: [] }} onClose={() => {}} onDone={onDone} />)
     const user = userEvent.setup()
 
-    const permission = screen.getByRole('checkbox', { name: '允许深度诊断 Shell' })
-    expect(permission).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: '允许深度诊断 Shell' })).toBeNull()
     expect(screen.getByText('标题：读取项目配置')).toBeInTheDocument()
     expect(screen.getByText('标题：执行服务检查')).toBeInTheDocument()
     expect(screen.getByText('Session ID：session-manual · Task 0')).toBeInTheDocument()
     expect(screen.getByText('Session ID：session-manual · Task 1')).toBeInTheDocument()
     expect(screen.getByText(/判定：.*缺少配置字段/)).toBeInTheDocument()
     expect(screen.getByText(/判定：.*诊断工具未授权/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确认并进入进化室' })).toBeDisabled()
-    if (optOut) await user.click(permission)
+    expect(screen.getByRole('button', { name: '确认并发起修复' })).toBeDisabled()
     await user.type(screen.getByLabelText('管理员代处理原因 *'), '检查配置问题')
-    await user.click(screen.getByRole('button', { name: '确认并进入进化室' }))
+    await user.selectOptions(screen.getByRole('combobox', { name: '测试 Bot' }), screen.getByRole('option', { name: /测试 Bot.*pre/ }))
+    expect(screen.getByRole('button', { name: '确认并发起修复' })).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: /确认跨 Bot 修复/ }))
+    await user.click(screen.getByRole('button', { name: '确认并发起修复' }))
 
     await waitFor(() => expect(mocks.adminExecuteOnce).toHaveBeenCalledWith(4, {
-      reason: '检查配置问题', repairDirection: '更新 tools.md', diagnosticMode: optOut ? 'observe' : 'deep',
+      targetUserId: 'dev_local', targetBotId: 'bot-1', botEnv: 'pre', crossBotConfirmed: true,
+      reason: '检查配置问题', repairDirection: '更新 tools.md',
     }, expect.any(String)))
-    expect(onDone).toHaveBeenCalledWith('REPAIR-MANUAL-1')
+    expect(onDone).toHaveBeenCalledWith('RR-MANUAL-1')
   })
 
   it('only exposes approve/reject and supports select-all batch rejection with a required reason', async () => {
@@ -163,8 +168,10 @@ describe('Admin review queue', () => {
     const approved = {
       ...items[0],
       status: 'ACTIVE',
+      latestEvolveTaskType: 'runtime_repair', latestEvolveTaskStatus: 'failed',
+      latestRepairResult: { version: 1, outcome: 'failed', summary: null },
       adminReviewStatus: 'APPROVED' as const,
-      evidence: [],
+      evidence: [{ sessionId: 'session-auto', taskIndex: 0, ordinal: 0, taskDescription: '定位问题', failureClass: 'TOOL_FAILURE', reasoningSummary: '权限不足', payloadRef: 'oss://fixture', payloadEtag: 'etag', payloadVersionId: null }],
       evolveLinks: [],
     }
     mocks.adminImprovements.mockClear()
@@ -177,17 +184,13 @@ describe('Admin review queue', () => {
     })
     mocks.adminImprovement.mockResolvedValue(approved)
     mocks.adminExecuteOnce.mockResolvedValue({
-      taskId: 'EV-ADMIN-ONCE-1',
-      taskName: '管理员代处理',
-      status: 'running',
+      taskId: 'RR-ADMIN-ONCE-1',
       improvementId: 3,
       executionMode: 'ADMIN_ONCE',
       operatorUserId: 'admin-1',
       targetUserId: 'dev_local',
       targetBotId: 'bot-1',
       persistentAuthorization: false,
-      source: null,
-      steps: [],
     })
     const user = userEvent.setup()
     render(<AdminReviewQueue
@@ -196,19 +199,20 @@ describe('Admin review queue', () => {
       onSelectImprovement={() => {}}
     />)
 
+    expect(await screen.findByText(/上次修复未解决.*任务执行失败/)).toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: '代用户发起一次自动修复' }))
     await user.type(screen.getByLabelText('管理员代处理原因 *'), '用户长期未处理，问题持续影响任务完成率')
-    await user.click(screen.getByRole('button', { name: '确认并进入进化室' }))
+    await user.click(screen.getByRole('button', { name: '确认并发起修复' }))
 
     await waitFor(() => expect(mocks.adminExecuteOnce).toHaveBeenCalledWith(
       3,
       {
+        targetUserId: 'dev_local', targetBotId: 'bot-1', botEnv: 'pre', crossBotConfirmed: false,
         reason: '用户长期未处理，问题持续影响任务完成率',
         repairDirection: '更新 tools.md',
-        diagnosticMode: 'deep',
       },
       expect.any(String),
     ))
-    expect(await screen.findByText(/已创建一次性管理员代处理任务 EV-ADMIN-ONCE-1/)).toBeInTheDocument()
+    expect(mocks.navigate).toHaveBeenCalledWith('/evolve/repair-runs/RR-ADMIN-ONCE-1')
   })
 })

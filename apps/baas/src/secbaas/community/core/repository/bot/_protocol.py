@@ -138,6 +138,23 @@ class BotRepository(Protocol):
         """Soft delete bot with tenant+env isolation by setting is_deleted to the record ID (per D-04)."""
         ...
 
+    def reclaim_pending_clone(
+        self, *, bot_id: int, tenant: str, env: str, modifier: str
+    ) -> bool:
+        """Restore a soft-deleted PENDING clone to the live slot.
+
+        A recoverable UPDATE failure releases its clone (``soft_delete``), then
+        a successful retry promotes that same clone at completion. Reclaiming is
+        conditional: the row must still be PENDING, and no live PENDING row may
+        already occupy the ``(tenant, env, bot_uuid, status)`` unique key.
+
+        Returns True when the row is live PENDING afterwards, including when it
+        was never released. Returns False when the clone is missing, no longer
+        PENDING, or the slot was taken by a competing generation — the caller
+        must not transfer relationships in any of those cases.
+        """
+        ...
+
     def insert_bot_record(
         self,
         *,
@@ -268,6 +285,7 @@ class BotRepository(Protocol):
         tenant: str,
         env: str,
         modifier: str,
+        publish_id: int | None = None,
     ) -> None:
         """Atomically transfer device relationships and bot statuses for UPDATE publish.
 
@@ -276,6 +294,12 @@ class BotRepository(Protocol):
         2. Create new relationships linking devices to new bot
         3. Set new bot to ACTIVE
         4. Set old bot to RELEASED and soft-delete
+        5. When ``publish_id`` is given, mark that UPDATE publish ``SUCCESS``
+
+        Step 5 belongs in the same transaction rather than a follow-up write:
+        once the relationships have moved the switch is done, and a crash
+        between the two would leave a fully switched bot whose publish still
+        reads ACTIVE.
         """
         ...
 

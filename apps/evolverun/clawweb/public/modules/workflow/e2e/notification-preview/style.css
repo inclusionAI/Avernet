@@ -1,0 +1,4 @@
+@import "tailwindcss";
+@import "@avernet/clawweb-shared/theme.css";
+@source "../../web";
+body { margin: 0; min-width: 320px; background: #f8fafc; }

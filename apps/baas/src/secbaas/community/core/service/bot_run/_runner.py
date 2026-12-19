@@ -32,6 +32,7 @@ from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotBindingNotFoundError,
     BotChatContext,
+    MessageAttachment,
     MessageInfo,
     SessionInfo,
     SessionRuntimeStatus,
@@ -60,6 +61,7 @@ from ._bot_run_utils import (
 from ._bot_service_selector import BotServiceSelector
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._internal_protocols import BotService, MessageDispatcher
+from ._run_outcome import record_deliver_failure
 
 if TYPE_CHECKING:
     from secbaas.community.api.config_manage import SystemConfigManageService
@@ -152,7 +154,7 @@ class BotRunner:
         context: BotChatContext,
         metadata: dict[str, Any],
         message_id: str,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步注入消息（不触发推理）
 
@@ -297,7 +299,7 @@ class BotRunner:
         metadata: dict[str, Any],
         message_id: str | None = None,
         callback: Any = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str | None]:
         """异步投递消息
 
@@ -479,7 +481,7 @@ class BotRunner:
         context: BotChatContext,
         metadata: dict[str, Any],
         message_id: str | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
     ) -> tuple[str, str, AsyncIterator[StreamChunk]]:
         """流式投递消息
 
@@ -1061,7 +1063,7 @@ class BotRunner:
         context: BotChatContext,
         route: _BotRoute,
         timeout: float,
-        attachments: list[Any] | None,
+        attachments: list[MessageAttachment] | None,
         session_pending: bool,
     ) -> AsyncIterator[StreamChunk]:
         """caller 模式流式发送：容器拉起（分钟级）在 iterator 首段执行。
@@ -1147,7 +1149,7 @@ class BotRunner:
         engine_type: str,
         callback: Any = None,
         timeout: float | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
         session_pending: bool = False,
     ) -> None:
         """caller 模式 dispatch 后台化：拉容器（分钟级）+ 运行时凭据安装 → 入队。
@@ -1194,7 +1196,7 @@ class BotRunner:
         engine_type: str,
         callback: Any = None,
         timeout: float | None = None,
-        attachments: list[Any] | None = None,
+        attachments: list[MessageAttachment] | None = None,
         session_pending: bool = False,
     ) -> None:
         """后台执行 caller dispatch：拉容器 → 组真实 caller binding → 入队。"""
@@ -1289,16 +1291,9 @@ class BotRunner:
         return self._run_repository.get_by_run_id(run_id=run_id)
 
     def _mark_run_failed(self, run_id: str, error: BaseException) -> None:
-        """将 run 记录标记为 FAILED 并写入错误信息，便于排查。
-
-        用于 DB-first 流程中「入库之后、dispatch 之前」抛出的异常，避免记录
-        一直停留在 PENDING。update_error 幂等（已终态时 no-op）。
-        """
-        error_msg = f"{type(error).__name__}: {error}"
         try:
-            self._run_repository.update_error(run_id=run_id, error=error_msg)
+            record_deliver_failure(self._run_repository, run_id, error)
         except Exception:
-            # 标记失败本身不能再掩盖原始异常
             logger.exception("[runner] failed to mark run as FAILED: run_id=%s", run_id)
 
     def _insert_run(

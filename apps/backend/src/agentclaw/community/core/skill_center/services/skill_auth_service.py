@@ -10,6 +10,20 @@ from typing import Any
 
 from injector import inject
 
+from agentclaw.community.core.bot_management.addressing import BotAddressResolver, ResolvedBotContext
+from agentclaw.community.core.bot_management.errors import (
+    BotAddressNotFoundError,
+    BotLookupAmbiguousError,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.skill_center.authorization_hook import BotCapabilityAuthorizationHookProtocol
+from agentclaw.community.core.skill_center.errors import McpOwnerRequiredError, SkillSetAccessDeniedError
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillAllowlistConfig,
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+    is_platform_default_view,
+)
 from agentclaw.community.core.mcp.services.auth_service import MCPAuthService
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillRepository,
@@ -43,12 +57,18 @@ class SkillAuthService(SkillAuthServiceProtocol):
         skill_version_repo: SkillVersionRepositoryProtocol,
         mcp_center: MCPCenterPlugin,
         mcp_auth_service: MCPAuthService,
+        bot_repo: BotRepository,
+        authorization: BotCapabilityAuthorizationHookProtocol,
+        default_skill_allowlist: DefaultSkillAllowlistConfig = None,
     ):
         self.skill_repo = skill_repo
         self.skill_set_repo = skill_set_repo
         self.skill_version_repo = skill_version_repo
         self.mcp_center = mcp_center
         self.mcp_auth_service = mcp_auth_service
+        self._default_skill_allowlist = default_skill_allowlist
+        self._resolver = BotAddressResolver(bot_repo)
+        self._authorization = authorization
 
     # ----------------------------------------------------------
     # 内部方法
@@ -263,29 +283,63 @@ class SkillAuthService(SkillAuthServiceProtocol):
     # Bot 级别
     # ----------------------------------------------------------
 
+    def _authorized_bot(
+        self, user_id: str, bot_id: str, *, entity_id: str | None = None, apply: bool = False
+    ) -> ResolvedBotContext:
+        try:
+            if entity_id:
+                address = self._resolver.resolve(bot_id=bot_id, entity_id=entity_id)
+            else:
+                try:
+                    address = self._resolver.resolve(bot_id=bot_id, legacy_owner_id=user_id)
+                except BotAddressNotFoundError:
+                    address = self._resolver.resolve(bot_id=bot_id, allow_unique_bot_id=True)
+        except BotAddressNotFoundError as exc:
+            raise ValueError(f"No skill_set found for bot: {bot_id}") from exc
+        except BotLookupAmbiguousError as exc:
+            raise ValueError("Bot not found or ambiguous") from exc
+        if not self._authorization.can_manage_bot(
+            bot_id=address.bot_id, owner_id=address.current_owner_id, actor_id=user_id
+        ):
+            raise SkillSetAccessDeniedError()
+        if apply and user_id != address.current_owner_id:
+            raise McpOwnerRequiredError()
+        return address
+
+    def _set_owner(self, user_id: str, skill_set_id: str, *, apply: bool = False) -> str | None:
+        row = self.skill_set_repo.get_by_id(skill_set_id)
+        if row is None:
+            # Legacy callers expect an empty projection without any membership lookup.
+            return None
+        # Shared defaults have no unique owner. Resolve them via the Bot endpoint.
+        if is_platform_default_view(row) or not row.get("user_id") or not row.get("bolt_id"):
+            raise ValueError("SkillSet has no associated Bot")
+        return self._authorized_bot(
+            user_id, str(row["bolt_id"]), entity_id=str(row["user_id"]), apply=apply
+        ).current_owner_id
+
     def _collect_bot_mcp_codes(
-        self, bot_id: str
+        self, address: ResolvedBotContext
     ) -> tuple[list[dict], list[str]]:
-        """获取 bot 下所有 skill_set 并汇总去重的 MCP server_code。
-
-        MCP 来源两条路径:
-        1. ac_skill_set_mcp — skill_set 直接关联的 MCP
-        2. ac_skill_set_skill → ac_skill.mcp_dependencies — 技能依赖的 MCP
-
-        Args:
-            bot_id: Bot 标识 (对应 ac_skill_set.bolt_id)
-
-        Returns:
-            (skill_sets, all_server_codes)
-            - skill_sets: bot 关联的 skill_set 列表
-            - all_server_codes: 去重后的全局 server_code 列表
-
-        Raises:
-            ValueError: 找不到任何 skill_set
-        """
-        skill_sets = self.skill_set_repo.list_all(bolt_id=bot_id)
+        """Include shared platform Defaults and only this entity's private sets."""
+        bot_id = address.bot_id
+        rows = self.skill_set_repo.list_all(user_id=address.entity_id, bolt_id=bot_id)
+        # list_all also returns defaults and builtins belonging to other Bots.
+        skill_sets = [
+            row for row in rows
+            if is_platform_default_view(row)
+            or (row.get("user_id") == address.entity_id and row.get("bolt_id") == bot_id)
+        ]
         if not skill_sets:
             raise ValueError(f"No skill_set found for bot: {bot_id}")
+
+        eligibility = UNRESTRICTED
+        if self._default_skill_allowlist is not None and any(map(is_platform_default_view, skill_sets)):
+            snapshot = self._default_skill_allowlist.load()
+            if snapshot.rules:
+                eligibility = DefaultSkillEligibility(
+                    snapshot, address.current_owner_id
+                )
 
         seen: set[str] = set()
         all_codes: list[str] = []
@@ -303,6 +357,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
             # 路径 2: skill_set 内 skill 的 mcp_dependencies
             skills = self.skill_set_repo.get_skills_in_set(ss_id)
+            if eligibility.snapshot.rules and is_platform_default_view(ss):
+                skills = [skill for skill in (skills or []) if eligibility.is_allowed(int(skill["id"]))]
             for sk in (skills or []):
                 for code in self._effective_server_codes(sk):
                     if code not in seen:
@@ -312,7 +368,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
         return skill_sets, all_codes
 
     def check_bot_permission(self, user_id: str, bot_id: str) -> dict[str, Any]:
-        """查询用户对 Bot 所有 MCP 依赖的权限状态。
+        """查询 Bot 当前所有者对 Bot 所有 MCP 依赖的权限状态。
 
         Args:
             user_id: 用户工号
@@ -331,7 +387,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 }
             }
         """
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        address = self._authorized_bot(user_id, bot_id)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(address)
 
         if not server_codes:
             return {
@@ -345,7 +402,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
 
         for code in server_codes:
             try:
-                detail = self.mcp_auth_service.check_mcp_permission_detail(user_id, code)
+                detail = self.mcp_auth_service.check_mcp_permission_detail(address.current_owner_id, code)
                 mcp_details[code] = detail
                 if not detail.get("has_permission"):
                     all_authorized = False
@@ -371,7 +428,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
         bot_id: str,
         reason: str = "",
     ) -> dict[str, Any]:
-        """为用户批量申请 Bot 所有 MCP 依赖的权限。
+        """仅允许 Bot 当前所有者批量申请 Bot 所有 MCP 依赖的权限。
 
         每个 MCP server 只申请一次。
 
@@ -395,7 +452,8 @@ class SkillAuthService(SkillAuthServiceProtocol):
             }
         """
 
-        _skill_sets, server_codes = self._collect_bot_mcp_codes(bot_id)
+        address = self._authorized_bot(user_id, bot_id, apply=True)
+        _skill_sets, server_codes = self._collect_bot_mcp_codes(address)
 
         if not server_codes:
             return {
@@ -427,7 +485,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 tool_names = [t["name"] for t in tools if isinstance(t, dict) and t.get("name")]
 
                 result = auth_svc.apply_permission(
-                    staff_no=user_id,
+                    staff_no=address.current_owner_id,
                     service_code=code,
                     tool_list=tool_names,
                     is_public=is_public,
@@ -501,7 +559,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
     def check_skill_set_permission(
         self, user_id: str, skill_set_id: str
     ) -> dict[str, Any]:
-        """检查用户对 SkillSet 内所有 Skill 的 MCP 依赖权限。
+        """检查 Bot 当前所有者对 SkillSet 内所有 Skill 的 MCP 依赖权限。
 
         每个 MCP server 只查询一次，结果按 skill 维度聚合。
 
@@ -521,13 +579,16 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 }
             }
         """
+        owner_id = self._set_owner(user_id, skill_set_id)
+        if owner_id is None:
+            return {"skill_set_id": skill_set_id, "authorized": True, "skills": {}, "mcp_summary": {}}
         skills, all_codes, skill_to_codes = self._collect_skill_set_mcp_codes(skill_set_id)
 
         # 1. 批量查询所有唯一 MCP server（每个只查一次）
         mcp_cache: dict[str, dict[str, Any]] = {}
         for code in all_codes:
             try:
-                mcp_cache[code] = self.mcp_auth_service.check_mcp_permission_detail(user_id, code)
+                mcp_cache[code] = self.mcp_auth_service.check_mcp_permission_detail(owner_id, code)
             except Exception:
                 logger.exception("[SkillAuth][set] check failed for server_code=%s", code)
                 mcp_cache[code] = {
@@ -575,7 +636,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
         skill_set_id: str,
         reason: str = "",
     ) -> dict[str, Any]:
-        """为用户批量申请 SkillSet 内所有 MCP 依赖的权限。
+        """仅允许 Bot 当前所有者批量申请 SkillSet 内所有 MCP 依赖的权限。
 
         每个 MCP server 只申请一次，结果按 skill 维度聚合。
 
@@ -601,6 +662,9 @@ class SkillAuthService(SkillAuthServiceProtocol):
             }
         """
 
+        owner_id = self._set_owner(user_id, skill_set_id, apply=True)
+        if owner_id is None:
+            return {"skill_set_id": skill_set_id, "all_authorized": True, "skills": {}, "apply_results": {}}
         skills, all_codes, skill_to_codes = self._collect_skill_set_mcp_codes(skill_set_id)
 
         if not all_codes:
@@ -642,7 +706,7 @@ class SkillAuthService(SkillAuthServiceProtocol):
                 tool_names = [t["name"] for t in tools if isinstance(t, dict) and t.get("name")]
 
                 result = auth_svc.apply_permission(
-                    staff_no=user_id,
+                    staff_no=owner_id,
                     service_code=code,
                     tool_list=tool_names,
                     is_public=is_public,

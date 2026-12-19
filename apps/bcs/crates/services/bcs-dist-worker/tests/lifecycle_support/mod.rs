@@ -113,7 +113,7 @@ impl DistRunnerCoreService for Runner {
                         }],
                     }),
                     Mode::Stream | Mode::StreamWithSuffix => {
-                        actions.push(show(tid, Payload::Inline(serde_json::json!("seed"))))
+                        actions.push(show(tid, Payload::Inline(serde_json::json!("seed")), ArtifactCompletion::InProgress))
                     }
                     Mode::Finish => actions.push(finish(tid)),
                     Mode::Wait | Mode::Parallel => {}
@@ -131,13 +131,13 @@ impl DistRunnerCoreService for Runner {
                         payload: payload.clone(),
                     },
                 });
-                actions.push(show(tid, payload.clone()));
+                actions.push(show(tid, payload.clone(), ArtifactCompletion::Completed));
                 actions.push(finish(tid));
             }
             RunnerInput::Agent { tid, event } if matches!(self.mode, Mode::Stream | Mode::StreamWithSuffix) => {
-                actions.push(show(tid, event.payload.clone()));
+                actions.push(show(tid, event.payload.clone(), ArtifactCompletion::InProgress));
                 if matches!(self.mode, Mode::StreamWithSuffix) {
-                    actions.push(show(tid, Payload::Inline(serde_json::json!("!"))));
+                    actions.push(show(tid, Payload::Inline(serde_json::json!("!")), ArtifactCompletion::InProgress));
                 }
             }
             RunnerInput::Agent { .. } | RunnerInput::Timeout(_) => {}
@@ -153,12 +153,13 @@ impl DistRunnerCoreService for Runner {
         })
     }
 }
-fn show(tid: &Tid, delta: Payload) -> ActionIntent {
+fn show(tid: &Tid, delta: Payload, completion: ArtifactCompletion) -> ActionIntent {
     ActionIntent::Show {
         tid: tid.clone(),
         source: CorrelationKey("n".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion,
         update: ArtifactUpdate::AppendText { delta },
     }
 }
@@ -181,6 +182,7 @@ pub async fn admit(f: &Fixture, s: SessionSpec, name: &str, policy: SnapshotPoli
             .admit(AdmitRequest {
                 scope: s.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: s.sid.clone(),
                     tid: tid.clone(),
@@ -203,6 +205,7 @@ pub fn control(tid: &Tid, id: &str, body: InputBody) -> AdmitRequest {
     AdmitRequest {
         scope: session().scope,
         input: InputEnvelope {
+            hop: Default::default(),
             schema_version: 1,
             sid: session().sid,
             tid: tid.clone(),
@@ -223,6 +226,7 @@ pub async fn send(f: &Fixture, tid: &Tid, id: &str, body: InputBody) {
 pub async fn delta(f: &Fixture, tid: &Tid, seq: u64, text: &str) {
     f.inbox
         .append_stream(AppendAgentEvent {
+            hop: Default::default(),
             sid: session().sid,
             tid: tid.clone(),
             event: AgentEvent {

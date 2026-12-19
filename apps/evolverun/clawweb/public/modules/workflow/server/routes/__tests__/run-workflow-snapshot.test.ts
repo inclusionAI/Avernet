@@ -7,13 +7,14 @@ import { workflowConfigurationDigest } from '@avernet/clawweb-shared/server/serv
 import { createRunWorkflowSnapshotRouter } from '../run-workflow-snapshot.js';
 
 const spec = { id: 'wf', nodes: [{ id: 'n', executor: { type: 'action', token: 'secret-token' }, params: { password: 'secret' } }] };
-async function setup() {
+async function setup({ withAssociationColumn = true }: { withAssociationColumn?: boolean } = {}) {
   const raw = new Database(':memory:');
-  raw.exec(`CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, workflow_id TEXT, workflow_snapshot_json TEXT, workflow_version INTEGER, workflow_deploy_number INTEGER, state_json TEXT);
+  raw.exec(`CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, workflow_id TEXT, ${withAssociationColumn ? 'workflow_snapshot_json TEXT, ' : ''}workflow_version INTEGER, workflow_deploy_number INTEGER, state_json TEXT);
     CREATE TABLE workflow_deploy_history (workflow_id TEXT, deploy_number INTEGER, version INTEGER, spec_json TEXT);
     CREATE TABLE workflow_repair_release_records (record_id TEXT, record_kind TEXT);`);
   const binding = { status: 'resolved', snapshot: { kind: 'deployment', workflowId: 'wf', workflowVersion: 1, deployNumber: 7, configDigest: workflowConfigurationDigest(spec) } };
-  raw.prepare('INSERT INTO flow_runs VALUES (?, ?, ?, ?, ?, ?)').run('f', 'wf', JSON.stringify(binding), 1, 7, null);
+  if (withAssociationColumn) raw.prepare('INSERT INTO flow_runs VALUES (?, ?, ?, ?, ?, ?)').run('f', 'wf', JSON.stringify(binding), 1, 7, null);
+  else raw.prepare('INSERT INTO flow_runs VALUES (?, ?, ?, ?, ?)').run('f', 'wf', 1, 7, null);
   raw.prepare('INSERT INTO workflow_deploy_history VALUES (?, ?, ?, ?)').run('wf', 7, 1, JSON.stringify(spec));
   const authorize = vi.fn(async () => ({ actorId: 'user', canEdit: false }));
   const app = express(); app.use('/api/runs', createRunWorkflowSnapshotRouter(new SqliteDatabase(raw), authorize));
@@ -38,6 +39,14 @@ describe('authorized run snapshot', () => {
       expect((await f.request()).status).toBe(409);
       f.raw.exec('UPDATE flow_runs SET workflow_snapshot_json = NULL');
       expect((await f.request()).status).toBe(409);
+    } finally { await f.close(); }
+  });
+  it('answers identity-unavailable instead of a schema failure when the association column is absent', async () => {
+    // Externally provisioned databases may run current code before migration v145.
+    const f = await setup({ withAssociationColumn: false }); try {
+      const first = await f.request();
+      expect(first.status).toBe(409);
+      expect(first.data).toEqual({ error: 'Snapshot identity unavailable' });
     } finally { await f.close(); }
   });
   it('decodes a verified YAML wrapper and recognizes legacy loop-group nodes', async () => {

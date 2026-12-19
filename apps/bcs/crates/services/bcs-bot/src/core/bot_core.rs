@@ -54,7 +54,6 @@ pub struct BotCore {
     pub(super) bot_providers: Option<Arc<dyn BotProviderRepoPort>>,
     pub(super) a2a_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>>,
     a2a_url_guard:bcs_route_security::OutboundUrlGuard,
-    a2a_grpc_urls:Vec<String>,
 }
 
 impl BotCore {
@@ -89,7 +88,6 @@ impl BotCore {
             bot_providers: None,
             a2a_cards: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
-            a2a_grpc_urls:vec![],
         }
     }
 
@@ -108,16 +106,11 @@ impl BotCore {
             bot_providers: None,
             a2a_cards: None,
             a2a_url_guard:bcs_route_security::OutboundUrlGuard::strict(),
-            a2a_grpc_urls:vec![],
         }
     }
 
     /// Compatibility builder; admitted anonymous Cards no longer need a runtime opt-in.
     pub fn with_a2a_anonymous(self,_allow:bool)->Self {self}
-
-    pub fn with_a2a_route_policy(mut self, guard:bcs_route_security::OutboundUrlGuard, grpc_urls:Vec<String>)->Self {
-        self.a2a_url_guard=guard;self.a2a_grpc_urls=grpc_urls;self
-    }
 
     pub fn with_a2a_cards(mut self, cards: Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aBotRepoPort>) -> Self {
         self.a2a_cards = Some(cards);
@@ -447,11 +440,28 @@ impl BotRegistryCoreService for BotCore {
     }
 
     async fn resolve_delivery_target(&self, bot_id: &str) -> ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,false).await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Default).await
+    }
+
+    async fn resolve_connector_target(
+        &self, bot_id: &str, policy: &bcs_service_api::core::registry::ConnectorA2aPolicy,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Connector(policy)).await
+    }
+
+    async fn has_enabled_provider_binding(&self, bot_id: &str) -> ServiceResult<bool> {
+        let Some(bindings) = &self.provider_bindings else { return Ok(false); };
+        Ok(bindings.get_binding_by_bot_uuid(bot_id).await?.is_some_and(|binding| !binding.disabled))
+    }
+
+    async fn resolve_chat_target(
+        &self, bot_id: &str, route: &bcs_service_api::types::a2a::ChatRoute, run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Chat { route, run_id }).await
     }
 
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
-        self.resolve_delivery_target_impl(bot_id,true).await
+        self.resolve_delivery_target_impl(bot_id, delivery::Request::Default).await
     }
 
     async fn resolve_coordination_surface(
@@ -543,16 +553,14 @@ impl BotRegistryCoreService for BotCore {
         name: &str,
         bot_uuid: &str,
         cooperatable_only: bool,
-        friend_uuids: &HashSet<String>,
         offset: usize,
         limit: usize,
-    ) -> (Vec<(RegisteredBot, bool)>, usize) {
+    ) -> ServiceResult<(Vec<(RegisteredBot, bool)>, usize)> {
         self.repo
             .list_bots_by_name_and_cooperatable_with(
                 name,
                 bot_uuid,
                 cooperatable_only,
-                friend_uuids,
                 offset,
                 limit,
             )

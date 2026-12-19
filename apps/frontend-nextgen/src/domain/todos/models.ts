@@ -1,4 +1,6 @@
 /** 待办工作台领域模型。组件只依赖这些领域类型，不依赖后端 DTO。 */
+export type TodoMode = 'manual' | 'platform_auto';
+
 export type TodoStatus =
   | 'not_started'
   | 'in_progress'
@@ -42,6 +44,7 @@ export interface BotTeamNode {
   approvalRequired: boolean;
   completionGate: string;
   gateFailureAction: BotTeamGateFailureAction;
+  stageInstruction: string;
 }
 
 export interface BotTeamRecord {
@@ -105,6 +108,10 @@ export interface TodoSourceWorkItem {
   title: string;
   status?: string;
   updatedAt?: string;
+  priorityName?: string;
+  sourceUrl?: string;
+  createdAt?: string;
+  alreadyImported?: boolean;
 }
 
 export interface TodoSourceDraft {
@@ -141,6 +148,7 @@ export interface TodoAutoImportRule {
   cronExpression: string;
   timeoutSecs: number;
   status: TodoAutoImportRuleStatus;
+  createdBy: string;
   cursorUpdatedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -184,6 +192,7 @@ interface TodoArtifactBase {
   executionId: string;
   artifactName: string;
   createdAt: string;
+  stageCode?: string;
 }
 
 export type TodoArtifact =
@@ -223,6 +232,7 @@ export type TodoArtifact =
     });
 
 export interface TodoRecord {
+  mode?: TodoMode;
   todoId: string;
   spaceId: number;
   title: string;
@@ -231,13 +241,19 @@ export interface TodoRecord {
   botName?: string;
   ownerId?: string;
   ownerName?: string;
+  canCancel?: boolean;
   templateId?: string;
   templateVersionId?: string;
   templateName?: string;
   status: TodoStatus;
+  pendingActionKind?: string;
+  stateReason?: string;
   collabContextId?: string;
   sourceType?: TodoSourceType;
   sourceImportMode?: TodoSourceImportMode;
+  sourceMetadata?: TodoSourceMetadata;
+  /** Original external work-item URL captured at import time, when the source supplied one. */
+  sourceUrl?: string;
   completedAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -275,7 +291,8 @@ export interface CreateTodoInput {
   spaceId: number;
   title: string;
   description: string;
-  executor: TodoExecutor;
+  mode?: TodoMode;
+  executor?: TodoExecutor;
   owner: TodoOwner;
   source?: TodoCreateSource;
 }
@@ -354,7 +371,6 @@ export type TodoProgressStageStatus =
 export interface TodoProgressStep {
   stepId: string;
   name: string;
-  status: TodoProgressStageStatus;
   detail: string;
   occurredAt?: string;
 }
@@ -395,6 +411,7 @@ export interface TodoStageProgress {
   updatedAt?: string;
   stageRolloutId?: number;
   sessionId?: string;
+  sessionAssigneeId?: string;
   reviewRequired: boolean;
   reviewStageInstanceId?: string;
 }
@@ -459,7 +476,9 @@ export type TodoProductInteractionTimelineEventType =
   | 'automatic_adjustment'
   | 'stage_started'
   | 'progress'
-  | 'artifact';
+  | 'artifact'
+  | 'clarification_required'
+  | 'clarification_result';
 
 export interface TodoProductInteractionTimelineEvent {
   eventId: string;
@@ -473,6 +492,13 @@ export interface TodoProductInteractionTimelineEvent {
   artifactId?: string;
   rolloutId?: number;
   triggerInteractionId?: string;
+  clarificationRef?: string;
+  clarificationQuestion?: string;
+  clarificationContext?: string;
+  clarificationResult?: string;
+  clarificationConclusion?: string;
+  clarificationParticipants?: string[];
+  confirmedAt?: string;
 }
 
 export type TodoProductInteractionSessionSpeaker = 'todo_assistant' | 'human';
@@ -498,6 +524,7 @@ export interface TodoProductInteractionPage {
   canSend: boolean;
   blockingInteractionId?: string;
   timeline: TodoProductInteractionTimeline;
+  artifacts?: TodoArtifact[];
 }
 
 export interface CreateTodoProductInteractionInput {

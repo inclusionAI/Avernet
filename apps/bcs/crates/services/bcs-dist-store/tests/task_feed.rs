@@ -7,9 +7,8 @@ mod common;
 mod task_feed_support;
 use bcs_dist_model::*;
 use bcs_dist_store::task_feed::TaskFeedConfig;
-use bcs_service_api::port::repo::distributed::common::PageRequest;
 use bcs_service_api::port::repo::distributed::{session::*, task_feed::*};
-use bcs_store_api::{document::DocumentStorePlugin, stream::StreamStorePlugin, zset::*};
+use bcs_store_api::{document::DocumentStorePlugin, stream::StreamStorePlugin};
 use common::*;
 use futures::StreamExt;
 use std::{num::NonZeroU32, ops::Bound};
@@ -97,10 +96,17 @@ async fn append_unknown_at_each_write_resumes_same_ids_without_double_delta() {
     // Two stream entries and the multi-event completion.
     for lost in 1..=3 {
         let f = Fixture::new().await;
-        let request = f.append_request(1, None, text_events(1)).await;
+        let mut request = f.append_request(1, None, text_events(1)).await;
+        let expected = request.events.clone();
+        request.events[0].hop = HopMetadata::new(9000, None);
         f.storage.lose_write(lost);
         let _ = f.feed.append(request.clone()).await;
+        request.events[0].hop = HopMetadata::new(10000, Some("retry".into()));
         let outcome = f.reopen().append(request).await.unwrap();
+        let rows = StreamStorePlugin::range(f.storage.as_ref(), &f.layout.ev(&Sid(SID.into())).unwrap(), Bound::Unbounded,
+            Bound::Unbounded, NonZeroU32::new(3).unwrap(), false).await.unwrap().entries;
+        let stored: Vec<OutputEvent> = rows.iter().map(|row| serde_json::from_slice(&row.fields["event"]).unwrap()).collect();
+        assert_eq!(stored, expected);
         assert!(matches!(
             outcome,
             AppendOutcome::Appended | AppendOutcome::AlreadyApplied
@@ -165,6 +171,8 @@ async fn completed_effect_replay_survives_advanced_outbox_and_rejects_changed_bo
         AppendOutcome::AlreadyApplied
     );
     let mut changed = request;
+    changed.events[0].hop = HopMetadata::new(9000, None);
+    assert_eq!(f.reopen().append(changed.clone()).await.unwrap(), AppendOutcome::AlreadyApplied);
     changed.events[0].body = OutputBody::Status {
         status: TaskStatus::Failed,
         interactions: vec![],
@@ -442,69 +450,6 @@ async fn archive_success_alone_does_not_expose_a_terminal_task() {
     ));
 }
 
-#[tokio::test]
-async fn sparse_task_list_pages_advance_scanned_members_and_bind_scope() {
-    let f = Fixture::new().await;
-    let key = f.layout.tasks(&scope()).unwrap();
-    f.storage
-        .add(
-            &key,
-            &[ZSetEntry {
-                member: format!("{SID}.000-missing"),
-                score: 0.0,
-            }],
-            ZAddMode::InsertOnly,
-        )
-        .await
-        .unwrap();
-    let filter = TaskFilter {
-        sid: None,
-        statuses: vec![],
-    };
-    let first = f
-        .feed
-        .list(
-            &scope(),
-            filter.clone(),
-            PageRequest {
-                after: None,
-                limit: NonZeroU32::MIN,
-            },
-        )
-        .await
-        .unwrap();
-    assert!(first.items.is_empty());
-    assert!(first.next.is_some());
-    let second = f
-        .feed
-        .list(
-            &scope(),
-            filter.clone(),
-            PageRequest {
-                after: first.next.clone(),
-                limit: NonZeroU32::MIN,
-            },
-        )
-        .await
-        .unwrap();
-    assert_eq!(second.items.len(), 1);
-    let mut other = scope();
-    other.tenant = TenantId("other".into());
-    assert!(
-        f.feed
-            .list(
-                &other,
-                filter,
-                PageRequest {
-                    after: first.next,
-                    limit: NonZeroU32::MIN
-                }
-            )
-            .await
-            .is_err()
-    );
-}
-
 async fn append_referenced(f: &Fixture, count: usize, length: usize) -> TaskCursor {
     use bcs_service_api::port::repo::distributed::result::BlobStorePort;
     let RestoredTask::Live { cursor, .. } = f
@@ -525,12 +470,14 @@ async fn append_referenced(f: &Fixture, count: usize, length: usize) -> TaskCurs
             .await
             .unwrap();
         events.push(OutputEvent {
+            hop: Default::default(),
             id: event_id(1, index as u32 + 1),
             tid: Tid(TID.into()),
             body: OutputBody::Artifact {
                 source: CorrelationKey("source".into()),
                 artifact_id: ArtifactId(format!("artifact-{index}")),
                 class: OutputClass::Output,
+                completion: ArtifactCompletion::InProgress,
                 update: ArtifactUpdate::Upsert {
                     content: Payload::Ref(reference),
                 },
@@ -679,6 +626,7 @@ async fn terminal_visibility_follows_archival_and_second_commit_output() {
         panic!("saved")
     };
     let event = OutputEvent {
+        hop: Default::default(),
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
@@ -800,44 +748,22 @@ async fn cas_episode_bounds_slow_io_before_the_first_write() {
 }
 
 #[tokio::test]
-async fn restore_and_list_enforce_the_whole_read_deadline() {
+async fn restore_enforces_the_whole_read_deadline() {
     use std::time::{Duration, Instant};
-    for list in [false, true] {
-        let f = Fixture::new().await;
-        let reader = f.with_config(TaskFeedConfig {
-            scan_duration: Duration::from_millis(30),
-            ..TaskFeedConfig::default()
-        });
-        let _pause = f.storage.pause_after(
-            "document.read",
-            &f.layout.task(&Tid(TID.into())).unwrap(),
-            1,
-        );
-        let started = Instant::now();
-        let result = if list {
-            reader
-                .list(
-                    &scope(),
-                    TaskFilter {
-                        sid: None,
-                        statuses: vec![],
-                    },
-                    PageRequest {
-                        limit: NonZeroU32::new(10).unwrap(),
-                        after: None,
-                    },
-                )
-                .await
-                .map(|_| ())
-        } else {
-            reader.restore(&scope(), &Tid(TID.into())).await.map(|_| ())
-        };
-        assert!(matches!(
-            result,
-            Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { .. })
-        ));
-        assert!(started.elapsed() < Duration::from_millis(300));
-    }
+    let f = Fixture::new().await;
+    let reader = f.with_config(TaskFeedConfig {
+        scan_duration: Duration::from_millis(30),
+        ..TaskFeedConfig::default()
+    });
+    let tid = Tid(TID.into());
+    let _pause = f.storage.pause_after("document.read", &f.layout.task(&tid).unwrap(), 1);
+    let started = Instant::now();
+    let result = reader.restore(&scope(), &tid).await;
+    assert!(matches!(
+        result,
+        Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { .. })
+    ));
+    assert!(started.elapsed() < Duration::from_millis(300));
 }
 
 #[tokio::test]
@@ -946,7 +872,7 @@ async fn follow_and_restore_deliver_a_unit_larger_than_the_former_output_quotas(
     let length = 9 * 1024 * 1024;
     let cursor = append_referenced(&f, 1, length).await;
     let mut follow = f.feed.follow(scope(), cursor);
-    let FollowItem::Events { items, next } = follow.next().await.unwrap().unwrap() else {
+    let FollowItem::Events { items, next, .. } = follow.next().await.unwrap().unwrap() else {
         panic!("events")
     };
     assert_eq!(items.len(), 1);

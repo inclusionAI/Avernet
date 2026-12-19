@@ -2869,6 +2869,7 @@ def test_desktop_create_registers_bcn_after_final_ext_write(engine, mode, caplog
         name="Desktop",
         summary="desk description",
         avatar_url="",
+        a2a_supported=engine == "openclaw",
     )
     if mode:
         expected["connection_mode"] = mode
@@ -2950,6 +2951,7 @@ def test_desktop_restart_refreshes_bcn_mode_even_when_already_registered(engine,
         name="desk-restart",
         summary="",
         avatar_url="",
+        a2a_supported=engine == "openclaw",
     )
     if mode:
         expected["connection_mode"] = mode

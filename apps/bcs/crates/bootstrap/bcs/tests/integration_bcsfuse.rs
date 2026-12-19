@@ -166,7 +166,7 @@ async fn onboard_with_bcsfuse_enabled_but_unreachable_succeeds() {
 }
 
 #[tokio::test]
-async fn fuse_with_bcsfuse_enabled_but_unreachable_returns_error() {
+async fn fuse_with_v2_catalog_unreachable_still_uses_local_engine() {
     let tmp = create_temp_bots_dir();
     let bots_dir = tmp.path().to_path_buf();
 
@@ -192,7 +192,8 @@ async fn fuse_with_bcsfuse_enabled_but_unreachable_returns_error() {
         .await
         .expect("create group");
 
-    // Fuse should fail because bcsfuse is unreachable
+    // V2 is a catalog integration, not the removed legacy fusion endpoint.
+    // Its availability must not select or disable the local FusionEngine.
     let fuse_result = client
         .fuse_context(
             &group.id,
@@ -201,6 +202,6 @@ async fn fuse_with_bcsfuse_enabled_but_unreachable_returns_error() {
         )
         .await;
 
-    // bcsfuse HTTP call fails → BCS returns error
-    assert!(fuse_result.is_err(), "Fuse should fail when bcsfuse is unreachable");
+    // The old v1 fusion path must not be selected by the enabled catalog.
+    assert!(fuse_result.is_ok(), "V2 catalog failure must not break local fusion: {:?}", fuse_result.err());
 }

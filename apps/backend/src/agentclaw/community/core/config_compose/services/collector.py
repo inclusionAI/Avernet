@@ -19,6 +19,7 @@ logic, just adaptation:
 Turning these into the portable artifact (source resolution → store-agnostic URIs,
 secrets inlined) is the composer's job, not this collector's.
 """
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
@@ -53,7 +54,9 @@ from agentclaw.community.core.config_compose.services.mcporter_composer import (
 from agentclaw.community.core.mcp.services.config_service import MCPConfigService
 from agentclaw.community.core.mcp.url_resolution import effective_mcp_url_override
 from agentclaw.community.core.mcp.services.local_mcp_registry import LocalMCPRegistry
-from agentclaw.community.core.repository.protocols.platform import ResourceRepositoryProtocol
+from agentclaw.community.core.repository.protocols.platform import (
+    ResourceRepositoryProtocol,
+)
 from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
 from agentclaw.community.core.skill_center.canonical_center_store import (
     CanonicalCenterVersionIdentity,
@@ -72,6 +75,7 @@ if TYPE_CHECKING:
     from agentclaw.community.core.repository.protocols.bot.cli_tool import (
         BotCliToolRepositoryProtocol,
     )
+
     # Deferred: importing IdentityService eagerly triggers an identity↔harness
     # import cycle. The collector is constructed via an explicit @provider (not
     # @inject), so this annotation is never resolved at runtime.
@@ -138,7 +142,7 @@ def bot_data_relpath(host_path: str) -> str:
     """
     base = str(get_bolt_base_dir())
     if host_path == base or host_path.startswith(base + "/"):
-        return host_path[len(base):].lstrip("/")
+        return host_path[len(base) :].lstrip("/")
     return host_path
 
 
@@ -192,7 +196,7 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         self._cli_tool_repository = cli_tool_repository
 
     # ── platform ownership (W8) ─────────────────────────────────────────
-    def platform_owns(self, req: ComposeRequest) -> bool:
+    def platform_owns(self, req: ComposeRequest, category: str | None = None) -> bool:
         """Whether the platform is the source of truth for this compose.
 
         Read once per compose from the managed-files reader, which decides
@@ -205,11 +209,14 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         not. The collector itself never names an engine.
         """
         reader = self._managed_files
-        return req.memoized("platform_owns", lambda: bool(reader.platform_owns(req)))
+        return req.memoized(
+            f"platform_owns:{category}",
+            lambda: bool(reader.platform_owns(req, category)),
+        )
 
-    def _managed(self, req: ComposeRequest) -> ManagedFilesReader | None:
+    def _managed(self, req: ComposeRequest, category: str) -> ManagedFilesReader | None:
         """The reader, when the platform owns this compose."""
-        return self._managed_files if self.platform_owns(req) else None
+        return self._managed_files if self.platform_owns(req, category) else None
 
     # ── skills ──────────────────────────────────────────────────────────
     def skills(self, req: ComposeRequest) -> list[CollectedSkill]:
@@ -242,10 +249,14 @@ class ConfigComposerInputCollector(ComposeInputCollector):
             git_path = r.get("git_path", "")
             if git_path.startswith("git://"):
                 # shared market skill: git_path IS the skill-repo-relative key.
-                collected.append(CollectedSkill(
-                    name=name, scope="shared", store="skill-repo",
-                    path=git_path[len("git://"):],
-                ))
+                collected.append(
+                    CollectedSkill(
+                        name=name,
+                        scope="shared",
+                        store="skill-repo",
+                        path=git_path[len("git://") :],
+                    )
+                )
             elif git_path.startswith("center://"):
                 try:
                     identity = CanonicalCenterVersionIdentity(
@@ -265,23 +276,18 @@ class ConfigComposerInputCollector(ComposeInputCollector):
                         "Center Skill exact Store Version is unavailable"
                     ) from exc
                 if not ready:
-                    raise ValueError(
-                        "Center Skill exact Store Version is unavailable"
-                    )
+                    raise ValueError("Center Skill exact Store Version is unavailable")
                 collected.append(
                     CollectedSkill(
                         name=name,
                         scope="shared",
                         store="skill-center",
-                        path=(
-                            f"{identity.skill_uuid}/"
-                            f"{identity.sc_version_number}"
-                        ),
+                        path=(f"{identity.skill_uuid}/{identity.sc_version_number}"),
                     )
                 )
             # local:// (user upload) intentionally skipped — engine-owned; see
             # docstring — unless the platform owns the compose (W8, below).
-        managed = self._managed(req)
+        managed = self._managed(req, "skills")
         if managed is not None:
             # The platform's copies of the bot's local packages: a ``SkillRef``
             # per package the store holds *and* the bot has active. The store
@@ -388,7 +394,8 @@ class ConfigComposerInputCollector(ComposeInputCollector):
             )
             url_override = effective_mcp_url_override(user_config, bot_override)
             if url_override and (
-                detail_failure is None or isinstance(detail_failure, McpDetailUnavailableError)
+                detail_failure is None
+                or isinstance(detail_failure, McpDetailUnavailableError)
             ):
                 verdict = self._mcp_config_service.validate_effective_scoped_config(
                     server_code=server_code,
@@ -685,7 +692,9 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         if req.engine_type == "teclaw":
             return self._teclaw_resources(req)
 
-        from agentclaw.community.core.resources.services.resource_service import ResourceService
+        from agentclaw.community.core.resources.services.resource_service import (
+            ResourceService,
+        )
 
         svc = ResourceService(
             repository=self._resource_repository,
@@ -717,7 +726,13 @@ class ConfigComposerInputCollector(ComposeInputCollector):
             host = workspace / rel
             if not host.exists() and (svc.data_dir / rel).exists():
                 host = svc.data_dir / rel
-            files.append(CollectedFile(name=r.name, store="bot-data", path=self._bot_data_relpath(str(host))))
+            files.append(
+                CollectedFile(
+                    name=r.name,
+                    store="bot-data",
+                    path=self._bot_data_relpath(str(host)),
+                )
+            )
         return files
 
     def _teclaw_resources(self, req: ComposeRequest) -> list[CollectedFile]:
@@ -728,7 +743,7 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         produces (engine contract R-O3). Nothing when the engine owns the
         compose, as before W8.
         """
-        managed = self._managed(req)
+        managed = self._managed(req, "resources")
         if managed is None:
             return []
         collected: list[CollectedFile] = list(managed.resources(req))
@@ -764,7 +779,7 @@ class ConfigComposerInputCollector(ComposeInputCollector):
         # the engine at promotion, like resources.
         if req.engine_type == "teclaw":
             # W8: the platform's copies when it owns the compose.
-            managed = self._managed(req)
+            managed = self._managed(req, "identity_files")
             return list(managed.identity_files(req)) if managed is not None else []
 
         from agentclaw.community.core.services.identity import VALID_IDENTITY_FILES

@@ -63,6 +63,7 @@ from agentclaw.community.core.bot_genome.models import (
     RunScope,
     parse_ref_name,
 )
+from agentclaw.community.core.bot_genome.owner import current_owner_id
 from agentclaw.community.core.bot_genome.patch import (
     apply_patch,
     evidence_reasons,
@@ -79,6 +80,7 @@ from agentclaw.community.core.bot_genome.repository.models import (
 )
 from agentclaw.community.core.bot_genome.spec_checks import SpecCheckContext, SpecChecks, policy_path_reasons
 from agentclaw.community.core.bot_genome.spec_models import GenomePolicy, GenomeSpec, ResourceEntry
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.bot.genome import (
     GenomePatchRepositoryProtocol,
     GenomePromotionRepositoryProtocol,
@@ -88,6 +90,7 @@ from agentclaw.community.core.repository.protocols.bot.genome import (
 from agentclaw.community.core.skill_center.skill_package import SkillPackageValidator
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
+from avernet_genome.mutation_scope import mutation_problems
 
 __all__ = ["DEFAULT_POLICY", "GenomeRegistryService", "MOVERS"]
 
@@ -161,7 +164,9 @@ class GenomeRegistryService(GenomeRegistryProtocol):
         checks: SpecChecks,
         validator: SkillPackageValidator,
         env: Callable[[], str] = get_current_env,
+        bots: BotRepository | None = None,
     ) -> None:
+        self._bots = bots
         self._revisions = revisions
         self._refs = refs
         self._patches = patches
@@ -185,7 +190,10 @@ class GenomeRegistryService(GenomeRegistryProtocol):
 
     def _ctx(self, bot: BotRef, actor: str) -> SpecCheckContext:
         return SpecCheckContext(
-            engine_type=bot.engine_type, bot_type=bot.bot_type, owner_id=bot.owner_id, actor_id=actor
+            engine_type=bot.engine_type,
+            bot_type=bot.bot_type,
+            owner_id=current_owner_id(bot, self._bots),
+            actor_id=actor,
         )
 
     def _resolve(self, bot: BotRef, rev: str) -> GenomeRevisionRow:
@@ -424,10 +432,22 @@ class GenomeRegistryService(GenomeRegistryProtocol):
             raise RevisionNotFound(patch.base)
         base = self._revision(base_row)
         reasons = evidence_reasons(patch) + policy_reasons(
-            patch.ops, base.policy, allowed_genes=run.allowed_genes if run is not None else None
+            patch.ops,
+            base.policy,
+            allowed_genes=run.allowed_genes if run is not None else None,
+            member_updates=run is not None and run.mutation_scope is not None,
         )
         if reasons:
             raise PatchRejected(reasons)
+        if run is not None and run.mutation_scope is not None:
+            scope_reasons = mutation_problems(patch, run.mutation_scope, base.spec)
+            if scope_reasons:
+                raise PatchRejected(
+                    [
+                        Reason("mutation_scope", "/ops", message)
+                        for message in scope_reasons
+                    ]
+                )
         stored = self._reader(bot)
         outcome = apply_patch(base.spec, patch.ops, stored)
         for category in ("persona", "skills", "resources"):

@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/Button';
 import type { EditorSpec } from '@/domain/taskEscortParity/editorTypes';
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import { useEditorAuthoring } from '@/hooks/taskEscortParity/useEditorAuthoring';
 import { useEditorAuthoringNavigation } from '@/hooks/taskEscortParity/useEditorAuthoringNavigation';
 import { useEditorAuthoringPublish } from '@/hooks/taskEscortParity/useEditorAuthoringPublish';
@@ -23,11 +23,13 @@ type Mode = 'visual' | 'split' | 'yaml';
 
 function EditorAuthoringSession({
   context,
+  workflows,
   original,
   canEdit,
   refresh,
 }: {
   context: TaskEscortParityContext;
+  workflows: TaskEscortWorkflowSummary[];
   original: EditorSpec;
   canEdit: boolean;
   refresh: () => void;
@@ -175,7 +177,14 @@ function EditorAuthoringSession({
         </div>
       )}
       {workspace === 'scripts' && <EditorScripts context={context} canEdit={canEdit} />}
-      {generationOpen && <WorkflowCreationDialog context={context} initialSource="ai" onClose={() => setGenerationOpen(false)} />}
+      {generationOpen && (
+        <WorkflowCreationDialog
+          context={context}
+          workflows={workflows}
+          initialSource="ai"
+          onClose={() => setGenerationOpen(false)}
+        />
+      )}
       <EditorDialog title="发布历史" open={historyOpen} onOpenChange={setHistoryOpen}>
         {historyOpen && <EditorHistory context={context} />}
       </EditorDialog>
@@ -204,7 +213,13 @@ function EditorAuthoringSession({
   );
 }
 
-function EditorSession({ context }: { context: TaskEscortParityContext }) {
+function EditorSession({
+  context,
+  workflows,
+}: {
+  context: TaskEscortParityContext;
+  workflows: TaskEscortWorkflowSummary[];
+}) {
   const { access, workflow } = useTaskEscortEditor(context);
   if (access.loading || access.error) return <StateView {...access} retry={access.refresh} />;
   if (access.data?.canView !== true)
@@ -225,6 +240,7 @@ function EditorSession({ context }: { context: TaskEscortParityContext }) {
   return (
     <EditorAuthoringSession
       context={context}
+      workflows={workflows}
       original={workflow.data}
       canEdit={access.data.canEdit && !!context.userId}
       refresh={() => {
@@ -236,12 +252,22 @@ function EditorSession({ context }: { context: TaskEscortParityContext }) {
 }
 
 /** Keying the whole authoring session prevents old identity/workflow results from painting. */
-export function WorkflowEditorPage({ context }: { context: TaskEscortParityContext }) {
+export function WorkflowEditorPage({
+  context,
+  workflows,
+}: {
+  context: TaskEscortParityContext;
+  workflows: TaskEscortWorkflowSummary[];
+}) {
   if (context.loading) return <LoadingState />;
   if (context.error) return <StateView loading={false} error={context.error} retry={context.refreshWorkflows} />;
   if (!context.ready || !context.workflowId)
     return <EmptyState title="请先选择工作流" description="编辑器仅展示已选择工作流的真实规格。" />;
   return (
-    <EditorSession key={JSON.stringify([context.scopeKey, context.userId, context.workflowId])} context={context} />
+    <EditorSession
+      key={JSON.stringify([context.scopeKey, context.userId, context.workflowId])}
+      context={context}
+      workflows={workflows}
+    />
   );
 }

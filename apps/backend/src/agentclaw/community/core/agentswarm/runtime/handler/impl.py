@@ -37,6 +37,10 @@ logger = get_logger("agentswarm")
 # pre-existing import of _SliceLost from this module keeps working.
 _SliceLost = SliceLost
 
+# Ceiling for the no-decision retry ladder: a provider outage is worth a few
+# paced re-asks, not an unbounded sleep against the slice budget.
+_NO_DECISION_BACKOFF_CAP = 30.0
+
 
 class SwarmRunHandler:
 
@@ -177,6 +181,8 @@ class SwarmRunHandler:
                 termination_reason=TerminationReason.CANCELLED,
                 claim_epoch=claim_epoch,
             ):
+                await self._close_unfinished_agents(
+                    run_id, tenant, claim_epoch, TerminationReason.CANCELLED)
                 await run_blocking(
                     self._destroy_run_bot_personas, run_id, tenant,
                 )
@@ -191,6 +197,7 @@ class SwarmRunHandler:
                                          claim_epoch: int,
                                          ref: dict[str, Any]) -> str:
         """D40 terminal for a run looping on a resultless slice_lost ref."""
+        self.set_slice_lost(True, run_id)
         detail = (
             f"slice_lost reclaim circuit breaker: resultless agent "
             f"agent_id={ref.get('agent_id')} name={ref.get('name')} "
@@ -204,6 +211,8 @@ class SwarmRunHandler:
         )
         if not ok:
             raise _SliceLost()
+        await self._close_unfinished_agents(
+            run_id, tenant, claim_epoch, TerminationReason.STUCK)
         await run_blocking(self._destroy_run_bot_personas, run_id, tenant)
         await self.store.apply_run_retention(run_id, tenant)
         await run_blocking(
@@ -230,6 +239,16 @@ class SwarmRunHandler:
             # D28 fence rejected this claim's write — a newer worker owns the
             # run and its outcome; this slice must not touch the dispatch either.
             return False
+        # Synchronous by contract (the worker calls this through
+        # asyncio.to_thread), so the sweep is the blocking form of the same
+        # call the async terminal paths make.
+        try:
+            self._agent_repo.kill_unfinished(run_id, tenant, claim_epoch)
+        except Exception:
+            logger.warning(
+                "[agentswarm][handler] closing unfinished agents failed run=%s "
+                "termination=error", run_id, exc_info=True,
+            )
         self._destroy_run_bot_personas(run_id, tenant)
         self.store.apply_run_retention_blocking(run_id, tenant)
         self._dispatch_repo.complete(run_id, tenant, self._worker_id, claim_epoch)
@@ -341,6 +360,15 @@ class SwarmRunHandler:
                         run_id, tenant, term, outcome, claim_epoch,
                     )
                 if term is not None:
+                    # D20 bounds one turn's repair, not the run. A turn whose
+                    # repairs were spent is a transient orchestrator/provider
+                    # failure — the PRE failure mode was three unparseable
+                    # replies in a row — and terminating here destroys the
+                    # results its siblings already produced (and kills the
+                    # ones still provisioning). Re-ask first, bounded.
+                    if (term is TerminationReason.NO_DECISION
+                            and await self._retry_after_no_decision(state, deadline)):
+                        continue
                     return await self._finalize(run_id, tenant, term, outcome, claim_epoch)
 
                 if outcome.get("wait_refs") is not None:
@@ -428,8 +456,60 @@ class SwarmRunHandler:
             self._config.orchestration.slice_interval, note, claim_epoch,
         )
 
+    async def _close_unfinished_agents(
+        self, run_id: RunId, tenant: TenantId, claim_epoch: int,
+        term: TerminationReason,
+    ) -> None:
+        """Close agents still QUEUED or RUNNING when the run goes terminal.
+
+        A run reaches a terminal state before every spawned agent necessarily
+        has: FINISH fires once the orchestrator has an answer worth reporting,
+        a failure fires on the first agent that exhausts its attempts, a
+        cancel fires mid-slice. In all of those, siblings can still be waiting
+        for capacity. Left alone they read "queued" forever under a terminal
+        run — a detail page shows a round that will never move, and an operator
+        has to explain it.
+
+        KILLED is the accurate status: the agent did not fail and did not
+        complete; the run stopped before it could run. Both QUEUED (never
+        started) and RUNNING (mid-flight at the boundary) are swept, because
+        neither is ever resumed once the run is terminal.
+
+        Called from EVERY terminal path, not just the successful one. The
+        first version only swept on FINISH, so a failed run kept its queued
+        agents — visible on the simulator, where a CREATE_FAILED run left three
+        agents reading QUEUED while the run read FAILED.
+
+        Failures here must not derail the terminal write, so a sweep error is
+        logged and swallowed: the run is already going terminal, and a cleanup
+        miss is recoverable by the reaper's terminal pass, whereas an exception
+        would leave the dispatch un-completed.
+        """
+        try:
+            killed = await run_blocking(
+                self._agent_repo.kill_unfinished, run_id, tenant, claim_epoch,
+            )
+        except Exception:
+            logger.warning(
+                "[agentswarm][handler] closing unfinished agents failed run=%s "
+                "termination=%s", run_id, term.value, exc_info=True,
+            )
+            return
+        if killed:
+            logger.info(
+                "[agentswarm][handler] closed %d agent(s) the run did not wait "
+                "for run=%s termination=%s", killed, run_id, term.value,
+            )
+
     async def _finalize(self, run_id: RunId, tenant: TenantId, term: TerminationReason,
                         outcome: dict[str, Any], claim_epoch: int) -> str:
+        # Stop the pool first, exactly as _finalize_cancelled does: an attempt
+        # whose failure lands after this point must not start the next one.
+        # Without this a retry minted a persona seconds after the run had
+        # already ended (live-proven on PRE: attempt 2 of a killed agent
+        # materialized 10 s past FINISH and sat ACTIVE until the reaper).
+        self.set_slice_lost(True, run_id)
+        await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
@@ -453,6 +533,10 @@ class SwarmRunHandler:
     async def _finalize_failure(self, run_id: RunId, tenant: TenantId,
                                 term: TerminationReason, outcome: dict[str, Any],
                                 claim_epoch: int) -> str:
+        # Same pool stop as _finalize: the failure that triggered this path is
+        # the first agent to exhaust its attempts, and its siblings' retries
+        # must not outlive the run.
+        self.set_slice_lost(True, run_id)
         ok = await run_blocking(
             self._run_repo.update_status,
             run_id, tenant,
@@ -463,6 +547,7 @@ class SwarmRunHandler:
         )
         if not ok:
             raise _SliceLost()
+        await self._close_unfinished_agents(run_id, tenant, claim_epoch, term)
         await run_blocking(self._destroy_run_bot_personas, run_id, tenant)
         await self.store.apply_run_retention(run_id, tenant)
         await run_blocking(
@@ -486,11 +571,46 @@ class SwarmRunHandler:
         if run_id is None or tenant is None or self._slice_lost.is_set():
             return
         self.store.record_llm_exchange(run_id, tenant, user_prompt,
-                                       decision_dict, token_usage)
+                                       decision_dict, token_usage,
+                                       raw_text=response_text)
 
     def _check_lost(self) -> None:
         if self._slice_lost.is_set():
             raise _SliceLost()
+
+    async def _retry_after_no_decision(self, state: RunState,
+                                       deadline: float) -> bool:
+        """Re-ask a turn whose repair budget was spent, or give up.
+
+        Returns True when the caller should loop again instead of
+        finalizing. ``NO_DECISION`` describes one turn (the provider
+        answered three times with something the parser could not decode);
+        it is not the run's verdict, and finalizing on it also kills the
+        siblings still provisioning. Bounded per slice by
+        ``orchestration.no_decision_retry_max`` and always inside the
+        slice deadline, so a provider that is genuinely gone still ends
+        the run — just with the backoff spent first.
+        """
+        cfg = self._config.orchestration
+        if state.no_decision_retries >= cfg.no_decision_retry_max:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        state.no_decision_retries += 1
+        delay = min(
+            cfg.no_decision_retry_backoff * (2 ** (state.no_decision_retries - 1)),
+            _NO_DECISION_BACKOFF_CAP,
+            remaining,
+        )
+        logger.warning(
+            "[agentswarm][swarm] no_decision retry %d/%d run=%s backoff=%.1fs",
+            state.no_decision_retries, cfg.no_decision_retry_max,
+            state.run.run_id, delay,
+        )
+        if delay > 0:
+            await asyncio.sleep(delay)
+        return True
 
     async def _dispatch_spawn(self, run: Run, state: RunState,
                               envelopes: list[Any], done_pairs: set[tuple[str, str]]) -> None:

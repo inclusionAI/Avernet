@@ -42,19 +42,31 @@ def redact_value(value: Any) -> Any:
     return value
 
 
-def resolve_git_revision(repo_root: Path | None = None) -> dict[str, str]:
+def resolve_git_revision(
+    repo_root: Path | None = None, *, full_sha: bool = False
+) -> dict[str, str]:
     """Read current Avernet HEAD commit without mutating the worktree."""
     root = repo_root or Path.cwd()
+    args = [] if full_sha else ["--short=12"]
     try:
         sha = subprocess.check_output(
-            ["git", "-C", str(root), "rev-parse", "--short=12", "HEAD"],
+            ["git", "-C", str(root), "rev-parse", *args, "HEAD"],
             stderr=subprocess.DEVNULL,
             text=True,
             timeout=5,
         ).strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         sha = "unknown"
     return {"avernet": sha}
+
+
+def _image_ids_from_env() -> Any:
+    value = os.environ.get("E2E_IMAGE_IDS", "").strip()
+    if not value:
+        return None
+    if value.startswith(("{", "[", '"')):
+        return json.loads(value)
+    return [image.strip() for image in value.split(",") if image.strip()]
 
 
 @dataclass
@@ -132,8 +144,18 @@ class E2ERecorder:
         self.covers = list(covers)
         self.profile = profile or os.environ.get("E2E_PROFILE", "local")
         self.case_run_id = case_run_id or f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
-        self.source_revision = source_revision or resolve_git_revision()
+        avernet_sha = os.environ.get("E2E_AVERNET_SHA", "").strip()
+        if not avernet_sha:
+            revision = source_revision or resolve_git_revision(Path(__file__).resolve().parents[3], full_sha=True)
+            avernet_sha = revision.get("avernet", "unknown")
+        self.source_revision = source_revision or {"avernet": avernet_sha[:12]}
         self.runtime_images = runtime_images or {}
+        self.revision = {
+            "avernet_sha": avernet_sha if avernet_sha != "unknown" else None,
+            "ocb_sha": os.environ.get("E2E_OCB_SHA", "").strip() or None,
+            "gitlink_sha": os.environ.get("E2E_GITLINK_SHA", "").strip() or None,
+        }
+        self.image_ids = _image_ids_from_env()
         self.assertions: list[AssertionRecord] = []
         self.blocked_reason: str | None = None
         self.not_run_reason: str | None = None
@@ -190,6 +212,7 @@ class E2ERecorder:
             "profile": self.profile,
             "source_revision": self.source_revision,
             "runtime_images": self.runtime_images,
+            "meta": {"revision": self.revision, "image_ids": redact_value(self.image_ids)},
             "status": business_status,
             "blocked_reason": self.blocked_reason,
             "not_run_reason": self.not_run_reason,

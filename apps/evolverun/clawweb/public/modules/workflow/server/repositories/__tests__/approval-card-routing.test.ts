@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sqliteApprovalReadyDdl } from '@avernet/clawweb-shared/server/schema-approval-consumption'
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db";
@@ -33,7 +34,7 @@ describe("resolved approval-card routing", () => {
         gmt_modified INTEGER,
         processed_at INTEGER
       );
-      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+      CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
       INSERT INTO approval_cards (id, flow_id, status, delivery_mode, resolved_at) VALUES
         (1, 'flow-a', 'approved', 'card-web', 10),
         (2, 'flow-b', 'rejected', 'card-web', 20),
@@ -77,6 +78,7 @@ function consumptionFixture() {
   const raw = new Database(":memory:");
   const db = new SqliteDatabase(raw);
   databases.push(db);
+  raw.exec(sqliteApprovalReadyDdl);
   raw.exec(`
     CREATE TABLE approval_cards (
       id INTEGER PRIMARY KEY, flow_id TEXT NOT NULL, node_id TEXT DEFAULT 'review',
@@ -88,7 +90,7 @@ function consumptionFixture() {
       created_at INTEGER DEFAULT 100, resolved_at INTEGER DEFAULT 200,
       processed_at INTEGER, comment TEXT, gmt_create INTEGER, gmt_modified INTEGER DEFAULT 100
     );
-    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT);
+    CREATE TABLE flow_runs (flow_id TEXT PRIMARY KEY, origin_bot_id TEXT, status TEXT, completed_at INTEGER);
   `);
   const add = (id: number, status: string, flowStatus?: string | null, owner: string | null = "bot-a:owner") => {
     raw.prepare(`INSERT INTO approval_cards
@@ -106,7 +108,7 @@ function consumptionFixture() {
 const terminalStatuses = ["succeeded", "failed", "cancelled", "canceled", "completed"];
 
 describe("resolved approval-card consumption", () => {
-  it.each([undefined, "bot-a"])("excludes only confirmed terminal and acknowledged cards (%s)", async (botId) => {
+  it.each([undefined, "bot-a"])("keeps legacy orphan and nonterminal completion deliveries but excludes terminal and acknowledged cards (%s)", async (botId) => {
     const { raw, repo, add } = consumptionFixture();
     let id = 0;
     for (const status of terminalStatuses) {
@@ -121,6 +123,9 @@ describe("resolved approval-card consumption", () => {
         expected.push(id);
       }
     }
+    add(++id, "approved", "waiting");
+    raw.prepare("UPDATE flow_runs SET completed_at = 123 WHERE flow_id = ?").run(`flow-${id}`);
+    expected.push(id); // HEAD filters by stored status, not completed_at.
     // A missing owner is not proof of consumption.
     add(++id, "approved", "waiting", null);
     expected.push(id);
@@ -216,31 +221,31 @@ describe("resolved approval-card consumption", () => {
     const before = await repo.findById(1);
     // MySQL may report changed rows, not matched rows, on an unchanged COALESCE update.
     const exec = db.exec.bind(db);
-    vi.spyOn(db, "exec").mockImplementation(async (sql, params) => {
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockImplementation(async (sql, params) => {
       await exec(sql, params);
       return { affectedRows: 0 };
     });
-    const query = vi.spyOn(db, "query");
+    const query = vi.spyOn(SqliteDatabase.prototype, "query");
     expect(await repo.markProcessed(1, true)).toBe(true);
     expect(query).toHaveBeenCalled();
     expect(await repo.findById(1)).toEqual(before);
   });
 
   it("does not report a successful no-op write without a persisted acknowledgment", async () => {
-    const { db, repo, add } = consumptionFixture();
+    const { repo, add } = consumptionFixture();
     add(1, "approved", "waiting");
-    vi.spyOn(db, "exec").mockResolvedValue({ affectedRows: 0 });
+    vi.spyOn(SqliteDatabase.prototype, "exec").mockResolvedValue({ affectedRows: 0 });
     expect(await repo.markProcessed(1, true)).toBe(false);
     expect((await repo.findById(1))?.processed_at).toBeNull();
   });
 
   it("propagates write and acknowledgment-verification failures", async () => {
-    const { db, repo, add } = consumptionFixture();
+    const { repo, add } = consumptionFixture();
     add(1, "approved", "waiting");
-    const exec = vi.spyOn(db, "exec").mockRejectedValue(new Error("write unavailable"));
+    const exec = vi.spyOn(SqliteDatabase.prototype, "exec").mockRejectedValue(new Error("write unavailable"));
     await expect(repo.markProcessed(1, true)).rejects.toThrow("write unavailable");
     exec.mockResolvedValue({ affectedRows: 0 });
-    vi.spyOn(db, "query").mockRejectedValue(new Error("verification unavailable"));
+    vi.spyOn(SqliteDatabase.prototype, "query").mockRejectedValue(new Error("verification unavailable"));
     await expect(repo.markProcessed(1, true)).rejects.toThrow("verification unavailable");
   });
 });

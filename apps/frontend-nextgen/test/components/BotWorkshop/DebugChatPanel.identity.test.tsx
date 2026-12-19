@@ -3,7 +3,6 @@ import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotSessionFileUpload } from '@/pages/Workspace/hooks/useBotSessionFileUpload';
-import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { DetailDebugChat } from '@/pages/BotWorkshop/Detail/DetailDebugChat';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { clearBotModelCache } from '@/services/workspace/botModelCache';
@@ -13,7 +12,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 
 jest.mock('@/pages/Workspace/hooks/useBotChat');
-jest.mock('@/pages/Workspace/hooks/useBotCapabilitySets');
 jest.mock('@/pages/Workspace/hooks/useBotSessionFileUpload');
 jest.mock('@umijs/max', () => ({ history: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/services/workspace/botSessionService', () => ({
@@ -61,7 +59,6 @@ beforeEach(() => {
     chat: { messages: [], isRequesting: false }, connectionStatus: 'disconnected',
     send: jest.fn(), stop: jest.fn(),
   } as unknown as ReturnType<typeof useBotChat>);
-  jest.mocked(useBotCapabilitySets).mockReturnValue(null);
 });
 
 afterEach(() => useWorkspaceStore.setState({ activeIdentityId: null }));
@@ -84,7 +81,6 @@ it.each(['bot_03e6abae', 'tc-bot:888888', 'human_888888'])(
       expect.any(Object), '197262', '新对话', { subjectScoped: false },
     ));
     expect(await screen.findByTestId('composer')).toHaveAttribute('data-user-id', '197262');
-    expect(jest.mocked(useBotCapabilitySets)).toHaveBeenCalledWith(expect.any(Object), '197262');
     expect(useBotSessionFileUpload).toHaveBeenLastCalledWith('default', 's1', '197262', '197262', undefined, undefined, undefined);
     await act(async () => useWorkspaceStore.setState({ activeIdentityId: 'another-external-bot' }));
     expect(sessions).toHaveBeenCalledTimes(1);

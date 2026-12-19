@@ -1,5 +1,16 @@
 # Relational business storage — implementation boundary
 
+## Scope: retained runtime and optional DSL engine
+
+The five-table/no-persisted-attempt description below is the retained legacy
+runtime contract. Explicit `collaboration_dsl_v1` instances instead use the
+[DSL UoW and additive schema](../collaboration_runtime/README.md#persistence-and-rollout-reads),
+including the existing Task table, new dispatch/template tables and isolated
+`collaboration_dsl.*` journal. New nullable columns leave legacy rows unchanged;
+legacy readers/scanners reject or exclude DSL engines. No running instance or
+Profile is converted automatically.
+
+
 Owner: Backend context_collab L6. The ProductProfileService creation/read seam is
 now wired through [ProductBusinessRepositoryAdapter](product_business_repository_adapter.py)
 to these five business tables. Profile/Collet creation, authorized reads, synchronous
@@ -104,7 +115,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   the new `ProductProfileRepository`/`RolloutRepository` binding. Profile and
   Collet creation use the business repository; `get_collet`/`locate` reconstruct
   only facts represented by the five tables plus the deterministic business
-  execution key. Dispatch audits store the actual provider `run_id` and complete
+  execution key. `get_current_collet` is the focused query used by
+  `query_collet_rollout(..., all_rollout=False)`: in one transaction it selects
+  the persisted current rollout and only its stages, checks G1 read access, then returns the revision,
+  stop fact and `CurrentColletView`. It intentionally does not reconstruct
+  `RuntimeSnapshot` records or provider routes; those integrity paths remain
+  behind `get_collet`. Dispatch audits store the actual provider
+  `run_id` and complete
   `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
   malformed new-format routes fail closed, rather than falling back to the Collet
   owner. The [route reader](runtime_provider_routes.py)
@@ -114,6 +131,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   change owner/session/run on save. Historical audits without `route` retain
   their original same-owner interpretation; dispatches without a provider ID
   retain the original stage-derived run identity.
+  Requirement-clarification results reuse `RolloutExecutionPort` to resume the
+  frozen original Session. The returned same-Session/new-run route is committed
+  with the clarification close and Stage `REVIEWING → RUNNING` transition as a
+  `product_runtime.stage.resumed` audit. Route reads accept this explicit audit
+  only after an initial dispatch, keep provider/Bot/owner/lifecycle/session pinned,
+  and use its newest run for later observation and cancellation. Ordinary dispatch
+  attachment and OPTIMIZE continuation behavior are unchanged.
   Invalid/conflicting stored identities fail closed and reads do not rewrite audits.
   No DDL migration is needed; new writers require compatible readers, including
   during rollback. It marks itself as the synchronous-dispatch column: successful
@@ -141,7 +165,8 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   lock order.
 - Configuration is closed, bounded [YAML](../product_profile_service/profile_config_yaml.py)
   using `product-profile/config@2`. New writes normalize accepted stages into a
-  readable structured YAML list; existing `config@1` rows, where `stages` is a
+  readable structured YAML list, including an optional nonempty bounded
+  `stage_instruction` when configured; existing `config@1` rows, where `stages` is a
   string, remain readable. Profile `config`
   uses `TEXT`; its complete serialized YAML is limited to 65535 UTF-8 bytes on
   writes and reads, with no truncation. The unique scope/name key is
@@ -245,11 +270,13 @@ control/route facts merely because the business graph has been inserted.
    Event (`product-runtime-stop@1`) in the same transaction as its receipt and
    cancellation intents. `ProductBusinessHistory.stopped` and the runtime snapshot
    reconstruct it by exact current-rollout identity and tenant/env, not by
-   scanning feedback text or replacing success/failure status. New interaction
-   UUIDs cannot reopen it; receipt replay remains available and engine advance
-   skips it. Existing shutdown receipts written before this change are not
-   automatically backfilled. Provider cancellation still requires its real
-   terminal observation.
+   scanning feedback text. Active Collet/current Rollout statuses are projected
+   to the existing `RUN_FAILED` enum immediately so status-only readers do not
+   show an active task; existing terminal outcomes are preserved. Stage status
+   remains unchanged until provider cancellation has a real terminal observation.
+   New interaction UUIDs cannot reopen it; receipt replay remains available and
+   engine advance skips it. Existing shutdown receipts written before this change
+   are not automatically backfilled.
 4. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
    business stage IDs, retains the predecessor relationship, points the Collet at
    the successor and dispatches its first ready stage. A new execution key is

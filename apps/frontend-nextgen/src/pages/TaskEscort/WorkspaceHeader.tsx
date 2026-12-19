@@ -108,7 +108,7 @@ export function WorkspaceHeader({
         </section>
       )}
       {!showIntroduction && creationReady && openScope === creationScope && (
-        <WorkflowCreationDialog key={creationScope} context={context} onClose={() => setOpenScope(null)} />
+        <WorkflowCreationDialog key={creationScope} context={context} workflows={workflows} onClose={() => setOpenScope(null)} />
       )}
     </>
   );

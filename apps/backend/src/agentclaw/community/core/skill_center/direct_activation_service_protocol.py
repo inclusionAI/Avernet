@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import Any, Protocol, runtime_checkable
 
+from agentclaw.community.core.ports.activation_port import DirectSkillRemoval
 from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
 
@@ -49,6 +50,11 @@ class DirectActivationServiceProtocol(Protocol):
     ) -> dict[str, Any]: ...
 
     @abstractmethod
+    async def remove_apply_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str,
+        actor_id: str, apply_id: str | None,
+    ) -> dict[int, DirectSkillRemoval]: ...
+
     async def remove_apply_skill(
         self, *, skill_id: str, bot_id: str, owner_id: str, actor_id: str,
         apply_id: str | None, project: bool = True,

@@ -51,6 +51,20 @@ human-feedback waiting window. The dedicated planner's separate
 [300-second result-polling wait](../l5_methods/REPLANNING.md#one-planning-conversation-per-collet)
 is unchanged.
 
+## Transport failure classification
+
+`L1OpenApiBotDelivery._request` maps every transport failure — direct
+`httpx.HTTPError` results and deployment wrappers that re-raise a transport
+failure as a non-`httpx` exception — to `OpenApiBotError("BaaS Open-API
+transport failed")`, preserving the original `httpx` failure as the cause.
+Some deployments patch the HTTP client so a send hook re-raises each transport
+failure as its own plain wrapper type; the classification walks the explicit
+cause chain, imports no enterprise type, and leaves wrapper exceptions without
+an `httpx` cause (and non-transport failures) propagating unchanged. Under such
+patches, send retries therefore keep applying to transport failures, and read
+callers keep receiving the documented `OpenApiBotError` boundary instead of an
+unclassified wrapper escape.
+
 ## Send retries and message identity
 
 `L1OpenApiBotDelivery.send_message` makes one initial submission and at most

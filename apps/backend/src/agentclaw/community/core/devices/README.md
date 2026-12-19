@@ -38,6 +38,18 @@ engines retain normal template selection, including explicit template UIDs.
 Different UUIDs for the same owner and bucket are ambiguous and fall back.
 This lookup does not broaden eligibility for ARCA-to-BaaS restart migration.
 
+## Market CLI startup
+
+Bootstrap reconciles Passport and returns the Default CLI manifest version,
+digest and CLI codes. Engine startup restores its market CLI snapshot from
+`<bot-data>` using the runtime stage or versioned migration path.
+
+Teclaw whole-artifact composition can encounter a SkillSet control-plane
+conflict before device delivery. Dict-returning methods retain the reason and
+safe conflict context; boolean MCP methods propagate the typed error to the
+per-Bot MCP orchestration boundary so a sibling Bot can still succeed. No
+connection payload or transport credentials are included in that warning.
+
 ## Context Boundary
 
 ```yaml
@@ -61,6 +73,10 @@ consumes:
   - "DeviceAccessor (models only)"
   - "Layout initialization confirmation implementation"
 internal_dependencies:
+  - agentclaw.community.core.skill_center.errors # preserve typed whole-artifact compose conflicts
+  - agentclaw.community.core.mcp.services.cli_passport_scope
+  - agentclaw.community.core.repository.protocols.chat
+  - agentclaw.community.plugin_api.object_storage
   - agentclaw.community.core.ports.runtime_binding
   - agentclaw.community.core.ports.manifest_delivery  # confirmed whole-artifact MCP receipt
   - agentclaw.community.core.access    # configured super-admin scope for instance restart

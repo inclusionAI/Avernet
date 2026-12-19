@@ -199,3 +199,47 @@ Card fields) are retained after credential redaction, not reconstructed from
 normalized application commands. Invalid JSON is explicitly omitted; successful
 requests emit no payload. The existing response envelope and admission behavior
 are unchanged. See `docs/observability/request-operation-logging.md` in BCS.
+
+
+## Provider-admin directed relationship routes
+
+GET/PUT `/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}` and POST
+its `/revoke` action use the injected `DirectedEdgeService`. These bodyless
+Provider-admin routes do not require a Gateway Principal or Human invite code;
+they authenticate through the application, never through anonymous fallback.
+They share the strict Bearer parser with Bot-self routes: scheme matching is
+case-insensitive, token bytes are preserved, and ambiguous headers are rejected.
+Path extraction failures use the same V1 JSON error envelope as application errors.
+Environment is server-owned. GET exposes only effectiveness, PUT/revoke expose
+status/outcome, and no response exposes database IDs. The adapter consumes the
+existing `HttpServerTraceId` selected by shared ingress; it never generates a
+replacement. Without that extension the response omits traceId, while request_id
+remains available. A missing service fails closed (500); the SQL
+bootstrap mounts the real service, while legacy memory-only assembly does not
+pretend to support an atomic SQL relationship store.
+
+Relationship request/trace snapshots are scoped using the independent
+`bcs-edge-log-context` crate, not fields in directed application/Core commands.
+The existing friend-connections route scopes verified caller attribution after
+principal verification. Removed friendship routes are not restored.
+
+## Provider-scoped template backfill
+
+`POST /providers/{provider_id}/bots:backfill` is mounted independently of the
+explicit A2A Card-management routes. It accepts only a `bot_ids` list (1–1000
+complete BCS UUIDs) and Provider-admin Bearer credentials. Shared transport
+helpers preserve JSON validation, request identity and the V1 envelope. The
+application authenticates the token and requires its Provider to equal the path
+ID before loading any Bot. A mismatch returns HTTP 403. The former
+`/api/v1/collaboration/a2a/agents/agent-card:backfill` route is not mounted.
+The operation is distinct from URL
+refresh and does not accept an explicit Card or labels. Backfill alone permits
+legacy empty Bot Provider metadata to resolve through an active, same-environment
+Provider binding; this never overrides a nonempty foreign Provider ID.
+
+Results are ordered database outcomes under `data.items`. Partial failures use
+safe per-item codes and do not roll back committed items. No response claims
+Fuse publication/index completion. The application processes one item at a time
+and pauses 500 ms after every ten, including failures and duplicate IDs. See the
+[BCSFuse catalog contract](../../../../docs/bcsfuse-catalog.md#provider-scoped-historical-backfill)
+for the write boundary, template generation and compatibility rules.

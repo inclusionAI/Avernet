@@ -18,10 +18,12 @@ from agentclaw.community.core.agentswarm.domain.models.ids import (
 )
 from agentclaw.community.core.agentswarm.domain.models.enums import (
     AgentKind, AgentStatus, BotState, DecisionKind, FinishReason, GuardKind,
+    INVALID_DECISION_KIND,
     LlmCallKind, MessageRole, ProviderKind, RunOptions, RunStatus, StreamEventKind, DispatchStatus,
     TerminationReason, WaitMode, WorkerOutcomeKind,
     WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
     WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_MAX_TOTAL_AGENTS_CAP, WIRE_MAX_TURNS_CAP,
+    MAX_CATALOG_NAME_CHARS, SPAWN_NAME_MAX_CHARS, SPAWN_NAME_SUFFIX_CHARS,
 )
 from agentclaw.community.core.agentswarm.domain.models.errors import (
     NonRetryableProvisioningError,
@@ -39,7 +41,7 @@ from agentclaw.community.core.agentswarm.domain.models.specs import (
 )
 from agentclaw.community.core.agentswarm.domain.models.entities import (
     Agent, AgentDefinition, AgentDefinitionPage, GuardEvent, Message,
-    NameAliasMap, AgentResult, Round, Run, RunPage, RunAgentRef, RunAgentBotRef,
+    NameAliasMap, AgentResult, Round, Run, RunPage, RunRef, RunAgentRef, RunAgentBotRef,
 )
 
 __all__ = [
@@ -53,7 +55,7 @@ __all__ = [
     "StreamEventKind",
     "TokenUsage", "AcceptanceGap", "TaskEnvelope", "SubagentResult",
     "CompletionRequest", "CompletionResponse", "CompletionChunk",
-    "DecisionParse", "RunPage",
+    "DecisionParse", "RunPage", "RunRef",
     "SpawnDecision", "WaitDecision", "HandoffDecision", "FinishDecision",
     "Decision",
     "RequestMetadata", "AgentSpec", "BotCreateSpec", "Run", "Agent", "Message",

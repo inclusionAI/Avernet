@@ -5,7 +5,7 @@
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 
 @dataclass
@@ -124,6 +124,20 @@ class MessageInfo:
     history_meta: dict[str, Any] | None = None
 
 
+@dataclass(slots=True, frozen=True)
+class MessageAttachment:
+    """Message attachment payload shared by Open API and BCN transports."""
+
+    attachment_id: str
+    type: Literal["image", "file"]
+    file_name: str
+    url: str
+    mime_type: str | None = None
+    size: int | None = None
+    sha256: str | None = None
+    expires_at: int | None = None
+
+
 @dataclass(slots=True)
 class MessageDeliverRequest:
     """消息投递请求
@@ -145,8 +159,7 @@ class MessageContent:
     """
 
     text: str
-    # 未来可扩展: attachments, images, files 等
-    attachments: list[dict[str, Any]] | None = None
+    attachments: list[MessageAttachment] | None = None
 
 
 @dataclass(slots=True, frozen=True)

@@ -161,7 +161,12 @@
 
 # Task goal-driven execution framework — dedicated owners.
 /apps/backend/**/community/**/task/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/src/agentclaw/community/di/modules/task*_module.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/tests/community/di/**/test_task_module.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
 /apps/backend/specs/*task*/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/specs/*relay*/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/specs/*todo*/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
+/apps/backend/specs/*bbs*/ @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
 /apps/backend/src/agentclaw/community/adapters/http/openapi_v1/admission_task_routes.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
 /apps/backend/src/agentclaw/community/adapters/http/openapi_v1/authorization_rules_task.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4
 /apps/backend/tests/community/endpoints/test_openapi_task_endpoints.py @totalfrank @regrecall @msjbear @jiangj0627 @guok974-dot @WEN6Lev57q4

@@ -40,7 +40,7 @@ fn make_service(
     control_plane: &Arc<dyn BotControlPlaneCoreService>,
     legacy_window: bool,
 ) -> Bot {
-    Bot::new(registry.clone())
+    Bot::new(registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_control_plane(control_plane.clone())
         .with_legacy_created_by_fallback(legacy_window)
 }

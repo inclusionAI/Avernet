@@ -280,11 +280,14 @@ def create_dima_auto_import_rule_rejects_empty_containers():
     input=CaseInput(query_params=_QUERY, headers=principal_headers()),
     seed=_bind_auto_import_world,
     expect=ExpectSuccess(
-        json_contains={"code": 200000, "data": [{"rule_id": _RULE_ID}]}
+        json_contains={
+            "code": 200000,
+            "data": [{"rule_id": _RULE_ID, "created_by": USER_ID}],
+        }
     ),
 )
 def list_dima_auto_import_rules_ok():
-    """The authenticated Human can list their saved rules."""
+    """Space members can view saved rules and see who owns editing."""
 
 
 @endpoint_test(

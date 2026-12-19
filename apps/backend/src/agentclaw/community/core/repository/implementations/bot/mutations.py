@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+from dataclasses import replace
 from typing import Any, Dict, Optional
 from sqlalchemy import func
 from agentclaw.community.core.spaces.errors import SpaceNotFoundError
@@ -11,6 +12,10 @@ from agentclaw.community.core.bot_management.owner_handoff.guard import (
 )
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
+
+from agentclaw.community.core.repository.implementations.bot.knowledge_effects import (
+    subject_of,
+)
 
 logger = get_logger()
 
@@ -47,6 +52,7 @@ class BotMutationRepositoryMixin:
         )
         for bot in rows:
             assert_bot_mutable({"ext": bot.ext})
+        return rows
 
     def update_by_owner(
         self, bot_id: str, owner_id: str, update_data: Dict[str, Any]
@@ -94,8 +100,10 @@ class BotMutationRepositoryMixin:
         so it gets an explicit repository operation instead of silently changing
         the semantics of every existing caller.
         """
-        with self._db.orm_session() as db:
-            self._assert_mutable_rows(db, bot_id=bot_id, owner_id=owner_id, env=env)
+        with self._knowledge_effects.transaction(self._db) as db:
+            source_rows = self._assert_mutable_rows(
+                db, bot_id=bot_id, owner_id=owner_id, env=env
+            )
             # Missing, deleted or cross-tenant target rows keep the historical
             # no-op ``None`` result: validate the Space only when this write
             # will actually happen.
@@ -145,6 +153,23 @@ class BotMutationRepositoryMixin:
                     synchronize_session=False,
                 )
             )
+            for source in source_rows:
+                before = subject_of(source)
+                # Legacy NULL already belongs to this Owner's personal space.
+                if (
+                    before.space_id is None
+                    and target_space.space_type == "PERSONAL"
+                    and target_space.personal_owner_id == before.owner_id
+                ):
+                    continue
+                self._knowledge_effects.record(
+                    db,
+                    bot_pk=source.id,
+                    environment=source.env,
+                    avernet_tenant=source.avernet_tenant,
+                    before=before,
+                    after=replace(before, space_id=space_id),
+                )
         if rowcount == 0:
             return None
         return self.get_by_id_and_owner(bot_id, owner_id, env=env)
@@ -197,8 +222,10 @@ class BotMutationRepositoryMixin:
         return self.get_by_id_and_owner(bot_id, owner_id)
 
     def soft_delete_by_owner(self, bot_id: str, owner_id: str) -> bool:
-        with self._db.orm_session() as db:
-            self._assert_mutable_rows(db, bot_id=bot_id, owner_id=owner_id)
+        with self._knowledge_effects.transaction(self._db) as db:
+            source_rows = self._assert_mutable_rows(
+                db, bot_id=bot_id, owner_id=owner_id
+            )
             rowcount = (
                 db.query(self.Model)
                 .filter(
@@ -220,4 +247,33 @@ class BotMutationRepositoryMixin:
                     synchronize_session=False,
                 )
             )
+            for source in source_rows:
+                self._knowledge_effects.record(
+                    db,
+                    bot_pk=source.id,
+                    environment=source.env,
+                    avernet_tenant=source.avernet_tenant,
+                    before=subject_of(source),
+                    after=None,
+                )
             return rowcount > 0
+
+    def get_by_id_including_soft_deleted(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """Query one Bot row regardless of ``is_delete`` (teardown/reconcile only).
+
+        Lives next to ``soft_delete_by_owner`` because it exists for its
+        post-delete readers: soft delete bumps ``gmt_modified`` to the delete
+        moment, and consumers like the accs retire revision need that bumped
+        value to stay re-readable so retries reconcile the same revision.
+        User-facing reads keep using the ``is_delete == 0`` lookups.
+        """
+        with self._db.orm_session() as db:
+            bot = (
+                db.query(self.Model)
+                .filter(
+                    self.Model.bot_id == bot_id,
+                    self._env(),
+                )
+                .first()
+            )
+            return bot.to_dict() if bot else None

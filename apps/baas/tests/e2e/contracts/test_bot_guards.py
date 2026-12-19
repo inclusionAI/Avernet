@@ -242,6 +242,8 @@ def test_pending_publish_blocks_scale(
         "GET /api/v1/bots",
         "POST /api/v1/bots",
         "GET /api/v1/bots/{bot_uuid}",
+        "GET /api/v1/bots/{bot_id}/detail-by-id",
+        "GET /api/v1/bots/{bot_uuid}/publishes",
         "POST /api/v1/bots/{bot_uuid}/destroy",
         "GET /api/v1/publishes/{publish_id}",
         "GET /api/v1/publishes/{publish_id}/progress",
@@ -267,7 +269,9 @@ def test_bot_and_publish_tenant_isolation(
     resource_registry.register("tenant", other, remove_tenant)
     bot_id = bot["bot_uuid"]
     bot_path = f"/api/v1/bots/{bot_id}"
+    history_path = bot_path + "/publishes"
     progress_path = f"/api/v1/publishes/{bot['publish_id']}/progress"
+    numeric_detail_path = f"/api/v1/bots/{bot['id']}/detail-by-id"
     owner = {"tenant": bot["tenant"]}
     outsider = {"tenant": other}
 
@@ -286,6 +290,18 @@ def test_bot_and_publish_tenant_isolation(
     e2e_recorder.expect(
         "cross-tenant Bot detail", missing_bot["detail"]["error_code"], "BOT_NOT_FOUND"
     )
+    missing_by_id = expect_json(baas_api.get(numeric_detail_path, params=outsider), 404)
+    e2e_recorder.expect(
+        "cross-tenant numeric Bot detail",
+        missing_by_id["detail"]["error_code"],
+        "BOT_NOT_FOUND",
+    )
+    missing_history = expect_json(baas_api.get(history_path, params=outsider), 404)
+    e2e_recorder.expect(
+        "cross-tenant Bot publish history",
+        missing_history["detail"]["error_code"],
+        "BOT_NOT_FOUND",
+    )
     missing_progress = expect_json(baas_api.get(progress_path, params=outsider), 404)
     e2e_recorder.expect(
         "cross-tenant publish progress",
@@ -294,7 +310,21 @@ def test_bot_and_publish_tenant_isolation(
     )
 
     detail = expect_json(baas_api.get(bot_path, params=owner))["data"]
+    numeric_detail = expect_json(baas_api.get(numeric_detail_path, params=owner))[
+        "data"
+    ]
     progress = expect_json(baas_api.get(progress_path, params=owner))["data"]
+    history = expect_json(baas_api.get(history_path, params=owner))["data"]
+    e2e_recorder.expect(
+        "owner publish history matches the workflow progress",
+        [(row["id"], row["bot_id"], row["status"]) for row in history],
+        [(progress["publish_id"], bot["id"], progress["status"])],
+    )
+    e2e_recorder.expect(
+        "numeric and UUID Bot lookups resolve the same owner resource",
+        (numeric_detail["id"], numeric_detail["bot_uuid"], numeric_detail["tenant"]),
+        (detail["id"], detail["bot_uuid"], detail["tenant"]),
+    )
     e2e_recorder.expect(
         "owner Bot stays visible",
         (detail["bot_uuid"], detail["tenant"]),

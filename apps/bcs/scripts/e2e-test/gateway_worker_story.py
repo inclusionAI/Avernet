@@ -76,8 +76,6 @@ def run(h, checks):
     assert h.call('tick')['runner_calls'] == before + 2
     checks.append('gateway_http_concurrent_first_request')
 
-    # Read real SSE concurrently with Worker ticks; fold delivered append frames
-    # and compare their stable identity/full text with GetTask.
     stream_request = params(message_id('stream'))
     stream_request.pop('configuration')
 
@@ -96,21 +94,15 @@ def run(h, checks):
             h.call('tick', count=5)
         frames = reading.result(timeout=10)
     stream_tid = frames[0]['result']['task']['id']
-    full, artifact_id = '', None
     for frame in frames:
         assert 'error' not in frame, frame
-        update = frame['result'].get('artifactUpdate')
-        if update:
-            artifact = update['artifact']
-            if artifact_id is not None:
-                assert artifact_id == artifact['artifactId']
-            artifact_id = artifact['artifactId']
-            if not update.get('append', False):
-                full = ''
-            full += artifact['parts'][0]['text']
+    updates = [frame['result']['artifactUpdate'] for frame in frames if 'artifactUpdate' in frame['result']]
+    assert len(updates) == 1
+    assert updates[0]['append'] is False and updates[0]['lastChunk'] is True
+    artifact = updates[0]['artifact']
     task = current(stream_tid)
-    assert full == 'x' * 70000
-    assert task['artifacts'][0]['artifactId'] == artifact_id
-    assert task['artifacts'][0]['parts'][0]['text'] == full
+    assert artifact['parts'] == [{'text': 'x' * 70000}]
+    assert task['artifacts'][0]['artifactId'] == artifact['artifactId']
+    assert task['artifacts'][0]['parts'] == artifact['parts']
     assert h.call('tick')['runner_calls'] == before + 3
     checks.append('gateway_http_sse_get_task_consistency')

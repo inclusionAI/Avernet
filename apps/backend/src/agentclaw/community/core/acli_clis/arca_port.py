@@ -76,7 +76,7 @@ class ArcaAcliPort(AcliPort):
         self._transport = transport
 
     async def submit(
-        self, runtime: AcliRuntime, *, action: AcliAction, name: str
+        self, runtime: AcliRuntime, *, action: AcliAction, name: str,
     ) -> EngineOperation:
         envelope = await self._invoke(
             runtime, "POST", _SUBMIT_PATHS[action],
@@ -122,6 +122,7 @@ class ArcaAcliPort(AcliPort):
             AcliTool(
                 name=str(t["name"]), command=str(t.get("command") or ""),
                 description=str(t.get("description") or ""), version=str(t.get("version") or ""),
+                source="default" if t.get("source") == "default" else "market",
             )
             for t in tools
         ]

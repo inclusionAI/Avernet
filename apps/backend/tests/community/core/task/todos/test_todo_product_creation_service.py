@@ -14,6 +14,7 @@ from agentclaw.community.core.task.todos.bot_team_models import (
 )
 from agentclaw.community.core.task.todos.errors import (
     TodoSourceAlreadyImportedError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -118,6 +119,30 @@ class _BotTeams:
     def get_bot_team(self, **kwargs: Any) -> BotTeamDetail:
         self.calls.append(kwargs)
         return self.detail
+
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
+        self.calls.append(
+            {
+                "bot_team_id": bot_team_id,
+                "bot_team_revision_id": bot_team_revision_id,
+            }
+        )
+        revision = next(
+            (
+                revision
+                for revision in self.detail.revisions
+                if revision.bot_team_revision_id == bot_team_revision_id
+            ),
+            None,
+        )
+        if revision is None:
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return revision
 
 
 class _TemplateCreation:
@@ -258,6 +283,25 @@ def test_single_bot_executor_delegates_with_owner_and_source() -> None:
     ]
     assert bot_teams.calls == []
     assert templates.calls == []
+
+
+def test_bot_team_executor_preserves_a_structured_markdown_description() -> None:
+    service, _todos, _bot_teams, templates = _service()
+
+    service.create_todo(
+        space_id=7,
+        actor_id="creator_1",
+        title="Implement feature",
+        description='{"description":"# 标题\\n\\n**重点**"}',
+        executor=TodoExecutorSelection(
+            type=TodoExecutorKind.BOT_TEAM,
+            id="todo_tpl_1",
+            revision_id="todo_tplv_1",
+        ),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner One"),
+    )
+
+    assert templates.calls[0]["description"] == "# 标题\n\n**重点**"
 
 
 def test_bot_team_executor_maps_product_ids_to_existing_template_creation() -> None:

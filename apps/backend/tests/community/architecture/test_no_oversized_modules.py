@@ -91,7 +91,6 @@ _ALLOWLIST: dict[str, str] = {
         "extracted in #2321, with the remaining legacy split kept as a follow-up.",
     # ── other ────────────────────────────────────────────────────────
     "adapters/http/harness/router.py": "~2352 lines — harness router; patch/diagnose/templates/recordings.",
-    "core/repository/implementations/skill_center/skill.py": "~1722 lines — unified ORM skill repository (covers all skill CRUD).",
     "core/task/task_context/task_trajectory/analyzer.py": "~1105 lines — trajectory analyzer inherited from origin/dev.",
 }
 

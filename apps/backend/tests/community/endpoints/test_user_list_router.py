@@ -429,3 +429,68 @@ def user_list_correction_rejects_extra_request_fields():
 )
 def user_list_correction_rejects_server_managed_runtime_artifact_type():
     """An ordinary login cannot opt all users into a server-side build feature."""
+
+
+def _assert_bot_scale_entry_persisted(_response, world) -> None:
+    from agentclaw.community.core.repository.protocols.identity import (
+        UserListRepositoryProtocol,
+    )
+
+    entry = world.get(UserListRepositoryProtocol).get_entry(
+        entity_id="bot-scale-1:owner-1",
+        user_list_type="service_bot_scale",
+        env=get_current_env(),
+        subject_type="bot",
+        bot_types=("service", "all"),
+    )
+    assert entry is not None
+    assert entry.bot_type == "service"
+    assert entry.business_ext == '{"capacity":32}'
+
+
+@endpoint_test(
+    method="PUT",
+    path="/api/v1/user-lists/correct",
+    scenario="super_admin_sets_bot_scale_entry_with_business_ext",
+    input=CaseInput(
+        headers={"x-user-id": _CORRECTION_ACTOR},
+        json_body={
+            "entity_id": "bot-scale-1:owner-1",
+            "user_list_type": "service_bot_scale",
+            "in_whitelist": True,
+            "subject_type": "bot",
+            "bot_type": "service",
+            "business_ext": {"capacity": 32},
+        },
+    ),
+    seed=_seed_correction_actor,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={"success": True, "data": {"in_whitelist": True}},
+    ),
+    extra_assertions=(_assert_bot_scale_entry_persisted,),
+)
+def user_list_correction_supports_bot_subject_and_business_ext():
+    """Super admins may configure bot-scoped allowlists with JSON business_ext."""
+
+
+@endpoint_test(
+    method="PUT",
+    path="/api/v1/user-lists/correct",
+    scenario="rejects_invalid_bot_subject_entity_id",
+    input=CaseInput(
+        headers={"x-user-id": _CORRECTION_ACTOR},
+        json_body={
+            "entity_id": "missing-colon",
+            "user_list_type": "service_bot_scale",
+            "in_whitelist": True,
+            "subject_type": "bot",
+            "bot_type": "service",
+            "business_ext": '{"capacity": 32}',
+        },
+    ),
+    seed=_seed_correction_actor,
+    expect=ExpectError(status=422),
+)
+def user_list_correction_rejects_invalid_bot_entity_id():
+    """Bot-scoped corrections require {bot_id}:{entity_id} formatting."""

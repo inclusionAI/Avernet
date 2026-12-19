@@ -97,9 +97,10 @@ teclaw owner 确认，2026-08-30）。平台侧的收敛策略**正是因此**�
 
 `IDENTITY.md` 是可配置的身份档案：目标 engine 的原文件白名单允许时，显式声明应沿
 原文件来源和写入路径创建或覆盖，包括显式空内容；不扩大 Claude Code 等 engine 的白名单。
-平台物化时，省略整个 identity 类目和 `identity: []` 都清空可管理集合；非空列表
-完整替换可管理集合，未列出的 `IDENTITY.md` 与其他文件一样移除。artifact 仍按 A1
-携带平台完整状态，引擎不得对 `IDENTITY.md` 额外执行遗漏保留。此增量不改记忆数据、权限或 stage 隔离。
+平台物化时，省略整个 identity 类目保持现状；`identity: []` 清空可管理集合，
+保留 `MEMORY.md` 和未显式声明的 `IDENTITY.md`。非空列表替换其他可管理文件，
+显式声明的 `IDENTITY.md` 仍可创建、覆盖或清空。artifact 携带参与类目的完整平台
+状态；省略类目为 `engine`，不得用 `platform` 加空列表代替省略。此增量不改记忆数据、权限或 stage 隔离。
 
 这是对原“两个文件均不可写”的合同增量。平台和外部 engine 必须分别验收显式写与集合替换；
 旧 engine 的投递成功不证明它已消费显式身份档案或按新的可管理范围清理 IDENTITY.md。Teclaw 沿原 DEVICE/PLATFORM 投递；
@@ -282,14 +283,13 @@ W8 之后平台是 manifest 所应用内容的**真相源**（两个引擎系一
 | `engine` | **该类目由引擎管理。**忽略 artifact 里的列表，保持引擎自己的状态 | P2 |
 | 缺席（整个对象缺席，或某个类目缺席） | **W8 之前的行为不变。**这是 A5 的用武之地：没实现本节的引擎照旧运行 | —— |
 
-平台侧的规则：**`ownership` 跟着操作走，不跟着 manifest 的声明走。**manifest
-apply 结束时的整包重投、以及带 manifest 的 bot 的第一份 artifact（创建 job 先 apply
-再开容器），**所有类目**都是 `platform`——artifact 里的列表就是完整期望状态；
-其他任何操作触发的组装（上传 skill、上传资源、改 MCP、改渠道、发布构建）**所有
-类目**都是 `engine`——引擎自己的状态是真相。`mcp` 在任何操作下都是 `platform`
-（artifact 自 W12 起每次都带完整 MCP 集合，引擎没有自己的 MCP 状态可保留；这只是
-把今天的语义写明，不是变化）。一个没有 manifest 的 bot 拿到的 artifact 与今天逐字节
-相同，只多这一个对象且除 `mcp` 外全为 `engine`。
+平台侧的规则：**文件类目的 `ownership` 同时取决于操作和本次参与范围。**manifest
+apply 结束时的整包重投使用本次编译后的参与范围；带 manifest 的 bot 的第一份 artifact
+读取已存声明。仅显式参与的 `identity`、`resources`、Skill/SkillSet 文件类目为 `platform`，
+包括显式 `[]` 的清空目标；省略的类目保持 `engine`，文件收集也不得为该类目建立平台断言。
+没有参与类目的 apply 不重投 artifact。运行期编辑和发布构建的文件类目均为 `engine`。
+`mcp` 始终为 `platform`（每份 artifact 都携带完整集合），`cli_tools` 同样始终由平台管理。
+因此部分声明不会把未参与区域转成空目标；`capabilities: {}` 也不会取得文件类目的所有权。
 
 ### 9.3 对引擎的三条要求
 

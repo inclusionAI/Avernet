@@ -28,6 +28,11 @@ from agentclaw.community.adapters.http.task.schemas_grants import (
 from agentclaw.community.adapters.http.task.schemas_relay_dispatch import (
     TaskDispatchRequestDTO as TaskDispatchRequestDTO,
 )
+from agentclaw.community.adapters.http.task.schemas_settings import (
+    TaskSettingRequestDTO as TaskSettingRequestDTO,
+    TaskSettingStateDTO as TaskSettingStateDTO,
+    TaskSettingType as TaskSettingType,
+)
 from agentclaw.community.adapters.http.task.schemas_runtime_profile import RuntimeProfileDTO
 from agentclaw.community.core.task.repository.serializers import task_spec_from_dict
 from agentclaw.community.adapters.http.task.schemas_trajectory import (
@@ -283,7 +288,12 @@ class TaskOpResultDTO(BaseModel):
         None, description="失败原因(success=false 时透出 error,便于排查)"
     )
     extend_props: dict[str, Any] = Field(
-        default_factory=dict, description="操作结果扩展属性"
+        default_factory=dict,
+        description=(
+            "操作结果扩展属性。Relay 成功创建时固定包含 orchestration_mode、"
+            "root_node_id、root_execution_instruction 以及 relay_execution_context"
+            "{task_id,node_id,relay_token,backend_url}；后者与根指令来自同一次权威根节点投影"
+        ),
     )
 
 
@@ -950,32 +960,3 @@ def op_result_to_dto(result) -> TaskOpResultDTO:
 
 # ===== task_loop inbound callback schemas —— 已拆出到 schemas_callback.py =====
 # 回调 DTO 仍在本模块 re-export,保持既有 `from .schemas import TaskCallbackRequest` 入口不变。
-
-
-
-# ===== 通用任务开关 DTO =====
-
-
-TaskSettingType = Literal[
-    "search_skill",
-    "skill_report_enabled",
-    "harness_poller",
-    "relay_execution",
-]
-
-
-class TaskSettingRequestDTO(BaseModel):
-    """设置一种任务开关。"""
-
-    model_config = ConfigDict(extra="ignore")
-
-    setting_type: TaskSettingType = Field(..., description="任务开关类型")
-    enabled: bool = Field(..., description="是否启用")
-
-
-class TaskSettingStateDTO(BaseModel):
-    """任务开关当前状态。"""
-
-    setting_type: TaskSettingType = Field(..., description="任务开关类型")
-    enabled: bool = Field(..., description="当前开关状态")
-    env: str = Field(..., description="生效环境(prod/pre/dev)")

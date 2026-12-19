@@ -307,7 +307,9 @@ def cc_invalid_file_type():
             )
         ),
         lambda resp, world: (
-            None if CLAUDE_CODE_IDENTITY_FILES == {"CLAUDE.md"} else (_ for _ in ()).throw(
+            None
+            if CLAUDE_CODE_IDENTITY_FILES == {"CLAUDE.md", "AGENTS.md"}
+            else (_ for _ in ()).throw(
                 AssertionError(f"CLAUDE_CODE_IDENTITY_FILES wrong: {CLAUDE_CODE_IDENTITY_FILES}")
             )
         ),

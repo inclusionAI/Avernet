@@ -4,6 +4,8 @@
 
 #[path = "../../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "a2a/observation.rs"]
+mod observation;
 
 use a2a::{Message, Part, Role};
 use async_trait::async_trait;
@@ -185,12 +187,14 @@ async fn read_frames(response: axum::response::Response, count: usize) -> Vec<Fr
 
 fn artifact_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {
             source: CorrelationKey("n1".into()),
             artifact_id: ArtifactId("a-1".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update: ArtifactUpdate::AppendText { delta: Payload::Inline(json!(text)) },
         },
     }
@@ -223,7 +227,7 @@ async fn stream_len(p: &Ports, key: &str) -> usize {
 }
 
 #[tokio::test]
-async fn send_get_and_list_return_the_stored_task() {
+async fn send_and_get_return_the_stored_task() {
     let p = ports();
     let app = app(&p);
     let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
@@ -245,14 +249,9 @@ async fn send_get_and_list_return_the_stored_task() {
     assert_eq!(got["result"]["id"], tid.as_str());
     assert_eq!(error_code(&json_of(&app, rpc("GetTask", json!({ "id": format!("{sid}.none") }))).await), -32001);
 
-    json_of(&app, send("msg-2", "next", Some(&sid), None, true)).await;
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageSize": 1 }))).await;
-    assert_eq!(listed["result"]["tasks"].as_array().unwrap().len(), 1);
-    let token = listed["result"]["nextPageToken"].as_str().unwrap().to_owned();
-    assert!(!token.is_empty());
-    let rest = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageSize": 1, "pageToken": token }))).await;
-    assert_eq!(rest["result"]["tasks"].as_array().unwrap().len(), 1);
-    assert_eq!(error_code(&json_of(&app, rpc("ListTasks", json!({}))).await), -32602);
+    let second = json_of(&app, send("msg-2", "next", Some(&sid), None, true)).await;
+    assert_eq!(second["result"]["task"]["contextId"], sid);
+    assert_ne!(second["result"]["task"]["id"], tid);
 }
 
 #[tokio::test]
@@ -265,8 +264,8 @@ async fn neutral_worker_output_reaches_get_task_and_sse_with_matching_ids() {
     task.sid = Sid(tid.rsplit_once('.').unwrap().0.to_owned());
     task.scope = TaskScope { tenant: TenantId("t-ant".into()), principal: PrincipalId("bot:pa-001".into()) };
     task.content.snapshot = Payload::Inline(json!({ "format_version": 1, "units": [
-        { "source": "n1", "artifact_id": "a-1", "class": "output", "content_format": "json", "content": "Hello" },
-        { "source": "n2", "artifact_id": "a-1", "class": "tool", "content_format": "json", "content": { "answer": 42 } }
+        { "source": "n1", "artifact_id": "a-1", "class": "output", "completion": "in_progress", "content_format": "json", "content": "Hello" },
+        { "source": "n2", "artifact_id": "a-1", "class": "tool", "completion": "completed", "content_format": "json", "content": { "answer": 42 } }
     ] }));
     p.worker.publish(&task).await;
     let got = json_of(&app, rpc("GetTask", json!({ "id": tid }))).await;
@@ -406,7 +405,6 @@ async fn the_task_feed_cursor_round_trips_through_sse_and_resumes_after_the_last
         TaskFeedStores {
             documents: p.model.clone(),
             streams: p.stream.clone(),
-            index: p.model.clone(),
             blobs: p.blobs.clone(),
             results: p.results.clone(),
         },
@@ -642,9 +640,6 @@ impl DistGatewayService for Failing {
     async fn cancel(&self, _: &GatewayCaller, _: CancelTask) -> Result<AdmissionReceipt, GatewayError> {
         Err(self.0.clone())
     }
-    async fn list_tasks(&self, _: &GatewayCaller, _: ListTasks) -> Result<TaskPage, GatewayError> {
-        Err(self.0.clone())
-    }
 }
 
 #[tokio::test]
@@ -779,13 +774,15 @@ async fn a_stream_on_a_task_that_already_waits_for_input_is_the_task_and_ends() 
 }
 
 #[tokio::test]
-async fn a_malformed_page_token_is_an_invalid_params_error() {
+async fn list_tasks_is_unsupported_with_or_without_a_session() {
     let p = ports();
     let app = app(&p);
-    let sent = json_of(&app, send("msg-1", "hello", None, None, true)).await;
-    let sid = sent["result"]["task"]["contextId"].as_str().unwrap().to_owned();
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid, "pageToken": "garbage" }))).await;
-    assert_eq!(error_code(&listed), -32602);
+    for params in [json!({}), json!({ "contextId": "s0042.session", "pageToken": "garbage" })] {
+        let reply = json_of(&app, rpc("ListTasks", params)).await;
+        assert_eq!(reply["id"], "r1");
+        assert_eq!(error_code(&reply), -32004);
+        assert_eq!(reply["error"]["message"], "ListTasks is not supported");
+    }
 }
 
 #[tokio::test]
@@ -810,7 +807,6 @@ async fn another_groups_url_does_not_reach_the_session() {
         ("GetTask", json!({ "id": tid })),
         ("CancelTask", json!({ "id": tid })),
         ("SubscribeToTask", json!({ "id": tid })),
-        ("ListTasks", json!({ "contextId": sid })),
         ("SendMessage", new_task.clone()),
         ("SendStreamingMessage", new_task.clone()),
     ] {
@@ -819,8 +815,6 @@ async fn another_groups_url_does_not_reach_the_session() {
     // Through its own group's URL the task is there, untouched.
     let got = json_of(&app, rpc("GetTask", json!({ "id": tid }))).await;
     assert_eq!(got["result"]["status"]["state"], "TASK_STATE_SUBMITTED");
-    let listed = json_of(&app, rpc("ListTasks", json!({ "contextId": sid }))).await;
-    assert_eq!(listed["result"]["tasks"].as_array().unwrap().len(), 1);
 }
 
 #[tokio::test]
@@ -859,6 +853,37 @@ async fn a_question_that_arrives_in_a_resent_snapshot_ends_the_stream() {
     let frames = parse_frames(&text);
     assert_eq!(frames.len(), 2, "{frames:?}");
     assert_eq!(frames[1].data["result"]["task"]["status"]["state"], "TASK_STATE_INPUT_REQUIRED");
+}
+
+#[tokio::test]
+async fn direct_agent_admission_preserves_message_tags_in_the_worker_inbox_and_digest() {
+    let stores = ports();
+    let router = app(&stores);
+    let tagged = |tags: Value, session: Option<&str>| {
+        let mut message = user_message("tagged", "hello", session, None);
+        message["metadata"] = json!({"tags": tags});
+        let mut request = rpc("SendMessage", json!({
+            "message": message, "configuration": {"returnImmediately": true},
+        }));
+        *request.uri_mut() = "/a2a/agents/grp-research-01".parse().unwrap();
+        request
+    };
+    let tags = json!(["test", "debug", "test"]);
+    let first = json_of(&router, tagged(tags.clone(), None)).await;
+    let session = first["result"]["task"]["contextId"].as_str().unwrap();
+    let retry = json_of(&router, tagged(tags.clone(), Some(session))).await;
+    assert_eq!(retry["result"]["task"]["id"], first["result"]["task"]["id"]);
+    let changed = json_of(&router, tagged(json!(["other"]), Some(session))).await;
+    assert_eq!(error_code(&changed), -32602);
+    let shard = session.split_once('.').unwrap().0;
+    let key = format!("bcn:v1:c01:main:{shard}:inbox:{session}");
+    let entries = StreamStorePlugin::range(stores.model.as_ref(), &key, Bound::Unbounded,
+        Bound::Unbounded, NonZeroU32::new(2).unwrap(), false).await.unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    let input = bcs_dist_store::codec::decode_inbox_entry(&Sid(session.into()), &entries[0].fields).unwrap();
+    let InputBody::User { payload: Payload::Inline(message) } = input.body else { panic!("expected user message") };
+    assert_eq!(message["metadata"]["tags"], tags);
+    assert_eq!(message["parts"], json!([{"text":"hello"}]));
 }
 
 #[tokio::test]

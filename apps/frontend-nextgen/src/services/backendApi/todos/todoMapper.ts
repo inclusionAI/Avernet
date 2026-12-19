@@ -74,7 +74,10 @@ function statusValue(value: unknown): TodoStatus {
 
 export function mapTodoDto(dto: TodoDto): TodoRecord {
   const collabContextId = stringValue(dto.collab_context_id);
+  const pendingActionKind = stringValue(dto.pending_action_kind);
+  const stateReason = stringValue(dto.state_reason);
   return {
+    mode: dto.mode === 'platform_auto' ? 'platform_auto' : 'manual',
     todoId: stringValue(dto.todo_id ?? dto.id),
     spaceId: numberValue(dto.space_id),
     title: stringValue(dto.title, '未命名待办'),
@@ -83,15 +86,20 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     botName: stringValue(dto.bot_name) || undefined,
     ownerId: stringValue(dto.owner_id) || undefined,
     ownerName: stringValue(dto.owner_name) || undefined,
+    canCancel: typeof dto.can_cancel === 'boolean' ? dto.can_cancel : undefined,
     templateId: stringValue(dto.template_id) || undefined,
     templateVersionId: stringValue(dto.template_version_id) || undefined,
     templateName: stringValue(dto.template_name_snapshot) || undefined,
     status: statusValue(dto.status),
+    ...(pendingActionKind ? { pendingActionKind } : {}),
+    ...(stateReason ? { stateReason } : {}),
     collabContextId: collabContextId || undefined,
     sourceType: dto.source_type === 'dima' ? 'dima' : 'manual',
     sourceImportMode: dto.source_type === 'dima'
       ? dto.source_import_mode === 'automatic' ? 'automatic' : 'manual'
       : undefined,
+    sourceMetadata: dto.source_metadata ?? {},
+    sourceUrl: stringValue(dto.source_url).trim() || undefined,
     completedAt: stringValue(dto.completed_at) || undefined,
     createdAt: stringValue(dto.created_at ?? dto.gmt_create),
     updatedAt: stringValue(dto.updated_at ?? dto.gmt_modified),
@@ -151,6 +159,7 @@ export function mapBotTeamNodeDto(dto: BotTeamNodeDto): BotTeamNode {
     approvalRequired: Boolean(dto.approval_required),
     completionGate,
     gateFailureAction,
+    stageInstruction: stringValue(dto.stage_instruction),
   };
 }
 
@@ -268,7 +277,8 @@ export function mapTodoArtifactDto(dto: TodoArtifactDto): TodoArtifact | null {
   const kind = stringValue(dto.kind).toLowerCase();
   const content = recordValue(dto.content);
   const isFinalArtifact = Boolean(content.is_final_artifact);
-  const base = { artifactId, todoId, executionId, artifactName, createdAt };
+  const stageCode = typeof dto.stage_code === 'string' && dto.stage_code ? dto.stage_code : undefined;
+  const base = { artifactId, todoId, executionId, artifactName, createdAt, stageCode };
 
   if (!artifactId || !todoId || !executionId) return null;
   if (kind === 'text') {
@@ -404,7 +414,6 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     steps: (Array.isArray(dto.steps) ? dto.steps : []).map(recordValue).map((step) => ({
       stepId: stringValue(step.step_id),
       name: stringValue(step.name),
-      status: progressStatus(step.status),
       detail: stringValue(step.detail),
       occurredAt: optionalString(step.occurred_at),
     })),
@@ -422,6 +431,7 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     updatedAt: optionalString(dto.updated_at),
     stageRolloutId: optionalNumber(dto.stage_rollout_id),
     sessionId: optionalString(dto.session_id),
+    sessionAssigneeId: optionalString(dto.session_assignee_id),
     reviewRequired: Boolean(dto.review_required),
     reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
   };
@@ -515,6 +525,8 @@ const TODO_PRODUCT_TIMELINE_EVENT_TYPES = new Set<TodoProductInteractionTimeline
   'stage_started',
   'progress',
   'artifact',
+  'clarification_required',
+  'clarification_result',
 ]);
 
 function mapTodoProductTimelineEventDto(
@@ -534,6 +546,15 @@ function mapTodoProductTimelineEventDto(
   ) {
     throw new Error('Todo Product timeline identity fields are missing');
   }
+  const clarificationParticipants = Array.isArray(dto.clarification_participants)
+    ? dto.clarification_participants.map((value) => stringValue(value)).filter(Boolean)
+    : [];
+  const clarificationRef = optionalString(dto.clarification_ref);
+  const clarificationQuestion = optionalString(dto.clarification_question);
+  const clarificationContext = optionalString(dto.clarification_context);
+  const clarificationResult = optionalString(dto.clarification_result);
+  const clarificationConclusion = optionalString(dto.clarification_conclusion);
+  const confirmedAt = optionalString(dto.confirmed_at);
   return {
     eventId,
     todoId,
@@ -546,6 +567,13 @@ function mapTodoProductTimelineEventDto(
     artifactId: optionalString(dto.artifact_id),
     rolloutId: optionalNumber(dto.rollout_id),
     triggerInteractionId: optionalString(dto.trigger_interaction_id),
+    ...(clarificationRef ? { clarificationRef } : {}),
+    ...(clarificationQuestion ? { clarificationQuestion } : {}),
+    ...(clarificationContext ? { clarificationContext } : {}),
+    ...(clarificationResult ? { clarificationResult } : {}),
+    ...(clarificationConclusion ? { clarificationConclusion } : {}),
+    ...(clarificationParticipants.length ? { clarificationParticipants } : {}),
+    ...(confirmedAt ? { confirmedAt } : {}),
   };
 }
 
@@ -604,5 +632,8 @@ export function mapTodoProductInteractionPageDto(
     canSend: Boolean(dto.can_send),
     blockingInteractionId: optionalString(dto.blocking_interaction_id),
     timeline: mapTodoProductTimelineDto(timeline),
+    artifacts: (Array.isArray(dto.artifacts) ? dto.artifacts : [])
+      .map(mapTodoArtifactDto)
+      .filter((artifact): artifact is TodoArtifact => artifact !== null),
   };
 }

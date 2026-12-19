@@ -15,6 +15,7 @@ from agentclaw.community.adapters.http.skill_center.schemas import (
 from agentclaw.community.adapters.http.dependencies import get_request_context, RequestContext
 from agentclaw.community.di import Injected
 from agentclaw.community.api.skill_auth_service import SkillAuthServiceProtocol
+from agentclaw.community.core.skill_center.errors import SkillSetAccessDeniedError
 from agentclaw.community.log import get_logger
 
 router = APIRouter(prefix="/api/skill", tags=["skill-auth"])
@@ -70,9 +71,11 @@ async def check_skill_set_permission(
     ctx: RequestContext = Depends(get_request_context),
     svc: SkillAuthServiceProtocol = Injected(SkillAuthServiceProtocol),
 ) -> SkillSetPermissionResponse:
-    """检查用户对 SkillSet 内所有 Skill 的 MCP 依赖权限。"""
+    """检查 Bot 当前所有者对 SkillSet 内所有 Skill 的 MCP 依赖权限。"""
     try:
         return svc.check_skill_set_permission(user_id=ctx.user_id, skill_set_id=skill_set_id)
+    except SkillSetAccessDeniedError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -86,13 +89,15 @@ async def apply_skill_set_permission(
     ctx: RequestContext = Depends(get_request_context),
     svc: SkillAuthServiceProtocol = Injected(SkillAuthServiceProtocol),
 ) -> ApplySkillSetPermissionResponse:
-    """为用户批量申请 SkillSet 内所有 MCP 依赖的权限。"""
+    """仅允许 Bot 当前所有者批量申请 SkillSet 内所有 MCP 依赖的权限。"""
     try:
         return svc.apply_skill_set_permission(
             user_id=ctx.user_id,
             skill_set_id=request.skill_set_id,
             reason=request.reason,
         )
+    except SkillSetAccessDeniedError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -109,9 +114,11 @@ async def check_bot_permission(
     ctx: RequestContext = Depends(get_request_context),
     svc: SkillAuthServiceProtocol = Injected(SkillAuthServiceProtocol),
 ) -> BotPermissionResponse:
-    """查询用户对 Bot 所有 MCP 依赖的权限状态。"""
+    """查询 Bot 当前所有者对 Bot 所有 MCP 依赖的权限状态。"""
     try:
         return svc.check_bot_permission(user_id=ctx.user_id, bot_id=bot_id)
+    except SkillSetAccessDeniedError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -125,13 +132,15 @@ async def apply_bot_permission(
     ctx: RequestContext = Depends(get_request_context),
     svc: SkillAuthServiceProtocol = Injected(SkillAuthServiceProtocol),
 ) -> ApplyBotPermissionResponse:
-    """为用户批量申请 Bot 所有 MCP 依赖的权限。"""
+    """仅允许 Bot 当前所有者批量申请 Bot 所有 MCP 依赖的权限。"""
     try:
         return svc.apply_bot_permission(
             user_id=ctx.user_id,
             bot_id=request.bot_id,
             reason=request.reason,
         )
+    except SkillSetAccessDeniedError as e:
+        raise HTTPException(status_code=403, detail=e.detail) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

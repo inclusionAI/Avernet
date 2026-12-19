@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
+from unittest.mock import Mock
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -107,7 +108,10 @@ class World:
         self.reader = FakeReader()
         self.auth, self.config = FakeAuth(), FakeConfig()
         self.validator = SkillPackageValidator(SkillParser())
+        self.bots = Mock()
+        self.bots.get_by_id_and_entity.return_value = None
         self.registry = GenomeRegistryService(
+            bots=self.bots,
             revisions=self.revisions,
             refs=self.refs,
             patches=self.patches,
@@ -120,6 +124,7 @@ class World:
         )
         self.applier = FakeApplier()
         self.promotion = GenomePromotionService(
+            bots=self.bots,
             registry=self.registry,
             refs=self.refs,
             promotions=self.promotions,

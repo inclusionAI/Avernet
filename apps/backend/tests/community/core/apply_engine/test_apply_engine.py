@@ -5,6 +5,7 @@ unchanged document performs no write"; all-or-nothing is "a category that could
 not be materialised wrote nothing". Equal-looking output would prove neither, so
 the fakes count their calls and the tests read those counts.
 """
+
 from __future__ import annotations
 
 from datetime import datetime
@@ -26,7 +27,9 @@ from agentclaw.community.core.apply_engine.outcomes import (
     ApplyStatus,
     EntryOutcome,
 )
-from tests.community.core.apply_engine._capability_facts import build_test_materialisers as build_materialisers
+from tests.community.core.apply_engine._capability_facts import (
+    build_test_materialisers as build_materialisers,
+)
 from agentclaw.community.core.apply_engine.capabilities import (
     Category,
     Section,
@@ -61,8 +64,15 @@ _arca_steps = ArcaDelivery(lambda: None).steps_for
 
 
 def _engine(
-    scripts=None, activations=None, auth=None, mcp_config=None,
-    uploads=None, reader=None, identity=None, objects=None, credentials=None,
+    scripts=None,
+    activations=None,
+    auth=None,
+    mcp_config=None,
+    uploads=None,
+    reader=None,
+    identity=None,
+    objects=None,
+    credentials=None,
 ):
     """The engine the run service drives: a compiler over the document, the
     orchestrator over the state it compiles, one content store between them.
@@ -92,15 +102,19 @@ def _engine(
             content=content,
             resource_service=FakeResourceFileService(),
             resource_rows=resource_rows_for()[0],
-            cli_tool_service=SimpleNamespace(list=lambda _ctx: [], replace_all=AsyncMock(return_value=[])),
+            cli_tool_service=SimpleNamespace(
+                list=lambda _ctx: [], replace_all=AsyncMock(return_value=[])
+            ),
             shared_skills=object(),
         ),
-        steps=_arca_steps
+        steps=_arca_steps,
     )
     resolver = DeclaredSourceResolver(
         content, credentials or FakeCredentials(), objects or FakeObjectStore()
     )
-    return EngineRig(orchestrator, manifest_compiler(content=content, resolver=resolver))
+    return EngineRig(
+        orchestrator, manifest_compiler(content=content, resolver=resolver)
+    )
 
 
 async def _apply(engine, document, *, ctx=None, dry_run=False, phase=None):
@@ -115,19 +129,24 @@ async def _apply(engine, document, *, ctx=None, dry_run=False, phase=None):
     )
 
 
-
 async def _apply_legacy_mcp(engine, document):
     """The pre-existing Genome producer covers Direct MCP, with other scopes absent."""
     ctx = make_context()
     compiled = await engine.compiler.compile_document(ctx, yaml.safe_load(document))
     mcp = compiled.state.capabilities.entries[0].mcp
     return await engine.orchestrator.apply(
-        ctx, DesiredState(mcp=mcp), apply_id='legacy', trigger='explicit', started_at=datetime.now(),
+        ctx,
+        DesiredState(mcp=mcp),
+        apply_id="legacy",
+        trigger="explicit",
+        started_at=datetime.now(),
     )
 
 
 def _category(report, construct):
-    return next(category for category in report.categories if category.construct == construct)
+    return next(
+        category for category in report.categories if category.construct == construct
+    )
 
 
 def _outcomes(report):
@@ -277,12 +296,21 @@ async def test_a_permission_outage_reads_as_denied_not_as_permitted():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("document", ["schema_version: 1\n", "schema_version: 1\nmanifest:\n  mcp: []\n"])
-async def test_empty_and_omitted_mcp_clear_the_same_area(document):
+@pytest.mark.parametrize(
+    "document", ["schema_version: 1\n", "schema_version: 1\nmanifest:\n  mcp: []\n"]
+)
+async def test_empty_mcp_clears_and_omitted_mcp_preserves(document):
     activations = FakeActivationService(installed={"gh", "other"})
     report = await _apply(_engine(activations=activations), document)
-    assert activations.installed == set()
-    assert _category(report, Category.CAPABILITIES).removals == ("mcp/gh", "mcp/other")
+    if "mcp" in document:
+        assert activations.installed == set()
+        assert _category(report, Category.CAPABILITIES).removals == (
+            "mcp/gh",
+            "mcp/other",
+        )
+    else:
+        assert activations.installed == {"gh", "other"}
+        assert report.categories == ()
     assert report.entries == ()
     assert report.status is ApplyStatus.SUCCEEDED
 
@@ -444,24 +472,32 @@ manifest:
     )
 
     assert report.status is ApplyStatus.FAILED
-    assert _outcomes(report) == {"new-first": EntryOutcome.SKIPPED, "owned": EntryOutcome.FAILED}
-    assert "SkillSet" in next(e.reason for e in _category(report, Category.CAPABILITIES).entries if e.identity == "mcp/owned")
+    assert _outcomes(report) == {
+        "new-first": EntryOutcome.SKIPPED,
+        "owned": EntryOutcome.FAILED,
+    }
+    assert "SkillSet" in next(
+        e.reason
+        for e in _category(report, Category.CAPABILITIES).entries
+        if e.identity == "mcp/owned"
+    )
     assert activations.writes == 0 and activations.installed == {"owned"}
-
-
-
 
 
 @pytest.mark.asyncio
 async def test_dependency_retained_mcp_clears_explicit_supply_without_removed_report():
     activations = FakeActivationService(installed={"mcp.dependency"})
-    activations.mcp_overrides["mcp.dependency"] = {
-        "headers": {"X-Stale": "value"}
-    }
-    reader = FakeCapabilityReader(assets=[SimpleNamespace(
-        skill_id=3, name="dependent", git_path="local://dependent",
-        mcp_dependencies=({"code": "mcp.dependency"},),
-    )])
+    activations.mcp_overrides["mcp.dependency"] = {"headers": {"X-Stale": "value"}}
+    reader = FakeCapabilityReader(
+        assets=[
+            SimpleNamespace(
+                skill_id=3,
+                name="dependent",
+                git_path="local://dependent",
+                mcp_dependencies=({"code": "mcp.dependency"},),
+            )
+        ]
+    )
 
     report = await _apply_legacy_mcp(
         _engine(activations=activations, reader=reader),
@@ -478,15 +514,20 @@ async def test_dependency_retained_mcp_clears_explicit_supply_without_removed_re
 @pytest.mark.asyncio
 async def test_explicit_dependency_becomes_direct_but_reports_unchanged():
     activations = FakeActivationService()
-    reader = FakeCapabilityReader(assets=[SimpleNamespace(
-        skill_id=3, name="dependent", git_path="local://dependent",
-        mcp_dependencies=({"code": "mcp.dependency"},),
-    )])
+    reader = FakeCapabilityReader(
+        assets=[
+            SimpleNamespace(
+                skill_id=3,
+                name="dependent",
+                git_path="local://dependent",
+                mcp_dependencies=({"code": "mcp.dependency"},),
+            )
+        ]
+    )
 
     report = await _apply_legacy_mcp(
         _engine(activations=activations, reader=reader),
-        "schema_version: 1\nmanifest:\n  mcp:\n"
-        "    - server_code: mcp.dependency\n",
+        "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: mcp.dependency\n",
     )
 
     assert _outcomes(report) == {"mcp.dependency": EntryOutcome.UNCHANGED}
@@ -529,7 +570,10 @@ async def test_an_omitted_set_supplied_mcp_is_left_alone():
     )
 
     assert report.status is ApplyStatus.SUCCEEDED
-    assert activations.deactivated == [] and _category(report, Category.CAPABILITIES).removals == ()
+    assert (
+        activations.deactivated == []
+        and _category(report, Category.CAPABILITIES).removals == ()
+    )
     assert activations.installed == {"keep", "owned"}
 
 
@@ -537,7 +581,7 @@ async def test_an_omitted_set_supplied_mcp_is_left_alone():
 
 
 @pytest.mark.asyncio
-async def test_applying_only_mcp_clears_an_omitted_startup_script():
+async def test_applying_only_mcp_preserves_an_omitted_startup_script():
     scripts = FakeStartupScriptService(body="do not touch me")
     activations = FakeActivationService()
     engine = _engine(scripts, activations)
@@ -546,8 +590,8 @@ async def test_applying_only_mcp_clears_an_omitted_startup_script():
         engine, "schema_version: 1\nmanifest:\n  mcp:\n    - server_code: gh\n"
     )
 
-    assert not scripts.body
-    assert scripts.writes == 1
+    assert scripts.body == "do not touch me"
+    assert scripts.writes == 0
 
 
 # ── no materialiser yet ─────────────────────────────────────────────────────
@@ -616,9 +660,7 @@ manifest:
 """,
     )
 
-    identity = next(
-        c for c in report.categories if c.construct is Category.IDENTITY
-    )
+    identity = next(c for c in report.categories if c.construct is Category.IDENTITY)
     assert identity.aborted is True
     assert all(e.outcome is EntryOutcome.FAILED for e in identity.entries)
 
@@ -629,8 +671,9 @@ manifest:
 @pytest.mark.asyncio
 async def test_dry_run_returns_the_plan_and_writes_nothing():
     """A preview that cannot write, because the write call is not made."""
-    scripts, activations = FakeStartupScriptService(), FakeActivationService(
-        installed={"drop"}
+    scripts, activations = (
+        FakeStartupScriptService(),
+        FakeActivationService(installed={"drop"}),
     )
     engine = _engine(scripts, activations)
 
@@ -717,8 +760,8 @@ async def test_both_phases_together_preserve_the_declared_order():
     """
     report = await _apply(_engine(), _MCP_AND_SCRIPT)
     assert [c.construct for c in report.categories] == [
-        Section.SCRIPT, Category.IDENTITY, Category.RESOURCES,
-        Category.CAPABILITIES, Category.CLI_TOOLS,
+        Section.SCRIPT,
+        Category.CAPABILITIES,
     ]
 
 

@@ -160,6 +160,13 @@ export function createRepairBatchesRouter(input: { service: RepairWorkbenchServi
     const actor = await access(req, res, workflowId, 'edit');
     if (actor) res.status(202).json(await service.create(actor.actorId, req.body));
   }));
+  router.post('/reviewed-generation', handle(async (req, res) => {
+    const workflowId = text(req.body?.workflowId, 'workflowId');
+    const actor = await access(req, res, workflowId, 'edit');
+    if (!actor) return;
+    if (!service.createReviewed) throw new RepairBatchError('CAPABILITY_UNAVAILABLE', 'Reviewed repair generation is unavailable');
+    res.status(202).json(await service.createReviewed(actor.actorId, req.body));
+  }));
   router.post('/items/:itemId/disposition', handle(async (req, res) => {
     const workflowId = text(req.body?.workflowId, 'workflowId');
     const actor = await access(req, res, workflowId, 'edit');
@@ -185,6 +192,7 @@ export function createRepairBatchesRouter(input: { service: RepairWorkbenchServi
     const workflowId = text(req.query.workflowId, 'workflowId');
     const actor = await access(req, res, workflowId, 'edit');
     if (!actor) return;
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ revision: await service.request(workflowId, text(req.query.requestId, 'requestId')) });
   }));
   router.get('/:taskId/trials/options', handle(async (req, res) => {

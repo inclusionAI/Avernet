@@ -31,6 +31,7 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
   const scopeReady = scope.ready && !!scope.spaceId;
   const listContext: TaskEscortParityContext = {
     scopeKey: scope.key,
+    spaceId: scope.spaceId,
     ready: scopeReady,
     userId: scope.userId,
     workflowId: '',
@@ -91,18 +92,18 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
     },
     [history],
   );
-  const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; id: string } | null>(null);
+  const pendingCreated = useRef<{ scopeKey: string; userId: string | undefined; spaceId: string | undefined; id: string } | null>(null);
   const openCreatedWorkflow = useCallback(
     (id: string) => {
-      pendingCreated.current = { scopeKey: scope.key, userId: scope.userId, id };
+      pendingCreated.current = { scopeKey: scope.key, userId: scope.userId, spaceId: scope.spaceId, id };
       navigate('editor', { workflowId: id });
     },
-    [scope.key, scope.userId, navigate],
+    [scope.key, scope.userId, scope.spaceId, navigate],
   );
   useEffect(() => {
     const pending = pendingCreated.current;
     if (!pending) return;
-    if (pending.scopeKey !== scope.key || pending.userId !== scope.userId) {
+    if (pending.scopeKey !== scope.key || pending.userId !== scope.userId || pending.spaceId !== scope.spaceId) {
       pendingCreated.current = null;
       return;
     }
@@ -110,7 +111,7 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
       pendingCreated.current = null;
       resource.refresh();
     }
-  }, [scope.key, scope.userId, scopeReady, page, query.workflowId, resource.refresh]);
+  }, [scope.key, scope.userId, scope.spaceId, scopeReady, page, query.workflowId, resource.refresh]);
   const selectWorkflow = useCallback(
     (id: string) => {
       if (!workflows.some((row) => row.id === id)) return;
@@ -122,6 +123,7 @@ export function useTaskEscortWorkspaceContext(scope: WorkspaceScope) {
   );
   const context: TaskEscortParityContext = {
     scopeKey: scope.key,
+    spaceId: scope.spaceId,
     ready: scopeReady && !resource.loading && !resource.error && !!workflow,
     creationReady: scopeReady && !!scope.userId?.trim(),
     loading: (!scopeReady && !!scope.loading) || resource.loading,

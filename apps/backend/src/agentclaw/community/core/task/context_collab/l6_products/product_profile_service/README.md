@@ -1,9 +1,78 @@
 # Product configuration and durable rollouts
 
-Owner: Backend `context_collab` L6. The [Service API](contracts.py) has seven async
+## Optional collaboration selection (config@3)
+
+`create_product_profile(name, stages, *, collaboration=None)` and
+`create_product_collet(profile_id, content, *, collaboration=None, mode="manual", candidate_scope_binding=None, candidate_scope=None)` accept
+[CollaborationOptions](../collaboration_dsl/README.md). The value is either one
+of the four explicit standard mode domain objects owned by [Collaboration modes](../collaboration_mode/README.md) (`CollabModeWorkflow`,
+`CollabModeReact`, `CollabModeHandOff`, `CollabModeOpen`) with parameters, or
+complete inline DSL. The old collaboration-template selection is not a public
+input. All other product methods and URLs remain the same. The legacy description
+below applies when the final definition is config@1/@2; it is not a restriction
+on the explicit config@3 branch. [The internal adapter](../collaboration_runtime/README.md)
+owns frozen standard-mode/DSL expansion, Collet override/receipt rules, platform
+skill bindings and independent SQL storage. Query, interactive, review and Stage messages route by the actual
+Collet engine. `query_collet_rollout` returns the same `ColletRollout`/
+`StageRollout` domain objects for either engine. A DSL `all_rollout=false` list has
+one current head per root, and its single `current_rollout_id` is the first root's
+latest head for presentation/interaction focus; it does not name a sole winner or
+replace the multi-root list. A pending platform_auto Collet has no rollout yet and
+returns an empty list with a null pointer. The list's `execution_engine` metadata
+identifies the wire result only and does not create a second rollout domain type.
+
+An explicit standard mode can create a Collet with `profile_id=None` (HTTP: omit
+`profile_id`). No Profile row or prerequisite Profile request is created. The
+runtime freezes the selected definition directly on the Collet; the result's
+`product_profile_id` is null. Without a Profile, `product_key` defaults to
+`agent_collaboration` and bindings to `{}`. The caller must provide any inputs
+required by its selected mode (for example workflow bindings or discussion bounds).
+Explicit standard-mode multi-rollout creation defaults `max_rollout_num` to 1;
+a supplied count wins. Open discussion has one root and does not accept that
+parameter. Profile inheritance, inline DSL and existing frozen definitions retain
+their prior semantics.
+
+For the Todo product, **without an explicit standard mode**,
+`mode="platform_auto"` commits a pending Collet and returns before assistant
+prediction. It requires a server-side named candidate scope binding and accepts a
+request receipt but no chosen collaboration definition. `profile_id=None` is valid:
+no Profile is created before prediction or during admission. The selected definition
+is frozen on the same Collet in the `todo` namespace. Supplied historical Profiles
+remain supported and must be ONLINE config@3 Todo Profiles. The
+[delegation contract](../collaboration_runtime/README.md#todo-platform-auto-delegation)
+owns the three allowed modes, strict assistant JSON, default central relay,
+original-user delegation and G2 recovery. An explicit standard mode bypasses
+prediction even with `mode="platform_auto"`; that invocation still requires the
+trusted candidate binding and admission checks.
+No predictor service is required for an explicit choice. Ordinary HTTP callers
+retain `manual`; this optional library parameter does not add a Product HTTP route.
+
+An ordinary manual Collet can carry one explicit `candidate_scope` of
+`CandidateScope("allowlist", ...)` when a trusted request context has already
+selected its participants. The HTTP transport exposes the same choice as
+`candidate_scope: {kind:"allowlist", bot_ids:[...]}`, bounded to 100 unique
+nonblank IDs. It is mutually exclusive with `candidate_scope_binding`, is rejected
+for `platform_auto`, and an empty list is rejected before a Collet is created.
+The runtime freezes the allowlist in the Collet snapshot and resolves it after
+restart through the product-owned `product_collet_candidates` hook; task text,
+assistant output and DSL parameters can never select it. Runtime Bot identity,
+active-skill and delivery-capability checks still apply independently. Omitting
+the field keeps the public candidate policy described by the Host boundary.
+
+The trusted deployment-network HTTP route may additionally send
+`initiator_bot_uuid`; delivery maps that field to
+`CandidateScopeBinding("initiator_bot_space_candidates", <bot_uuid>)`, never to
+the library actor. The hook resolves a live owner-scoped Bot: a Space-owned
+initiator yields all live Bot-degree candidates in that Space, while an initiator
+with no Space yields the public pool. An unknown/inactive initiator, an
+incomplete Space listing or an unavailable installed Bot repository of the same
+tenant/environment fails closed and never widens to public discovery.
+
+
+Owner: Backend `context_collab` L6. The [Service API](contracts.py) has eight async
 methods, implemented by [ProductProfileService](service.py). A separate
 `ProductProfileConfigAdminProtocol` / [ProductProfileConfigAdmin](config_admin.py)
-exposes login-only cross-scope config replacement; it is not an eighth ordinary
+exposes login-only cross-scope config replacement; it is not an additional ordinary
 runtime operation. Canonical
 [ProductProfile](../product_profile.py) contains only `id/name/composition/stages`.
 `composition` records exact L5 Method contracts/policies; public creation takes
@@ -33,11 +102,14 @@ provides:
   - ProductProfileRecord
   - InteractiveResult
   - ReviewApprovalResult
+  - ProductShutdownResult
   - StageRolloutDetails
   - ProductProfileRepository
+  - CurrentColletView
   - ProductProfileConfigRepository
   - ProductInteractionActivity
   - default_composition
+  - InitiatorBotSpaceCandidateScopeHook
 consumes:
   - ProductRuntimeAuthorization
   - ProductProfileConfigRepository
@@ -49,8 +121,10 @@ consumes:
   - TaskConfigRepositoryProtocol
   - OpenApiBotDeliveryPort
   - RolloutIdentityPort
+  - BotRepository
 internal_dependencies:
   - agentclaw.community.core.errors
+  - agentclaw.community.core.repository.protocols
   - agentclaw.community.log
   - agentclaw.community.core.task.context_collab
   - agentclaw.community.core.task.task_runner.client
@@ -71,15 +145,17 @@ Legacy v1 shapes have explicit names and cannot mutate v2 runtime tables.
 
 ### Caller scope and invocation identity
 
-The seven methods do not accept `context` or `request_id`. HTTP delivery binds the
+The eight methods do not accept `context` or `request_id`. HTTP delivery binds the
 task-local G1 [`actor_context_scope`](../../g1_secure_govern/actor_context.py).
-Login-protected routes use the shared authenticated human dependency; only the
-internal context-collab rollout GET uses a fixed deployment-network system reader
-(`system:product-runtime-ingress`, source `product_query`), without a browser
-Cookie. This is not owner impersonation or a global anonymous fallback. Its
-[delivery contract](../../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback)
-requires restricted deployment ingress and retains G1 read authorization and
-trusted tenant/environment scope. Library callers must establish a trusted scope
+Login-protected routes use the shared authenticated human dependency. Two
+delivery paths instead bind fixed deployment-network system identities without a
+browser Cookie: the internal context-collab rollout GET uses the
+`system:product-runtime-ingress`/`product_query` reader, and the original
+`POST /products/collets` route uses the same principal with source
+`product_create`. Neither is owner impersonation or a global anonymous fallback.
+Their [delivery contract](../../../../../adapters/http/task/context_collab/README.md#product-creation)
+requires restricted deployment ingress and retains G1 authorization and trusted
+tenant/environment scope. Library callers must establish a trusted scope
 around calls. An unbound caller is denied,
 never treated as the stored owner. The scope is restored on success and error,
 including nested/concurrent callers; singleton services do not retain an actor.
@@ -137,12 +213,14 @@ unchanged.
 separate maintenance capability, bound to a narrow config-only SQL repository.
 It requires a trusted authenticated human actor, including for library/repository
 callers, but deliberately checks neither super-admin membership nor target Profile
-ownership/access. Every logged-in human may replace any reachable Profile across
-tenants and environments, including ONLINE Profiles. The retained `Admin` API
+ownership/access. Every logged-in human may replace any reachable **legacy**
+Profile across tenants and environments, including ONLINE Profiles. Non-legacy
+engine rows are rejected before writing; this config@1/@2-only tool cannot
+downgrade a config@3 DSL Profile or change its engine. The retained `Admin` API
 name is for import/DI compatibility, not an administrator permission requirement.
 It validates the entire versioned YAML config and stores the supplied text
 verbatim. The repository selects by primary key without tenant/environment or
-lifecycle restrictions; this exception is not available on the seven ordinary
+lifecycle restrictions; this exception is not available on the eight ordinary
 runtime methods or the existing Profile edit.
 Only `config` changes, not audit, lifecycle, scope or timestamp columns. The
 repository intentionally does not parse the previous config so a broken Profile
@@ -232,11 +310,16 @@ DDL, HTTP body or response-field change is required. See the
   independent first rollout/stage IDs, actual MethodBinding/relations, owner,
   frozen policy/graph, receipt and initial advance intent together. Network IO is
   never inside that transaction.
-- `query_collet_rollout` is read-only. Its list result carries technical `revision`,
-  `current_rollout_id` and `stopped` attributes; these are not domain fields.
-  HTTP returns those alongside `rollouts` in its Envelope data. The default
+- `query_collet_rollout` is read-only and returns `list[ColletRollout]`. Its list
+  result carries technical `revision`, `current_rollout_id`, `stopped` and
+  `execution_engine` attributes; these are not domain fields. The DSL runtime maps
+  persisted Task/attempt facts through the same staged `ColletRollout` shape. HTTP
+  returns the metadata alongside `rollouts` in its Envelope data. The default
   `all_rollout=true` returns history; `all_rollout=false` returns only the persisted
-  current pointer, not the last/largest ID. Replanning skills explicitly use the
+  current pointer, not the last/largest ID. The repository seam supports a focused
+  current read (`get_current_collet`) so the relational implementation selects the
+  persisted current rollout and only its stages in SQL rather than loading all
+  history and filtering in memory. Replanning skills explicitly use the
   current-only view; history consumers retain the existing default. Both views
   retain G1 read checks, including for the fixed internal read principal; a denied
   query remains forbidden and cannot trigger dispatch or persistence writes.
@@ -246,7 +329,26 @@ DDL, HTTP body or response-field change is required. See the
   RE_DO/OPTIMIZE invalidate
   targets and successors and create fresh IDs. Accepted unaffected evidence can
   be reused explicitly, but not its session ID. SHUTDOWN persists a stop fact
-  and cancellation intents; it does not manufacture another business status.
+  and cancellation intents, then projects active Collet/current Rollout statuses
+  to the existing `RUN_FAILED` terminal enum for readers. Existing terminal
+  outcomes and running Stage status remain factual; a Stage fails only after
+  provider cancellation is actually confirmed.
+- `request_shutdown(collet_id, shutdown_uuid)` is the library-facing whole-runtime
+  stop operation. It avoids duplicate Product stops for an already-stopped Collet.
+  For the ordinary runtime it first commits the stopped fact, cancellation intents,
+  and a stable receipt atomically; only the request that committed that state then
+  makes one best-effort `请停止当前待办执行。` interaction. The interaction result or
+  failure cannot undo the stop or trigger another send. DSL collaboration retains
+  its typed `{"kind":"stop"}` command. Todo cancellation retries only when the
+  durable stop write itself is not confirmed, without exposing an intermediate
+  Product state.
+
+  DSL stop may also supply `settle_routeless` in the typed JSON command. It is
+  not a retry or replacement for reconciliation: the caller must supply the exact
+  dispatch attempt, member and original operation for a still-`UNKNOWN`, routeless
+  `CANCEL_PENDING` delivery after establishing the external side-effect fact. The
+  runtime journals the settlement and can terminalize cancellation without
+  inventing a provider route or issuing another provider call.
 - `approve_stage_review(stage_rollout_id, review_id)` is the only explicit
   transition out of a review-gated stage. It validates that the frozen Stage
   spec has `review_required: true`, the Stage is currently `REVIEWING`, and the
@@ -280,10 +382,41 @@ also exposes `POST /api/v1/collaboration/task/context_collab/product_profiles`,
 `GET /api/v1/collaboration/task/context_collab/stages/{stage_rollout_id}/messages`.
 These aliases retain the authenticated actor scope, creation body limits and
 bounded message `limit`. The same adapter also exposes the rollout query and
-interactive feedback. Only its rollout GET binds the fixed internal reader rather
-than resolving login; feedback remains login-protected. The original `/products`
-routes retain login authentication. These aliases do not change service bindings,
-storage or worker scheduling.
+interactive feedback. Both rollout GET paths bind the fixed internal reader rather
+than resolving login; the context-collab interactive suffix remains login-protected.
+On the original `/products` surface, `POST /collets`, both read routes
+(`GET /collets/{id}/rollouts` and `GET /stages/{id}/messages`) and the original
+`POST /rollouts/{rollout_id}/interactive` use fixed deployment-network actors:
+`system:product-runtime-ingress/product_create`,
+`system:product-runtime-ingress/product_query`, and
+`human:product-runtime-ingress/product_interactive`, respectively. Profile
+management remains authenticated. These aliases and route-specific identity
+bindings do not change service bindings, storage or worker scheduling.
+
+### Stage execution instruction
+
+Each Stage in the `stages` YAML accepts an optional `stage_instruction`. It is
+text limited to 4,000 characters and defaults to an empty string. It is execution
+guidance, not `completion_gate`/acceptance and not a review gate. For example:
+
+```yaml
+stages:
+  - name: requirement_analysis
+    candidates: [{type: bot, uuid: worker}]
+    depends_on: []
+    stage_instruction: |
+      Read the original request first and record unresolved questions.
+    acceptance: {condition: requirement understanding is complete}
+```
+
+The compiler keeps the field in `CompiledStage`. A nonempty value is stored in
+the readable `product-profile/config@2` stage graph and in each frozen runtime
+snapshot; an empty value is omitted to preserve the old wire shape. Old
+config/snapshot rows without the field decode as an empty instruction, so no SQL
+migration is required. New Stage dispatches prepend a nonempty instruction to the
+readable task description before the original Collet text; existing frozen
+unknown-delivery inputs are not rewritten. The instruction is still not completion
+reporting, acceptance verification or the candidate prerequisite-skill message.
 
 ### Stage-level manual review
 
@@ -422,7 +555,7 @@ mappings before extracting the legacy graph; it does not authorize migration.
 A host schedules [RolloutIntentWorker.run_once](../../l5_methods/rollout_worker.py)
 in the intended tenant/environment. The public app does **not** silently start a
 new background scheduler. The same engine's `report(ProgressEvent, ReportContext)`
-is the independent ingress; it is not a sixth ProductProfileService method.
+is the independent ingress; it is not a direct additional ProductProfileService method.
 The separate [RolloutProgressServiceProtocol](../../l5_methods/rollout_progress_protocol.py)
 is DI-bound to that engine. Its [HTTP ingress](../../../../../adapters/http/task/context_collab/events.py)
 is only `POST /api/v1/collaboration/task/context_collab/events`. It is trusted

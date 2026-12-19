@@ -67,12 +67,14 @@ impl WorkerRuntime {
             return Ok(Some(ScanVisit { _permit: None }));
         };
         let Some(permit) = budget.try_io() else {
+            self.observe(crate::observer::WorkerEvent::ScanPermit { granted: false });
             return Ok(None);
         };
-        if !budget
+        let granted = budget
             .claim(ScanClass::Discovery, 0, 1)
-            .map_err(store_error)?
-        {
+            .map_err(store_error)?;
+        self.observe(crate::observer::WorkerEvent::ScanPermit { granted });
+        if !granted {
             return Ok(None);
         }
         Ok(Some(ScanVisit {

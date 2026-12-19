@@ -24,17 +24,20 @@ under the ``workspace`` namespace.
 """
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
-from agentclaw.community.core.ports.resource_file_port import ResourceFilePort, WorkspaceEntry
+from agentclaw.community.core.ports.resource_file_port import ResourceFilePort, WorkspaceClearPort, WorkspaceEntry
 
 if TYPE_CHECKING:  # pragma: no cover — see the module docstring
+    from agentclaw.community.core.devices.services.device_context import DeviceContext
+    from agentclaw.community.core.devices.services.device_filesystem import DeviceFileSystem
     from agentclaw.community.core.services.resource_file_service import (
         ResourceFileService,
     )
 
 
-class DeviceResource(ResourceFilePort):
+class DeviceResource(ResourceFilePort, WorkspaceClearPort):
     """The ARCA resource road: workspace files onto the bot's live container.
 
     Five methods, each forwarded verbatim. What a call looks like from the
@@ -72,8 +75,23 @@ class DeviceResource(ResourceFilePort):
     ``managed_files/ports.py``.
     """
 
-    def __init__(self, inner: ResourceFileService) -> None:
+    def __init__(
+        self, inner: ResourceFileService, *,
+        runtime_context: DeviceContext | None = None,
+        device_fs: DeviceFileSystem | None = None,
+    ) -> None:
         self._inner = inner
+        self._runtime_context = runtime_context
+        self._device_fs = device_fs
+
+    async def for_workspace_clear(
+        self, *, entity_type: str = "staff", entity_id: str, bot_id: str, engine_type: str,
+    ) -> DeviceResource:
+        context, filesystem = await asyncio.to_thread(
+            self._inner.resolve_workspace_io, entity_type=entity_type, entity_id=entity_id,
+            bot_id=bot_id, engine_type=engine_type,
+        )
+        return DeviceResource(self._inner, runtime_context=context, device_fs=filesystem)
 
     async def upload_file(
         self,
@@ -100,10 +118,22 @@ class DeviceResource(ResourceFilePort):
         bot_id: str,
         engine_type: str,
         path: str,
+        is_directory: bool | None = None,
+        runtime_context: DeviceContext | None = None,
+        device_fs: DeviceFileSystem | None = None,
     ) -> bool:
+        runtime_context = runtime_context or self._runtime_context
+        device_fs = device_fs or self._device_fs
+        options = {}
+        if is_directory is not None:
+            options["is_directory"] = is_directory
+        if runtime_context is not None:
+            options["runtime_context"] = runtime_context
+        if device_fs is not None:
+            options["device_fs"] = device_fs
         return await self._inner.delete(
             entity_type=entity_type, entity_id=entity_id, bot_id=bot_id,
-            engine_type=engine_type, path=path,
+            engine_type=engine_type, path=path, **options,
         )
 
     async def exists(
@@ -133,10 +163,14 @@ class DeviceResource(ResourceFilePort):
         publish_id: str | None = None,
         device_uuid: str | None = None,
     ) -> tuple[WorkspaceEntry, ...]:
+        options = (
+            {"runtime_context": self._runtime_context, "device_fs": self._device_fs}
+            if self._device_fs is not None else {}
+        )
         return await self._inner.list_entries(
             entity_type=entity_type, entity_id=entity_id, bot_id=bot_id,
             engine_type=engine_type, prefix=prefix, recursive=recursive,
-            publish_id=publish_id, device_uuid=device_uuid,
+            publish_id=publish_id, device_uuid=device_uuid, **options,
         )
 
     async def delete_dir(
@@ -150,10 +184,14 @@ class DeviceResource(ResourceFilePort):
         publish_id: str | None = None,
         device_uuid: str | None = None,
     ) -> bool:
+        options = (
+            {"runtime_context": self._runtime_context, "device_fs": self._device_fs}
+            if self._device_fs is not None else {}
+        )
         return await self._inner.delete_dir(
             entity_type=entity_type, entity_id=entity_id, bot_id=bot_id,
             engine_type=engine_type, path=path,
-            publish_id=publish_id, device_uuid=device_uuid,
+            publish_id=publish_id, device_uuid=device_uuid, **options,
         )
 
 

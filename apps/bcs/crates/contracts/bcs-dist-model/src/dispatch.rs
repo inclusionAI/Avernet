@@ -5,6 +5,7 @@ pub const DISPATCH_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DispatchSpec {
+    pub hop: crate::HopMetadata,
     pub schema_version: u32,
     pub sid: Sid,
     pub tid: Tid,
@@ -37,8 +38,9 @@ pub struct DispatchRequest {
 impl DispatchRequest {
     /// Fix the execution route. Only the Worker calls this, before the
     /// `CreateDispatch` effect is committed; the pool is immutable afterwards.
-    pub fn route(self, pool: PoolId) -> DispatchSpec {
+    pub fn route(self, pool: PoolId, hop: crate::HopMetadata) -> DispatchSpec {
         DispatchSpec {
+            hop,
             schema_version: self.schema_version,
             sid: self.sid,
             tid: self.tid,

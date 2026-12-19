@@ -1,11 +1,11 @@
 import { Button } from '@/components/ui/Button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
 import type { EngineVersionUpdateAvailability } from '@/domain/botEngineVersion';
-import type { BotActionAvailability, BotDomain } from '@/services/botWorkshop';
+import type { BotDomain } from '@/services/botWorkshop';
 import { isDormantPersonalBot } from '@/services/botWorkshop/botDormantService';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
-import { ClipboardList, Copy, HeartPulse, MapPin, MoreVertical, ShieldCheck, Users } from 'lucide-react';
+import { ClipboardList, Copy, MapPin, MoreVertical, ShieldCheck, Users } from 'lucide-react';
 import { useState } from 'react';
 import { BotEngineVersionMenuItems } from './BotEngineVersionMenuItems';
 import { BotManagementConfirmDialog } from './BotManagementConfirmDialog';
@@ -23,8 +23,6 @@ interface BotManagementMenuProps {
   onOpenEvaluation?: (bot: BotDomain) => void;
   onOpenEvalHistory?: (bot: BotDomain) => void;
   /** 以下两项与任务实例原为行内图标按钮，按 dmore 稿 087 收口进「三个点」气泡。 */
-  onHealthCheck?: (bot: BotDomain) => void;
-  healthCheckAvailability?: BotActionAvailability;
   onOpenTaskInstances?: (bot: BotDomain) => void;
   canOpenTaskInstances?: boolean;
   onChangeSpace?: (bot: BotDomain) => void;
@@ -50,8 +48,6 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
     onManagePublication,
     onOpenEvaluation,
     onOpenEvalHistory,
-    onHealthCheck,
-    healthCheckAvailability,
     onOpenTaskInstances,
     canOpenTaskInstances,
     onChangeSpace,
@@ -190,31 +186,6 @@ export function BotManagementMenu(props: BotManagementMenuProps) {
                   </Button>
                 ) : null}
                 {scheduledTasksEntry}
-                {healthCheckAvailability?.visible && onHealthCheck ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-start"
-                    leftIcon={<HeartPulse className="size-4" />}
-                    aria-label={`${bot.name} 健康检查`}
-                    disabled={lockedByOther || !healthCheckAvailability.enabled}
-                    onClick={() => {
-                      Tracert.click(Points.botWorkshop.runHealthCheck, { bot_id: bot.id });
-                      setOpen(false);
-                      onHealthCheck(bot);
-                    }}
-                  >
-                    <ActionHelp
-                      description={
-                        lockedByOther
-                          ? '该 Bot 正被他人编辑，请先抢锁'
-                          : healthCheckAvailability.disabledReason ?? '对该 Bot 的引擎与协作链路执行一次集成健康检查。'
-                      }
-                    >
-                      健康检查
-                    </ActionHelp>
-                  </Button>
-                ) : null}
                 {bot.deployment === 'local' && bot.actions.includes('open_folder') ? (
                   <Button
                     variant="ghost"

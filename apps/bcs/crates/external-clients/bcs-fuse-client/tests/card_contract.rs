@@ -73,6 +73,20 @@ async fn search_uses_fuse_v2_contract() {
     assert_eq!(body, json!({"query":"billing","limit":5,"filters":{"resource_type":["agent"]}}));
 }
 
+#[test]
+fn fuse_client_rejects_enabled_v1_without_falling_back() {
+    let mut config = bcs_fuse_client::BcsFuseConfig {
+        enabled: true,
+        api_version: bcs_fuse_client::BcsFuseApiVersion::V1,
+        url: "http://127.0.0.1:1".to_string(),
+        ..Default::default()
+    };
+    let error = FuseClient::new(&config).expect_err("enabled v1 must fail before any HTTP call");
+    assert!(error.to_string().contains("api_version = \"v2\""), "got {error}");
+    config.enabled = false;
+    FuseClient::new(&config).expect("disabled v1 remains isolated and transport-enabled");
+}
+
 #[tokio::test]
 async fn delete_accepts_fuse_ack_but_not_missing_route() {
     let (client, task) = endpoint("202 Accepted", json!({"deleted":true})).await;

@@ -600,6 +600,33 @@ class TestUpdateBotExtPublic:
         assert data["success"] is False
         assert data["error_code"] == 404
 
+    def test_architect_identity_confirms_team_via_trusted_service_entry(
+        self, client, mock_bot_service, mock_bot_repo
+    ):
+        """工作台真实路由：PATCH ext 打上 is_domain_bot 后，服务端可信入口
+        幂等建队（port 层只负责把 ext 落库并转发确认事件，不做补建）。
+        即使尚未创建任何应用 Bot，团队与负责人也应已就位。"""
+        resp = client.patch(
+            "/api/public/bots/default/ext", json={"is_domain_bot": True},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["success"] is True
+        mock_bot_service.ensure_accs_team_on_architect_identity.assert_called_once_with(
+            "default", "test_owner"
+        )
+        mock_bot_repo.update_by_owner.assert_called_once()
+
+    def test_plain_ext_update_does_not_trigger_team_ensure(
+        self, client, mock_bot_service
+    ):
+        """非架构身份的 ext 更新（仅 arch_domain）不触发建队。"""
+        resp = client.patch(
+            "/api/public/bots/default/ext", json={"arch_domain": "x"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["success"] is True
+        mock_bot_service.ensure_accs_team_on_architect_identity.assert_not_called()
+
     def test_invalid_body_not_dict(self, client):
         """Should reject non-dict request body."""
         resp = client.patch(

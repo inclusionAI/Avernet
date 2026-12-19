@@ -73,6 +73,7 @@ from agentclaw.community.core.bot_management.create_flow import (
 from agentclaw.community.core.bot_copy.manifest_document import (
     FILE_SYNC_PATH,
     build_manifest_document,
+    derive_direct_cli_codes,
     derive_skill_sets_from_snapshot,
 )
 from agentclaw.community.core.bot_copy.repository.protocol import (
@@ -226,6 +227,7 @@ def _build_manifest_document(
     excludes: tuple[str, ...] = (),
     render_screen_rows: tuple[dict[str, str], ...] = (),
     skill_sets: list[dict[str, Any]] | None = None,
+    direct_cli_codes: tuple[str, ...] | None = None,
 ) -> str:
     """Serialize the source's config into a manifest document.
 
@@ -241,6 +243,7 @@ def _build_manifest_document(
         excludes=excludes,
         render_screen_rows=render_screen_rows,
         skill_sets=skill_sets,
+        direct_cli_codes=direct_cli_codes,
     )
 
 
@@ -423,6 +426,7 @@ def submit_copy(
         excludes=request_excludes,
         render_screen_rows=source_render_screens,
         skill_sets=skill_sets,
+        direct_cli_codes=derive_direct_cli_codes(source_snapshot),
     )
 
     # Validate the document before anything is spent (manifest-creation's rule:

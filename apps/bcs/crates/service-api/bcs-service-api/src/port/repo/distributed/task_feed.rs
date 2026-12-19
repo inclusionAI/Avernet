@@ -110,16 +110,12 @@ pub enum ResumeCheck {
 #[derive(Debug, Clone, PartialEq)]
 pub enum FollowItem {
     Events {
+        read_at_ms: Option<i64>,
+        replay_through: Option<EventId>,
         items: Vec<OutputEvent>,
         next: TaskCursor,
     },
     Gap,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TaskFilter {
-    pub sid: Option<Sid>,
-    pub statuses: Vec<TaskStatus>,
 }
 
 #[async_trait]
@@ -174,11 +170,4 @@ pub trait TaskReaderPort: Send + Sync {
         scope: TaskScope,
         after: TaskCursor,
     ) -> BoxStream<'static, Result<FollowItem, StoreError>>;
-    /// Includes live tasks and archived terminals, with bounded authorized paging.
-    async fn list(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError>;
 }

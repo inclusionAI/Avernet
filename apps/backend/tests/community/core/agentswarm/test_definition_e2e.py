@@ -165,6 +165,60 @@ def test_inline_and_reference_rosters_coexist(svc):
     assert svc.get_run_detail(by_ref, TENANT).agent_refs != {}
 
 
+def test_a_mixed_roster_keeps_every_source_in_one_catalog(svc):
+    """A Bot-exported spec and a definition ref land in one catalog.
+
+    The router exports `bot_refs`/`expert_refs` into `agents` and leaves
+    `agent_refs` for the service; this is that exact shape. The Bot provenance
+    is written to its own table and the definition provenance to another, and
+    both must come back on a repository re-read — not merely on the submit.
+    """
+    d = _mk(svc)
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(dm.AgentSpec(
+            name="from_bot", role="exported", kind=dm.AgentKind.BOT,
+            identity_bot_id="bot_source",
+        ),),
+        agent_refs=(AgentDefinitionRef(d.definition_id),),
+        bot_ref_provenance=(
+            dm.RunAgentBotRef(
+                run_id=dm.RunId(""), tenant=dm.TenantId(TENANT),
+                catalog_name="from_bot", source_bot_id="bot_source",
+                source_owner_id=ALICE,
+            ),
+        ),
+    )
+    run_id = _submit(svc, req)
+
+    # Re-read through the repositories: a fresh detail must report both.
+    detail = svc.get_run_detail(run_id, TENANT)
+    assert [spec.name for spec in detail.agent_catalog] == ["from_bot", d.name]
+    assert detail.bot_refs["from_bot"].source_bot_id == "bot_source"
+    assert detail.bot_refs["from_bot"].source_owner_id == ALICE
+    assert detail.agent_refs[d.name].definition_id == d.definition_id
+    # Each source is reported independently: neither is inferred from the other.
+    assert d.name not in detail.bot_refs
+
+
+def test_the_same_definition_referenced_twice_under_distinct_aliases(svc):
+    """A repeated definition is fine; a repeated catalog name is not."""
+    d = _mk(svc)
+    req = SubmitRunRequest(
+        tenant=TENANT, goal="g", owner_id=ALICE, identity_bot_id=IDENTITY,
+        agents=(),
+        agent_refs=(
+            AgentDefinitionRef(d.definition_id, alias="writer_a"),
+            AgentDefinitionRef(d.definition_id, alias="writer_b"),
+        ),
+    )
+    run_id = _submit(svc, req)
+
+    detail = svc.get_run_detail(run_id, TENANT)
+    assert [spec.name for spec in detail.agent_catalog] == ["writer_a", "writer_b"]
+    assert set(detail.agent_refs) == {"writer_a", "writer_b"}
+
+
 def test_versions_accumulate_while_identity_is_stable(svc):
     d = _mk(svc, role="v1")
     run_a = _submit(svc, _ref_req(d))

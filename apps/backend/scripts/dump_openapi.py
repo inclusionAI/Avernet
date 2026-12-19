@@ -46,6 +46,41 @@ def build_public_openapi(path_prefix: str = _PUBLIC_BASE) -> dict[str, Any]:
     return out
 
 
+def build_contract_openapi() -> dict[str, Any]:
+    """CI-only route view, including schema-hidden HTTP operations.
+
+    This exporter also runs against the base revision's app via PYTHONPATH.
+    Never publish this view as the gateway artifact.
+    """
+    from copy import deepcopy
+
+    from agentclaw.community.adapters.http.app import app
+
+    spec = deepcopy(app.openapi())
+    spec["x-e2e-app"] = "backend"
+    spec["paths"] = {
+        path: item for path, item in spec.get("paths", {}).items()
+        if any(path == prefix or path.startswith(prefix + "/")
+               for prefix in ("/openapi/v1", "/api"))
+    }
+    from fastapi import routing
+
+    # FastAPI >=0.138 stores include_router lazily; older releases are flat.
+    iterate = getattr(routing, "iter_route_contexts", iter)
+    for route in iterate(app.routes):
+        path = getattr(route, "path", "")
+        if not (path == "/api" or path.startswith("/api/")):
+            continue
+        if getattr(route, "include_in_schema", True):
+            continue
+        for method in getattr(route, "methods", ()):
+            spec["paths"].setdefault(path, {}).setdefault(method.lower(), {
+                "x-e2e-schema-hidden": True,
+                "responses": {"200": {"description": "Schema-hidden runtime route"}},
+            })
+    return spec
+
+
 def _prune_components(
     components: dict[str, Any], kept_paths: dict[str, Any]
 ) -> dict[str, Any]:
@@ -121,6 +156,16 @@ if __name__ == "__main__":  # pragma: no cover - CLI entry for CI
         default=_PUBLIC_BASE,
         help="only keep paths starting with this prefix",
     )
+    parser.add_argument(
+        "--contract-prefixes", action="store_true",
+        help="CI-only /openapi/v1 + /api contract view (including hidden HTTP routes)",
+    )
     args = parser.parse_args()
-    dump_openapi(args.dest, path_prefix=args.path_prefix)
+    if args.contract_prefixes:
+        Path(args.dest).write_text(
+            json.dumps(build_contract_openapi(), indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+    else:
+        dump_openapi(args.dest, path_prefix=args.path_prefix)
     print(f"wrote public OpenAPI to {args.dest}")

@@ -2,6 +2,17 @@
 
 from typing import Any
 
+from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+from agentclaw.community.core.bot_management.errors import (
+    BotAddressConflictError,
+    BotAddressNotFoundError,
+    BotLookupAmbiguousError,
+)
+from agentclaw.community.core.skill_center.default_skill_allowlist import (
+    DefaultSkillEligibility,
+    UNRESTRICTED,
+    is_platform_default_view,
+)
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillNotFoundError,
 )
@@ -67,10 +78,41 @@ class SkillSetRuntimeViews:
 
         logger.info(f"[get_all_skill_sets_with_skills] 找到 {len(skill_sets)} 个能力集")
 
+        eligibility = UNRESTRICTED
+        if effective_bolt_id and self._default_skill_allowlist is not None and any(
+            map(is_platform_default_view, skill_sets)
+        ):
+            snapshot = self._default_skill_allowlist.load()
+            if snapshot.rules:
+                resolver = BotAddressResolver(self._bot_repo)
+                entity_id = self.entity_id if effective_bolt_id == self.bot_id else None
+                try:
+                    try:
+                        address = resolver.resolve(
+                            bot_id=effective_bolt_id,
+                            entity_id=entity_id,
+                            legacy_owner_id=effective_user_id,
+                            allow_unique_bot_id=not effective_user_id,
+                        )
+                    except BotAddressConflictError:
+                        if not entity_id or not user_id:
+                            raise
+                        address = resolver.resolve(
+                            bot_id=effective_bolt_id,
+                            entity_id=None,
+                            legacy_owner_id=user_id,
+                        )
+                    staff_id = address.bot.get("owner_id") or ""
+                except (BotAddressNotFoundError, BotLookupAmbiguousError, BotAddressConflictError):
+                    staff_id = ""
+                eligibility = DefaultSkillEligibility(snapshot, staff_id)
+
         # 2. 为每个能力集查询技能
         for skill_set in skill_sets:
             skill_set_id = skill_set.get("id")
             skills = self.skill_set_repo.get_skills_in_set(str(skill_set_id))
+            if eligibility.snapshot.rules and is_platform_default_view(skill_set):
+                skills = [skill for skill in skills if eligibility.is_allowed(int(skill["id"]))]
             skill_set["skills"] = skills
             skill_set["skill_count"] = len(skills)
             logger.debug(

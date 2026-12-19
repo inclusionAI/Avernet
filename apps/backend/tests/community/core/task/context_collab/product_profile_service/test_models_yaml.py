@@ -24,6 +24,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     EventTypeEnum as E,
     AdjustTypeEnum as A,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    CompiledStage,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
 )
@@ -65,6 +68,10 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     [
         (ProductProfile, "id name composition stages"),
         (Collet, "id profile_id content status"),
+        (
+            CompiledStage,
+            "name candidates depends_on conditions review_required need_manual_review stage_instruction",
+        ),
         (Artifact, "type name content"),
         (ArtifactContent, ""),
         (
@@ -77,7 +84,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
         (ProgressEvent, "type stage_rollout_id artifacts acceptances error_msg"),
         (
             StageRollout,
-            "name stage_rollout_id status assignee_type assignee_uuid input session_id artifacts acceptances error_msg",
+            "name stage_rollout_id status assignee_type assignee_uuid input session_id artifacts acceptances error_msg created_at updated_at",
         ),
         (ColletRollout, "collet_id rollout_id stages content status"),
         (InteractiveResult, "type message"),
@@ -93,6 +100,7 @@ def test_enum_values_are_exact():
         "RUNNING",
         "RUN_FINISHED",
         "REVIEWING",
+        "RUN_BLOCKED",
         "RUN_FAILED",
         "ACCEPTANCE_SUCCEED",
         "ACCEPTANCE_FAILED",
@@ -232,6 +240,33 @@ def test_mapping_and_list_conditions_compile_identically(runtime):
         decode_composition(encode_composition(runtime.composition))
         == runtime.composition
     )
+
+
+def test_stage_instruction_is_optional_and_bounded_text(runtime):
+    instruction = "Read the original request first and record open questions."
+    stages = runtime.stages.replace(
+        "depends_on: []", f"stage_instruction: {instruction}\n    depends_on: []"
+    )
+    specs = compile_stages(stages)
+    assert specs[0].stage_instruction == instruction
+    assert specs[1].stage_instruction == ""
+    legacy = compile_stages(runtime.stages)
+    assert all(stage.stage_instruction == "" for stage in legacy)
+    explicit_empty = runtime.stages.replace(
+        "depends_on: []", 'stage_instruction: ""\n    depends_on: []'
+    )
+    assert compile_stages(explicit_empty)[0].stage_instruction == ""
+
+    invalid = runtime.stages.replace(
+        "depends_on: []", "stage_instruction: 123\n    depends_on: []"
+    )
+    with pytest.raises(Invalid, match="stage_instruction"):
+        compile_stages(invalid)
+    oversized = runtime.stages.replace(
+        "depends_on: []", "stage_instruction: " + "x" * 4001 + "\n    depends_on: []"
+    )
+    with pytest.raises(Invalid, match="stage_instruction"):
+        compile_stages(oversized)
 
 
 def test_review_required_is_optional_and_strictly_boolean(runtime):

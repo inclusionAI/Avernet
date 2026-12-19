@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    ArtifactContentFile,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum,
 )
@@ -18,6 +21,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 )
 from agentclaw.community.core.task.todos.services.todo_automatic_replan_timeline import (
     AutomaticAdjustment,
+)
+from agentclaw.community.core.task.todos.services.todo_product_progress_service import (
+    gate_failure_message,
 )
 from agentclaw.community.core.task.todos.stage_models import (
     TodoStageRecord,
@@ -34,7 +40,59 @@ _EVENT_SORT_ORDER = {
     TodoProductInteractionTimelineEventType.STAGE_STARTED: 1,
     TodoProductInteractionTimelineEventType.PROGRESS: 2,
     TodoProductInteractionTimelineEventType.ARTIFACT: 3,
+    TodoProductInteractionTimelineEventType.CLARIFICATION_REQUIRED: 2,
+    TodoProductInteractionTimelineEventType.CLARIFICATION_RESULT: 2,
 }
+
+
+def _clarification_events(
+    todo_id: str,
+    records: tuple[object, ...],
+    stage_context: dict[int, tuple[str, str, int]],
+) -> tuple[TodoProductInteractionTimelineEvent, ...]:
+    events: list[TodoProductInteractionTimelineEvent] = []
+    for record in records:
+        context = stage_context.get(record.stage_rollout_id)
+        if context is None or not record.required_at:
+            continue
+        stage_code, stage_name, rollout_id = context
+        events.append(
+            TodoProductInteractionTimelineEvent(
+                event_id=f"timeline_clarification_required_{record.event_ref}",
+                todo_id=todo_id,
+                event_type=(
+                    TodoProductInteractionTimelineEventType.CLARIFICATION_REQUIRED
+                ),
+                occurred_at=record.required_at,
+                title="需要确认需求",
+                stage_code=stage_code,
+                stage_name=stage_name,
+                rollout_id=rollout_id,
+                clarification_ref=record.event_ref,
+                clarification_question=record.question,
+                clarification_context=record.context,
+            )
+        )
+        if record.result is None or not record.result_at:
+            continue
+        events.append(
+            TodoProductInteractionTimelineEvent(
+                event_id=f"timeline_clarification_result_{record.event_ref}",
+                todo_id=todo_id,
+                event_type=TodoProductInteractionTimelineEventType.CLARIFICATION_RESULT,
+                occurred_at=record.result_at,
+                title="需求确认完成",
+                stage_code=stage_code,
+                stage_name=stage_name,
+                rollout_id=rollout_id,
+                clarification_ref=record.event_ref,
+                clarification_result=record.result,
+                clarification_conclusion=record.conclusion,
+                clarification_participants=record.participants,
+                confirmed_at=record.confirmed_at,
+            )
+        )
+    return tuple(events)
 
 
 def _visible_stage_by_code(
@@ -118,6 +176,30 @@ def _stage_event(
     )
 
 
+def _gate_failure_event(
+    todo_id: str,
+    stage: TodoStageRecord,
+    rollout_id: int,
+    runtime_stage: object,
+    occurred_at: str,
+) -> TodoProductInteractionTimelineEvent:
+    return TodoProductInteractionTimelineEvent(
+        event_id=(
+            f"timeline_gate_failure_{rollout_id}_{runtime_stage.stage_rollout_id}"
+        ),
+        todo_id=todo_id,
+        event_type=TodoProductInteractionTimelineEventType.PROGRESS,
+        occurred_at=occurred_at,
+        title="门禁未通过",
+        stage_code=runtime_stage.name,
+        stage_name=stage.stage_name,
+        description=(
+            gate_failure_message(runtime_stage) or "运行时未返回具体门禁失败项。"
+        ),
+        rollout_id=rollout_id,
+    )
+
+
 def _artifact_event(
     todo_id: str,
     runtime_stage: object,
@@ -130,7 +212,12 @@ def _artifact_event(
     name = _safe_text(getattr(artifact, "name", ""))
     if not name:
         return None
-    kind = _safe_text(getattr(artifact, "type", "产物"))
+    content = getattr(artifact, "content", None)
+    artifact_id = (
+        content.artifact_id
+        if isinstance(content, ArtifactContentFile) and content.artifact_id
+        else f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"
+    )
     return TodoProductInteractionTimelineEvent(
         event_id=(
             f"timeline_artifact_{rollout_id}_{runtime_stage.stage_rollout_id}_{index}"
@@ -141,8 +228,7 @@ def _artifact_event(
         title=name,
         stage_code=runtime_stage.name,
         stage_name=stage.stage_name,
-        description=kind or None,
-        artifact_id=(f"todoartifact_product_{runtime_stage.stage_rollout_id}_{index}"),
+        artifact_id=artifact_id,
         rollout_id=rollout_id,
     )
 
@@ -162,42 +248,20 @@ class _InteractionSessionDraft:
 def _interaction_sessions(
     interactions: tuple[TodoProductInteraction, ...],
 ) -> tuple[_InteractionSessionDraft, ...]:
-    by_id = {interaction.interaction_id: interaction for interaction in interactions}
-    session_by_root: dict[str, _InteractionSessionDraft] = {}
-
-    def _root(interaction: TodoProductInteraction) -> str:
-        visited: set[str] = set()
-        current = interaction
-        while current.target_interaction_id:
-            if current.interaction_id in visited:
-                return current.interaction_id
-            visited.add(current.interaction_id)
-            target = by_id.get(current.target_interaction_id)
-            if target is None:
-                return current.interaction_id
-            current = target
-        return current.interaction_id
-
-    for interaction in interactions:
-        if interaction.kind is TodoProductInteractionKind.GATE_FAILURE:
-            continue
-        root_id = _root(interaction)
-        session = session_by_root.get(root_id)
-        if session is None:
-            session = _InteractionSessionDraft(
-                session_id=f"timeline_session_{root_id}",
-                started_at=interaction.created_at,
-                actor_id=interaction.actor_id,
-                actor_name=interaction.actor_name,
-                interactions=[],
-                target_rollout_id=interaction.collet_rollout_id
-                if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
-                else None,
-            )
-            session_by_root[root_id] = session
-        session.interactions.append(interaction)
-
-    return tuple(session_by_root.values())
+    return tuple(
+        _InteractionSessionDraft(
+            session_id=f"timeline_session_{interaction.interaction_id}",
+            started_at=interaction.created_at,
+            actor_id=interaction.actor_id,
+            actor_name=interaction.actor_name,
+            interactions=[interaction],
+            target_rollout_id=interaction.collet_rollout_id
+            if interaction.kind is TodoProductInteractionKind.HUMAN_MESSAGE
+            else None,
+        )
+        for interaction in interactions
+        if interaction.kind is not TodoProductInteractionKind.GATE_FAILURE
+    )
 
 
 def _session_event_ids(

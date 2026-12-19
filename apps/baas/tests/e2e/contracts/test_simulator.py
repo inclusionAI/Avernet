@@ -2,7 +2,7 @@
 
 import os
 from time import monotonic, sleep
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -20,7 +20,7 @@ TERMINAL = {"SUCCESS", "FAILED", "REJECTED", "REVOKED"}
     id="BAAS-RUNTIME-001",
     layer="simulator",
     suite="baas-lifecycle",
-    state="draft",
+    state="ready",
     covers=[
         "POST /api/v1/bots",
         "GET /api/v1/bots/{bot_uuid}",
@@ -33,12 +33,17 @@ TERMINAL = {"SUCCESS", "FAILED", "REJECTED", "REVOKED"}
         "GET /api/v1/bots/{bot_uuid}/device-status",
         "GET /api/v1/devices/{device_uuid}",
         "GET /api/v1/paas/devices/{paas_device_id}/info",
+        "GET /api/v1/bots/{bot_uuid}/ws-info",
+        "GET /api/v1/bots/{bot_uuid}/http-info",
+        "GET /api/v1/paas/devices/{paas_device_id}/ws-info",
+        "PUT /api/v1/paas/devices/{paas_device_id}/outbound-rule",
+        "POST /api/v1/paas/devices/{paas_device_id}/commands",
         "GET /api/v1/publishes/{publish_id}",
         "GET /api/v1/publishes/{publish_id}/progress",
         "POST /api/v1/publishes/{publish_id}/approve",
         "POST /api/v1/publishes/{publish_id}/reject",
     ],
-    summary="Drive a real publish, verify live devices, scale and restart the Bot, and reconcile provider cleanup",
+    summary="Drive a real publish, resolve device connections, update outbound rules, and reconcile provider cleanup",
 )
 def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder):
     tenant = os.environ.get("SIM_BAAS_TENANT", "").strip()
@@ -62,9 +67,12 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
 
     operator = "e2e-" + e2e_recorder.case_run_id
 
-    def call(method, path, status=200, **kwargs):
+    def call(method, path, status=200, *, params=None, **kwargs):
         return expect_json(
-            simulator_baas(method, path, params={"tenant": tenant}, **kwargs), status
+            simulator_baas(
+                method, path, params={"tenant": tenant, **(params or {})}, **kwargs
+            ),
+            status,
         )
 
     def data(method, path, **kwargs):
@@ -143,14 +151,28 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
             provider_by_device[uuid] = provider_id
         if provider_id and provider_id not in providers:
             providers.add(provider_id)
-            provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}/info"
+            provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}"
 
             def verify_provider_cleanup():
                 destroy_bot()
                 deadline = monotonic() + 15
                 while monotonic() < deadline:
-                    response = simulator_baas("GET", provider_path)
+                    response = simulator_baas("GET", provider_path + "/info")
                     if response.status_code == 404:
+                        assert (
+                            response.json()["detail"]["error_code"]
+                            == "DEVICE_NOT_FOUND"
+                        )
+                        missing_rule_target = expect_json(
+                            simulator_baas(
+                                "PUT", provider_path + "/outbound-rule", json={}
+                            ),
+                            404,
+                        )
+                        assert (
+                            missing_rule_target["detail"]["error_code"]
+                            == "DEVICE_NOT_FOUND"
+                        )
                         return
                     sleep(1)
                 expect_json(response, 404)
@@ -192,6 +214,7 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
                 bool(provider["sandbox_id"]),
                 True,
             )
+        return rows
 
     initial = publish_path(active_publish)
     e2e_recorder.expect(
@@ -255,3 +278,52 @@ def test_bot_publish_and_runtime(simulator_baas, resource_registry, e2e_recorder
             )
         else:
             verify_online(2)
+
+    # Use one of the restarted devices for both Bot- and provider-level operations.
+    device = verify_online(2)[0]
+    provider_id = device["provider_device_id"]
+    provider_path = f"/api/v1/paas/devices/{quote(provider_id, safe='@')}"
+    connection = {"port": 18789, "path": "/"}
+    selection = {**connection, "device_uuid": device["device_uuid"]}
+    bot_ws = data("GET", bot_path + "/ws-info", params=selection)
+    bot_http = data("GET", bot_path + "/http-info", params=selection)
+    provider_ws = data("GET", provider_path + "/ws-info", params=connection)
+    e2e_recorder.expect(
+        "Bot WS and HTTP resolve the selected provider device",
+        (bot_ws["device_id"] == provider_id, bot_http["device_id"] == provider_id),
+        (True, True),
+    )
+    e2e_recorder.expect(
+        "direct WS and Bot WS resolve the same target",
+        provider_ws["target"] == bot_ws["target"],
+        True,
+    )
+    e2e_recorder.expect(
+        "connection URLs match their protocols",
+        (
+            urlsplit(provider_ws["ws_url"]).scheme in {"ws", "wss"},
+            urlsplit(bot_http["http_url"]).scheme in {"http", "https"},
+        ),
+        (True, True),
+    )
+
+    rule = {
+        "header_operation_rules": [
+            {
+                "domains": ["example.test"],
+                "action": "set",
+                "header_name": "x-e2e-probe",
+                "value": "e2e",
+            }
+        ]
+    }
+    updated = data("PUT", provider_path + "/outbound-rule", json=rule)
+    e2e_recorder.expect("provider accepts the outbound rule", updated["success"], True)
+    command = data(
+        "POST", provider_path + "/commands", json={"cmd": "printf e2e-provider"}
+    )
+    e2e_recorder.expect(
+        "the selected device runs a command after the rule update",
+        (command["exit_code"], command["stdout"].strip()),
+        (0, "e2e-provider"),
+    )

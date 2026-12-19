@@ -1,6 +1,8 @@
 """Published request and response models for a bot's acli market CLIs."""
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 from agentclaw.community.adapters.http.openapi_v1.caller_identity.schemas import (
@@ -72,7 +74,7 @@ class CliOperationStep(_DocumentedEnum):
 
 
 class BotCliItem(BaseModel):
-    """One CLI the bot is granted."""
+    """A CLI grant or runtime installation visible for this Bot."""
 
     cli_code: str = Field(description="CLI code; for acli tools, the acli market name.")
     cli_name: str = Field(description="Display name.")
@@ -85,14 +87,35 @@ class BotCliItem(BaseModel):
         "A default is re-granted at every start and cannot be removed."
     )
 
+    desired: bool = Field(default=False, description="Whether the Bot configuration requests this CLI.")
+    installed: bool = Field(default=False, description="Whether the addressed Runtime reports this CLI installed.")
+    legacy_runtime: bool = Field(default=False, description="Whether this Runtime installation is unmanaged.")
+    delivery_status: Literal["pending", "running", "succeeded", "failed", "cancelled"] | None = Field(
+        default=None, description="Latest managed delivery status, if a delivery exists."
+    )
+    last_error: str | None = Field(default=None, description="Error reported by the latest managed delivery, if any.")
+    last_operation_id: str | None = Field(default=None, description="Identifier of the latest managed delivery operation.")
+
 
 class AcliMarketItem(BaseModel):
     """One tool in the acli market."""
 
-    name: str = Field(description="Market name; pass it as `cli_code` to add the tool.")
+    name: str = Field(description="Market display name.")
     command: str = Field(description="The command the tool installs, e.g. `di`.")
     description: str = Field(description="Description from the market.")
     version: str = Field(description="Latest version in the market.")
+    cli_code: str = Field(description="Bare CLI code to use when adding the tool.")
+    package_name: str = Field(description="Package name, including its scope if present.")
+    category: str = Field(description="Market category.")
+    author: str = Field(description="Market author.")
+    is_public: bool = Field(description="Whether the tool is published in the public catalog.")
+
+
+class AcliMarketDetail(AcliMarketItem):
+    """Published metadata for a single catalog entry."""
+
+    readme: str = Field(description="The tool's README.")
+    released_at: str = Field(description="Release timestamp, if available.")
 
 
 class AcliMarketPageResult(BaseModel):
@@ -145,6 +168,7 @@ class AddedBotCli(BaseModel):
 
 
 __all__ = [
+    "AcliMarketDetail",
     "AcliMarketItem",
     "AcliMarketPageResult",
     "AcliCliOperation",

@@ -6,7 +6,11 @@
 // 交给 CodingBotStageBoundary，本组件只负责普通 OpenClaw Runtime。
 import type { WorkflowRunReference } from '@/domain/workflowRunCard';
 import { ConversationComposerHost } from '@/components/Workspace/ConversationComposerHost';
+import { isRsiEnabled } from '@/services/rsi/service';
+import { RsiPanel } from '@/components/rsi/RsiPanel';
+import { useRsiPanelStore } from '@/stores/rsiPanelStore';
 import { AgentComputePanel } from '@/components/agentswarm/AgentComputePanel';
+import { useAgentComputePanelStore } from '@/stores/agentComputePanelStore';
 import { ChatPanel } from '@/components/Workspace/ChatPanel';
 import { BotModelSelectorContainer } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
@@ -52,6 +56,14 @@ export function ConversationInteractiveStage(props: {
     ? model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null
     : null;
   const composerSession = presentation.composerExtensions ? model.selectedSession : null;
+  const rsiEnabled = isRsiEnabled();
+  const rsiScope = composerBot?.realBotId && composerBot.ownerId && !composerBot.isFriendBot
+    ? {
+        botId: composerBot.realBotId,
+        ownerId: composerBot.ownerId,
+        actorId: model.requesterIdentityId ?? undefined,
+      }
+    : undefined;
   return (
     <div
       className="relative isolate flex min-h-0 min-w-0 flex-1"
@@ -84,7 +96,12 @@ export function ConversationInteractiveStage(props: {
         }
         onSend={model.handleSend}
       >
-        {(composer) => (
+        {(composer) => {
+          const { header, onSend } = fileFeature.decorateCommands({
+            header: presentation.composerExtensions ? composer.header : undefined,
+            onSend: composer.onSend,
+          });
+          return (
           <ChatPanel
             target={model.target}
             viewer={model.viewer}
@@ -111,8 +128,8 @@ export function ConversationInteractiveStage(props: {
             panelRef={asPanelRef(model.panelRef)}
             chatBridge={model.chatBridge}
             onDraftChange={model.onDraftChange}
-            onSend={composer.onSend}
-            composerHeader={presentation.composerExtensions ? composer.header : undefined}
+            onSend={onSend}
+            composerHeader={header}
             onStop={botChat.stop}
             onReconnect={() => void botChat.reconnect()}
             onPanelAction={model.handlePanelAction}
@@ -145,10 +162,12 @@ export function ConversationInteractiveStage(props: {
                   onWorkflowSelected={taskExecution.selectWorkflow}
                   onDynamicSelected={taskExecution.selectDynamic}
                   onRemoveSelection={taskExecution.removeSelection}
-                  /* 能力集只读查看：我的/团队空间 Bot 装配（好友 Bot 为 null 不渲染文案区）。 */
-                  capabilitySets={fileFeature.capabilitySets}
                   /* 平台注入的额外菜单行（capability 覆盖式插槽），如知识库引用入口。 */
                   extraMenuRows={composer.extraMenuRows}
+                  onEvolution={rsiEnabled && rsiScope ? () => {
+                    useAgentComputePanelStore.getState().close();
+                    useRsiPanelStore.getState().open(rsiScope);
+                  } : undefined}
                 />
               ) : undefined
             }
@@ -163,7 +182,8 @@ export function ConversationInteractiveStage(props: {
             interactive
             inputRef={asSenderRef(model.inputRef)}
           />
-        )}
+          );
+        }}
       </ConversationComposerHost>
       {/* 计算任务副屏：与对话并排（xl+ 占宽，窄屏覆盖），按会话隔离。 */}
       <AgentComputePanel
@@ -172,6 +192,7 @@ export function ConversationInteractiveStage(props: {
         defaultIdentityBotId={composerBot?.realBotId ?? composerBot?.botId ?? null}
         enabled={Boolean(composerSession?.sessionId)}
       />
+      <RsiPanel scope={rsiScope} enabled={rsiEnabled} />
       {presentation.fileFeatures ? fileFeature.featureNode : null}
       {headerRightPanels}
     </div>

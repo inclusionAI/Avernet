@@ -80,8 +80,37 @@ pub struct UpdateAgentCardMetadataCommand {
     pub user_visibility: Option<crate::application::v1::UserVisibility>,
 }
 
+/// Explicit template-generation request; Provider scope comes only from the token.
+#[derive(Clone)]
+pub struct BackfillAgentCardsCommand {
+    /// Explicit Provider scope; must match the authenticated Provider-admin token.
+    pub provider_id: String,
+    pub provider_admin_token: String,
+    pub bot_ids: Vec<String>,
+}
+
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct BackfillAgentCardItem {
+    pub bot_id: String,
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+}
+
+/// Database commit results only, never a Fuse publication receipt.
+#[derive(Clone, Debug, serde::Serialize, PartialEq, Eq)]
+pub struct BackfillAgentCardsResult {
+    pub total: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+    pub items: Vec<BackfillAgentCardItem>,
+}
+
 #[async_trait]
 pub trait A2aBotManagementService: Send + Sync {
+    async fn backfill_agent_cards(&self, _command: BackfillAgentCardsCommand) -> ServiceResult<BackfillAgentCardsResult> {
+        Err(crate::ServiceError::InternalError("AgentCard backfill unavailable".into()))
+    }
     async fn update_agent_metadata(&self,_command:UpdateAgentCardMetadataCommand)->ServiceResult<ManagedA2aCard> {
         Err(crate::ServiceError::A2aManagement(crate::types::a2a_bot::a2a_management::ManagementError::new(
             crate::types::a2a_bot::a2a_management::ManagementCode::InvalidRequest,"","METADATA_UPDATE_UNAVAILABLE")))
@@ -151,4 +180,10 @@ pub trait A2aBotManagementService: Send + Sync {
     /// Trusted background maintenance only; never expose without authorization
     /// as an HTTP endpoint. Reuses saved URLs and cannot configure new routes.
     async fn refresh_due(&self, now_ms: i64) -> ServiceResult<usize>;
+    /// Manual reconcile of stored Cards with the BCS interface policy, one
+    /// page per call. Only an authenticated Human may run it.
+    async fn reconcile_card_bcs_interfaces(&self, _caller: crate::CallerContext, _after_bot_uuid: Option<String>, _limit: u32)
+        -> ServiceResult<crate::types::a2a_bot::BcsInterfaceReconcilePage> {
+        Err(crate::ServiceError::InternalError("BCS interface reconcile unavailable".into()))
+    }
 }

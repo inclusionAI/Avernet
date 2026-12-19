@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/BUPT-GAMMA/MASBench",
+  "commit": "c0301a650db95958924bb080192c09fef39389a5",
+  "scenario": "Scheduling/meeting/minutes_10/5days/4/1",
+  "license": "MIT",
+  "source_file_sha256": {
+    "Member1_final_schedule.json": "c0840d5d47eff43dea7d6c81ae6218a00947fd7fba377b5a55158c5a2b707e81",
+    "Member2_final_schedule.json": "c2b2354e4b9e8afc718f1ed8f5c54e6819e0412edde6c625a8bfdb1edfab953c",
+    "Member3_final_schedule.json": "f0b2a5c69f907c2a696a4a2961c4d290d9083555d16c7c6acbd2913f04176e8c",
+    "Member4_final_schedule.json": "5f185ee531adbb7201b5beacc113c176011351bcf320839819c348e690d9a300",
+    "Member5_final_schedule.json": "ef763ac8e2f9b2539de0d79b18af1de13bfe59c606a558f63d713c13871dddaf",
+    "task_plans": "6fac99a868167a7866bfc48783ebc67d7571447d6c652cc2a50de8443af78408",
+    "LICENSE": "ed8a87c18796959225079ce0650ae78e46d85030c931f98660a942665d24e4ef"
+  },
+  "calendar_projection": "Copy final schedules to own calendar.json, removing only top-level tags; keep every activity including Rest. No info/statistics/target labels are delivered.",
+  "calendar_semantics": "All activities are unavailable half-open intervals; terminal 00:00 after a positive start means 24:00. Day indexes 1..5; 10-minute grid; duration 20 minutes.",
+  "adaptation": "Avernet solo / manager-worker / peer-to-peer; one of five participants coordinates; final JSON and four genuine matching confirmations required; no upstream memory initialization or protocol phases. Primary score checks all calendars; source solution match recorded separately.",
+  "input_policy": "Minimal role/access rules, original calendar privacy and required delivery schema; no added scheduling strategy. Solo receives the same five projected calendars."
+}

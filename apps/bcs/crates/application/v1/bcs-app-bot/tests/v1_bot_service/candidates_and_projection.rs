@@ -95,11 +95,8 @@ async fn human_actor_collaboration_candidates_include_only_private_friends() {
     fixture
         .add_bot("legacy-only", "staff-4", "private", ActorStatus::Online)
         .await;
-    fixture
-        .friends
-        .add_friendship("human_staff-1", "legacy-only")
-        .await
-        .expect("add legacy-only friendship");
+    // No live friend edge is seeded for legacy-only: retired mirror writes do
+    // not create authorization, so this candidate is never included.
     fixture
         .connect
         .add_friend("private-friend", ActorKind::Bot);
@@ -208,7 +205,6 @@ async fn eligible_candidates_use_edge_permission_but_keep_the_same_projection() 
 let service = BotServiceImpl::new(
         control_plane.clone(),
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
         connect.clone(),
         Arc::new(RecordingCandidateSearch::empty()),
         BotServiceConfig { env: env.clone() },

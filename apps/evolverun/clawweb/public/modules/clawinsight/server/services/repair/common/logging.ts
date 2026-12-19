@@ -6,7 +6,7 @@ import { redactText } from "@avernet/clawweb-shared/server/services/redaction";
 
 type RepairLogFields = {
   environment?: string; targetEnvironment?: string; eventId?: string; botId?: string;
-  taskId?: string; executionId?: string; jobId?: string; stepId?: string; toolCallId?: string;
+  packageId?: string; taskId?: string; executionId?: string; jobId?: string; stepId?: string; toolCallId?: string;
   phase?: string; status?: string; outcome?: string; operation?: string; reason?: string; errorCode?: string;
   configuration?: string; source?: string; mistKey?: string; ownerId?: string; teamKey?: string; routeSource?: string;
   enabled?: boolean; ownerEnabled?: boolean; groupEnabled?: boolean;
@@ -18,7 +18,7 @@ type RepairLogFields = {
   deliveryKey?: string; dispatched?: boolean; effect?: string; delivery?: string; response?: string;
   interventionStatus?: string; handoffReason?: string; automatic?: boolean; nextAtMs?: number; deadlineAtMs?: number; resumes?: number;
 };
-const allowed = new Set(["environment", "targetEnvironment", "eventId", "botId", "taskId", "executionId", "jobId",
+const allowed = new Set(["packageId", "environment", "targetEnvironment", "eventId", "botId", "taskId", "executionId", "jobId",
   "stepId", "toolCallId", "phase", "status", "outcome", "operation", "reason", "errorCode", "count", "attempt",
   "elapsedMs", "retryAtMs", "stateVersion", "configuration", "source", "mistKey", "ownerId", "teamKey", "routeSource",
   "queueWaitMs", "creationMs", "transactionMs", "connectionWaitMs",
@@ -53,7 +53,7 @@ function writeRecoveryLog(line: string): void {
 }
 
 /** Metadata only: never serialize raw errors, credentials, tool inputs or provider payloads. */
-export function logRepairEvent(scope: "session-recovery" | "agent-execution-monitor", job: string, event: string, fields: RepairLogFields = {}): void {
+export function logRepairEvent(scope: "session-recovery" | "runtime-repair" | "agent-execution-monitor", job: string, event: string, fields: RepairLogFields = {}): void {
   try {
     const safe = Object.fromEntries(Object.entries(fields).filter(([key, value]) => allowed.has(key)
       && (typeof value === "string" || typeof value === "boolean" || typeof value === "number" && Number.isFinite(value))));

@@ -209,6 +209,7 @@ from .desktop_metadata import router as desktop_metadata_router
 from .diagnostics import router as diagnostics_router
 from .dormant import router as dormant_router
 from .editors import router as editors_router
+from .evolution import router as evolution_router
 from .deprecated import (
     ADDRESSED_GROUPS as _LEGACY_ADDRESSED,
     ENGINE_RUNTIME_GROUPS as _LEGACY_ENGINE_RUNTIME,
@@ -223,6 +224,7 @@ from .contracts import (
 )
 from .dependencies import require_principal
 from .principal import require_granted_addressed_bot, require_granted_own_bot
+from .engine_runtime.engine.default_model import router as engine_default_model_router
 from .engine_runtime.approvals import router as engine_approvals_router
 from .engine_runtime.connection import router as engine_connection_router
 from .engine_runtime.engine import router as engine_engine_router
@@ -423,6 +425,7 @@ _SUBGROUPS = [
 # declares it explicitly so the admission rule is visible where the public
 # surface is assembled. FastAPI caches the shared dependency per request.
 _ADDRESSED_BOT_SUBGROUPS = [
+    evolution_router,
     engine_version_router,
     # The config manifest is collaborator-scoped (MEMBER to read, ADMIN to
     # write), so it may address a shared bot and takes the addressed-owner
@@ -505,7 +508,6 @@ _GRANT_CHECKED_SUBGROUPS = [
 # their order relative to each other and to `_SUBGROUPS` is free. They are still
 # mounted before the bots router for the one rule stated above, not because any
 # of them needs it.
-from .engine_runtime.engine.default_model import router as engine_default_model_router
 
 _ENGINE_RUNTIME_GROUPS = [
     engine_default_model_router,

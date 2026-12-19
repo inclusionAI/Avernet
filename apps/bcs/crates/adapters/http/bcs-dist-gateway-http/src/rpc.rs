@@ -2,11 +2,11 @@
 
 use crate::error::a2a_error;
 use crate::mapping::{self, TaskShape};
-use crate::request::{Method, RpcRequest};
-use crate::{AppState, cursor, stream};
+use crate::request::{Arguments, Method, RpcRequest};
+use crate::{AppState, GatewayEvent, GatewayObserver, GatewayOperation, cursor, stream};
 use a2a::{
     A2AError, CancelTaskRequest, GetTaskRequest, JsonRpcId, JsonRpcResponse,
-    ListTasksRequest, ListTasksResponse, Message, SendMessageRequest, SendMessageResponse,
+    ListTasksRequest, Message, SendMessageRequest, SendMessageResponse,
     SubscribeToTaskRequest, methods,
 };
 use axum::Json;
@@ -18,7 +18,6 @@ use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
 use futures::StreamExt;
 use serde_json::Value;
-use std::num::NonZeroU32;
 
 const VERSION_HEADER: &str = "a2a-version";
 const LAST_EVENT_ID: &str = "last-event-id";
@@ -41,49 +40,89 @@ fn result<T: serde::Serialize>(value: &T) -> Outcome {
         .map_err(|_| A2AError::internal("response encoding failed"))
 }
 
-fn error_response(status: StatusCode, id: JsonRpcId, error: &A2AError) -> Response {
+pub(crate) fn error_response(observer: &GatewayObserver, status: StatusCode, id: JsonRpcId, error: &A2AError) -> Response {
+    observer.emit(GatewayEvent::RpcError(error.code));
     (status, Json(JsonRpcResponse::error(id, error.to_jsonrpc_error()))).into_response()
+}
+
+pub(crate) fn validate_envelope<'a>(
+    caller: Option<&'a GatewayCaller>,
+    jsonrpc: &str,
+    headers: &HeaderMap,
+) -> Result<&'a GatewayCaller, (StatusCode, A2AError)> {
+    let caller = caller.ok_or_else(|| (StatusCode::UNAUTHORIZED, A2AError::invalid_request("unauthenticated")))?;
+    if jsonrpc != "2.0" {
+        return Err((StatusCode::OK, A2AError::invalid_request("jsonrpc must be \"2.0\"")));
+    }
+    if let Some(version) = headers.get(VERSION_HEADER).and_then(|v| v.to_str().ok())
+        && version != a2a::VERSION
+    {
+        return Err((StatusCode::OK, A2AError::version_not_supported(version)));
+    }
+    Ok(caller)
+}
+
+pub(crate) fn list_tasks_error(args: Arguments<ListTasksRequest>) -> A2AError {
+    match args.parse() {
+        Ok(_) => A2AError::unsupported_operation("ListTasks is not supported"),
+        Err(error) => error,
+    }
 }
 
 pub(crate) async fn handle(
     State(state): State<AppState>,
     Path(id_or_group): Path<String>,
     caller: Option<Extension<GatewayCaller>>,
+    observer: Option<Extension<GatewayObserver>>,
     headers: HeaderMap,
     body: Result<Json<RpcRequest>, JsonRejection>,
+) -> Response {
+    let observer = observer.map(|Extension(observer)| observer).unwrap_or_default();
+    if state.direct {
+        observer.emit(GatewayEvent::Agent(&id_or_group));
+    }
+    if let Ok(Json(request)) = &body {
+        request.call.observe(&observer);
+    }
+    admitted(state, id_or_group, caller, headers, body, observer).await
+}
+
+pub(crate) async fn admitted(
+    state: AppState,
+    id_or_group: String,
+    caller: Option<Extension<GatewayCaller>>,
+    headers: HeaderMap,
+    body: Result<Json<RpcRequest>, JsonRejection>,
+    observer: GatewayObserver,
 ) -> Response {
     let request = match body {
         Ok(Json(request)) => request,
         Err(rejection) => {
             let error = A2AError::parse_error(rejection.body_text());
-            return error_response(StatusCode::OK, JsonRpcId::Null, &error);
+            return error_response(&observer, StatusCode::OK, JsonRpcId::Null, &error);
         }
     };
     let id = request.id.clone();
-    let Some(Extension(caller)) = caller else {
-        let error = A2AError::invalid_request("unauthenticated");
-        return error_response(StatusCode::UNAUTHORIZED, id, &error);
+    let caller = match validate_envelope(caller.as_deref(), &request.jsonrpc, &headers) {
+        Ok(caller) => caller,
+        Err((status, error)) => return error_response(&observer, status, id, &error),
     };
-    if request.jsonrpc != "2.0" {
-        return error_response(StatusCode::OK, id, &A2AError::invalid_request("jsonrpc must be \"2.0\""));
-    }
-    if let Some(version) = headers.get(VERSION_HEADER).and_then(|v| v.to_str().ok())
-        && version != a2a::VERSION
-    {
-        return error_response(StatusCode::OK, id, &A2AError::version_not_supported(version));
-    }
     let call = Call {
+        observer: &observer,
         state: &state,
-        caller: &caller,
+        caller,
         target: if state.direct { SessionTarget::DirectAgent { agent: AgentId(id_or_group) } }
                 else { SessionTarget::Group { group: GroupId(id_or_group) } },
         id: id.clone(),
     };
     let outcome = call.dispatch(request.call, &headers).await;
     match outcome {
-        Ok(Answer::Result(value)) => Json(JsonRpcResponse::success(id, value)).into_response(),
+        Ok(Answer::Result(value)) => {
+            observer.emit(GatewayEvent::RpcSuccess);
+            Json(JsonRpcResponse::success(id, value)).into_response()
+        }
         Ok(Answer::Stream(response)) => response,
-        Err(error) => error_response(StatusCode::OK, id, &error),
+        Err(error) => error_response(&observer, StatusCode::OK, id, &error),
     }
 }
 
@@ -125,6 +164,7 @@ fn end_on_waiting_snapshot(
 }
 
 struct Call<'a> {
+    observer: &'a GatewayObserver,
     state: &'a AppState,
     caller: &'a GatewayCaller,
     target: SessionTarget,
@@ -145,6 +185,24 @@ fn content_of(message: &Message) -> Result<Payload, A2AError> {
 }
 
 impl Call<'_> {
+    async fn service<Output>(
+        &self,
+        operation: GatewayOperation,
+        future: impl Future<Output = Result<Output, GatewayError>>,
+    ) -> Result<Output, A2AError> {
+        self.observer.service(operation, future).await.map_err(gateway)
+    }
+
+    async fn submit(&self, input: SubmitInput) -> Result<AdmissionReceipt, A2AError> {
+        let receipt = self.service(GatewayOperation::Submit, self.state.gateway.submit(self.caller, input)).await?;
+        self.observer.identity(Some(&receipt.sid.0), Some(&receipt.tid.0));
+        Ok(receipt)
+    }
+
+    fn view(&self, view: &TaskView) {
+        self.observer.identity(Some(&view.sid.0), Some(&view.tid.0));
+    }
+
     async fn dispatch(&self, method: Method, headers: &HeaderMap) -> Outcome {
         match method {
             Method::SendMessage(args) => self.send(args.parse()?).await,
@@ -152,7 +210,7 @@ impl Call<'_> {
             Method::GetTask(args) => self.get(args.parse()?).await,
             Method::SubscribeToTask(args) => self.subscribe(args.parse()?, headers).await,
             Method::CancelTask(args) => self.cancel(args.parse()?).await,
-            Method::ListTasks(args) => self.list(args.parse()?).await,
+            Method::ListTasks(args) => Err(list_tasks_error(args)),
             Method::Other { method } => Err(match method.as_str() {
                 methods::CREATE_PUSH_CONFIG | methods::GET_PUSH_CONFIG
                 | methods::LIST_PUSH_CONFIGS | methods::DELETE_PUSH_CONFIG => A2AError::push_notification_not_supported(),
@@ -187,13 +245,13 @@ impl Call<'_> {
         // A message to an existing task answers its open question: remember what
         // the task showed before, so the wait does not stop on that question.
         let before = match &input.task {
-            Some(tid) => gw.get_task(self.caller, &self.target, tid).await.map_err(gateway)?.covered_through,
+            Some(tid) => self.service(GatewayOperation::Get, gw.get_task(self.caller, &self.target, tid)).await?.covered_through,
             None => None,
         };
-        let receipt = gw.submit(self.caller, input).await.map_err(gateway)?;
+        let receipt = self.submit(input).await?;
         let configuration = request.configuration.as_ref();
         let view = if configuration.and_then(|c| c.return_immediately) == Some(true) {
-            gw.get_task(self.caller, &self.target, &receipt.tid).await
+            self.service(GatewayOperation::Get, gw.get_task(self.caller, &self.target, &receipt.tid)).await?
         } else {
             let wait = WaitTask {
                 target: self.target.clone(),
@@ -202,9 +260,8 @@ impl Call<'_> {
                 after: before,
                 timeout: self.state.config.blocking_send_wait,
             };
-            gw.wait_task(self.caller, wait).await
-        }
-        .map_err(gateway)?;
+            self.service(GatewayOperation::Wait, gw.wait_task(self.caller, wait)).await?
+        };
         let shape = TaskShape::history(configuration.and_then(|c| c.history_length));
         result(&SendMessageResponse::Task(mapping::task(&view, shape)))
     }
@@ -217,35 +274,34 @@ impl Call<'_> {
         // shows that question, and ends on a newer one.
         let answered = match &input.task {
             Some(tid) => Some(
-                gw.get_task(self.caller, &self.target, tid)
-                    .await
-                    .map_err(gateway)?
+                self.service(GatewayOperation::Get, gw.get_task(self.caller, &self.target, tid))
+                    .await?
                     .covered_through,
             ),
             None => None,
         };
-        let receipt = gw.submit(self.caller, input).await.map_err(gateway)?;
+        let receipt = self.submit(input).await?;
         let subscribe = SubscribeTask {
             target: self.target.clone(),
             tid: receipt.tid,
             mode: SubscribeMode::Snapshot,
         };
-        let items = gw.subscribe(self.caller, subscribe).await.map_err(gateway)?;
+        let items = self.service(GatewayOperation::Subscribe, gw.subscribe(self.caller, subscribe)).await?;
         Ok(Answer::Stream(stream::response(
             self.id.clone(),
             Vec::new(),
             end_on_waiting_snapshot(items, answered),
             &self.state.config,
+            self.observer.clone(),
         )))
     }
 
     async fn get(&self, request: GetTaskRequest) -> Outcome {
-        let view = self
-            .state
-            .gateway
-            .get_task(self.caller, &self.target, &Tid(request.id))
-            .await
-            .map_err(gateway)?;
+        let view = self.service(
+            GatewayOperation::Get,
+            self.state.gateway.get_task(self.caller, &self.target, &Tid(request.id)),
+        ).await?;
+        self.view(&view);
         result(&mapping::task(&view, TaskShape::history(request.history_length)))
     }
 
@@ -264,12 +320,10 @@ impl Call<'_> {
             tid,
             mode,
         };
-        let items = self
-            .state
-            .gateway
-            .subscribe(self.caller, subscribe)
-            .await
-            .map_err(gateway)?;
+        let items = self.service(
+            GatewayOperation::Subscribe,
+            self.state.gateway.subscribe(self.caller, subscribe),
+        ).await?;
         let mut items = end_on_waiting_snapshot(items, None);
         let first = items.next().await;
         // A2A 1.0: a task in a terminal state cannot be subscribed to; the
@@ -277,6 +331,7 @@ impl Call<'_> {
         if let Some(Ok(TaskStreamItem::Snapshot { view, .. })) = &first
             && mapping::state(view.content.status).is_terminal()
         {
+            self.view(view);
             return Err(A2AError::unsupported_operation(
                 "task is in a terminal state; use GetTask",
             ));
@@ -286,6 +341,7 @@ impl Call<'_> {
             first.into_iter().collect(),
             items,
             &self.state.config,
+            self.observer.clone(),
         )))
     }
 
@@ -304,7 +360,8 @@ impl Call<'_> {
             request_id: RequestId(request_id),
             reason: None,
         };
-        gw.cancel(self.caller, cancel).await.map_err(gateway)?;
+        let receipt = self.service(GatewayOperation::Cancel, gw.cancel(self.caller, cancel)).await?;
+        self.observer.identity(Some(&receipt.sid.0), Some(&receipt.tid.0));
         let wait = WaitTask {
             target: self.target.clone(),
             tid,
@@ -312,37 +369,8 @@ impl Call<'_> {
             after: None,
             timeout: self.state.config.cancel_wait,
         };
-        let view = gw.wait_task(self.caller, wait).await.map_err(gateway)?;
+        let view = self.service(GatewayOperation::Wait, gw.wait_task(self.caller, wait)).await?;
         result(&mapping::task(&view, TaskShape::FULL))
-    }
-
-    async fn list(&self, request: ListTasksRequest) -> Outcome {
-        let size = match request.page_size {
-            None => self.state.config.default_page_size,
-            Some(size) => u32::try_from(size).map_err(|_| A2AError::invalid_params("pageSize must be positive"))?,
-        };
-        let limit = NonZeroU32::new(size).ok_or_else(|| A2AError::invalid_params("pageSize must be positive"))?;
-        let list = ListTasks {
-            target: self.target.clone(),
-            session: request.context_id.map(Sid),
-            statuses: request.status.as_ref().and_then(mapping::status_filter).into_iter().collect(),
-            after: request.page_token.filter(|token| !token.is_empty()).map(PageToken),
-            limit,
-        };
-        let page = self.state.gateway.list_tasks(self.caller, list).await.map_err(gateway)?;
-        let shape = TaskShape {
-            history_length: Some(request.history_length.map_or(0, |n| usize::try_from(n).unwrap_or(0))),
-            artifacts: request.include_artifacts == Some(true),
-        };
-        let tasks: Vec<_> = page.tasks.iter().map(|view| mapping::task(view, shape)).collect();
-        let count = i32::try_from(tasks.len()).unwrap_or(i32::MAX);
-        result(&ListTasksResponse {
-            tasks,
-            next_page_token: page.next.map(|token| token.0).unwrap_or_default(),
-            page_size: count,
-            // The index is not counted; only this page's size is known.
-            total_size: count,
-        })
     }
 }
 

@@ -25,7 +25,6 @@ impl BcsServer {
         Self::new_with_outbound_url_guards(
             config,
             outbound_url_guard.clone(),
-            outbound_url_guard.clone(),
             outbound_url_guard,
             group_session_secret_access,
             local_eventing_endpoints_allowed(),
@@ -38,7 +37,6 @@ impl BcsServer {
         let group_session_secret_access = group_session_test_secret_access(&config);
         Self::new_with_outbound_url_guards(
             config,
-            OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             group_session_secret_access,
@@ -65,7 +63,6 @@ impl BcsServer {
             config,
             OutboundUrlGuard::allowing_private_networks_for_tests(),
             OutboundUrlGuard::allowing_private_networks_for_tests(),
-            OutboundUrlGuard::allowing_private_networks_for_tests(),
             access,
             true,
         )
@@ -76,13 +73,11 @@ impl BcsServer {
         config: BcsConfig,
         provider_webhook_url_guard: OutboundUrlGuard,
         provider_request_url_guard: OutboundUrlGuard,
-        callback_url_guard: OutboundUrlGuard,
         group_session_secret_access: Arc<dyn SecretAccessPort>,
         allow_local_eventing_endpoints: bool,
     ) -> Self {
         expect_required_api_auth(&config);
         let invite_token_secret = resolve_invite_token_secret(&config);
-        let admin_invocation_runs = Arc::new(AdminInvocationStore::default());
         // Create service implementations (synchronous, in-memory mode)
         assert!(!config.message_delivery.flow_enabled.group,
             "managed Group delivery requires the durable async server constructor");
@@ -111,15 +106,13 @@ impl BcsServer {
             dyn bcs_service_api::port::repo::PermissionProfileRepoPort,
         > = bot_repo.clone();
         let bot_core_arc: Arc<BotCore> = Arc::new(BotCore::with_provider_repos(
-            bot_repo,
+            bot_repo.clone(),
             provider_repos.provider_repo.clone(),
             provider_repos.provider_credentials.clone(),
             provider_repos.provider_bindings.clone(),
         ).with_bot_provider_repo(provider_repos.bot_providers.clone()).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)));
         let bot_registry: Arc<dyn BotRegistryCoreService> = bot_core_arc.clone();
-        // Local single-node mode uses an in-memory relation graph.
-        // F.1/F.2 dual-write wiring: relation store must be created BEFORE
-        // friend_store and provider_management so it can be injected into both.
+        // Local single-node relation graph for owner/subscription facts.
         let relation_store: Arc<RelationCore> = Arc::new(RelationCore::memory());
         let user_directory = create_user_directory_plugin(&config)
             .expect("user directory config is valid for in-memory server");
@@ -133,7 +126,7 @@ impl BcsServer {
         let organization_repo = memory_organization_repo();
         let (provider_core, provider_bot_core, provider_management) =
             build_provider_services_with_webhook_url_guard_and_organization(
-                config.a2a_allow_anonymous,
+                &config,
                 &provider_repos,
                 bot_registry.clone(),
                 relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>,
@@ -143,7 +136,8 @@ impl BcsServer {
                 channel_binding_cleanup.clone(),
                 build_bot_catalog_cleanup(&config, card_changes.as_ref()),
                 Some(organization_repo.clone()),
-            );
+                card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>),
+            ).expect("valid in-memory provider configuration");
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,
@@ -165,50 +159,30 @@ impl BcsServer {
             GroupCore::with_repo(group_repo).with_catalog_changes(card_changes.clone().map(|queue| queue as Arc<dyn bcs_service_api::port::CatalogChangePort>)).with_collaboration_registry(bot_registry.clone()).with_policy_gate(provider_repos.memory_store.as_ref().expect("memory Provider store").policy_gate()).with_event_record_factory(group_event_factory.clone()),
         );
         let router = Arc::new(MessageRouter::new());
-        let friend_repo = Arc::new(MemoryFriendRepo::with_data_dir(
-            config.bots_base_dir.clone(),
-        ));
-        let friend_store: Arc<FriendCore> =
-            Arc::new(FriendCore::with_repo(friend_repo.clone()).with_relation(
-                relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>
-            ));
         // Edge-permission stores for the in-memory path. The in-memory server
         // runs the same `DbConnectService` as the durable paths, over
         // process-local repo ports, so the legacy `/friends/*` facade and the
-        // edge connect endpoints share one source of truth. These stores are
-        // intentionally not file-backed (see `bcs_edge_permission_store::memory`).
-        //
-        // TODO(dima-2026110600120400669): this path holds TWO independent
-        // permission-profile sources — onboarding/runtime reads the shared
-        // `memory_profile_port` (`bot_repo`) while connect reads the separate
-        // `MemoryPermissionProfileStore` below. They drift as soon as a profile
-        // is written through one of them; unify them on a single store before
-        // the connect profile writes become authoritative.
-        let edge_profiles = Arc::new(
-            bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new(),
-        );
+        // edge connect endpoints share one source of truth. Grant and profile
+        // reads both use the registration-side shared memory profile state.
         let edge_grants = Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(
-            edge_profiles.clone(),
+            Arc::new(bcs_bot_store::WeakMemoryPermissionProfileRepo::new(&bot_repo)),
         ));
+        // Discovery and Connect share this store; a weak profile view avoids a
+        // BotRepo → edge store → BotRepo ownership cycle.
+        bot_repo.set_edge_grants(edge_grants.clone());
         let permission_requests =
-            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::new());
+            Arc::new(bcs_edge_permission_store::memory::MemoryPermissionRequestStore::for_connect(edge_grants.clone()));
         let bot_actor_config = Arc::new(
             bcs_edge_permission_store::memory::MemoryBotActorConfigStore::new(
                 bot_registry.clone(),
             ),
         );
-        // Edge→legacy reverse sync (coexistence): mirrors edge connect
-        // friendships into `bcs_friendships` because the collaboration group
-        // gate still reads the legacy store, exactly as the durable path does.
-        let friendship_writeback: Arc<dyn bcs_service_api::port::FriendshipWritebackPort> =
-            Arc::new(bcs_friend::FriendshipWritebackService::new(
-                friend_repo.clone(),
-                relation_store.clone() as Arc<dyn bcs_service_api::RelationCoreService>,
-            ));
+        // Connect owns the only friendship write chain: live edge grants and
+        // permission requests, with no legacy mirror or forward sync.
         let connect_service: Arc<dyn bcs_service_api::application::ConnectService> = Arc::new(
             bcs_edge_permission::DbConnectService::new(
-                edge_grants,
-                edge_profiles,
+                edge_grants.clone(),
+                memory_profile_port.clone(),
                 permission_requests,
                 bot_actor_config,
                 user_directory.clone(),
@@ -218,7 +192,6 @@ impl BcsServer {
                 // (`RegisteredBot.env`, defaulting to `resolve_env()`).
                 crate::env::resolve_env(),
             )
-            .with_friendship_writeback(Some(friendship_writeback))
             // Friend-request notifications follow the CURRENT authority
             // owner, not the historical `created_by` fact.
             .with_bot_authority_port(Some(bot_authority_repo.clone()))
@@ -238,7 +211,7 @@ impl BcsServer {
 
         let (fusion, fuse_client) = create_fusion_service(&config);
         let bot_connections = Arc::new(BotConnectionRegistry::new());
-        let bot_use_cases = Bot::new_with_friend(bot_registry.clone(), friend_store.clone())
+        let bot_use_cases = Bot::new(bot_registry.clone(), edge_grants.clone())
             .with_uplink_config(config.uplink.clone())
             .with_legacy_created_by_fallback(
                 config.bot_authority.legacy_created_by_fallback,
@@ -319,16 +292,9 @@ impl BcsServer {
             session_repo.clone(),
         );
         let interaction_terminal_observer = Arc::new(InteractionTerminalObserver::default());
-        let terminal_observer: Arc<dyn BotTerminalObserverPort> =
-            Arc::new(CompositeBotTerminalObserver::new(vec![
-                interaction_terminal_observer.clone(),
-                Arc::new(AdminInvocationTerminalObserver::new(
-                    admin_invocation_runs.clone(),
-                    callback_url_guard.clone(),
-                )),
-            ]));
-        let state_machine_terminal_observer =
-            Arc::new(DeferredStateMachineTerminalObserver::new(terminal_observer));
+        let state_machine_terminal_observer = Arc::new(DeferredStateMachineTerminalObserver::new(
+            interaction_terminal_observer.clone(),
+        ));
         if config.human_notify.providers.iter().any(|provider| provider.enabled) {
             // This synchronous construction path cannot await the notifier
             // factory build; keep the configured backend from being silently
@@ -421,7 +387,8 @@ impl BcsServer {
                 a2a_run_store,
                 config.async_chat_run_timeout_ms,
                 bot_registry.clone(),
-                friend_store.clone(),
+                edge_grants.clone(),
+                crate::env::resolve_env(),
                 a2a_run_port.clone(),
                 a2a_run_port.clone(),
             )
@@ -445,10 +412,9 @@ impl BcsServer {
             organization_core.clone(),
             bot_connections.clone() as Arc<dyn bcs_service_api::BotConnectionControlPort>,
             sessions.clone(),
-            friend_store.clone(),
             relation_store.clone(),
             provider_control_plane.clone(),
-            None,
+            edge_grants.clone(),
             fuse_client.clone(),
             fusion.clone(),
             bot_delivery.clone(),
@@ -461,11 +427,11 @@ impl BcsServer {
             user_directory.clone(),
             Some(message_repo.clone()),
             provider_stream_gray_list.clone(),
-            memory_profile_port,
+            memory_profile_port.clone(),
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
-        );
+        ).expect("valid in-memory provider configuration");
         let (message_flow, channel_slot) =
             finalize_message_flow(message_flow_builder, use_cases.system_message.clone());
 
@@ -589,9 +555,7 @@ impl BcsServer {
             &provider_repos,
             bot_registry.clone(),
             sessions.clone(),
-            friend_store.clone(),
             use_cases.candidate_search.clone(),
-            use_cases.friend_use_cases.clone(),
             relation_store.clone(),
             session_management.clone(),
             session_launch.clone(),
@@ -607,9 +571,9 @@ impl BcsServer {
             config.invite.invite_code_gate_enabled,
             config.invite.public_claim_enabled,
             principal_verifier.clone(),
-            // The V1 friendship surface shares the in-memory connect store with
-            // the legacy `/friends/*` routes: an unfriend here must revoke the
-            // same edges those routes and `GET .../friendships` read.
+            // The retained friend-connection surface shares the in-memory
+            // connect store with the legacy `/friends/*` routes: an unfriend
+            // here must revoke the same edges those routes create and list.
             connect_service.clone(),
             frontend_connections.clone(),
             eventing_runtime.service.clone(),
@@ -617,6 +581,7 @@ impl BcsServer {
             bot_authority.service.clone(),
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
+            edge_grants.clone(),
         );
 
         // Build services bundle
@@ -690,7 +655,6 @@ impl BcsServer {
             .group(sessions.clone())
             .routing(router)
             .fusion(fusion)
-            .friend(friend_store)
             .relation(relation_store)
             .bot_delivery(bot_delivery)
             .bot_run_context(bot_run_context)
@@ -733,8 +697,22 @@ impl BcsServer {
         spawn_session_files_pending_sweep(services.session_files.clone());
 
         let (leader_election, lifecycle) = create_standalone_leader_lifecycle();
-        register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo, None, sessions.clone(), &config);
+        let catalog_cards: Option<Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>> =
+            card_changes.as_ref().map(|_| {
+                Arc::new(bcs_bot_store::MemoryA2aCatalogRepo::new(
+                    bot_repo.clone(),
+                    crate::env::resolve_env(),
+                )) as Arc<dyn bcs_service_api::port::repo::a2a_bot::A2aCatalogRepoPort>
+            });
+        register_late_lifecycles(
+            &lifecycle,
+            fuse_client.as_ref(),
+            card_changes.clone(),
+            control_plane_repo,
+            catalog_cards,
+            sessions.clone(),
+            &config,
+        );
         register_eventing_lifecycles(
             &lifecycle,
             eventing_runtime.lifecycle.as_ref(),
@@ -757,6 +735,7 @@ impl BcsServer {
             fuse_client,
             provider_credentials: provider_repos.provider_credentials.clone(),
             provider_stream_gray_list,
+            chat_a2a_gray_admin: None,
             channel_http_ingress: channel_runtime.http_ingress.clone(),
             group_metrics_snapshot,
             group_session_metrics_snapshot,
@@ -774,9 +753,9 @@ impl BcsServer {
             group_session_secret_access,
             user_identity_port,
             auth_session_identity,
-            outbound_url_guard: callback_url_guard,
-            admin_invocation_runs,
             connect_service,
+            permission_profiles: memory_profile_port,
+            edge_grants,
             admission_service: Arc::new(bcs_test_support::NoopAdmissionService),
         });
 

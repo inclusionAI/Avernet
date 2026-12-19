@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use bcs_config_api::ManifestConfig;
 use bcs_service_api::application::v1::{
-    AuthService as ApplicationAuthService, BotService, CollaborationDefinitionService, CollaborationTemplateService, EventSubscriptionService, FriendConnectionService, FriendshipService, GroupService, InvitationService, InviteCodeService, RegisterService,
+    AuthService as ApplicationAuthService, BotService, CollaborationDefinitionService, CollaborationTemplateService, EventSubscriptionService, FriendConnectionService, GroupService, InvitationService, InviteCodeService, RegisterService,
     SessionFileApplicationService, SessionMessageService, SessionService,
 };
 use bcs_service_api::application::v1::bot_authority::BotAuthorityService;
@@ -28,6 +28,7 @@ pub trait PrincipalVerificationState: Clone + Send + Sync + 'static {
 
 #[derive(Clone)]
 pub struct ApiState {
+    pub directed_edge_service: Option<Arc<dyn bcs_service_api::application::v1::directed_edge::DirectedEdgeService>>,
     pub a2a_service: Option<Arc<dyn bcs_service_api::application::v1::a2a::A2aService>>,
     pub worker_task_service: Option<Arc<dyn bcs_service_api::application::TaskHandleService>>,
     pub bot_self_service: Option<Arc<dyn bcs_service_api::application::v1::BotSelfService>>,
@@ -44,7 +45,6 @@ pub struct ApiState {
     pub invite_code_gate_enabled: bool,
     pub public_invite_code_claim_enabled: bool,
     pub register_service: Arc<dyn RegisterService>,
-    pub friendship_service: Arc<dyn FriendshipService>,
     pub friend_connection_service: Option<Arc<dyn FriendConnectionService>>,
     pub channel_service: Option<Arc<dyn ChannelService>>,
     pub session_file_service: Option<Arc<dyn SessionFileApplicationService>>,
@@ -76,10 +76,10 @@ impl ApiState {
         message_service: Arc<dyn SessionMessageService>,
         invitation_service: Arc<dyn InvitationService>,
         register_service: Arc<dyn RegisterService>,
-        friendship_service: Arc<dyn FriendshipService>,
         principal_verifier: Arc<dyn PrincipalVerifier>,
     ) -> Self {
         Self {
+            directed_edge_service: None,
             a2a_service: None,
             worker_task_service: None,
             bot_self_service: None,
@@ -96,7 +96,6 @@ impl ApiState {
             invite_code_gate_enabled: false,
             public_invite_code_claim_enabled: false,
             register_service,
-            friendship_service,
             friend_connection_service: None,
             channel_service: None,
             session_file_service: None,

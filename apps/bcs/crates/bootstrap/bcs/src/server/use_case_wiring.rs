@@ -34,10 +34,12 @@ pub(super) fn build_use_case_bundle(
     organization_core: Arc<dyn OrganizationCoreService>,
     bot_connection_control: Arc<dyn bcs_service_api::BotConnectionControlPort>,
     group: Arc<dyn GroupCoreService>,
-    friend: Arc<dyn bcs_service_api::FriendCoreService>,
     relation: Arc<dyn bcs_service_api::RelationCoreService>,
     provider_control_plane: Arc<dyn BotControlPlaneCoreService>,
-    edge_grants: Option<Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>>,
+    // The SAME edge store Connect and registration use; memory and
+    // persistent compositions alike pass the one shared instance. The
+    // collaboration-admission friend predicates read ONLY through it.
+    edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
     fuse_client: Option<Arc<FuseClient>>,
     fusion: Arc<dyn bcs_service_api::FusionCoreService>,
     bot_delivery: Arc<dyn BotDeliveryPort>,
@@ -63,24 +65,23 @@ pub(super) fn build_use_case_bundle(
     // consumed by the Workbench connect/send admission
     // gates (F4, spec §8.3).
     session_authorization: Arc<dyn bcs_service_api::core::SessionAuthorizationCoreService>,
-) -> UseCaseBundle {
+) -> crate::Result<UseCaseBundle> {
     let candidate_search = build_candidate_search_bindings(
         config,
         bot_registry.clone(),
-        friend.clone(),
+        edge_grants.clone(),
         fuse_client,
         Some(provider_control_plane.clone()),
     );
     let actor_directory = bcs_bot::ActorDirectory::new(
         bot_registry.clone(),
-        friend.clone(),
         relation.clone(),
         candidate_search.worker_profiles,
         candidate_search.legacy,
     )
     .with_bot_authority_hook(bot_authority_hook.clone());
 
-    let mut bot_use_cases = Bot::new_with_friend(bot_registry.clone(), friend.clone())
+    let mut bot_use_cases = Bot::new(bot_registry.clone(), edge_grants.clone())
         .with_bot_authority(bot_authority_hook.clone())
         .with_uplink_config(config.uplink.clone())
         .with_legacy_created_by_fallback(
@@ -91,9 +92,6 @@ pub(super) fn build_use_case_bundle(
         .with_organization(organization_core.clone())
         .with_relation(relation.clone())
         .with_connection_control(bot_connection_control.clone());
-    if let Some(edge_grants) = edge_grants {
-        bot_use_cases = bot_use_cases.with_edge_grants(edge_grants);
-    }
     if let Some(queries) = a2a_queries {
         bot_use_cases = bot_use_cases.with_a2a_queries(queries);
     }
@@ -132,7 +130,7 @@ pub(super) fn build_use_case_bundle(
         GroupManagement::new(
             group.clone(),
             bot_registry.clone(),
-            friend.clone(),
+            edge_grants.clone(),
             relation.clone(),
             GroupConfig {
                 max_group_members: config.max_group_members,
@@ -143,7 +141,7 @@ pub(super) fn build_use_case_bundle(
             session_management.clone(),
             system_message.clone(),
         )
-        .with_friend_connect(connect.clone())
+        .with_friend_sponsorship()
         .with_catalog_label_policy(config.catalog_label_policy.clone())
         .with_channel_binding_cleanup(channel_binding_cleanup)
         .with_participant_view_bindings(participant_view_bindings)
@@ -155,7 +153,16 @@ pub(super) fn build_use_case_bundle(
     let group_management_v1: Arc<dyn bcs_service_api::GroupManagementService> =
         Arc::new((*group_management).clone().for_v1_openapi());
 
-    UseCaseBundle {
+    let mut bot_onboarding = bcs_bot::BotOnboarding::new(
+        bot_registry.clone(), relation.clone(), config.onboard_binding_enabled,
+        config.default_visibility.clone(),
+    ).with_profiles(profile_store);
+    if let Some(template) = config.agent_card_template.clone() {
+        bot_onboarding = bot_onboarding.with_agent_card_template(
+            template, config.a2a_card_bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?,
+        );
+    }
+    Ok(UseCaseBundle {
         actor_directory: Arc::new(actor_directory),
         candidate_search: candidate_search.openapi_v1,
         // Both legacy and V1 routes read/write the same edge-owned friendships
@@ -168,15 +175,7 @@ pub(super) fn build_use_case_bundle(
             bot_registry.clone(),
             relation.clone(),
         )),
-        bot_onboarding: Arc::new(
-            bcs_bot::BotOnboarding::new(
-                bot_registry,
-                relation,
-                config.onboard_binding_enabled,
-                config.default_visibility.clone(),
-            )
-            .with_profiles(profile_store),
-        ),
+        bot_onboarding: Arc::new(bot_onboarding),
         bot_query: bot_use_cases.clone(),
         bot_management: bot_use_cases.clone(),
         bot_runtime: bot_use_cases.clone(),
@@ -188,25 +187,15 @@ pub(super) fn build_use_case_bundle(
         interaction_authorization: group_management,
         group_fusion: Arc::new(BcsGroupFusion::new(group, fusion)),
         system_message,
-    }
+    })
 }
 
-#[cfg(any(test,feature="test-utils"))]
 pub(super) fn create_interaction_service(
     provider_transport: Arc<bcs_provider_http::HttpProviderTransport>,
     bot_connections: Arc<bcs_ws::bot::BotConnectionRegistry>,
     authorization: Arc<dyn CanResolveInteraction>,
     frontend_delivery: Arc<dyn FrontendDeliveryPort>,
     terminal_retention_ms: u64,
-) -> Arc<dyn InteractionService> {
-    create_interaction_service_with_a2a(provider_transport,bot_connections,authorization,frontend_delivery,terminal_retention_ms,None)
-}
-
-pub(super) fn create_interaction_service_with_a2a(
-    provider_transport:Arc<bcs_provider_http::HttpProviderTransport>,
-    bot_connections:Arc<bcs_ws::bot::BotConnectionRegistry>,
-    authorization:Arc<dyn CanResolveInteraction>,frontend_delivery:Arc<dyn FrontendDeliveryPort>,terminal_retention_ms:u64,
-    a2a:Option<Arc<dyn bcs_service_api::InteractionProviderPort>>,
 ) -> Arc<dyn InteractionService> {
     let store = Arc::new(MemoryInteractionStore::new());
     let interaction_frontend = Arc::new(bcs_ws::web::WorkbenchInteractionDelivery::new(
@@ -217,11 +206,10 @@ pub(super) fn create_interaction_service_with_a2a(
     // 参数——函数参数位置是 Rust unsize coercion 的标准触发点，不需要显式
     // `as Arc<dyn ...>` 或额外包装（BotConnectionRegistry 已直接 impl
     // InteractionProviderPort）。
-    let mut mux=bcs_provider_http::InteractionProviderMux::new(
+    let mux=bcs_provider_http::InteractionProviderMux::new(
             bot_connections,
             provider_transport.clone(),
         );
-    if let Some(a2a)=a2a {mux=mux.with_a2a(a2a);}
     let interaction_provider: Arc<dyn bcs_service_api::InteractionProviderPort> =Arc::new(mux);
     let interactions: Arc<dyn InteractionService> = Arc::new(InteractionManagement::new(
         store,

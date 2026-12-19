@@ -18,7 +18,10 @@ Artifact identity length-frames the node name and includes the neutral
 `(node, artifact_id, class)` tuple. Full views, Upsert replacements and AppendText
 deltas therefore address the same artifact, including when node names contain
 delimiters. Upsert emits `append: false`; AppendText emits only its text delta
-with `append: true`. The adapter does not invent a final-chunk flag. Node and
+with `append: true`. Every event also carries a boolean `last_chunk` derived
+from the required unit completion. `InProgress` maps to false and `Completed`
+maps to true for either edit operation. Task snapshots contain whole artifacts
+without update flags. Node and
 class metadata accompany artifacts and update events. Thinking may appear as a
 streamed event but is invalid inside a persisted display snapshot.
 

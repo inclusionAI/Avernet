@@ -239,11 +239,43 @@ fn resolve_human_nick_name(staff_no: &str, nick_name: Option<&str>) -> String {
 }
 
 fn validate_staff_no(staff_no: &str) -> Result<(), String> {
-    if staff_no.is_empty() || !staff_no.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
+    // `_` is a staff-number character, not a separator to strip: company test
+    // accounts carry an `ANT_WORK_` prefix, and every other identifier check in
+    // BCS (bcs-bridge, registration) already accepts `_`. Rejecting it here made
+    // a legitimate identity unusable while the same value was accepted as a Bot
+    // owner, so mock-human and ownership could never agree.
+    if staff_no.is_empty()
+        || !staff_no
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+    {
         return Err(format!(
-            "invalid staff_no: must be non-empty ASCII alphanumeric, got {:?}",
+            "invalid staff_no: must be non-empty ASCII alphanumeric or '_', got {:?}",
             staff_no
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod validate_staff_no_tests {
+    use super::validate_staff_no;
+
+    #[test]
+    fn accepts_numeric_staff_numbers() {
+        assert!(validate_staff_no("199671").is_ok());
+    }
+
+    #[test]
+    fn accepts_prefixed_public_account_staff_numbers() {
+        assert!(validate_staff_no("ANT_WORK_142582").is_ok());
+    }
+
+    #[test]
+    fn rejects_empty_and_separator_or_injection_characters() {
+        assert!(validate_staff_no("").is_err());
+        assert!(validate_staff_no("a b").is_err());
+        assert!(validate_staff_no("x;y").is_err());
+        assert!(validate_staff_no("a/b").is_err());
+    }
 }

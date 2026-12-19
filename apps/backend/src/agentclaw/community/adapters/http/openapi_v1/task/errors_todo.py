@@ -14,7 +14,11 @@ from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportRuleDisabledError,
     TodoAutoImportRuleNotFoundError,
     TodoBotAmbiguousError,
+    TodoBotTeamArchiveForbiddenError,
+    TodoBotTeamAutoImportUseError,
+    TodoBotTeamEditForbiddenError,
     TodoBotScopeError,
+    TodoCancelForbiddenError,
     TodoExecutionAuthError,
     TodoNotFoundError,
     TodoProductInteractionInFlightError,
@@ -41,6 +45,16 @@ TODO_HTTP_ERRORS: dict[type[Exception], tuple[int, str]] = {
     TodoProductInvalidRuntimeBindingError: (409, "Todo runtime binding is invalid"),
     TodoProductRuntimeNotReadyError: (409, "Todo product runtime is not ready"),
     TodoBotScopeError: (403, "Forbidden"),
+    TodoCancelForbiddenError: (403, "Forbidden"),
+    TodoBotTeamArchiveForbiddenError: (
+        403, "Only the Bot team creator may archive it"
+    ),
+    TodoBotTeamAutoImportUseError: (
+        409, "An enabled auto-import rule still uses this Bot team"
+    ),
+    TodoBotTeamEditForbiddenError: (
+        403, "Only the Bot team creator may edit it"
+    ),
     TodoBotAmbiguousError: (409, "Todo bot is ambiguous"),
     TodoExecutionAuthError: (401, "Invalid Todo execution credential"),
     TodoArtifactNotFoundError: (404, "Not found"),

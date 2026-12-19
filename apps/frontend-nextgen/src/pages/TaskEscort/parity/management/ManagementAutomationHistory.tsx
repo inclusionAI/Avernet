@@ -33,11 +33,19 @@ const statuses: [ManagementRecordStatus, string][] = [
 export function ManagementAutomationHistory({
   context,
   kind,
-  retryableJobs,
+  revision,
+  canRetry,
+  retryDisabled,
+  onRetry,
+  onRefresh,
 }: {
   context: TaskEscortParityContext;
   kind: ManagementRecordKind;
-  retryableJobs: ManagementJob[] | null;
+  revision: number;
+  canRetry: (job: ManagementJob) => boolean;
+  retryDisabled: boolean;
+  onRetry: (job: ManagementJob) => void;
+  onRefresh: () => void;
 }) {
   const [period, setPeriod] = useState<ManagementRecordPeriod>('all');
   const [status, setStatus] = useState<ManagementRecordStatus>(kind === 'notification' ? 'attention' : 'all');
@@ -56,7 +64,11 @@ export function ManagementAutomationHistory({
     },
     [context.workflowId, context.userId, kind, period, status, cursor],
   );
-  const resource = useTaskEscortManagementResource(context, `records:${kind}:${period}:${status}:${cursor}`, read);
+  const resource = useTaskEscortManagementResource(
+    context,
+    `records:${kind}:${period}:${status}:${cursor}:${revision}`,
+    read,
+  );
   const label = kind === 'analysis' ? '自动分析记录' : kind === 'optimization' ? '自动优化记录' : '通知发送异常';
   const data = resource.data;
   return (
@@ -105,7 +117,7 @@ export function ManagementAutomationHistory({
             </SelectContent>
           </Select>
         </div>
-        <Button variant="outline" size="sm" disabled={resource.loading} onClick={resource.refresh}>
+        <Button variant="outline" size="sm" disabled={resource.loading} onClick={onRefresh}>
           刷新记录
         </Button>
       </div>
@@ -134,7 +146,8 @@ export function ManagementAutomationHistory({
                 <ManagementJobRecord
                   workflowId={context.workflowId}
                   job={job}
-                  retryable={retryableJobs?.some((candidate) => candidate.id === job.id) === true}
+                  retryDisabled={retryDisabled}
+                  onRetry={canRetry(job) ? onRetry : undefined}
                 />
               </li>
             ))}

@@ -25,6 +25,11 @@ if ! bash "$(dirname "${BASH_SOURCE[0]}")/check-caller-identity-deps.sh"; then
   fail=1
 fi
 
+# Relationship diagnostics are not a public business contract or Core policy.
+if ! python3 "$(dirname "${BASH_SOURCE[0]}")/check-edge-logging-boundaries.py"; then
+  fail=1
+fi
+
 # ─── 工具函数：列出 crate 的 bcs-* 依赖 ───
 bcs_deps_of() {
   local crate=$1

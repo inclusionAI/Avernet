@@ -12,14 +12,15 @@ import {
 import type { BotDomain } from '@/services/botWorkshop';
 import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { isPublishDeploying, publicationManagementAvailability } from './botManagementPolicy';
+import { isPublishDeploying, publicationManagementAvailability, shouldSkipTrialPublishFileCheck } from './botManagementPolicy';
+import { TrialPublishFileCheckModal } from './TrialPublishFileCheckModal';
 
 interface Props {
   bot: BotDomain;
   children: ReactNode;
   onPublicationChanged?: () => Promise<void>;
   onPublicationGateBlocked?: (bot: BotDomain) => void;
-  onViewPublishProgress?: (bot: BotDomain, publicationId: number) => void;
+  onViewPublishProgress?: (bot: BotDomain, publicationId: number, internalStatus?: string, version?: number) => void;
 }
 
 /** 状态下拉直接提供当前版本可执行的操作，确认后调用原生命周期接口。 */
@@ -32,6 +33,8 @@ export function BotStatusPublicationMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [selection, setSelection] = useState<{ item: ServicePublication; action: PublicationMenuAction }>();
+  /** publish_staging 确认后进入的发布文件数预检目标（OpenSpec add-servicebot-trial-publish-file-check-nextgen） */
+  const [trialCheck, setTrialCheck] = useState<ServicePublication | undefined>();
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
   const openedByHover = useRef(false);
   const cancelClose = () => clearTimeout(closeTimer.current);
@@ -48,22 +51,24 @@ export function BotStatusPublicationMenu({
   const disabledReason =
     bot.lock?.status === 'other' ? '该 Bot 正被他人编辑，暂时无法执行发布操作。' : publication.disabledReason;
   const actionable = menu.items.filter(
-    (item) =>
-      item.availableActions.some(isPublicationMenuAction) ||
-      item.approval?.approvalUrl ||
-      // 失败版本即使后端未下发任何动作（守卫拦截的旧失败行只有失败原因展示价值），
-      // 也要露出失败原因；「退回草稿」一律按 availableActions 渲染。
-      (item.internalStatus === 'failed' && item.version >= 1),
+    (item) => item.availableActions.some(isPublicationMenuAction) || item.approval?.approvalUrl,
   );
   // 发布流部署中(草稿→试运行 VALIDATE_PUB / 试运行→正式运行 ONLINE_PUB)、试运行(prestable)
-  // 或已正式运行的 service bot 展示「查看发布单」。升级草稿的部署(BUILDING/BUILT)不展示——
-  // 那是草稿实例构建,没有发布单,按原行为 disable。
+  // 已正式运行的 service bot 展示「查看发布单」。失败生命周期同样展示(须菜单加载到
+  // internalStatus=failed 的目标发布单)——失败明细(逐台 code+message)与失败回滚都宿主在该
+  // 弹窗里(service-bot-retry-failed-devices;设备级重试入口联调期暂停,见 deviceRetryFeature)。
+  // 升级草稿的部署(BUILDING/BUILT)不展示——那是草稿实例构建,没有发布单,按原行为 disable。
   const showViewPublishProgress =
     bot.serviceMode === 'service' &&
-    (isPublishDeploying(bot) || bot.lifecycle === 'running' || bot.lifecycle === 'prestable') &&
+    (isPublishDeploying(bot) ||
+      bot.lifecycle === 'running' ||
+      bot.lifecycle === 'prestable' ||
+      (bot.lifecycle === 'failed' && menu.items[0]?.internalStatus === 'failed')) &&
     Boolean(onViewPublishProgress) &&
     !menu.loading;
   const targetPublicationId = menu.items[0]?.publicationId;
+  const targetInternalStatus = menu.items[0]?.internalStatus;
+  const targetPublicationVersion = menu.items[0]?.version;
   return (
     <div className="inline-flex" onClick={(event) => event.stopPropagation()}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -104,6 +109,9 @@ export function BotStatusPublicationMenu({
           }}
           onClick={(event) => event.stopPropagation()}
         >
+          {/* 失败原因置顶展示已下线（2026-12-15 拍板）：失败明细统一宿主在「查看发布单」
+              弹窗（逐台 code+message，来源 lifecycle failure.devices），状态菜单不再渲染
+              deployment.errorMessage，避免同一信息三处出现。 */}
           {showViewPublishProgress && targetPublicationId ? (
             <Button
               variant="ghost"
@@ -112,7 +120,7 @@ export function BotStatusPublicationMenu({
               onClick={() => {
                 cancelClose();
                 setOpen(false);
-                onViewPublishProgress?.(bot, targetPublicationId);
+                onViewPublishProgress?.(bot, targetPublicationId, targetInternalStatus, targetPublicationVersion);
               }}
             >
               查看发布单
@@ -141,9 +149,7 @@ export function BotStatusPublicationMenu({
           ) : (
             actionable.map((item) => (
               <div key={item.cardId} className="py-1">
-                {item.deployment?.errorMessage ? (
-                  <p className="m-0 px-2 py-1 text-xs text-destructive">{item.deployment.errorMessage}</p>
-                ) : null}
+                {/* 失败原因不在本菜单渲染（2026-12-15 下线）：明细见「查看发布单」弹窗。 */}
                 {item.approval?.required ? (
                   <p className="m-0 px-2 py-1 text-xs text-muted-foreground">
                     审批状态：{item.approval.status || '等待提交'}
@@ -162,6 +168,21 @@ export function BotStatusPublicationMenu({
                     }`}
                     onClick={() => {
                       cancelClose();
+                      // 提交试运行不经确认框：发布文件数预检弹窗自身承担「是否提交」
+                      // 的决策位（提醒/失败态都没有静默提交出口），点菜单即进预检。
+                      if (action === 'publish_staging') {
+                        setOpen(false);
+                        // OpenClaw 和 Coding 引擎做文件数预检；
+                        // 其余引擎直走既有提交通道（评测门/最新性守卫照常生效）
+                        if (shouldSkipTrialPublishFileCheck(bot)) {
+                          void menu.run('publish_staging', item).then((result) => {
+                            if (result === 'blocked') onPublicationGateBlocked?.(bot);
+                          });
+                          return;
+                        }
+                        setTrialCheck(item);
+                        return;
+                      }
                       setSelection({ item, action });
                       setOpen(false);
                     }}
@@ -217,11 +238,28 @@ export function BotStatusPublicationMenu({
         }
         onCancel={() => setSelection(undefined)}
         onConfirm={async () => {
-          const result = selection ? await menu.run(selection.action, selection.item) : 'failed';
+          if (!selection) return;
+          const result = await menu.run(selection.action, selection.item);
           if (result === 'success' || result === 'blocked') setSelection(undefined);
           if (result === 'blocked') onPublicationGateBlocked?.(bot);
         }}
       />
+      {trialCheck ? (
+        <TrialPublishFileCheckModal
+          open
+          bot={bot}
+          submitting={menu.pending}
+          onProceed={async () => {
+            // 单点复用 menu.run：评测门 precheck、发布状态最新性守卫、成功后的
+            // 埋点（publishPre）与列表刷新全部自动继承；受理后关闭预检弹窗。
+            const result = await menu.run('publish_staging', trialCheck);
+            if (result === 'success' || result === 'blocked') setTrialCheck(undefined);
+            if (result === 'blocked') onPublicationGateBlocked?.(bot);
+            return result;
+          }}
+          onClose={() => setTrialCheck(undefined)}
+        />
+      ) : null}
     </div>
   );
 }

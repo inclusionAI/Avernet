@@ -101,6 +101,44 @@ class OpenApiRolloutExecution:
         )
 
     @runtime_logged
+    async def resume(self, route, content, message_id, context):
+        del context
+        if (
+            route.provider != "openapi_bot"
+            or any(
+                type(value) is not str or not value.strip()
+                for value in asdict(route).values()
+            )
+            or type(content) is not str
+            or not content.strip()
+            or type(message_id) is not str
+            or not message_id.strip()
+        ):
+            raise Invalid("persisted execution route or resume message is invalid")
+        result = await self.bot.send_message(
+            bot_id=f"{route.bot_id}:{route.owner_id}",
+            message=content,
+            metadata={
+                "session_id": route.session_id,
+                "lifecycle_stage": route.lifecycle_stage,
+                "sender_options": {"from": route.owner_id},
+            },
+            message_id=message_id,
+        )
+        if not result.session_id or not result.run_id or result.run_id == route.run_id:
+            raise Invalid("Bot resume did not return a new real run")
+        if result.session_id != route.session_id:
+            raise Invalid("Bot resume returned a different session")
+        return SessionRoute(
+            route.provider,
+            result.session_id,
+            route.bot_id,
+            route.owner_id,
+            route.lifecycle_stage,
+            result.run_id,
+        )
+
+    @runtime_logged
     async def observe(self, route):
         if route.provider != "openapi_bot":
             raise Invalid("unsupported execution provider")

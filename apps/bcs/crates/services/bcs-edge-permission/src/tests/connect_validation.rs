@@ -10,41 +10,6 @@ use super::*;
         assert_eq!(actor_kind_of("plainbot"), ActorKind::Bot);
     }
     #[tokio::test]
-    async fn edge_permission_friend_sync_adds_and_removes_bot_friend_edges() {
-        let (eg, pp, rq, bc, db) = assemble().await;
-        seed_bot(&db, "x:syncA", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
-        seed_bot(&db, "x:syncB", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
-        let svc = service(&eg, &pp, &rq, &bc);
-
-        svc.sync_add_friendship("x:syncA", "x:syncB")
-            .await
-            .expect("sync add");
-
-        assert!(eg.has_friend_edge("x:syncA", "x:syncB", "dev").await);
-        assert_eq!(eg.list_active_grants("x:syncA", "x:syncB", "dev").await.len(), 1);
-        assert_eq!(eg.list_active_grants("x:syncB", "x:syncA", "dev").await.len(), 1);
-
-        svc.sync_remove_friendship("x:syncA", "x:syncB")
-            .await
-            .expect("sync remove");
-
-        assert!(!eg.has_friend_edge("x:syncA", "x:syncB", "dev").await);
-    }
-    #[tokio::test]
-    async fn edge_permission_friend_sync_normalizes_human_bot_direction() {
-        let (eg, pp, rq, bc, db) = assemble().await;
-        seed_bot(&db, "x:syncBot", "protected", "protected", "APPROVAL", "online", Some("85020")).await;
-        let svc = service(&eg, &pp, &rq, &bc);
-
-        svc.sync_add_friendship("x:syncBot", "human_1")
-            .await
-            .expect("sync add");
-
-        assert!(eg.has_friend_edge("human_1", "x:syncBot", "dev").await);
-        assert_eq!(eg.list_active_grants("human_1", "x:syncBot", "dev").await.len(), 1);
-        assert!(eg.list_active_grants("x:syncBot", "human_1", "dev").await.is_empty());
-    }
-    #[tokio::test]
     async fn cannot_add_self() {
         let (eg, pp, rq, bc, _db) = assemble().await;
         let svc = service(&eg, &pp, &rq, &bc);
@@ -179,5 +144,5 @@ use super::*;
         assert_eq!(res.status, ConnectStatus::Approved);
         assert!(res.auto_accepted);
         assert_eq!(res.edge_ids.len(), 1);
-        assert!(eg.has_friend_edge("human_1", "x:privuvis", "dev").await);
+        assert!(eg.has_friend_edge("human_1", "x:privuvis", "dev").await.unwrap());
     }

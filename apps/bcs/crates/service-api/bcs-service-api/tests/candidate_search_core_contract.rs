@@ -64,22 +64,22 @@ impl BotCandidateSearchCoreService for FakeCandidateSearchCoreService {
     async fn search_candidates(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult {
+    ) -> ServiceResult<BotCandidateSearchCoreResult> {
         assert_eq!(query.query, "database expert");
-        BotCandidateSearchCoreResult {
+        Ok(BotCandidateSearchCoreResult {
             hits: vec![candidate_hit()],
             mode: BotCandidateSearchMode::Semantic,
-        }
+        })
     }
 
     async fn search_candidates_for_legacy(
         &self,
         query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult {
-        LegacyBotCandidateSearchCoreResult {
-            result: self.search_candidates(query).await,
+    ) -> ServiceResult<LegacyBotCandidateSearchCoreResult> {
+        Ok(LegacyBotCandidateSearchCoreResult {
+            result: self.search_candidates(query).await?,
             recommend_response: Some(serde_json::json!({"provider": "opaque"})),
-        }
+        })
     }
 }
 
@@ -130,7 +130,7 @@ async fn candidate_search_contract_exposes_normalized_and_legacy_entries() {
     accepts_service(&service);
 
     let BotCandidateSearchCoreResult { hits, mode } =
-        service.search_candidates(candidate_query()).await;
+        service.search_candidates(candidate_query()).await.expect("candidate result");
     assert_eq!(mode, BotCandidateSearchMode::Semantic);
     let [hit]: [BotCandidateSearchHit; 1] = hits.try_into().unwrap();
     let BotCandidateSearchHit {
@@ -151,7 +151,8 @@ async fn candidate_search_contract_exposes_normalized_and_legacy_entries() {
         recommend_response,
     } = service
         .search_candidates_for_legacy(candidate_query())
-        .await;
+        .await
+        .expect("legacy candidate result");
     assert_eq!(result.mode, BotCandidateSearchMode::Semantic);
     assert_eq!(recommend_response.unwrap()["provider"], "opaque");
 

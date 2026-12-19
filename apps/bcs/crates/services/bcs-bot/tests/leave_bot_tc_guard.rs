@@ -45,7 +45,7 @@ impl Fixture {
 
     fn service(&self) -> Bot {
         let registry: Arc<dyn BotRegistryCoreService> = self.registry.clone();
-        Bot::new(registry)
+        Bot::new(registry, Arc::new(bcs_test_support::NoopEdgeGrantRepo))
             .with_bot_core(self.registry.clone())
             .with_bot_authority(self.authority.clone())
     }
@@ -219,7 +219,7 @@ async fn cold_registration_is_not_missing_and_creator_is_not_retirement_authorit
     let repo = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
     repo.set_legacy_created_by_fallback(true);
     let registry = Arc::new(BotCore::with_repo(repo.clone()));
-    let app = Bot::new(registry.clone())
+    let app = Bot::new(registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_bot_core(registry)
         .with_bot_authority(bcs_test_support::bot_authority::authority_hook_for(
             repo.clone(),
@@ -289,7 +289,7 @@ async fn restored_current_authority_can_retire_without_a_live_connection() {
     *cold.authority_state().write().await = authority;
     cold.ensure_human_actor("alice", "Alice").await.unwrap();
     let registry = Arc::new(BotCore::with_repo(cold.clone()));
-    let app = Bot::new(registry.clone())
+    let app = Bot::new(registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo))
         .with_bot_core(registry)
         .with_bot_authority(bcs_test_support::bot_authority::authority_hook_for(
             cold.clone(),

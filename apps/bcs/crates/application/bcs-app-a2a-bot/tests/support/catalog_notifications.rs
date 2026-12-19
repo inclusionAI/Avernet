@@ -80,7 +80,6 @@ impl A2aBotRepoPort for ReadbackFailure {
     }
     async fn cards_for_bots(&self, _: &[String]) -> ServiceResult<std::collections::BTreeMap<String,serde_json::Value>> { panic!("unused") }
     async fn discovery_cards(&self, _: &[String], _: Option<&str>, _: &[String]) -> ServiceResult<std::collections::BTreeMap<String,Option<serde_json::Value>>> { panic!("unused") }
-    async fn availability_many(&self, _: &[String]) -> ServiceResult<Vec<A2aBotAvailability>> { panic!("unused") }
     async fn compare_and_set(&self, _: &A2aBotRecord, _: u64) -> ServiceResult<bool> { panic!("unused") }
     async fn replace(&self, _: &A2aBotRecord) -> ServiceResult<A2aBotRecord> { panic!("unused") }
     async fn synchronize_card_projection(&self, _: &A2aBotRecord) -> ServiceResult<()> { panic!("unused") }

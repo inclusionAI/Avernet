@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useClientUser } from "@avernet/clawweb-shared/web/hooks/useClientUser";
-import { api } from "@avernet/clawweb-shared/web/api/client";
+import { RepairTargetPicker, type RepairTarget } from "./RepairTargetPicker";
 import { insightApi } from "../../api/insight";
-import type { TCLogBot } from "@avernet/clawweb-shared/web/types";
 import type { AutoRepairGrantView, FailureTaskIndex, ImprovementDetail, ImprovementView } from "../../types/insight";
 import { InsightIcon, EmptyPanel, ErrorPanel, LoadingPanel } from "./InsightUi";
-import { createRequestId, failureClassText, formatDateTime, resolveBotName } from "./utils";
+import { awaitingRepair, createRequestId, failureClassText, formatDateTime, resolveBotName, unresolvedRepairReason } from "./utils";
 import FailureTaskDrawer from "./FailureTaskDrawer";
 import { AdminExecuteDialog } from "./AdminReviewQueue";
 
@@ -57,11 +56,10 @@ function normalizedStatus(
   return "ACTIVE";
 }
 
-function statusMeta(
-  status: string,
-  verificationStatus?: ImprovementView["verificationStatus"],
-) {
-  switch (normalizedStatus(status)) {
+function statusMeta(item: ImprovementView) {
+  const pending = awaitingRepair(item);
+  const verificationStatus = pending ? "NOT_STARTED" : item.verificationStatus;
+  switch (pending ? "IN_PROGRESS" : normalizedStatus(item.status)) {
     case "IN_PROGRESS":
       if (verificationStatus === "PENDING") {
         return {
@@ -144,30 +142,29 @@ function adminTransitionsFor(status: unknown): readonly { value: AdminTargetStat
   return ADMIN_STATUS_TRANSITIONS[String(status ?? "").toUpperCase()] ?? [];
 }
 
-function evolveTaskPath(taskId: string): string {
-  return taskId.toUpperCase().startsWith("REPAIR-")
+function evolveTaskPath(taskId: string, taskType: string | null): string {
+  return taskType === "runtime_repair"
     ? `/evolve/repair-runs/${encodeURIComponent(taskId)}`
     : `/evolve/runs/${encodeURIComponent(taskId)}`;
 }
 
-function repairCreatePath(item: ImprovementView): string {
-  return `/evolve/new?type=repair&improvementId=${encodeURIComponent(item.improvementId)}`;
-}
-
 function isVerificationStage(item: ImprovementView): boolean {
-  return normalizedStatus(item.status) === "IN_PROGRESS"
+  return !awaitingRepair(item) && normalizedStatus(item.status) === "IN_PROGRESS"
     && ["PENDING", "INSUFFICIENT_DATA"].includes(item.verificationStatus);
 }
 
 function canRerunRepair(item: ImprovementView): boolean {
-  return normalizedStatus(item.status) === "IN_PROGRESS"
+  return !awaitingRepair(item) && normalizedStatus(item.status) === "IN_PROGRESS"
     && (item.verificationStatus === "STILL_PRESENT"
       || item.verificationStatus === "INSUFFICIENT_DATA"
-      || ["failed", "canceled", "cancelled"].includes(String(item.latestEvolveTaskStatus ?? "").toLowerCase()));
+      || (item.latestEvolveTaskType !== "runtime_repair" && ["failed", "canceled", "cancelled"].includes(String(item.latestEvolveTaskStatus ?? "").toLowerCase())));
 }
 
 function repairActionHint(item: ImprovementView): string {
   if (isVerificationStage(item)) return verificationText(item);
+  if (awaitingRepair(item) || (normalizedStatus(item.status) === "IN_PROGRESS" && isAutoRepair(item))) {
+    return "修复任务正在执行，确认修复成功后会自动进入验收。";
+  }
   if (
     ["ACTIVE", "IN_PROGRESS"].includes(normalizedStatus(item.status))
     && item.verificationStatus === "STILL_PRESENT"
@@ -176,13 +173,10 @@ function repairActionHint(item: ImprovementView): string {
     return "自动修复未生效，请手动修复；完成后标记已修复，系统会再次验收。";
   }
   if (normalizedStatus(item.status) === "ACTIVE" && isAutoRepair(item)) {
-    return "可选择自动修复进入进化室；如果你已经自行修复，也可以直接标记并进入 Agent 验收。";
+    return "可发起自动修复；如果你已经自行修复，也可以直接标记并进入 Agent 验收。";
   }
   if (normalizedStatus(item.status) === "ACTIVE") {
     return "该问题需要你手动修改 Agent 配置或业务设置；完成后可标记已修复进入系统验收，也可以交给 Bot 修复。";
-  }
-  if (normalizedStatus(item.status) === "IN_PROGRESS" && isAutoRepair(item)) {
-    return "Agent 正在进化室执行修复；执行完成后会自动进入验收。";
   }
   if (normalizedStatus(item.status) === "IN_PROGRESS") {
     return "完成修改后请标记已修复；系统会进入 Agent 自动验收，不会立即关单。";
@@ -347,6 +341,7 @@ export default function ImprovementItems({
   const currentUserId = user?.userId ?? "";
   const adminOperate = Boolean(readOnly && user?.isAdmin && ownerUserId);
   const canOperate = !readOnly || adminOperate;
+  const startRepair = adminOperate ? setAdminExecuting : setAutoRepairing;
   const activeDetail =
     selectedImprovementId && loadedDetailId === selectedImprovementId
       ? detail
@@ -354,8 +349,10 @@ export default function ImprovementItems({
   const activeDetailLoading =
     Boolean(selectedImprovementId) &&
     (detailLoading || loadedDetailId !== selectedImprovementId);
+  const repairReason = unresolvedRepairReason(activeDetail);
+  const repairPending = awaitingRepair(activeDetail);
   const activeDetailVerifying = activeDetail ? isVerificationStage(activeDetail) : false;
-  const adminTransitions = adminOperate && activeDetail ? adminTransitionsFor(activeDetail.status) : [];
+  const adminTransitions = adminOperate && activeDetail && !repairPending ? adminTransitionsFor(activeDetail.status) : [];
 
   const openFailureTask = (improvement: ImprovementDetail, evidence: ImprovementDetail["evidence"][number]) => {
     const task: FailureTaskIndex = {
@@ -394,11 +391,11 @@ export default function ImprovementItems({
   const replaceImprovement = (updated: ImprovementView) => {
     setItems((current) =>
       current.map((item) =>
-        item.improvementId === updated.improvementId ? updated : item,
+        item.improvementId === updated.improvementId && item.version <= updated.version ? updated : item,
       ),
     );
     setDetail((current) =>
-      current && current.improvementId === updated.improvementId
+      current && current.improvementId === updated.improvementId && current.version <= updated.version
         ? { ...current, ...updated }
         : current,
     );
@@ -607,7 +604,7 @@ export default function ImprovementItems({
               </thead>
               <tbody className="divide-y divide-gray-100">
                 {visibleItems.map((item) => {
-                  const meta = statusMeta(item.status, item.verificationStatus);
+                  const meta = statusMeta(item);
                   return (
                     <tr
                       key={item.improvementId}
@@ -788,7 +785,7 @@ export default function ImprovementItems({
                       {statusError}
                     </p>
                   )}
-                  {handoffMessage && (
+                  {handoffMessage && activeDetailVerifying && (
                     <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs leading-5 text-emerald-800">
                       {handoffMessage}
                     </p>
@@ -804,9 +801,9 @@ export default function ImprovementItems({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-medium ${statusMeta(activeDetail.status, activeDetail.verificationStatus).className}`}
+                          className={`rounded-full px-2.5 py-1 text-[10px] font-medium ${statusMeta(activeDetail).className}`}
                         >
-                          {statusMeta(activeDetail.status, activeDetail.verificationStatus).label}
+                          {statusMeta(activeDetail).label}
                         </span>
                         <span className="text-[11px] text-gray-400">
                           {activeDetail.evidenceCount} 个失败任务
@@ -821,18 +818,19 @@ export default function ImprovementItems({
                       <p className="mt-1 text-xs text-gray-500">
                         {resolveBotName(botOptions, activeDetail.botOwnerUserId, activeDetail.botId)}
                       </p>
+                      {repairReason && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-amber-800">上次修复未解决，{repairReason}</p>}
                     </div>
                     <div className="mt-5 border-t border-gray-100 pt-4">
                       <div className="grid gap-3 lg:grid-cols-[auto_minmax(0,1fr)] lg:items-center">
                         <div className="flex flex-wrap items-center justify-start gap-2">
-                          {canOperate && normalizedStatus(activeDetail.status) === "ACTIVE" && isAutoRepair(activeDetail) && (
+                          {canOperate && !repairPending && normalizedStatus(activeDetail.status) === "ACTIVE" && isAutoRepair(activeDetail) && (
                             <>
                               <button
-                                onClick={() => adminOperate ? setAdminExecuting(activeDetail) : setAutoRepairing(activeDetail)}
+                                onClick={() => startRepair(activeDetail)}
                                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
                               >
                                 <InsightIcon name="bot" />
-                                {adminOperate ? "管理员代处理一次" : "自动修复"}
+                                {adminOperate ? "管理员代处理一次" : repairReason ? "重新发起修复" : "自动修复"}
                               </button>
                               {!adminOperate && (
                                 <button
@@ -846,14 +844,14 @@ export default function ImprovementItems({
                               )}
                             </>
                           )}
-                          {canOperate && normalizedStatus(activeDetail.status) === "ACTIVE" && !isAutoRepair(activeDetail) && (
+                          {canOperate && !repairPending && normalizedStatus(activeDetail.status) === "ACTIVE" && !isAutoRepair(activeDetail) && (
                             <>
                               <button
                                 disabled={statusSavingId === activeDetail.improvementId}
-                                onClick={() => adminOperate ? setAdminExecuting(activeDetail) : navigate(repairCreatePath(activeDetail))}
+                                onClick={() => startRepair(activeDetail)}
                                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                               >
-                                {statusSavingId === activeDetail.improvementId ? "正在开始…" : adminOperate ? "管理员指定方向并进入进化室" : "进入 Bot 修复"}
+                                {statusSavingId === activeDetail.improvementId ? "正在开始…" : adminOperate ? "管理员指定方向并发起修复" : repairReason ? "重新发起修复" : "进入 Bot 修复"}
                               </button>
                               {!adminOperate && (
                                 <button
@@ -867,22 +865,20 @@ export default function ImprovementItems({
                               )}
                             </>
                           )}
-                          {canOperate && normalizedStatus(activeDetail.status) === "IN_PROGRESS" && !activeDetailVerifying && isAutoRepair(activeDetail) && (
+                          {canOperate && (repairPending || (normalizedStatus(activeDetail.status) === "IN_PROGRESS" && !activeDetailVerifying && isAutoRepair(activeDetail))) && (
                             <button
                               onClick={() => canRerunRepair(activeDetail)
-                                ? setAutoRepairing(activeDetail)
+                                ? startRepair(activeDetail)
                                 : activeDetail.latestEvolveTaskId
-                                  ? navigate(String(activeDetail.latestEvolveTaskId).startsWith("REPAIR-")
-                                    ? `/evolve/repair-runs/${encodeURIComponent(activeDetail.latestEvolveTaskId)}`
-                                    : `/evolve/runs/${encodeURIComponent(activeDetail.latestEvolveTaskId)}`)
-                                  : setAutoRepairing(activeDetail)}
+                                  ? navigate(evolveTaskPath(activeDetail.latestEvolveTaskId, activeDetail.latestEvolveTaskType))
+                                  : startRepair(activeDetail)}
                               className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-blue-700"
                             >
                               <InsightIcon name="external" />
                               {canRerunRepair(activeDetail) ? "重新发起修复" : "查看修复进度"}
                             </button>
                           )}
-                          {canOperate && normalizedStatus(activeDetail.status) === "IN_PROGRESS" && !activeDetailVerifying && !isAutoRepair(activeDetail) && (
+                          {canOperate && !repairPending && normalizedStatus(activeDetail.status) === "IN_PROGRESS" && !activeDetailVerifying && !isAutoRepair(activeDetail) && (
                             <>
                               <button
                                 disabled={statusSavingId === activeDetail.improvementId}
@@ -895,7 +891,7 @@ export default function ImprovementItems({
                               {!adminOperate && (
                                 <button
                                   type="button"
-                                  onClick={() => navigate(repairCreatePath(activeDetail))}
+                                  onClick={() => startRepair(activeDetail)}
                                   className="inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-white px-4 py-2.5 text-xs font-semibold text-blue-700 shadow-sm transition hover:bg-blue-50"
                                 >
                                   <InsightIcon name="bot" />
@@ -951,7 +947,7 @@ export default function ImprovementItems({
                       </p>
                     </section>
                   </div>
-                  <section className="rounded-2xl border border-cyan-200 bg-cyan-50/70 p-5">
+                  {!repairPending && <section className="rounded-2xl border border-cyan-200 bg-cyan-50/70 p-5">
                     <div className="flex items-center gap-2 text-xs font-semibold text-cyan-800">
                       <InsightIcon name="refresh" />
                       Agent 自动验收
@@ -967,7 +963,7 @@ export default function ImprovementItems({
                           : ""}
                       </p>
                     )}
-                  </section>
+                  </section>}
                   {normalizedStatus(activeDetail.status) === "ARCHIVED" && (
                     <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
                       <h3 className="text-sm font-semibold text-gray-900">驳回记录</h3>
@@ -1099,7 +1095,7 @@ export default function ImprovementItems({
                             key={link.evolveTaskId}
                             onClick={() =>
                               navigate(
-                                evolveTaskPath(link.evolveTaskId),
+                                evolveTaskPath(link.evolveTaskId, link.taskType),
                               )
                             }
                             className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left hover:bg-gray-50"
@@ -1160,9 +1156,7 @@ export default function ImprovementItems({
         onClose={() => setAdminExecuting(null)}
         onDone={(taskId) => {
           setAdminExecuting(null);
-          setHandoffMessage(`管理员已创建一次性修复任务 ${taskId}，改进项已进入处理中，完成后会自动验收。`);
-          setWorkView("processing");
-          setReloadKey((value) => value + 1);
+          navigate(`/evolve/repair-runs/${encodeURIComponent(taskId)}`);
         }}
       />}
       {grantManagerVisible && <AutoRepairGrantManager onClose={() => setGrantManagerVisible(false)} />}
@@ -1181,74 +1175,39 @@ function AutoRepairDialog({
   onClose: () => void;
   onCreated: (taskId: string) => void;
 }) {
-  const [bots, setBots] = useState<TCLogBot[]>([]);
-  const [botId, setBotId] = useState("");
+  const [params] = useSearchParams();
+  const manual = !isAutoRepair(item);
+  const title = manual ? "任务修复" : "自动修复";
+  const consent = !manual && Number(params.get("improvementId")) === item.improvementId
+    ? params.get("adminConsent") || undefined : undefined;
+  const [repairDirection, setRepairDirection] = useState("");
+  const [target, setTarget] = useState<RepairTarget | null>(null);
   const [grantMode, setGrantMode] = useState<"once" | "persistent">("once");
-  const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [requestId] = useState(() => createRequestId("insight-auto-repair"));
 
-  useEffect(() => {
-    let active = true;
-    if (!currentUserId) {
-      queueMicrotask(() => {
-        if (!active) return;
-        setError("无法识别当前用户，请重新登录");
-        setLoading(false);
-      });
-      return () => { active = false; };
-    }
-    api.tclog.bots({ ownerId: currentUserId, status: "all" })
-      .then((result) => {
-        if (!active) return;
-        const available = result.bots.filter((bot) => (
-          bot.botType?.toLowerCase() !== "service"
-          && (!bot.activeEngine || bot.activeEngine.toLowerCase() === "openclaw")
-        ));
-        setBots(available);
-        const sourceBot = item.botOwnerUserId === currentUserId
-          ? available.find((bot) => bot.botId === item.botId)
-          : undefined;
-        setBotId(sourceBot?.botId ?? "");
-      })
-      .catch((reason) => {
-        if (active) setError(reason instanceof Error ? reason.message : "测试 Bot 列表加载失败");
-      })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [currentUserId, item.botId, item.botOwnerUserId]);
-
-  const selectedBot = bots.find((bot) => bot.botId === botId);
-  const crossBot = Boolean(botId && (
-    item.botOwnerUserId !== currentUserId || item.botId !== botId
-  ));
-  const submitLabel = grantMode === "persistent"
+  const submitLabel = manual ? "发起修复" : grantMode === "persistent"
     ? "持续授权并创建自动修复任务"
     : "仅授权本次并创建自动修复任务";
 
   return <div className="fixed inset-0 z-[85] flex items-center justify-center bg-gray-950/40 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div role="dialog" aria-modal="true" aria-label="自动修复" className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+    <div role="dialog" aria-modal="true" aria-label={title} className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
       <div className="flex items-start justify-between border-b border-gray-100 px-6 py-5">
-        <div><p className="text-sm font-semibold text-gray-950">自动修复</p><p className="mt-1 text-xs leading-5 text-gray-500">确认测试 Bot 和授权方式后，系统会直接创建进化任务。</p></div>
+        <div><p className="text-sm font-semibold text-gray-950">{title}</p><p className="mt-1 text-xs leading-5 text-gray-500">确认执行目标后创建修复任务。</p></div>
         <button onClick={onClose} className="rounded-lg p-2 text-gray-400 hover:bg-gray-100"><InsightIcon name="close" /></button>
       </div>
       <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
         <section className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
-          <div className="flex items-start gap-3"><span className="mt-0.5 text-blue-700"><InsightIcon name="bot" /></span><div><p className="text-sm font-semibold text-blue-950">只在测试 Bot 上模拟和修改</p><p className="mt-1 text-xs leading-5 text-blue-800">系统会在你选择的测试 Bot 上模拟失败请求和回归请求，并可能修改该测试 Bot 的 Skill、工具约束或其他配置项。服务 Bot 不会出现在列表中，也不会被修改。</p></div></div>
+          <div className="flex items-start gap-3"><span className="mt-0.5 text-blue-700"><InsightIcon name="bot" /></span><div><p className="text-sm font-semibold text-blue-950">仅修复所选的测试 Bot</p><p className="mt-1 text-xs leading-5 text-blue-800">如需变更环境，须另行确认修复方案。服务 Bot 不会出现在列表中，也不会被修改。</p></div></div>
         </section>
 
-        <section>
-          <p className="text-xs font-semibold text-gray-700">测试 Bot</p>
-          <select aria-label="测试 Bot" value={botId} disabled={loading} onChange={(event) => setBotId(event.target.value)} className="mt-2 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-500">
-            <option value="">{loading ? "正在加载测试 Bot…" : "请选择测试 Bot"}</option>
-            {bots.map((bot) => <option key={bot.botId} value={bot.botId}>{bot.botName || bot.displayBotId} · {bot.botId}</option>)}
-          </select>
-          {!loading && bots.length === 0 && !error && <p className="mt-2 text-xs text-amber-700">当前没有可用于自动修复的非服务型 OpenClaw 测试 Bot。</p>}
-          {selectedBot && <p className="mt-2 text-xs text-gray-500">执行目标：<span className="font-mono">{currentUserId} / {selectedBot.botId}</span>{crossBot ? ` · 失败证据来自 ${item.botOwnerUserId} / ${item.botId}` : ""}</p>}
-        </section>
+        <RepairTargetPicker item={item} ownerId={currentUserId} sourceOnly={Boolean(consent)} onChange={setTarget} />
 
-        <section>
+        {manual ? <label className="block text-xs font-semibold text-gray-700">修复方向
+          <textarea className="mt-2 block w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-normal" rows={4}
+            value={repairDirection} onChange={(event) => setRepairDirection(event.target.value)} maxLength={5000} required />
+        </label> : <section>
           <p className="text-xs font-semibold text-gray-700">授权方式</p>
           <p className="mt-1 text-xs leading-5 text-gray-500">必须由你手动选择；默认只授权本次。</p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1260,31 +1219,25 @@ function AutoRepairDialog({
             </label>
           </div>
           <p className={`mt-3 rounded-lg px-3 py-2.5 text-xs leading-5 ${grantMode === "persistent" ? "bg-emerald-50 text-emerald-800" : "bg-gray-50 text-gray-600"}`}>{grantMode === "persistent" ? "持续授权会被保存。后续同类改进项仍需 Admin 批准；批准后可直接进入自动修复和验收，无需再次向你确认。" : "本次任务会记录为仅本次授权，不会留下可供后续自动执行的 Owner 授权。"}</p>
-        </section>
+        </section>}
 
         {error && <p className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{error}</p>}
       </div>
       <div className="flex justify-end gap-2 border-t border-gray-100 px-6 py-4">
         <button onClick={onClose} className="rounded-lg border border-gray-200 px-4 py-2.5 text-xs font-medium text-gray-600 hover:bg-gray-50">取消</button>
-        <button disabled={submitting || loading || !selectedBot} onClick={async () => {
-          if (!selectedBot) return;
+        <button disabled={submitting || !target || (manual && !repairDirection.trim())} onClick={async () => {
+          if (!target) return;
           setSubmitting(true); setError("");
           try {
-            const task = await api.repair.create({
-              agentMode: "openclaw",
-              llmUseDefault: true,
-              taskName: `${item.title.slice(0, 119)} · 自动修复`,
-              symptom: item.title,
-              repairDirection: (item.suggestedAction ?? item.userGuidance ?? "来自 Insight Center 的自动修复项").slice(0, 5000),
-              botId: selectedBot.botId,
-              crossBotConfirmed: crossBot,
-              persistAutoRepairGrant: grantMode === "persistent",
-              insightImprovementId: item.improvementId,
-              insightRequestId: requestId,
-            });
+            const task = await insightApi.repairCreate(item.improvementId, {
+              ...target,
+              repairDirection: manual ? repairDirection.trim() : undefined,
+              persistAutoRepairGrant: !manual && grantMode === "persistent",
+              adminConsentToken: !target.crossBotConfirmed && grantMode === "persistent" ? consent : undefined,
+            }, requestId);
             onCreated(task.taskId);
           } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "自动修复任务创建失败");
+            setError(reason instanceof Error ? reason.message : "修复任务创建失败");
           } finally {
             setSubmitting(false);
           }

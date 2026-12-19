@@ -1,4 +1,5 @@
 // 运行时配置
+import { registerLegacyWorkflowCardFallbacks } from '@/components/Panels/legacyWorkflowCards';
 import { Toaster } from '@/components/ui/sonner';
 import loader from '@monaco-editor/loader';
 import { history } from '@umijs/max';
@@ -33,6 +34,7 @@ import { isBcnDomain } from './utils/platform';
 import { sealExtensions } from '@/capabilities';
 import '@ext';
 sealExtensions();
+registerLegacyWorkflowCardFallbacks();
 
 export { getInitialState, render } from './pages/Bootstrap';
 export { request } from './requestConfig';

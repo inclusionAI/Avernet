@@ -50,7 +50,6 @@ from agentclaw.community.utils.gateway_principal_config import (
 )
 from tests.community.core.apply_engine._fixture_data import build_skill_zip, real_validator
 from tests.community.endpoints.manifest_device_seed import (
-    seed_empty_identity,
     seed_empty_manifest_device,
     seed_empty_default_scope,
 )
@@ -61,6 +60,7 @@ from tests.community.framework import (
     bind_overrides,
     endpoint_test,
 )
+from tests.community.framework.device_seams import install_fake_resolver
 
 
 _OWNER = "manifest-apply-owner"
@@ -70,7 +70,7 @@ _APPLY_ID = "0123456789abcdef0123456789abcdef"
 
 #: Only Script has a nonempty target. The full Manifest also replaces omitted
 #: capabilities with empty targets, so the fixture supplies a real Default
-#: scope for recording platform-policy exclusions.
+#: scope for recording platform-policy exclusions and a reachable test runtime.
 _DOCUMENT = 'schema_version: 1\nscript:\n  body: "echo hello"\n'
 
 
@@ -134,6 +134,7 @@ def _seed_bot_with_manifest(world) -> None:
     seed_empty_manifest_device(world)
     _seed_bot(world)
     seed_empty_default_scope(world, "openclaw")
+    install_fake_resolver(world)
     world.get(BotConfigManifestRepositoryProtocol).upsert(
         env=get_current_env(),
         entity_id=_OWNER,
@@ -596,10 +597,10 @@ def _seed_bot_with_resource_manifest(world) -> None:
     ``test_openapi_resources.py`` installs: through the assembled app is the
     point, not through a real device or a real mirror.
     """
-    seed_empty_identity(world)
     init_principal_verifier_config(_Resolver(), "test-key", strict=False)
     _insert_bot(world)
     seed_empty_default_scope(world, "openclaw")
+    install_fake_resolver(world)
     world.get(BotConfigManifestRepositoryProtocol).upsert(
         env=get_current_env(),
         entity_id=_OWNER,
@@ -659,6 +660,7 @@ def _seed_bot_with_resource_manifest(world) -> None:
     # at that moment, and a fake bound afterwards would never be consulted.
     objects = FakeObjectStore()
     world.injector.binder.bind(AliyunObjectStore, to=objects, scope=singleton)
+    seed_empty_manifest_device(world)
     bind_overrides(
         world,
         ResourceFileService,

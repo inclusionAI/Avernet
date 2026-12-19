@@ -19,7 +19,6 @@ use bcs_app_bot::{BotServiceConfig, BotServiceImpl};
 use bcs_bot::{BotControlPlaneCore, BotCore};
 use bcs_bot_store::memory_authority::MemoryAuthorityEdgeKind;
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore};
-use bcs_friend::FriendCore;
 use bcs_service_api::application::v1::{
     AuthenticatedCaller, AuthenticatedUserIdentity, Bot,
     BotCandidatePurpose, BotPatch, BotService, GetBot, ListBotCandidates,
@@ -71,7 +70,6 @@ impl Fixture {
         let service = BotServiceImpl::new(
             control_plane,
             registry.clone(),
-            Arc::new(FriendCore::memory()),
             Arc::new(bcs_test_support::NoopConnectService),
             RecordingCandidateSearch::empty(),
             BotServiceConfig { env },
@@ -130,28 +128,28 @@ impl BotCandidateSearchCoreService
     async fn search_candidates(
         &self,
         query: bcs_service_api::BotCandidateSearchQuery,
-    ) -> bcs_service_api::BotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<bcs_service_api::BotCandidateSearchCoreResult> {
         self.queries
             .lock()
             .expect("queries")
             .push(query.acting_actor_id);
-        bcs_service_api::BotCandidateSearchCoreResult {
+        Ok(bcs_service_api::BotCandidateSearchCoreResult {
             hits: Vec::new(),
             mode: bcs_service_api::BotCandidateSearchMode::NameFallback,
-        }
+        })
     }
 
     async fn search_candidates_for_legacy(
         &self,
         _query: bcs_service_api::BotCandidateSearchQuery,
-    ) -> bcs_service_api::LegacyBotCandidateSearchCoreResult {
-        bcs_service_api::LegacyBotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<bcs_service_api::LegacyBotCandidateSearchCoreResult> {
+        Ok(bcs_service_api::LegacyBotCandidateSearchCoreResult {
             result: bcs_service_api::BotCandidateSearchCoreResult {
                 hits: Vec::new(),
                 mode: bcs_service_api::BotCandidateSearchMode::NameFallback,
             },
             recommend_response: None,
-        }
+        })
     }
 }
 

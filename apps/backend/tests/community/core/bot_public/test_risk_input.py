@@ -225,11 +225,6 @@ def test_real_collector_does_not_swallow_snapshot_read_failure():
 
     collector = SkillSetMcpCollection()
     collector._reader = MagicMock()
-    collector._bot_repo = MagicMock()
-    collector._bot_repo.get_by_id_and_entity.return_value = BOT
-    collector._reader.active_skill_assets.side_effect = LocalSkillNotFoundError("read failed")
-    # Demonstrates the legacy collector's fallback; risk must avoid it.
-    assert collector._active_skill_assets(entity_id="entity", bot_id="default", user_id="owner") == ()
     collector._reader.active_capabilities.side_effect = LocalSkillNotFoundError("read failed")
     with pytest.raises(LocalSkillNotFoundError, match="read failed"):
         RiskInputBuilder(collector._reader, collector, Identities(), None, None).build(

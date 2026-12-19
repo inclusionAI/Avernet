@@ -275,7 +275,12 @@ export function useBotChat(
     if (!perfOp) return;
     perfOpRef.current = null;
     const grew = chat.messages.length > perfCountAtSend.current;
-    if (grew) perf.markStreamPhase(perfOp, 'completed'); // 流终了相位先于 actionEnd 喂给实现方
+    if (grew) {
+      perf.markStreamPhase(perfOp, 'completed'); // 流终了相位先于 actionEnd 喂给实现方
+      // 最终正文渲染完成（Q0"完整回复"严格口径）：effect 在 DOM commit 后跑，此刻
+      // 末条消息已上屏——先于 actionEnd 喂（终结后传由实现方幂等吞掉）。
+      perf.markBodyRenderComplete(perfOp);
+    }
     perf.actionEnd(perfOp, grew ? 'success' : 'failed', grew ? undefined : 'request');
   }, [chat.isRequesting, perf]);
   const reconnect = async () => {

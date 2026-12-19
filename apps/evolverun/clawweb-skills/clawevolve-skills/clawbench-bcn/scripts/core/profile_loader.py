@@ -21,7 +21,7 @@ def validate_profile(source, strategy="manager-worker"):
     if not isinstance(manifest.get("scopes", "production"), str):
         raise ValueError("Profile scopes must be a comma-separated string")
     bots = manifest.get("bots")
-    if strategy not in ("solo", "manager-worker", "peer-to-peer"):
+    if strategy not in ("solo", "manager-worker", "peer-to-peer", "a2a"):
         raise ValueError("Unsupported execution strategy")
     if not isinstance(bots, list) or not bots:
         raise ValueError("Profile requires members")

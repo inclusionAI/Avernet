@@ -128,6 +128,7 @@ class TodoStageDefinition:
     )
     completion_condition: str = ""
     gate_failure_action: str = "human_intervention"
+    stage_instruction: str = ""
 
 
 @dataclass(frozen=True)

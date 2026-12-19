@@ -44,6 +44,7 @@ __all__ = [
     "FILE_SYNC_PATH",
     "build_manifest_document",
     "derive_skill_sets_from_snapshot",
+    "derive_direct_cli_codes",
 ]
 
 #: The literal ``path`` the serializer writes on the file-sync resources entry.
@@ -63,6 +64,7 @@ def build_manifest_document(
     render_screen_rows: tuple[dict[str, str], ...] = (),
     skill_sets: list[dict[str, Any]] | None = None,
     task_nav: bool = True,
+    direct_cli_codes: tuple[str, ...] | None = None,
 ) -> str:
     """Serialize a source bot's configuration into a manifest config document.
 
@@ -110,7 +112,15 @@ def build_manifest_document(
         "resources": [resources_entry],
         "bot_config": bot_config,
     }
-    if skill_sets is not None:
+    if direct_cli_codes is not None:
+        manifest["capabilities"] = {
+            "clis": [{"cli_code": code} for code in direct_cli_codes],
+            "skill_sets": [
+                row if row["name"] == "default" else {"clis": [], **row}
+                for row in skill_sets or ()
+            ],
+        }
+    elif skill_sets is not None:
         manifest["skill_sets"] = skill_sets
     sources: dict[str, Any] = {
         "from_bot": {
@@ -128,6 +138,16 @@ def build_manifest_document(
     return yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
 
 
+def derive_direct_cli_codes(snapshot: "SkillSetApplySnapshot | None") -> tuple[str, ...] | None:
+    """Select aggregate serialization for a snapshot with market CLI configuration."""
+    if snapshot is None:
+        return None
+    direct = snapshot.direct_cli_codes
+    if direct or snapshot.cli_exclusions or any(group.cli_codes for group in snapshot.sets):
+        return tuple(sorted(direct))
+    return None
+
+
 def derive_skill_sets_from_snapshot(
     snapshot: "SkillSetApplySnapshot | None",
 ) -> list[dict[str, Any]] | None:
@@ -135,9 +155,9 @@ def derive_skill_sets_from_snapshot(
 
     The snapshot is the apply engine's source of truth and covers
     manifest-managed and legacy bots alike. Its ``sets`` tuple carries the
-    ordinary sets and (optionally) one default set row; the default switch is
-    that row's presence — present emits ``{name: default}``, absent means
-    disabled. Skill members are serialized by origin from the snapshot's
+    ordinary sets and (optionally) one default set row. A persisted Default
+    or applicable platform policy can supply the Default reference. Skill
+    members are serialized by origin from the snapshot's
     ``skills`` catalog: center → ``{name, origin: center, skill_uuid}``, repo →
     ``{name, origin: repo, repo_path}``, local → ``{name, origin: local, from:
     from_bot}``; MCP members become ``{server_code}`` rows.
@@ -152,21 +172,37 @@ def derive_skill_sets_from_snapshot(
     ``None`` is returned when the snapshot has no sets at all: the source is a
     brand-new bot and the destination inherits the same baseline.
     """
-    if snapshot is None or not snapshot.sets:
+    if snapshot is None:
         return None
+    if not snapshot.sets:
+        return [{"name": "default"}] if snapshot.scope.platform_default_clis and snapshot.direct_cli_codes else None
     catalog = {int(item["id"]): item for item in snapshot.skills}
     by_uuid = {
         item["skill_uuid"]: item
         for item in snapshot.skills
         if item.get("skill_uuid")
     }
-    default_present = any(item.is_default for item in snapshot.sets)
+    defaults = [item for item in snapshot.sets if item.is_default]
+    default_clis = snapshot.scope.platform_default_clis
+    # Before a Default row exists, the resolver still supplies policy CLIs
+    # and MCPs. Omitting Default from an explicit list asks it to exclude them.
+    default_present = bool(defaults or default_clis or snapshot.platform_default_codes)
+    excluded_clis = default_clis & {code for _, code in snapshot.cli_exclusions}
+    if default_clis:
+        has_skill_or_mcp = any(
+            any((item.id, sid) not in snapshot.skill_exclusions for sid in item.skill_ids)
+            or any((item.id, code) not in snapshot.mcp_exclusions
+                   for code in set(item.mcp_codes) | snapshot.platform_default_codes)
+            for item in defaults
+        )
+        if excluded_clis == default_clis and not has_skill_or_mcp:
+            default_present = False
     result: list[dict[str, Any]] = []
     if default_present:
-        # The default entry carries only ``{name}``. Its presence is the
-        # destination's default switch; listing its members would be rejected by
-        # ``validate_capabilities`` (``unknown_field``).
-        result.append({"name": "default"})
+        default_entry: dict[str, Any] = {"name": "default"}
+        if excluded_clis:
+            default_entry["exclude_clis"] = [{"cli_code": code} for code in sorted(excluded_clis)]
+        result.append(default_entry)
     for group in snapshot.sets:
         if group.is_default:
             continue
@@ -216,6 +252,8 @@ def derive_skill_sets_from_snapshot(
             "skills": skills,
             "mcp": mcp_entries,
         }
+        if group.cli_codes:
+            row["clis"] = [{"cli_code": code} for code in group.cli_codes]
         if group.description:
             row["description"] = group.description
         result.append(row)

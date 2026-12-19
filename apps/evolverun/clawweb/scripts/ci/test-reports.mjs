@@ -61,7 +61,7 @@ export function writeReports(root, output, rows, metadata) {
           suites.push(suite);
         }
       }
-    } catch (error) { row.status = 'ERROR'; row.error = error.message; }
+    } catch (error) { row.status = 'ERROR'; row.error ||= error.message; }
     if (row.status === 'ERROR') {
       suites.push({ '@_name': `${row.name}: CI infrastructure`, '@_tests': 1, '@_errors': 1,
         testcase: { '@_name': 'runner/report error (not a business test)', error: { '#text': row.error || 'Report error' } } });

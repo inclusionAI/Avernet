@@ -158,7 +158,7 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
         doc
     })
     .unwrap();
-    let mut cursor = ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
+    let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
     let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Final, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
         panic!("final is a key event");
     };

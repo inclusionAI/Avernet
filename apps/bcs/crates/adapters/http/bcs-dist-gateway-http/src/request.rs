@@ -3,7 +3,9 @@ use a2a::{
     A2AError, CancelTaskRequest, GetTaskRequest, JsonRpcId, ListTasksRequest, SendMessageRequest,
     SubscribeToTaskRequest,
 };
+use bcs_cell_runtime::{CellHint, InvalidIdentity};
 use serde::{Deserialize, de::IgnoredAny};
+use crate::{GatewayEvent, GatewayMethod, GatewayObserver};
 
 #[derive(Deserialize)]
 pub(crate) struct RpcRequest {
@@ -46,6 +48,13 @@ pub(crate) struct Named<T> {
 }
 
 impl<T> Arguments<T> {
+    fn value(&self) -> Option<&T> {
+        match self {
+            Self::Parsed { params } => Some(&params.value),
+            Self::Invalid(_) => None,
+        }
+    }
+
     pub fn parse(self) -> Result<T, A2AError> {
         match self {
             Self::Parsed { params } => Ok(params.value),
@@ -56,65 +65,60 @@ impl<T> Arguments<T> {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum CellRoute {
-    Home,
-    Cell(String),
-    InvalidIdentity,
-}
-
-/// Parse the same envelope and parameter types as the local adapter. Invalid
-/// envelopes keep its normal error handling when there is no routable identity.
-pub(crate) fn classify_for_cell(body: &[u8]) -> (CellRoute, bool) {
-    let Ok(request) = serde_json::from_slice::<RpcRequest>(body) else {
-        return (CellRoute::Home, false);
-    };
-    let streaming = matches!(request.call, Method::SendStreamingMessage(_) | Method::SubscribeToTask(_));
-    let (identity, task) = match request.call {
-        Method::SendMessage(args) | Method::SendStreamingMessage(args) => {
-            let Ok(request) = args.parse() else { return (CellRoute::Home, streaming) };
-            let message = request.message;
-            match message.task_id {
-                Some(task) => (Some(task), true),
-                None => (message.context_id, false),
+impl Method {
+    pub(crate) fn observe(&self, observer: &GatewayObserver) {
+        let method = match self {
+            Self::SendMessage(_) => GatewayMethod::SendMessage,
+            Self::SendStreamingMessage(_) => GatewayMethod::SendStreamingMessage,
+            Self::GetTask(_) => GatewayMethod::GetTask,
+            Self::SubscribeToTask(_) => GatewayMethod::SubscribeToTask,
+            Self::CancelTask(_) => GatewayMethod::CancelTask,
+            Self::ListTasks(_) => GatewayMethod::ListTasks,
+            Self::Other { .. } => GatewayMethod::Other,
+        };
+        observer.emit(GatewayEvent::Method(method));
+        match self {
+            Self::SendMessage(args) | Self::SendStreamingMessage(args) => {
+                if let Some(request) = args.value() {
+                    observer.identity(request.message.context_id.as_deref(), request.message.task_id.as_deref());
+                }
             }
+            Self::GetTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::SubscribeToTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::CancelTask(args) => observer.identity(None, args.value().map(|request| request.id.as_str())),
+            Self::ListTasks(args) => observer.identity(args.value().and_then(|request| request.context_id.as_deref()), None),
+            Self::Other { .. } => {}
         }
-        Method::GetTask(args) => (args.parse().ok().map(|request| request.id), true),
-        Method::CancelTask(args) => (args.parse().ok().map(|request| request.id), true),
-        Method::SubscribeToTask(args) => (args.parse().ok().map(|request| request.id), true),
-        Method::ListTasks(args) => (args.parse().ok().and_then(|request| request.context_id), false),
-        Method::Other { .. } => (None, false),
-    };
-    let route = identity.map_or(CellRoute::Home, |id| {
-        cell_of(&id, task).map_or(CellRoute::InvalidIdentity, CellRoute::Cell)
-    });
-    (route, streaming)
+    }
 }
 
-fn cell_of(identity: &str, task: bool) -> Option<String> {
-    const MAX_PINNED_ID_BYTES: usize = 200;
-    if identity.len() > MAX_PINNED_ID_BYTES {
-        return None;
-    }
-    let session = if task {
-        let (session, nonce) = identity.rsplit_once('.')?;
-        if !identity_part(nonce) {
-            return None;
-        }
-        session
-    } else {
-        identity
-    };
-    let sid = bcs_dist_model::Sid(session.to_owned());
-    let (_, digits, key) = sid.parts().ok()?;
-    let (cell, nonce) = key.split_once('_')?;
-    if digits.len() > 9 || !identity_part(nonce) || !bcs_cell_runtime::valid_name(cell) {
-        return None;
-    }
-    Some(cell.to_owned())
+pub(crate) enum CellRequest {
+    Route(CellHint, bool),
+    ListTasks { id: JsonRpcId, jsonrpc: String, args: Arguments<ListTasksRequest> },
 }
 
-fn identity_part(part: &str) -> bool {
-    !part.is_empty()
-        && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> Result<CellRequest, InvalidIdentity> {
+    let home = || Ok(CellHint::Home { trusted: None });
+    let Ok(request) = serde_json::from_slice::<RpcRequest>(body) else {
+        return Ok(CellRequest::Route(home()?, false));
+    };
+    request.call.observe(observer);
+    let streaming = matches!(request.call, Method::SendStreamingMessage(_) | Method::SubscribeToTask(_));
+    let hint = match request.call {
+        Method::SendMessage(args) | Method::SendStreamingMessage(args) => match args.parse() {
+            Ok(request) => {
+                let message = request.message;
+                CellHint::from_ids(message.context_id.as_deref(), message.task_id.as_deref())
+            }
+            Err(_) => home(),
+        },
+        Method::GetTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
+        Method::CancelTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
+        Method::SubscribeToTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
+        Method::ListTasks(args) => return Ok(CellRequest::ListTasks {
+            id: request.id, jsonrpc: request.jsonrpc, args,
+        }),
+        Method::Other { .. } => home(),
+    };
+    Ok(CellRequest::Route(hint?, streaming))
 }

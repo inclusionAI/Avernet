@@ -10,6 +10,7 @@
 //! failures surface as service errors, and a caller with no authorized
 //! relation reads no avatar batch at all.
 
+use bcs_edge_permission_store::memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore};
 use super::*;
 use bcs_service_api::application::v1::{AddGroupParticipant, Page, UpdateGroupParticipant};
 use bcs_service_api::types::bot_profile::{AvatarChange, ProfileWrite};
@@ -328,7 +329,8 @@ async fn counting_fixture() -> CountingFixture {
     let (bots_dir, bots) = avatar_backed_core();
     let counting = Arc::new(CountingRegistry::new(bots.clone()));
     let relation = Arc::new(RelationCore::memory());
-    let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let edge_grants = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
     let sessions = Arc::new(SessionManagementServiceImpl::new(
         Arc::new(MemorySessionRepo::new()),
         group_repo.clone(),
@@ -339,7 +341,7 @@ async fn counting_fixture() -> CountingFixture {
         GroupManagement::new(
             groups.clone(),
             bots.clone(),
-            friends.clone(),
+            edge_grants.clone(),
             relation.clone(),
             GroupConfig::default(),
             sessions.clone(),
@@ -353,7 +355,8 @@ async fn counting_fixture() -> CountingFixture {
     let service = GroupServiceImpl::new(
         groups.clone(),
         counting.clone(),
-        friends.clone(),
+        edge_grants.clone(),
+        "dev".to_string(),
         sessions.clone(),
         management,
     )

@@ -12,6 +12,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMention,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import TodoOwnerInput
@@ -43,6 +44,14 @@ class TodoServiceProtocol(Protocol):
     ) -> TodoRecord: ...
 
     @abstractmethod
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read one persisted Todo for trusted runtime compensation.
+
+        Unlike ``get_todo``, this read must not treat the Todo owner as a
+        Human visitor and must not resolve Space membership.
+        """
+
+    @abstractmethod
     def create_todo(
         self,
         *,
@@ -50,7 +59,8 @@ class TodoServiceProtocol(Protocol):
         actor_id: str,
         title: str,
         description: str,
-        bot_id: str,
+        bot_id: str | None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,

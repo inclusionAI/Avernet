@@ -1,0 +1,79 @@
+#![allow(clippy::unwrap_used, reason = "test assertions")]
+mod rig;
+
+use bcs_dist_connector::observer::{ConnectorEvent, DeliveryKind, DispatchResult};
+use bcs_dist_model::FinalDispatchOutcome;
+use rig::*;
+use std::sync::{Arc, Mutex};
+
+#[tokio::test]
+async fn repeated_hints_observe_one_attempt_through_terminal_callback() {
+    let rig = Rig::new().await;
+    let stream = rig.agent.start_stream();
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    let engine = rig.engine();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    assert!(engine.install_observer(move |event| recorded.lock().unwrap().push(event)));
+    let running = engine.clone();
+    let task = tokio::spawn(async move { running.run().await });
+    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    assert_eq!(engine.capacity().active_calls, 1);
+    rig.worker.notify().await;
+    settle().await;
+    assert!(!events.lock().unwrap().iter().any(|event| matches!(event, ConnectorEvent::Dispatch(_))));
+    stream.send(final_event()).unwrap();
+    until("actor stopped", || async { engine.capacity().active_calls == 0 }).await;
+    task.abort();
+    let events = events.lock().unwrap();
+    assert!(events.iter().any(|event| matches!(event, ConnectorEvent::Ownership { partition: 0, .. })));
+    let mut attempts = events.iter().filter_map(|event| match event {
+        ConnectorEvent::Dispatch(attempt) => Some(attempt),
+        _ => None,
+    });
+    let attempt = attempts.next().unwrap();
+    assert_eq!(attempt.did, did());
+    let spec = dispatch_spec(&did());
+    assert_eq!(attempt.trace_id, spec.hop.trace_id);
+    assert_eq!(attempt.timing, spec.hop.timing_at(NOW));
+    assert_eq!(attempt.delivery, DeliveryKind::Live);
+    assert_eq!(attempt.result, DispatchResult::Finished(FinalDispatchOutcome::Completed));
+    assert!(attempt.total >= attempt.claim);
+    assert!(attempt.callback_max.is_some());
+    assert!(attempt.callback_total >= attempt.callback_max);
+    assert_eq!(attempt.chunks, 1);
+    assert!(attempt.downstream.is_none());
+    assert!(attempts.next().is_none());
+}
+
+#[tokio::test]
+async fn abort_reports_once_and_a_failed_observer_cannot_prevent_delivery() {
+    let mut rig = Rig::new().await;
+    rig.config.max_active_calls = 1;
+    let _stream = rig.agent.start_stream();
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    let engine = rig.engine();
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(engine.install_observer(move |event| {
+        if matches!(event, ConnectorEvent::Ownership { .. }) {
+            panic!("observer failed");
+        }
+        let _ = sender.send(event);
+    }));
+    let running = engine.clone();
+    let task = tokio::spawn(async move { running.run().await });
+    until("accepted", || async { rig.phase().await == "accepted" }).await;
+    settle().await;
+    engine.abort().await;
+    task.await.unwrap().unwrap();
+    assert_eq!(engine.capacity().active_calls, 0);
+    let events = events.try_iter().collect::<Vec<_>>();
+    assert!(events.iter().any(|event| matches!(event, ConnectorEvent::AtCapacity)));
+    let results = events.iter().filter_map(|event| match event {
+        ConnectorEvent::Dispatch(attempt) => Some(attempt.result),
+        _ => None,
+    }).collect::<Vec<_>>();
+    assert_eq!(results, [DispatchResult::Cancelled]);
+}

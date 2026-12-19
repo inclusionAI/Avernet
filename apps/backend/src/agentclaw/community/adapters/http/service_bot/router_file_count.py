@@ -1,5 +1,5 @@
 """Read-only current-runtime file-count HTTP adaptation."""
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query
@@ -25,8 +25,10 @@ async def query_file_count(
     path: str = Query(..., min_length=1, max_length=4096, pattern="^[^\\x00]+$"),
     user: AuthenticatedUser = Depends(get_current_user),
     service: FileCountServiceProtocol = Injected(FileCountServiceProtocol),
+    count_mode: Annotated[Literal["raw", "effective"], Query()] = "raw",
+    timeout_seconds: Annotated[float, Query(gt=0, le=120, allow_inf_nan=False)] = 2.0,
 ) -> ApiResponse:
-    query = FileCountQuery(bot_id, entity_id, stage, path, str(uuid4()))
+    query = FileCountQuery(bot_id, entity_id, stage, path, str(uuid4()), count_mode, timeout_seconds)
     try:
         result = await service.query(query, user.staffId, is_admin=user.staffId in super_admin())
         return ApiResponse(success=result["success"], data=result,

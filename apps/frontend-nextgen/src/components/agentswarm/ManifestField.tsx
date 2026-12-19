@@ -47,7 +47,7 @@ export function ManifestField({
    * reference are read-only, but they are not the same thing: one is a stored
    * template, the other is a running Bot's exported configuration.
    */
-  source?: 'definition' | 'bot';
+  source?: 'definition' | 'bot' | 'expert';
   /**
    * For a bot entry: the document the submit will export. A bot entry has no
    * `config_manifest` of its own, so without this the panel would render the
@@ -58,6 +58,9 @@ export function ManifestField({
   onChange: (patch: Partial<AgentDraft>) => void;
 }) {
   const [editorHeight, setEditorHeight] = useState(EDITOR_DEFAULT_HEIGHT);
+  /** A Bot or an expert entry: both render a document the platform exports at
+   * submit, so both reach the read-only branch with no manifest of their own. */
+  const isExternalSource = source === 'bot' || source === 'expert';
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -111,14 +114,14 @@ export function ManifestField({
               unhighlighted block while the tab beside it highlighted, and the two
               read for different documents. A bot entry with nothing in flight yet
               keeps its placeholder until the document lands. */}
-          {(source === 'bot' && !(exportedDocument ?? '').trim()) ? (
+          {(isExternalSource && !(exportedDocument ?? '').trim()) ? (
             <pre className="max-h-[280px] overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 font-mono text-xs leading-5">
-              正在导出该 Bot 的配置…
+              {source === 'expert' ? '正在导出该专家的配置…' : '正在导出该 Bot 的配置…'}
             </pre>
           ) : (
             <YamlCodeEditor
               value={
-                source === 'bot'
+                isExternalSource
                   ? (exportedDocument ?? '')
                   : ((agent.config_manifest ?? '').trim() ||
                     synthesizeManifest(agent.instructions ?? ''))
@@ -129,15 +132,18 @@ export function ManifestField({
               placeholder=""
             />
           )}
-          {source === 'bot' && exportError ? (
+          {isExternalSource && exportError ? (
             <p role="alert" className="m-0 text-xs text-destructive">
-              该 Bot 的配置无法导出：{exportError}
+              {source === 'expert' ? '该专家的配置无法导出：' : '该 Bot 的配置无法导出：'}
+              {exportError}
             </p>
           ) : null}
           <p className="text-xs leading-5 text-muted-foreground">
             {source === 'bot'
               ? '来自我的 Bot，只读。该 Bot 的配置在提交时导出并快照到本次运行，要改行为请修改该 Bot。'
-              : '来自我的 Agent 库，只读。要修改请到「我的 Agent 库」编辑该定义，或改名为新名称另存一份。'}
+              : source === 'expert'
+                ? '来自专家市场，只读。该专家的身份定义在提交时导出并快照到本次运行，要改行为请使用其他专家。'
+                : '来自我的 Agent 库，只读。要修改请到「我的 Agent 库」编辑该定义，或改名为新名称另存一份。'}
           </p>
         </>
       ) : synthesized ? (

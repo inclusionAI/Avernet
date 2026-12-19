@@ -13,6 +13,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { getCurrentEnv } from "./env.js";
 import type { DbType } from "./schema.js";
+import { sqliteApprovalReadyDdl } from "./schema-approval-consumption.js";
 import { ensureSqliteTriggers } from "./db/sqlite-triggers.js";
 import { collectMigrations } from "./db/migrations-registry.js";
 import { runRecoveryBatchVersion, runRecoveryLaunchOriginVersion } from "./schema-run-recovery-batch.js";
@@ -64,8 +65,10 @@ export type ExecResult = {
   insertId?: number;
 };
 
-/** Optional transaction diagnostics; no connection or session policy changes. */
+/** Options for this transaction only; pooled session defaults must not change. */
 export type TransactionOptions = {
+  /** Require one snapshot for all ordinary reads on the acquired connection. */
+  isolation?: "repeatable-read";
   /** Acquisition time, including pool queueing; observer failures never alter the transaction. */
   onConnectionWait?: (milliseconds: number) => void;
 };
@@ -230,6 +233,7 @@ async function runMigrations(db: IDatabase, dbType: DbType, onSqliteDeferred?: (
 
   // Trigger failures are fatal: a missing update trigger must not look ready.
   if (dbType === "sqlite") await ensureSqliteTriggers(db, !sqliteDdlDeferred);
+  if (dbType === "sqlite" && !sqliteDdlDeferred) await db.exec(sqliteApprovalReadyDdl);
   if (!canDdl || schemaDeferred || sqliteDdlDeferred) await assertFlowRunLineageSchema(db);
 }
 

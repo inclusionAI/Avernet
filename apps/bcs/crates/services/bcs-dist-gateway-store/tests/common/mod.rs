@@ -14,7 +14,6 @@ use bcs_service_api::port::repo::distributed::result::{BlobStorePort, ResultStor
 use bcs_store_api::document::DocumentStorePlugin;
 use bcs_store_api::json::{JsonMutation, JsonStorePlugin};
 use bcs_store_api::stream::*;
-use bcs_store_api::zset::{ZAddMode, ZSetEntry, ZSetStorePlugin};
 use bcs_store_api::*;
 use bcs_test_support::store_model::Model;
 use std::collections::{BTreeMap, HashMap};
@@ -77,6 +76,7 @@ pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created
 
 pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Status {
@@ -88,12 +88,14 @@ pub fn status_event(tid: &str, id: EventId, status: TaskStatus) -> OutputEvent {
 
 pub fn text_event(tid: &str, id: EventId, text: &str) -> OutputEvent {
     OutputEvent {
+        hop: Default::default(),
         id,
         tid: Tid(tid.into()),
         body: OutputBody::Artifact {
             source: CorrelationKey("n1".into()),
             artifact_id: ArtifactId("a-1".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update: ArtifactUpdate::Upsert {
                 content: Payload::Inline(serde_json::json!(text)),
             },
@@ -111,20 +113,8 @@ impl FakeWorker {
         Self { model }
     }
 
-    /// What Gateway admission does for a new task: create it and list it.
     pub async fn create(&self, task: &TaskSnapshot) {
         self.publish(task).await;
-        ZSetStorePlugin::add(
-            self.model.as_ref(),
-            &layout().session_tasks(&task.sid).unwrap(),
-            &[ZSetEntry {
-                member: task.tid.0.clone(),
-                score: task.created_at.0 as f64,
-            }],
-            ZAddMode::InsertOnly,
-        )
-        .await
-        .unwrap();
     }
 
     pub async fn append(&self, event: &OutputEvent) {
@@ -277,7 +267,7 @@ pub fn final_record(tid: &str) -> FinalTaskRecord {
         tid: Tid(tid.into()),
         status: TerminalStatus::Completed,
         snapshot: Payload::Inline(serde_json::json!({ "format_version": 1, "units": [
-            { "source": "n1", "artifact_id": "a-1", "class": "output", "content_format": "json", "content": "final" }
+            { "source": "n1", "artifact_id": "a-1", "class": "output", "completion": "completed", "content_format": "json", "content": "final" }
         ] })),
         result: Payload::Inline(serde_json::json!("done")),
         source_commit: CommitSeq(9),
@@ -349,7 +339,6 @@ pub fn fixture_with(tune: impl FnOnce(&mut GatewayStoreConfig)) -> Fixture {
     config.read_grace = Duration::from_millis(60);
     tune(&mut config);
     let reader = StoreTaskReader::new(
-        model.clone(),
         model.clone(),
         stream.clone(),
         results.clone(),
@@ -442,6 +431,7 @@ pub fn session_spec(sid: &str, scope: TaskScope) -> SessionSpec {
 pub fn envelope(tid: &str, input_id: &str, body: InputBody) -> InputEnvelope {
     let digest = bcs_dist_store::identity::digest_json(&serde_json::to_value(&body).unwrap());
     InputEnvelope {
+        hop: Default::default(),
         schema_version: 1,
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),

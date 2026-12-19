@@ -19,6 +19,108 @@ from agentclaw.community.core.task.task_harness.runtime_probe import RuntimeProb
 
 logger = logging.getLogger("task.harness")
 
+
+def _has_accepted_execution_receipt(graph, node: TaskNode) -> bool:
+    """Return True if the current node attempt already reported EXECUTION_RESULT."""
+    if graph is None:
+        return False
+    receipts = (getattr(graph, "extend_props", None) or {}).get(
+        "_relay_report_receipts"
+    ) or {}
+    attempt = int(node.run_info.extend_props.get("harness_retries", 0) or 0)
+    return f"{node.node_id}:EXECUTION_RESULT:{attempt}" in receipts
+
+
+def _extract_message_text(message: dict) -> str:
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts: list[str] = []
+        for item in content:
+            if isinstance(item, dict):
+                text = item.get("text") or item.get("content")
+                if isinstance(text, str) and text.strip():
+                    parts.append(text.strip())
+            elif isinstance(item, str) and item.strip():
+                parts.append(item.strip())
+        return "\n".join(parts).strip()
+    return ""
+
+
+async def _extract_fallback_reply_text(
+    runtime_probe, node: TaskNode, result: RuntimeProbeResult
+) -> str | None:
+    """Best-effort read of the Bot's latest reply text for fallback convergence."""
+    if runtime_probe is None:
+        return None
+    props = node.run_info.extend_props or {}
+    session_id = str(props.get("session_id") or "").strip()
+    if not session_id:
+        return None
+    group_id = str(props.get("group_id") or "").strip()
+    try:
+        if group_id and getattr(runtime_probe, "_bcs", None) is not None:
+            bcs = runtime_probe._bcs
+            group = await bcs.get_group(group_id)
+            caller_bearer = runtime_probe._group_bearer(
+                group_id=group_id,
+                group=group if isinstance(group, dict) else None,
+                node=node,
+            )
+            messages = await bcs.get_session_messages(
+                session_id, limit=50, caller_bearer=caller_bearer
+            )
+            if isinstance(messages, list):
+                driver = (
+                    str(
+                        (group or {}).get("driver_bot_id")
+                        or (group or {}).get("driver_bot")
+                        or ""
+                    ).strip()
+                    if isinstance(group, dict)
+                    else ""
+                )
+                target_run_id = str((result.detail or {}).get("run_id") or "").strip()
+                candidates = [
+                    m
+                    for m in messages
+                    if isinstance(m, dict)
+                    and (not driver or (m.get("sender") or m.get("sender_id")) == driver)
+                    and (not target_run_id or str(m.get("run_id") or "") == target_run_id)
+                    and _extract_message_text(m)
+                ]
+                if not candidates:
+                    candidates = [
+                        m
+                        for m in messages
+                        if isinstance(m, dict)
+                        and m.get("role") == "assistant"
+                        and _extract_message_text(m)
+                    ]
+                if candidates:
+                    return _extract_message_text(candidates[-1])
+        elif getattr(runtime_probe, "_bot", None) is not None:
+            messages = await runtime_probe._bot.get_session_messages(
+                session_id, limit=20
+            )
+            if isinstance(messages, list):
+                for message in reversed(messages):
+                    if (
+                        isinstance(message, dict)
+                        and message.get("role") == "assistant"
+                        and _extract_message_text(message)
+                    ):
+                        return _extract_message_text(message)
+    except Exception as exc:  # noqa: BLE001 observational read cannot block convergence
+        logger.debug(
+            "[task][harness] fallback reply read skipped task=%s node=%s: %s",
+            node.task_id,
+            node.node_id,
+            exc,
+        )
+    return None
+
 async def monitor_relay_runtime(
     self,
     task_id: str,
@@ -107,6 +209,15 @@ async def monitor_relay_runtime(
         current.pop("terminal_failure_generation", None)
     if now < current.get("resume_quiet_until", 0.0):
         return None
+    task_loop_uninstalled_fallback = False
+    if node.run_info.extend_props.get("task_loop_skill_installed") is False:
+        try:
+            graph_snapshot = self._graph.query_task_dashboard(task_id)
+        except Exception:  # noqa: BLE001
+            graph_snapshot = None
+        task_loop_uninstalled_fallback = not _has_accepted_execution_receipt(
+            graph_snapshot, node
+        )
     terminal_success_elapsed = 0.0
     if current.get("terminal_success_observed_at") is not None:
         terminal_success_elapsed = max(0.0, now - float(current["terminal_success_observed_at"]))
@@ -142,6 +253,83 @@ async def monitor_relay_runtime(
         if now - previous_failure[1] < self._interval:
             return None
         detail.update(observation)
+
+    if task_loop_uninstalled_fallback:
+        converge_status: Status | None = None
+        converge_reason: str | None = None
+        output_text: str | None = None
+        if result.state == "terminal_success":
+            converge_status = Status.SUCCESS
+            converge_reason = "task_loop_uninstalled_fallback_completed"
+            output_text = await _extract_fallback_reply_text(
+                self._runtime_probe, node, result
+            )
+        elif result.state == "terminal_failed":
+            failure_since = current.get("terminal_failure_observed_at", now)
+            failure_seconds = max(0.0, now - failure_since)
+            detail["terminal_failure_elapsed_seconds"] = failure_seconds
+            if confirmed_group_failure or failure_seconds >= (
+                self._active_no_progress_max_cycles * self._runtime_probe_threshold
+            ):
+                converge_status = Status.HUNG
+                converge_reason = "task_loop_uninstalled_fallback_runtime_failed"
+        elif elapsed >= sla:
+            converge_status = Status.HUNG
+            converge_reason = "task_loop_uninstalled_fallback_sla_timeout"
+
+        if converge_status is None:
+            logger.info(
+                "[task][harness] task-loop uninstalled fallback observing without resume "
+                "task=%s node=%s state=%s status=%s source=%s elapsed=%.0fs sla=%.0fs",
+                task_id, node.node_id, result.state, result.status, result.source,
+                elapsed, sla,
+            )
+            return None
+
+        converged = self._graph.complete_relay_fallback_node(
+            task_id,
+            node.node_id,
+            status=converge_status,
+            output_text=output_text,
+            progress_reason=(
+                converge_reason if converge_status == Status.SUCCESS else None
+            ),
+            failure_reason=(
+                converge_reason if converge_status == Status.HUNG else None
+            ),
+            extend_props_patch={
+                "harness_probe": {
+                    **detail,
+                    "reason": converge_reason,
+                    "elapsed_seconds": elapsed,
+                    "sla_seconds": sla,
+                    "terminal_reason": converge_reason,
+                }
+            },
+        )
+        if converged is not None:
+            with self._lock:
+                self._dispatched_at.pop(key, None)
+                self._runtime_seen.pop(key, None)
+            self.unregister(task_id)
+            emit_relay_resume_trajectory(
+                self._task_context_service,
+                task_id,
+                node,
+                attempt=attempts,
+                reason=converge_reason or "",
+                channel=None,
+                error_msg=(
+                    converge_reason if converge_status == Status.HUNG else None
+                ),
+                terminal=True,
+            )
+            logger.info(
+                "[task][harness] task-loop uninstalled fallback converged "
+                "task=%s node=%s status=%s reason=%s",
+                task_id, node.node_id, converge_status.value, converge_reason,
+            )
+        return None
 
     if result.state == "terminal_failed":
         current["terminal_success_observed_at"] = None
@@ -270,7 +458,6 @@ async def monitor_relay_runtime(
                         )
             resumed = await self._relay_recovery.resume(
                 node,
-                resume_step=resume_step,
                 abort_before_resume_run_id=abort_before_resume_run_id,
             )
             channel = resumed.channel

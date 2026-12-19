@@ -138,25 +138,75 @@ class LocalSkillSecurityObservationRepository(
                 return None
             if latest.handoff_stage == "DELETED":
                 return _identity(latest)
-            deleted = ObservationRow(
-                observation_id=str(uuid4()),
-                upload_order=int(latest.upload_order) + 1,
-                provider_skill_id=latest.provider_skill_id,
-                skill_id=skill_id, incarnation_id=latest.incarnation_id,
-                owner_id=owner_id, bot_id=bot_id,
-                creator_id=latest.creator_id, modifier_id=actor_id,
-                name=latest.name, description=latest.description,
-                sha256=latest.sha256, snapshot_ref=latest.snapshot_ref,
-                handoff_stage="DELETED", observation_committed=1,
-                snapshot_verified=latest.snapshot_verified,
-                processing_status="SKIPPED",
-                sync_status="PENDING",
-                external_artifact_json=None,
-                avernet_tenant=tenant, env=env,
-            )
+            deleted = self._deletion_row(latest, tenant=tenant, actor_id=actor_id)
             session.add(deleted)
             session.flush()
             return _identity(deleted)
+
+    def record_assets_deleted(
+        self, *, env: str, bot_id: str, owner_id: str,
+        skill_ids: frozenset[int], actor_id: str,
+    ) -> dict[int, LocalSkillSecurityIdentity]:
+        if not skill_ids:
+            return {}
+        for attempt in range(3):
+            try:
+                return self._record_assets_deleted_once(
+                    env=env, bot_id=bot_id, owner_id=owner_id,
+                    skill_ids=skill_ids, actor_id=actor_id,
+                )
+            except IntegrityError as exc:
+                if attempt == 2 or not _upload_order_conflict(exc):
+                    raise
+        raise AssertionError("unreachable upload-order retry state")
+
+    def _record_assets_deleted_once(
+        self, *, env: str, bot_id: str, owner_id: str,
+        skill_ids: frozenset[int], actor_id: str,
+    ) -> dict[int, LocalSkillSecurityIdentity]:
+        tenant = get_current_avernet_tenant()
+        with self._db.transactional_orm_session() as session:
+            scoped = session.query(ObservationRow).filter_by(
+                avernet_tenant=tenant, env=env, bot_id=bot_id, owner_id=owner_id,
+            ).filter(ObservationRow.skill_id.in_(skill_ids))
+            latest = scoped.with_entities(
+                ObservationRow.skill_id,
+                func.max(ObservationRow.upload_order).label("upload_order"),
+            ).group_by(ObservationRow.skill_id).subquery()
+            rows = scoped.join(
+                latest,
+                (ObservationRow.skill_id == latest.c.skill_id)
+                & (ObservationRow.upload_order == latest.c.upload_order),
+            ).order_by(ObservationRow.skill_id).all()
+            result = {}
+            for row in rows:
+                if row.handoff_stage != "DELETED":
+                    row = self._deletion_row(row, tenant=tenant, actor_id=actor_id)
+                    session.add(row)
+                result[row.skill_id] = row
+            session.flush()
+            return {skill_id: _identity(row) for skill_id, row in result.items()}
+
+    @staticmethod
+    def _deletion_row(
+        latest: ObservationRow, *, tenant: str, actor_id: str,
+    ) -> ObservationRow:
+        return ObservationRow(
+            observation_id=str(uuid4()),
+            upload_order=int(latest.upload_order) + 1,
+            provider_skill_id=latest.provider_skill_id,
+            skill_id=latest.skill_id, incarnation_id=latest.incarnation_id,
+            owner_id=latest.owner_id, bot_id=latest.bot_id,
+            creator_id=latest.creator_id, modifier_id=actor_id,
+            name=latest.name, description=latest.description,
+            sha256=latest.sha256, snapshot_ref=latest.snapshot_ref,
+            handoff_stage="DELETED", observation_committed=1,
+            snapshot_verified=latest.snapshot_verified,
+            processing_status="SKIPPED",
+            sync_status="PENDING",
+            external_artifact_json=None,
+            avernet_tenant=tenant, env=latest.env,
+        )
 
     def ensure_for_asset(
         self, *, env: str, bot_id: str, owner_id: str, skill_id: int,

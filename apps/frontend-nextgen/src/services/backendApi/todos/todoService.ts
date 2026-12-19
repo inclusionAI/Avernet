@@ -1,10 +1,10 @@
 import type {
   BotTeamDetail,
   BotTeamRecord,
+  CompleteTodoStageReviewInput,
   CreateTodoAutoImportRuleInput,
   CreateTodoInput,
   CreateTodoInteractionInput,
-  CompleteTodoStageReviewInput,
   CreateTodoProductInteractionInput,
   DimaImportResult,
   ImportDimaTodosInput,
@@ -28,39 +28,40 @@ import type {
 import { BackendRequestError } from '../httpClient';
 import { isEnvelopeSuccess, type BackendApiEnvelope, type BackendApiPage } from '../types';
 import {
-  createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   archiveBotTeam,
+  cancelTodo as cancelTodoRequest,
   cancelTodoProductInteraction as cancelTodoProductInteractionRequest,
   completeTodoStageReview as completeTodoStageReviewRequest,
-  createTodo,
   createBotTeam,
+  createTodo,
+  createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   createTodoInteraction,
   createTodoProductInteraction,
   downloadTodoArtifactContent as downloadTodoArtifactContentRequest,
-  listTodoProductInteractions,
-  getTodo,
   getBotTeam,
+  getTodo,
   getTodoProgress,
   getTodoSourceDraft,
+  importDimaTodos,
+  listBotTeams,
   listTodoArtifacts,
+  listTodoAutoImportRules,
   listTodoEvents,
   listTodoInteractions,
+  listTodoProductInteractions,
   listTodos,
   listTodoSourceProjects,
   listTodoSourceWorkItems,
-  listTodoAutoImportRules,
-  listBotTeams,
   listTodoSpaces,
   runTodo,
   submitTodoAcceptance,
   TODO_ENDPOINTS,
-  updateTodoAutoImportRule as updateTodoAutoImportRuleRequest,
   updateBotTeam,
-  importDimaTodos,
+  updateTodoAutoImportRule as updateTodoAutoImportRuleRequest,
   type BotTeamDetailDto,
   type BotTeamRecordDto,
-  type TodoAutoImportRuleDto,
   type TodoArtifactDto,
+  type TodoAutoImportRuleDto,
   type TodoDto,
   type TodoEventDto,
   type TodoProductInteractionDto,
@@ -166,14 +167,8 @@ export async function loadTodo(todoId: string): Promise<TodoRecord> {
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.detail(todoId)));
 }
 
-export async function loadBotTeams(
-  spaceId: number,
-  status?: 'active' | 'archived',
-): Promise<BotTeamPage> {
-  const data = unwrap<BackendApiPage<BotTeamRecordDto>>(
-    await listBotTeams(spaceId, status),
-    TODO_ENDPOINTS.botTeams,
-  );
+export async function loadBotTeams(spaceId: number, status?: 'active' | 'archived'): Promise<BotTeamPage> {
+  const data = unwrap<BackendApiPage<BotTeamRecordDto>>(await listBotTeams(spaceId, status), TODO_ENDPOINTS.botTeams);
   const items = Array.isArray(data.items) ? data.items.map(mapBotTeamRecordDto) : [];
   return {
     items,
@@ -184,15 +179,11 @@ export async function loadBotTeams(
 }
 
 export async function loadBotTeam(botTeamId: string): Promise<BotTeamDetail> {
-  return mapBotTeamDetailDto(
-    unwrap<BotTeamDetailDto>(await getBotTeam(botTeamId), TODO_ENDPOINTS.botTeam(botTeamId)),
-  );
+  return mapBotTeamDetailDto(unwrap<BotTeamDetailDto>(await getBotTeam(botTeamId), TODO_ENDPOINTS.botTeam(botTeamId)));
 }
 
 export async function addBotTeam(input: SaveBotTeamInput & { spaceId: number }): Promise<BotTeamDetail> {
-  return mapBotTeamDetailDto(
-    unwrap<BotTeamDetailDto>(await createBotTeam(input), TODO_ENDPOINTS.botTeams),
-  );
+  return mapBotTeamDetailDto(unwrap<BotTeamDetailDto>(await createBotTeam(input), TODO_ENDPOINTS.botTeams));
 }
 
 export async function saveBotTeam(botTeamId: string, input: SaveBotTeamInput): Promise<BotTeamDetail> {
@@ -212,10 +203,9 @@ export async function importTodoDimaItems(input: ImportDimaTodosInput): Promise<
   return (Array.isArray(data.items) ? data.items : []).map(mapDimaImportResultDto);
 }
 
-
 export async function loadTodoProgress(
   todoId: string,
-  options?: { expandedStageCode?: string; messageLimit?: number }
+  options?: { expandedStageCode?: string; messageLimit?: number },
 ): Promise<TodoProgress> {
   const response = await getTodoProgress(todoId, options);
   return mapTodoProgressDto(unwrap(response, TODO_ENDPOINTS.progress(todoId)));
@@ -229,6 +219,11 @@ export async function addTodo(input: CreateTodoInput): Promise<TodoRecord> {
 export async function acceptTodo(todoId: string, input: TodoAcceptanceInput): Promise<TodoRecord> {
   const response = await submitTodoAcceptance(todoId, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.acceptance(todoId)));
+}
+
+export async function cancelTodo(todoId: string, reason?: string): Promise<TodoRecord> {
+  const response = await cancelTodoRequest(todoId, reason);
+  return mapTodoDto(unwrap(response, TODO_ENDPOINTS.cancel(todoId)));
 }
 
 export async function loadTodoInteractions(todoId: string): Promise<TodoEvent[]> {
@@ -260,12 +255,7 @@ export async function completeTodoStageReview(
   idempotencyKey: string,
   input: CompleteTodoStageReviewInput,
 ): Promise<TodoRecord> {
-  const response = await completeTodoStageReviewRequest(
-    todoId,
-    stageInstanceId,
-    idempotencyKey,
-    input,
-  );
+  const response = await completeTodoStageReviewRequest(todoId, stageInstanceId, idempotencyKey, input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.stageComplete(todoId, stageInstanceId)));
 }
 
@@ -274,10 +264,7 @@ export async function addTodoProductInteraction(
   input: CreateTodoProductInteractionInput,
 ): Promise<TodoProductInteraction> {
   const path = TODO_ENDPOINTS.productInteractions(todoId);
-  const data = unwrap<TodoProductInteractionDto>(
-    await createTodoProductInteraction(todoId, input),
-    path,
-  );
+  const data = unwrap<TodoProductInteractionDto>(await createTodoProductInteraction(todoId, input), path);
   return mapTodoProductInteractionDto(data);
 }
 
@@ -322,7 +309,8 @@ export function downloadTodoArtifactContent(
 }
 
 function positiveInteger(value: unknown, path: string, response: unknown): number {
-  const parsed = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
+  const parsed =
+    typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : Number.NaN;
   if (!Number.isInteger(parsed) || parsed <= 0) {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', response);
   }
@@ -368,14 +356,19 @@ function mapSourceProject(dto: TodoSourceProjectDto, path: string): TodoSourcePr
 }
 
 function mapSourceWorkItem(dto: TodoSourceWorkItemDto, path: string): TodoSourceWorkItem {
-  return {
+  const workItem: TodoSourceWorkItem = {
     id: requiredText(dto.id, path, dto),
     projectId: requiredText(dto.project_id, path, dto),
     category: sourceCategory(dto.category, path, dto),
     title: requiredText(dto.title, path, dto),
-    status: typeof dto.status === 'string' && dto.status.trim() ? dto.status : undefined,
-    updatedAt: typeof dto.updated_at === 'string' && dto.updated_at.trim() ? dto.updated_at : undefined,
+    alreadyImported: dto.already_imported === true,
   };
+  if (typeof dto.status === 'string' && dto.status.trim()) workItem.status = dto.status;
+  if (typeof dto.updated_at === 'string' && dto.updated_at.trim()) workItem.updatedAt = dto.updated_at;
+  if (typeof dto.priority_name === 'string' && dto.priority_name.trim()) workItem.priorityName = dto.priority_name;
+  if (typeof dto.source_url === 'string' && dto.source_url.trim()) workItem.sourceUrl = dto.source_url;
+  if (typeof dto.created_at === 'string' && dto.created_at.trim()) workItem.createdAt = dto.created_at;
+  return workItem;
 }
 
 function mapSourceDraft(dto: TodoSourceDraftDto, path: string): TodoSourceDraft {
@@ -402,9 +395,7 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
   if (!Array.isArray(dto.source_container_ids) || dto.source_container_ids.length === 0) {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
   }
-  const sourceContainerIds = dto.source_container_ids.map((item) =>
-    requiredText(item, path, dto),
-  );
+  const sourceContainerIds = dto.source_container_ids.map((item) => requiredText(item, path, dto));
   if (dto.status !== 'enabled' && dto.status !== 'disabled') {
     throw invalidResponse(path, 'Dima 自动导入规则响应无效', dto);
   }
@@ -420,14 +411,13 @@ function mapAutoImportRule(dto: TodoAutoImportRuleDto, path: string): TodoAutoIm
     filterText: requiredText(dto.filter_text, path, dto),
     botId: requiredText(dto.bot_id, path, dto),
     schedulerBotId:
-      typeof dto.scheduler_bot_id === 'string' && dto.scheduler_bot_id.trim()
-        ? dto.scheduler_bot_id
-        : undefined,
+      typeof dto.scheduler_bot_id === 'string' && dto.scheduler_bot_id.trim() ? dto.scheduler_bot_id : undefined,
     triggerIntervalSeconds: positiveInteger(dto.trigger_interval_seconds, path, dto),
     scheduleType,
     cronExpression: requiredText(dto.cron_expression, path, dto),
     timeoutSecs: positiveInteger(dto.timeout_secs, path, dto),
     status: dto.status,
+    createdBy: requiredText(dto.created_by, path, dto),
     cursorUpdatedAt:
       typeof dto.cursor_updated_at === 'string' && dto.cursor_updated_at.trim() ? dto.cursor_updated_at : undefined,
     createdAt: requiredText(dto.created_at, path, dto),
@@ -440,9 +430,12 @@ export async function loadTodoSourceProjects(): Promise<TodoSourceProject[]> {
   return unwrap(await listTodoSourceProjects(), path).map((item) => mapSourceProject(item, path));
 }
 
-export async function loadTodoSourceWorkItems(projectId: string, query?: string): Promise<TodoSourceWorkItem[]> {
+export async function loadTodoSourceWorkItems(
+  projectId: string,
+  options: { spaceId: number; query?: string },
+): Promise<TodoSourceWorkItem[]> {
   const path = TODO_ENDPOINTS.dimaWorkItems(projectId);
-  return unwrap(await listTodoSourceWorkItems(projectId, query), path).map((item) => mapSourceWorkItem(item, path));
+  return unwrap(await listTodoSourceWorkItems(projectId, options), path).map((item) => mapSourceWorkItem(item, path));
 }
 
 export async function loadTodoSourceDraft(projectId: string, workItemId: string): Promise<TodoSourceDraft> {
@@ -453,7 +446,10 @@ export async function loadTodoSourceDraft(projectId: string, workItemId: string)
 const AUTO_IMPORT_RULES_PATH = TODO_ENDPOINTS.dimaAutoImportRules;
 
 export async function createTodoAutoImportRule(input: CreateTodoAutoImportRuleInput): Promise<TodoAutoImportRule> {
-  return mapAutoImportRule(unwrap(await createTodoAutoImportRuleRequest(input), AUTO_IMPORT_RULES_PATH), AUTO_IMPORT_RULES_PATH);
+  return mapAutoImportRule(
+    unwrap(await createTodoAutoImportRuleRequest(input), AUTO_IMPORT_RULES_PATH),
+    AUTO_IMPORT_RULES_PATH,
+  );
 }
 
 export async function loadTodoAutoImportRules(spaceId: number): Promise<TodoAutoImportRule[]> {

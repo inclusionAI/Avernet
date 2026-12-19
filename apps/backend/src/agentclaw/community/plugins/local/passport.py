@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.impl_registry import Flavor, Mode, plugin_impl
 from agentclaw.community.plugin_api.passport import (
@@ -30,9 +31,11 @@ logger = get_logger()
 class LocalPassportPlugin(MockSeam, PassportPlugin):
     """Local Mock 实现 —— 不代表 AgentPass 真集成。
 
-    所有写操作仅打日志、apply_*/query_* 返回 mock token，**不**向 tcauthmng/AgentPass
-    发任何请求。本地无法验证 AgentPass 端真实写入/生效；admin 同步的真实回执只能 prod 验证。
+    Passport 使用 mock token 和进程内 CLI scope，CLI 更新可供后续查询回读。
     """
+
+    def __init__(self) -> None:
+        self._cli_scopes: dict[tuple[str, str, str], list[CliItem]] = {}
 
     def update_passport(
         self,
@@ -81,6 +84,16 @@ class LocalPassportPlugin(MockSeam, PassportPlugin):
             user_id,
             len(mcp_items),
         )
+
+    def update_cli_identity_to_agent_principal(
+        self,
+        *,
+        bot_id: str,
+        user_id: str,
+        cli_items: list[CliItem],
+    ) -> None:
+        _, normalized = unpack_resource_scope({"cli_items": cli_items, "cli_only": True})
+        self._cli_scopes[get_current_avernet_tenant(), bot_id, user_id] = normalized
 
     def apply_first_agent_passport(
         self,
@@ -219,6 +232,7 @@ class LocalPassportPlugin(MockSeam, PassportPlugin):
         )
 
     def destroy_passport(self, bot_id: str, owner_workno: str) -> None:
+        self._cli_scopes.pop((get_current_avernet_tenant(), bot_id, owner_workno), None)
         logger.info(
             "[LocalPassportUpdate] destroy_passport: bot_id=%s, owner_workno=%s",
             bot_id,
@@ -288,7 +302,9 @@ class LocalPassportPlugin(MockSeam, PassportPlugin):
             "engine_type": None,
             "access_mode": None,
             "mcps": [],
-            "clis": [],
+            "clis": [
+                dict(item) for item in self._cli_scopes.get((get_current_avernet_tenant(), bot_id, owner_workno), ())
+            ],
             "skills": [],
             "certificate_url": None,
             "admins": [],

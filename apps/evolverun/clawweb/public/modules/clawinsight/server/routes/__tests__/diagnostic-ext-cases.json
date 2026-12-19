@@ -1,0 +1,253 @@
+[
+  {
+    "id": "absent",
+    "valid": true,
+    "eventPatch": {}
+  },
+  {
+    "id": "usage-only",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        }
+      }
+    }
+  },
+  {
+    "id": "measured",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 99
+        }
+      }
+    }
+  },
+  {
+    "id": "measured-unknown-usage",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": null,
+          "output_tokens": null
+        },
+        "context": {
+          "input_chars": 99
+        }
+      }
+    }
+  },
+  {
+    "id": "zero",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 0
+        }
+      }
+    }
+  },
+  {
+    "id": "unknown",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": null
+        }
+      }
+    }
+  },
+  {
+    "id": "max-safe",
+    "valid": true,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 9007199254740991
+        }
+      }
+    }
+  },
+  {
+    "id": "negative",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": -1
+        }
+      }
+    }
+  },
+  {
+    "id": "string",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": "99"
+        }
+      }
+    }
+  },
+  {
+    "id": "boolean",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": true
+        }
+      }
+    }
+  },
+  {
+    "id": "fraction",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 0.5
+        }
+      }
+    }
+  },
+  {
+    "id": "overflow",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 9007199254740992
+        }
+      }
+    }
+  },
+  {
+    "id": "null-extension",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": null
+    }
+  },
+  {
+    "id": "missing-usage",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "context": {
+          "input_chars": 1
+        }
+      }
+    }
+  },
+  {
+    "id": "missing-token",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": null
+        }
+      }
+    }
+  },
+  {
+    "id": "empty-context",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {}
+      }
+    }
+  },
+  {
+    "id": "null-context",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": null
+      }
+    }
+  },
+  {
+    "id": "unknown-context-field",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "context": {
+          "input_chars": 1,
+          "text": "synthetic"
+        }
+      }
+    }
+  },
+  {
+    "id": "unknown-extension-field",
+    "valid": false,
+    "eventPatch": {
+      "diagnosticExt": {
+        "usage": {
+          "input_tokens": 50,
+          "output_tokens": 12
+        },
+        "input_chars": 1
+      }
+    }
+  }
+]

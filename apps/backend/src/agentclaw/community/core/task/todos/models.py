@@ -11,7 +11,7 @@ from agentclaw.community.core.task.todos.source_models import TodoSourceImportMo
 
 MAX_TODO_ID_LENGTH = 64
 MAX_TITLE_LENGTH = 200
-MAX_DESCRIPTION_LENGTH = 4_000
+MAX_DESCRIPTION_LENGTH = 1_000_000
 MAX_BOT_ID_LENGTH = 256
 MAX_BOT_NAME_LENGTH = 256
 MAX_ACCEPTANCE_ID_LENGTH = 64
@@ -26,6 +26,11 @@ MAX_ARTIFACT_URL_LENGTH = 2_048
 MAX_ACTOR_ID_LENGTH = 256
 MAX_ACTOR_NAME_LENGTH = 256
 MAX_INTERACTION_MENTIONS = 20
+
+
+class TodoMode(StrEnum):
+    MANUAL = "manual"
+    PLATFORM_AUTO = "platform_auto"
 
 
 class TodoStatus(StrEnum):
@@ -105,7 +110,10 @@ class TodoRecord:
     product_collet_id: int | None = None
     source_type: TodoSourceType = "manual"
     source_import_mode: TodoSourceImportMode | None = None
+    source_metadata: dict[str, str] = field(default_factory=dict)
+    source_url: str | None = None
     completed_at: datetime | None = None
+    mode: TodoMode = TodoMode.MANUAL
 
 
 @dataclass(frozen=True)

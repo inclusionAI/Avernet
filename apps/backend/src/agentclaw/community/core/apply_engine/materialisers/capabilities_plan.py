@@ -81,9 +81,13 @@ def build_plan(resolved: Resolved) -> CapabilityPlan:
     set_write = False
     change = resolved.default_change
     default_changed = any(
-        (change.add_skills, change.remove_skills, change.add_mcps, change.remove_mcps)
+        (
+            change.add_skills, change.remove_skills,
+            change.add_mcps, change.remove_mcps,
+            change.add_clis, change.remove_clis,
+        )
     )
-    default_removed = bool(change.add_skills or change.add_mcps)
+    default_removed = bool(change.add_skills or change.add_mcps or change.add_clis)
     if target.skill_sets is not None:
         existing = {s.name: s for s in snapshot.sets if not s.is_default}
         remove_sets = tuple(sorted(set(existing) - {s.name for s in resolved.sets}))
@@ -133,6 +137,7 @@ def build_plan(resolved: Resolved) -> CapabilityPlan:
                 and current_keys == {s.key for s in group.skills}
                 and len(current_keys) == len(current.skill_ids)
                 and set(current.mcp_codes) == set(group.mcp)
+                and set(current.cli_codes) == set(group.clis)
             )
             outcome = "unchanged" if same else ("updated" if current else "created")
             # Local content replacement remains a durable operation despite equal membership.
@@ -213,6 +218,18 @@ def build_plan(resolved: Resolved) -> CapabilityPlan:
                 )
             else:
                 removals.append("mcp/" + code)
+    set_write |= bool(change.add_clis or change.remove_clis)
+    if target.clis is not None:
+        declared = {entry.cli_code for entry in target.clis.entries}
+        current = snapshot.direct_cli_codes
+        for code in sorted(declared):
+            exists = code in current
+            entries.append(
+                PlannedEntry(Intent("clis/" + code), "unchanged" if exists else "created", requires_write=not exists)
+            )
+        removed_clis = current - declared
+        removals.extend("clis/" + code for code in removed_clis)
+        set_write |= bool(current ^ declared)
     removal_writes = set(removals) | {"mcp/" + code for code in remove_mcps}
     # Empty targets with exclusion-only effects still need write even without rows.
     if set_write and not removal_writes and not any(e.requires_write for e in entries):

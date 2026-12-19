@@ -1,6 +1,10 @@
 import { normalizeHumanUserId } from '@/domain/userIdentity';
 import type { ChatMessage } from '@tc-chat/core';
 
+// The SDK uses sender.maxWidth as an assistant width, not merely a maximum.
+// Keep the desktop reading width without pushing inline cards beyond a narrow chat.
+export const CHAT_MESSAGE_MAX_WIDTH = 'min(48rem, 100%)';
+
 /**
  * 仅用于人类消息发送者展示的标识归一化：human_123 与 user_id=123 视为同一位用户。
  * Bot 复合 ID 不参与 human 匹配，不修改消息 DTO 或领域模型。

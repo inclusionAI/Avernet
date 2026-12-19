@@ -56,6 +56,35 @@ function isOwnedByCurrentUser(ownerId: string | undefined, currentUserId: string
 }
 
 export const botSkillService = {
+  async listCommandSkills(bot: ChatBotView, userId: string): Promise<DomainResult<BotSkillView[]>> {
+    const skills = new Map<string, BotSkillView>();
+    const pageSize = 100;
+    let received = 0;
+    try {
+      for (let page = 1; page <= 100; page++) {
+        const { data } = await listBotSkillsByBot(bot.realBotId, {
+          user_id: resolveUserId(userId),
+          owner_id: bot.ownerId,
+          page,
+          page_size: pageSize,
+        });
+        if (!Array.isArray(data?.items)) throw new Error('技能列表响应不完整');
+        for (const skill of data.items) {
+          if (skill.skill_id && !skills.has(skill.skill_id)) skills.set(skill.skill_id, toView(skill));
+        }
+        received += data.items.length;
+        if (typeof data.total === 'number' && received < data.total && !data.items.length) {
+          throw new Error('技能列表响应不完整');
+        }
+        if (!data.items.length || (typeof data.total === 'number' ? received >= data.total : data.items.length < pageSize)) {
+          return { ok: true, data: [...skills.values()] };
+        }
+      }
+      throw new Error('技能列表过长，未能加载完整');
+    } catch (err) {
+      return { ok: false, error: toDomainError(err) };
+    }
+  },
   async listSkills(bot: ChatBotView, userId: string, page = 1, pageSize = 50): Promise<DomainResult<BotSkillView[]>> {
     return botSkillService.listSkillsForBotId(bot.realBotId, userId, bot.ownerId, page, pageSize);
   },

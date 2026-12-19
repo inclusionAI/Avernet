@@ -59,6 +59,11 @@ class OwnerHandoffPreflight:
         # VALIDATING/verify + ACTIVE caller instances. Never provision, reconnect,
         # refresh a token, or probe by writing headers during preflight.
         env = get_current_env()
+        if bot.get("bot_type") == "personal":
+            if not bot.get("binding_id"):
+                raise HandoffError("HANDOFF_RUNTIME_TARGET_REQUIRED")
+            self._check_binding(self._bindings.get_by_id(bot["binding_id"]), env)
+            return
         binding_ids = set()
         if bot.get("binding_id"):
             binding_ids.add(bot["binding_id"])

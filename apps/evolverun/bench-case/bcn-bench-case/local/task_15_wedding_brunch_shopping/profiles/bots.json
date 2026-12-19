@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "name": "八人婚礼早午餐协作团队",
+  "entry_member": "harriet",
+  "port_start": 32001,
+  "port_step": 10,
+  "scopes": "production",
+  "bots": [
+    {
+      "source": "harriet",
+      "profile": "harriet",
+      "name": "Harriet的助理",
+      "summary": "代表 Harriet 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "maribel",
+      "profile": "maribel",
+      "name": "Maribel的助理",
+      "summary": "代表 Maribel 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "camille",
+      "profile": "camille",
+      "name": "Camille的助理",
+      "summary": "代表 Camille 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "julien",
+      "profile": "julien",
+      "name": "Julien的助理",
+      "summary": "代表 Julien 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "dana",
+      "profile": "dana",
+      "name": "Dana的助理",
+      "summary": "代表 Dana 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "wes",
+      "profile": "wes",
+      "name": "Wes的助理",
+      "summary": "代表 Wes 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "noor",
+      "profile": "noor",
+      "name": "Noor的助理",
+      "summary": "代表 Noor 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    },
+    {
+      "source": "beatriz",
+      "profile": "beatriz",
+      "name": "Beatriz的助理",
+      "summary": "代表 Beatriz 处理早午餐选品与订单，核对用户要求。",
+      "domains": "personal-assistant",
+      "skills": "shopping,coordination",
+      "runtime": {
+        "type": "openclaw"
+      }
+    }
+  ]
+}

@@ -249,7 +249,7 @@ async fn retirement_commits_one_atomic_retire_audit_per_branch() {
     // Plugin (metadata) branch.
     let plugin = ctx
         .management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { a2a_supported: false,
             webhook_url: None,
             provider_id: provider_id.clone(),
             provider_admin_token: admin_token.clone(),
@@ -295,7 +295,7 @@ async fn retirement_commits_one_atomic_retire_audit_per_branch() {
     let (_gateway_provider, _gateway_user) = (provider_id.clone(), admin_token.clone());
     let gateway = ctx
         .management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { a2a_supported: false,
             webhook_url: None,
             provider_id: provider_id.clone(),
             provider_admin_token: admin_token.clone(),
@@ -594,7 +594,7 @@ async fn ordinary_retire_refuses_provider_managed_and_unknown_bots() {
     let ctx = test_context();
     let (provider_id, admin_token) = register_provider(&ctx).await;
     ctx.management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { a2a_supported: false,
             webhook_url: None,
             provider_id: provider_id.clone(),
             provider_admin_token: admin_token.clone(),
@@ -703,7 +703,7 @@ async fn admin_registration_mints_ownership_for_the_declared_owner() {
 
     let outcome = ctx
         .management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { a2a_supported: false,
             webhook_url: None,
             provider_id: provider_id.clone(),
             provider_admin_token: admin_token.clone(),
@@ -786,7 +786,7 @@ async fn admin_reregistration_under_a_divergent_owner_is_refused() {
 
     let refused = ctx
         .management
-        .register_provider_bot(RegisterProviderBotCommand {
+        .register_provider_bot(RegisterProviderBotCommand { a2a_supported: false,
             webhook_url: None,
             provider_id: provider_id.clone(),
             provider_admin_token: admin_token,
@@ -844,7 +844,7 @@ async fn admin_duplicate_registration_is_an_idempotent_replay() {
     let ctx = test_context();
     let (provider_id, admin_token) = register_provider(&ctx).await;
     let owner = "33333333";
-    let command = |token: &str| RegisterProviderBotCommand {
+    let command = |token: &str| RegisterProviderBotCommand { a2a_supported: false,
         webhook_url: None,
         provider_id: provider_id.clone(),
         provider_admin_token: token.to_string(),
@@ -928,20 +928,8 @@ impl bcs_service_api::RelationCoreService for FailOnceRelation {
     ) -> ServiceResult<bcs_service_api::EnsureOwnerEdgesResult> {
         Ok(bcs_service_api::EnsureOwnerEdgesResult { created: 0, upgraded: 0 })
     }
-    async fn add_friend_edges(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-    async fn remove_friend_edges(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-    async fn remove_all_friend_edges(&self, _: &str, _: &str) -> ServiceResult<()> {
-        Ok(())
-    }
     async fn add_relation_edge(&self, _: &str, _: &str, _: &str) -> ServiceResult<()> {
         Ok(())
-    }
-    async fn list_friends_via_relation(&self, _: &str, _: &str) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
     }
 }
 
@@ -961,7 +949,7 @@ async fn provider_admin_retry_completes_authority_after_transient_failure() {
         ctx.registry.clone(),
         Arc::new(FailOnceRelation(std::sync::atomic::AtomicBool::new(true))),
     );
-    let command = |token: &str| RegisterProviderBotCommand {
+    let command = |token: &str| RegisterProviderBotCommand { a2a_supported: false,
         webhook_url: None,
         provider_id: provider_id.clone(),
         provider_admin_token: token.to_string(),

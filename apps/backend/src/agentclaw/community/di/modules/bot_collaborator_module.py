@@ -179,6 +179,10 @@ class BotCollaboratorModule(Module):
         (``BotManagerSyncProtocol``)：feature 关闭或栈不可用时由
         ``BotManagerSyncModule`` 绑定 ``DisabledBotManagerSync``（零资源），
         协作变更回调把同步请求只送进这个入口、失败不上抛。
+
+        协作者授权不再出网同步：accs 受管 Team 契约（PR116 v2）收回了对
+        人协作者的镜像，授权判定改由 bot-access authority 入站面
+        (spec §14.2) 提供，因此这里也不再有 accs 客户端参数。
         """
         return CollaboratorService(
             collaborator_repo=collaborator_repo,

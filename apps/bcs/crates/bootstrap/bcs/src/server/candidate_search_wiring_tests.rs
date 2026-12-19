@@ -1,5 +1,5 @@
 use super::*;
-use bcs_test_support::{NoopBotRegistryCoreService, NoopFriendCoreService};
+use bcs_test_support::{NoopBotRegistryCoreService, NoopEdgeGrantRepo};
 use std::sync::Mutex;
 
 #[test]
@@ -7,7 +7,7 @@ fn bindings_share_one_core_between_legacy_and_v1() {
     let bindings = build_candidate_search_bindings(
         &BcsConfig::default(),
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
         None,
         None,
     );
@@ -113,7 +113,7 @@ async fn composition_root_wires_the_authorized_entry_to_the_control_plane() {
     let bindings = build_candidate_search_bindings(
         &BcsConfig::default(),
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
         None,
         Some(control_plane.clone() as Arc<dyn bcs_service_api::BotControlPlaneCoreService>),
     );

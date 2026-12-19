@@ -32,6 +32,7 @@ use tracing_subscriber::prelude::*;
 
 #[derive(Default)]
 struct RecordingA2aChat {
+    ordinary_requests: Mutex<usize>,
     commands: Mutex<Vec<A2aChatCommand>>,
     run_channel_froms: Mutex<Vec<Option<String>>>,
     recorded_events: Mutex<Vec<(String, String)>>,
@@ -196,6 +197,11 @@ impl A2aChatService for RecordingA2aChat {
 
 #[async_trait::async_trait]
 impl A2aChatRunService for RecordingA2aChat {
+    async fn start_bot_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        *self.ordinary_requests.lock().await += 1;
+        self.start_async_chat(cmd).await
+    }
+
     async fn start_async_chat(
         &self,
         cmd: AsyncA2aChatCommand,
@@ -213,7 +219,6 @@ impl A2aChatRunService for RecordingA2aChat {
             return Err(ServiceError::NotFriends(bot_ids));
         }
         self.commands.lock().await.push(A2aChatCommand {
-            a2a_test_user: None,
             caller: cmd.caller,
             target_bot_id: cmd.target_bot_id.clone(),
             message: cmd.message,
@@ -535,6 +540,7 @@ async fn bot_chat_async_returns_accepted_and_preserves_cli_session_fallback() {
     assert_eq!(commands[0].from_actor_id.as_deref(), Some("user"));
     assert_eq!(commands[0].authenticated_staff_id.as_deref(), Some("123"));
     assert_eq!(commands[0].tags, vec!["tag1", "tag2"]);
+    assert_eq!(*a2a.ordinary_requests.lock().await, 1);
     assert_eq!(commands[0].response_mode, ChatResponseMode::AfterLastToolCall);
     assert_eq!(commands[0].caller_wait_mode.as_deref(), Some("detached"));
     assert_eq!(commands[0].organization_code, None);
@@ -815,6 +821,7 @@ async fn bot_chat_async_forwards_organization_code_to_async_service() {
     let commands = a2a.commands.lock().await;
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].organization_code.as_deref(), Some("promo-2026"));
+    assert_eq!(*a2a.ordinary_requests.lock().await, 1);
 }
 
 #[tokio::test]

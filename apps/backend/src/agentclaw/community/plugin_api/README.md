@@ -185,7 +185,6 @@ There is no coordination plugin or persistent block. Consumer conformance lives
 in `tests/community/contracts/test_bcs_managers.py`, exercising the real
 `BotManagerSyncService` through the `world` fixture and asserting plugin calls.
 
-
 ## Token scope V2 and staff-directory errors
 
 TokenScopeMatcher.is_allowed now requires bot_type alongside entity_id,

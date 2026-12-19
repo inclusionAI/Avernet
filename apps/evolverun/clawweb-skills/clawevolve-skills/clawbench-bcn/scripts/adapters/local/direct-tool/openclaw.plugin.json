@@ -1,0 +1,30 @@
+{
+  "id": "bench-direct",
+  "name": "Bench direct consultation",
+  "activation": {"onStartup": true},
+  "contracts": {"tools": ["bench_consult"]},
+  "configSchema": {
+    "type": "object",
+    "properties": {
+      "directory": {"type": "string"},
+      "python": {"type": "string"},
+      "helper": {"type": "string"},
+      "profile": {"type": "string"},
+      "peers": {
+        "type": "array", "minItems": 1,
+        "items": {
+          "type": "object",
+          "properties": {
+            "alias": {"type": "string"},
+            "name": {"type": "string"},
+            "summary": {"type": "string"}
+          },
+          "required": ["alias", "name", "summary"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["directory", "python", "helper", "profile", "peers"],
+    "additionalProperties": false
+  }
+}

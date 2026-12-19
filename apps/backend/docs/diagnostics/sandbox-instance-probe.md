@@ -38,6 +38,8 @@ Backend 不使用 `transition` 判断健康；即使切换或重启中，也只�
 
 ### 校验日志
 
+按响应中的 `engine.probe_id` 搜索，可关联同一次探测的目标校验、SDK 执行结果或异常、响应校验与最终结果。Claude Code 的两跳探测使用同一个 `probe_id`，按端口和路径区分。
+
 - `sandbox_probe.validation`：目标校验通过时记录完整/原始沙箱 ID、租户编号、端口、路径及 `transport=sdk`；响应校验通过时记录 HTTP 状态和 JSON 对象校验结果。此日志为 INFO。
 - `sandbox_probe.execution_result`：记录命令退出码、SDK 是否返回错误、stdout/stderr 是否存在，不记录实际输出。此日志为 INFO。
 - `sandbox_probe.validation_failed`：WARNING，包含 `sandbox_id`、端口、路径、失败阶段 `stage`、`reason` 和 HTTP 状态（未取得时为 null/None）。阶段区分 `target_validation`、`sdk_execute`、`command_exit`、`http_status_parse`、`http_status`、`json_decode`、`json_object`。

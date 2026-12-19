@@ -28,7 +28,7 @@ use bcs_service_api::{
     BotRuntimeStatusCommand, BotRuntimeStatusOutcome, BotStatusUpdateCommand,
     BotStatusUpdateResult, BotUseCaseError, BotVisibilityCommand, BotVisibilityQueryCommand,
     BotVisibilityQueryResult, BotVisibilityResult, ConnectionKind,
-    DynamicStatusResponse, FriendCoreService, KickReason, ProviderBotBinding,
+    DynamicStatusResponse, KickReason, ProviderBotBinding,
     ProviderBotDiscoverySelector, RegisteredBot, RelationCoreService, ServiceError, ServiceResult,
     SwitchDeliveryToProviderCommand, SwitchDeliveryToProviderResult,
 };
@@ -41,8 +41,7 @@ use crate::core::BotCore;
 pub struct Bot {
     a2a_queries: Option<Arc<dyn bcs_service_api::core::a2a_bot::A2aBotCoreService>>,
     registry: Arc<dyn BotRegistryCoreService>,
-    friend: Arc<dyn FriendCoreService>,
-    edge_grants: Option<Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>>,
+    edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
     bot_core: Option<Arc<BotCore>>,
     control_plane: Option<Arc<dyn BotControlPlaneCoreService>>,
     relation: Option<Arc<dyn RelationCoreService>>,
@@ -81,19 +80,14 @@ impl Bot {
         }
         Ok(())
     }
-    pub fn new(registry: Arc<dyn BotRegistryCoreService>) -> Self {
-        Self::new_with_friend(registry, Arc::new(EmptyFriendCoreService))
-    }
-
-    pub fn new_with_friend(
+    pub fn new(
         registry: Arc<dyn BotRegistryCoreService>,
-        friend: Arc<dyn FriendCoreService>,
+        edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
     ) -> Self {
         Self {
             a2a_queries: None,
             registry,
-            friend,
-            edge_grants: None,
+            edge_grants,
             bot_core: None,
             control_plane: None,
             relation: None,
@@ -211,14 +205,6 @@ impl Bot {
         control_plane: Arc<dyn BotControlPlaneCoreService>,
     ) -> Self {
         self.control_plane = Some(control_plane);
-        self
-    }
-
-    pub fn with_edge_grants(
-        mut self,
-        edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
-    ) -> Self {
-        self.edge_grants = Some(edge_grants);
         self
     }
 
@@ -341,44 +327,6 @@ impl Bot {
                 staff_no.to_string()
             }
         }
-    }
-}
-
-#[derive(Debug)]
-struct EmptyFriendCoreService;
-
-#[async_trait]
-impl FriendCoreService for EmptyFriendCoreService {
-    async fn list_friends(&self, _bot_id: &str) -> Vec<String> {
-        Vec::new()
-    }
-
-    async fn are_friends(&self, _bot_a: &str, _bot_b: &str) -> bool {
-        false
-    }
-
-    async fn are_all_friends(
-        &self,
-        _bot_id: &str,
-        others: &[String],
-    ) -> bcs_service_api::ServiceResult<()> {
-        if others.is_empty() {
-            Ok(())
-        } else {
-            Err(ServiceError::NotFriends(others.to_vec()))
-        }
-    }
-
-    async fn add_friendship(
-        &self,
-        _bot_a: &str,
-        _bot_b: &str,
-    ) -> bcs_service_api::ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> bcs_service_api::ServiceResult<usize> {
-        Ok(0)
     }
 }
 

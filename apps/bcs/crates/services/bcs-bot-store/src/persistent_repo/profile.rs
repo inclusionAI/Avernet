@@ -11,7 +11,8 @@
 //! transaction classification comes from the confirmed live record instead:
 //!
 //! - confirm sees the live row  → the write is `ProfileWrite::Updated`,
-//!   regardless of the (possibly zero) affected rows of the UPDATE;
+//!   regardless of the (possibly zero) affected rows of an ordinary UPDATE;
+//!   generated Card writes must increment revision and therefore affect one row;
 //! - confirm sees no row       → the write is `ProfileWrite::Missing` and
 //!   the (then matching-nothing) UPDATE changes nothing;
 //! - read or commit failures   → errors, never a silent success or a
@@ -56,13 +57,18 @@ impl PersistentBotRepo {
             .await;
         let columns = project_profile_columns(bot_id, &update.capabilities)?;
         let mut sql = format!(
-            "UPDATE bcs_bots SET name = CASE WHEN agent_card IS NULL THEN ? ELSE name END, {bot_info_assignment}, \
+            "UPDATE bcs_bots SET name = {name_assignment}, {bot_info_assignment}, \
              visibility = ?",
+            name_assignment = if update.agent_card.is_some() { "?" } else { "CASE WHEN agent_card IS NULL THEN ? ELSE name END" },
             bot_info_assignment = columns.bot_info_assignment
         );
         let mut params = vec![Value::from(columns.name.as_str())];
         params.extend(columns.bot_info_params);
         params.push(Value::from(columns.visibility.as_str()));
+        if let Some(card) = update.agent_card.as_ref() {
+            sql.push_str(", agent_card = ?, agent_card_revision = agent_card_revision + 1, gmt_modified = CURRENT_TIMESTAMP");
+            params.push(Value::from(serde_json::to_string(card)?));
+        }
         if let Some(assignment) = avatar_assignment(&update.avatar) {
             sql.push_str(", ");
             sql.push_str(assignment);
@@ -74,11 +80,15 @@ impl PersistentBotRepo {
         );
         params.push(Value::from(bot_id));
         params.push(Value::from(resolve_env()));
+        if update.agent_card.is_some() {
+            sql.push_str(" AND agent_card_revision < 9223372036854775807");
+        }
 
         let write = self
             .confirm_and_write_existing(
                 bot_id,
                 Some(DbStatement::with_params(sql, params)),
+                update.agent_card.is_some(),
             )
             .await?;
         if write == ProfileWrite::Updated {
@@ -109,7 +119,7 @@ impl PersistentBotRepo {
         // `Keep` never appears in a SET clause: it only confirms existence
         // and reports it, without writing the record.
         let Some(assignment) = avatar_assignment(&avatar) else {
-            return self.confirm_and_write_existing(bot_id, None).await;
+            return self.confirm_and_write_existing(bot_id, None, false).await;
         };
         let sql = format!(
             "UPDATE bcs_bots SET {assignment} \
@@ -123,6 +133,7 @@ impl PersistentBotRepo {
         self.confirm_and_write_existing(
             bot_id,
             Some(DbStatement::with_params(sql, params)),
+            false,
         )
         .await
     }
@@ -135,6 +146,7 @@ impl PersistentBotRepo {
         &self,
         bot_id: &str,
         statement: Option<DbStatement>,
+        card_revision_changes: bool,
     ) -> ServiceResult<ProfileWrite> {
         let env = resolve_env();
         let lock = match self.flavor {
@@ -173,6 +185,13 @@ impl PersistentBotRepo {
             })
             .unwrap_or(false);
         if confirmed_live {
+            // A Card write increments revision even when content is identical.
+            // Zero affected rows on a confirmed live row means its revision
+            // guard rejected the write, not an unchanged-value success.
+            if card_revision_changes && !matches!(results.get(1),
+                Some(DbTransactionStepResult::Executed(result)) if result.affected_rows == 1) {
+                return Err(ServiceError::Conflict("AgentCard revision exhausted".into()));
+            }
             Ok(ProfileWrite::Updated)
         } else {
             Ok(ProfileWrite::Missing)

@@ -18,6 +18,63 @@ fn config() -> TaskFeedConfig {
 }
 
 #[tokio::test]
+async fn every_delivered_event_can_resume_inside_one_fetched_page() {
+    let f = Fixture::new().await;
+    let RestoredTask::Live { cursor, .. } = f
+        .feed
+        .restore(&scope(), &Tid(TID.into()))
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("live")
+    };
+    let events = text_events(1);
+    let request = f.append_request(1, None, events.clone()).await;
+    f.feed.append(request).await.unwrap();
+    let mut follow = f.feed.follow(scope(), cursor);
+    let FollowItem::Events { items, next: first, read_at_ms: first_read, replay_through: first_boundary } = follow.next().await.unwrap().unwrap() else {
+        panic!("first event")
+    };
+    assert_eq!(
+        items,
+        events[..1],
+        "the first frame needs its own safe resume position"
+    );
+    let fetched = f.storage.calls().len();
+    let FollowItem::Events {
+        items,
+        next: second,
+        read_at_ms: second_read,
+        replay_through: second_boundary,
+    } = follow.next().await.unwrap().unwrap()
+    else {
+        panic!("second event")
+    };
+    assert_eq!(items, events[1..]);
+    assert_eq!(
+        f.storage.calls().len(),
+        fetched,
+        "do not reread storage per event"
+    );
+    assert_ne!(first, second);
+    assert!(first_read.is_some());
+    assert_eq!((first_read, first_boundary), (second_read, second_boundary));
+    drop(follow);
+    assert_eq!(
+        f.feed.validate_resume(&scope(), &first).await.unwrap(),
+        ResumeCheck::Valid
+    );
+    let FollowItem::Events { items, next, .. } =
+        f.feed.follow(scope(), first).next().await.unwrap().unwrap()
+    else {
+        panic!("resume")
+    };
+    assert_eq!(items, events[1..]);
+    assert_eq!(next, second);
+}
+
+#[tokio::test]
 async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_stream() {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
@@ -81,7 +138,7 @@ async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_st
         if !expected.is_empty() && expected[0].id == event_id(1, 4) {
             pause.resume();
         }
-        let FollowItem::Events { items, next } = follow.next().await.unwrap().unwrap() else {
+        let FollowItem::Events { items, next, .. } = follow.next().await.unwrap().unwrap() else {
             panic!("events")
         };
         assert_eq!(items, expected);
@@ -212,6 +269,7 @@ async fn restore_retries_when_trim_removes_another_tasks_rows_after_the_tail_rea
     let reading = tokio::spawn(async move { reader.restore(&scope(), &tid).await });
     pause.reached().await;
     let working = OutputEvent {
+        hop: Default::default(),
         id: event_id(2, 1),
         tid: queued.tid.clone(),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },

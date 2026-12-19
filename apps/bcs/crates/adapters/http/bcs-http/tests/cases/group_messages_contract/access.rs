@@ -205,7 +205,7 @@ async fn scoped_session_history_app(
         },
     });
     let mut services = Services::noop();
-    services.bot_query = Arc::new(bcs_bot::Bot::new(registry.clone()));
+    services.bot_query = Arc::new(bcs_bot::Bot::new(registry.clone(), Arc::new(NoopEdgeGrantRepo)));
     services.registry = registry;
     services.group = group_store;
     services.session_management = Arc::new(StaticSessionManagement::new(session));

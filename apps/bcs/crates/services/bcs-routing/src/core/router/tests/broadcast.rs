@@ -239,7 +239,8 @@ async fn test_invalid_mention_ignored() {
     let decision = router.route(&session, "@unknown hello", None).await;
 
     assert!(decision.mentions.is_empty()); // Invalid mention ignored
-    assert_eq!(decision.cleaned_message, "unknown hello");
+    // Not a participant, so it is ordinary text and keeps its `@`.
+    assert_eq!(decision.cleaned_message, "@unknown hello");
     assert_eq!(decision.targets.len(), 2);
 
     // No valid mentions, driver gets Send, consultant gets Inject
@@ -423,4 +424,63 @@ async fn test_chinese_name_mentions() {
         .unwrap();
     assert_eq!(xb.delivery_type, DeliveryType::Send);
     assert_eq!(xh.delivery_type, DeliveryType::Send);
+}
+
+#[tokio::test]
+async fn test_email_address_keeps_at_sign() {
+    let router = MessageRouter::new();
+    let session = create_test_session();
+
+    let decision = router
+        .route(&session, "请发邮件到 alice@example.com，@consultant 确认", None)
+        .await;
+
+    assert_eq!(decision.mentions, vec!["consultant"]);
+    assert_eq!(
+        decision.cleaned_message,
+        "请发邮件到 alice@example.com，consultant 确认"
+    );
+}
+
+#[tokio::test]
+async fn test_email_domain_matching_member_is_not_routed() {
+    let router = MessageRouter::new();
+    let session = create_test_session();
+
+    let decision = router
+        .route(&session, "contact ops@consultant.example.com for access", None)
+        .await;
+
+    assert!(decision.mentions.is_empty());
+    assert_eq!(decision.cleaned_message, "contact ops@consultant.example.com for access");
+    let consultant = decision.targets.iter().find(|t| t.bot_uuid == "consultant").unwrap();
+    assert_eq!(consultant.delivery_type, DeliveryType::Inject);
+}
+
+#[tokio::test]
+async fn test_mention_directly_after_text_routes() {
+    let router = MessageRouter::new();
+    let session = create_test_session();
+
+    let decision = router
+        .route(&session, "hello@consultant 你在干嘛", None)
+        .await;
+
+    assert_eq!(decision.mentions, vec!["consultant"]);
+    assert_eq!(decision.cleaned_message, "hello consultant 你在干嘛");
+    let consultant = decision.targets.iter().find(|t| t.bot_uuid == "consultant").unwrap();
+    assert_eq!(consultant.delivery_type, DeliveryType::Send);
+}
+
+#[tokio::test]
+async fn test_email_domain_starting_with_all_is_not_all_mention() {
+    let router = MessageRouter::new();
+    let session = create_test_session();
+
+    for message in ["send it to hr@alliance.com", "@allen please check"] {
+        let decision = router.route(&session, message, None).await;
+        assert_eq!(decision.cleaned_message, message);
+        let consultant = decision.targets.iter().find(|t| t.bot_uuid == "consultant").unwrap();
+        assert_eq!(consultant.delivery_type, DeliveryType::Inject, "message: {message}");
+    }
 }

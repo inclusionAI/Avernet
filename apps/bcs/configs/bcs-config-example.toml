@@ -466,9 +466,32 @@ client_secret_secret = "bcs-api-github-client-secret"
 # kid = "kid-2026-01"
 # public_pem = "-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
 
+# =============================================================================
+# BCS interfaces in A2A AgentCards
+# (specs/2026-12-10-a2a-bcs-published-interface/spec.md)
+# Set per environment only, in bcs-config-{env}.toml: an env file's arrays
+# replace the base file's arrays. Absent or empty = Cards are left unchanged.
+# Each `active` entry is prepended to every Card in this order; `previous`
+# entries are stripped and never added. `{bot_id}` may appear once, in the
+# path only. Invalid entries refuse STARTUP. Stored Cards are rewritten only
+# by POST /admin/a2a/card-bcs-interfaces:reconcile (Human only).
+# Launch gate: enable only once BCS clients skip BCS's own interfaces.
+# =============================================================================
+#
+# [[a2a_card_bcs_interfaces.active]]
+# url = "https://bcs.example.com/bcs/a2a/agents/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+# # tenant = "{bot_id}"   # omit for the JSONRPC gateway; gRPC may need it
+#
+# [[a2a_card_bcs_interfaces.previous]]
+# url = "https://old-bcs.example.com/a2a/{bot_id}"
+# protocol_binding = "JSONRPC"
+# protocol_version = "1.0"
+
 [bcsfuse]
-# Switch registration and discovery together: v1 workers / v2 Cards.
-api_version = "v1"
+# Deployment-wide v2 Card publication and discovery; enabled v1 is rejected.
+api_version = "v2"
 enabled = false
 url = "https://bcsfuse.example.com"
 # Secret-provider key containing the same value as BCSFuse's BCSFUSE_AUTH_TOKEN.
@@ -594,3 +617,10 @@ schema_version = 1
 name = "bcsPanel"
 type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
+
+# Optional profile AgentCard generation and Provider-scoped backfill.
+# In a separate agent-card-template-<env>.toml beside this config, supply:
+#   bcn_url = "https://runtime.example.com/a2a/agents/{bot_id}"
+#   baas_url = "https://business.example.com/a2a/rpc"
+# Omit the file or leave both strings empty to disable generation.
+# There is no fallback to another environment or to the main config.

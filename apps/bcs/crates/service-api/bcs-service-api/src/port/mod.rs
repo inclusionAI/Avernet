@@ -10,13 +10,13 @@ pub mod bot_terminal_observer;
 pub mod channel_binding_cleanup;
 pub mod channel_delivery;
 pub mod chat_run;
+pub mod chat_a2a_gray;
 pub mod delivery;
 pub mod event_delivery;
 pub mod event_metrics;
 pub mod event_recording;
 pub mod friend_connect_notification;
 pub mod friend_auth_sync;
-pub mod friendship_writeback;
 pub mod group_context;
 pub mod group_session_token;
 pub mod human_notify;
@@ -60,6 +60,7 @@ pub use chat_run::{
     ActiveBotRunContext, BotRunContext, BotRunContextPort, BotRunScope, BotRunTransportOwner,
     ChatRunCleanupPort, ChatRunEventPort, ProviderRunTransport,
 };
+pub use chat_a2a_gray::ChatA2aGrayPolicyPort;
 pub use delivery::{
     BotAbortDeliveryCommand, BotAbortDeliveryResult, BotDeliveryCommand, BotDeliveryKind,
     BotDeliveryPort, BotDeliveryResult, FrontendDeliveryCommand, FrontendDeliveryKind,
@@ -77,7 +78,6 @@ pub use friend_connect_notification::{
 pub use friend_auth_sync::{
     FriendAuthSyncAction, FriendAuthSyncCommand, FriendAuthSyncPort, NoopFriendAuthSyncPort,
 };
-pub use friendship_writeback::{FriendshipWritebackPort, NoopFriendshipWritebackPort};
 pub use group_context::{GroupDispatchContextPort, GroupHistoryBotRequestPort};
 pub use group_session_token::{
     GROUP_SESSION_TOKEN_MAX_COMPACT_LEN, GroupSessionTokenClaims, GroupSessionTokenError,
@@ -123,7 +123,7 @@ pub use repo::{
     CollaborationEventRepoPort, CollaborationTemplateEntry, CollaborationTemplateRepoPort,
     ConversationSessionRepoPort, CreateOrganizationRecord, CreateStateMachineRerun,
     CreateStateMachineRerunOutcome, EventRepoPort, FailStateMachineNodeAttempt,
-    FinishStateMachineJudge, FriendRepoPort, FriendRequestRepoPort, GroupRepoPort,
+    FinishStateMachineJudge, GroupRepoPort,
     GroupRuntimeBindingRepoPort, HumanInputEnqueueDisposition, HumanInputRequestRepoPort,
     ImParticipantRepoPort, ListOrganizationMembersPageQuery, ListOrganizationMembersQuery,
     ListOrganizationsQuery, MarkHumanNodeRunningCommand, NewSessionParams,

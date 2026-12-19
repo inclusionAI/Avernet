@@ -1,11 +1,13 @@
 // 管理 Bot / 好友 Bot 通用行:展开区 + 行内动作(归属筛选 / 新建会话)。
 // 展开区按 section/origin 分流:managed+mine/friend 交互式 Session 列表(选中/新建/加载更多);
 // managed+others 好友用户分组只读视图(分组渲染在 ConversationFriendGroup)。
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
 import { Button } from '@/components/ui';
 import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { formatCodingOtherSessionTitle } from '@/domain/conversation/codingSessionOwnership';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { cn } from '@/utils/cn';
+import { Archive, ChevronRight } from 'lucide-react';
 import React from 'react';
 import { AvatarTile } from '../../components/AvatarTile';
 import { useConversationInstanceRow } from '../hooks/useConversationInstanceScope';
@@ -17,6 +19,7 @@ import { ConversationBotRuntimeBadge } from './ConversationBotRuntimeBadge';
 import { ConversationBotUnavailableTooltip, resolveBotUnavailable } from './ConversationBotUnavailableTooltip';
 import { ConversationSessionIdSearchInput } from './ConversationSessionIdSearchInput';
 
+import { archiveShortcutCount } from './ConversationSessionArchivePresentation';
 import { ConversationSessionArchives } from './ConversationSessionArchives';
 import { ConversationSessionList } from './ConversationSessionList';
 
@@ -32,6 +35,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   sessions,
   others,
   sessionArchives,
+  archiveCount,
   sessionArchiveActions,
   flatCodingSharedSessions = false,
   onToggle,
@@ -56,24 +60,29 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   const allowCodingSharedOriginActions = isAgentCoding;
   const allowCodingActionsWithInitiator = isOthers && allowCodingSharedOriginActions;
   const isArchiveScope = isManaged && scope === 'archived';
-  const supportsArchives = Boolean(sessionArchives && sessionArchiveActions);
-  const supportsCollab = Boolean(supportsArchives);
+  const supportsCollab = Boolean(sessionArchives && sessionArchiveActions);
+  const count = isArchiveScope && sessionArchives ? archiveShortcutCount(sessionArchives, origin) : archiveCount;
+  const supportsArchives = isManaged && isAgentCoding && count !== undefined;
   const hasSessionControls = bot.chatable;
   const interactive = bot.chatable;
   // Bot 状态异常或好友服务 Bot 无 online 发布时，整行禁用并悬停提示原因。
   const { reason: unavailableReason, unavailable } = resolveBotUnavailable(bot, section);
   const canFavorite = supportsBotSessionFavorites(bot.engine);
   const [searchInputOpen, setSearchInputOpen] = React.useState(false);
+  const localSearchKey = usesLocalCodingSessionSearch({ bot, section }, scope) ? sessionKey.trim() : '';
   const visibleSessions = React.useMemo(() => {
-    if (isOthers || !flatCodingSharedSessions || !bot.isAgentCodingBot || !sessions) return sessions;
+    const loaded = localSearchKey && sessions
+      ? { ...sessions, items: sessions.items.filter((session) => session.sessionId.includes(localSearchKey)) }
+      : sessions;
+    if (isOthers || !flatCodingSharedSessions || !bot.isAgentCodingBot || !loaded) return loaded;
     return {
-      ...sessions,
-      items: sessions.items.map((session) => ({
+      ...loaded,
+      items: loaded.items.map((session) => ({
         ...session,
         title: formatCodingOtherSessionTitle(session.sessionId, session.title),
       })),
     };
-  }, [isOthers, flatCodingSharedSessions, bot.isAgentCodingBot, sessions]);
+  }, [isOthers, flatCodingSharedSessions, bot.isAgentCodingBot, sessions, localSearchKey]);
   // 多实例服务 Bot 实例范围聚合视图(能力缺省 null → 零渲染零激活):实例行判定/检索输入禁用/圆点口径。
   const {
     scope: instanceScope,
@@ -108,6 +117,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     hasManagement: Boolean(onOpenBotManagement && bot.spaceId),
     canRemoveFriend: !isManaged && Boolean(onRemoveFriend),
   });
+  const showArchiveEntry = supportsArchives && scope === 'all';
+  const suggestArchive = showArchiveEntry && Boolean(count) && count !== '0';
   const searchInputVisible = expanded && searchVisible && (searchInputOpen || searchActive);
   const handleSearchToggle = () => {
     if (!expanded) onToggle();
@@ -245,6 +256,20 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               />
             </>
           )}
+          {isArchiveScope && isAgentCoding && (
+            <div className="flex h-9 items-center justify-between pr-4 pl-[60px] text-[13px] text-content-strong">
+              <span>已归档会话{count && ` ${count}`}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="返回全部会话"
+                onClick={() => onScopeChange('all')}
+                className="h-7 px-2 text-primary"
+              >
+                返回全部
+              </Button>
+            </div>
+          )}
           {isOthers && !flatCodingSharedSessions ? (
             <OthersArea others={others} />
           ) : isArchiveScope && sessionArchives && sessionArchiveActions ? (
@@ -256,6 +281,10 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               onLoadMore={sessionArchiveActions.onLoadMore}
               onRetry={sessionArchiveActions.onRetry}
               onRestore={sessionArchiveActions.onRestore}
+              onOpenRestored={(sessionId) => {
+                onScopeChange('all');
+                onSelectSession(sessionId);
+              }}
               onPreview={sessionArchiveActions.onPreview}
             />
           ) : (
@@ -268,12 +297,38 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               onToggleFavorite={canFavorite && (!isOthers || allowCodingSharedOriginActions) ? onToggleFavorite : undefined}
               isFavoritePending={isFavoritePending}
               replyingSessionId={replyingSessionId ?? null}
-              emptyTitle={isOthers ? '暂无他人发起的会话' : undefined}
-              showCreateHint={!isOthers}
+              emptyTitle={
+                localSearchKey ? '未在已加载会话中找到匹配的 SessionKey'
+                  : suggestArchive ? '找不到之前的会话？试试下方「已归档」'
+                  : isOthers ? '暂无他人发起的会话' : undefined
+              }
+              emptyMoreTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : undefined}
+              showCreateHint={!isOthers && !localSearchKey && !suggestArchive}
               showInitiator={isOthers}
               allowActionsWithInitiator={allowCodingActionsWithInitiator}
               showFullTitleTooltip={isAgentCoding}
             />
+          )}
+          {showArchiveEntry && (
+            <div className={cn(
+              'sticky bottom-0 z-10 bg-[var(--conversation-list-bg)] px-2 pt-px',
+              'before:absolute before:left-[60px] before:right-6 before:top-0 before:border-t before:border-divider/60',
+            )}>
+              <Button
+                variant="ghost"
+                aria-label="查看已归档会话"
+                onClick={() => onScopeChange('archived')}
+                className={cn(
+                  'h-8 w-full justify-start gap-1.5 rounded-md pr-2 pl-8 text-[13px] font-normal',
+                  'text-content-strong hover:bg-muted/60 hover:text-primary',
+                )}
+              >
+                <Archive aria-hidden className="size-3.5" />
+                已归档
+                <span className="ml-auto text-xs tabular-nums">{count}</span>
+                <ChevronRight aria-hidden className="size-3.5" />
+              </Button>
+            </div>
           )}
         </div>
       )}

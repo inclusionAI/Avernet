@@ -26,7 +26,7 @@ class DefaultCandidates:
             for key, _, deleted in page:
                 if deleted:
                     continue
-                if not self.catalog.eligible(key, request.filters):
+                if not self.catalog.eligible(key, request.filters_for(key)):
                     continue
                 selected.append(key)
                 if len(selected) == request.limit:
@@ -49,7 +49,7 @@ class DefaultCandidates:
                 "default_candidates",
                 revision,
                 request.limit,
-                {k: sorted(v) for k, v in request.filters.items()},
+                request.cache_scope(),
             ]
         )
         hit = self.cache.get(key) if revision is not None else None
@@ -107,7 +107,7 @@ class FilteredIndexFallback:
         with stage_timing("filtered_default_candidates") as stage:
             try:
                 ids = await self.execution.call(
-                    self.read_ids, request.filters, self.PAGE_SIZE
+                    self.read_ids, request.index_filters, self.PAGE_SIZE
                 )
             except Exception as error:  # noqa: BLE001 -- preserve the original empty result
                 stage.update(outcome="unavailable", error_type=type(error).__name__)
@@ -119,7 +119,7 @@ class FilteredIndexFallback:
             candidates = tuple(
                 SearchItem(key, "", "", 0.0, "default")
                 for key in ids
-                if self.catalog.eligible(key, request.filters)
+                if self.catalog.eligible(key, request.filters_for(key))
             )
             stage["candidate_count"] = len(candidates)
             if not candidates:
@@ -132,7 +132,7 @@ class FilteredIndexFallback:
             items = tuple(
                 item
                 for item in result.items
-                if self.catalog.eligible(item.item_id, request.filters)
+                if self.catalog.eligible(item.item_id, request.filters_for(item.item_id))
             )[: min(request.limit, self.PAGE_SIZE)]
             stage["result_count"] = len(items)
             if not items:

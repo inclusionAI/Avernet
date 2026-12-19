@@ -12,6 +12,11 @@ from scripts.validate_openapi_contract import load_contract  # noqa: E402
 HTTP_METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace"}
 
 EXPECTED_OPERATIONS = {
+    ("get", "/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}"),
+    ("put", "/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}"),
+    ("post", "/api/v1/collaboration/edges/directed/{from_bot_id}/{to_bot_id}/revoke"),
+    # Already mounted and present in the baseline contract; previously omitted here.
+    ("post", "/api/v1/collaboration/invite-codes/init"),
     ("get", "/api/v1/collaboration/agents/me"),
     ("get", "/api/v1/collaboration/drafts/{draftId}/revisions/{revision}"),
     ("post", "/api/v1/collaboration/drafts/{draftId}/revisions/{revision}/validate"),

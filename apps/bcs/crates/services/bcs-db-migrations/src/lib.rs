@@ -12,9 +12,12 @@ use sha2::{Digest, Sha256};
 // Integration tests also load this module via #[path] under a different name.
 #[path = "migrations/baseline.rs"]
 mod baseline;
+#[path = "migrations/retired_bootstrap_objects.rs"]
+mod retired_bootstrap_objects;
 #[path = "migrations/schema.rs"]
 mod schema;
 use baseline::SQLITE_DDL_STATEMENTS;
+use retired_bootstrap_objects::is_retired_bootstrap_ddl;
 use schema::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -164,6 +167,15 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
     SqliteMigration { version: 45, name: "message_activity_indexes" },
     SqliteMigration { version: 46, name: "configured_catalog_labels" },
     SqliteMigration { version: 47, name: "dist_immutable_objects" },
+    SqliteMigration {
+        version: 48,
+        name: "retire_legacy_friendship",
+    },
+    SqliteMigration {
+        version: 49,
+        name: "collaboration_checkpoint_progress_version",
+    },
+    SqliteMigration { version: 50, name: "chat_dist_sessions" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -253,7 +265,7 @@ pub async fn check_sqlite_migrations(db: &dyn DbPlugin) -> DbResult<SqliteMigrat
 /// current indexes are created.
 pub async fn run_sqlite_bootstrap_tables(db: &dyn DbPlugin) -> DbResult<()> {
     for ddl in SQLITE_DDL_STATEMENTS {
-        if is_create_table(ddl) {
+        if is_create_table(ddl) && !is_retired_bootstrap_ddl(ddl) {
             db.execute(DbStatement::new(*ddl)).await?;
         }
     }
@@ -269,7 +281,7 @@ pub async fn run_sqlite_bootstrap_tables(db: &dyn DbPlugin) -> DbResult<()> {
 /// Create missing SQLite indexes after versioned migrations have run.
 pub async fn run_sqlite_bootstrap_indexes(db: &dyn DbPlugin) -> DbResult<()> {
     for ddl in SQLITE_DDL_STATEMENTS {
-        if is_create_index(ddl) {
+        if is_create_index(ddl) && !is_retired_bootstrap_ddl(ddl) {
             db.execute(DbStatement::new(*ddl)).await?;
         }
     }
@@ -605,6 +617,34 @@ async fn apply_sqlite_migration_body(
             ))).await?;
             Ok(())
         }
+        // Retire the two legacy friendship tables. Every non-empty statement
+        // executes before the version is recorded; DROP IF EXISTS makes an
+        // interrupted apply converge on retry.
+        48 => {
+            for sql in include_str!("../../../../migrations/sqlite/048_retire_legacy_friendship.sql")
+                .split(';')
+                .map(str::trim)
+                .filter(|sql| !sql.is_empty())
+            {
+                db.execute(DbStatement::new(sql)).await?;
+            }
+            Ok(())
+        }
+        // Version CAS for terminal IM progress. Existing rows keep their
+        // progress and start at version 0; no backfill.
+        49 => {
+            db.execute(DbStatement::new(include_str!(
+                "../../../../migrations/sqlite/049_collaboration_checkpoint_progress_version.sql"
+            )))
+            .await?;
+            Ok(())
+        }
+        50 => {
+            let steps = bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"))
+                .into_iter().map(|sql| DbTransactionStep::Execute(DbStatement::new(sql))).collect();
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -714,6 +754,15 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     if migration.version == 47 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/047_dist_immutable_objects.sql"));
     }
+    if migration.version == 48 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/048_retire_legacy_friendship.sql"));
+    }
+    if migration.version == 49 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/049_collaboration_checkpoint_progress_version.sql"));
+    }
+    if migration.version == 50 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"));
+    }
     hex::encode(hasher.finalize())
 }
 
@@ -753,8 +802,8 @@ mod a2a_tests;
 mod group_card_tests;
 
 #[cfg(test)]
-#[path = "migrations/friend_cutover_tests.rs"]
-mod friend_cutover_tests;
+#[path = "migrations/retire_legacy_friendship_tests.rs"]
+mod retire_legacy_friendship_tests;
 
 #[cfg(test)]
 #[path = "migrations/catalog_labels_tests.rs"]
@@ -763,3 +812,7 @@ mod catalog_labels_tests;
 #[cfg(test)]
 #[path = "migrations/dist_archive_tests.rs"]
 mod dist_archive_tests;
+
+#[cfg(test)]
+#[path = "migrations/collaboration_checkpoint_tests.rs"]
+mod collaboration_checkpoint_tests;

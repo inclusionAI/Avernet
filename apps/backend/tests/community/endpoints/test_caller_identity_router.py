@@ -150,15 +150,19 @@ def _seed_openapi_unlocked_mutable_caller_identity(world) -> None:
 
 def _seed_unlocked_mutable_cli_caller_identity(world) -> None:
     _seed_unlocked_mutable_caller_identity(world)
-    world.get(PassportPlugin).set_response("query_agent_passport", {
-        "mcps": [],
-        "clis": [{
-            "cli_code": _CLI_CODE,
-            "cli_name": "Dataphin CLI",
-            "cli_desc": "",
-            "identity_mode": "owner",
-        }],
-    })
+    passport = world.get(PassportPlugin)
+    clis = [{
+        "cli_code": _CLI_CODE, "cli_name": "Dataphin CLI", "cli_desc": "",
+        "identity_mode": "owner",
+    }]
+
+    def update_cli_identity(*, cli_items, **_kwargs):
+        clis[:] = [dict(item) for item in cli_items]
+
+    passport.set_override("update_cli_identity_to_agent_principal", update_cli_identity)
+    passport.set_override(
+        "query_agent_passport", lambda *_a, **_k: {"mcps": [], "clis": list(clis)}
+    )
 
 
 def _seed_openapi_unlocked_mutable_cli_caller_identity(world) -> None:

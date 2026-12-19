@@ -30,6 +30,25 @@ _SEND_RETRIES = 3
 _SEND_RETRY_DELAY = 1.0
 
 
+def _wrapped_http_error(exc: BaseException) -> httpx.HTTPError | None:
+    """Locate the transport failure an intermediate layer re-raised.
+
+    Deployments may patch the HTTP client and re-raise transport failures as
+    wrapper types that do not subclass ``httpx.HTTPError``; the real failure
+    survives on the explicit cause chain. Walk that chain with a cycle guard
+    so a ``from``-linked ``httpx`` failure is still recognized, while wrapper
+    types without an ``httpx`` cause are left to the caller.
+    """
+    cause = exc.__cause__
+    seen: set[int] = set()
+    while isinstance(cause, BaseException) and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, httpx.HTTPError):
+            return cause
+        cause = cause.__cause__
+    return None
+
+
 @dataclass(frozen=True)
 class BotSendResult:
     """The real BaaS run and session handles returned by a message dispatch."""
@@ -68,7 +87,18 @@ class BotSessionRuntimeStatus(BaseModel):
 
 
 class OpenApiBotError(RuntimeError):
-    """A BaaS Open-API delivery operation failed at its external boundary."""
+    """A BaaS Open-API delivery operation failed at its external boundary.
+
+    Messages are stable, code-composed diagnostics — status codes and
+    enumerated operation names only, never provider response or input text —
+    so they are published as ``collab_reason`` for the collaboration failure
+    logs. Raise sites holding extra structured detail may supply their own
+    ``collab_reason``; it must follow the same composition rules.
+    """
+
+    def __init__(self, message: str, *, collab_reason: str | None = None) -> None:
+        super().__init__(message)
+        self.collab_reason = collab_reason if collab_reason is not None else message
 
 
 @runtime_checkable
@@ -200,7 +230,24 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
             ) as client:
                 return await client.request(method, path, params=params, json=json)
         except httpx.HTTPError as exc:
-            raise OpenApiBotError("BaaS Open-API transport failed") from exc
+            raise OpenApiBotError(
+                "BaaS Open-API transport failed",
+                collab_reason=f"BaaS Open-API transport failed: {type(exc).__name__}",
+            ) from exc
+        except Exception as exc:
+            # A patched client re-raises transport failures as its own wrapper
+            # type with the real ``httpx`` failure on the cause chain. Restore
+            # the port contract so callers and retry policies keep seeing
+            # OpenApiBotError; non-transport failures propagate unchanged.
+            transport = _wrapped_http_error(exc)
+            if transport is not None:
+                raise OpenApiBotError(
+                    "BaaS Open-API transport failed",
+                    collab_reason=(
+                        f"BaaS Open-API transport failed: {type(transport).__name__}"
+                    ),
+                ) from transport
+            raise
 
     @staticmethod
     def _map_status(response: httpx.Response) -> None:
@@ -226,8 +273,14 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
 
     @staticmethod
     def _data_object(payload: dict[str, Any], operation: str) -> dict[str, Any]:
-        if payload.get("code") is not None and payload.get("code") != 0:
-            raise OpenApiBotError(f"{operation} was rejected by BaaS")
+        code = payload.get("code")
+        if code is not None and code != 0:
+            # Only the structured rejection code joins the message; the BaaS
+            # reply text stays out of diagnostics.
+            rejection = f"{operation} was rejected by BaaS"
+            if isinstance(code, (int, float)):
+                rejection = f"{rejection} (code={code})"
+            raise OpenApiBotError(rejection)
         data = payload.get("data")
         if data is None:
             return {}
@@ -275,7 +328,8 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
                 logger.error(
                     "CONTEXT_COLLAB_ERROR, l1.openapi_bot.delivery.failed "
                     "bot_id=%s message_id=%s attempt=%d max_attempts=%d "
-                    "retrying=%s elapsed_ms=%d error_type=%s error_site=%s",
+                    "retrying=%s elapsed_ms=%d error_type=%s error_site=%s "
+                    "error_reason=%s",
                     bot_id,
                     message_id,
                     attempt,
@@ -284,6 +338,7 @@ class L1OpenApiBotDelivery(OpenApiBotDeliveryPort):
                     int((time.monotonic() - started) * 1000),
                     type(error).__name__,
                     runtime_error_site(error),
+                    error.collab_reason,
                 )
                 if not retrying:
                     raise

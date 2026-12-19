@@ -151,7 +151,7 @@ def test_cli_sync_check_and_render_evidence(tmp_path: Path) -> None:
             }
         ]
     )
-    assert "teamclaw-verification-stamp:v1" in md
+    assert "teamclaw-verification-stamp:v2" in md
     assert "BACKEND-DEMO-001" in md
     assert "`avernet@bbbb2222`" in md
 
@@ -548,7 +548,8 @@ def test_stamp_rejects_mixed_targets(tmp_path, capsys, sha, profile):
         }))
     assert cli.cmd_render_pr_evidence(tmp_path) == 1
     output = capsys.readouterr()
-    assert output.out == ""
+    assert output.out.startswith("<!-- e2e-verdict: BLOCKED_FOR_MERGE -->")
+    assert "multiple revisions or profiles" in output.out
     assert "multiple revisions or profiles" in output.err
 
 
@@ -824,3 +825,138 @@ def test_gate3_multi_spec_catches_baas_openapi_addition(tmp_path: Path) -> None:
     )
     assert any("POST /openapi/v1/chat/new" in e for e in errs)
     assert not any("stale exemption" in e for e in errs)
+
+
+@pytest.mark.parametrize("image_env,image_ids", [
+    ("backend@sha256:aaa, baas@sha256:bbb", ["backend@sha256:aaa", "baas@sha256:bbb"]),
+    ('{"backend":"sha256:aaa"}', {"backend": "sha256:aaa"}),
+    ('["backend@sha256:aaa"]', ["backend@sha256:aaa"]),
+    ("", None),
+])
+def test_recorder_writes_two_repository_revisions(monkeypatch, tmp_path, image_env, image_ids):
+    for name, value in [
+        ("AVERNET_SHA", "a" * 40), ("OCB_SHA", "b" * 40), ("GITLINK_SHA", "c" * 40), ("IMAGE_IDS", image_env),
+    ]:
+        monkeypatch.setenv(f"E2E_{name}", value)
+    recorder = E2ERecorder(case_id="DEMO-CAP-001", layer="simulator")
+    result = json.loads(recorder.write_result(tmp_path).read_text())
+    assert result["schema_version"] == 1
+    assert result["source_revision"] == {"avernet": "a" * 12}
+    assert result["meta"] == {
+        "revision": {"avernet_sha": "a" * 40, "ocb_sha": "b" * 40, "gitlink_sha": "c" * 40},
+        "image_ids": image_ids,
+    }
+
+
+@pytest.mark.parametrize("status,cleanup,required,expected,blocker", [
+    ("PASS", "PASS", False, "a", ""),
+    ("PASS", "PASS", False, "b", ""),
+    ("PASS", "PASS", True, "a", "Missing mandatory Simulator cases: BOT-001"),
+    ("PASS", "PASS", False, "c", "Expected HEAD"),
+    ("FAIL", "PASS", False, "a", "reported `FAIL`"),
+    ("NOT_RUN", "PASS", False, "a", "reported `NOT_RUN`"),
+    ("BLOCKED", "PASS", False, "a", "reported `BLOCKED`"),
+    ("PASS", "FAIL", False, "a", "cleanup failed"),
+])
+def test_stamp_v2_verdict_and_strict(tmp_path, capsys, status, cleanup, required, expected, blocker):
+    (tmp_path / "result.json").write_text(json.dumps({
+        "status": status, "case_id": "API-001", "layer": "service-api", "profile": "local",
+        "meta": {"revision": {"avernet_sha": "a" * 40, "ocb_sha": "b" * 40, "gitlink_sha": "a" * 40}},
+        "cleanup": {"status": cleanup},
+    }))
+    selection_path = tmp_path / "selection.json"
+    selection_path.write_text(json.dumps({
+        "simulator_required": required, "decision_reason": "Fixture decision",
+        "selected_cases": ["BOT-001"] if required else [],
+    }))
+    args = ["render-pr-evidence", "--results-dir", str(tmp_path),
+            "--selection-file", str(selection_path), "--expected-head", expected * 40]
+    assert cli.main(args) == 0
+    capsys.readouterr()
+    assert cli.main([*args, "--strict"]) == bool(blocker)
+    stamp = capsys.readouterr().out
+    verdict = "BLOCKED_FOR_MERGE" if blocker else "PASS"
+    assert stamp.startswith(f"<!-- e2e-verdict: {verdict} -->")
+    if blocker:
+        assert blocker in stamp
+    if not required:
+        assert "Simulator**: 免跑（原因：Fixture decision）" in stamp
+
+
+def test_stamp_combines_matching_layers_and_checks_gitlink():
+    sha = "abc1234" * 5 + "abcde"
+    revision = {"avernet_sha": sha, "ocb_sha": "b" * 40, "gitlink_sha": sha}
+    first = {"case_id": "API-001", "layer": "service-api", "status": "PASS", "profile": "target",
+             "meta": {"revision": revision, "image_ids": ["backend@sha256:aaa"]}}
+    second = {**first, "case_id": "BOT-001", "layer": "simulator"}
+    selection = {"simulator_required": True, "selected_cases": ["BOT-001"], "decision_reason": "Gateway"}
+    stamp = cli.render_pr_evidence([first, second], selection=selection, expected_head=sha)
+    assert stamp.startswith("<!-- e2e-verdict: PASS -->")
+    assert "backend@sha256:aaa" in stamp
+    selection["ready_service_api_cases"] = ["API-001", "API-002"]
+    assert "Missing mandatory service-api cases: API-002" in cli.render_pr_evidence(
+        [first, second], selection=selection
+    )
+    second["meta"] = {"revision": {**revision, "gitlink_sha": "c" * 40}}
+    assert "Conflicting fields: gitlink_sha" in cli.render_pr_evidence([first, second])
+    legacy = {"source_revision": {"avernet": sha[:12]}, "status": "PASS"}
+    assert cli.render_pr_evidence([legacy], expected_head=sha).startswith("<!-- e2e-verdict: PASS -->")
+
+
+
+def test_stamp_blocks_when_required_simulator_has_no_ready_cases(tmp_path, capsys):
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps({
+        "simulator_required": True, "selected_cases": [], "decision_reason": "Changed Git submodule",
+    }))
+    assert cli.main([
+        "render-pr-evidence", "--results-dir", str(tmp_path), "--selection-file", str(selection), "--strict",
+    ]) == 1
+    stamp = capsys.readouterr().out
+    assert "no ready Simulator cases were selected" in stamp
+    assert "no result.json artifacts collected" in stamp
+
+
+def test_traffic_gap_mines_baas_paths_across_configured_prefixes():
+    from avernet_e2e.traffic_gap import (
+        OUTSIDE_OPENAPI,
+        UNMATCHED_OPENAPI,
+        Observation,
+        RouteMatcher,
+        analyze,
+    )
+
+    create = "/api/v1/bots"
+    read = "/openapi/v1/sessions/{session_id}"
+    downlink = "/bcn/downlink"
+    spec = RouteMatcher(
+        {"paths": {
+            create: {"post": {}},
+            read: {"get": {}},
+            downlink: {"post": {}},
+            "/health": {"get": {}},
+        }},
+        prefixes=("/api/v1/", "/openapi/v1/", "/bcn/"),
+    )
+    assert spec.normalize("POST", create) == (create, [])
+    assert spec.normalize("GET", "/openapi/v1/sessions/synthetic?token=ignored") == (read, [])
+    assert spec.normalize("POST", downlink) == (downlink, [])
+    assert spec.normalize("GET", "/bcn/unknown") == (UNMATCHED_OPENAPI, [])
+    assert spec.normalize("GET", "/health") == (OUTSIDE_OPENAPI, [])
+
+    case = cli.DiscoveredCase(
+        "baas", "BAAS-ITEM-001", "service-api", "inventory",
+        (f"POST {create}", f"GET {read}"), "ready", "", "", "",
+    )
+    rows = [
+        Observation(1, "POST", create, [], 200, 10, "synthetic"),
+        Observation(2, "GET", read, [], 200, 10, "synthetic"),
+        Observation(3, "POST", downlink, [], 200, 10, "synthetic"),
+        Observation(4, "GET", "/api/v1/unknown", ["ignored"], 404, 10, "synthetic"),
+    ]
+    report = analyze(rows, spec, [case], {case.id}, app="baas")
+    assert report["baas_requests"] == 3
+    assert report["verified_baas_requests"] == 2
+    assert report["gateway_routes"][0]["route"] == f"GET {UNMATCHED_OPENAPI}"
+    assert report["golden_paths"][0]["steps"] == [f"POST {create}", f"GET {read}", f"POST {downlink}"]
+    assert any(path["verified_candidates"] == [case.id] for path in report["golden_paths"])

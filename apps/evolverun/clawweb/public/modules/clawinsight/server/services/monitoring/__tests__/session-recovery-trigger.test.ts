@@ -38,6 +38,7 @@ describe("monitoring automatic recovery", () => {
         stage: "online", deviceUuid: runtimeIdentity.CLIENT_ID, version: "V16",
       } } : {}) },
       session_key: event.sessionKey, session_id: event.sessionId, delivery_key: expect.any(String),
+      diagnosed_at_ms: Date.parse(event.diagnosedAt),
       diagnosis: `业务诊断：${event.businessDiagnosis}\n系统诊断：${event.systemDiagnosis}`,
     });
     expect(actor).toEqual({ userId: "001234", isAdmin: false });
@@ -51,7 +52,7 @@ describe("monitoring automatic recovery", () => {
     await trigger.trigger({ ...event, engine: "TE", traceId: "failing-turn", occurredAt });
     expect(service.create).toHaveBeenCalledWith(expect.objectContaining({
       trace_id: "failing-turn", session_key: event.sessionKey, session_id: event.sessionId,
-      fault_at_ms: Date.parse(occurredAt),
+      fault_at_ms: Date.parse(occurredAt), diagnosed_at_ms: Date.parse(event.diagnosedAt),
     }), expect.any(Object));
   });
 
@@ -77,13 +78,22 @@ describe("monitoring automatic recovery", () => {
     expect(service.create).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("skips completed tasks with a TC label even on retry (correction=%s)", async humanIntervention => {
+    const { service, trigger } = setup();
+    const completed = { ...event, decision: "PASS" as const, handlerName: "COMPLETED" as const, humanIntervention };
+    const output = vi.mocked(logRepairEvent).mockClear();
+    await trigger.trigger(completed);
+    await trigger.trigger(completed);
+    expect(service.create).not.toHaveBeenCalled();
+    expect(output).toHaveBeenCalledWith("session-recovery", "session_recovery_trigger", "skipped",
+      expect.objectContaining({ eventId: event.eventId, policyVersion: "recovery-eligibility/v4", reason: "task_completed" }));
+  });
+
   it.each([
-    { decision: "PASS", handlerName: "COMPLETED" },
-    { decision: "PASS", handlerName: "COMPLETED", humanIntervention: true },
     { decision: "PASS", tcFaultLabel: null, confidence: null },
     { decision: "PASS", tcFaultLabel: null, confidence: null, humanIntervention: true },
     { humanIntervention: true },
-  ])("passes newly eligible diagnostics through the real recovery request parser %j", async patch => {
+  ])("passes incomplete diagnostics through the real recovery request parser %j", async patch => {
     const { config, service, trigger } = setup();
     const eligible = { ...event, ...patch } as DiagnosisEvent;
     await trigger.trigger(eligible);

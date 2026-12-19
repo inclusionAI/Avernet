@@ -196,6 +196,21 @@ class _ChatPortMixin:
                 session_key=session_key,
                 run_id=run_id,
             )
+            if raw.get("success") and (raw.get("payload") or {}).get("aborted"):
+                # Native Gateway merges an orphan trailing user turn into the next
+                # prompt. Close a confirmed cancellation with an assistant audit
+                # entry so the cancelled instruction cannot be queued again.
+                note = await client.send_request(
+                    "chat.inject",
+                    {
+                        "sessionKey": session_key,
+                        "message": "The preceding request was cancelled. Do not resume or repeat its unfinished instructions.",
+                        "label": "Cancellation",
+                    },
+                    timeout=30.0,
+                )
+                if not note.ok:
+                    return _failure_from_response(note, "cancellation transcript closure failed")
             return raw
         except Exception as e:
             log.exception("[chat_abort] RPC failed: %s", e)

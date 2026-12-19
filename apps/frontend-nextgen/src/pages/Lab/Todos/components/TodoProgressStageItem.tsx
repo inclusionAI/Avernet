@@ -3,8 +3,7 @@ import type { TodoProgressStageStatus, TodoStageProgress } from '@/domain/todos/
 import { resolveSingleConversationBotTarget } from '@/pages/internal/taskTodoSessionNavigation';
 import { getCollaborationBotConversationUrl } from '@/utils/collaborationSquare';
 import { cn } from '@/utils/cn';
-import { history } from '@umijs/max';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, Loader2, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Circle, MessageCircle, RefreshCw, UserRound } from 'lucide-react';
 import { useState } from 'react';
 
 const STATUS_LABEL: Record<TodoProgressStageStatus, string> = {
@@ -39,6 +38,7 @@ export function TodoProgressStageItem({
   stage,
   canViewSession,
   ownerBotUserIdMap,
+  botNameMap,
   isCurrent,
   isLast,
   onExpandStage,
@@ -46,9 +46,10 @@ export function TodoProgressStageItem({
   stage: TodoStageProgress;
   canViewSession: boolean;
   ownerBotUserIdMap: Record<string, string>;
+  botNameMap: Record<string, string>;
   isCurrent: boolean;
   isLast: boolean;
-  onExpandStage: (stageCode: string) => void;
+  onExpandStage: (stageCode: string) => void | Promise<void>;
 }) {
   const running = stage.status === 'in_progress';
   const completed = stage.status === 'completed';
@@ -58,19 +59,31 @@ export function TodoProgressStageItem({
     stage.status === 'interrupted';
   const hasSteps = stage.detailsLoaded && stage.steps.length > 0;
   const [stepsExpanded, setStepsExpanded] = useState(hasSteps && !completed);
+  const [detailsRequestPending, setDetailsRequestPending] = useState(false);
   const showSteps = hasSteps && (isCurrent || stepsExpanded);
   const formattedUpdatedAt = formatDateTime(stage.updatedAt);
   const showsProbeFreshness = isCurrent && running && Boolean(stage.currentStep);
   const sessionId = stage.sessionId;
-  const botSessionTarget =
-    canViewSession && stage.kind === 'bot' && sessionId
-      ? resolveSingleConversationBotTarget(stage.executorSubjectId, ownerBotUserIdMap)
+  const botTarget =
+    stage.kind === 'bot'
+      ? resolveSingleConversationBotTarget(
+          stage.sessionAssigneeId ?? stage.executorSubjectId,
+          ownerBotUserIdMap,
+        )
       : null;
+  const botSessionTarget = canViewSession && stage.kind === 'bot' && sessionId ? botTarget : null;
+  const runtimeBotDisplayName =
+    stage.kind === 'bot' && stage.sessionAssigneeId
+      ? botNameMap[botTarget?.botId?.toLowerCase() ?? ''] || botTarget?.botId
+      : undefined;
+  const executorDisplayName = runtimeBotDisplayName || stage.executorSubjectName;
   const conversationUrl = botSessionTarget
     ? sessionId
       ? getCollaborationBotConversationUrl(`${botSessionTarget.botId}:${botSessionTarget.ownerId}`, sessionId)
       : null
     : null;
+  const blockerReason = stage.blocker?.reason?.trim() || stage.blocker?.errorCode?.trim();
+  const blockerAction = stage.blocker?.requestedAction?.trim();
 
   return (
     <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-x-3">
@@ -106,10 +119,10 @@ export function TodoProgressStageItem({
           <Badge className={cn('border-0 px-1.5 py-0.5 text-[10px]', STATUS_CLASS[stage.status])}>
             {STATUS_LABEL[stage.status]}
           </Badge>
-          {stage.executorSubjectName || stage.executorSubjectId ? (
+          {executorDisplayName || stage.executorSubjectId ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2 py-0.5 text-xs text-foreground/85">
               <UserRound className="size-3 text-muted-foreground" aria-hidden />
-              {stage.executorSubjectName || stage.executorSubjectId}
+              {executorDisplayName || stage.executorSubjectId}
             </span>
           ) : null}
           {stage.ownerUserName || stage.ownerUserId ? (
@@ -123,14 +136,15 @@ export function TodoProgressStageItem({
           ) : null}
           {conversationUrl ? (
             <Button
-              type="button"
+              asChild
               variant="ghost"
               size="sm"
               className="h-auto gap-1 rounded-md px-1.5 text-xs text-primary hover:bg-primary/10"
-              leftIcon={<MessageCircle className="size-3.5" aria-hidden />}
-              onClick={() => history.push(conversationUrl)}
             >
-              查看会话
+              <a href={conversationUrl} target="_blank" rel="noopener noreferrer">
+                <MessageCircle className="size-3.5" aria-hidden />
+                <span>查看会话</span>
+              </a>
             </Button>
           ) : null}
           {completed && hasSteps && !isCurrent ? (
@@ -158,13 +172,11 @@ export function TodoProgressStageItem({
             当前步骤：{stage.currentStep}
           </p>
         ) : null}
-        {stage.blocker ? (
+        {blockerReason || blockerAction ? (
           <div className="mt-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-            {stage.blocker.reason || stage.blocker.errorCode ? (
-              <p className="m-0">{stage.blocker.reason || stage.blocker.errorCode}</p>
-            ) : null}
-            {stage.blocker.requestedAction ? (
-              <p className="mt-1 m-0 font-medium">下一步：{stage.blocker.requestedAction}</p>
+            {blockerReason ? <p className="m-0">{blockerReason}</p> : null}
+            {blockerAction ? (
+              <p className="mt-1 m-0 font-medium">下一步：{blockerAction}</p>
             ) : null}
           </div>
         ) : null}
@@ -191,26 +203,14 @@ export function TodoProgressStageItem({
               <div key={step.stepId} className="flex items-start gap-2 text-xs">
                 <span
                   aria-hidden
-                  className={cn(
-                    'mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full',
-                    STATUS_CLASS[step.status],
-                  )}
+                  className="mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full"
                 >
-                  {step.status === 'completed' ? (
-                    <CheckCircle2 className="size-3" />
-                  ) : step.status === 'in_progress' ? (
-                    <Loader2 className="size-3 animate-spin" />
-                  ) : (
-                    <Circle className="size-2" />
-                  )}
+                  <Circle className="size-2 text-muted-foreground" />
                 </span>
                 <div className="min-w-0">
-                  <span className={cn('font-medium', step.status === 'in_progress' ? 'text-primary' : 'text-foreground/80')}>
+                  <span className="font-medium text-foreground/80">
                     {step.name}
                   </span>
-                  {step.status === 'in_progress' ? (
-                    <span className="ml-2 rounded bg-primary/10 px-1 py-0.5 text-[10px] text-primary">进行中</span>
-                  ) : null}
                   {step.detail ? <p className="m-0 mt-0.5 text-[11px] leading-4 text-muted-foreground">{step.detail}</p> : null}
                 </div>
               </div>
@@ -226,27 +226,30 @@ export function TodoProgressStageItem({
           <p className="mt-2 m-0 text-xs text-muted-foreground">暂无子步骤记录</p>
         ) : null}
 
-        {!isCurrent && !stage.detailsLoaded ? (
+        {!isCurrent && !stage.detailsLoaded && sessionId ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="mt-2 h-7 px-0 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground"
             leftIcon={<RefreshCw className="size-3.5" aria-hidden />}
+            aria-busy={detailsRequestPending}
+            loading={detailsRequestPending}
             onClick={() => {
+              if (detailsRequestPending) return;
               setStepsExpanded(true);
-              onExpandStage(stage.code);
+              setDetailsRequestPending(true);
+              void Promise.resolve(onExpandStage(stage.code)).finally(() => {
+                setDetailsRequestPending(false);
+              });
             }}
           >
-            查看子步骤
+            {detailsRequestPending ? '子步骤加载中…' : '查看子步骤'}
           </Button>
         ) : null}
 
-        {stage.detailsLoaded && (stage.messagesComplete === false || stage.ignoredMessageCount > 0) ? (
-          <p className="mt-2 m-0 text-[11px] text-muted-foreground">
-            {stage.messagesComplete === false ? '消息可能不完整。' : ''}
-            {stage.ignoredMessageCount ? ` 已忽略 ${stage.ignoredMessageCount} 条不可识别消息。` : ''}
-          </p>
+        {stage.detailsLoaded && stage.messagesComplete === false ? (
+          <p className="mt-2 m-0 text-[11px] text-muted-foreground">消息可能不完整。</p>
         ) : null}
       </div>
     </li>

@@ -19,6 +19,7 @@ from agentclaw.community.core.bot_management.engines.aicoding.restart_dependenci
 from agentclaw.community.core.bot_management.engines.aicoding.strategy import AicodingProvisioningStrategy
 from agentclaw.community.core.bot_management.engines.provisioning import BotProvisioningContext
 from agentclaw.community.core.bot_management.engines.registry import prepare_instance_restart
+from agentclaw.community.core.common_config.models import CommonConfigRecord
 from tests.community.core.bot_management.aicoding.test_restart_backup import OPERATION, partial_response, response
 
 
@@ -685,6 +686,22 @@ def test_guard_config_is_snapshotted_across_replicas_and_verification():
     config.get_value.assert_called_once()
 
 
+def _fastdisk_config_record(enable, value, *, param_code="fastdisk_fail_block"):
+    return CommonConfigRecord(
+        id=1,
+        business_code="aicoding",
+        param_name=param_code,
+        param_value=value,
+        business_name=None,
+        param_code=param_code,
+        enable=enable,
+        ext_info=None,
+        env="dev",
+        gmt_create=None,
+        gmt_modified=None,
+    )
+
+
 @pytest.mark.parametrize('enabled, stored, expected', [
     ('1', 'false', False), ('1', 'true', True), ('0', 'true', False),
     ('1', 'null', False), ('1', 'garbage', False),
@@ -693,7 +710,7 @@ def test_common_config_storage_semantics(enabled, stored, expected):
     from agentclaw.community.core.common_config.service import CommonConfigService
 
     repository = Mock()
-    repository.get_by_biz_param.return_value = SimpleNamespace(enable=enabled, param_value=stored)
+    repository.get_by_biz_param.return_value = _fastdisk_config_record(enabled, stored)
     strategy = AicodingProvisioningStrategy(
         'aicoding', common_config_provider=lambda: CommonConfigService(repository),
     )
@@ -800,12 +817,14 @@ def test_unconfigured_or_unavailable_guard_does_not_block_fastdisk_failure(confi
 
     repository = Mock()
     if configuration == 'disabled':
-        repository.get_by_biz_param.return_value = SimpleNamespace(enable='0', param_value='true')
+        repository.get_by_biz_param.return_value = _fastdisk_config_record("0", "true")
     elif configuration == 'unavailable':
         repository.get_by_biz_param.side_effect = RuntimeError('private config error')
     elif configuration == 'old_key':
         repository.get_by_biz_param.side_effect = lambda **kw: (
-            SimpleNamespace(enable='1', param_value='false') if kw['param_code'] == 'fastdisk_fail_open' else None)
+            _fastdisk_config_record("1", "false", param_code="fastdisk_fail_open")
+            if kw["param_code"] == "fastdisk_fail_open" else None
+        )
     else:
         repository.get_by_biz_param.return_value = None
     config = CommonConfigService(repository)
@@ -823,8 +842,7 @@ def test_unconfigured_or_unavailable_guard_does_not_block_fastdisk_failure(confi
     assert 'action=continue_restart' in caplog.text
     assert 'AICODING_RESTART_FAILED' not in caplog.text
     assert 'private config error' not in caplog.text
-    if configuration == 'unavailable':
-        assert 'action=keep_nonblocking' in caplog.text
+    assert ('action=keep_nonblocking' in caplog.text) == (configuration == 'unavailable')
 
 
 def test_nonblocking_warning_write_failure_escapes_nested_baas_policy():

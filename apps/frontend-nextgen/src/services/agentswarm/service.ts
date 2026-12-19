@@ -44,19 +44,19 @@ export function requiresIdentitySource(agents: Array<{ kind?: string | null }>):
  * made, instead of as a 400 after one.
  */
 export function validateIdentitySource(
-  dto: Pick<SubmitRunDTO, 'agents' | 'agent_refs' | 'bot_refs' | 'identity_bot_id'>,
+  dto: Pick<SubmitRunDTO, 'agents' | 'agent_refs' | 'bot_refs' | 'expert_refs' | 'identity_bot_id'>,
 ): string | null {
-  // A bot-ref roster never needs a run-level source: every entry runs as the
-  // Bot it was exported from, and the gateway defaults it to that Bot. Asking
-  // for one here would block a submit the gateway would happily accept.
-  if ((dto.bot_refs ?? []).length > 0) return null;
-  // A definition-ref roster is validated server-side against the stored kind;
-  // without that knowledge the safer assumption is that Bots are involved,
-  // because refusing a needing run is recoverable while a 400 mid-submit is not.
-  const needsIdentity =
+  // A Bot-sourced entry runs as the Bot it was exported from, so it brings its
+  // own identity. Every other form — an inline agent, a stored-definition
+  // reference, or an expert — has no source of its own and inherits the
+  // run-level one. A mixed roster therefore needs a run-level identity as soon
+  // as it holds one entry that is not Bot-sourced, even when `bot_refs` is also
+  // present; only a roster of nothing but Bot references is exempt.
+  const hasUnsourcedBotAgent =
     (dto.agents ?? []).some((agent) => agent.kind === 'bot') ||
-    (dto.agent_refs ?? []).length > 0;
-  if (!needsIdentity) return null;
+    (dto.agent_refs ?? []).length > 0 ||
+    (dto.expert_refs ?? []).length > 0;
+  if (!hasUnsourcedBotAgent) return null;
   if ((dto.identity_bot_id || '').trim()) return null;
   return '请选择执行权限 Bot：包含 Bot 类型 Agent 的运行必须指定执行权限 Bot';
 }

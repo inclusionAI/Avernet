@@ -16,6 +16,9 @@ from abc import abstractmethod
 from enum import StrEnum
 from typing import Any, NamedTuple, Protocol
 
+from avernet_genome.models import BotRef as BotRef
+from avernet_genome.mutation_scope import FrozenMutationScope
+
 from agentclaw.community.core.bot_genome.errors import LimitExceeded
 from agentclaw.community.core.bot_genome.limits import MAX_AUDIT_ACTOR_CHARS
 from agentclaw.community.core.bot_genome.spec_models import GenomePolicy, GenomeSpec
@@ -68,29 +71,6 @@ PROMOTION_REFS = ("active", "previous", "canary")
 
 
 @dataclass(frozen=True)
-class BotRef:
-    """The bot a registry call is about, with the facts every check needs.
-
-    ``entity_id`` + ``bot_id`` identifies the bot (within an env and tenant)
-    and is the key every genome table is scoped by. ``owner_id`` is not part
-    of that identity: it is the bot's owner as the bot record says
-    (``ac_bots.owner_id``), carried here because the platform services
-    capture and the spec checks read through (identity files, skills,
-    resources, MCP permissions) scope by the owner's user id, and because the
-    contract's ``revision.bot`` names the owner. Persisted Bot MCP overrides
-    are read by the stable entity id. The caller resolves both
-    from the bot record; the registry never derives one from the other.
-    """
-
-    entity_id: str  #: with ``bot_id``, the bot's identity and the genome tables' key
-    bot_id: str  #: the bot's id
-    owner_id: str  #: the owner's user id from the bot record; what the platform services scope by
-    engine_type: str  #: the engine the bot runs on (``openclaw``, …): a capability axis of the checks
-    bot_type: str  #: ``personal`` / ``arca`` / ``desktop`` / ``service`` …: the other capability axis
-    entity_type: str = "staff"  #: ``staff`` or ``user``: the identity service's third coordinate for the bot's files
-
-
-@dataclass(frozen=True)
 class Provenance:
     """Who recorded a revision or moved a ref (contract ``created_by`` / ``moved_by``).
 
@@ -99,9 +79,8 @@ class Provenance:
     ``recorded_as`` the audit identity when the two differ; what is stored,
     and what every read (``created_by``, ``moved_by``, a promotion's actor)
     shows as ``actor``, is the audit identity (01-genome.md §12). The
-    apply-time permission checks are made against a user, so a strategy's
-    record also carries the ``principal`` the run acts for; a user's record
-    checks as the user.
+    strategy record also carries the ``principal`` the run acts for. MCP
+    usage checks always follow the current owner of the addressed Bot.
     """
 
     kind: ProvenanceKind
@@ -115,7 +94,7 @@ class Provenance:
     #: ``created_by.actor`` / ``moved_by.actor``, as the Manifest's audit columns do. ``None`` for a
     #: user acting directly and for a strategy run: the audit then records ``actor``.
     recorded_as: str | None = None
-    #: ``strategy_run`` only: the user the run acts for, which the MCP permission check is made against.
+    #: ``strategy_run`` only: the user the run acts for.
     principal: str | None = None
 
     def __post_init__(self) -> None:
@@ -143,7 +122,7 @@ class Provenance:
 
     @property
     def checked_as(self) -> str:
-        """The user the apply-time permission checks are made against."""
+        """The acting user for Bot authorization."""
         return self.principal or self.actor
 
     def as_dict(self) -> dict[str, Any]:
@@ -179,6 +158,7 @@ class RunScope:
     strategy: str
     allowed_genes: tuple[str, ...]
     step: str | None = None
+    mutation_scope: FrozenMutationScope | None = None
 
     def __post_init__(self) -> None:
         """Runs on construction: refuses a run id or strategy the contract cannot record, for in-process callers too."""

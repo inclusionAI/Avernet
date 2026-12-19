@@ -1,4 +1,4 @@
-export { WorkflowImportValidationError, taskEscortService } from './taskEscortService';
+export { resolveTaskEscortWorkflowBotRef, WorkflowImportValidationError, taskEscortService } from './taskEscortService';
 export type {
   CreateWorkflowFromYamlInput,
   FlowRunDetail,

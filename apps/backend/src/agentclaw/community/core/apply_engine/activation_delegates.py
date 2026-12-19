@@ -34,13 +34,15 @@ from agentclaw.community.core.ports.mcp_config import McpConfigWriteIntent
 
 from agentclaw.community.core.ports.activation_port import (
     ActivationPort,
+    DeferredSkillRemovalPort,
+    DirectSkillRemoval,
 )
 from agentclaw.community.core.skill_center.direct_activation_service_protocol import (
     DirectActivationServiceProtocol,
 )
 
 
-class _DelegatingActivation(ActivationPort):
+class _DelegatingActivation(ActivationPort, DeferredSkillRemovalPort):
     """Forward reads unchanged and pin every write to ``project``.
 
     ``list_installed_mcps`` answers a ``set[str]`` of server codes, e.g.
@@ -149,6 +151,15 @@ class _DelegatingActivation(ActivationPort):
             actor_id=actor_id,
             apply_id=apply_id,
             project=self._PROJECT,
+        )
+
+    async def remove_apply_skills_batch(
+        self, *, skill_ids: frozenset[int], bot_id: str, owner_id: str,
+        actor_id: str, apply_id: str | None,
+    ) -> dict[int, DirectSkillRemoval]:
+        return await self._inner.remove_apply_skills_batch(
+            skill_ids=skill_ids, bot_id=bot_id, owner_id=owner_id, actor_id=actor_id,
+            apply_id=apply_id,
         )
 
     async def remove_apply_skill(

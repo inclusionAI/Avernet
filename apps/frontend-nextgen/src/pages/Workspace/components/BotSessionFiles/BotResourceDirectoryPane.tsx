@@ -1,8 +1,7 @@
-import type { BotEditorResourcePreview } from '@/domain/botEditor';
 import { Button, Empty } from '@/components/ui';
 import { ResourcePanelRow } from '@/components/BotWorkshop/Editor/ResourcePanelRow';
-import { ResourcePreviewDrawer } from '@/components/BotWorkshop/Editor/ResourcePreviewDrawer';
 import type { UseBotSessionBotResourcesResult } from '@/pages/Workspace/hooks/useBotSessionBotResources';
+import { getResourceDirectoryPreviewDisabledReason } from '@/pages/Workspace/hooks/useBotResourceDirectoryPreview';
 import { buildVisibleResourceTree } from '@/services/botWorkshop/resourceTree';
 import { useMemo, useState } from 'react';
 
@@ -10,15 +9,28 @@ import { useMemo, useState } from 'react';
  * 「Bot 资源目录」只读树（资源抽屉第二 Tab，openspec add-chat-drawer-bot-resource-tab）。
  * 展开逻辑与 Bot 详情资源面板同构（已加载目录跳过重复懒加载、失败可重试），差异在三处：
  *   - 行为只读载体（readOnly 行不渲染 加文件/新建/删除 入口，editable 恒 false）；
- *   - 操作集锁定 预览/下载/复制资源路径（复制路径即引用——粘贴进输入框 Bot 按相对路径自读）；
+ *   - 操作集锁定 预览/引用/下载/复制资源路径（引用=路径文本直插输入框，与「复制路径即引用」
+ *     同口径——Bot 按相对路径自读；注入 onReferenceFile 才渲染引用按钮，复制路径保留为兜底）；
  *   - 数据/寻址整包来自 useBotSessionBotResources（stage/device_uuid 对齐当前会话），本面板不感知。
+ * 预览走下钻（2026-12-04 验收）：点击可预览文件回调 onOpenPreview，由上层切到与「会话资源」
+ * 同款 PreviewPane（数据源 useBotResourceDirectoryPreview）；不可预览类型（目录 API 只有
+ * 图片/文本内容链路）行本体与预览钮禁用并提示原因——此前无门禁，二进制文件也会误发预览请求。
  * 首拉 404（masked）的 Tab 收起由数据源与上层壳裁决，本面板只呈现可达数据与重试态。
  */
-export function BotResourceDirectoryPane({ source }: { source: UseBotSessionBotResourcesResult }) {
-  const { resources, loadingPaths, loadedPaths, errors, rootReady, retry, loadDirectory, preview, download, copyPath } =
+export function BotResourceDirectoryPane({
+  source,
+  onReferenceFile,
+  onOpenPreview,
+}: {
+  source: UseBotSessionBotResourcesResult;
+  /** 文件行「引用到输入框」：路径文本直插输入框（无会话 resource_id，不转 chip）；缺省不渲染该按钮。 */
+  onReferenceFile?: (path: string) => void;
+  /** 文件预览下钻：点击可预览文件（行本体/预览钮）回调工作区相对路径，由上层切预览视图。 */
+  onOpenPreview?: (path: string) => void;
+}) {
+  const { resources, loadingPaths, loadedPaths, errors, rootReady, retry, loadDirectory, download, copyPath } =
     source;
   const [expanded, setExpanded] = useState<string[]>([]);
-  const [previewState, setPreviewState] = useState<{ path: string; result: BotEditorResourcePreview }>();
   const visibleResources = useMemo(() => buildVisibleResourceTree(resources, expanded), [expanded, resources]);
 
   const toggleDirectory = (target: string) => {
@@ -62,17 +74,14 @@ export function BotResourceDirectoryPane({ source }: { source: UseBotSessionBotR
               depth={depth}
               isOpen={expanded.includes(item.path)}
               dirLoading={loadingPaths.includes(item.path)}
-              selected={previewState?.path === item.path}
+              selected={false}
               editable={false}
               readOnly
               desktop={false}
               onToggleDirectory={toggleDirectory}
-              onPreviewFile={(target) =>
-                // 失败提示已由全局错误通道负责，吞掉传播避免 dev 遮罩报 Unhandled Rejection
-                void preview(target)
-                  .then((result) => setPreviewState({ path: target, result }))
-                  .catch(() => undefined)
-              }
+              onPreviewFile={(target) => onOpenPreview?.(target)}
+              getFilePreviewDisabledReason={(row) => getResourceDirectoryPreviewDisabledReason(row.name, row.path)}
+              onReferenceFile={onReferenceFile}
               onCopyPath={copyPath}
               onDownload={download}
             />
@@ -81,7 +90,6 @@ export function BotResourceDirectoryPane({ source }: { source: UseBotSessionBotR
       ) : rootReady && !errors[''] && !loadingPaths.includes('') ? (
         <Empty compact title="工作区为空" description="该 Bot 的工作区没有文件或文件夹。" />
       ) : null}
-      <ResourcePreviewDrawer preview={previewState} onClose={() => setPreviewState(undefined)} />
     </div>
   );
 }

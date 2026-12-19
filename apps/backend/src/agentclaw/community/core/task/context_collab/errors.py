@@ -6,6 +6,8 @@ HTTP/传输层信息;状态码映射由 adapter 层完成。
 
 from __future__ import annotations
 
+from enum import Enum
+
 from agentclaw.community.core.errors import (
     Conflict,
     InternalError,
@@ -77,3 +79,29 @@ class ProductInstantiationIncompleteError(InternalError):
             f"product instantiation incomplete for Collet {collet_id!r}; "
             "inspect selection and recover on this Collet instead of creating again"
         )
+
+
+class TaskRejectionReason(str, Enum):
+    """Payload-free task-bridge diagnostics; never constructed from input prose."""
+
+    INVALID_ARTIFACT_ID = "invalid_artifact_id"
+    INVALID_FINISH_EVIDENCE = "invalid_finish_evidence"
+    ARTIFACT_NOT_FOUND = "artifact_not_found"
+    ARTIFACT_NOT_IN_FINISH_SCOPE = "artifact_not_in_finish_scope"
+    ARTIFACT_NOT_IN_TASK_SCOPE = "artifact_not_in_task_scope"
+    RELAY_DECISION_REQUIRED = "relay_decision_required"
+    EXECUTION_ALREADY_TERMINAL = "execution_already_terminal"
+
+
+class ContextCollabTaskValidationError(ContextCollabValidationError):
+    def __init__(self, reason: TaskRejectionReason) -> None:
+        self.reason = reason
+        self.collab_reason = reason.value
+        super().__init__(reason.value)
+
+
+class ContextCollabTaskConflict(ContextCollabVersionConflict):
+    def __init__(self, reason: TaskRejectionReason) -> None:
+        self.reason = reason
+        self.collab_reason = reason.value
+        super().__init__(reason.value)

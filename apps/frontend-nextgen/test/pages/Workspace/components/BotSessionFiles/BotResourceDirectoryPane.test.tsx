@@ -7,7 +7,8 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 /**
  * 「Bot 资源目录」只读树（资源抽屉第二 Tab，openspec add-chat-drawer-bot-resource-tab）：
- * 操作集锁定 预览/下载/复制资源路径 —— 无 加文件/新建子目录/删除/引用 入口；
+ * 操作集 预览/引用/下载/复制资源路径 —— 无 加文件/新建子目录/删除 入口；
+ * 「引用」按钮仅注入 onReferenceFile 时渲染（目录行不渲染）；
  * 展开/懒加载/重试 与 Bot 详情资源面板同构，数据与寻址全部来自注入（本测试不感知）。
  */
 
@@ -15,9 +16,17 @@ const resources: BotEditorResource[] = [
   { path: 'docs', parentPath: '', name: 'docs', type: 'folder' },
   { path: 'docs/README.md', parentPath: 'docs', name: 'README.md', type: 'file', size: 2048 },
   { path: 'AGENTS.md', parentPath: '', name: 'AGENTS.md', type: 'file' },
+  // 门禁用例夹具：二进制类型（目录 API 无内容链路，应禁用预览）。
+  { path: '打包资料.xlsx', parentPath: '', name: '打包资料.xlsx', type: 'file', size: 2048 },
 ];
 
-function renderPane(overrides: Partial<Parameters<typeof BotResourceDirectoryPane>[0]['source']> = {}) {
+function renderPane(
+  overrides: Partial<Parameters<typeof BotResourceDirectoryPane>[0]['source']> = {},
+  paneProps: {
+    onReferenceFile?: (path: string) => void;
+    onOpenPreview?: (path: string) => void;
+  } = {},
+) {
   const source = {
     resources,
     loadingPaths: [] as string[],
@@ -32,7 +41,7 @@ function renderPane(overrides: Partial<Parameters<typeof BotResourceDirectoryPan
     copyPath: jest.fn().mockResolvedValue(undefined),
     ...overrides,
   };
-  return { source, ...render(<BotResourceDirectoryPane source={source} />) };
+  return { source, ...render(<BotResourceDirectoryPane source={source} {...paneProps} />) };
 }
 
 beforeEach(() => {
@@ -51,16 +60,47 @@ beforeEach(() => {
 });
 
 describe('BotResourceDirectoryPane（只读树，聊天副屏 Bot 资源目录 Tab）', () => {
-  it('只读操作集：预览/下载/复制路径在，加文件/新建子目录/删除一律不渲染', () => {
+  it('只读操作集：预览/下载/复制路径在，加文件/新建子目录/删除一律不渲染；未注入引用回调时引用按钮同样不渲染', () => {
     renderPane();
     // 根级文件行（子行在展开用例中覆盖）
     expect(screen.getByRole('button', { name: '预览AGENTS.md' })).toBeInTheDocument();
+    // 只读态显式预览入口（2026-12-04 验收）：文件行有、目录行无
+    expect(screen.getByRole('button', { name: '预览文件AGENTS.md' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '预览文件docs' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '下载文件AGENTS.md' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '复制路径AGENTS.md' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '引用AGENTS.md' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '向docs添加文件' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '在docs中新建子目录' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除docs' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '删除AGENTS.md' })).not.toBeInTheDocument();
+  });
+
+  it('注入 onReferenceFile：文件行「引用」按钮回调工作区相对路径（深层带目录前缀），目录行不渲染', () => {
+    const onReferenceFile = jest.fn();
+    renderPane({ loadedPaths: ['', 'docs'] }, { onReferenceFile });
+    fireEvent.click(screen.getByRole('button', { name: '展开docs' }));
+    // 深层文件引用路径携带目录前缀（与复制路径同源 item.path）
+    fireEvent.click(screen.getByRole('button', { name: '引用README.md' }));
+    expect(onReferenceFile).toHaveBeenCalledWith('docs/README.md');
+    fireEvent.click(screen.getByRole('button', { name: '引用AGENTS.md' }));
+    expect(onReferenceFile).toHaveBeenLastCalledWith('AGENTS.md');
+    // 目录行不渲染引用按钮；引用走直插回调、不再触发剪贴板
+    expect(screen.queryByRole('button', { name: '引用docs' })).not.toBeInTheDocument();
+  });
+
+  it('预览走下钻回调（2026-12-04 验收）：可预览行点击回调路径；二进制门禁行本体与预览钮禁用', () => {
+    const onOpenPreview = jest.fn();
+    renderPane({}, { onOpenPreview });
+    // 文本文件可预览：行本体点击回调工作区相对路径（上层切下钻 PreviewPane）
+    fireEvent.click(screen.getByRole('button', { name: '预览AGENTS.md' }));
+    expect(onOpenPreview).toHaveBeenCalledWith('AGENTS.md');
+    // 二进制门禁：行本体用 aria-disabled（不灰整行文件名、路径 Tooltip 保留），
+    // 操作簇预览钮原生禁用并 Tooltip 说明原因；复制路径/下载不受门禁影响
+    expect(screen.getByRole('button', { name: '预览打包资料.xlsx' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: '预览文件打包资料.xlsx' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '复制路径打包资料.xlsx' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '下载文件打包资料.xlsx' })).toBeEnabled();
   });
 
   it('深层文件复制路径携带目录前缀（工作区相对路径，粘贴即引用）', () => {

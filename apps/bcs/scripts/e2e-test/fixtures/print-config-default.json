@@ -118,12 +118,10 @@
     "queue_persistable_headers": []
   },
   "a2a_allow_anonymous": false,
-  "a2a_input": {
-    "wait_timeout_ms": 600000,
-    "total_timeout_ms": 1800000
+  "a2a_card_bcs_interfaces": {
+    "active": [],
+    "previous": []
   },
-  "a2a_grpc": null,
-  "a2a_test_user": null,
   "collaboration": {
     "templates": {
       "storage_type": "file",
@@ -251,7 +249,7 @@
   },
   "bcsfuse": {
     "enabled": false,
-    "api_version": "v1",
+    "api_version": "v2",
     "url": "http://127.0.0.1:8765",
     "authorization_ref": null,
     "fusion_timeout_ms": 120000,
@@ -387,5 +385,14 @@
     "allowed_profiles": []
   },
   "provider_stream_gray_enabled": false,
-  "provider_stream_gray_created_by": []
+  "provider_stream_gray_created_by": [],
+  "chat_a2a_gray": {
+    "mode": "disable",
+    "bot_uuids": [],
+    "group": {
+      "mode": "disable",
+      "bot_uuids": []
+    },
+    "operator_staff_nos": []
+  }
 }

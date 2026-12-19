@@ -2,7 +2,7 @@
 
 import { CapabilityPickerModal } from '@/components/BotWorkshop/Editor/CapabilityPickerModal';
 import '@testing-library/jest-dom';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // MCP 一级来源可清单（`mock` 前缀让 jest.mock 工厂可引用；默认全量 = Open Core 默认行为）
@@ -12,6 +12,12 @@ jest.mock('@/capabilities', () => ({
   getCapabilities: () => ({
     getBotSkillPickerSources: () => ({ status: 'available', value: ['market', 'workshop', 'mine'] }),
     getBotMcpPickerSources: () => ({ status: 'available', value: mockMcpSources }),
+    // Open Core 默认 no-op perfTelemetry：useSkillCenterPicker 开窗时经
+    // getCapabilities().perfTelemetry 起闩/收口，本套件不关心打点。
+    perfTelemetry: {
+      actionStart: () => null,
+      actionEnd: () => {},
+    },
   }),
 }));
 
@@ -158,11 +164,11 @@ test('MCP 按内部和开放平台分 Tab，并将搜索交给服务端查询', 
 
   expect(screen.getByRole('button', { name: '内部 MCP' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '开放平台' })).toBeInTheDocument();
-  await waitFor(() => expect(searchMcp).toHaveBeenCalledWith('internal', ''));
+  await waitFor(() => expect(searchMcp).toHaveBeenCalledWith('internal', '', 1));
 
   await userEvent.click(screen.getByRole('button', { name: '开放平台' }));
   await userEvent.type(screen.getByPlaceholderText('搜索市场中的 MCP'), '天气');
-  await waitFor(() => expect(searchMcp).toHaveBeenLastCalledWith('open-platform', '天气'));
+  await waitFor(() => expect(searchMcp).toHaveBeenLastCalledWith('open-platform', '天气', 1));
 });
 
 // 插槽收窄守护（getBotMcpPickerSources 契约）：overlay 收窄清单后，被剔除来源的 Tab 不渲染、
@@ -188,7 +194,7 @@ test('getBotMcpPickerSources 收窄后仅渲染允许来源，搜索回落首个
 
     expect(screen.queryByRole('button', { name: '内部 MCP' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '开放平台' })).not.toBeInTheDocument();
-    await waitFor(() => expect(searchMcp).toHaveBeenCalledWith('internal', ''));
+    await waitFor(() => expect(searchMcp).toHaveBeenCalledWith('internal', '', 1));
     expect(searchMcp.mock.calls.every((call) => call[0] === 'internal')).toBe(true);
   } finally {
     mockMcpSources = ['internal', 'open-platform'];
@@ -293,4 +299,143 @@ test('我的 Skill 未添加时可查看详情，已添加时两个操作均禁�
   await userEvent.click(screen.getByRole('button', { name: '查看可查看 Skill 详情' }));
   expect(onViewSkill).toHaveBeenCalledWith(expect.objectContaining({ id: 'local-1', source: 'local' }));
   expect(screen.getByRole('button', { name: '添加' })).toBeDisabled();
+});
+
+// MCP 卡片外部详情链接（onViewMcp 插槽）：提供时可用并回调；缺失时降级禁用（Open Core 默认不注入）。
+const mcpItems = [{ serverCode: 'mcp.ant.demo', name: 'Demo', active: false }];
+
+test('MCP 卡片外部详情链接回调 onViewMcp', async () => {
+  const onViewMcp = jest.fn();
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={mcpItems}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+      onViewMcp={onViewMcp}
+    />,
+  );
+
+  const link = screen.getByRole('button', { name: '查看Demo MCP 详情' });
+  expect(link).toBeEnabled();
+  await userEvent.click(link);
+  expect(onViewMcp).toHaveBeenCalledWith(expect.objectContaining({ serverCode: 'mcp.ant.demo' }));
+});
+
+test('MCP 卡片未注入 onViewMcp 时详情链接禁用', () => {
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={mcpItems}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+    />,
+  );
+
+  expect(screen.getByRole('button', { name: '查看Demo MCP 详情' })).toBeDisabled();
+});
+
+// 滚动加载（mcpHasMore 哨兵）：点击兜底按钮推进 page 续读；hasMore=false 时哨兵不渲染。
+test('MCP 滚动加载推进 page 续读', async () => {
+  const searchMcp = jest.fn().mockResolvedValue(undefined);
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={mcpItems}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+      onSearchMcp={searchMcp}
+      mcpHasMore
+    />,
+  );
+
+  await waitFor(() => expect(searchMcp).toHaveBeenCalledWith('internal', '', 1));
+  await userEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  expect(searchMcp).toHaveBeenLastCalledWith('internal', '', 2);
+});
+
+test('mcpHasMore=false 时滚动哨兵不渲染', () => {
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={mcpItems}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+    />,
+  );
+
+  expect(screen.queryByRole('button', { name: '加载更多' })).not.toBeInTheDocument();
+});
+
+// 市场卡片图标：skill iconUrl / mcp icon 有值渲染图片占位，缺省回退 lucide 占位。
+test('MCP 市场返回 icon 时卡片渲染图片占位', () => {
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={[{ serverCode: 'mcp.ant.demo', name: '带图标 MCP', active: false, icon: 'https://example/mcp.png' }]}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+    />,
+  );
+
+  const img = screen.getByAltText('');
+  expect(img).toHaveAttribute('src', 'https://example/mcp.png');
+});
+
+// 底部「添加（N）」提交期间按钮转 loading 禁用，防重复提交。
+test('底部添加提交期间按钮转 loading 禁用', async () => {
+  let resolveConfirm: (() => void) | undefined;
+  const onConfirm = jest.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        resolveConfirm = resolve;
+      }),
+  );
+  render(
+    <CapabilityPickerModal
+      kind="mcp"
+      open
+      marketItems={mcpItems}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={onConfirm}
+    />,
+  );
+
+  fireEvent.click(screen.getByText('Demo'));
+  fireEvent.click(screen.getByRole('button', { name: '添加（1）' }));
+  const submitting = screen.getByRole('button', { name: '添加（1）' });
+  expect(submitting).toBeDisabled();
+  expect(submitting.querySelector('.animate-spin')).toBeInTheDocument();
+
+  resolveConfirm?.();
+  await waitFor(() => expect(onConfirm).toHaveBeenCalled());
 });

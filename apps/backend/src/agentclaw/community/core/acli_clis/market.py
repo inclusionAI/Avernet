@@ -63,6 +63,16 @@ class AcliMarketSearch:
 
     def search(self, *, keyword: str, page_no: int, page_size: int) -> AcliMarketPage:
         """One page of published tools matching ``keyword`` (empty lists all)."""
+        tools = [tool for tool in map(_tool, self.search_rows(keyword)) if tool is not None]
+        start = (page_no - 1) * page_size
+        return AcliMarketPage(
+            items=tuple(tools[start:start + page_size]),
+            total=len(tools),
+            has_more=start + page_size < len(tools),
+        )
+
+    def search_rows(self, keyword: str) -> list[object]:
+        """Read legacy published search rows, preserving catalog metadata."""
         if not self._search_url:
             raise AcliMarketNotConfiguredError
         started = time.monotonic()
@@ -78,13 +88,7 @@ class AcliMarketSearch:
                 type(error).__name__, int((time.monotonic() - started) * 1000),
             )
             raise AcliMarketUnavailableError from error
-        tools = [tool for tool in map(_tool, rows) if tool is not None]
-        start = (page_no - 1) * page_size
-        return AcliMarketPage(
-            items=tuple(tools[start:start + page_size]),
-            total=len(tools),
-            has_more=start + page_size < len(tools),
-        )
+        return rows
 
     def _matching_rows(self, keyword: str, started: float) -> list[object]:
         """Every published row matching ``keyword``, from one search request."""

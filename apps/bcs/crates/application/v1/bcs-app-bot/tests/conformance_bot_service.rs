@@ -13,7 +13,7 @@ use bcs_service_api::{
     BotCandidateSearchCoreResult, BotCandidateSearchCoreService, BotCandidateSearchMode,
     BotCandidateSearchQuery, BotControlPlaneCoreService, LegacyBotCandidateSearchCoreResult,
 };
-use bcs_test_support::{NoopBotRegistryCoreService, NoopConnectService, NoopFriendCoreService};
+use bcs_test_support::{NoopBotRegistryCoreService, NoopConnectService};
 
 struct EmptyCandidateSearch;
 
@@ -22,17 +22,17 @@ impl BotCandidateSearchCoreService for EmptyCandidateSearch {
     async fn search_candidates(
         &self,
         _query: BotCandidateSearchQuery,
-    ) -> BotCandidateSearchCoreResult {
-        BotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<BotCandidateSearchCoreResult> {
+        Ok(BotCandidateSearchCoreResult {
             hits: Vec::new(),
             mode: BotCandidateSearchMode::EmptyQuery,
-        }
+        })
     }
 
     async fn search_candidates_for_legacy(
         &self,
         _query: BotCandidateSearchQuery,
-    ) -> LegacyBotCandidateSearchCoreResult {
+    ) -> bcs_service_api::ServiceResult<LegacyBotCandidateSearchCoreResult> {
         panic!("V1 conformance must not call the legacy candidate-search entry point")
     }
 }
@@ -47,7 +47,6 @@ async fn bot_service_impl_passes_the_v1_bot_service_contract() {
     let service = BotServiceImpl::new(
         control_plane,
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
         Arc::new(NoopConnectService),
         Arc::new(EmptyCandidateSearch),
         BotServiceConfig {

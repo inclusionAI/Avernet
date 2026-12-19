@@ -1,3 +1,5 @@
+#[path = "cases/chat_a2a_gray_contract.rs"]
+mod chat_a2a_gray_contract;
 #[path = "cases/delivery_policy_contract.rs"]
 mod delivery_policy_contract;
 #[path = "cases/manifest_contract.rs"]

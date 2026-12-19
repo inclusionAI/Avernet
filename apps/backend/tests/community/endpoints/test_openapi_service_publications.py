@@ -61,6 +61,8 @@ _KEY = "service-publications-framework-signing-key-32b"
 _LIFECYCLE = "/openapi/v1/bots/{bot_id}/lifecycle"
 _LIFECYCLE_UPGRADE = f"{_LIFECYCLE}/{{publication_id}}/upgrade"
 _LIFECYCLE_PROGRESS = f"{_LIFECYCLE}/{{publication_id}}/progress"
+_LIFECYCLE_CAN_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/can-rollback"
+_LIFECYCLE_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/rollback"
 _EDIT_LOCK = "/openapi/v1/bots/{bot_id}/edit-lock"
 _PATH_PARAMS = {"bot_id": _BOT_ID}
 #: Timestamps as a string, the shape the facade's own projection emits and the
@@ -197,6 +199,33 @@ def _seed_happy_services(world) -> None:
             },
         }
 
+    def can_rollback(_self, bot_id, publication_id, **_kwargs):
+        # ADMIN-gated read. Echo ``bot_id``/``publication_id`` off the path and
+        # pin a shape only this op emits (target version reachable via the
+        # predecessor), so the case proves the path params reached the facade.
+        return {
+            "bot_id": bot_id,
+            "publication_id": publication_id,
+            "can_rollback": True,
+            "target_publish_id": 1,
+            "target_version": 1,
+        }
+
+    async def rollback_publish(_self, bot_id, publication_id, **_kwargs):
+        # Writes need not mutate real state; the path params travelling through
+        # proves the route wired the facade. ``target_publish_id`` is what the
+        # frontend polls after a rollback (the previous version's publication).
+        return {
+            "bot_id": bot_id,
+            "publication_id": publication_id,
+            "rolled_back_publish_id": publication_id,
+            "target_publish_id": 1,
+            "target_version": 1,
+            "target_status": "online_pub",
+            "deploy_status": "online_pub",
+            "deploy_message": "Rollback publish submitted",
+        }
+
     def get_service_config(_self, bot_id, **_kwargs):
         return {"bot_id": bot_id, "should_approval": False}
 
@@ -238,6 +267,8 @@ def _seed_happy_services(world) -> None:
             "retry": retry,
             "delete_initial_draft": delete_initial_draft,
             "get_publish_progress": get_publish_progress,
+            "can_rollback": can_rollback,
+            "rollback_publish": rollback_publish,
         },
     )
 
@@ -332,6 +363,39 @@ _HAPPY_CASES = (
         {
             "code": 200000,
             "data": {"publication_id": _PUBLICATION_ID, "status": "SUCCESS"},
+        },
+    ),
+    (
+        "GET",
+        _LIFECYCLE_CAN_ROLLBACK,
+        CaseInput(
+            path_params={**_PATH_PARAMS, "publication_id": _PUBLICATION_ID},
+            query_params=_QUERY,
+            headers=_HEADERS,
+        ),
+        200,
+        # Read-only eligibility: ``can_rollback`` + ``target_version`` pin the
+        # shape only this op emits, and ``publication_id`` proves the path param
+        # reached the facade.
+        {
+            "code": 200000,
+            "data": {"can_rollback": True, "target_version": 1},
+        },
+    ),
+    (
+        "POST",
+        _LIFECYCLE_ROLLBACK,
+        CaseInput(
+            path_params={**_PATH_PARAMS, "publication_id": _PUBLICATION_ID},
+            query_params=_QUERY,
+            headers=_HEADERS,
+        ),
+        202,
+        # Accepted: the deploy is submitted and polled via progress. ``target_publish_id``
+        # is what the frontend switches its polling to after the rollback.
+        {
+            "code": 200000,
+            "data": {"target_publish_id": 1, "target_status": "online_pub"},
         },
     ),
     (

@@ -45,8 +45,8 @@ const FEATURES: LabFeature[] = [
   {
     id: 'agent-compute',
     title: '计算任务',
-    // 文案对齐 PRD v1.7 §1 的计算任务卡。
-    description: '根据工作目标定义执行 Agent，启动多个容器协同完成批量计算。',
+    // 实验室入口与计算任务副屏共用这段描述；文案随产品迭代更新，不再逐字对齐 PRD 原句。
+    description: '自动拆分任务、调度多个Agent 并行计算，并汇总结果。',
     // 计算任务入口:独立页 /agent-compute(配置/运行观察)。PRD 规划的
     // /laboratory/agent-compute 尚未拆分列表·配置·详情三路由,现以既有页承接。
     href: '/agent-compute',

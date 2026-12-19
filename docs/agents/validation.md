@@ -3,6 +3,31 @@
 Read before pushing or changing test/CI gates. Commands below run from the
 repository root. Backend and other module guides select the affected checks.
 
+## Agent Documentation Gate
+
+Moving guidance can break existing links to files or sections. The E2E quality
+workflow checks active agent docs, including the root and app-local
+`docs/agents/*.md` guides, for relative links, Markdown heading anchors, and
+local script paths. Run `python3 -I scripts/check_agent_docs.py` after moving
+guidance. The same check verifies app ADR numbering and flags test-count
+and coverage snapshots in active guides and Context Boundary READMEs.
+Keep explicit thresholds in prose and read current results from CI.
+
+Run the remaining documentation checks from the repository root. The
+OpenAPI comparison uses the same contract dump as the E2E workflow.
+
+```bash
+python3 -I scripts/check_adr_docs.py
+python3 -I scripts/check_doc_references.py
+for gate in agent_docs adr_docs doc_references openapi_docs; do
+  python3 -I "scripts/test_check_${gate}.py" || exit 1
+done
+spec=$(mktemp)
+DEPLOY_PROFILE=test uv run --project apps/backend python apps/backend/scripts/dump_openapi.py "$spec" --contract-prefixes
+python3 -I scripts/check_openapi_docs.py --spec "$spec"
+rm -f "$spec"
+```
+
 ## Pre-push Module Selection
 
 Install the repository hooks separately in every Git worktree:
@@ -20,6 +45,12 @@ corresponding added line with the matched sensitive value partially masked,
 alongside its file, line, and rule, so authors can locate and remove it without
 leaking the complete credential into terminal or CI logs. This check is always
 enabled and is independent of the lint/test mode below.
+
+Use explicit dummy placeholders (for example `dummy`) for test credentials,
+not realistic-looking fixed secrets. JavaScript/TypeScript zero-argument
+member calls are runtime references only when they occupy the complete
+assignment value; literal arguments, fallbacks and concatenations do not
+receive that exemption. Recognizable provider tokens remain blocked.
 
 By default the pre-push hook runs in **lint-only** mode: for changed Python
 modules it runs the fast `python_sast_local.sh` SAST/lint gate, but skips the
@@ -80,9 +111,23 @@ owns a Backend job. The dedicated workflow has no `on.paths` filter: every
 matching `pull_request`/`push` event creates the workflow and its
 `Backend unit tests` job, the change-detection step always runs, and only the
 setup/test/upload steps are skipped when no Backend-relevant path changed; the
-detection job then reports success. BCS-only edits to the shared workflow
+detection job then reports success. Backend-relevant paths include
+`apps/backend/`, `apps/evolution/`, `packages/genome-contracts/`, the Legacy
+Skill compatibility entrypoint and the dedicated Backend workflow. The workflow
+pathspec regression tests live in
+`singlebox/ci/tests/test_unit_test_workflow_diff.py`.
+BCS-only edits to the shared workflow
 therefore do not run full Backend tests, while Backend workflow edits still run
 the unchanged gate.
+
+Public OpenAPI, API and WebSocket changes also run the `E2E Quality Gates`
+workflow (`.github/workflows/e2e-gates.yml`). Its gates and the `@e2e_case`
+metadata contract are defined in the [E2E standard](../verify/e2e-standard.md):
+FEATURE-MAP sync, static E2E lint, base-branch anti-tampering, and coverage for
+new Backend `/openapi/v1` and `/api` operations, including the
+[legacy-debt baseline](../verify/e2e-standard.md#legacy-api-contracts-and-domain-selection).
+Run `python3 tests/e2e/cli.py sync-map` after changing the coverage metadata so
+`FEATURE-MAP.md` stays in sync.
 
 The hook only checks committed changes in the pushed ref. Uncommitted working
 tree changes are outside the natural boundary of a pre-push hook.

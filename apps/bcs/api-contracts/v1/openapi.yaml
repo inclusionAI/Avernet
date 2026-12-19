@@ -55,16 +55,6 @@ paths:
       - $ref: ./openapi/human.yaml#/ExpectedUser
   /openapi/v1/collaboration/bots/{bot_id}/eligible-candidates:
     $ref: ./openapi/bots.yaml#/EligibleBotCandidatesPath
-  /openapi/v1/collaboration/bots/{bot_uuid}/friendships:
-    $ref: ./openapi/friendships.yaml#/ListFriendshipsPath
-  /openapi/v1/collaboration/bots/{bot_uuid}/friendships/{friend_bot_uuid}:
-    $ref: ./openapi/friendships.yaml#/FriendshipPath
-  /openapi/v1/collaboration/bots/{bot_uuid}/friend-requests:
-    $ref: ./openapi/friendships.yaml#/BotFriendRequestsPath
-  /openapi/v1/collaboration/friend-requests/{request_id}/accept:
-    $ref: ./openapi/friendships.yaml#/AcceptFriendRequestPath
-  /openapi/v1/collaboration/friend-requests/{request_id}/reject:
-    $ref: ./openapi/friendships.yaml#/RejectFriendRequestPath
   /openapi/v1/collaboration/friend-connections/requests:
     $ref: ./openapi/friendships.yaml#/FriendConnectionRequestsPath
   /openapi/v1/collaboration/friend-connections/requests/{request_id}/accept:
@@ -201,10 +191,6 @@ components:
       $ref: ./domain-models.yaml#/InvitationPreview
     Invitation:
       $ref: ./domain-models.yaml#/Invitation
-    Friendship:
-      $ref: ./domain-models.yaml#/Friendship
-    FriendRequest:
-      $ref: ./domain-models.yaml#/FriendRequest
     FriendConnectionActor:
       $ref: ./domain-models.yaml#/FriendConnectionActor
     FriendConnectionRequest:

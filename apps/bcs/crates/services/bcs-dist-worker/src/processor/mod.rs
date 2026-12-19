@@ -7,6 +7,7 @@ mod effects;
 mod encoding;
 mod lifecycle;
 mod references;
+mod terminal_output;
 mod transitions;
 
 #[cfg(test)]
@@ -25,6 +26,7 @@ mod drive;
 mod engine;
 mod events;
 mod observations;
+mod timing;
 mod prepare;
 mod replay;
 mod risk;

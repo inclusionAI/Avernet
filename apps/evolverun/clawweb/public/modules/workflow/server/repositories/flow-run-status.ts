@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { matchesRetryEpoch, protectedTerminalStatuses, withLegacyRetryEpochWrite } from './flow-run-write-fence.js';
 
 /** Status mirrors cannot settle failed/succeeded or retire a protected epoch. */
@@ -22,6 +23,7 @@ export async function writeRunStatus(db: IDatabase, flowId: string, status: stri
     }
     const result = await db.exec(`UPDATE flow_runs SET status = ?, gmt_modified = ?
       WHERE ${conditions.join(' AND ')}`, params);
+    if (result.affectedRows > 0 && protectedTerminalStatuses.includes(status)) await syncReadyForFlow(db, flowId);
     return result.affectedRows > 0;
   });
 }

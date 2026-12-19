@@ -3,6 +3,7 @@
 Run with `PYTHONPATH=tests/e2e python -m avernet_e2e.traffic_gap --help`.
 The JSONL input uses epoch-second buckets and canonical OpenAPI templates.
 Use trusted, locally exported specifications when normalizing request targets.
+For BaaS, use `--app baas --prefix /api/v1/ --prefix /openapi/v1/ --prefix /bcn/`.
 """
 
 from __future__ import annotations
@@ -33,12 +34,19 @@ Route = tuple[str, str]
 class RouteMatcher:
     """Match by HTTP method, then by static segments from left to right."""
 
-    def __init__(self, spec: dict, *, prefix: str = OPENAPI_PREFIX) -> None:
+    def __init__(
+        self,
+        spec: dict,
+        *,
+        prefix: str = OPENAPI_PREFIX,
+        prefixes: tuple[str, ...] | None = None,
+    ) -> None:
+        self.prefixes = (prefix,) if prefixes is None else prefixes
         self.routes: dict[Route, set[str]] = {}
         self._patterns: dict[str, list[tuple[str, re.Pattern[str]]]] = defaultdict(list)
         paths = spec["paths"]
         ordered = sorted(
-            (path for path in paths if path.startswith(prefix)),
+            (path for path in paths if path.startswith(self.prefixes)),
             key=lambda path: (
                 tuple(bool(PARAMETER.search(segment)) for segment in path.split("/")),
                 path,
@@ -67,6 +75,9 @@ class RouteMatcher:
                 }
                 self._patterns[method].append((path, pattern))
 
+    def unmatched_bucket(self, path: str) -> str:
+        return UNMATCHED_OPENAPI if path.startswith(self.prefixes) else OUTSIDE_OPENAPI
+
     def normalize(self, method: str, target: str) -> tuple[str, list[str]]:
         """Return only a spec template and allowlisted query keys, or a safe bucket."""
         parsed = urlsplit(target)
@@ -80,9 +91,7 @@ class RouteMatcher:
                     for name, pattern in self._patterns.get(method, ())
                     if pattern.fullmatch(path)
                 ),
-                UNMATCHED_OPENAPI
-                if path.startswith(OPENAPI_PREFIX)
-                else OUTSIDE_OPENAPI,
+                self.unmatched_bucket(path),
             )
         known_keys = self.routes.get((method, template), set())
         keys = {
@@ -167,9 +176,10 @@ def analyze(
     *,
     idle_seconds: int = 300,
     top_paths: int = 15,
+    app: str = "backend",
 ) -> dict:
     active_cases = [
-        case for case in cases if case.app == "backend" and case.state != "retired"
+        case for case in cases if case.app == app and case.state != "retired"
     ]
     route_cases = defaultdict(list)
     for case in active_cases:
@@ -188,11 +198,7 @@ def analyze(
             gateway_groups[row.route].append(row)
         else:
             if row.normalized_path not in {UNMATCHED_OPENAPI, OUTSIDE_OPENAPI}:
-                bucket = (
-                    UNMATCHED_OPENAPI
-                    if row.normalized_path.startswith(OPENAPI_PREFIX)
-                    else OUTSIDE_OPENAPI
-                )
+                bucket = backend.unmatched_bucket(row.normalized_path)
                 row = replace(row, normalized_path=bucket, query_param_keys=[])
             gateway_groups[row.route].append(row)
         accepted.append(row)
@@ -230,17 +236,17 @@ def analyze(
             }
         )
 
-    backend_requests = sum(route["requests"] for route in routes)
+    matched_requests = sum(route["requests"] for route in routes)
     return {
         "parsed_requests": len(accepted),
-        "backend_requests": backend_requests,
-        "covered_backend_requests": sum(
+        f"{app}_requests": matched_requests,
+        f"covered_{app}_requests": sum(
             route["requests"] for route in routes if route["cases"]
         ),
-        "verified_backend_requests": sum(
+        f"verified_{app}_requests": sum(
             route["requests"] for route in routes if route["verified_cases"]
         ),
-        "backend_routes": sorted(
+        f"{app}_routes": sorted(
             routes, key=lambda route: (-route["requests"], route["route"])
         ),
         "gateway_routes": [
@@ -257,6 +263,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openapi", required=True, type=Path)
     parser.add_argument("--gateway-openapi", type=Path)
+    parser.add_argument("--app", choices=("backend", "baas"), default="backend")
+    parser.add_argument(
+        "--prefix", action="append", help="Spec path prefix. Repeat for multiple prefixes."
+    )
     parser.add_argument(
         "--observations", required=True, type=Path, help="Sanitized JSONL observations"
     )
@@ -272,7 +282,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.idle_seconds <= 0 or args.top_paths <= 0:
         parser.error("--idle-seconds and --top-paths require positive values")
-    backend = RouteMatcher(json.loads(args.openapi.read_text()))
+    prefixes = tuple(args.prefix) if args.prefix else None
+    backend = RouteMatcher(json.loads(args.openapi.read_text()), prefixes=prefixes)
     gateway = (
         RouteMatcher(json.loads(args.gateway_openapi.read_text()))
         if args.gateway_openapi
@@ -291,6 +302,7 @@ def main() -> None:
             gateway,
             idle_seconds=args.idle_seconds,
             top_paths=args.top_paths,
+            app=args.app,
         )
     print(json.dumps(report, indent=2))
 

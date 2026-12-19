@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-
 from agentclaw.community.core.bot_genome.capture import CapturedMcpServer, CapturedPersonaFile
 from agentclaw.community.core.bot_genome.capture.bot_state import PlatformBotStateReader
 from agentclaw.community.core.bot_genome.errors import CaptureRefused
 from agentclaw.community.core.bot_genome.models import BotRef
+from agentclaw.community.core.skill_center.factories import LocalSkillPackageStorage
 
 #: ``entity_id`` + ``bot_id`` identify the bot; ``owner_id`` is the owner's user id: the reader must not mix them up.
 BOT = BotRef(entity_id="staff_u1", bot_id="bot_1", owner_id="u1", engine_type="openclaw", bot_type="arca")
@@ -27,25 +29,29 @@ class FakeIdentity:
     async def read_identity_file(
         self, entity_type, entity_id, bot_id, file_type, owner_id, *, engine_type=None, stage="draft"
     ):
-        self.calls.append(("read", file_type))
+        self.calls.append(("read", file_type, entity_id, owner_id))
         return self.files[file_type]
-
-
-class FakeStorage:
-    def __init__(self, files):
-        self.files = files
-
-    async def read_package_files(self):
-        return list(self.files)
 
 
 class FakeSkillFactory:
     def __init__(self, packages: dict[str, list[tuple[str, bytes]]]) -> None:
         self.packages, self.calls = packages, []
 
-    def local_skill_package_storage_for_locator(self, **kw):
+    def local_skill_package_storage_for_locator(self, **kw) -> LocalSkillPackageStorage:
         self.calls.append(kw)
-        return "/dev/skills-local/" + kw["skill_name"], FakeStorage(self.packages[kw["locator"]])
+        if kw["locator"] not in self.packages:
+            raise ValueError("locator rejected")
+        directory = "/dev/skills-local/" + kw["skill_name"]
+        files = dict(self.packages[kw["locator"]])
+        filesystem = SimpleNamespace(
+            list_dir=AsyncMock(
+                return_value=[{"relative_path": path} for path in files]
+            ),
+            read_file=AsyncMock(
+                side_effect=lambda path: files.get(path.removeprefix(directory + "/"))
+            ),
+        )
+        return LocalSkillPackageStorage(filesystem, directory)
 
 
 class FakeCapabilities:
@@ -140,7 +146,29 @@ async def test_persona_reads_only_the_files_that_exist() -> None:
     assert identity.calls[0] == ("list", "staff", "staff_u1", "bot_1", "u1", "openclaw"), (
         "entity for the files' home, owner for the user"
     )
-    assert ("read", "OKR.md") not in identity.calls
+    assert [call[1] for call in identity.calls if call[0] == "read"] == ["SOUL.md", "AGENTS.md"]
+
+
+@pytest.mark.asyncio
+async def test_transfer_keeps_file_addresses_and_connects_as_current_owner() -> None:
+    bot = replace(BOT, entity_id="original-creator", owner_id="original-creator")
+    bots = MagicMock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
+    identity = FakeIdentity({"SOUL.md": "soul"})
+    factory = FakeSkillFactory({"skills-local/tidy": [("SKILL.md", b"tidy")]})
+    capabilities = FakeCapabilities([SimpleNamespace(name="tidy", git_path="local://skills-local/tidy")])
+    reader = _reader(bots=bots, identity=identity, capabilities=capabilities, skill_factory=factory)
+
+    await reader.persona_files(bot)
+    await reader.skills(bot)
+
+    assert identity.calls == [
+        ("list", "staff", "original-creator", bot.bot_id, "new-owner", bot.engine_type),
+        ("read", "SOUL.md", "original-creator", "new-owner"),
+    ]
+    assert capabilities.asked_for == "original-creator"
+    assert factory.calls[0]["entity_id"] == "original-creator"
+    assert factory.calls[0]["owner_id"] == "new-owner"
 
 
 @pytest.mark.asyncio
@@ -150,7 +178,9 @@ async def test_skills_are_classified_by_locator() -> None:
         SimpleNamespace(name="refund", git_path="center://sc/refund", skill_uuid="uuid-1", sc_version_number="v7"),
         SimpleNamespace(name="weather", git_path="git://team/weather", skill_uuid=None, sc_version_number=None),
     ]
-    factory = FakeSkillFactory({"local://skills-local/tidy": [("SKILL.md", b"---\nname: tidy\n---\n")]})
+    factory = FakeSkillFactory(
+        {"skills-local/tidy": [("SKILL.md", b"---\nname: tidy\n---\n")]}
+    )
     capabilities = FakeCapabilities(assets)
     skills = await _reader(capabilities=capabilities, skill_factory=factory).skills(BOT)
     assert capabilities.asked_for == "u1", "active skills are the owner's rows"
@@ -173,12 +203,40 @@ async def test_skills_are_classified_by_locator() -> None:
         "openclaw",
         "staff",
     )
-    assert (call["is_desktop"], call["is_teclaw"], call["locator"], call["skill_name"]) == (
+    assert (
+        call["is_desktop"],
+        call["is_teclaw"],
+        call["locator"],
+        call["skill_name"],
+    ) == (
         False,
         False,
-        "local://skills-local/tidy",
+        "skills-local/tidy",
         "tidy",
     )
+
+
+@pytest.mark.asyncio
+async def test_local_package_resolution_failure_refuses_capture() -> None:
+    assets = [SimpleNamespace(name="tidy", git_path="local://skills-local/tidy")]
+    with pytest.raises(CaptureRefused) as caught:
+        await _reader(
+            capabilities=FakeCapabilities(assets), skill_factory=FakeSkillFactory({})
+        ).skills(BOT)
+    assert caught.value.reasons[0].code == "skill_package"
+    assert caught.value.reasons[0].location == "skills/tidy"
+
+
+@pytest.mark.asyncio
+async def test_empty_local_package_refuses_capture() -> None:
+    assets = [SimpleNamespace(name="tidy", git_path="local://skills-local/tidy")]
+    with pytest.raises(CaptureRefused) as caught:
+        await _reader(
+            capabilities=FakeCapabilities(assets),
+            skill_factory=FakeSkillFactory({"skills-local/tidy": []}),
+        ).skills(BOT)
+    assert caught.value.reasons[0].code == "skill_package"
+    assert caught.value.reasons[0].location == "skills/tidy"
 
 
 @pytest.mark.asyncio
@@ -198,7 +256,11 @@ async def test_resources_are_the_bots_file_rows_read_from_the_device() -> None:
         SimpleNamespace(path="kb/notes.md", is_directory=False),
     ]
     files = FakeResourceFiles({"faq.csv": b"q,a\n", "kb/notes.md": b"# n\n"})
-    resources = await _reader(resource_services=FakeResourceServices(rows), resource_files=files).resources(BOT)
+    services = MagicMock()
+    service = services.create.return_value
+    service.list_resources.return_value = rows
+    resources = await _reader(resource_services=services, resource_files=files).resources(BOT)
+    service.list_resources.assert_called_once_with(user_id=BOT.entity_id)
     # A row's path is workspace-relative, as the Open API records it and the apply writes it; it is read there.
     assert [(r.path, r.files) for r in resources] == [
         ("faq.csv", (("faq.csv", b"q,a\n"),)),
@@ -225,15 +287,19 @@ async def test_a_listed_file_that_cannot_be_read_is_refused() -> None:
 @pytest.mark.asyncio
 async def test_mcp_servers_exclude_what_skill_sets_supply_and_carry_the_bot_override() -> None:
     activation = FakeActivation({"mcp.b", "mcp.a", "mcp.default", "mcp.from-a-set"}, {"mcp.default", "mcp.from-a-set"})
+    bots = MagicMock()
+    bots.get_by_id_and_entity.return_value = {"owner_id": "new-owner"}
     reader = _reader(
+        bots=bots,
         activation=activation,
         mcp_config=FakeMcpConfig({"mcp.a": {"url": "https://a.example.com/mcp"}, "mcp.b": {}}),
     )
-    assert await reader.mcp_servers(BOT) == (
+    transferred = replace(BOT, entity_id="original-creator", owner_id="original-creator")
+    assert await reader.mcp_servers(transferred) == (
         CapturedMcpServer("mcp.a", {"url": "https://a.example.com/mcp"}),
         CapturedMcpServer("mcp.b", None),
     )
-    assert activation.asked_for == ("u1", "u1"), "MCP activation is the owner's"
+    assert activation.asked_for == ("original-creator", "new-owner")
 
 
 @pytest.mark.asyncio

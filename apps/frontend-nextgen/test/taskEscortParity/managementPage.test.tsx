@@ -2,6 +2,7 @@
 import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
 import { ManagementPage } from '@/pages/TaskEscort/parity/management/ManagementPage';
 import { managementService } from '@/services/taskEscortParity/managementService';
+import { managementWrites } from '@/services/taskEscortParity/managementWrites';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
@@ -23,6 +24,11 @@ jest.mock('@/services/taskEscortParity/managementService', () => ({
   ),
 }));
 const service = jest.mocked(managementService);
+jest.mock('@/services/taskEscortParity/managementWrites', () => ({
+  ...jest.requireActual('@/services/taskEscortParity/managementWrites'),
+  managementWrites: { restoreToken: jest.fn(), rollback: jest.fn(), deleteWorkflow: jest.fn() },
+}));
+const writes = jest.mocked(managementWrites);
 beforeAll(() => {
   HTMLElement.prototype.scrollIntoView = jest.fn();
 });
@@ -189,18 +195,17 @@ it('shows five history rows, truthful active version, expands and reads both sna
   expect(service.deploy).toHaveBeenCalledWith('wf', 'actor', 10, expect.any(AbortSignal));
 });
 
-it('renders complete permission and command panels with disabled writes and collapsed delete', async () => {
+it('renders permission and command panels with writes and collapsed delete', async () => {
   render(<ManagementPage context={context} />);
   await screen.findByRole('heading', { name: 'Bot 权限' });
   expect(await screen.findByText('所有人')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '添加权限' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '添加权限' })).toBeEnabled();
   const advanced = screen.getByText('高级操作').closest('details');
   expect(advanced).not.toHaveAttribute('open');
   await settings('命令');
   await screen.findByText('/run');
   expect(screen.getByText('Run workflow')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '绑定命令' })).toBeDisabled();
-  expect(screen.getAllByText('未接入写入契约').length).toBeGreaterThan(0);
+  expect(screen.getByRole('button', { name: '绑定命令' })).toBeEnabled();
 });
 
 it('renders notification and callback details without putting any secret into DOM or an editable field', async () => {
@@ -218,7 +223,11 @@ it('renders notification and callback details without putting any secret into DO
   expect(screen.getByText('5000 ms')).toBeInTheDocument();
   expect(screen.getByLabelText('回调签名密钥')).toHaveValue('');
   expect(screen.getByText(/掩码不可作为密钥复用/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '保存回调' })).toBeDisabled();
+  expect(screen.getByText(/暂不支持新增或编辑 HTTP 回调/)).toBeVisible();
+  expect(screen.getByText('https://example.test')).toBeVisible();
+  expect(screen.queryByText('https://example.test/hook')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /添加回调|编辑回调|保存回调/ })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '删除回调' })).toBeEnabled();
 });
 
 it('has nested analysis/optimization/notification history, details, real cursor and period/status filters', async () => {
@@ -328,7 +337,7 @@ it('renders empty/error/retry instead of a generic unavailable and clears privil
   expect(screen.queryByText('工作流设置')).not.toBeInTheDocument();
 });
 
-it('keeps true empty configs and empty automation records, and never enables any write control', async () => {
+it('distinguishes empty configuration and records from failed reads', async () => {
   service.notification.mockResolvedValue(null);
   service.callbacks.mockResolvedValue([]);
   service.facades.mockResolvedValue([]);
@@ -339,9 +348,10 @@ it('keeps true empty configs and empty automation records, and never enables any
   await settings('通知');
   await screen.findByText('尚未配置工作流通知');
   expect(screen.queryByLabelText('appSecret')).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: '保存通知配置' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '配置通知' })).toBeEnabled();
   await settings('回调');
   await screen.findByText('暂无 HTTP 回调配置');
+  expect(screen.queryByRole('button', { name: '添加回调' })).not.toBeInTheDocument();
   await settings('命令');
   await screen.findByText('暂无命令绑定');
   await settings('自动化设置');
@@ -350,8 +360,50 @@ it('keeps true empty configs and empty automation records, and never enables any
   await screen.findByText('暂无通知发送异常');
   expect(screen.getByRole('button', { name: '下一页' })).toBeDisabled();
   expect(screen.getByRole('button', { name: '上一页' })).toBeDisabled();
-  expect(screen.getByRole('switch', { name: '自动分析' })).toBeDisabled();
+  expect(screen.getByRole('switch', { name: '自动分析' })).toBeEnabled();
   expect(screen.getByRole('switch', { name: '自动分析' })).toHaveAttribute('aria-checked', 'false');
   fireEvent.click(screen.getByRole('button', { name: '收起记录' }));
   expect(screen.queryByRole('region', { name: '通知发送异常' })).not.toBeInTheDocument();
+});
+
+it('requires confirmation and the same draft token to restore an inactive deployment, then refreshes history', async () => {
+  const token = 'a'.repeat(64);
+  writes.restoreToken.mockResolvedValue(token);
+  writes.rollback.mockResolvedValue(undefined);
+  render(<ManagementPage context={context} />);
+  const release = (await screen.findByText('release-0')).closest('li')!;
+  expect(
+    within(screen.getByText('release-1').closest('li')!).queryByRole('button', { name: '回滚' }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(within(release).getByRole('button', { name: '回滚' }));
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog).toHaveTextContent('deploy #10');
+  expect(writes.rollback).not.toHaveBeenCalled();
+  const confirm = within(dialog).getByRole('button', { name: '确认回滚' });
+  await waitFor(() => expect(confirm).toBeEnabled());
+  fireEvent.click(confirm);
+  await waitFor(() => expect(service.history).toHaveBeenCalledTimes(2));
+  expect(writes.restoreToken).toHaveBeenCalledWith('wf', 'actor', 10, expect.any(AbortSignal));
+  expect(writes.rollback).toHaveBeenCalledWith('wf', 'actor', 10, token, expect.any(AbortSignal));
+});
+
+it('cancels draft deletion without a request and clears the workflow selection only after confirmed success', async () => {
+  writes.deleteWorkflow.mockResolvedValue(undefined);
+  render(<ManagementPage context={context} />);
+  const advanced = (await screen.findByText('高级操作')).closest('details')!;
+  advanced.open = true;
+  const trigger = within(advanced).getByRole('button', { name: '删除工作流' });
+  fireEvent.click(trigger);
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '取消' }));
+  expect(writes.deleteWorkflow).not.toHaveBeenCalled();
+  expect(context.navigate).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: '确认删除工作流' }));
+  await waitFor(() => expect(context.refreshWorkflows).toHaveBeenCalledTimes(1));
+  expect(writes.deleteWorkflow).toHaveBeenCalledWith('wf', 'actor', expect.any(AbortSignal));
+  expect(context.navigate).toHaveBeenCalledWith('runs', {
+    workflowId: undefined,
+    runId: undefined,
+    approvalId: undefined,
+  });
 });

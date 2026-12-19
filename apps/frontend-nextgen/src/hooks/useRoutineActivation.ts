@@ -1,6 +1,7 @@
 import type { BotEditorRoutine } from '@/domain/botEditor';
 import { mapRoutine } from '@/services/botWorkshop/botEditorMappers';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import type { BotEditorService } from '@/services/botWorkshop/editorReadonlyGate';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { toast } from 'sonner';
 
@@ -16,6 +17,8 @@ export function useRoutineActivation(
   botId: string | null,
   ownerId: string | undefined,
   setRoutines: Dispatch<SetStateAction<BotEditorRoutine[]>>,
+  // 依赖注入的编辑 service(经 editorReadonlyGate 门控);默认原 service 仅为独立测试直挂兜底。
+  service: BotEditorService = botEditorService,
 ) {
   const [pendingRoutineToggle, setPendingRoutineToggle] = useState<PendingRoutineToggle>();
   const inFlight = useRef<{ botId: string; id: string } | null>(null);
@@ -38,7 +41,7 @@ export function useRoutineActivation(
         }
       }, 8_000);
       try {
-        const envelope = await botEditorService.updateRoutine(
+        const envelope = await service.updateRoutine(
           botId,
           routine.id,
           { ...routine, enabled, timeoutSecs: routine.timeoutSecs ?? 86400 },
@@ -63,7 +66,7 @@ export function useRoutineActivation(
         }
       }
     },
-    [botId, ownerId, setRoutines],
+    [botId, ownerId, setRoutines, service],
   );
 
   return { pendingRoutineToggle, toggleRoutine };

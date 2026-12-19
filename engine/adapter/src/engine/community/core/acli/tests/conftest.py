@@ -13,6 +13,9 @@ from engine.community.core.acli.tests.fake_acli import FAKE_ACLI_SCRIPT
 
 @pytest.fixture
 def fake_acli(tmp_path, install_dir, monkeypatch):
+    monkeypatch.setattr(
+        "engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(tmp_path / "market-cli.lock"),
+    )
     script = tmp_path / "acli"
     script.write_text(FAKE_ACLI_SCRIPT.format(python=sys.executable))
     script.chmod(script.stat().st_mode | stat.S_IEXEC)

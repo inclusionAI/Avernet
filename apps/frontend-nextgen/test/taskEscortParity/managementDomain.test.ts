@@ -105,7 +105,7 @@ it('reads the real deploy snapshot and nullable old-journal status fields', asyn
 it('owns a GET-only transport with no Domain imports, ambient actor or external network path', () => {
   const source = readFileSync(require.resolve('@/services/backendApi/harnessFlow/managementController'), 'utf8');
   expect(source).not.toMatch(/from\s+['"]@\/domain\//);
-  expect(source.match(/method:\s*['"]GET['"]/g)).toHaveLength(1);
+  expect(source).toMatch(/method:\s*['"]GET['"]/);
   expect(source).not.toMatch(/['"](?:POST|PUT|PATCH|DELETE)['"]|https?:\/\/|\bfetch\(/);
   expect(source).toContain('injectUserId: false');
   expect(Object.keys(managementController)).not.toContain('save');

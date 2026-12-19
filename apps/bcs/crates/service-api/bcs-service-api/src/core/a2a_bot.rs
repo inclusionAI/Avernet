@@ -23,6 +23,12 @@ pub trait A2aProviderRegistrationCoreService: Send + Sync {
 
 #[async_trait]
 pub trait A2aBotCoreService: Send + Sync {
+    /// Regenerate a Provider-owned live Bot's document from a protected profile
+    /// snapshot. No old Card parsing, mode changes or profile projection writes.
+    async fn generate_card(&self, _provider_id: &str, _bot_uuid: &str,
+        _template: &crate::types::generated_agent_card::AgentCardTemplate) -> ServiceResult<()> {
+        Err(crate::ServiceError::InternalError("AgentCard generation unavailable".into()))
+    }
     async fn cards_for_bots(&self, bot_uuids: &[String]) -> ServiceResult<std::collections::BTreeMap<String, serde_json::Value>>;
     async fn discovery_cards(&self, bot_uuids: &[String], query: Option<&str>, skills: &[String])
         -> ServiceResult<std::collections::BTreeMap<String, Option<serde_json::Value>>>;
@@ -43,4 +49,19 @@ pub trait A2aBotCoreService: Send + Sync {
         self.commit_card(record,expected).await
     }
     async fn commit_card(&self, record: A2aBotRecord, expected_revision: u64) -> ServiceResult<A2aBotRecord>;
+    /// The Card exactly as a commit point would store it: BCS's own configured
+    /// interfaces stripped and re-prepended. Without a policy it is unchanged.
+    fn normalize_card(&self, _bot_uuid: &str, card: &serde_json::Value) -> ServiceResult<serde_json::Value> {
+        Ok(card.clone())
+    }
+    /// Keyset page of every stored A2A Card, at most 100.
+    async fn card_page(&self, _after_bot_uuid: Option<&str>, _limit: u32)
+        -> ServiceResult<Vec<crate::port::repo::a2a_bot::A2aCardPageEntry>> {
+        Err(crate::ServiceError::InternalError("A2A Card paging unavailable".into()))
+    }
+    /// Rewrite one stored Card when normalizing changes it, fenced by its revision.
+    async fn reconcile_bcs_interfaces(&self, _record: &A2aBotRecord)
+        -> ServiceResult<crate::types::a2a_bot::BcsInterfaceReconcileOutcome> {
+        Err(crate::ServiceError::InternalError("BCS interface reconcile unavailable".into()))
+    }
 }

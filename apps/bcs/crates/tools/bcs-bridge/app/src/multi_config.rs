@@ -10,6 +10,7 @@ pub(crate) struct Document {
     pub groups: Vec<toml::Table>,
     pub v2: bool,
     pub cli: CliSettings,
+    pub a2a: Option<toml::Table>,
 }
 
 impl Document {
@@ -17,6 +18,11 @@ impl Document {
         let mut root: toml::Table = toml::from_str(text)
             .map_err(|_| anyhow::anyhow!("Invalid bridge TOML configuration"))?;
         let cli = root.remove("cli").map(CliSettings::from_value).transpose()?.unwrap_or_default();
+        let a2a = match root.remove("a2a") {
+            Some(toml::Value::Table(table)) => Some(table),
+            Some(_) => bail!("Invalid [a2a] configuration; expected a table"),
+            None => None,
+        };
         if root.contains_key("schema_version") || root.contains_key("provider") {
             if root.remove("schema_version").and_then(|v| v.as_integer()) != Some(2) {
                 bail!("Unsupported bridge schema_version; expected 2");
@@ -29,19 +35,20 @@ impl Document {
             let mut ids = HashSet::new();
             for group in &groups {
                 if group.contains_key("cli") { bail!("[cli] is global and cannot be nested under a Provider"); }
+                if group.contains_key("a2a") { bail!("[a2a] is global and cannot be nested under a Provider"); }
                 let id = group.get("provider_id").and_then(toml::Value::as_str)
                     .filter(|id| !id.trim().is_empty()).context("Provider requires provider_id")?;
                 if !ids.insert(id) { bail!("Duplicate provider_id in bridge configuration"); }
             }
-            Ok(Self { groups, v2: true, cli })
+            Ok(Self { groups, v2: true, cli, a2a })
         } else if root.contains_key("provider_id") || root.contains_key("bot") {
-            Ok(Self { groups: vec![root], v2: false, cli })
+            Ok(Self { groups: vec![root], v2: false, cli, a2a })
         } else {
             settings(&root)?;
             root.remove("registration");
             root.remove("bcs_to_provider_token");
-            if !root.is_empty() { bail!("Before registration, configuration may contain only [registration] and [cli] settings"); }
-            Ok(Self { groups: Vec::new(), v2: false, cli })
+            if !root.is_empty() { bail!("Before registration, configuration may contain only [registration], [cli] and [a2a] settings"); }
+            Ok(Self { groups: Vec::new(), v2: false, cli, a2a })
         }
     }
 
@@ -81,6 +88,10 @@ pub(crate) fn resolve_cli_api_base_url(settings: &CliSettings, compiled: Option<
 pub(crate) fn load_document(document: &Document, path: &Path, credentials: &dyn CredentialSource) -> anyhow::Result<Vec<LoadedProvider>> {
     if document.groups.is_empty() { bail!("Bridge configuration has no registered Providers"); }
     let cli_api_base_url = resolve_cli_api_base_url(&document.cli, option_env!("BCS_CLI_API_URL"));
+    let a2a_enabled = document.a2a.as_ref()
+        .and_then(|table| table.get("enabled"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(false);
     let mut providers = Vec::new();
     for group in &document.groups {
         let mut defaults = settings(group)?;
@@ -92,9 +103,10 @@ pub(crate) fn load_document(document: &Document, path: &Path, credentials: &dyn 
                 if settings.api_url.is_none() { settings.api_url = defaults.api_url.clone(); }
                 Ok(settings)
             }).collect::<anyhow::Result<Vec<_>>>()?;
-        let token = if group.get("mode").and_then(toml::Value::as_str) == Some("plugin") { None }
+        let is_plugin = group.get("mode").and_then(toml::Value::as_str) == Some("plugin");
+        let token = if is_plugin && !a2a_enabled { None }
             else { Some(credentials.webhook_token(group.get("provider_id").and_then(toml::Value::as_str)
-                .context("Gateway configuration requires provider_id")?)?) };
+                .context("Provider configuration requires provider_id")?)?) };
         let mut config = config::runtime(group, path, token.as_deref())?;
         config.cli_api_base_url = cli_api_base_url.clone();
         providers.push(LoadedProvider { config, registrations });
@@ -139,6 +151,9 @@ impl Edit {
             if !self.source.cli.is_empty() {
                 group.insert("cli".into(), toml::Value::try_from(self.source.cli.clone())?);
             }
+            if let Some(a2a) = &self.source.a2a {
+                group.insert("a2a".into(), toml::Value::Table(a2a.clone()));
+            }
             return Ok(group);
         }
         for group in &mut groups {
@@ -158,6 +173,9 @@ impl Edit {
         ]);
         if !self.source.cli.is_empty() {
             document.insert("cli".into(), toml::Value::try_from(self.source.cli.clone())?);
+        }
+        if let Some(a2a) = &self.source.a2a {
+            document.insert("a2a".into(), toml::Value::Table(a2a.clone()));
         }
         Ok(document)
     }

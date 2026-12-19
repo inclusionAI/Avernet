@@ -34,9 +34,20 @@ bootstrap controls filtering, formatting, files and subscriber lifecycle.
 `with_request_context` scopes request IDs and operation summaries. Nested scopes
 restore outer values, and scope completion/cancellation removes the inner value.
 Detached work inherits IDs only through `in_current_context`, which copies the
-request/operation correlation and logging subscriber, never a live span.
+request/operation correlation, scoped upstream and dispatch IDs, and logging subscriber.
 The helper neither enters a span nor prolongs its lifetime. New tasks without an
 explicit wrapper do not inherit task-local correlation automatically.
+
+Distributed callers can scope an existing upstream ID with `with_trace_id` and
+capture it with `current_trace_id` for a durable handoff. IDs are 1–128 ASCII
+letters, digits or `._:-`. An absent or invalid value clears the scope. This
+helper generates no IDs, records no fields on ordinary operation logs, and
+does not change the tracing provider or authentication context.
+
+`DispatchContext` carries a dispatch ID and an optional cell from the owner of a
+dispatch attempt. It is scoped to the claim and actor. Clients can capture it
+before returning a response stream so late completion retains the original IDs.
+This context is for log correlation only. It does not select routes or establish ownership.
 
 `with_request_id` carries only log identity for long-lived tasks such as upgraded
 WebSocket connections. It retains no HTTP aggregate and emits no request summary.
@@ -64,9 +75,7 @@ identity; derived tasks must explicitly capture it at their owning boundary.
 ## Change impact
 
 Public and internal operation callers depend on this package. GenAI encoders stay
-in bcs-telemetry. The temporary trace-ID helper APIs and added observation
-`trace_id` fields are removed from public and internal consumers together.
-Ordinary correlation uses request/operation IDs; levels, thresholds and result semantics
+in bcs-telemetry. Ordinary correlation uses request/operation IDs. Levels, thresholds and result semantics
 are unchanged. Existing A2A tracing and dependency protocol trace fields remain
 independent. The public revision and internal path dependencies must move together.
 

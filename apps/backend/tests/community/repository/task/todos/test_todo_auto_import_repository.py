@@ -55,9 +55,10 @@ def _checkpoint(**overrides) -> TodoAutoImportCheckpoint:
     return TodoAutoImportCheckpoint(**values)
 
 
-def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) -> None:
+def test_management_listing_is_space_scoped_but_updates_are_owner_scoped(db) -> None:
     repo = TodoAutoImportRepository(db)
     created = _create(repo)
+    same_space_peer = _create(repo, name="同空间同事规则", created_by="user_2")
     other = _create(repo, created_by="user_2", space_id=8)
 
     assert created.rule_id.startswith("todo_air_")
@@ -66,9 +67,16 @@ def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) ->
     assert repo.get_rule(rule_id=created.rule_id) == created
     assert repo.get_rule(rule_id=other.rule_id) == other
     assert repo.get_owned_rule(rule_id=created.rule_id, created_by="user_1") == created
-    assert repo.list_rules(created_by="user_1") == (created,)
-    assert set(repo.list_active_rules()) == {created, other}
-    assert repo.list_active_rules(space_id=7) == (created,)
+    assert set(repo.list_rules(space_id=7)) == {created, same_space_peer}
+    assert set(repo.list_rules()) == {created, same_space_peer, other}
+    assert set(repo.list_rules(space_id=8)) == {other}
+    assert set(repo.list_rules(status=TodoAutoImportRuleStatus.ENABLED)) == {
+        created,
+        same_space_peer,
+        other,
+    }
+    assert set(repo.list_active_rules()) == {created, same_space_peer, other}
+    assert set(repo.list_active_rules(space_id=7)) == {created, same_space_peer}
 
     updated = repo.update_rule(
         rule_id=created.rule_id,
@@ -93,7 +101,7 @@ def test_management_is_owner_scoped_but_execution_reads_are_tenant_scoped(db) ->
     assert updated.cron_expression == "0 9 * * 1-5"
     assert updated.timeout_secs == 3600
     assert updated.status is TodoAutoImportRuleStatus.DISABLED
-    assert repo.list_active_rules(space_id=7) == ()
+    assert repo.list_active_rules(space_id=7) == (same_space_peer,)
     with pytest.raises(TodoAutoImportRuleNotFoundError):
         repo.get_owned_rule(rule_id=created.rule_id, created_by="user_2")
 

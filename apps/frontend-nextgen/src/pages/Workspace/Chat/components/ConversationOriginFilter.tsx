@@ -22,7 +22,7 @@ export interface ConversationOriginFilterProps {
   /** 临时禁用他人发起入口；其他来源和会话范围不受影响。 */
   othersDisabledReason?: string;
   supportsFavorites?: boolean;
-  /** Coding Bot 归档列表能力；仅当前已挂载 Runtime 的 Bot 暴露。 */
+  /** 仅展示当前展开目标已确认支持的归档能力。 */
   supportsArchives?: boolean;
   /** Coding Bot 的协作来源；由 capability host 归类后列表消费。 */
   supportsCollab?: boolean;
@@ -130,7 +130,7 @@ export function ConversationOriginFilter({
             />
           </section>
         )}
-        {(origin === 'mine' || (supportsArchives && ['others', 'collab'].includes(origin))) && supportsFavorites && (
+        {(origin === 'mine' || ((supportsCollab || supportsArchives) && ['others', 'collab'].includes(origin))) && supportsFavorites && (
           <section>
             <p className="m-0 text-xs font-normal leading-4 text-content-soft">会话</p>
             <Segmented

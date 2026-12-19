@@ -12,6 +12,7 @@ bcs-dist-encoding.workspace = true
 async-trait.workspace = true
 futures.workspace = true
 bcs-dist-model.workspace = true
+bcs-observability.workspace = true
 bcs-service-api.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -23,8 +24,9 @@ uuid.workspace = true
 [dev-dependencies]
 bcs-direct-a2a-runner.workspace = true
 bcs-dist-connector.workspace = true
-bcs-a2a-http = { workspace = true, features = ["dist-agent"] }
-bcs-route-security.workspace = true
+bcs-a2a-binding-api.workspace = true
+bcs-app-a2a-delivery.workspace = true
+a2a = { package = "a2a-lf", version = "=0.4.2" }
 bcs-dist-connector-store.workspace = true
 bcs-app-dist-gateway.workspace = true
 bcs-dist-gateway.workspace = true

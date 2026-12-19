@@ -1,3 +1,5 @@
+import json
+
 from avernet_e2e.marker import e2e_case
 
 from .http_contract import bearer, expect_json
@@ -20,10 +22,11 @@ ADMIN_KEYS = "/api/v1/admin/api-keys"
         "GET /openapi/v1/runs/{run_id}",
         "GET /openapi/v1/sessions",
         "POST /openapi/v1/messages",
+        "POST /openapi/v1/messages/stream",
         "POST /openapi/v1/runs",
         "GET /api/v1/sandbox-device/active-sandboxes",
     ],
-    summary="Reconcile Bot grants, verify an active Bearer key, and verify cold authentication rejects a revoked key",
+    summary="Reconcile Bot grants, enforce streaming scope, and reject a revoked key on first use",
 )
 def test_api_key_policy_and_revocation(baas_api, resource_registry, e2e_recorder):
     run_id = e2e_recorder.case_run_id
@@ -71,6 +74,22 @@ def test_api_key_policy_and_revocation(baas_api, resource_registry, e2e_recorder
         expect_json(baas_api.get(path + "/allowed-bots"))["data"]["allowed_bots"],
         [body["bot_id"]],
     )
+    stream_path = "/openapi/v1/messages/stream"
+    stream_body = {**body, "message": "E2E scope check"}
+    stream = baas_api.post(stream_path, json=stream_body, headers=auth)
+    e2e_recorder.expect("granted stream HTTP status", stream.status_code, 200)
+    e2e_recorder.expect(
+        "granted stream media type",
+        stream.headers["content-type"].split(";", 1)[0],
+        "text/event-stream",
+    )
+    event, payload, *_ = stream.text.splitlines()
+    ready = json.loads(payload.removeprefix("data: "))
+    e2e_recorder.expect(
+        "stream opens with a message and session identity",
+        (event, bool(ready["message_id"]), bool(ready["session_id"])),
+        ("event: ready", True, True),
+    )
     allowed = expect_json(
         baas_api.get("/openapi/v1/sessions", params=body, headers=auth), 400
     )
@@ -91,6 +110,15 @@ def test_api_key_policy_and_revocation(baas_api, resource_registry, e2e_recorder
         "grant withdrawn",
         expect_json(baas_api.get(path + "/allowed-bots"))["data"]["allowed_bots"],
         [],
+    )
+    _, ungranted_auth, _ = issue_key(app_id + "-ungranted")
+    stream_denied = expect_json(
+        baas_api.post(stream_path, json=stream_body, headers=ungranted_auth), 403
+    )
+    e2e_recorder.expect(
+        "only the granted credential can open a stream for the Bot",
+        stream_denied["detail"]["code"],
+        40301,
     )
     other_bot = f"{app_id}-other:e2e-owner"
     denied = expect_json(

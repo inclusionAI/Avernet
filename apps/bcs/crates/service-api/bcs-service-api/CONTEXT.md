@@ -1,5 +1,140 @@
 # bcs-service-api Context
 
+## Version 14.0.0 — distributed Gateway task lookup
+
+The distributed Gateway no longer supports `ListTasks`. Callers must keep the
+Task ID returned by admission and use `GetTask` or `SubscribeToTask`.
+`DistGatewayService`, `DistGatewayCoreService`, `DistTaskOutputReaderPort`
+and `TaskReaderPort` drop their list operations and task-specific paging types.
+Rebuild Gateway, Worker, store providers and embedding hosts together. Remove
+the task index from `TaskFeedStores` and the ZSet argument from `StoreTaskReader`.
+Existing tasks remain readable by ID. A rollback to list-capable readers cannot
+enumerate tasks admitted without index entries.
+
+## Version 13.0.0 — monolithic Chat Gateway delivery
+
+This breaking release removes the general A2A Run repository, shared Task
+revisions and Card availability projection. Embedding hosts must rebuild
+against [ChatGatewayRepoPort](src/port/repo/chat_run.rs) and the revised
+[delivery core](src/core/a2a_delivery.rs). `ChatGatewayRun` projects the Bot,
+session, Task and lifecycle from ChatRun storage. Implementations atomically
+bind the first context and remote Task, preserving the first committed
+mapping if initial sends overlap. [Gateway IDs](src/types/a2a_delivery.rs)
+must be nonblank, contain no control characters and fit within 256 characters.
+The caller supplies the validated current interface for cancellation.
+Only [eligible Direct Chat](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+can use the configured gateway. Card administration, HTTP endpoints and
+explicit distributed Connector routing retain their contracts.
+
+## Version 12.0.0 — generated profile Cards
+
+[AgentCardTemplate](src/types/generated_agent_card.rs) takes a runtime URL template
+with one `{bot_id}` path segment and a complete business RPC URL. Both are
+required by its Rust constructor, a breaking change for embedding callers. The first JSONRPC 1.0 interface addresses the
+Bot via a single percent-encoded path segment and has no tenant. The second carries the original
+Bot UUID as tenant. Explicitly supplied Cards do not use this template.
+
+## Version 11.1.0 — Connector target resolution
+
+`BotRegistryCoreService::resolve_connector_target` accepts a host-supplied
+[`ConnectorA2aPolicy`](src/core/registry.rs) and defaults to an error. The
+[Bot core implementation](../../services/bcs-bot/CONTEXT.md#provides) supports
+Plugin ownership without a delivery binding and applies the requested credential
+policy. The host selects a zero-based index from eligible URLs in Card order.
+Custom interfaces use their declared URL or, when absent, the projected route.
+An absent or invalid selection fails resolution. Existing callers of
+`resolve_delivery_target` keep their current routing.
+No storage migration is required.
+
+## Version 11.0.0 — distributed hop timing
+
+The [distributed repository contracts](src/port/repo/distributed/README.md#hop-timing)
+use `bcs-dist-model` 0.3.0. Report cursors carry event creation time and task
+progress retains trace context. Command deliveries distinguish retries and
+compensating notifications. Formatted output carries the original hop and an
+optional live read time. Gateway, Worker, Connector, providers and embedding
+hosts must rebuild together and use a fresh namespace.
+
+## Version 10.3.0 — ordinary chat routing
+
+The ordinary Bot HTTP entry calls `A2aChatRunService::start_bot_chat`.
+The default delegates to `start_async_chat` for existing implementations.
+The metrics decorator forwards the distinction. `BotRegistryCoreService`
+adds `resolve_chat_target` for explicit transport selection and
+`has_enabled_provider_binding` for queue availability checks. Hosts that
+enable [chat routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+use the Bot core implementation. Existing specialized entries keep their
+original resolver. Consumers rebuild together without a storage migration.
+
+## Version 10.2.0 — outbound A2A delivery correlation
+
+Version 13.0.0 supersedes this earlier Run and shared Task repository contract.
+
+## Version 10.1.0 — directed relationship contracts
+
+Add `DirectedEdgeService`, `DirectedEdgeCoreService`, `DirectedEdgeRepoPort` and
+their business request/result types. Provider-admin management is implemented in
+`bcs-app-directed-edge`; Core and SQL repository implementations remain in
+`bcs-edge-permission` and `bcs-edge-permission-store`. HTTP consumes the
+application contract; bootstrap injects the implementations. Existing traits and
+HTTP responses are unchanged; workspace/path consumers rebuild together.
+
+Request/trace IDs and the log-only task scope are not business contracts and are
+not exported here. Conformance harnesses are in
+`bcs-test-support::contract::directed_edge`; application, Core and SQLite store
+tests invoke them. The minor version bump is for the new directed business APIs,
+not for logging.
+
+## Reciprocal Bot friendships
+
+Two Bots are friends only while each holds an approved grant referencing the other
+Bot's active default profile in the same environment. A Human's single outgoing
+grant to a Bot's active default profile is visible from either end. Pair, batch,
+list and Connect duplicate checks share this rule; directional execution grants do not.
+Existing single Bot grants require a fresh Connect request to establish friendship;
+there is no automatic repair, schema or Rust signature change. Custom implementations
+of the edge port must enforce the same rule.
+
+## Version 10.1.0 — BCS interfaces in A2A Cards
+
+Additive only; every new trait method has a default. `types::a2a_bot` re-exports
+`bcs_domain::a2a_card_bcs_interfaces` (`BcsInterface`, `BcsInterfacePolicy`) and
+adds `BcsInterfaceReconcileOutcome` and `BcsInterfaceReconcilePage`.
+`A2aBotRepoPort::cards_page` pages every A2A Card (URL-backed or inline).
+`A2aBotCoreService::{normalize_card, card_page, reconcile_bcs_interfaces}` expose
+the commit-point normalization and its per-Card reconcile; the default
+`normalize_card` returns the Card unchanged. `A2aBotManagementService::
+reconcile_card_bcs_interfaces` runs one Human-authorized reconcile page.
+Implementations that commit Cards must apply the same policy at every commit
+point; see `specs/2026-12-10-a2a-bcs-published-interface/spec.md`.
+
+## Version 10.0.0 — strict edge-owned friendship reads
+
+`EdgeGrantRepoPort::find_friend_peers(actor, env, peer_ids)` is the single
+candidate-bounded friendship predicate. It returns `ServiceResult<HashSet<String>>`;
+implementations deduplicate IDs and issue at most one read per 100 distinct
+candidates, with no read for empty input. `has_friend_edge` now returns
+`ServiceResult<bool>` and delegates to that batch predicate for one peer.
+`list_friends` now returns `ServiceResult<Vec<String>>`; the previous
+infallible bool/Vec signatures are removed rather than retained alongside
+strict duplicates. `find_human_friend_bots` rejects non-Human IDs and delegates to
+`find_friend_peers`; it does not implement a separate one-way check.
+
+SQL and memory repositories, Connect's create/historical-approval/list checks,
+Bot query edge-injected reads, test Noops and repo contract mocks migrate
+together and propagate read errors. A failed storage read is not a missing
+friend or partial list; `is_authorized` retains its separate any-approved-edge
+admission semantics. This same 10.0.0 breaking release also removes the legacy
+friendship ports/services, the mirror writeback and both legacy tables, and
+makes request decisions and revocations atomic on the edge store; the staged
+retirement commits carry no additional major versions. Workspace/path consumers
+rebuild together; no Plugin API, HTTP wire or schema change is added.
+
+`PermissionRequestRepoPort::create_connect_requests` returns `ConnectCreationOutcome`:
+`Created(edge_ids)` owns the notification/sync; `ExistingPending(forward_id)` and
+`AlreadyFriends` are replays, not new writes. A Bot↔Bot approval requires both
+Connect request rows; a lone forward row cannot grant two directed edges.
+
 ## Version 9.1.0 — V1 message delivery operations
 
 [V1 delivery operations](src/application/v1/message_delivery.rs) call the existing
@@ -120,9 +255,9 @@ runtime, wire endpoint or stored record changes.
   returns the current view at its timeout. Blocking send and cancel use it.
 
 - A session or task is reached only through the group it was created for.
-  `get_task` takes the addressed group, and `SubscribeTask`, `WaitTask`,
-  `CancelTask` and `ListTasks` carry it; another group is answered as
-  NotFound. `DistGatewayCoreService::session_group` reads the frozen group.
+  `get_task` takes the addressed group, and `SubscribeTask`, `WaitTask` and
+  `CancelTask` carry it. Another group is answered as NotFound.
+  `DistGatewayCoreService::session_target` reads the frozen target.
 
 Consumers implementing `DistGatewayService`, `TaskAdmissionCoreService` or the
 formatted output ports rebuild together with the explicit Worker composition.
@@ -976,12 +1111,6 @@ Shared caller runtime envelopes are domain-owned and reexported here for compati
 
 ## A2A Bot configuration
 
-The frozen A2A context scope may carry a credential-free deployment route
-fingerprint. Changed remote routing identities partition contexts and must not
-retarget an existing Task. Absent fingerprints are omitted on HTTP scopes so
-existing serialized context keys remain compatible. This adds no SDK dependency
-or database migration; consumers persist the same correlation JSON atomically.
-
 `A2aBotManagementService` authorizes Provider-admin configuration and explicit
 refresh. `A2aCardPort` returns a validated, credential-free declaration; SDK and
 HTTP types do not enter this contract. `A2aBotCoreService` checks the active
@@ -992,12 +1121,6 @@ incrementing revision. Inline and URL
 sources share validation. Routes and fixed-kind Provider credentials derive from
 trusted current configuration; refresh failure does not overwrite the snapshot.
 No tool execution proves compatibility; in-flight tasks keep frozen interfaces.
-
-A2A association contract: explicit-column run bindings can share one remote Task
-within a trusted scope. Repository CAS returns the committed projection and
-fences both run and shared Task revisions. Pending input is Task-owned; budgets
-and local states remain run-owned. Run-scoped cancellation rejects a shared Task
-with another active binding. See docs/specs/a2a/task-bindings-v1.md.
 
 ## Strict atomic auth session repository
 

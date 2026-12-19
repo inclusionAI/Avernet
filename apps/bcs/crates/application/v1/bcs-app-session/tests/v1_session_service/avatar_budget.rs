@@ -310,13 +310,12 @@ async fn counting_fixture() -> CountingFixture {
     let groups = Arc::new(GroupCore::with_repo(group_repo.clone()));
     let (bots_dir, bots) = avatar_backed_core();
     let counting = Arc::new(CountingRegistry::new(bots.clone()));
-    let relation = Arc::new(RelationCore::memory());
-    let friends = Arc::new(FriendCore::memory().with_relation(relation.clone()));
     let session_repo: Arc<MemorySessionRepo> = Arc::new(MemorySessionRepo::new());
     let sessions = Arc::new(SessionManagementServiceImpl::new(
         session_repo.clone(),
         group_repo.clone(),
     ));
+    let profiles = Arc::new(bcs_edge_permission_store::memory::MemoryPermissionProfileStore::new());
     let authority_repo = Arc::new(MemoryBotRepo::new());
     let authority_hook = bcs_test_support::authority_hook_for(authority_repo.clone());
     let launch = Arc::new(
@@ -334,7 +333,8 @@ async fn counting_fixture() -> CountingFixture {
         sessions,
         groups.clone(),
         counting.clone(),
-        friends,
+        Arc::new(bcs_edge_permission_store::memory::MemoryEdgeGrantStore::new(profiles)),
+        "dev".to_string(),
         session_repo.clone(),
         Arc::new(NoopGroupMessageHistoryService),
         Arc::new(NoopCollaborationRuntimeService),

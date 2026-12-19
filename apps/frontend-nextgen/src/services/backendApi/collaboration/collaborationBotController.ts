@@ -44,21 +44,10 @@ export interface CollaborationBotDto {
   call_type?: string;
 }
 
-export interface CollaborationFriendshipDto {
-  bot_uuid: string;
-  friend_bot_uuid: string;
-  created_at: number;
-}
-
 export interface CollaborationCandidateDto {
   bot: CollaborationBotDto;
   /** 当前视角 Bot 是否已与该候选 Bot 建立好友关系。 */
   is_friend: boolean;
-}
-
-export interface ListBotFriendshipsParams {
-  offset?: number;
-  limit?: number;
 }
 
 export interface ListBotCandidatesParams {
@@ -102,8 +91,6 @@ export const COLLABORATION_BOT_ENDPOINTS = {
   query: '/openapi/v1/collaboration/bots/query',
   detail: (bot_id: string) => `/openapi/v1/collaboration/bots/${bot_id}`,
   candidates: (bot_id: string) => `/openapi/v1/collaboration/bots/${bot_id}/candidates`,
-  friendships: (bot_id: string) => `/openapi/v1/collaboration/bots/${bot_id}/friendships`,
-  friendRequests: (bot_id: string) => `/openapi/v1/collaboration/bots/${bot_id}/friend-requests`,
 };
 
 // 查询我可协作的 Bot（mine 版本，精确类型）。
@@ -144,27 +131,11 @@ export function queryCollaborationBots(
   });
 }
 
-// 查询视角 Bot 的好友 Bot 列表；返回好友关系，详情需再经 queryCollaborationBots 查询。
-export function listBotFriendships(bot_id: string, params: ListBotFriendshipsParams = {}, signal?: AbortSignal) {
-  return backendRequest<BackendApiEnvelope<BackendApiPage<CollaborationFriendshipDto>>>(
-    COLLABORATION_BOT_ENDPOINTS.friendships(bot_id),
-    { method: 'GET', params: params as Record<string, unknown>, injectUserId: false, signal },
-  );
-}
-
 // 按视角 Bot 查询可协作候选 Bot；purpose=collaboration 时包含公开 Bot 与已接受好友。
 export function listBotCandidates(bot_id: string, params: ListBotCandidatesParams = {}, signal?: AbortSignal) {
   return backendRequest<BackendApiEnvelope<BackendApiPage<CollaborationCandidateDto>>>(
     COLLABORATION_BOT_ENDPOINTS.candidates(bot_id),
     { method: 'GET', params: params as Record<string, unknown>, injectUserId: false, signal },
-  );
-}
-
-// 发送好友申请：当前身份 bot_uuid 作为路径，目标 Bot 的 to_bot_uuid 入 body。
-export function createBotFriendRequest(bot_id: string, body: { to_bot_uuid: string }, signal?: AbortSignal) {
-  return backendRequest<BackendApiEnvelope<{ request_id: string; state: string }>>(
-    COLLABORATION_BOT_ENDPOINTS.friendRequests(bot_id),
-    { method: 'POST', data: body, injectUserId: false, signal },
   );
 }
 

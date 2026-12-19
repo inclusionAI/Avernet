@@ -152,7 +152,9 @@ OCB 已实现以上内容重建；部署历史事务激活前还会再次调用�
 | `GET /candidates?workflowId=&state=&page=&pageSize=&includeHistorical=&includeTasks=&nodeId=&failureMode=&signature=&versionScope=&snapshotKey=` | 默认读取最近 7 天，显式 `includeHistorical=true` 包含历史；可选节点/类型/签名先过滤再分页和计数；inputDigest 仍绑定整个时间范围的来源，支持跨页选择；不读取证据 payload，不物化写库。`includeTasks` 默认 true，false 时跳过修复版本历史读取并返回空 tasks；POST 查询语义相同 |
 | `POST /candidates/query` | 只读查询，与 GET 使用相同 view 权限、过滤和快照；JSON 请求体包含 workflowId 和查询字段，批量 previewSignatures 最多 50 个，解压后请求体最多 256 KiB，避免长签名撑大 URL。返回每个问题的真实总数及最多 3 项预览，与全局建议页独立；先为基础响应和所有总数预留字节，再按剩余 4 MiB 响应预算添加完整项，不截断建议。预算不足时预览可少于 3 项或为空，仍可通过“查看全部”分页读取。旧 GET previewSignature 参数兼容保留，新客户端不再使用 |
 | `GET /items/:itemId?workflowId=` | 展开单条时读取该项完整建议、来源与证据 payload |
-| `POST /` | 校验当前来源摘要，原子写入处理项、修订、workflow_repair task 和 draft step，提交后派发，202 |
+| `POST /` | 兼容入口。人工生成读取当前来源内容，未占用时原子写入处理项、修订、workflow_repair task 和 draft step，提交后派发；也可能复用相同范围和要求的在途任务，不绑定新 requestId。自动优化仍执行原有核对。202 |
+| `POST /reviewed-generation` | edit 权限；仅人工初次生成。请求必须包含明确确认的 `targetSnapshotKey`、`targetConfigDigest` 和逐项 `selection`，只接受当前生效部署的待处理原始建议。成功返回已保存的修订，202 |
+| `GET /requests/lookup?workflowId=&requestId=` | edit 权限；按工作流和原始 requestId 精确查询，返回 `{revision}`，未提交该键则为 `{revision:null}`；不推断或复用其他任务，不派发 |
 | `GET /:taskId` | 当前尝试、最近成功候选、修订列表和派发状态 |
 | `GET /:taskId/revisions/:revision` | 指定冻结修订 |
 | `POST /:taskId/revisions` | 原任务冻结基线 + 最近成功父候选 + 当前选择/反馈，新增修订，202 |
@@ -164,6 +166,10 @@ OCB 已实现以上内容重建；部署历史事务激活前还会再次调用�
 | `GET /:taskId/revisions/:revision/diff?base=baseline\|parent` | 只用已保存的精确 commit，通过可信提供方读取差异 |
 
 view/edit 在每条路由检查，任务请求先定位其真实 workflowId，再鉴权；不采用 body.actorId。来源变化返回 SOURCE_CHANGED/409；状态或幂等内容冲突 409；容量超限 413；缺失来源/任务/修订 404；未注入生成或 diff 能力返回 503。
+
+**人工核对后生成（Service API `createReviewed`）**：更新后的 Host 同时配置生成器和生效快照读取时，才声明 `capabilities.reviewedGeneration: true`；字段缺失时不应调用该入口，也不能回退到兼容 `POST /`。请求沿用创建字段，`targetSnapshotKey` 与 `targetConfigDigest` 必须来自同一人工确认的生效部署。前者标识工作流和版本坐标，后者校验相同坐标下的配置内容；服务端要求生效快照、所选原始建议和服务端读取的部署包基线的版本、部署号与配置摘要一致。核对入口使用执行端默认基线的配置摘要（与生效快照使用同一摘要算法），不使用旧 `draft` 模式的序列化摘要或 Git 文件字节摘要。`selection` 必须以每个原始 `itemId` 为键、以对应的 `selectionDigest` 为值（64 字符小写十六进制字符串）。服务端不自动展开聚合展示项，也不允许额外或缺失的摘要、自动优化来源或非空 `historicalItemIds`。`inputDigest` 仍随请求传入，但不能代替逐项证明。
+
+首次提交在工作流锁内核对生效目标、所选原始内容和待处理状态；选中项内容改变、来源不可用或已被占用时拒绝，不复用任务，也不绑定本次 requestId。未选项或证据变化不会单独使内容摘要失效。使用同一 requestId 重放同一已提交请求时，先于当前目标和内容检查返回原来保存的修订。重放可以领取仍处于 `created` 的未派发步骤；该领取是原子的，不重派已领取、失败或结果不确定的派发。同一键下变更请求内容或切换生成模式返回 `IDEMPOTENCY_MISMATCH`。兼容入口的请求摘要保持不变，不会复用或隐式派发人工核对后创建的任务。响应丢失时应按原工作流和 requestId 精确查询，不能用其他任务替代。若已确认任务存在但当前派发状态为 `created` 或 `dispatch_failed`，编辑者可在任务详情明确选择重试派发已保存的修订，不重新生成任务；不允许重派结果不确定的执行。
 
 `RepairSourcePort.load(tx, workflowId, mode)` 的 `summary` 模式用于列表，`full` 模式用于单条详情和所有写事务。
 提供 `hydrate` 的来源适配器先读取 summary，再仅为所选项加载证据；提供 `readVersion` 的 Host 可复用版本校验的只读快照（最多 4 份、每份 8 MiB、10 秒 TTL）。

@@ -63,7 +63,7 @@ or cross-replica ordering guarantee. A failed round never freezes later work.
 `request_page(*, avernet_tenant: str, env: str, after_pk: int, limit: int) -> RepairPage`
 submit current facts through
 ordinary admission without an arbitrary Owner override. They remain internal. The administrator-only operations adapter admits a single
-service Bot by PK; it cannot override the Owner and never claims delivery confirmation.
+non-default personal or service Bot by PK; it cannot override the Owner and never claims delivery confirmation.
 The exact signatures, lifecycle requirements, risk, and deployment steps are in
 [the operations guide](../../../../../../docs/bot-ownership-sync-operations.md).
 Consumer conformance is `tests/community/contracts/test_bcs_ownership.py`, using

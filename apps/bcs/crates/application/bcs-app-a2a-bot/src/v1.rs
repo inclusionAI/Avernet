@@ -119,6 +119,10 @@ pub(crate) fn failure(error: ServiceError) -> ApplicationError {
 
 #[async_trait]
 impl A2aService for A2aApiService {
+    async fn backfill(&self, command: bcs_service_api::application::a2a_bot::BackfillAgentCardsCommand)
+        -> Result<bcs_service_api::application::a2a_bot::BackfillAgentCardsResult, ApplicationError> {
+        self.management.backfill_agent_cards(command).await.map_err(failure)
+    }
     async fn register(
         &self,
         command: RegisterA2aAgent,

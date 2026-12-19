@@ -11,7 +11,11 @@ from typing import Any
 from injector import inject
 from sqlalchemy import func, or_
 
-from agentclaw.community.core.common_config.models import CommonConfigRecord
+from agentclaw.community.core.common_config.models import (
+    CommonConfigRecord,
+    DEFAULT_SKILL_ALLOWLIST_KEY,
+    is_default_skill_allowlist_key,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import CommonConfig
@@ -65,7 +69,14 @@ class CommonConfigRepository(
         enable: str | None = None,
         keyword: str | None = None,
     ) -> Any:
-        query = query.filter(CommonConfig.env == env)
+        private_business_code, private_param_code = DEFAULT_SKILL_ALLOWLIST_KEY
+        query = query.filter(
+            CommonConfig.env == env,
+            or_(
+                func.lower(func.trim(CommonConfig.business_code)) != private_business_code,
+                func.lower(func.trim(CommonConfig.param_code)) != private_param_code,
+            ),
+        )
         if business_code is not None:
             query = query.filter(CommonConfig.business_code == business_code)
         if enable is not None:
@@ -90,16 +101,56 @@ class CommonConfigRepository(
         self, *, business_code: str, param_code: str, env: str
     ) -> CommonConfigRecord | None:
         with self._db.orm_session() as db:
-            m = (
-                db.query(CommonConfig)
-                .filter(
-                    CommonConfig.business_code == business_code,
-                    CommonConfig.param_code == param_code,
-                    CommonConfig.env == env,
-                )
-                .first()
-            )
-            return self._to_record(m)
+            return self.read_in_session(db, business_code=business_code, param_code=param_code, env=env)
+
+    @classmethod
+    def read_in_session(
+        cls, session, *, business_code: str, param_code: str, env: str,
+        locked: bool = False,
+    ) -> CommonConfigRecord | None:
+        return cls._to_record(cls.find_in_session(
+            session, business_code=business_code, param_code=param_code, env=env,
+            locked=locked,
+        ))
+
+    @staticmethod
+    def find_in_session(
+        session, *, business_code: str, param_code: str, env: str,
+        locked: bool = False,
+    ) -> CommonConfig | None:
+        scoped = session.query(CommonConfig).filter(CommonConfig.env == env)
+        if locked:
+            scoped = scoped.populate_existing().with_for_update()
+        row = scoped.filter(
+            CommonConfig.business_code == business_code,
+            CommonConfig.param_code == param_code,
+        ).one_or_none()
+        if row is None and is_default_skill_allowlist_key(business_code, param_code):
+            business_code, param_code = DEFAULT_SKILL_ALLOWLIST_KEY
+            row = scoped.filter(
+                func.lower(func.trim(CommonConfig.business_code)) == business_code,
+                func.lower(func.trim(CommonConfig.param_code)) == param_code,
+            ).one_or_none()
+        return row
+
+    def get_by_biz_params(
+        self, *, business_code: str, param_codes: tuple[str, ...], env: str
+    ) -> dict[str, CommonConfigRecord]:
+        requested = {code: code.strip().lower() for code in param_codes}
+        with self._db.orm_session() as db:
+            rows = db.query(CommonConfig).filter(
+                func.lower(func.trim(CommonConfig.business_code)) == business_code.strip().lower(),
+                func.lower(func.trim(CommonConfig.param_code)).in_(requested.values()),
+                CommonConfig.env == env,
+            ).all()
+            records = {
+                row.param_code.strip().lower(): record
+                for row in rows
+                if (record := self._to_record(row)) is not None
+            }
+            return {
+                code: records[key] for code, key in requested.items() if key in records
+            }
 
     def list_configs(
         self,

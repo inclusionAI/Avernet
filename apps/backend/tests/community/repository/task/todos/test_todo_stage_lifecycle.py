@@ -269,3 +269,17 @@ def test_stage_outcome_is_idempotent_and_stale_stage_is_rejected(db) -> None:
                 key="different_key",
             )
         )
+
+
+def test_cancel_persists_cancelled_and_rejects_terminal_todo(db) -> None:
+    repo = TodoRepository(db)
+    todo = _create(repo, kinds=("bot",))
+
+    cancelled = repo.cancel_todo(todo_id=todo.todo_id, reason="No longer needed")
+
+    assert cancelled.status is TodoStatus.CANCELLED
+    assert cancelled.state_reason == "No longer needed"
+    loaded = repo.get_todo(todo_id=todo.todo_id)
+    assert loaded.status is TodoStatus.CANCELLED
+    with pytest.raises(TodoStateConflictError, match="cannot be cancelled"):
+        repo.cancel_todo(todo_id=todo.todo_id)

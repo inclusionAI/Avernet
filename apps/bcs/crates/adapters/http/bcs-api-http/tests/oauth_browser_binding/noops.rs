@@ -138,48 +138,6 @@ impl InvitationService for NoopInvitationService {
     }
 }
 
-pub(crate) struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        _: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn delete_bot_friendship(
-        &self,
-        _: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn create_bot_friend_request(
-        &self,
-        _: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn list_bot_friend_requests(
-        &self,
-        _: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn accept_friend_request(
-        &self,
-        _: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn reject_friend_request(
-        &self,
-        _: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-}
-
 pub(crate) struct NoopRegisterService;
 
 #[async_trait]

@@ -167,7 +167,7 @@ async def apply_bot_config_manifest(
             entity_id=entity_id,
             bot_id=bot_id,
             bot=bot,
-            owner_id=owner_id,
+            owner_id=entity_id,
             # A dry run writes no record, so it has no audit column to fill and
             # needs only the principal.
             actor_id=actor_id,
@@ -185,7 +185,7 @@ async def apply_bot_config_manifest(
         entity_id=entity_id,
         bot_id=bot_id,
         bot=bot,
-        owner_id=owner_id,
+        owner_id=entity_id,
         actor_id=actor_id,
         permission_subject=manifest_existing_bot_subject(caller, principal, bot=bot, bot_id=bot_id),
         audit_actor=audit,

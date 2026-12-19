@@ -4,7 +4,11 @@ from uuid import uuid4
 
 import pytest
 from avernet_e2e.marker import e2e_case
-from avernet_e2e.sim_client import BotAuthorizationRequired, SimApiClient
+from avernet_e2e.sim_client import (
+    BotAuthorizationRequired,
+    SimApiClient,
+    ensure_owner_baseline_bot,
+)
 
 from .http_contract import bearer, expect_json
 
@@ -19,19 +23,7 @@ def bound_bot(simulator_baas, resource_registry, e2e_recorder):
     )
     try:
         backend.login()
-        inventory_status, inventory = backend.request(
-            "GET",
-            "/openapi/v1/bots",
-            query={"user_id": backend.staff_id, "page_size": 1},
-        )
-        assert inventory_status == 200, (
-            f"Backend Bot inventory returned {inventory_status}"
-        )
-        if not inventory["data"]["items"]:
-            e2e_recorder.mark_blocked(
-                "The test owner needs a baseline Bot before creating a deletable Bot"
-            )
-            pytest.skip("Backend protects the first Bot of an owner from deletion")
+        ensure_owner_baseline_bot(backend, e2e_recorder)
         status, _, bot_id = backend.create_bot_with_manifest(name_prefix="baas-openapi")
         assert status == 202 and bot_id, f"Backend Bot creation returned {status}"
         assert backend.wait_bot_terminal(bot_id) == "READY"
@@ -58,11 +50,13 @@ def runtime_key(simulator_baas, resource_registry):
         path = f"{KEYS}/{prefix}"
 
         def revoke():
-            # BaaS retains the administrative record after revocation.
-            assert (
-                call("PATCH", path + "/status", json={"action": "revoke"})["status"]
-                == "REVOKED"
-            )
+            # Revoke is a state transition: repeating it on REVOKED returns 400.
+            # Keep the final readback even when business steps already revoked it.
+            if call("GET", path)["status"] != "REVOKED":
+                assert (
+                    call("PATCH", path + "/status", json={"action": "revoke"})["status"]
+                    == "REVOKED"
+                )
             assert call("GET", path)["status"] == "REVOKED"
 
         resource_registry.register("API key", prefix, revoke)

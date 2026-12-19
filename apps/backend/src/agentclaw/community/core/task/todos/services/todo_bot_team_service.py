@@ -36,7 +36,14 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
+    TodoAutoImportRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_templates import (
+    TodoTemplateRepositoryProtocol,
+)
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.todos.auto_import_models import TodoAutoImportRuleStatus
 from agentclaw.community.core.task.todos.bot_scope import (
     require_todo_bot_owner_id,
     resolve_todo_bot,
@@ -58,6 +65,10 @@ from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
 from agentclaw.community.core.task.todos.errors import (
+    TodoBotTeamArchiveForbiddenError,
+    TodoBotTeamAutoImportUseError,
+    TodoBotTeamEditForbiddenError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -146,21 +157,22 @@ def build_bot_team_product_profile_spec(
     owners = bot_owners or {}
     for node in definition.nodes:
         conditions = [node.completion_gate or "stage output must be complete"]
-        stages.append(
-            {
-                "name": node.code,
-                "candidates": [
-                    {
-                        "type": "bot",
-                        "uuid": _qualified_bot_candidate(bot_id, owners),
-                    }
-                    for bot_id in node.bot_ids
-                ],
-                "depends_on": [] if previous is None else [previous],
-                "acceptance": [{"condition": condition} for condition in conditions],
-                "need_manual_review": node.approval_required,
-            }
-        )
+        stage = {
+            "name": node.code,
+            "candidates": [
+                {
+                    "type": "bot",
+                    "uuid": _qualified_bot_candidate(bot_id, owners),
+                }
+                for bot_id in node.bot_ids
+            ],
+            "depends_on": [] if previous is None else [previous],
+            "acceptance": [{"condition": condition} for condition in conditions],
+            "need_manual_review": node.approval_required,
+        }
+        if node.stage_instruction:
+            stage["stage_instruction"] = node.stage_instruction
+        stages.append(stage)
         previous = node.code
     return BotTeamProductProfileSpec(
         name=name or definition.name,
@@ -180,14 +192,18 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
     def __init__(
         self,
         templates: TodoBotTeamTemplateLifecycleProtocol,
+        template_repository: TodoTemplateRepositoryProtocol,
         space_access: SpaceAccessServiceProtocol,
         bot_repository: BotRepository,
+        auto_imports: TodoAutoImportRepositoryProtocol,
         product_profiles: ProductProfileServiceProtocol,
         composition_factory: TodoBotTeamProductCompositionFactory,
     ) -> None:
         self._templates = templates
+        self._template_repository = template_repository
         self._space_access = space_access
         self._bot_repository = bot_repository
+        self._auto_imports = auto_imports
         self._product_profiles = product_profiles
         self._composition_factory = composition_factory
 
@@ -279,6 +295,20 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             )
         )
 
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
+        version = self._template_repository.get_version(
+            template_id=bot_team_id,
+            template_version_id=bot_team_revision_id,
+        )
+        if version.status is not TodoTemplateVersionStatus.PUBLISHED:
+            raise TodoTemplateNotFoundError("Bot team revision is not published")
+        return self._to_revision(version)
+
     async def update_bot_team(
         self,
         *,
@@ -294,6 +324,8 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             actor_id=actor_id,
             env=env,
         )
+        if current.template.created_by != actor_id:
+            raise TodoBotTeamEditForbiddenError()
         bot_owners = await asyncio.to_thread(
             self._require_space_and_bots,
             space_id=current.template.space_id,
@@ -352,6 +384,19 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
         actor_id: str,
         env: str | None = None,
     ) -> BotTeamRecord:
+        current = self._templates.get_template(
+            template_id=bot_team_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        if current.template.created_by != actor_id:
+            raise TodoBotTeamArchiveForbiddenError()
+        enabled_rules = self._auto_imports.list_rules(
+            space_id=current.template.space_id,
+            status=TodoAutoImportRuleStatus.ENABLED,
+        )
+        if any(rule.bot_id == bot_team_id for rule in enabled_rules):
+            raise TodoBotTeamAutoImportUseError()
         return self._to_record(
             self._templates.archive_template_as_member(
                 template_id=bot_team_id,
@@ -491,6 +536,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     executor_candidates=candidates,
                     completion_condition=node.completion_gate,
                     gate_failure_action=node.gate_failure_action.value,
+                    stage_instruction=node.stage_instruction,
                 )
             )
             if node.approval_required:
@@ -575,6 +621,14 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             if not isinstance(node.gate_failure_action, BotTeamGateFailureAction):
                 raise TodoTemplateValidationError(
                     f"Bot team node {node.code!r} gate_failure_action is invalid"
+                )
+            if not isinstance(node.stage_instruction, str):
+                raise TodoTemplateValidationError(
+                    f"Bot team node {node.code!r} stage_instruction must be text"
+                )
+            if len(node.stage_instruction) > 4000:
+                raise TodoTemplateValidationError(
+                    "Bot team node stage_instruction must not exceed 4000 characters"
                 )
 
     @classmethod
@@ -686,6 +740,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     gate_failure_action=BotTeamGateFailureAction(
                         stage.gate_failure_action
                     ),
+                    stage_instruction=stage.stage_instruction,
                 )
             )
             index += 1

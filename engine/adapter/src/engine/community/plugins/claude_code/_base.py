@@ -288,8 +288,8 @@ class ClaudeCodeRelayClient:
         req = RequestFrame(id=rid, method=method, params=params or {})
         fut: asyncio.Future[ResponseFrame] = asyncio.get_running_loop().create_future()
         self._pending[rid] = fut
-        await self._ws.send(json.dumps(req.to_dict()))
         try:
+            await self._ws.send(json.dumps(req.to_dict()))
             return await asyncio.wait_for(fut, timeout=timeout)
         finally:
             self._pending.pop(rid, None)

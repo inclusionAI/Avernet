@@ -1,0 +1,7 @@
+execnet==2.1.2
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+pytest==8.3.5
+pytest-mock==3.14.0
+pytest-xdist==3.6.1

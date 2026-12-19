@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import from_exception, project_failure
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -89,6 +90,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.eval_publish_mix
 from agentclaw.community.core.service_bot.services.publish_flow.upgrade_resolution_mixin import (
     UpgradeResolutionMixin,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.device_retry_mixin import DeviceRetryMixin
 from agentclaw.community.core.service_bot.services.publish_flow.retry_ops_mixin import (
     RetryOpsMixin,
 )
@@ -154,6 +156,7 @@ _SYNC_ONLY_STATUS_MESSAGES = {
 
 
 class PublishFlowService(
+    DeviceRetryMixin,
     ReleasePhaseMixin,
     ProgressSyncMixin,
     RestartMixin,
@@ -193,6 +196,7 @@ class PublishFlowService(
         publish_operation_repo: PublishOperationRepository,
         runtime_projector: BotRuntimeProjectorProtocol,
         runtime_layout_probe: RuntimeLayoutProbeServiceProtocol,
+        cli_delivery_in_flight: Callable[[int], bool] | None = None,
         employee_publication_provider: Callable[[], DigitalEmployeePublicationProtocol] | None = None,
     ):
         """Initialize the flow processing service.
@@ -285,6 +289,7 @@ class PublishFlowService(
             provider_behaviors=self._provider_behaviors,
             runtime_projector=runtime_projector,
             runtime_layout_probe=runtime_layout_probe,
+            cli_delivery_in_flight=cli_delivery_in_flight,
             employee_publication_provider=employee_publication_provider,
         )
 
@@ -453,14 +458,16 @@ class PublishFlowService(
 
         current_status = PublishStatus(publish_record.status)
         if current_status == PublishStatus.FAILED:
-            error_message = (publish_record.ext or {}).get("error_message")
+            failure = project_failure(publish_record)
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=current_status,
-                message=f"Publish failed: {error_message or 'Unknown error'}",
+                message=failure.message,
+                failure=failure,
                 action="sync",
             )
 
+        failure = project_failure(publish_record)
         message = _DESCRIBE_STATUS_MESSAGES.get(
             current_status
         ) or _SYNC_ONLY_STATUS_MESSAGES.get(current_status)
@@ -469,7 +476,8 @@ class PublishFlowService(
         return PublishFlowResult(
             publish_id=publish_id,
             status=current_status,
-            message=message,
+            message=failure.message if failure else message,
+            failure=failure,
             action="sync",
         )
 
@@ -483,16 +491,18 @@ class PublishFlowService(
         Used by ``process()`` for every status that is not a user-driven advance
         point (the durable task chain drives those forward on its own)."""
         if current_status == PublishStatus.FAILED:
-            error_message = (publish_record.ext or {}).get("error_message")
+            failure = project_failure(publish_record)
             return PublishFlowResult(
                 publish_id=publish_record.id,
                 status=current_status,
-                message=f"Publish failed: {error_message or 'Unknown error'}",
+                message=failure.message,
+                failure=failure,
                 action="process",
             )
 
         # Fall back through _SYNC_ONLY_STATUS_MESSAGES: a record can reach a terminal
         # state (UPGRADED/RELEASED) concurrently — describe it, don't raise.
+        failure = project_failure(publish_record)
         message = _DESCRIBE_STATUS_MESSAGES.get(
             current_status
         ) or _SYNC_ONLY_STATUS_MESSAGES.get(current_status)
@@ -501,7 +511,8 @@ class PublishFlowService(
         return PublishFlowResult(
             publish_id=publish_record.id,
             status=current_status,
-            message=message,
+            message=failure.message if failure else message,
+            failure=failure,
             action="process",
         )
 
@@ -562,6 +573,9 @@ class PublishFlowService(
             ext = self._get_latest_ext(publish_id)
             expected_ext = copy.deepcopy(ext)
             self._clear_retry_flag(ext)
+            failure = from_exception(RuntimeError(error_msg), PublishStatus.BUILT.value, ext)
+            ext["failure"] = failure.model_dump(mode="json")
+            logger.info("publish.failure.captured publication_id=%s code=%s stage=%s", publish_id, failure.code, failure.stage)
             ext["error_message"] = error_msg
             ext["source_status"] = PublishStatus.BUILT.value
             self._update_publish_status(
@@ -574,7 +588,8 @@ class PublishFlowService(
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=PublishStatus.FAILED,
-                message=error_msg,
+                message=failure.message,
+                failure=failure,
             )
 
         try:
@@ -622,6 +637,9 @@ class PublishFlowService(
             ext = self._get_latest_ext(publish_id)
             expected_ext = copy.deepcopy(ext)
             self._clear_retry_flag(ext)
+            failure = from_exception(e, PublishStatus.BUILT.value, ext)
+            ext["failure"] = failure.model_dump(mode="json")
+            logger.info("publish.failure.captured publication_id=%s code=%s stage=%s", publish_id, failure.code, failure.stage)
             ext["error_message"] = str(e)
             ext["source_status"] = PublishStatus.BUILT.value
             self._update_publish_status(
@@ -635,7 +653,8 @@ class PublishFlowService(
             return PublishFlowResult(
                 publish_id=publish_id,
                 status=PublishStatus.FAILED,
-                message=f"Publish to verify environment failed: {str(e)}",
+                message=failure.message,
+                failure=failure,
                 action="process",
             )
 

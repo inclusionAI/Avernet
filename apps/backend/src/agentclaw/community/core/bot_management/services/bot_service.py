@@ -18,6 +18,10 @@ from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
 from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+from agentclaw.community.core.bot_management.passport_lifecycle import (
+    PASSPORT_RUNTIME_STATUSES,
+    skipped_passport_target,
+)
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
@@ -28,6 +32,7 @@ from agentclaw.community.core.caller_identity.scheduled_refresh import Scheduled
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
 from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference, provider_address_kwargs
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.bot_management.capabilities import (
     is_template_factory_config,
 )
@@ -52,6 +57,11 @@ from agentclaw.community.core.bot_management.codefuse_write import (
 )
 from agentclaw.community.core.desktop_bot.device_status_client import DeviceStatusClient
 from agentclaw.community.core.desktop_bot.status_mapping import map_baas_to_display
+from agentclaw.community.core.bot_management.services.accs_registry_service import (
+    AccsBotRegistryService,
+    AccsRegistryError,
+    RETRY_AFTER_ENSURE,
+)
 
 if TYPE_CHECKING:
     from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
@@ -405,6 +415,9 @@ class BotService(BotServiceProtocol):
         restart_backup_dependencies: "RestartBackupDependencies | None" = None,
         scheduled_caller_refresh: ScheduledCallerRefreshProtocol | None = None,
         passport_device_update_observer: Callable[[PassportDeviceUpdate], None] | None = None,
+        # accs S2S 客户端：生产经 DI 显式注入；None（直构造的测试/无同步
+        # 部署）时挂载点整体 no-op，与"未配置 accs"同语义。
+        accs_registry: "AccsBotRegistryService | None" = None,
     ) -> None:
         self._repository = repository
         self._scheduled_caller_refresh = scheduled_caller_refresh
@@ -422,6 +435,7 @@ class BotService(BotServiceProtocol):
         self._skill_set_factory = skill_set_factory
         self._cleanup_service = cleanup_service
         self._bcn_service = bcn_service
+        self._accs_registry = accs_registry
         self._bot_publish_repo = bot_publish_repo
         self._passport_plugin = passport_plugin
         self._caller_identity_repo = caller_identity_repo
@@ -1558,6 +1572,17 @@ class BotService(BotServiceProtocol):
                         bot_id,
                         user_id,
                     )
+                    # accs v2：幂等键由行 gmt_modified 派生，幂等重入时无差别
+                    # 重放同一事实（同 key 同 revision），上一轮失败的同步由
+                    # 这次重试收敛（ensure/join 均为期望态写入，语义幂等）。
+                    self._sync_bot_to_accs_registry(
+                        bot_id=bot_id,
+                        owner_id=user_id,
+                        ext=existing_bot.get("ext"),
+                        template_config=None,
+                        log_context="create_bot.reentry",
+                        fact_modified=existing_bot.get("gmt_modified"),
+                    )
                     return existing_bot
                 self._initialize_capability_installations(
                     bot_id=bot_id, owner_id=user_id, bot=existing_bot
@@ -1742,6 +1767,7 @@ class BotService(BotServiceProtocol):
                     bot_name=resolved_bot_name or bot_id,
                     bot_summary=bot_desc or "",
                     connection_mode=connection_mode,
+                    a2a_supported=resolve_bcn_a2a_supported(resolved_active_engine),
                     avatar_url=outbound_avatar_from_record(
                         bot_record, log_context="[bot_service.create_bot]"
                     ),
@@ -2222,6 +2248,16 @@ class BotService(BotServiceProtocol):
                     f"[bot_service.create_bot] Memory initialization completed for bot {bot_id}"
                 )
 
+            # 设备已分配、bot 行定稿之后镜像到 accs 受管 Team（架构建队 / 应用
+            # 入队）。放在末段：与 BCN 注册同档 best-effort，失败不回滚、不阻断。
+            self._sync_bot_to_accs_registry(
+                bot_id=bot_id,
+                owner_id=user_id,
+                ext=bot_record.get("ext"),
+                template_config=template_config,
+                log_context="create_bot",
+                fact_modified=bot_record.get("gmt_modified"),
+            )
             return bot_record
         except BotServiceError:
             # The caller releases the provisioning claim.  The Bot/layout
@@ -2976,6 +3012,58 @@ class BotService(BotServiceProtocol):
             page=page, page_size=page_size, keyword=keyword,
         )
         return {"total": total, "items": items}
+
+    def get_bots_meta_by_ids(
+        self,
+        bot_ids: List[str],
+    ) -> Dict[str, Any]:
+        """按 botId 批量返回 Bot 展示元数据的只读投影(botName 补全等)。
+
+        直读 ac_bots(经 ``list_by_conditions(bot_ids=...)``,软删/env/租户
+        过滤与全仓一致)。解析不到的 id(不存在、已软删、跨环境租户)直接
+        缺席 items——补名场景下调用方按缺失回落裸 botId,不产错误行。
+        entity_id、engine_types、device/binding 与 ext 整包属归属/运行时
+        数据,永不返回;ext 仅按使用方裁决(2026-12-10)平铺两个展示键:
+        ``is_domain_bot`` 与 ``arch_domain``。``ac_bots`` 唯一键为
+        (bot_id, entity_id, env, tenant),同 bot_id 理论可多行,按
+        gmt_create 倒序首见保留一行。
+        """
+        unique_ids = list(dict.fromkeys(bot_ids))
+        if not unique_ids:
+            return {"total": 0, "items": []}
+        total, items = self._repository.list_by_conditions(
+            bot_ids=unique_ids,
+            page=1,
+            # Overshoot guard: 正常部署一 id 一行;乘 4 只为防历史
+            # multi-entity 重用 id 时分页静默截断同批其他 id。
+            page_size=len(unique_ids) * 4,
+        )
+        projected: List[Dict[str, Any]] = []
+        seen = set()
+        for bot in items:
+            bot_id = bot.get("bot_id")
+            if not bot_id or bot_id in seen:
+                continue
+            seen.add(bot_id)
+            ext = bot.get("ext")
+            if not isinstance(ext, dict):
+                ext = {}
+            projected.append({
+                "bot_id": bot_id,
+                "bot_name": bot.get("bot_name") or bot_id,
+                "bot_desc": bot.get("bot_desc"),
+                "bot_type": bot.get("bot_type"),
+                "template_type": bot.get("template_type"),
+                "owner_id": bot.get("owner_id"),
+                "space_id": bot.get("space_id"),
+                "is_domain_bot": ext.get("is_domain_bot") is True,
+                "arch_domain": ext.get("arch_domain"),
+                "status": bot.get("status"),
+                "owner_name": bot.get("owner_name"),
+                "active_engine": bot.get("active_engine"),
+                "gmt_create": bot.get("gmt_create"),
+            })
+        return {"total": len(projected), "items": projected}
 
     def search_bots(
         self,
@@ -3834,6 +3922,7 @@ class BotService(BotServiceProtocol):
                 "bot_id": bcn_bot_id,
                 "name": final_name or bot_id,
                 "summary": final_summary or "",
+                "a2a_supported": resolve_bcn_a2a_supported(bot.get("active_engine")),
             }
             if request_headers:
                 onboard_kwargs["request_headers"] = request_headers
@@ -3899,6 +3988,7 @@ class BotService(BotServiceProtocol):
         respect_drm: bool = True,
         provider_bot_ref: str | None = None,
         avatar_url: str | None = None,
+        a2a_supported: bool | None = None,
     ) -> None:
         """Register with BCN best effort.
 
@@ -3910,6 +4000,10 @@ class BotService(BotServiceProtocol):
         旧值），``""`` 显式清空远端头像。实际 Backend 调用方必须始终传调用点
         已持有记录的当前投影（``outbound_avatar_from_record``）—— 投影读不
         出来时以 ``None`` 省略，而不是伪造空串。
+
+        ``a2a_supported`` 同为可省略边界参数（``None`` 不发送）。实际调用方
+        必须传 ``resolve_bcn_a2a_supported(active_engine)``，不要在调用点
+        自行比较引擎名。
         """
         if respect_drm and not self._is_claude_code_bcn_register_enabled():
             logger.info(
@@ -3933,6 +4027,8 @@ class BotService(BotServiceProtocol):
                 register_kwargs["connection_mode"] = connection_mode
             if avatar_url is not None:
                 register_kwargs["avatar_url"] = avatar_url
+            if a2a_supported is not None:
+                register_kwargs["a2a_supported"] = a2a_supported
             result = self._bcn_service.register_provider_bot(
                 **register_kwargs,
             )
@@ -3954,7 +4050,8 @@ class BotService(BotServiceProtocol):
                 f"[bot_service._register_bot_to_bcn_as_provider] registered "
                 f"bot_id={bot_id} owner={owner_workno} "
                 f"bot_uuid={bot_uuid} idempotent={idempotent} "
-                f"runtime_token_present={has_token} connection_mode={connection_mode}"
+                f"runtime_token_present={has_token} connection_mode={connection_mode} "
+                f"a2a_supported={a2a_supported}"
             )
 
             try:
@@ -4216,7 +4313,10 @@ class BotService(BotServiceProtocol):
             from agentclaw.community.core.bot_management.addressing import stable_resource_owner_id
             resource_owner_id = (
                 stable_resource_owner_id(bot)
-                if bot.get("bot_type") == "service" and bot_id != "default"
+                if bot_id != "default" and (
+                    bot.get("bot_type") == "service"
+                    or bot.get("bot_type") == "personal" and bot.get("entity_id")
+                )
                 else user_id
             )
 
@@ -4352,6 +4452,10 @@ class BotService(BotServiceProtocol):
 
             self._sync_provider_bot_delete_to_bcn(bot_id, user_id, **provider_address)
 
+            # soft_delete 已成立后向 accs 发权威注销（出受管队、登记注销屏
+            # 障；架构 Bot 同时归档其专属队）；与 BCN 同档 best-effort。
+            self._sync_bot_delete_to_accs(bot_id, resource_owner_id)
+
             # 清理关联的脏数据（仅限非 default bot）
             # default bot 是用户的默认 Bot，删除它通常是"重启"逻辑，应保留技能和配置
             if bot_id != "default":
@@ -4430,6 +4534,216 @@ class BotService(BotServiceProtocol):
                 "created on bot %s while it was being deleted",
                 raced,
                 bot_id,
+            )
+
+    # ── ACCS 生命周期同步（best-effort 档，对齐 BCN 注册）───────────────────
+    # 规格：agentcoding docs/specs/2026-12-01-ocb-accs-lifecycle-sync.md。
+    # 未配置 accs（AccsBotRegistryService.is_configured=False）时服务层自身跳过；
+    # accs 故障只记结构化日志，绝不阻断创建/删除主流程，欠账由对账收敛。
+
+    @staticmethod
+    def _accs_ext_dict(ext: Any) -> Dict[str, Any]:
+        """ext 兼容解析（历史行可能是 str）——口径与重绑链 ext 处理一致。"""
+        if isinstance(ext, dict):
+            return ext
+        if isinstance(ext, str):
+            try:
+                parsed = json.loads(ext)
+                return parsed if isinstance(parsed, dict) else {}
+            except (ValueError, TypeError):
+                return {}
+        return {}
+
+    def _accs_resolve_architect(
+        self,
+        *,
+        template_config: Optional[Dict[str, Any]],
+        bot_id: str,
+    ) -> Optional[str]:
+        """应用 Bot 关联的架构师 id；优先调用方持有的 template_config，
+        未知时按需回查 ac_templates（创建幂等重入路径使用）。"""
+        for source in (template_config, (template_config or {}).get("ext")):
+            if isinstance(source, dict):
+                architect = source.get("architect_bot_id")
+                if architect:
+                    return str(architect)
+        if template_config is not None:
+            return None
+        try:
+            template = self._template_service.get_template(bot_id)
+        except Exception:
+            return None
+        ext = (template or {}).get("ext")
+        if isinstance(ext, dict) and ext.get("architect_bot_id"):
+            return str(ext["architect_bot_id"])
+        return None
+
+    def _accs_client(self) -> "AccsBotRegistryService | None":
+        """accs 客户端；直构造（测试/无同步部署）时为 None，挂载点 no-op。"""
+        return getattr(self, "_accs_registry", None)
+
+    def _sync_bot_to_accs_registry(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        ext: Any,
+        template_config: Optional[Dict[str, Any]],
+        log_context: str,
+        fact_modified: Any = None,
+    ) -> None:
+        """注册类 Bot（架构/应用）创建后向 accs 受管 Team 建队/入队（v2）。
+
+        - 架构 Bot：``ext.is_domain_bot`` → ``teams:ensure``
+          （coordinator=agent:<botId>，owner 收为初始成员）。
+        - 应用 Bot：``architect_bot_id`` 可测定 → ``memberships:change``
+          入目标架构师队（不传 role，落通用成员角色）。
+        - 质检 Bot 的判定与父归属在 corp 质检修域（另挂
+          QualityBotCreateExtension），此处不涉及。
+        - 其余形态：与 accs 受管绑定无关，跳过。
+
+        幂等头由触发行 ``gmt_modified`` 派生（fact_modified）：同一提交事实
+        重试同 key 同 revision，跨进程可从行重算。best-effort：失败记
+        ``event=accs_ensure_failed / accs_join_failed``，不阻断主流程。
+        """
+        accs_registry = self._accs_client()
+        # 未配置 accs（devbox / 未接入部署）不进确认日志：直接 no-op，与
+        # service 层的"skipped"日志分工——挂载层只报真正送出的行为。
+        if accs_registry is None or not accs_registry.is_configured:
+            return
+        ext_dict = self._accs_ext_dict(ext)
+        try:
+            # 锁存收敛：同 DB 秒级时间戳下相邻事实严格递增（发方责任，
+            # 否则 accs 判 STALE_CHANGE 时后到的事实被拒、终态留在旧值）。
+            revision = accs_registry.reserve_revision(
+                [f"agent:{bot_id}"],
+                AccsBotRegistryService.revision_from_timestamp(fact_modified),
+            )
+            if ext_dict.get("is_domain_bot") is True:
+                # 建架构师队：初始成员携带该架构 Bot 的真实 owner 引用
+                # （仅 owner，非协作者集合）——accs 对已存在的队不补装初始
+                # 成员，必须首次建队时就位。装配口径统一在
+                # ensure_team_for_architect（owner 回退 modifier_id，缺则
+                # 不带 memberRefs）。
+                accs_registry.ensure_team_for_architect(
+                    {"bot_id": bot_id, "owner_id": owner_id, "gmt_modified": fact_modified}
+                )
+                logger.info(
+                    "[bot_service._sync_bot_to_accs_registry] %s bot %s ensured "
+                    "accs team with owner member",
+                    log_context, bot_id,
+                )
+                return
+            architect_bot_id = self._accs_resolve_architect(
+                template_config=template_config, bot_id=bot_id
+            )
+            if not architect_bot_id:
+                logger.info(
+                    "[bot_service._sync_bot_to_accs_registry] %s bot %s not an "
+                    "accs-registry kind (no is_domain_bot / architect_bot_id), skip",
+                    log_context, bot_id,
+                )
+                return
+            join_kwargs = dict(
+                to_ref=f"agent:{architect_bot_id}",
+                members=[{"principalRef": f"agent:{bot_id}"}],
+                idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                    "join", bot_id, revision
+                ),
+                revision=revision,
+            )
+            try:
+                accs_registry.join(**join_kwargs)
+            except AccsRegistryError as e:
+                if e.action != RETRY_AFTER_ENSURE:
+                    raise
+                # 目标队尚未建（工作台把架构身份延迟到 updateBotExt 写入，
+                # 架构 Bot 创建回调看不到标记 → 身份确认前的应用 Bot 会先
+                # 撞这里）：按架构师行兜底建队后**原 key/revision** 重试一次。
+                self._ensure_architect_team_by_id_to_accs(
+                    accs_registry, architect_bot_id=architect_bot_id,
+                )
+                accs_registry.join(**join_kwargs)
+            logger.info(
+                "[bot_service._sync_bot_to_accs_registry] %s bot %s joined accs "
+                "team of architect %s",
+                log_context, bot_id, architect_bot_id,
+            )
+        except Exception as e:
+            fact = "accs_ensure_failed" if ext_dict.get("is_domain_bot") is True \
+                else "accs_join_failed"
+            logger.error(
+                "event=%s bot_id=%s kind_context=%s owner=%s "
+                "error_type=%s error=%s",
+                fact, bot_id, log_context, owner_id, type(e).__name__, e,
+            )
+
+    def _ensure_architect_team_by_id_to_accs(
+        self,
+        accs_registry: "AccsBotRegistryService",
+        *,
+        architect_bot_id: str,
+    ) -> None:
+        """按架构师 Bot 行兜底建队（幂等；与主建队路径同形）。
+
+        只在 join/move 撞 ``TARGET_TEAM_MISSING`` 时调用：accs 对已存在的
+        队原样返回 teamId、不补装初始成员，重复调用无害。装配口径统一在
+        ``AccsBotRegistryService.ensure_team_for_architect``；行读不到也
+        抛给外层挂载点吞成欠账（源队事实侧本就异常，转对账核实）。
+        """
+        architect = self._repository.get_by_id(architect_bot_id)
+        if not architect:
+            raise AccsRegistryError(
+                "ensure_architect_team", None,
+                f"architect bot row not found: {architect_bot_id}",
+            )
+        accs_registry.ensure_team_for_architect(architect)
+
+    def _sync_bot_delete_to_accs(self, bot_id: str, user_id: str) -> None:
+        """软删成立后向 accs 发权威注销（v2 ``retire_principal``）：清除该
+        主体在受管队的有效关系并登记注销屏障；架构 Bot 的主体注销同时把
+        其专属队置 archived（即"删除 team"，accs 契约语义）。accs 对未入队
+        主体同样 204，无差别重放安全；default bot 的删除是"重启"语义且
+        从未注册，跳过。
+
+        revision **必须取软删后的行时间**（soft_delete 把 gmt_modified 打到
+        删除时刻，经 ``get_by_id_including_soft_deleted`` 回读）：软删时刻必然
+        晚于该 Bot 一切历史事实的 revision，retire 才不会被 accs 判
+        STALE_CHANGE——用删除前读的旧值可能真正删了 Bot 却留下关系。行读
+        不到/时间解析失败时宁可跳过（记欠账），不送不可重算的版本。
+        """
+        accs_registry = self._accs_client()
+        if accs_registry is None or not accs_registry.is_configured:
+            return
+        if bot_id == "default":
+            return
+        try:
+            row = self._repository.get_by_id_including_soft_deleted(bot_id) or {}
+            # 锁存收敛：同秒内「join/move 后随即软删」的注销也必须拿到比已
+            # 送出事实更大的 revision，否则 retire 被判 STALE_CHANGE、已删
+            # Bot 的关系残留。
+            revision = accs_registry.reserve_revision(
+                [f"agent:{bot_id}"],
+                AccsBotRegistryService.revision_from_timestamp(
+                    row.get("gmt_modified")
+                ),
+            )
+            accs_registry.retire_principal(
+                principal_ref=f"agent:{bot_id}",
+                idempotency_key=AccsBotRegistryService.build_idempotency_key(
+                    "retire", bot_id, revision
+                ),
+                revision=revision,
+            )
+            logger.info(
+                "[bot_service._sync_bot_delete_to_accs] bot %s retired from accs "
+                "managed teams",
+                bot_id,
+            )
+        except Exception as e:
+            logger.error(
+                "event=accs_retire_failed bot_id=%s owner=%s error_type=%s error=%s",
+                bot_id, user_id, type(e).__name__, e,
             )
 
     def _sync_provider_bot_delete_to_bcn(
@@ -4874,6 +5188,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service.start_bot]"
             ),
@@ -5488,6 +5803,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service._restart_bot_baas]"
             ),
@@ -6283,8 +6599,10 @@ class BotService(BotServiceProtocol):
                 personal_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=new_token,
                     binding_id=bot.get("binding_id"), agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
+                    passport_target=bot,
                 )
+                if personal_result.get("skipped"):
+                    return {"token_prefix": token_prefix, **personal_result}
                 devices = personal_result.get("devices", [])
                 bindings = [{
                     "binding_id": personal_result.get("binding_id"),
@@ -6302,6 +6620,11 @@ class BotService(BotServiceProtocol):
                     "bindings": [],
                     "skipped": True,
                     "reason": f"unsupported bot_type: {bot_type}",
+                }
+            if not bindings:
+                return {
+                    "token_prefix": token_prefix, "bindings": [], "skipped": True,
+                    "reason": "all runtime targets are inactive",
                 }
             logger.info(
                 f"[bot_service.refresh_passport_token] Device hot-update succeeded: "
@@ -6340,6 +6663,13 @@ class BotService(BotServiceProtocol):
         3. 构造 AllocatedDevice
         4. 调用热更新接口更新设备 header
         """
+        if passport_target is not None and passport_target.get("status") not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN"),
+                binding_status="not_checked", reason="inactive bot status",
+            )
+
         # ========== 步骤 1: 校验 binding_id 是否存在 ==========
         if not binding_id:
             logger.warning(
@@ -6357,6 +6687,13 @@ class BotService(BotServiceProtocol):
                 f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}"
             )
             raise BotServiceError("设备 binding 不存在")
+
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN") if passport_target else "not_applicable",
+                binding_status=binding.status, reason="inactive binding status",
+            )
 
         # ========== 步骤 3: 构造 AllocatedDevice ==========
         device = AllocatedDevice(
@@ -6413,7 +6750,8 @@ class BotService(BotServiceProtocol):
 
         Returns:
             成功更新的 binding 列表，每项为
-            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}
+            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}。
+            所有已发现目标均非运行态时返回空列表，由公共入口返回 skipped。
 
         Raises:
             BotServiceError: 任一目标失败，或所有目标均不存在时抛出。所有
@@ -6421,6 +6759,7 @@ class BotService(BotServiceProtocol):
         """
         updated_bindings: list[dict] = []
         errors: list[str] = []
+        skipped_targets = 0
 
         # ========== 步骤 1: 更新草稿态 binding（和 personal bot 逻辑一致） ==========
         draft_binding_id = bot.get("binding_id")
@@ -6433,15 +6772,18 @@ class BotService(BotServiceProtocol):
                 draft_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=draft_binding_id, agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
+                    passport_target=bot,
                 )
-                devices = draft_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": draft_binding_id,
-                    "type": "draft",
-                    "device_count": draft_result.get("device_count", len(devices)),
-                    "devices": devices,
-                })
+                if draft_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = draft_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": draft_binding_id,
+                        "type": "draft",
+                        "device_count": draft_result.get("device_count", len(devices)),
+                        "devices": devices,
+                    })
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Draft binding update failed: "
@@ -6500,13 +6842,16 @@ class BotService(BotServiceProtocol):
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=binding_id, agent_code=agent_code,
                 )
-                devices = publish_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": binding_id,
-                    "type": binding_key,
-                    "device_count": len(devices),
-                    "devices": devices,
-                })
+                if publish_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = publish_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": binding_id,
+                        "type": binding_key,
+                        "device_count": len(devices),
+                        "devices": devices,
+                    })
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
@@ -6562,7 +6907,11 @@ class BotService(BotServiceProtocol):
                     for future in as_completed(future_to_binding):
                         binding = future_to_binding[future]
                         try:
-                            updated_bindings.append(future.result())
+                            caller_result = future.result()
+                            if caller_result.get("skipped"):
+                                skipped_targets += 1
+                            else:
+                                updated_bindings.append(caller_result)
                         except Exception as e:
                             logger.warning(
                                 f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
@@ -6588,7 +6937,7 @@ class BotService(BotServiceProtocol):
             error_detail = "; ".join(errors)
             raise BotServiceError(f"部分设备热更新失败: {error_detail}")
 
-        if not updated_bindings:
+        if not updated_bindings and not skipped_targets:
             raise BotServiceError("服务 Bot 没有可用的设备 binding")
 
         logger.info(
@@ -6607,6 +6956,12 @@ class BotService(BotServiceProtocol):
         agent_code: str = "",
     ) -> dict:
         """用 owner Passport token 更新一个 caller BaaS Bot 的 ACTIVE 设备。"""
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding.id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive caller binding status",
+            )
         service = self._device_service_provider()
         device = AllocatedDevice(
             device_id=binding.device_id,
@@ -6655,6 +7010,12 @@ class BotService(BotServiceProtocol):
         """
         # ========== 步骤 1: 获取 device binding 记录 ==========
         binding = self._bot_publish_provider().get_device_binding_by_id(binding_id)
+        if binding and binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive publish binding status",
+            )
         if not binding or not binding.device_id:
             logger.warning(
                 f"[_hot_update_by_publish_binding] Binding not found or invalid: "
@@ -6702,6 +7063,44 @@ class BotService(BotServiceProtocol):
         ext.update(ext_update)
         self._repository.update_by_owner(bot_id, user_id, {"ext": ext})
         logger.info(f"[bot_service.update_bot_ext] Updated ext for bot {bot_id}: {ext_update}")
+        if isinstance(ext, dict) and ext.get("is_domain_bot") is True:
+            self.ensure_accs_team_on_architect_identity(bot_id, user_id)
+
+    def ensure_accs_team_on_architect_identity(self, bot_id: str, user_id: str) -> None:
+        """可信「架构身份确认」入口：身份标记落库后幂等建队（best-effort）。
+
+        工作台把架构身份延迟到创建后的 updateBotExt 写入（service 层本方法，
+        或 public 路由的 ext PATCH 落库后回调本入口）——创建回调此时看不到
+        标记，**身份确认即建队时点**。ensure 幂等：重复确认重放同型请求，
+        accs 原样返回 teamId、不重装成员、不多建队；应用 Bot 的 join 另有
+        TARGET_TEAM_MISSING 兜底，两边夹住次序窗口。
+
+        行时间读取刻意用 get_by_id_and_owner（软删/竞态下返回 None 而非
+        抛错）：ext 更新**已落库**，accs 是 best-effort 挂载，读不到行时
+        间就在挂载内部被判欠账（revision 拒解析），绝不能把本地已成功的
+        更新报成失败。
+        """
+        accs_registry = self._accs_client()
+        if accs_registry is None:
+            return
+        try:
+            row = self._repository.get_by_id_and_owner(bot_id, user_id) or {}
+            self._sync_bot_to_accs_registry(
+                bot_id=bot_id,
+                owner_id=user_id,
+                ext=row.get("ext"),
+                template_config=None,
+                log_context="architect_identity_confirmed",
+                fact_modified=row.get("gmt_modified"),
+            )
+        except Exception as e:
+            # 与挂载点同档 best-effort：确认入口只欠账日志，绝不外抛——
+            # ext 写入已成功，路由/调用方不该见到失败。
+            logger.error(
+                "event=accs_ensure_failed bot_id=%s kind_context=architect_"
+                "identity_confirmed owner=%s error_type=%s error=%s",
+                bot_id, user_id, type(e).__name__, e,
+            )
 
     def _require_workspace_hosting(self) -> "WorkspaceHostingService":
         """Return the workspace-hosting service, or raise if not configured.

@@ -665,6 +665,7 @@ class TaskModule(Module):
                 bot=bot,
                 bcs=bcs,
                 bot_tokens=relay_bot_tokens,
+                backend_url=task_dispatch.backend_url,
             )
             harness = TaskHarness(
                 graph,
@@ -772,6 +773,13 @@ class TaskModule(Module):
             bot_bindings = injector.get(MerchantTaskBotBindingsConfig)
         except Exception:  # noqa: BLE101 未绑定时降级 None(占位符字面保留)
             bot_bindings = None
+        from agentclaw.community.di.modules.task.task_loop_skill_availability import (
+            build_task_loop_skill_availability,
+        )
+
+        task_loop_skill_availability = build_task_loop_skill_availability(
+            bot_service, injector
+        )
         return TaskService(
             graph,
             harness=harness,
@@ -795,6 +803,7 @@ class TaskModule(Module):
             task_context_service=task_context_svc,
             delivery_intents=delivery_intents,
             intake_handler=intake_handler,
+            task_loop_skill_availability=task_loop_skill_availability,
         )
 
     @singleton

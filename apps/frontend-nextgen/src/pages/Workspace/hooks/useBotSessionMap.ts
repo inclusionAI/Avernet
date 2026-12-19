@@ -2,6 +2,7 @@ import { supportsBotSessionFavorites } from '@/domain/botEngine';
 import { appendUnique } from '@/services/workspace/botSessionHelpers';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { BOT_SESSION_PAGE_SIZE, botSessionService } from '@/services/workspace/botSessionService';
+import { getCapabilities } from '@/capabilities';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useCallback, useRef, useState } from 'react';
 
@@ -45,17 +46,24 @@ export function useBotSessionMap(
   const syncLoadingState = useCallback(() => setIsLoading(inFlightRef.current.size > 0), []);
 
   const loadFirstPage = useCallback(
-    async (bot: ChatBotView, userId: string): Promise<void> => {
+    async (bot: ChatBotView, userId: string, perfOp?: string | null): Promise<void> => {
       const generation = generationRef.current;
       const key = bot.botId;
       const requestKey = `${key}:all`;
-      if (inFlightRef.current.has(requestKey)) return;
+      if (inFlightRef.current.has(requestKey)) {
+        // 并发去重命中：展开语义的 op 就地以 success 收尾——在途请求返回后旧列表/
+        // 新数据都会展示，用户视角列表"已在"（首次展开骨架等待由在途请求署终态）。
+        if (perfOp) getCapabilities().perfTelemetry.actionEnd(perfOp, 'success');
+        return;
+      }
       inFlightRef.current.add(requestKey);
       syncLoadingState();
       let loaded = false;
       try {
         const res = await botSessionService.listSessionsPage(bot, userId, 1, BOT_SESSION_PAGE_SIZE);
         if (generation !== generationRef.current) return;
+        if (perfOp)
+          getCapabilities().perfTelemetry.actionEnd(perfOp, res.ok ? 'success' : 'failed', res.ok ? undefined : 'request');
         if (res.ok) {
           loaded = true;
           setRawByBotId((current) => ({ ...current, [key]: res.data.items }));

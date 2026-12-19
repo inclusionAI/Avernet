@@ -206,10 +206,11 @@ pub(super) fn request_digest(
     if let Some(task) = identity.get_mut("create_task").and_then(|v| v.as_object_mut()) {
         task.remove("deadline");
     }
-    identity["input"]
+    let input = identity["input"]
         .as_object_mut()
-        .ok_or_else(|| invalid("request_encoding"))?
-        .remove("business_digest");
+        .ok_or_else(|| invalid("request_encoding"))?;
+    input.remove("business_digest");
+    input.remove("hop");
     if let InputBody::Agent { .. } = r.input.body {
         let event = identity["input"]["body"]["event"]
             .as_object_mut()

@@ -241,3 +241,34 @@ def test_copy_document_for_a_bare_source_is_pinned():
     # Explicit: absence, not emptiness.
     assert "render_screen" not in parsed["manifest"]["bot_config"]
     assert "skill_sets" not in parsed["manifest"]
+
+def test_copy_and_export_emit_the_same_market_cli_declarations():
+    from dataclasses import replace
+
+    import yaml
+
+    from agentclaw.community.core.bot_copy.export import BotManifestExporter
+
+    snapshot = replace(
+        _snapshot(sets=(
+            SkillSetSnapshot(1, "active", None, False, True, (), (), cli_codes=("set-cli",)),
+            SkillSetSnapshot(2, "draft", None, False, False, (), (), cli_codes=("draft-cli",)),
+        )),
+        installed_cli_codes=frozenset({"direct-cli", "set-cli"}),
+        ordinary_cli_claims=frozenset({(1, "set-cli"), (2, "draft-cli")}),
+    )
+    copied = _drive_copy(script_body="", render_screens=[], snapshot=snapshot)
+    exported = BotManifestExporter().render(
+        source=_SOURCE, owner_id=_OWNER, script_body="", render_screen_rows=(), skill_snapshot=snapshot,
+    ).document
+    expected = {
+        "clis": [{"cli_code": "direct-cli"}],
+        "skill_sets": [
+            {"name": "active", "is_active": True, "skills": [], "mcp": [], "clis": [{"cli_code": "set-cli"}]},
+            {"name": "draft", "is_active": False, "skills": [], "mcp": [], "clis": [{"cli_code": "draft-cli"}]},
+        ],
+    }
+    for document in (copied, exported):
+        manifest = yaml.safe_load(document)["manifest"]
+        assert manifest["capabilities"] == expected
+        assert "cli_tools" not in manifest

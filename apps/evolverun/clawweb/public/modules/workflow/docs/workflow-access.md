@@ -54,6 +54,52 @@ Only workflow creation writes the initial permission grant. Editing through an
 inherited grant does not create a permanent user grant. Removing a collaborator
 therefore removes inherited access while preserving separately assigned grants.
 
+## Run overview statistics
+
+For a live run overview, `forRunScope` binds the exact workflow ID and the
+host-verified grant. A workflow-wide `"all"` grant omits only the Bot/Owner
+filter. After authorization, `forAuthorizedOverview` preserves a bound reader;
+use an unscoped repository there only for a verified workflow-wide grant.
+With either grant, health, daily trends, node statistics and error samples
+select visible production runs by
+`flow_runs.started_at` (at or after the rolling window cutoff, in Unix seconds).
+All four live HTTP endpoints default to the last seven days if `days` is omitted;
+pass one positive whole number to select another window (invalid values return
+400). Nodes count only if they match one of those runs, regardless of their own
+start time. Scoped statistics and error samples distinguish case-sensitive node
+IDs. Error timestamps still reflect node completion. Unscoped analytics and
+snapshot jobs retain their existing windows.
+
+If the scoped reader can see runs but no node measurements, `health` reports
+the success percentage among terminal runs (`null` if there are none). The overall score,
+node failure rate, P95 and retry rate are `null` rather than a measured zero.
+No new client parameters are required.
+
+Both trend tabs consume `success-trend`: one charts `successRate`, the other
+`totalRuns` (terminal runs only). Running, waiting, blocked and queued counts
+come from the scoped run list's `statusCounts`, not that trend or a page of
+run samples. Historical health snapshots and version comparisons remain
+workflow-wide reads; a Bot-scoped repository cannot make them scoped.
+
+## Facade write throttling
+
+`POST /api/facades`, `PUT /api/facades/:command`, and
+`DELETE /api/facades/:command` share a budget of 30 attempts per 60 seconds
+per verified actor, local to each router instance. Attempts that reach the
+limiter count even if the handler rejects them. The host should supply the
+already-verified actor ID through the `resolveVerifiedActorId` callback to
+`createFacadesRouter`. In the absence of a verified actor, the limiter groups
+requests by the socket peer IP (IPv6 subnet), not forwarded IP headers or
+claimed user IDs. Unverified callers behind the same proxy share a budget.
+
+Write responses include `RateLimit` and `RateLimit-Policy`. Once the budget is
+exhausted, the router responds before its workflow ACL checks or database work:
+`429 Too Many Requests` with `Retry-After` in seconds and a JSON object with
+`error: "Too Many Requests"` and a `message`. This does not change authorization
+or response bodies for other statuses, and GET does not consume the budget. The
+router limit does not cover authentication, authorization, or body parsing already
+performed upstream by the host; use ingress limits for that work.
+
 ## Cloning exact Bot grants
 
 The backend-facing Clone route preserves its HTTP contract and merges exact Bot
@@ -88,6 +134,60 @@ reading and confine any permissive policy to documented read endpoints. Secret
 configuration, permission administration, and runtime scopes are not implicitly
 part of workflow viewing.
 
+## Platform administrator management access
+
+An authenticated platform administrator (`isAdmin === true`) may manage any
+workflow's settings without a separate workflow edit grant. The effective-access endpoint
+`GET /api/workflows/:workflowId/access` must include this administrator bypass
+when reporting `canView` and `canEdit`; it must not require an ACL row for the
+administrator or create one as a side effect.
+
+The workflow management page shows Permissions, Commands, Automation,
+Notifications, and Callbacks when the current user's `isAdmin` flag is exactly
+`true` **or** the workflow access response grants `canEdit`. A workflow-level
+negative, loading, or failed access response must not hide these settings from
+an administrator. Non-administrators still need workflow edit permission;
+module-specific administrator roles alone do not bypass that requirement.
+`isSuperAdmin` alone is not a substitute for the workflow administrator flag.
+
+This browser check controls presentation only. Every settings API request must
+still pass server-side authorization, including the administrator bypass. Do not
+replace request authentication with client-supplied role flags. Lifecycle operations
+retain their existing authorization and safety policies. This rule does not change
+the space-membership boundary described below.
+
+## Discarding an unpublished database draft
+
+Creating or cloning a workflow can save `wf/<workflowId>` before there is any
+release. In the native management page, **Delete workflow** confirms a database
+operation, not removal of Git content or retirement of a running workflow.
+
+- The guarded `DELETE /api/workflows/:workflowId` without a query keeps its
+  original database-only contract: a Pack binding or any history returns
+  `409 WORKFLOW_RETIREMENT_REQUIRED`. Existing TeamClaw clients do not opt in.
+- The native page explicitly sends `?retainPack=true` with `X-Pack-Version-CSRF: 1`.
+  Other values or repeated parameters are invalid. The host still authenticates
+  the actor and checks the origin. The public runner accepts only its fixed local
+  developer identity with an exact edit grant. On hosts with verified platform
+  administrators, that role can replace the exact edit grant, not the safety checks.
+- In one transaction, the server checks the exact draft, legacy Pack operations,
+  and all history (including inactive or edit records). Explicit discard accepts
+  a same-ID or unbound draft only, with no recorded release version (NULL or 0),
+  no other draft or release using its Pack ID, and no run, schedule or webhook
+  trigger referencing the workflow. A conflict returns `409 WORKFLOW_RETIREMENT_REQUIRED`;
+  unresolved legacy operations return `409 LEGACY_PACK_OPERATION_UNRESOLVED`.
+  Failed checks are not evidence of missing records.
+- Success removes the draft, grants, command bindings, notification and callback
+  configurations, [automation policy and repair recipients](workflow-automation.md)
+  together. The server verifies the exact configuration keys and embedded workflow
+  identity under lock. The client requires `{ok: true, workflowId}` for the
+  requested ID and never automatically retries an unconfirmed delete.
+
+Git files, branches and tags are **not** read, modified or removed. The retained
+branch can prevent recreation with the same ID. This operation does not reconcile
+an uncertain Git push or prove the absence of tags; resolve uncertain saves and
+publishes before discarding a draft. It does not stop any runtime service.
+
 ## Space-bound workflow discovery
 
 `GET /api/workflows/space-accessible?spaceId=...` is a separate, stricter list
@@ -100,3 +200,150 @@ execution/edit permissions nor changes the legacy list behavior above. Each page
 returns a full live collection revision; callers repeat it on subsequent pages,
 and a changed collection returns `409 COLLECTION_CHANGED` rather than serving
 a stale authorization snapshot.
+
+## Per-Bot workflow version configuration (phase 1)
+
+### Compatibility boundary
+
+The binding-management router is mounted **alongside**, not inside, the existing
+`createWorkflowsRouter`. Its verified login resolver is never passed to the
+legacy router. Legacy `/bot-permissions` (GET/PUT/DELETE), `/versions`, and
+`POST /api/workflows/save` (including workflow ID changes) retain their existing
+identity, input/output, storage lookup and environment semantics. None requires
+binding columns. Keep the existing ingress protections on these routes.
+
+In ClawWeb, the existing Permissions view uses the legacy API. Opening the new
+permissions-and-versions view explicitly switches to the separate API. This
+UI falls back to the legacy ACL API when a management request fails. The
+Nextgen editor is unchanged by this ClawWeb change.
+
+### Binding-management contract
+
+Let `B = /api/workflows/:workflowId/binding-management`. Every operation below
+requires a host-verified workflow editor or platform administrator. The router
+fails closed if the host does not verify the identity (`401`) or the user lacks
+edit permission (`403`). Client-supplied identity or role fields do not grant
+access. Direct grants and live inherited Bot memberships use exact identifiers;
+without an exact membership directory, inherited grants are not accepted by
+these routes. Enterprise collaborator grants must reference the active Bot's
+physical primary key in the current tenant and match its environment exactly;
+the same Bot ID and owner in another tenant or environment do not count.
+Responses are not cacheable. The public runner supplies no
+principal for binding management.
+
+For the enterprise browser route, both frontends send the management-only
+`X-ClawWeb-Binding-Management: 1` header. Credentialed browser writes require
+an exact trusted `Origin`; the proxy must preserve it and the header. The
+binding route handles its own preflights and never uses the enterprise-wide
+CORS wildcard policy. Configure `bindingManagement.trustedOrigins` with the
+actual workbench and ClawWeb origins if they are not both in the host's exact
+editor-origin list. This override only applies to bindings. It does not enable
+origins on other APIs. Do not grant a shared demo hosting domain access to real
+workflow permissions.
+
+| Request | Behavior |
+| --- | --- |
+| `GET B/permissions` | Lists each physical grant row with its `env`, including distinct rows for the same Bot and owner, with nullable `bindingEnabled`, `versionMode`, `primaryReleaseId`, and `bindingRevision`. Reading does not initialize a binding. |
+| `POST B/permissions` | Creates a grant with the three access flags. An existing grant is a conflict (`409`), never an implicit edit. |
+| `DELETE B/permissions/:permissionId` | Removes the specified grant for this workflow. |
+| `GET B/releases?limit=100` | Lists published `deploy` candidates with immutable decimal-string IDs, and an independent `active` default (which can be outside the page). |
+| `PUT B/permissions/:permissionId/access` | Writes only `canView`, `canExecute`, `canEdit` (0 or 1) on the selected row. Other grants still apply. |
+| `PUT B/permissions/:permissionId/version-config` | Writes version configuration on an exact Bot + Owner row, not its access flags. Requires `expectedRevision` (null or the string read from the row); stale writes return `409 BINDING_CHANGED`. |
+
+A legacy save in another environment can create a second grant for the same
+Bot and owner. Both rows remain visible and editable by ID; neither is an
+implicit override of the other.
+
+**Default rule:** An executable workflow without a version policy follows the
+latest effective workflow YAML, exactly like `follow`. Read the active release
+on each new launch; do not backfill an old ACL or rebind an existing Run.
+A missing permission or failed lookup is not proof of an unconfigured policy.
+
+`follow` uses the current default, not the highest version, and requires
+`primaryReleaseId: null`. `lock` takes the immutable release ID of a published
+deployment of this workflow, not an edit or rollback history row. A legacy ID
+rename is **not blocked** by a lock. If the grant moves but its lock no longer
+belongs to the workflow, the management read marks it `lockUnavailable: true`
+without rewriting it or silently selecting another release. Choose `follow` or
+an eligible published deployment to repair the configuration. A valid release
+outside the latest page is not a broken lock.
+
+### Rollout and rollback
+
+- On MySQL/ZDAS (including new databases), verify the columns and apply [v171](../../../../scripts/sql/workflow-bindings-v171.mysql.sql)
+  in a DBA-approved window before using the new API. Even a DDL-capable
+  application account will not apply binding v171 on startup. SQLite applies it through
+  the normal migration runner. The migration adds four nullable columns to the existing ACL
+  table, without rewriting permissions or backfilling a version for old Bots.
+- A version save changes stored configuration, not a workflow definition,
+  deployment default, running instance, executable version or execution permission.
+  Creating, deleting, or explicitly editing a permission **is** an ACL change;
+  those access flags intentionally remain shared with existing clients.
+- Legacy binaries can continue using the old API and schema columns. On rollback,
+  keep the nullable columns and return to the legacy UI/API; do not roll back or
+  republish running workflows. No traffic splitting or runtime dispatch changes
+  are part of this phase.
+
+## Instance-linked fixed-version rollout (foundation)
+
+This is separate from phase 1. The same Bot may serve requests through two Bot
+publication versions during a BaaS online rollout. The release selected for a
+**new** workflow run depends on the process that actually serves it, not on when
+the request arrived. Existing runs keep their admitted release and snapshot.
+
+- SQLite migration v173 adds nullable `bot_workflow_permissions.previous_release_id`.
+  For MySQL/ZDAS, [v173](../../../../scripts/sql/workflow-bindings-v173.mysql.sql)
+  is operator-managed after v171. Session maintenance owns v172. There is no
+  backfill or change to view/execute/edit permissions or to the `follow` and
+  `lock` requests or responses. The rollout-only
+  reader requires v173, reads the exact physical grant and scope, and preserves
+  permission IDs, release IDs and revisions as decimal strings. Keep the column
+  on binary rollback. Launch v1 requires it; legacy permission reads do not.
+- SQLite migration v174 creates `workflow_launch_admissions` without backfilling
+  existing runs. On MySQL/ZDAS, operators apply [v174](../../../../scripts/sql/workflow-bindings-v174.mysql.sql)
+  after v173 and verify the column definitions, binary collations, checks and
+  full unique keys. Startup neither applies nor records these managed migrations.
+  Retain the table and its rows on binary rollback.
+- `launch_hash` is the primary key for a scoped launch. `request_hash` is the
+  request fingerprint, and `admission_id` is unique. All three are required
+  64-character lowercase hex strings. `descriptor_json` contains only frozen
+  permission, revision, release, commit and evidence references, never raw
+  business input or secrets. A null `flow_id` means the admission awaits engine
+  binding; a bound flow ID is unique and case-sensitive (up to 128 ASCII
+  characters). `gmt_create` and `gmt_modified` use the normal database timestamps.
+- Apply [v175](../../../../scripts/sql/workflow-bindings-v175.mysql.sql) after v174
+  on managed databases. `workflow_instance_rollouts` keeps one current plan
+  per permission, including terminal process fences. It does not backfill grants.
+- `WorkflowRolloutLifecycle` validates host-confirmed transitions and updates
+  the ACL and plan in one transaction. `selectWorkflowInstanceRelease` only
+  selects a candidate for a new run, not an execution right.
+- The coordinator supplies the exact physical ACL row, binding revision,
+  and a frozen mapping from the previous and target Bot publications and their
+  BaaS online attempts to the two immutable workflow release IDs. The mapping
+  must be looked up uniquely from the binding, including Bot, Owner, workflow,
+  and environment; it must not be reconstructed from “latest publication”.
+- The host process-eligibility authority must verify the current serving
+  generation for the exact scope, online attempt, and binding revision. A
+  deployment status (including `success` or `upgraded`), device UUID, startup
+  version, historical success, or verification instance alone is not proof.
+  Do not bind client request fields directly to the selector input.
+
+| Coordinator phase | Actual eligible serving process | Candidate for a new run |
+| --- | --- | --- |
+| `rolling` | Frozen previous online attempt | `previous_release_id`, even for a brand-new request |
+| `rolling` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Frozen target online attempt | `primary_release_id` |
+| `draining` | Previous attempt still reached by stale routing | Reject and re-route or retry; do not start the old or new release on it |
+| `closed` | Target attempt only | Current permission policy; former processes stay retired |
+| `rolling_back` | Neither | Stop new admissions until a verified recovery |
+| `restored` | Previous publication on a distinct restoration attempt only | Restored or subsequently edited policy |
+
+`draining` closes the old new-run gate before final cleanup. A verified stop
+can withdraw a closed target. Only the same verified target succeeding again
+may return to draining without a restoration attempt. A later explicit policy
+edit is not undone by withdrawal. Renaming a shared workflow detaches linked
+plans and requires explicit binding repair; old admissions retain their original keys.
+
+The [launch service](internal-version-contract.md#bot-workflow-launch-v1-opt-in)
+revalidates the grant, plan, process and immutable release at admission. Do not
+enroll a scope until its entry points use this path and recovery is verified.

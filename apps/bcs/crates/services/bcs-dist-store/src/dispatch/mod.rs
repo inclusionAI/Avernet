@@ -157,6 +157,7 @@ struct Receipt {
 struct ConfirmedCreate {
     did: Did,
     pool: PoolId,
+    hop: HopMetadata,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ConnectorEvidence {
@@ -182,7 +183,7 @@ impl Document {
             .iter()
             .find(|r| r.intent.effect == intent.effect)
             .map(|r| {
-                if r.intent == *intent {
+                if r.intent.identity == intent.identity && crate::evidence::same_effect(&intent.kind, &r.intent.kind) {
                     r.result.clone()
                 } else {
                     ReceiptResult::Conflict

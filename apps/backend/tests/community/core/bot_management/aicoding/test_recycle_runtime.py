@@ -273,6 +273,31 @@ def test_missing_logical_bot_does_not_hide_orphan_physical_device(baas):
     assert observe_baas_release(baas, physical_targets=["s1@42"]) == "UNKNOWN"
 
 
+def test_destroy_in_progress_propagates_no_idempotent_envelope(baas):
+    """AC-2' regression pin: a destroy that is already in flight must fail
+    visibly, never be swallowed into a release envelope.
+
+    Unlike BOT_NOT_FOUND (a BaaS-authoritative "bot gone" confirmation), the
+    "Bot is already being destroyed" 400 means another writer owns the outcome
+    and its result is unknown; recycle_task marks release_confirmed=True right
+    after submit returns, so an idempotent envelope here would silently turn an
+    unconfirmed release into success (recycle_task's except Exception branch
+    must stay the only failure sink). Regression pin for Dima 2026121100121502398.
+    """
+    from agentclaw.community.core.service_bot.baas_service_errors import (
+        BaasBotDestroyInProgressError,
+    )
+
+    baas.destroy_bot.side_effect = BaasBotDestroyInProgressError(
+        "BaaS destroy already in progress for target Bot"
+    )
+    with pytest.raises(BaasBotDestroyInProgressError):
+        submit_baas_release(
+            baas, target={"bot_uuid": "b1"}, request_id="op1", owner_id="u1"
+        )
+    # No envelope was returned before the raise: only the exception escapes.
+
+
 @pytest.mark.parametrize("targets", [None, [], [""], [None]])
 def test_missing_pinned_physical_targets_never_confirm_release(baas, targets):
     baas.is_physical_device_destroyed.return_value = True

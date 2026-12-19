@@ -1,15 +1,16 @@
 import { ApprovalDetails } from './ApprovalDetails'
 import type { ApprovalNotificationFields } from '../api/approval-notification'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { approvalDisplay, type ApprovalDisplay } from '../../shared/approval-display'
 import { formatDuration } from '../utils/time'
 import { useParams } from 'react-router-dom'
 import {
   ApprovalLoginRequiredError,
   beginApprovalLogin,
-  clearApprovalLoginAttempt,
+  OPEN_IN_BROWSER,
   fetchApprovalJson,
 } from './approval-session-fetch'
+import { useApprovalSubmission, type ApprovalSessionProps } from './use-approval-submission'
 
 // ── Types ──────────────────────────────────────────────────────────────
 
@@ -76,17 +77,6 @@ type ApprovalData = ApprovalNotificationFields & {
   isApprover?: boolean
 }
 
-type ResolveResult = {
-  ok?: boolean
-  action?: string
-  status?: ApprovalStatus
-  approvedBy?: string[]
-  rejectedBy?: string[]
-  comment?: string | null
-  error?: string
-  message?: string
-}
-
 type StatusResult = {
   id: number
   flowId: string
@@ -100,21 +90,8 @@ type StatusResult = {
 
 // ── API helpers ────────────────────────────────────────────────────────
 
-async function resolveApproval(
-  id: number,
-  action: 'approve' | 'reject',
-  comment?: string,
-  detail?: Record<string, unknown>,
-): Promise<ResolveResult> {
-  return fetchApprovalJson<ResolveResult>(`/api/approval/${id}/resolve/session`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, comment, detail }),
-  })
-}
-
-async function pollStatus(id: number): Promise<StatusResult> {
-  return fetchApprovalJson<StatusResult>(`/api/approval/${id}/status`)
+async function pollStatus(id: number, hosted: boolean): Promise<StatusResult> {
+  return fetchApprovalJson<StatusResult>(`/api/approval/${id}/status`, { explicitSessionChallengeOnly: hosted })
 }
 
 // ── Format helper ──────────────────────────────────────────────────────
@@ -471,19 +448,22 @@ function buildDetailPayload(
 
 // ── Approval page ──────────────────────────────────────────────────────
 
-export default function Approval() {
+export default function Approval(props: ApprovalSessionProps) {
   const { id: idStr } = useParams<{ id: string }>()
 
+  return <ApprovalCard key={idStr} approvalId={idStr ? parseInt(idStr, 10) : NaN} {...props} />
+}
+
+function ApprovalCard({ approvalId, onSessionLoginRequired }: ApprovalSessionProps & { approvalId: number }) {
   const [data, setData] = useState<ApprovalData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [actionLoading, setActionLoading] = useState(false)
+  const { submit, result, actionLoading, readOnly } = useApprovalSubmission(approvalId, setData, onSessionLoginRequired)
   const [comment, setComment] = useState('')
-  const [result, setResult] = useState<ResolveResult | null>(null)
   const [sectionSelection, setSectionSelection] = useState<Record<string, SectionState>>({})
   const [validationError, setValidationError] = useState<string | null>(null)
 
-  const approvalId = idStr ? parseInt(idStr, 10) : NaN
+  const hosted = !!onSessionLoginRequired
 
   const isSectionMode = !!data?.sections && data.sections.length > 0
 
@@ -498,7 +478,7 @@ export default function Approval() {
     let cancelled = false
     const url = `/api/approval/${approvalId}`
 
-    fetchApprovalJson<ApprovalData>(url)
+    fetchApprovalJson<ApprovalData>(url, { explicitSessionChallengeOnly: hosted })
       .then((d: ApprovalData) => {
         if (!cancelled) {
           setData(d)
@@ -529,8 +509,8 @@ export default function Approval() {
       .catch((err) => {
         if (!cancelled) {
           if (err instanceof ApprovalLoginRequiredError) {
-            if (!beginApprovalLogin()) {
-              setError('未登录或登录状态已失效，请刷新页面后重试')
+            if (hosted || !beginApprovalLogin()) {
+              setError(hosted ? `未登录或登录状态已失效。${OPEN_IN_BROWSER}` : '未登录或登录状态已失效，请刷新页面后重试')
               setLoading(false)
             }
             return
@@ -540,67 +520,39 @@ export default function Approval() {
         }
       })
     return () => { cancelled = true }
-  }, [approvalId])
+  }, [approvalId, hosted])
 
-  // Poll status every 3s when pending
+  // Pause hosted polling across both the write and its navigation handoff.
+  const pausePolling = hosted && actionLoading
   useEffect(() => {
-    if (Number.isNaN(approvalId) || !data || data.status !== 'pending') return
+    if (Number.isNaN(approvalId) || !data || data.status !== 'pending' || pausePolling) return
+    let cancelled = false
     const interval = setInterval(() => {
-      pollStatus(approvalId)
+      pollStatus(approvalId, hosted)
         .then((s) => {
+          if (cancelled) return
           setData((prev) =>
-            prev
+            prev && (!hosted || prev.status === 'pending')
               ? { ...prev, status: s.status, approvedBy: s.approvedBy, rejectedBy: s.rejectedBy, resolvedAt: s.resolvedAt }
               : prev,
           )
         })
         .catch((err) => {
-          if (err instanceof ApprovalLoginRequiredError) beginApprovalLogin()
+          if (!cancelled && !hosted && err instanceof ApprovalLoginRequiredError) beginApprovalLogin()
         })
     }, 3000)
-    return () => clearInterval(interval)
-  }, [approvalId, data?.status])
+    return () => { cancelled = true; clearInterval(interval) }
+  }, [approvalId, data?.status, pausePolling, hosted])
 
-  const handleAction = useCallback(
-    async (action: 'approve' | 'reject') => {
-      if (Number.isNaN(approvalId)) return
-
-      if (isSectionMode && data?.sections) {
-        const err = validateSections(data.sections, sectionSelection)
-        if (err) {
-          setValidationError(err)
-          return
-        }
-        setValidationError(null)
-      }
-
-      setActionLoading(true)
-      try {
-        const detail = isSectionMode && data?.sections
-          ? buildDetailPayload(data.sections, sectionSelection)
-          : undefined
-        const res = await resolveApproval(approvalId, action, comment || undefined, detail)
-        setResult(res)
-        if (res.ok) {
-          clearApprovalLoginAttempt()
-          const freshUrl = `/api/approval/${approvalId}`
-          const fresh = await fetchApprovalJson<ApprovalData>(freshUrl)
-          setData(fresh)
-        }
-      } catch (err) {
-        if (err instanceof ApprovalLoginRequiredError) {
-          if (!beginApprovalLogin()) {
-            setResult({ error: '未登录或登录状态已失效，请刷新页面后重试' })
-          }
-          return
-        }
-        setResult({ error: err instanceof Error ? err.message : '操作失败' })
-      } finally {
-        setActionLoading(false)
-      }
-    },
-    [approvalId, comment, isSectionMode, data?.sections, sectionSelection],
-  )
+  function handleAction(action: 'approve' | 'reject') {
+    if (!data || data.status !== 'pending' || actionLoading || readOnly) return
+    if (isSectionMode && data.sections) {
+      const err = validateSections(data.sections, sectionSelection)
+      setValidationError(err)
+      if (err) return
+    }
+    void submit(action, comment, isSectionMode && data.sections ? buildDetailPayload(data.sections, sectionSelection) : undefined)
+  }
 
   // ── Loading ──────────────────────────────────────────────────────────
   if (loading) {
@@ -634,9 +586,11 @@ export default function Approval() {
   if (!data) return null
 
   const isResolved = data.status === 'approved' || data.status === 'rejected'
-  const canAct = data.status === 'pending'
+  const canAct = data.status === 'pending' && !readOnly
   const stStyle = STATUS_STYLE[data.status]
 
+  const feedbackStyle = result?.error ? STATUS_STYLE.rejected : result?.ok ? STATUS_STYLE.approved
+    : { bg: COLOR.primaryLight, text: COLOR.text, border: COLOR.primaryBorder }
   const copy = approvalDisplay(data.approvalType, data.display)
   const statusCopy = data.status === 'pending' ? copy.pendingText : data.status === 'approved' ? copy.approvedText : copy.rejectedText
   const elapsedEnd = data.status === 'pending' ? Math.floor(Date.now() / 1000) : data.resolvedAt
@@ -727,7 +681,7 @@ export default function Approval() {
                 sections={data.sections}
                 selection={sectionSelection}
                 setSelection={setSectionSelection}
-                disabled={!canAct}
+                disabled={!canAct || (hosted && actionLoading)}
               />
             </div>
           )}
@@ -921,22 +875,20 @@ export default function Approval() {
             borderRadius: 12,
             padding: '12px 16px',
             fontSize: 13,
-            background: result.error ? COLOR.dangerLight : COLOR.successLight,
-            color: result.error ? COLOR.danger : COLOR.success,
-            border: `1px solid ${result.error ? COLOR.dangerBorder : COLOR.successBorder}`,
+            background: feedbackStyle.bg,
+            color: feedbackStyle.text,
+            border: `1px solid ${feedbackStyle.border}`,
             marginBottom: 12,
             display: 'flex',
             alignItems: 'center',
             gap: 6,
           }}>
-            <span>{result.error ? '⚠️' : '✓'}</span>
-            {result.error
-              ? `操作失败: ${result.error}`
-              : result.status === 'approved'
-                ? copy.approvedText
-                : result.status === 'rejected'
-                  ? copy.rejectedText
-                  : '操作成功，等待其他审批人...'}
+            {result.error ? <><span>⚠️</span>{`操作失败: ${result.error}`}</> : result.ok && <>
+              <span>✓</span>
+              {result.status === 'approved' ? copy.approvedText : result.status === 'rejected'
+                ? copy.rejectedText : '操作成功，等待其他审批人...'}
+            </>}
+            {result.notice}
           </div>
         )}
 

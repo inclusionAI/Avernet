@@ -43,6 +43,7 @@ pub use partitions::rank_candidates;
 
 use crate::call::{Call, CallStatus};
 use crate::config::{Backoff, ConnectorConfig, ConnectorPorts};
+use crate::observer::{self, Claim, ConnectorCapacity, ConnectorEvent, Observer};
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::port::dist_runtime::DistRuntimeControlPort;
@@ -82,6 +83,7 @@ struct Actor {
 
 /// State shared by every clone of the engine and by the spawned actors.
 struct Inner {
+    observer: std::sync::OnceLock<Observer>,
     config: Arc<ConnectorConfig>,
     ports: ConnectorPorts,
     /// One entry per held call of this process, keyed by dispatch id. An entry
@@ -169,7 +171,10 @@ impl FirstStartCheck for ConnectorEngine {
             return None;
         }
         // An unavailable or slow capability lookup falls back to Claimed.
-        let caps = tokio::time::timeout(inner.config.peer_timeout, inner.ports.agent.capabilities(&spec.agent))
+        let resolve = bcs_observability::with_trace_id(
+            spec.hop.trace_id.clone(), inner.ports.agent.capabilities(&spec.agent),
+        );
+        let caps = tokio::time::timeout(inner.config.peer_timeout, resolve)
             .await.ok()?.ok()?;
         (caps.idempotent_start && (inner.ports.now)() < spec.deadline).then_some(id)
     }
@@ -198,6 +203,7 @@ impl ConnectorEngine {
         }
         Ok(Self {
             inner: Arc::new(Inner {
+                observer: Default::default(),
                 config: Arc::new(config),
                 ports,
                 actors: Mutex::new(HashMap::new()),
@@ -220,6 +226,33 @@ impl ConnectorEngine {
                 claim_gate: tokio::sync::RwLock::new(()),
             }),
         })
+    }
+
+    pub fn install_observer(&self, observer: impl Fn(ConnectorEvent) + Send + Sync + 'static) -> bool {
+        self.install_scoped_observer(None, observer)
+    }
+
+    pub fn install_scoped_observer(
+        &self,
+        cell: Option<&str>,
+        observer: impl Fn(ConnectorEvent) + Send + Sync + 'static,
+    ) -> bool {
+        self.inner.observer.set(Observer { cell: cell.map(Arc::from), callback: Arc::new(observer) }).is_ok()
+    }
+
+    fn observe(&self, event: ConnectorEvent) {
+        if let Some(observer) = self.inner.observer.get() {
+            observer::emit(observer, event);
+        }
+    }
+
+    pub fn capacity(&self) -> ConnectorCapacity {
+        let owned_partitions = lock(&self.inner.ownership).owned.len();
+        ConnectorCapacity {
+            owned_partitions,
+            active_calls: self.live(),
+            max_active_calls: self.inner.config.max_active_calls,
+        }
     }
 
     /// Runs until `drain` is called or the membership registration is lost.
@@ -250,8 +283,8 @@ impl ConnectorEngine {
         result
     }
 
-    /// The main loop. Start: register membership, open the command feed,
-    /// mark ready. Then each pass:
+    /// The main loop. Start: register membership, start the heartbeat, open
+    /// the command feed, mark ready. Then each pass:
     /// 1. stop if draining; end with `membership_lost` if the heartbeat
     ///    found the registration lost (it renews on its own task, so slow
     ///    store or peer I/O here never lets the registration expire);
@@ -273,6 +306,15 @@ impl ConnectorEngine {
         // Returns `Ok` without a lease when a drain started meanwhile (the
         // draining check below then stops).
         self.register().await?;
+        // Renew from here on, before the feed opens: opening it may take
+        // longer than `membership_ttl` (one consumer group per command
+        // partition over a slow store), and an unrenewed registration would
+        // expire before the first pass. Every way out of `run` from here
+        // still stops the heartbeat: `Exit` silences it on an error (a
+        // failed open included) or a dropped future, `stop_local` on a halt,
+        // and a drain keeps it renewing until `retire` silences it. Without
+        // a lease (a drain came first) nothing starts.
+        self.start_heartbeat();
         let mut feed = inner
             .ports
             .queue
@@ -282,10 +324,18 @@ impl ConnectorEngine {
                 tracing::error!(?error, "command feed unavailable");
                 failed("command_feed_unavailable")
             })?;
+        // A drain or a lost registration may have come while the feed
+        // opened: report ready for neither. A drain wins, as in the loop
+        // below (`run` is `Ok` after a drain, even if a renewal then failed).
+        if inner.draining.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        if inner.lost.load(Ordering::SeqCst) {
+            return Err(failed("membership_lost"));
+        }
         inner.ready.store(true, Ordering::SeqCst);
         tracing::info!(node = %config.me.node, incarnation = %config.me.incarnation, pool = %config.pool.0,
             control_address = %config.control_address, "Connector ready");
-        self.start_heartbeat();
         let mut owned_at: Option<Instant> = None;
         let mut assigned: Option<u64> = None;
         let mut backoff = Backoff::new(&config);
@@ -314,6 +364,7 @@ impl ConnectorEngine {
             // `let … else`: when `free` is zero (or does not fit a u32) the
             // `else` block runs and must leave this pass with `continue`.
             let Some(free) = u32::try_from(free).ok().and_then(NonZeroU32::new) else {
+                self.observe(ConnectorEvent::AtCapacity);
                 // At capacity: read no hints; they wait in the streams.
                 // An actor that ends sends `wake`; the timeout covers a missed
                 // wake-up and keeps the drain and membership checks going.
@@ -428,8 +479,14 @@ impl ConnectorEngine {
             request_id: self.claim_request_id(did),
             partition: Some(proof),
         };
-        match inner.ports.queue.claim_with_start(request, self).await? {
-            ClaimOutcome::Acquired(held) => self.spawn(held, via, delivery).await,
+        let claim = inner.observer.get().map(|observer| Claim::start(observer, did));
+        let operation = inner.ports.queue.claim_with_start(request, self);
+        let outcome = match &claim {
+            Some(context) => context.scope(operation).await?,
+            None => operation.await?,
+        };
+        match outcome {
+            ClaimOutcome::Acquired(held) => self.spawn(held, via, delivery, claim).await,
             ClaimOutcome::OwnedByMe(holder) => {
                 if self.poke(did) {
                     tracing::debug!(did = %did.0, pool = %pool, via, partition, "claim: held here; actor poked");
@@ -510,8 +567,9 @@ impl ConnectorEngine {
             previous,
             request_id: self.claim_request_id(&did),
         };
+        let claim = self.inner.observer.get().map(|observer| Claim::start(observer, &did));
         match self.inner.ports.queue.resume_owned(request.clone()).await {
-            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume", None).await,
+            Ok(ClaimOutcome::Acquired(held)) => self.spawn(held, "resume", None, claim).await,
             // Held by this process under a generation no actor runs: an
             // earlier resume landed but its answer was lost. Resume that one.
             Ok(ClaimOutcome::OwnedByMe(holder)) => lock(&self.inner.orphans).push((did, holder)),
@@ -535,9 +593,14 @@ impl ConnectorEngine {
         held: Box<dyn HeldDispatchPort>,
         via: &'static str,
         delivery: Option<&CommandDelivery>,
+        claim: Option<Claim>,
     ) {
         let inner = self.inner.clone();
         let did = held.view().spec.did.clone();
+        let observation = claim.map(|context| context.acquired(
+            held.as_ref(), delivery, inner.ports.queue.partition_of(&did), (inner.ports.now)(),
+        ));
+        let trace_id = held.view().spec.hop.trace_id.clone();
         // An older actor of this process for the same call is fenced in the
         // dispatch, but its agent calls and inbox appends are not: stop and
         // join it before the new generation starts.
@@ -582,7 +645,11 @@ impl ConnectorEngine {
         // task that is aborted or panics never reaches it; those waiters time
         // out instead.
         let task = tokio::spawn(async move {
-            call.run().await;
+            let run = bcs_observability::with_trace_id(trace_id, call.run());
+            match observation {
+                Some(attempt) => attempt.run(run).await,
+                None => run.await,
+            }
             wake.wake.notify_waiters();
         });
         let actor = Actor {
@@ -776,7 +843,10 @@ impl ConnectorEngine {
         let Some(lease) = lock(&self.inner.lease).clone() else {
             return true;
         };
-        match self.inner.ports.membership.renew(&lease, self.inner.config.membership_ttl).await {
+        let started = Instant::now();
+        let renewal = self.inner.ports.membership.renew(&lease, self.inner.config.membership_ttl).await;
+        self.observe(ConnectorEvent::Renewal { outcome: renewal.as_ref().ok().copied(), elapsed: started.elapsed() });
+        match renewal {
             Ok(Renewal::Renewed) => true,
             Ok(Renewal::Lost) => {
                 tracing::error!("membership lost; no new claims (held calls stay fenced by their dispatch)");

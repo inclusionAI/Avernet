@@ -9,6 +9,8 @@ pub mod v1;
 mod registration;
 mod names;
 mod management;
+mod reconcile;
+mod backfill;
 
 #[derive(Default)]
 struct RefreshRound {cursor:Option<String>,next_round_ms:Option<i64>}
@@ -17,6 +19,7 @@ struct ProviderRegistration {
     registry:Arc<dyn BotRegistryCoreService>,
 }
 pub struct A2aBotManagement {
+    template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
     policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>,
     providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>,
     registration:Option<ProviderRegistration>,
@@ -24,7 +27,11 @@ pub struct A2aBotManagement {
 }
 impl A2aBotManagement {
     pub fn new(providers:Arc<dyn ProviderCoreService>,core:Arc<dyn A2aBotCoreService>,fetcher:Arc<dyn A2aCardPort>)->Self {
-        Self {policy:Arc::default(),providers,core,fetcher,registration:None,refresh_round:Default::default()}
+        Self {template:None,policy:Arc::default(),providers,core,fetcher,registration:None,refresh_round:Default::default()}
+    }
+    pub fn with_agent_card_template(mut self, template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>) -> Self {
+        self.template = template;
+        self
     }
     pub fn with_catalog_label_policy(mut self, policy:Arc<bcs_service_api::types::catalog_labels::CatalogLabelPolicy>)->Self {
         self.policy=policy;self
@@ -59,7 +66,9 @@ impl A2aBotManagement {
                 if policy(&current.agent_card).is_ok() {policy(&card.raw)?;}
                 if current.revision==expected && current.provider_id==provider_id
                     && current.provider_bot_ref==binding.provider_bot_ref
-                    && current.agent_card_url==agent_card_url && current.agent_card==card.raw {
+                    && current.agent_card_url==agent_card_url
+                    // Compare the stored form: the Core adds BCS interfaces before each write.
+                    && current.agent_card==self.core.normalize_card(&bot_uuid,&card.raw)? {
                     // A no-op refresh still validates affiliation after the network wait.
                     // Concurrent configuration changes must not be acknowledged as this refresh.
                     let latest=self.core.provider_binding(&provider_id,&bot_uuid).await?;
@@ -128,6 +137,10 @@ impl A2aBotManagement {
 }
 #[async_trait]
 impl A2aBotManagementService for A2aBotManagement {
+    async fn backfill_agent_cards(&self, command: bcs_service_api::application::a2a_bot::BackfillAgentCardsCommand)
+        -> ServiceResult<bcs_service_api::application::a2a_bot::BackfillAgentCardsResult> {
+        self.backfill_templates(command).await
+    }
     async fn update_agent_metadata(&self,command:bcs_service_api::application::a2a_bot::UpdateAgentCardMetadataCommand)->ServiceResult<bcs_service_api::application::a2a_bot::ManagedA2aCard> {self.public_update_metadata(command).await}
     async fn update_agent(&self,command:bcs_service_api::application::a2a_bot::UpdateAgentCommand)->ServiceResult<bcs_service_api::application::a2a_bot::ManagedA2aCard> {
         self.public_update(&command.provider_admin_token,&command.bot_id,command.source,command.visibility,command.agent_id,command.catalog_labels).await
@@ -230,5 +243,9 @@ impl A2aBotManagementService for A2aBotManagement {
         // Advance past failures so later pages cannot starve; durable write
         // errors still propagate instead of being reported as success.
         if let Some(error)=failure {return Err(error);}Ok(count)
+    }
+    async fn reconcile_card_bcs_interfaces(&self,caller:bcs_service_api::CallerContext,after_bot_uuid:Option<String>,limit:u32)
+        ->ServiceResult<bcs_service_api::types::a2a_bot::BcsInterfaceReconcilePage> {
+        reconcile::reconcile_page(self.core.as_ref(),caller,after_bot_uuid,limit).await
     }
 }

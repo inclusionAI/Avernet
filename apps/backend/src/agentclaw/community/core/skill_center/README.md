@@ -1,14 +1,49 @@
 # `agentclaw.community.core.skill_center`
 
-Skill Center domain — Bot capability desired state (Skills and MCPs), market
-sync, repository sync, skill auth, propagation logging.
+Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs),
+market sync, repository sync, skill auth, propagation logging.
+
+## MCP installation preflight
+
+Market detail checks use the authenticated caller. Installation checks resolve
+the Bot by stable entity and Bot ID (unique Bot ID only if entity is omitted),
+require management access, and return the current owner. Membership writes
+repeat authorization and permission checks because ownership can change.
+
+## Managed market CLI membership
+
+An ordinary SkillSet reserves its CLI member codes while inactive. Enabling
+the Set stages installs, and disabling it stages uninstalls while retaining
+membership. The Default Set draws from the YAML manifest and static engine
+defaults. Per-Bot exclusions suppress that source and let an ordinary Set
+claim an excluded code. Restoring Default requires releasing the ordinary
+claim first. The Caller aggregate uses the current engine's managed supply
+and Default codes, with per-CLI identity overrides preserved.
+
+A managed CLI member write or Set activation change involving CLI members
+first checks Engine support and Draft runtime reachability. The Bot mutation
+fence protects ownership checks against a transaction-scoped snapshot keyed
+by Bot, Owner, tenant and environment. Membership and per-package delivery
+intents commit together. The legacy Default exclusion entry still records
+exclusions for platform defaults and only stages CLI delivery on supported
+Engines.
+
+An **Effective Capability** is a Skill, MCP or CLI the Bot is intended to use.
+CLI delivery can proceed when Skill/MCP projection is pending. The Engine
+reports actual installation, and failed deliveries can be retried individually.
+A **Legacy Runtime CLI** is an installed dynamic CLI without a managed or
+Default source. Runtime reads expose it without changing desired state. Users
+can explicitly adopt or uninstall it.
+[Managed delivery](../acli_clis/README.md) ·
+[OpenAPI membership and delivery contract](../../../../../docs/openapi-v1/README.md#cli-catalog-skillset-membership-and-runtime-delivery)
 
 ## Context Boundary
 
 ```yaml
-purpose: "Skill Center domain — Bot capability desired state (Skills and MCPs), market sync, repository sync, skill auth, propagation logging."
+purpose: "Skill Center domain — Bot capability desired state (Skills, MCPs and CLIs), market sync, repository sync, skill auth, propagation logging."
 provides:
   - "SkillSetService"
+  - "BotCliCollector"
   - "MarketSyncService"
   - "RepositoryCatalogService"
   - "GitSyncService"
@@ -80,7 +115,7 @@ provides:
   - "DesktopSkillRecoveryServiceProtocol"
   - "DesktopSkillRecoveryService"
   - "DesktopSkillRecoveryTaskHandler"
-  - "CapabilityProjectionRecovery"
+  - "CapabilityProjectionReconcileProtocol"
   - "SkillParser"
   - "SkillMetadata"
   - "SkillManifestError"
@@ -145,7 +180,10 @@ consumes:
   - "DesktopSkillRecoveryConfig"
   - "ServiceArtifactLineageReaderProtocol"
 internal_dependencies:
+  - agentclaw.community.core.repository.protocols.publishing
+  - agentclaw.community.core.acli_clis
   - agentclaw.community.core.apply_engine.fetch_budget # execution ledger shared by exact package acquisition; absent outside Apply
+  - agentclaw.community.core.ports.activation_port # deferred Direct Skill removal facts
   - agentclaw.community.core.ports.mcp_config  # shared Direct MCP preserve / clear / replace command types
   - agentclaw.community.core.ports.skill_package_upload_port  # Local Skill publication receipts
   - agentclaw.community.core.expert_market
@@ -173,6 +211,8 @@ internal_dependencies:
   - agentclaw.community.core.work_orders
   - agentclaw.community.core.repository.protocols.skill_installation
   - agentclaw.community.core.repository.protocols.skills_pool    # Skills Pool repository contracts consumed by this module
+  - agentclaw.community.core.repository.protocols.config # environment-level Default Skill policy reads
+  - agentclaw.community.core.repository.protocols.default_skill_allowlist # operator rollout transactions
   - agentclaw.community.core.repository.protocols.capability_desired_state
   - agentclaw.community.core.repository.protocols.devices # current physical binding for capability delivery
   - agentclaw.community.core.repository.capability_desired_state_types
@@ -392,7 +432,7 @@ and MCPs alike.
 
 `ac_bot_skill_installation` materializes the current active Desired State with
 identity `(tenant, env, owner_id, bot_id, skill_id)`. Installation tables were
-never globally backfilled, so every read-side consumer runs the lazy flush
+never globally backfilled, so flush-fronted capability consumers run the lazy flush
 first: `CapabilityDesiredStateRepository.flush_installations` atomically makes
 Installation agree with Set configuration for one exact Bot — inserting active
 (and non-excluded Default) members' rows, Skills and MCPs alike, and deleting
@@ -410,7 +450,11 @@ applicable Default and exclusions, still reads effective identity solely from
 Installation, preserves active ordinary claims on malformed historical overlap,
 and never infers a deletion from removed Default membership. Removing a global
 Default member remains an operations cleanup that must protect Direct
-Installation rows.
+Installation rows. To avoid one membership lookup per ordinary Set, the Default
+plan resolver groups scoped ordinary Skill members and active ordinary MCP
+members in batches of Set IDs. Inactive ordinary Skill members still count
+toward membership, and Center members still require a stable UUID. The same
+resolver runs in the read check and during locked write verification.
 
 `InstallationBackfillService` runs the complete flush deliberately for one named
 Bot, behind the Bearer-token
@@ -424,6 +468,79 @@ the tool a backfill invokes for each affected Bot; selecting the Bots and pacing
 the calls stays with whoever drives it. It is DB-side only, exactly like the
 flush it runs, so a Bot converged this way still needs a runtime projection
 before its engine sees the change.
+
+### Read-only MCP supply
+
+MCP connection validation must not reconcile unrelated Skill membership: a
+Default Skill ownership conflict must not prevent saving a user's connection
+settings for otherwise valid consumers. `read_effective_mcp_inputs` therefore
+calls `active_capabilities(synchronize=False)` and adds applicable, unmaterialized
+Default SkillSet MCP association members through `list_sets` / `list_mcps`.
+The read explicitly includes Bot-owned legacy Defaults using the logical engine
+scope, regardless of `is_active`, alongside the first available global Default
+engine group. Those reads preserve Default engine precedence and per-Bot
+exclusions without writing Installation. `active_mcp_server_codes` retains its flush-then-read
+contract for consumers that explicitly need reconciliation.
+
+`EffectiveMCPStateReader` combines these inputs with engine/template platform
+MCP policy minus exclusions and the installed Skills' `mcp_dependencies`.
+Unmaterialized Default **Skills** and their dependencies are outside this
+read-only contract: they enter supply only after explicit initialization or
+reconciliation materializes their Installation. It does not repair ordinary
+SkillSet history or infer a Skill's installation from membership.
+
+Scoped connection writes re-read installed and unmaterialized Default MCP
+supply inside their transaction. Shared Default SkillSet rows and MCP
+association rows use ordinary SELECTs, never per-Bot `FOR UPDATE` locks;
+Bot-specific exclusion locking retains its existing semantics.
+
+Connection settings commit before best-effort runtime projection. A subsequent
+ownership conflict is isolated to that Bot and retains its stable reason and
+optional `SkillSetConflictContext`; it does not undo the user configuration or
+prevent sibling Bots from receiving it. Single-Bot OpenAPI writes report the
+conflict as a non-retryable `DEGRADED` runtime issue. Context identifies only the
+Bot, resource and conflicting Sets; connection headers, keys and URLs are not
+diagnostic context or log fields.
+
+### Default Skill owner rollout
+
+Platform Default Skills can be rolled out by the current Bot owner's staff ID.
+Use the operator-only `/api/ops/default-skill-allowlist` API to prepare a rule
+before adding the Skill to the platform Default. An empty staff list withholds
+Default supply from every Bot. Patching an enabled rule changes supply on the
+next read or backfill. Deleting the rule restores normal Default supply.
+The revision is shared by all tenant rules in the environment and must match
+on every edit. The operator response includes `enabled`, which is false
+when the row is absent or disabled. PUT and PATCH return HTTP 409 for a
+disabled row. A revision-checked DELETE can still remove its stored rules.
+The generic Common Config API excludes the rules from its read and write surface.
+
+Bot and SkillSet MCP checks use the persisted current Bot owner. The
+authenticated caller must pass the Bot management ACL and remains the audit
+operator. Only the current owner can apply for permissions (403 otherwise).
+The standalone Skill catalogue still checks the caller.
+
+Bot queries resolve the caller's locator first, then a unique Bot ID. They
+include platform Defaults filtered by the owner's allowlist and private sets
+matching both the Bot ID and stable entity. A set ID resolves its Bot by the
+stored `bolt_id` and `user_id` (entity). Missing or ambiguous Bots and sets
+without a Bot binding return 404 before querying any permissions.
+
+Skill Set views use the scoped Bot entity when the requested Bot ID matches
+the view and accept either its entity or current owner as the caller locator.
+If an explicit caller locator conflicts with that entity, the view tries the
+legacy locator on its own. An unresolved address hides restricted Default
+Skills and keeps unrestricted entries visible.
+
+Reconciliation can plan from an initial policy read. Before writing
+Installations, it locks the Bot and re-reads the policy within the same
+transaction. Explicit Default exclusions, restores, and Direct Skill writes
+(including Apply claims and removals) also use the locked policy and the
+persisted Bot owner. An invalid or unreadable enabled document stops
+reconciliation before it changes Installations. Narrowing a rule withdraws
+only Default provenance and records no opt-out. Runtime cleanup occurs on the
+next complete projection. An already published Service Bot needs a new release
+to receive the updated supply.
 
 MCP Direct activation and ordinary SkillSet MCP membership share the same
 active-only desired-state and best-effort projection boundary as Skills. The MCP
@@ -518,6 +635,16 @@ metadata transaction. A later metadata failure is returned as a storage error
 without restoring runtime files, so this flow is not a cross-storage atomic
 transaction. The exact trade-off and Teclaw adapter semantics are recorded in
 `docs/adr/0014-engine-owned-package-deletion.md`.
+
+Deferred Manifest Replace limits Local cleanup to old candidate IDs. One edit
+lease and device filesystem span a batch. The first reference check excludes
+installed assets and raw-ID or legacy-UUID Set members before device I/O.
+Deletion proceeds only after the device confirms removal or absence. The final
+Bot/binding and asset locks protect the metadata write, which rechecks every
+reference class before deletion. A new reference after device I/O retains the
+asset row and surfaces a cleanup failure. Security observation records
+tombstones only for committed metadata deletions and queues sync with the
+existing provider identity keys.
 
 ### Stable references for Apply
 

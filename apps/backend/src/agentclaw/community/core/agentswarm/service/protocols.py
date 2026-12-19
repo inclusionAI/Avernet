@@ -371,6 +371,16 @@ class RunDetail:
     submit uses one roster form, so a run carries one or the other.
     """
 
+    expert_refs: dict[str, str] = field(default_factory=dict)
+    """Expert provenance, keyed by catalog name — the catalogue id each entry
+    was exported from.
+
+    Reported beside ``bot_refs`` and ``agent_refs`` so a reader can tell all
+    three sources apart. It is a plain id rather than a record because an expert
+    has no owner to pair with it: the catalogue is scoped by tenant, and the
+    exported document already rides the run's catalog snapshot.
+    """
+
     agent_refs: dict[str, RunAgentRef] = field(default_factory=dict)
     """Definition provenance, keyed by catalog name.
 
@@ -502,6 +512,25 @@ class TenantRunLimitExceeded(Exception):
         self.limit = limit
         super().__init__(
             f"tenant {tenant} reached max_concurrent_runs={limit}"
+        )
+
+
+class UserRunLimitExceeded(Exception):
+    """Per-caller concurrency cap reached (429-class).
+
+    Scoped to the authenticated submitter (``owner_id``) inside one tenant.
+    The tenant cap bounds the tenant as a whole and cannot express fairness
+    between colleagues: without this, one caller's fan-out consumes every
+    tenant slot and blocks everyone else. A caller the boundary could not
+    identify (empty ``owner_id``) is not counted, so an unauthenticated
+    deployment keeps the tenant cap as its only bound.
+    """
+
+    def __init__(self, owner_id: str, limit: int) -> None:
+        self.owner_id = owner_id
+        self.limit = limit
+        super().__init__(
+            f"user {owner_id} reached max_concurrent_runs_per_user={limit}"
         )
 
 

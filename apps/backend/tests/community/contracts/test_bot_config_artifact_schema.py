@@ -294,7 +294,7 @@ def test_frozen_artifact_bytes_conform_to_schema() -> None:
     producer = ExternalComposeProducer(composer=_StubComposer(composed))
     result = producer.produce_artifact(
         ArtifactBuildRequest.create(
-            bot={"bot_id": "bot7", "entity_id": "staff_u1"}, version=7
+            bot={"bot_id": "bot7", "entity_id": "staff_u1", "owner_id": "current_owner"}, version=7
         )
     )
 
@@ -320,19 +320,20 @@ def test_frozen_artifact_with_opaque_engine_ext_still_conforms() -> None:
     producer = _ExtProducer(composer=_StubComposer(composed))
     result = producer.produce_artifact(
         ArtifactBuildRequest.create(
-            bot={"bot_id": "bot7", "entity_id": "staff_u1"}, version=1
+            bot={"bot_id": "bot7", "entity_id": "staff_u1", "owner_id": "current_owner"}, version=1
         )
     )
 
     pinned = result.ext["config_artifact"]
     jsonschema.validate(instance=pinned, schema=_schema())
     # opaque engine payload carried verbatim, plus the backend identity/stage keys
-    # (owner_id carries the stable entity; bot_name defaults to "").
+    # (owner_id carries the current administrator, distinct from stable entity_id;
+    # bot_name defaults to "").
     assert pinned["engine_ext"] == {
         "memory_ref": "oss://ws/MEMORY.md",
         "nested": {"x": [1, 2]},
         "bot_id": "bot7",
-        "owner_id": "staff_u1",
+        "owner_id": "current_owner",
         "bot_name": "",
         "stage": "draft",
     }

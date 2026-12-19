@@ -7,11 +7,15 @@ pub(crate) const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_RETAINED_EVENTS: usize = 16_384;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RetentionMode { GatewayReplay, PluginPending }
+pub enum RetentionMode { GatewayReplay, PluginPending, DetachedReplay }
 
 impl RetentionMode {
     pub fn label(self) -> &'static str {
-        match self { Self::GatewayReplay => "gateway_replay", Self::PluginPending => "plugin_pending" }
+        match self {
+            Self::GatewayReplay => "gateway_replay",
+            Self::PluginPending => "plugin_pending",
+            Self::DetachedReplay => "detached_replay",
+        }
     }
 }
 

@@ -233,10 +233,57 @@ also fit.
 
 `apply/` holds the engine: an orchestrator, an ordering table, a materialiser
 registry, and five registered materialisers: `script`, `identity`, `resources`,
-`capabilities` and `cli_tools`. `capabilities` owns Direct Skills, SkillSets/Default
-and MCP together; historical Skills/MCP classes are not registered separately.
-A valid Manifest declares their complete target (omitted lists become empty),
-while the legacy Genome producer leaves SkillSets/Default nonparticipating.
+`capabilities` and `cli_tools`. `capabilities` plans Direct Skills, SkillSets/Default,
+MCP, and market CLIs together. Each capability child (`skills`, `skill_sets`,
+`mcp`, `clis`) participates only when its key is declared. This also applies to
+the legacy flat `skills`, `skill_sets` and `mcp` inputs; Direct market `clis`
+use the wrapped form. The legacy Genome producer leaves SkillSets/Default and
+market CLIs nonparticipating.
+
+**Omission preserves; an explicit empty list clears.** Missing categories compile
+to `None`: apply neither reports nor modifies them. A version-only document and
+`manifest: {}` therefore leave every area untouched. To replace an area with an
+empty target, declare its key with `[]`; this applies independently to
+`identity`, `resources`, `cli_tools`, and each capability child. Declaring only
+`capabilities.skills: []` preserves MCP, SkillSets/Default and market CLIs.
+`capabilities: {}` has no participating children and is also a no-op.
+
+Teclaw artifact ownership and file collection follow the same participation:
+omitted file categories remain engine-owned, including on provision; an apply
+with no participating categories emits no closing artifact. Explicit empty file
+targets remain platform-owned. The closing delivery uses compiled participation,
+so a later stored-document edit cannot broaden its scope.
+
+- `identity: []` clears configurable files by empty writes, preserving
+  `MEMORY.md` and `IDENTITY.md` under the existing protection rules.
+- `resources: []` clears the unprotected workspace. Bot-source resources compile
+  into `bot_file_sync` only when a bot source is declared; an empty resource list
+  uses ordinary resource cleanup and does not initiate a bot copy.
+- `script` is a top-level section: omission preserves the startup row;
+  `script: []` clears it. The existing `script: null` spelling also clears it.
+- `engine_config` and `bot_config` keep their mapping grammar: omission is
+  `None`, not an empty declaration. For `bot_config`, a declared kind list
+  such as `render_screen: []` clears that kind; omitted kinds remain untouched.
+  `engine_config` remains unsupported by current delivery capabilities.
+
+These rules also apply during creation and to its phase-restricted compiles.
+Callers that previously relied on omission to clear an area must now declare
+that area's empty list explicitly.
+
+Schema v1 accepts `manifest.capabilities.clis` for Direct market CLIs and
+`clis` on each ordinary `skill_sets` entry. Each member is a mapping with a
+bare `cli_code`. An ordinary Set, including an inactive Set, must release
+its CLI in a separate operation before a Manifest can claim it as Direct.
+The `default` reference uses the platform policy. In the aggregate declaration,
+its optional `exclude_clis` list uses the same `{cli_code}` entries to suppress
+individual policy CLIs. An omitted list means no explicit CLI exclusions.
+Export and Copy carry those exclusions alongside the Default reference so a
+CLI moved into an ordinary Set leaves the other Default capabilities enabled.
+Export and Copy emit this reference alongside ordinary sets when the platform
+policy supplies Default capabilities before a Default row has been created.
+A Direct declaration of a Default CLI keeps an exclusion for that source.
+After the Bot transaction commits, the managed worker reconciles effective
+CLI additions and removals. The `cli_tools` category carries uploaded binaries.
 
 **The ordering table is complete; the registry is sparse.** `APPLY_ORDER` names
 every construct the vocabulary defines, including the ones nothing can act on
@@ -623,6 +670,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.passport  # the creation job reads its own authorization status; the Plugin API type, not the service graph behind it
   - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.utils.avernet_tenant_guard
+  - agentclaw.community.utils.cli_catalog
   - agentclaw.community.utils.env_utils
 ```
 

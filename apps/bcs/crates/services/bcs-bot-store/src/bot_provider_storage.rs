@@ -86,11 +86,38 @@ fn decode(row: &DbRow) -> ServiceResult<BotProviderRecord> {
 
 impl DbProviderStore {
     fn lock_gateway_binding(&self, record: &BotProviderRecord, env: &str) -> DbTransactionStep {
-        let lock = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };
+        // Lock-order contract: the binding row must be entered through
+        // uk_bot_uuid_env (secondary index record before its PRIMARY row),
+        // exactly like the retirement and directed/friend edge writers.
+        // Without the index hint MySQL prefers uk_provider_ref_env here; the
+        // later UPDATE ... WHERE bot_uuid/env step then takes PRIMARY first,
+        // and the two statement plans deadlock on the very same row against
+        // a concurrent directed-edge binding lock. provider/ref/disabled stay
+        // as in-transaction exactness predicates, so guard semantics are
+        // unchanged when MySQL is forced to enter by bot_uuid+env.
+        let (index, lock) = match self.flavor {
+            DbSqlFlavor::Mysql => (" FORCE INDEX (uk_bot_uuid_env)", " FOR UPDATE"),
+            DbSqlFlavor::Sqlite => ("", ""),
+        };
         DbTransactionStep::Query(DbStatement::with_params(format!(
-            "SELECT bot_uuid FROM bcs_provider_bot_bindings WHERE bot_uuid = ? AND env = ? \
+            "SELECT bot_uuid FROM bcs_provider_bot_bindings{index} WHERE bot_uuid = ? AND env = ? \
              AND provider_id = ? AND provider_bot_ref = ? AND disabled = 0{lock}"),
             vec![record.bot_uuid.as_str().into(), env.into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()]))
+    }
+
+    /// Bot-row lock with the same entry order (uk_bot_env secondary record,
+    /// then PRIMARY row) the directed-edge/friend/retirement writers use.
+    /// MySQL UPDATE statements may take the PRIMARY row lock before the
+    /// secondary-index record they searched with; entering through this lock
+    /// first removes that single-row inversion for the writers below.
+    fn lock_bot_row(&self, record: &BotProviderRecord, env: &str) -> DbTransactionStep {
+        let lock = match self.flavor {
+            DbSqlFlavor::Mysql => " FOR UPDATE",
+            DbSqlFlavor::Sqlite => "",
+        };
+        DbTransactionStep::Query(DbStatement::with_params(format!(
+            "SELECT bot_uuid FROM bcs_bots WHERE bot_uuid = ? AND env = ?{lock}"),
+            vec![record.bot_uuid.as_str().into(), env.into()]))
     }
 
     /// Trusted Provider registration (bot-authority plan Task 4,
@@ -110,6 +137,7 @@ impl DbProviderStore {
         token: &str,
         initialization: &bcs_service_api::types::bot_authority::OwnershipInitialization,
         card: Option<&bcs_service_api::port::repo::a2a_bot::A2aBotRecord>,
+        generated: Option<&serde_json::Value>,
         authority: RegistrationAuthority,
     ) -> ServiceResult<()> {
         validate_record(&record)?;
@@ -122,6 +150,7 @@ impl DbProviderStore {
             ));
         }
         if let Some(card) = card { crate::a2a::validate_registration_card(&record, card)?; }
+        if card.is_some() && generated.is_some() { return Err(ServiceError::InternalError("multiple Card sources".into())); }
         let env = resolve_env();
         if card.is_none() {
             crate::a2a::ensure_provider_name_available(self.db.as_ref(), self.flavor, &env,
@@ -150,6 +179,17 @@ impl DbProviderStore {
         }
         if let Some(card) = card {
             steps.extend(crate::a2a::registration_card_steps(card, &env, self.flavor)?);
+        }
+        if let Some(generated) = generated {
+            steps.push(DbTransactionStep::ExecuteChecked {
+                statement: DbStatement::with_params(
+                    "UPDATE bcs_bots SET agent_card = ?, agent_card_revision = 1, gmt_modified = CURRENT_TIMESTAMP \
+                     WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? \
+                     AND is_deleted = 0 AND agent_card IS NULL AND agent_card_revision = 0",
+                    vec![serde_json::to_string(generated).map_err(|_| ServiceError::InternalError("Card serialization failed".into()))?.into(),
+                        record.bot_uuid.as_str().into(), env.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()],
+                ), expected_affected_rows: 1,
+            });
         }
         // Ownership pieces share the same Bot-row-first lock order
         // (Human ACTOR row is a separate bcs_bots row after the
@@ -607,7 +647,7 @@ impl BotProviderRepoPort for DbProviderStore {
         token: &str,
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
-        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, None, RegistrationAuthority::HumanToken).await
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, None, None, RegistrationAuthority::HumanToken).await
     }
 
     async fn create_provider_admin_bot_with_ownership(
@@ -616,7 +656,7 @@ impl BotProviderRepoPort for DbProviderStore {
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
         self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
-            None, RegistrationAuthority::ProviderAdmin).await
+            None, None, RegistrationAuthority::ProviderAdmin).await
     }
 
     async fn restore_provider_bot_with_ownership(
@@ -624,7 +664,26 @@ impl BotProviderRepoPort for DbProviderStore {
         owner: &str, token: &str,
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
     ) -> ServiceResult<()> {
-        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization).await
+        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization, None).await
+    }
+
+    async fn create_provider_admin_bot_with_generated_card(
+        &self, record: BotProviderRecord, capabilities: BotCapabilities,
+        owner: &str, token: &str,
+        initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
+        card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
+            None, Some(&card), RegistrationAuthority::ProviderAdmin).await
+    }
+
+    async fn restore_provider_bot_with_generated_card(
+        &self, record: BotProviderRecord, capabilities: BotCapabilities,
+        owner: &str, token: &str,
+        initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
+        card: serde_json::Value,
+    ) -> ServiceResult<()> {
+        self.restore_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card)).await
     }
 
     async fn create_a2a_provider_bot_with_ownership(
@@ -632,7 +691,7 @@ impl BotProviderRepoPort for DbProviderStore {
         initialization: bcs_service_api::types::bot_authority::OwnershipInitialization,
         card: bcs_service_api::port::repo::a2a_bot::A2aBotRecord,
     ) -> ServiceResult<()> {
-        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card), RegistrationAuthority::HumanToken).await
+        self.create_provider_bot_composite(record, capabilities, owner, token, &initialization, Some(&card), None, RegistrationAuthority::HumanToken).await
     }
 
     async fn create_provider_admin_a2a_bot_with_ownership(
@@ -641,7 +700,7 @@ impl BotProviderRepoPort for DbProviderStore {
         card: bcs_service_api::port::repo::a2a_bot::A2aBotRecord,
     ) -> ServiceResult<()> {
         self.create_provider_bot_composite(record, capabilities, owner, token, &initialization,
-            Some(&card), RegistrationAuthority::ProviderAdmin).await
+            Some(&card), None, RegistrationAuthority::ProviderAdmin).await
     }
 
     async fn retire_with_authority(
@@ -659,6 +718,7 @@ impl BotProviderRepoPort for DbProviderStore {
         let env = resolve_env();
         let steps = vec![
             self.lock_gateway_binding(&record, &env),
+            self.lock_bot_row(&record, &env),
             DbTransactionStep::Execute(DbStatement::with_params(
                 "UPDATE bcs_bots SET webhook_url = ?, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? \
                  AND provider_id = ? AND provider_bot_ref = ? AND connection_mode = 'gateway' AND is_deleted = 0",
@@ -671,7 +731,7 @@ impl BotProviderRepoPort for DbProviderStore {
                 vec![bot_uuid.into(), env.as_str().into(), provider_id.into(), record.provider_bot_ref.as_str().into()])),
             DbTransactionStep::Execute(DbStatement::with_transaction_params(
                 format!("UPDATE bcs_provider_bot_bindings SET webhook_url = ?, {} WHERE bot_uuid = ? AND env = ? AND bot_uuid = ?", self.now_modified_clause()),
-                vec![DbTransactionParam::value(webhook_url.clone()), DbTransactionParam::query_result(0, 0, "bot_uuid"), DbTransactionParam::value(env.as_str()), DbTransactionParam::query_result(2, 0, "bot_uuid")])),
+                vec![DbTransactionParam::value(webhook_url.clone()), DbTransactionParam::query_result(0, 0, "bot_uuid"), DbTransactionParam::value(env.as_str()), DbTransactionParam::query_result(3, 0, "bot_uuid")])),
         ];
         self.db.transaction(steps).await.map_err(storage_error)?;
         self.bindings.invalidate(&format!("{env}:{bot_uuid}"));
@@ -687,6 +747,7 @@ impl BotProviderRepoPort for DbProviderStore {
         if record.connection_mode == BotConnectionMode::Gateway {
             steps.push(self.lock_gateway_binding(&record, &env));
         }
+        steps.push(self.lock_bot_row(&record, &env));
         steps.push(DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
             "UPDATE bcs_bots SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? AND connection_mode = ? AND is_deleted = 0",
             vec![bot_uuid.into(), env.as_str().into(), provider_id.into(), record.provider_bot_ref.as_str().into(), record.connection_mode.as_str().into()]), expected_affected_rows: 1 });

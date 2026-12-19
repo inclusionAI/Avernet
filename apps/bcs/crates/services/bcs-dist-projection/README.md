@@ -10,6 +10,11 @@ no storage, transport, clock, random IDs, background tasks or default Runner.
 
 [`DisplaySnapshot`](../../contracts/bcs-dist-model/src/output.rs) format 1 is an
 ordered list of resolved display units identified by `(source, artifact_id, class)`.
+Each change and unit carries a required `completion` of `in_progress` or
+`completed`. The latter seals the unit against appends, edits and reopening.
+An identical completed replacement can confirm the unit without changing it.
+The [Worker](../bcs-dist-worker/README.md#direct-a2a-terminal-output) controls
+when that confirmation is accepted and suppresses duplicate publication.
 Upsert replaces the complete JSON value and preserves the unit's first position.
 AppendText creates a missing text unit or appends to an existing string; a
 non-string target/delta rejects the entire candidate. Null remains a JSON value,

@@ -166,8 +166,17 @@ export async function legacyRecoveryCardConfiguration(app: RecoveryAppConfigStor
   return row?.enabled === 1 ? cardConfiguration(JSON.parse(row.config_json).card)[environment] ?? null : null;
 }
 
-export function legacyRecoveryHandbookConfiguration(raw: string, target: Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>) {
+/** Parse once for a reconciliation pass. Legacy targets use the actual Owner. */
+export function legacyHandbookIndex(raw: string) {
   const legacy = parseLegacyRecoveryHandbooks(raw);
-  return { teamKey: legacy.bot_teams.find(item => item.env === target.env && item.bot_id === target.bot_id
-    && item.owner_id === target.entity_id)?.team_key, routes: legacy.team_routes };
+  const teams = new Map(legacy.bot_teams.map(item => [JSON.stringify([item.env, item.bot_id, item.owner_id]), item.team_key]));
+  return {
+    routes: legacy.team_routes,
+    teamFor: (env: string, botId: string, ownerId: string) => teams.get(JSON.stringify([env, botId, ownerId])),
+  };
+}
+
+export function legacyRecoveryHandbookConfiguration(raw: string, target: Pick<RecoveryRequest['target'], 'bot_id' | 'entity_id' | 'env'>) {
+  const legacy = legacyHandbookIndex(raw);
+  return { teamKey: legacy.teamFor(target.env, target.bot_id, target.entity_id), routes: legacy.routes };
 }

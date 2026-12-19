@@ -31,18 +31,18 @@ export async function readRecoveryQuotaUsage(db: IDatabase, target: Target, pool
     const selected = match();
     // Disjoint index ranges: requested pool, this Bot in the other pool, and unclassified legacy pools.
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
-      FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing')
+      FROM insight_session_recovery_schedule WHERE task_type = 'session_recovery' AND capacity_state IN ('held','releasing')
       AND ${selected} AND quota_pool = ?`);
     routeParams.push(pool);
     const other = pool === 'normal' ? 'high' : 'normal';
     const selectedBot = match();
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
-      FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing') AND ${selectedBot}
+      FROM insight_session_recovery_schedule WHERE task_type = 'session_recovery' AND capacity_state IN ('held','releasing') AND ${selectedBot}
       AND quota_pool = ? AND owner_id = ? AND bot_id = ? AND target_env = ?`);
     routeParams.push(other, target.entity_id, target.bot_id, target.env);
     const legacyTargets = match();
     sources.push(`SELECT owner_id AS user_id, bot_id, quota_pool AS pool, target_env
-      FROM insight_session_recovery_schedule WHERE capacity_state IN ('held','releasing') AND ${legacyTargets}
+      FROM insight_session_recovery_schedule WHERE task_type = 'session_recovery' AND capacity_state IN ('held','releasing') AND ${legacyTargets}
       AND (quota_pool IS NULL OR quota_pool NOT IN ('normal','high'))`);
   }
   // One statement snapshot: each target is counted by exactly one source, across both control planes.

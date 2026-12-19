@@ -5,6 +5,8 @@ from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
+import yaml
+
 import pytest
 
 from agentclaw.community.core.spaces.models import SpaceType
@@ -81,6 +83,7 @@ def _definition() -> BotTeamDefinition:
                 bot_ids=("bot-requirement",),
                 approval_required=False,
                 completion_gate="需求理解和验收项完整",
+                stage_instruction="执行前先阅读需求原文并保留待澄清问题。",
             ),
             BotTeamNode(
                 code="code_development",
@@ -133,7 +136,15 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
     assert compiled[1].conditions == ("代码已提交并通过验证",)
     assert compiled[0].need_manual_review is False
     assert compiled[1].need_manual_review is True
+    assert compiled[0].stage_instruction == "执行前先阅读需求原文并保留待澄清问题。"
+    assert compiled[1].stage_instruction == ""
     assert "gate_failure_action" not in first.stages
+    primitive = yaml.safe_load(first.stages)
+    assert (
+        primitive["stages"][0]["stage_instruction"]
+        == "执行前先阅读需求原文并保留待澄清问题。"
+    )
+    assert "stage_instruction" not in primitive["stages"][1]
     assert compiled[0].review_required is False
     assert compiled[1].review_required is False
     assert "__approval" not in first.stages
@@ -142,6 +153,10 @@ def test_product_profile_spec_is_deterministic_and_uses_only_original_bot_nodes(
 class _CompositionFactory:
     def build(self) -> MethodCompositionTemplate:
         return _COMPOSITION
+
+
+class _TemplateRepository:
+    pass
 
 
 class _Profiles:
@@ -224,6 +239,11 @@ class _Templates:
         return TodoTemplateDetail(self.template, (self.version,))
 
 
+class _AutoImports:
+    def list_rules(self, **_kwargs):
+        return ()
+
+
 class _Access:
     def require_space_member(self, **kwargs):
         return (
@@ -256,8 +276,10 @@ async def test_create_publishes_profile_before_revision(monkeypatch) -> None:
     templates = _Templates()
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         _Access(),
         _Bots(),
+        _AutoImports(),
         profiles,
         _CompositionFactory(),
     )
@@ -302,8 +324,10 @@ async def test_profile_failure_keeps_revision_unpublished(monkeypatch) -> None:
     templates = _Templates()
     service = TodoBotTeamService(
         templates,
+        _TemplateRepository(),
         _Access(),
         _Bots(),
+        _AutoImports(),
         profiles,
         _CompositionFactory(),
     )

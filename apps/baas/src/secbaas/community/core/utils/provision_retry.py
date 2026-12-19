@@ -1,8 +1,10 @@
-"""Attempt deadline and backoff arithmetic for the publish retry pipeline.
+"""Attempt window and backoff arithmetic for the publish retry pipeline.
 
 Pure functions with no repository, service, or PaaS dependencies, so the
 retry timing rules can be unit tested in isolation and reused by both the
-inline failure paths and the periodic sweep.
+inline failure paths and the periodic sweep. Retry lifetime is governed by
+the retry budget and the per-attempt window; there is no publish-wide
+deadline.
 """
 
 from __future__ import annotations
@@ -59,18 +61,3 @@ def retry_backoff_seconds(attempt_ordinal: int) -> float:
 
 def has_retry_budget(retry_count: int, retry_times: int) -> bool:
     return retry_count < retry_times
-
-
-def publish_deadline(created_at: datetime, max_duration_seconds: int) -> datetime:
-    return created_at + timedelta(seconds=max_duration_seconds)
-
-
-def is_publish_deadline_exceeded(
-    created_at: datetime | None,
-    max_duration_seconds: int,
-    now: datetime | None = None,
-) -> bool:
-    if not isinstance(created_at, datetime):
-        return False
-    reference = now or naive_cst_now()
-    return reference >= publish_deadline(created_at, max_duration_seconds)

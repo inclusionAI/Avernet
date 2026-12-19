@@ -94,6 +94,55 @@ TOML
     log_info "Generated E2E caller identity JWT keypair and injected [caller_identity]"
 }
 
+# The Backend sends a2a_supported=true for openclaw Bots on Provider
+# registration and admin onboarding. BCS then generates the Bot's AgentCard
+# from agent-card-template-<env>.toml beside its config and rejects the write
+# when that file is absent, which the public BCS configs leave out on purpose.
+# The main BCS config denies unknown fields, so never write the section there.
+# Singlebox stands in for a deployment that configures it, so write loopback
+# endpoints. The URLs are only Card metadata here (no singlebox flow
+# dispatches to them); SINGLEBOX_AGENT_CARD_BCN_URL and
+# SINGLEBOX_AGENT_CARD_RPC_URL override them. A developer-provided
+# ${BCS_DIR}/configs/agent-card-template-<env>.toml is copied as is.
+bcs_agent_card_template_suffix() {
+    # Mirrors config_loader::Environment::resolve in the BCS bootstrap.
+    case "$(printf '%s' "${BCS_SERVER_ENV:-}" | tr '[:upper:]' '[:lower:]')" in
+        prod) printf '%s' "-prod" ;;
+        pre|prepub) printf '%s' "-pre" ;;
+        gray) printf '%s' "-gray" ;;
+        dev|stable|sit) printf '%s' "-dev" ;;
+        *) printf '%s' "-local" ;;
+    esac
+}
+
+write_bcs_agent_card_template_config() {
+    local config_dir="$1"
+    local bcs_url="$2"
+    # Kept out of ${var:-default}: the template's own braces would end it early.
+    local default_bcn_url="${bcs_url}/a2a/agents/{bot_id}"
+    local bcn_url="${SINGLEBOX_AGENT_CARD_BCN_URL:-$default_bcn_url}"
+    local rpc_url="${SINGLEBOX_AGENT_CARD_RPC_URL:-${bcs_url}/a2a/rpc}"
+    local file_name source_file target_file escaped_bcn_url escaped_rpc_url
+    file_name="agent-card-template$(bcs_agent_card_template_suffix).toml"
+    source_file="${BCS_DIR}/configs/${file_name}"
+    target_file="${config_dir}/${file_name}"
+
+    if [ -f "$source_file" ]; then
+        cp "$source_file" "$target_file" || return 1
+        log_info "Copied BCS AgentCard template ${source_file} -> ${target_file}"
+        return 0
+    fi
+
+    # Written with printf, not sed: escape only TOML basic-string metacharacters.
+    escaped_bcn_url="${bcn_url//\\/\\\\}"
+    escaped_bcn_url="${escaped_bcn_url//\"/\\\"}"
+    escaped_rpc_url="${rpc_url//\\/\\\\}"
+    escaped_rpc_url="${escaped_rpc_url//\"/\\\"}"
+    printf 'bcn_url = "%s"\nbaas_url = "%s"\n' \
+        "$escaped_bcn_url" "$escaped_rpc_url" > "$target_file" || return 1
+    log_info "Configured BCS ${file_name} for opt-in AgentCard generation (${bcn_url}, ${rpc_url})"
+}
+
 resolve_bcs_local_llm_api_key_reference() {
     # 以下为安全注释COSEC：仅解析明确的环境变量引用，避免将占位符传给 BCS Judge。
     if [ "${OPENCLAW_OPENAI_API_KEY:-}" != "OPENAI_API_KEY" ]; then
@@ -191,9 +240,6 @@ prepare_bcs_runtime_config() {
     cp "${BCS_DIR}/configs/catalog-labels.toml" "${config_dir}/catalog-labels.toml"
     cp "$template" "$base_config"
     cp "$template" "$local_config"
-    if [ "${SINGLEBOX_COVERAGE:-0}" = "1" ] && [ "${BCS_E2E_APP_IDENTITY:-0}" = "1" ]; then
-        printf '\n[a2a_http_identity]\nplugin = "e2e-loopback-identity"\n' >> "$base_config"
-    fi
 
     local sed_args=()
     local escaped_bcs_url
@@ -313,6 +359,27 @@ prepare_bcs_runtime_config() {
         log_info "Allowing loopback-only BCS Provider callbacks for hybrid Claude mode"
     fi
 
+    if [ "${BCS_AUTH_MOCK:-0}" = "1" ] || [ -n "${BCS_MOCK_USER_ID:-}" ]; then
+        # E2E stories drive /admin/chat-a2a-gray/* through the live server.
+        # The shared mock Human becomes the only allowed policy operator, and
+        # each scene starts in gray mode with a distinct config fallback list.
+        # No template carries this section, so appending the overlay table is
+        # the whole integration.
+        local gray_operator="${bcs_mock_user_id:-001}"
+        cat >> "$local_config" <<TOML
+
+[chat_a2a_gray]
+mode = "gray"
+bot_uuids = ["gray-direct-default"]
+operator_staff_nos = ["${gray_operator}"]
+
+[chat_a2a_gray.group]
+mode = "gray"
+bot_uuids = ["gray-group-default"]
+TOML
+        log_info "Injected chat_a2a_gray policy config for E2E (operator=${gray_operator})"
+    fi
+
     local config_file tmp_file
     for config_file in "$base_config" "$local_config"; do
         tmp_file="${config_file}.tmp"
@@ -362,6 +429,7 @@ prepare_bcs_runtime_config() {
             done
         fi
     fi
+    write_bcs_agent_card_template_config "$config_dir" "$bcs_url" || return 1
     prepare_bcs_runtime_config_resources "$config_dir" || return 1
 
     BCS_CONFIG_DIR="$config_dir"

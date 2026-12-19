@@ -27,6 +27,40 @@ npm run check:open-core
 npm run ci
 ```
 
+## Bot editor channels
+
+Plugin channels retain their existing Bot Channel CRUD. BCN has a separate
+list/create/read-only-detail/delete panel backed by the Bot-scoped
+`/channels/bcn-bindings` API; it does not use the plugin enable switch. The
+Backend resolves historical composite and bare targets and forwards the current
+Human's authentication to BCN. The list shows the configured callback URL,
+actual target, provider environment, send mode and read-only status. Missing
+creation times stay empty. Form options include sender identity, final-only
+output and streaming cards. Channels are requested when the editor's channel
+panel opens; BCN is requested only when its tab mounts. Loading failures expose
+retry rather than an empty-success state, and writes guard against duplicates.
+TeClaw retains ordinary channel management only, matching the legacy frontend:
+the binding-method selector and BCN panel are hidden, so no BCN query is issued.
+Deploy the compatible Backend before this frontend. Regression coverage is in
+`ChannelConfigPanel.test.tsx`, `useBotAdvancedConfig.test.ts` and
+`useBotBcnChannels.test.ts`.
+
+## Creation template model catalog
+
+The AgentCoding creation dialog appends public `ext_config.model_providers[].models`
+from the selected template to its existing default-model choices. The creation catalog includes the bundled Claude Code, Codex, Pi and DeepSeek Harness
+choices, filtered by the template's `support_engines`. Ordinary and service creation
+share the same model field. Engine tabs contain supplier groups and row badges;
+legacy `antchat` is displayed as Theta, Codefuse runtimes as Codefuse, and other
+supplier names start with a capital letter. These are display labels only: raw
+model IDs, providers, runtimes, authentication and the default selection are unchanged.
+
+[Supplier display helpers](src/domain/codingModelProviders.ts) also support host
+extensions. Routine model projections preserve only optional public supplier
+metadata, not credentials. Older catalogs without this metadata remain supported;
+unknown Pi/DeepSeek Harness operator models are not assumed to be Theta. Hosts
+can group routine models without changing model/runtime selection identities.
+
 ## Scheduled-task runtime targets
 
 Refreshing execution history sends `GET /routines/{id}/runs` with the task's
@@ -47,6 +81,9 @@ Public settings reuses one friend roster for managed and external Bots. The
 managed Bot entry uses its directory Owner ID; the external Bot entry uses the
 [BCS mine projection](../bcs/api-contracts/v1/domain-models.yaml) and shows the
 roster only when `access_relation` is `owner`, not when it is missing or `manager`.
+Desktop Bots do not support friend relationships or friend chat, so public
+settings hides their user visibility, friend-approval and friend-roster controls
+while retaining Bot-to-Bot visibility and collaboration capability controls.
 BCS still checks current ownership for removal. Friend Bot avatars use the
 query result when available and the same ID-seeded fallback as Bot management;
 friend user avatars are unchanged. See the
@@ -102,6 +139,21 @@ and rotates or clears selection; the existing route projection updates the URL
 so refresh does not restore the departed target. Failed DELETEs preserve selection.
 Regression coverage: [leave and refresh](test/pages/Workspace/hooks/useGroupSessions.leaveRefresh.test.tsx)
 and [Session service](test/services/workspace/sessionService.test.ts).
+
+## CLI delivery in Bot Workshop
+
+The capability panel adds market CLI packages through SkillSets. Member rows
+show the package name, command, and delivery state. The panel polls while a
+package is pending or running and offers a per-package retry for failed and
+cancelled deliveries, including removals that are still being delivered.
+Removing a Default member excludes it from the Default source.
+
+The panel hides runtime packages marked `legacy_runtime`. An effective service
+Bot CLI can switch between Owner and Caller when the draft editor and
+caller-context both permit editing.
+
+[Phase 1 API contract](../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md) ·
+[Workshop contract tests](test/components/BotWorkshop/CapabilitySetManager.cli.test.tsx)
 
 ## Group and Session invitation links
 
@@ -549,6 +601,12 @@ Presentation and interaction regression coverage lives in
 score display and output inspection. Run `npm test -- --runInBand test/evolution`
 in a configured frontend workspace.
 
+## RSI Bot panel
+
+Enable `RSI_ENABLED` to show the chat composer entry. The [panel](src/components/rsi/RsiPanel.tsx) talks only to Backend via the existing authenticated Gateway client. Select independently registered strategy and evaluator versions, save the binding with its ETag, then submit. Uncertain submissions retain the same binding and idempotency key across panel reloads. Compare parent/candidate scores, evidence and the actual Genome diff; the current owner may reject or explicitly approve an improved candidate, then verify its platform promotion, active and live drift. Baseline reconciliation is a separate, explicit Genome operation, not part of evaluating a candidate.
+
+See [deployment](docs/deployment.md) and the [pre-release checklist](../../docs/specs/2026-12-03-evolution-backend-control/preflight.md).
+
 ## TaskEscort sidebar
 
 The [TaskEscort navigation](src/pages/TaskEscort/Navigation.tsx) uses 14px labels,
@@ -559,6 +617,39 @@ Home/End for the 220–360px bounds (264px default). Width is stored locally und
 editor retains its 72px compact rail and mobile retains horizontal navigation
 without a resize handle. No global selection styles are changed during dragging.
 Regression coverage: [sidebar.test.tsx](test/taskEscortWorkspace/sidebar.test.tsx).
+
+## Coding Bot SessionKey search
+
+Managed/team AgentCoding ordinary lists (`scope=all`, mine/others/collab) filter
+already-loaded visible rows by trimmed, case-sensitive `sessionId` substring (all matches, not titles). Search
+and clear preserve the underlying list and request revision; ordinary Coding
+list requests omit `session_key`. Explicit load-more retains its existing behavior
+and reapplies the current filter. An unmatched key does not imply the session
+is absent from the runtime. Other engines, friend lists, favorites and archive
+keep their existing behavior. Runtime filtering and pagination are not redesigned.
+
+Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/ConversationSidebarSessionFilters.test.tsx),
+[request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
+and [conversation service](test/services/workspace/conversationService.test.ts).
+
+## Coding Bot archive shortcut
+
+An expanded managed Coding Bot shows a sticky archive shortcut below its
+`all` list once archive support is confirmed. Expanding a Bot leaves the
+open conversation in place. The active Bot reuses the first archive page.
+Other Bots can use the host's optional read-only summary. Counts reflect
+the current origin and use a `+` suffix for a nonzero lower bound when more
+pages exist. The shortcut and return action reuse the existing scope selector.
+Regression coverage: [archive shortcuts](test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx).
+
+## Conversation Bot type badges
+
+Conversation sidebar Bots identified by `isAgentCodingBot` always display
+`AgentCoding`, regardless of template name or type. Ordinary Bots retain their
+engine labels, including `OpenClaw` and `ClaudeCode`; runtime classification,
+neutral styling and responsive badge hiding are unchanged. Bot management keeps
+its separate template-name → template-type → `AgentCoding` fallback and does not
+add a second badge. Regression coverage: [conversation Bot rows](test/pages/Workspace/Chat/components/ConversationBotItem.test.tsx).
 
 ## AgentCoding creation presentation
 
@@ -662,11 +753,14 @@ identity and existing management/lock requirements are unchanged.
 
 Product interaction comments are submitted optimistically: valid input is
 cleared immediately and the local bubble shows `发送中`; failed sends keep the
-bubble in `发送失败` and restore the text for retry. The interaction view always
-renders the Backend-owned product timeline as the Todo assistant history before
-and after Human intervention, labels it “待办助手”, collapses older stage groups,
-and never uses the Product Bot team or template name as the conversation partner.
-Human dialogs remain the same Todo assistant conversation.
+bubble in `发送失败` and restore the text for retry. On first entry the
+interaction view renders an explicit history-loading state; after a successful
+empty response it renders a neutral empty state. It must never fabricate a Todo
+assistant message while waiting for Backend data. Real Backend-owned Product
+timeline events are rendered as the Todo assistant history before and after Human
+intervention, labeled “待办助手”, with older stage groups collapsed; the Product
+Bot team or template name is never used as the conversation partner. Human
+dialogs remain the same Todo assistant conversation.
 
 When Progress reports a visible Product stage as manual-review
 `pending_action` and provides `reviewStageInstanceId`, the interaction view places
@@ -684,7 +778,10 @@ returned snapshot with previously loaded details by stable `stageRolloutId`, so
 polling the current stage does not erase already loaded historical step cards,
 and expanding an older stage does not replace the current stage's displayed
 details. A loaded historical stage with no persisted step cards shows an explicit
-“暂无子步骤记录” empty state instead of looking like a failed request.
+“暂无子步骤记录” empty state instead of looking like a failed request. Conversation
+links use the Progress response's `sessionAssigneeId` when available, then fall
+back to the persisted executor; a runtime-selected Bot team candidate must never
+be combined with another candidate's session.
 
 ## Single-chat run completion and silent periods
 
@@ -766,3 +863,107 @@ Defaults emitted by a fixed application form are inherited, not manual edits. De
 The run list and summary share verified analysis, rerun, diagnosis, approval and
 deletion flows. See [run action contracts and failure semantics](docs/task-escort-run-actions.md)
 and [editor save/publish boundaries](docs/task-escort-authoring.md).
+
+## Bot team node additional instructions
+
+The Bot team node editor exposes an optional “附加指令” text field per node. The
+field sends `stage_instruction` with the node on create/update and defaults to an
+empty string for revisions stored before this field existed. View mode keeps the
+field read-only. It is an execution instruction, not the node completion gate.
+The backend compiles it into ProductProfile stage configuration and preserves it in
+runtime snapshots, while the current runtime task messages do not consume it yet.
+
+## Todo platform-auto creation
+
+The Lab Todo creation dialog offers the execution-mode cards “小队模式” and
+“代理模式” in every runtime environment. It selects “小队模式” by default;
+selecting “代理模式” hides the executor selector and submits `mode=platform_auto`
+without an executor or Bot ID, retaining the selected responsible Human. It can
+be used even when no BotTeam is available; reopening the dialog resets it to
+“小队模式”. Lists and details label these tasks “平台代理”. The backend persists
+and asynchronously decides the
+collaboration mode; the UI does not call the assistant or infer a mode itself.
+See the [backend delegation contract](../backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/README.md#todo-platform-auto-delegation)
+for schema/configuration and fail-closed deployment requirements.
+Regression: [creation dialog](test/pages/Lab/Todos/components/TodoCreateModal.test.tsx).
+
+## Workflow waits in chat
+
+Approval and human wait messages use the same local `workflowWait.WaitCard`
+renderer in workspace chat and Bot Workshop's detail/debug conversation. The
+entire dynamically generated command hint remains below each card, including
+workflow-specific commands and extra instructions. Formal approval reads and
+votes use the authenticated backend record; human cards only prepare a response
+for review and sending in the originating session, without replacing a draft or
+automatically submitting. Existing online-editor read-only restrictions remain
+unchanged.
+
+## Coding session origin and sharing
+
+Coding lists and deep links use the same session-ID classifier: only an identified
+creator matching the current user belongs to mine; unknown creators belong to
+others. Member-task sessions remain collab and BCS-CLI remains others. Identity
+comparison retains case and numeric-leading-zero normalization. Share URL fields
+are unchanged; the receiving user determines origin, not the sender's origin or
+friend hint. Unknown sessions remain accessible through others, subject to existing
+permissions. Ordinary engines and server-side source filtering are unchanged.
+Regression coverage: `codingSessionOwnership.test.ts`, `conversationService.test.ts`,
+`useConversationSessionActions.test.tsx` and `useConversationSelection.test.tsx`.
+
+## Bot debug sessions
+
+Bot management's edit/debug panel confirms deletion of the selected session.
+It preserves the authenticated actor, Bot Owner and selected runtime stage,
+without switching into a friend conversation scope. Successful deletion selects
+the next remaining session or clears selection; failure retains the session.
+Deletion is disabled during replies and on read-only views. Late results from a
+previous Bot/runtime do not modify the current panel.
+
+Session controllers encode IDs containing path-breaking characters using
+URL-safe Base64 plus `session_id_encoding=base64url`; normal IDs remain unchanged.
+The same transport covers messages, CRUD, favorites and session files. Deploy
+the compatible Backend first. See [the API contract](../backend/docs/openapi-v1/README.md#session-id-path-transport),
+[debug deletion tests](test/components/BotWorkshop/DebugChatPanel.header.test.tsx)
+and [controller tests](test/services/backendApi/privateBotSessionController.test.ts).
+
+## Coding Bot restart progress
+
+For personal Coding Bots and service drafts, Bot Workshop keeps “重启中” beside a
+“重启进度” hover/click/keyboard popover. The horizontal flow uses the existing
+status endpoint's matching operation: QUEUED → BACKING_UP → RESTARTING →
+WAITING_READY. A stage observed for over sixty seconds adds the backup/recovery
+hint, without an estimated completion time or invented percentage.
+
+Session storage preserves only operation identity and first-observed phase times
+across a same-tab reload; cached phases never establish current server state.
+Only tracked operations are polled, every five seconds while the page is visible;
+requests are cancelled and late responses fenced on target/identity changes.
+Inventory ACTIVE, missing extensions, errors and timeouts never complete an
+operation. Entry resumes only after matching success, readiness and a refreshed
+matching runtime detail. Ordinary Bots and published service instances keep their
+existing behavior. Regression tests cover [observation and refresh](test/services/botWorkshop/codingRestartProgress.test.ts),
+[polling](test/hooks/useCodingRestartProgress.test.tsx), and the
+[horizontal popover](test/components/BotWorkshop/CodingRestartProgress.test.tsx).
+
+## Personal Bot collaboration in Team Spaces
+
+Ordinary cloud personal Bots reuse Team Space editor grants, requests and the
+Owner's approval policy. Their cards expose acquire/steal/release actions using
+the existing edit-lock API. Acquiring a lock on an editable running personal Bot
+opens the ordinary editor at draft runtime scope; no service publication is created.
+The editor checks explicit standing and lock state on entry, every 15 seconds
+and on window focus. Failed checks keep configuration read-only. Backend write
+checks remain authoritative after lock stealing or permission revocation.
+
+Coding engines (including Claude Code) and desktop Bots retain their existing
+flows. Personal Spaces remain single-user. Owner-only actions keep their current
+permission bars. Deploy the compatible Backend first: the editor requires its
+additive `can_edit` lock response. Tests cover personal lock state, stale identity
+responses, lock navigation and existing service/Coding behaviors.
+
+## Edit-lock conflict messages
+
+The shared request error formatter translates `Edit lock required` using the
+optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
+(including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
+This adds no frontend request or polling.

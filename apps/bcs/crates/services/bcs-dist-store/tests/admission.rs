@@ -78,6 +78,9 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
         .unwrap();
     assert!(matches!(outcome, AdmitOutcome::Accepted(ref r) if r.tid.0 == TID));
     let calls = store.calls();
+    assert!(calls.iter().all(|call| !call.contains(":tasks:")));
+    assert!(calls.iter().all(|call| !call.contains(":admit:")));
+    assert!(calls.iter().all(|call| !call.contains(":admission-scan:")));
     assert!(calls.iter().all(|c| !c.contains(":admission-root")));
     assert!(calls.iter().all(|c| !c.contains(":admission-intent:")));
     assert!(calls.iter().all(|c| !c.contains(":canonical:")));
@@ -98,6 +101,9 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
         .position(|c| c.starts_with("stream.append") && c.contains(":inbox:"))
         .unwrap();
     assert!(admission < slot && slot < task_create && task_create < inbox);
+    assert_eq!(calls[..task_create].iter().filter(|call| {
+        call.starts_with("document.replace") && call.contains(":admission:")
+    }).count(), 2);
     assert!(
         calls.len() <= 48,
         "bounded normal-path provider calls: {}",
@@ -133,6 +139,37 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
     assert!(admission.value.get("request").is_some());
     assert!(admission.value.get("intent").is_none());
     assert!(admission.value.get("sequence").is_none());
+}
+
+#[tokio::test]
+async fn legacy_index_phases_resume_at_task_creation_without_accessing_indexes() {
+    for phase in ["ScopeIndexed", "SessionIndexed"] {
+        let store = Arc::new(Recorder::default());
+        let request = new_task_request("resume", "hello");
+        let layout = KeyLayout::new("c01", "main").unwrap();
+        let key = layout.admission(&request.scope, &request.input.input_id).unwrap();
+        let task_key = layout.task(&Tid(TID.into())).unwrap();
+        let pause = store.pause_after("before.document.create", &task_key, 1);
+        let writer = producer(&store);
+        let original = request.clone();
+        let pending = tokio::spawn(async move { writer.admit(original).await });
+        pause.reached().await;
+        pending.abort();
+        assert!(pending.await.unwrap_err().is_cancelled());
+        let mut record = store.model.read_document(&key).await.unwrap().unwrap();
+        assert_eq!(record.value["phase"], "SpecReady");
+        record.value["phase"] = phase.into();
+        let outcome = store.model.replace_document(&key, record.version, &record.value).await.unwrap();
+        assert!(matches!(outcome, bcs_store_api::WriteOutcome::Applied { .. }));
+        store.clear();
+        let restarted = producer(&store);
+        assert!(matches!(restarted.admit(request.clone()).await.unwrap(), AdmitOutcome::Duplicate(_)));
+        assert!(matches!(restarted.admit(request).await.unwrap(), AdmitOutcome::Duplicate(_)));
+        assert_eq!(inbox_len(&store).await, 1);
+        let calls = store.calls();
+        assert!(calls.iter().all(|call| !call.contains(":tasks:")));
+        assert_eq!(calls.iter().filter(|call| call.starts_with("document.create") && call.ends_with(&task_key)).count(), 1);
+    }
 }
 
 #[tokio::test]
@@ -335,6 +372,20 @@ async fn ids_that_disagree_are_rejected_before_any_read() {
 }
 
 #[tokio::test]
+async fn admission_charges_encoded_hop_bytes_before_io() {
+    let store = Arc::new(Recorder::default());
+    let base = new_task_request("hop-budget", "");
+    let remaining = 64 * 1024 - serde_json::to_vec(&base).unwrap().len();
+    let mut request = new_task_request("hop-budget", &"x".repeat(remaining - 64));
+    assert!(serde_json::to_vec(&request).unwrap().len() < 64 * 1024);
+    request.input.hop = HopMetadata::new(i64::MIN, Some("x".repeat(128)));
+    assert!(serde_json::to_vec(&request).unwrap().len() > 64 * 1024);
+    let outcome = producer(&store).admit(request).await;
+    assert!(matches!(outcome, Err(StoreError::Invalid { ref code }) if code == "input_byte_budget"));
+    assert!(store.calls().is_empty());
+}
+
+#[tokio::test]
 async fn oversized_input_is_rejected_before_provider_io() {
     let store = Arc::new(Recorder::default());
     let request = new_task_request("large-input", &"x".repeat(64 * 1024));
@@ -355,6 +406,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
         payload: Payload::Inline(serde_json::json!({"text": "partial"})),
     };
     let request = AppendAgentEvent {
+        hop: HopMetadata::new(3000, Some("trace-a".into())),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         event: event.clone(),
@@ -383,6 +435,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     .await
     .unwrap();
     let decoded = decode_inbox_entry(&Sid(SID.into()), &page.entries[1].fields).unwrap();
+    assert_eq!(decoded.hop, request.hop);
     assert_eq!(decoded.body, InputBody::Agent { event });
     // A retry of the same event keeps its identity.
     p.append_stream(request).await.unwrap();
@@ -397,6 +450,7 @@ async fn an_intermediate_agent_event_is_appended_and_activates_the_session() {
     .await
     .unwrap();
     let again = decode_inbox_entry(&Sid(SID.into()), &page.entries[2].fields).unwrap();
+    assert_eq!(again.hop, decoded.hop);
     assert_eq!(again.input_id, decoded.input_id);
     assert_eq!(again.business_digest, decoded.business_digest);
 }

@@ -1,8 +1,18 @@
-"""Authorized six-method product orchestration. All blocking SQL is offloaded."""
+"""Authorized product orchestration. All blocking SQL is offloaded."""
 
+from __future__ import annotations
+
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+
+from typing import TYPE_CHECKING
 import asyncio
 from dataclasses import asdict
 from copy import deepcopy
+from hashlib import sha256
+import json
 from uuid import uuid4
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -29,9 +39,6 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum as A,
     StatusEnum,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
-    ColletRollout,
-)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     ProductRuntimeAuthorization,
     RolloutExecutionPort,
@@ -56,9 +63,8 @@ from agentclaw.community.core.task.context_collab.l6_products.profile_record imp
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
     InteractiveResult,
+    ProductShutdownResult,
     ReviewApprovalResult,
-    StageRolloutDetails,
-    RolloutList,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
     compile_configuration,
@@ -74,14 +80,21 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     canonical,
 )
 from .candidate_skills import ProductProfileCandidateSkills
+from .queries import ProductProfileQueryMixin
+from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_dsl.definition import DslProductProfile
 
+if TYPE_CHECKING:
+    from ..collaboration_runtime.service import DslProductRuntime
+from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l5_methods.replanning_context import (
     SCHEMA as ITERATION_SCHEMA,
     compact_previous_context,
 )
 from ...l5_methods.stage_replanning import validate_stage_adjustments
-from ...l5_methods.multi_rollout_projection import control_metadata
 from ...l5_methods.multi_rollout_controller import MultiRolloutController
+from ...l5_methods.multi_rollout_state import stop as stop_multi_rollout
+from ...l5_methods.rollout_lifecycle import project_stopped
 
 logger = get_logger()
 
@@ -93,7 +106,38 @@ def _payload_size(value) -> int:
         return 0
 
 
-class ProductProfileService(ProductProfileServiceProtocol):
+def _revoke_active_stages(snapshot) -> list[dict]:
+    intents = []
+    live_stage_ids = {
+        stage.stage_rollout_id
+        for stage in snapshot.current().stages
+        if stage.status
+        not in {
+            StatusEnum.RUN_FAILED,
+            StatusEnum.ACCEPTANCE_FAILED,
+            StatusEnum.ACCEPTANCE_SUCCEED,
+        }
+    }
+    for record in snapshot.records:
+        if (
+            record.stage_id in live_stage_ids
+            and record.attempt
+            and record.dispatch_state not in {"revoked", "reused"}
+        ):
+            record.dispatch_state = "revoked"
+            record.lease_until = 0
+            if record.route:
+                intents.append(
+                    {
+                        "kind": "cancel",
+                        "stage_id": record.stage_id,
+                        "route": asdict(record.route),
+                    }
+                )
+    return intents
+
+
+class ProductProfileService(ProductProfileQueryMixin, ProductProfileServiceProtocol):
     def __init__(
         self,
         repository: ProductProfileRepository,
@@ -105,7 +149,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
         *,
         candidate_skills: ProductProfileCandidateSkills,
         activity: ProductInteractionActivity | None = None,
+        collaboration_runtime: DslProductRuntime | None = None,
+        platform_auto=None,
     ) -> None:
+        self._collaboration = collaboration_runtime
+        self._platform_auto = platform_auto
         self._repository = repository
         self._authorization = authorization
         self._execution = execution
@@ -120,7 +168,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
         self,
         name: str,
         stages: YAML,
-    ) -> ProductProfile:
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> ProductProfile | DslProductProfile:
+        if collaboration is not None and self._collaboration is None:
+            raise Invalid("DSL runtime is not installed")
+        if self._collaboration is not None and (
+            collaboration is not None
+            or await self._collaboration.handles("profile", name=name)
+        ):
+            return await self._collaboration.create_profile(name, stages, collaboration)
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -213,7 +270,17 @@ class ProductProfileService(ProductProfileServiceProtocol):
         description: str | None = None,
         stages: YAML | None = None,
         status: ProductProfileStatus | None = None,
-    ) -> ProductProfileRecord:
+    ) -> ProductProfileRecord | DslProductProfile:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "profile", profile_id
+        ):
+            return await self._collaboration.update_profile(
+                profile_id,
+                name=name,
+                description=description,
+                stages=stages,
+                status=status,
+            )
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -324,7 +391,65 @@ class ProductProfileService(ProductProfileServiceProtocol):
             )
             raise
 
-    async def create_product_collet(self, profile_id: int, content: str) -> Collet:
+    async def create_product_collet(
+        self,
+        profile_id: int | None,
+        content: str,
+        *,
+        collaboration: CollaborationOptions | None = None,
+        mode: str = "manual",
+        candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
+    ) -> Collet | CollaborationCollet:
+        if type(mode) is not str or mode not in {"manual", "platform_auto"}:
+            raise Invalid("unsupported Collet mode")
+        explicit_mode = (
+            type(collaboration) is CollaborationOptions
+            and collaboration.selection is not None
+            and collaboration.selection["kind"] == "standard_mode"
+        )
+        if profile_id is None and not explicit_mode and mode != "platform_auto":
+            raise Invalid("profile_id, an explicit mode or platform_auto is required")
+        if candidate_scope is not None:
+            if type(candidate_scope) is not CandidateScope:
+                raise Invalid("candidate scope is invalid")
+            if candidate_scope.kind != "allowlist" or not candidate_scope.bot_ids:
+                raise Invalid("candidate scope contains no eligible Bots")
+            if candidate_scope_binding is not None:
+                raise Invalid("candidate scope and hook binding are mutually exclusive")
+            if mode == "platform_auto":
+                raise Invalid("platform_auto requires a named candidate scope hook")
+        if mode == "platform_auto":
+            if type(candidate_scope_binding) is not CandidateScopeBinding:
+                raise Invalid("candidate scope binding is required")
+            if not explicit_mode:
+                if self._platform_auto is None:
+                    raise Invalid("platform_auto runtime is not installed")
+                return await self._platform_auto.create(
+                    profile_id,
+                    content,
+                    collaboration,
+                    candidate_scope_binding=candidate_scope_binding,
+                )
+        if (candidate_scope_binding is not None or candidate_scope is not None) and (
+            self._collaboration is None
+        ):
+            raise Invalid("candidate scope requires the DSL runtime")
+        if collaboration is not None and self._collaboration is None:
+            raise Invalid("DSL runtime is not installed")
+        if self._collaboration is not None and (
+            collaboration is not None
+            or candidate_scope_binding is not None
+            or candidate_scope is not None
+            or await self._collaboration.handles("profile", profile_id)
+        ):
+            return await self._collaboration.create_collet(
+                profile_id,
+                content,
+                collaboration,
+                candidate_scope_binding=candidate_scope_binding,
+                candidate_scope=candidate_scope,
+            )
         context = current_actor_context()
         operation_id = uuid4().hex
         logger.info(
@@ -495,34 +620,16 @@ class ProductProfileService(ProductProfileServiceProtocol):
         )
 
     @runtime_logged
-    async def query_collet_rollout(
-        self, collet_id: int, all_rollout: bool = True
-    ) -> list[ColletRollout]:
-        context = current_actor_context()
-        positive_id(collet_id)
-        if type(all_rollout) is not bool:
-            raise Invalid("all_rollout must be a boolean")
-        snapshot = await asyncio.to_thread(self._repository.get_collet, collet_id)
-        self._authorization.check("read", context, snapshot.owner)
-        values = (
-            snapshot.rollouts
-            if all_rollout or not snapshot.rollouts
-            else [snapshot.current()]
-        )
-        return RolloutList(
-            values,
-            snapshot.revision,
-            snapshot.current_rollout_id,
-            snapshot.stopped,
-            multi_rollout_control=control_metadata(snapshot),
-        )
-
-    @runtime_logged
     async def approve_stage_review(
         self,
         stage_rollout_id: int,
         review_id: str,
     ) -> ReviewApprovalResult:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "stage", stage_rollout_id
+        ):
+            result = await self._collaboration.approve(stage_rollout_id, review_id)
+            return ReviewApprovalResult(**result)
         context = current_actor_context()
         positive_id(stage_rollout_id)
         text(review_id, maximum=128)
@@ -541,6 +648,13 @@ class ProductProfileService(ProductProfileServiceProtocol):
         interactive_uuid: str,
         interactive_context: str,
     ) -> InteractiveResult:
+        if self._collaboration is not None and await self._collaboration.handles(
+            "rollout", collet_rollout_id
+        ):
+            result = await self._collaboration.interactive(
+                collet_rollout_id, interactive_uuid, interactive_context
+            )
+            return InteractiveResult(A(result["type"]), result["message"])
         context = current_actor_context()
         positive_id(collet_rollout_id)
         text(interactive_uuid, maximum=128)
@@ -662,40 +776,11 @@ class ProductProfileService(ProductProfileServiceProtocol):
         elif adjustment.type is A.SHUTDOWN:
             if adjustment.stages or adjustment.instruction:
                 raise Invalid("shutdown cannot edit stages")
-            snapshot.stopped = True
+            project_stopped(snapshot)
         elif adjustment.stages or adjustment.instruction:
             raise Invalid("no-op cannot edit stages")
         if adjustment.type is not A.DO_NOTHING:
-            live_stage_ids = {
-                s.stage_rollout_id
-                for s in snapshot.current().stages
-                if s.status
-                not in {
-                    StatusEnum.RUN_FAILED,
-                    StatusEnum.ACCEPTANCE_FAILED,
-                    StatusEnum.ACCEPTANCE_SUCCEED,
-                }
-            }
-            for record in snapshot.records:
-                if (
-                    record.stage_id in live_stage_ids
-                    and record.attempt
-                    and record.dispatch_state
-                    not in {
-                        "revoked",
-                        "reused",
-                    }
-                ):
-                    record.dispatch_state = "revoked"
-                    record.lease_until = 0
-                    if record.route:
-                        intents.append(
-                            {
-                                "kind": "cancel",
-                                "stage_id": record.stage_id,
-                                "route": asdict(record.route),
-                            }
-                        )
+            intents.extend(_revoke_active_stages(snapshot))
         result = {"type": adjustment.type.value, "message": adjustment.message}
         if stage_adjustments:
             result["stage_adjustments"] = stage_adjustments
@@ -744,31 +829,129 @@ class ProductProfileService(ProductProfileServiceProtocol):
         return InteractiveResult(A(committed["type"]), committed["message"])
 
     @runtime_logged
-    async def query_stage_rollout_details(
-        self, stage_rollout_id: int, *, limit: int = 50
-    ) -> StageRolloutDetails:
+    async def request_shutdown(
+        self,
+        collet_id: int,
+        shutdown_uuid: str,
+    ) -> ProductShutdownResult:
+        positive_id(collet_id)
+        text(shutdown_uuid, maximum=128)
+        rollouts = await self.query_collet_rollout(collet_id, False)
+        if bool(getattr(rollouts, "stopped", False)):
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        current_rollout_id = getattr(rollouts, "current_rollout_id", None)
+        if type(current_rollout_id) is not int:
+            current_rollout_id = self._first_shutdown_rollout_id(rollouts)
+        if type(current_rollout_id) is not int:
+            raise Invalid("Product runtime rollout for shutdown was not found")
+
+        if getattr(rollouts, "execution_engine", "legacy") == "collaboration_dsl_v1":
+            result = await self.interactive(
+                current_rollout_id,
+                shutdown_uuid,
+                json.dumps({"kind": "stop"}, separators=(",", ":")),
+            )
+            if result.type is not A.SHUTDOWN:
+                raise Invalid("explicit Product shutdown request was not accepted")
+            return ProductShutdownResult(True, current_rollout_id, result.message)
+
         context = current_actor_context()
-        positive_id(stage_rollout_id)
-        if type(limit) is not int or not 1 <= limit <= 200:
-            raise Invalid("message limit must be an integer in 1..200")
         snapshot = await asyncio.to_thread(
-            self._repository.locate, stage_rollout_id, "stage"
+            self._repository.locate, current_rollout_id, "rollout"
         )
-        self._authorization.check("read_session", context, snapshot.owner)
-        stage = next(
-            s
-            for r in snapshot.rollouts
-            for s in r.stages
-            if s.stage_rollout_id == stage_rollout_id
+        self._authorization.check("interactive", context, snapshot.owner)
+        if snapshot.current_rollout_id != current_rollout_id:
+            raise Conflict("stale rollout")
+        if snapshot.stopped:
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        command = "请停止当前待办执行。"
+        payload = {"rollout_id": current_rollout_id, "content": command}
+        state_request_id = "product_shutdown:" + sha256(
+            shutdown_uuid.encode("utf-8")
+        ).hexdigest()
+        replay = await asyncio.to_thread(
+            self._repository.replay,
+            state_request_id,
+            "interactive",
+            payload,
+            context,
         )
-        record = next(r for r in snapshot.records if r.stage_id == stage_rollout_id)
-        if not stage.session_id:
-            return StageRolloutDetails(stage_rollout_id, "", [], False, limit)
-        if record.route is None or record.route.session_id != stage.session_id:
-            raise Invalid("stage has no trustworthy persisted session route")
-        messages = await self._messages.read(record.route, limit)
-        if type(messages) is not list or len(messages) > limit:
-            raise Invalid("message provider violated the bounded list contract")
-        return StageRolloutDetails(
-            stage_rollout_id, stage.session_id, messages, True, limit
+        if replay is not None:
+            return ProductShutdownResult(True, None, "Product runtime already stopped")
+
+        notification_token = uuid4().hex
+        committed_result = {
+            "type": A.SHUTDOWN.value,
+            "message": "Product runtime stopped",
+            "notification_token": notification_token,
+        }
+        notification_snapshot = deepcopy(snapshot)
+        revision = snapshot.revision
+        if snapshot.multi:
+            intents = stop_multi_rollout(
+                snapshot,
+                "USER_SHUTDOWN",
+                "Todo cancelled",
+                shutdown=True,
+            )
+        else:
+            project_stopped(snapshot)
+            intents = _revoke_active_stages(snapshot)
+        try:
+            committed = await asyncio.to_thread(
+                self._repository.save,
+                snapshot,
+                revision,
+                receipt=(
+                    state_request_id,
+                    "interactive",
+                    payload,
+                    context,
+                    committed_result,
+                ),
+                intents=tuple(intents),
+            )
+        except Conflict:
+            latest = await asyncio.to_thread(self._repository.get_collet, collet_id)
+            self._authorization.check("read", context, latest.owner)
+            if latest.stopped:
+                return ProductShutdownResult(
+                    True, None, "Product runtime already stopped"
+                )
+            raise
+
+        if (committed or {}).get("notification_token") == notification_token:
+            try:
+                await self._interaction.propose(
+                    notification_snapshot,
+                    command,
+                    context,
+                )
+            except Exception as exc:  # noqa: BLE001 - stop state is already durable
+                logger.warning(
+                    "CONTEXT_COLLAB， product.shutdown.notification_failed "
+                    "collet_id=%d rollout_id=%d error=%s",
+                    collet_id,
+                    current_rollout_id,
+                    exc,
+                )
+        return ProductShutdownResult(
+            True, current_rollout_id, "Product runtime stopped"
         )
+
+    @staticmethod
+    def _first_shutdown_rollout_id(rollouts: object) -> int | None:
+        for item in rollouts:
+            rollout_id = getattr(item, "rollout_id", None)
+            if type(rollout_id) is int:
+                return rollout_id
+            to_dict = getattr(item, "to_dict", None)
+            if callable(to_dict):
+                value = to_dict()
+                if isinstance(value, dict):
+                    rollout_id = value.get("id")
+                    if type(rollout_id) is int:
+                        return int(rollout_id)
+        return None

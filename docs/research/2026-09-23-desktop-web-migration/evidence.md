@@ -26,7 +26,7 @@
 | B-E16 | `.../core/bot_config_manifest/capabilities.py` desktop 判断 | desktop 明确不在 manifest 范围；迁移旧配置页无须据此扩容 manifest |
 | B-E17 | `.../openapi_v1/skills/router.py`、skill_sets/router.py、mcp/、market/、routines/router.py、render_screens/router.py | 通用能力端点存在；参数 GET/PUT、上传新增/替换、render-screens CRUD 可定位；实际 desktop 交付证据与 API 存在分开 |
 | B-E18 | `.../core/desktop_bot/lifecycle.py` startup/_periodic_health_loop；`.../core/desktop_bot/services/desktop_bot_service.py` create_after_authorization | 后台扫描和既有创建幂等实现；不是“全部待开发”。后台实际配置/客户端运行未验证 |
-| B-E19 | `.../core/skill_center/AGENTS.md`；`.../core/skill_center/services/desktop_skill_recovery.py`；`docs/adr/0015-event-driven-desktop-skill-recovery.md` | 必须区分安装关系、内容分发和 runtime；已有恢复代码，不能把历史计划的未开始当当前实现状态 |
+| B-E19 | 当时的 Skill Center 维护说明（现行入口见 [Context Boundary](../../../apps/backend/src/agentclaw/community/core/skill_center/README.md#context-boundary)）；`.../core/skill_center/services/desktop_skill_recovery.py`；`docs/adr/0015-event-driven-desktop-skill-recovery.md` | 必须区分安装关系、内容分发和 runtime；已有恢复代码，不能把历史计划的未开始当当前实现状态 |
 
 `...` 在 B 表中统一为 `apps/backend/src/agentclaw/community`。
 

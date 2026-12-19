@@ -88,7 +88,7 @@ impl RunDelivery {
     fn for_handle(handle: &RunHandle) -> Result<Self, BridgeError> {
         match handle.retention_mode() {
             crate::run::RetentionMode::PluginPending => Ok(Self::Plugin),
-            crate::run::RetentionMode::GatewayReplay => {
+            crate::run::RetentionMode::GatewayReplay | crate::run::RetentionMode::DetachedReplay => {
                 let stream = crate::run::forward_stream(handle.clone())
                     .map_err(|error| BridgeError::unavailable(error.to_string()))?;
                 Ok(Self::Gateway {stream:Box::pin(stream)})
@@ -108,6 +108,16 @@ pub async fn dispatch(
     state: Arc<AppState>,
     req: DownstreamRequest,
 ) -> Result<RuntimeReply, BridgeError> {
+    dispatch_with_retention(state, req, None).await
+}
+
+/// Dispatch one downstream request while optionally overriding the run's
+/// retention policy (for companion inbound adapters such as detached replay).
+pub async fn dispatch_with_retention(
+    state: Arc<AppState>,
+    req: DownstreamRequest,
+    retention: Option<crate::run::RetentionMode>,
+) -> Result<RuntimeReply, BridgeError> {
     // 2. provider_id
     if req.to_bot.provider_id != state.config.provider_id {
         return Err(BridgeError::provider_id_mismatch());
@@ -115,7 +125,7 @@ pub async fn dispatch(
     // 3. method
     match req.method.as_str() {
         "bot.ping" => Ok(json_reply(json!({"ok": true}))),
-        "chat.send" => handle_chat_send(state, req).await,
+        "chat.send" => handle_chat_send(state, req, retention).await,
         // `interaction.resolve` carries the BCS HITL decision back to a parked
         // cc control request. Its ACK error shape is a STRING error (spec
         // §5.1), distinct from `BridgeError`'s object shape — handled in its
@@ -130,6 +140,7 @@ pub async fn dispatch(
 async fn handle_chat_send(
     state: Arc<AppState>,
     req: DownstreamRequest,
+    retention_override: Option<crate::run::RetentionMode>,
 ) -> Result<RuntimeReply, BridgeError> {
     // 2. session_id present
     let session_id = req
@@ -165,10 +176,10 @@ async fn handle_chat_send(
     // `is_new == false` for an existing id, so the re-attach / terminal-replay
     // / conflict decision below runs entirely before `try_start_run` (which is
     // new-id only). Same-id retries with a different body still 409.
-    let mode = match state.config.mode {
+    let mode = retention_override.unwrap_or(match state.config.mode {
         crate::config::ConnectionMode::Plugin => crate::run::RetentionMode::PluginPending,
         crate::config::ConnectionMode::Gateway => crate::run::RetentionMode::GatewayReplay,
-    };
+    });
     let (handle, is_new) = state.runs.begin_with_mode(&run_id, fp.clone(), mode);
     if !is_new {
         if !handle.matches(&fp) {

@@ -28,6 +28,7 @@ vi.mock("../schema.js", async () => ({
   sqliteTriggers: [],
 }));
 // Strategy tests register only the ordinary and repair probes and the real v162–v164.
+// Unrelated additive schema registrations are mocked to keep the SQL fixture strict.
 vi.mock("../schema-workflow-snapshot.js", () => ({ workflowSnapshotMigrations: [] }));
 vi.mock("../schema-ordinary-run-request.js", async original => ({
   ...await original<typeof import("../schema-ordinary-run-request.js")>(),

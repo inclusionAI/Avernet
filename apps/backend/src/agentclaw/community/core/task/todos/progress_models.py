@@ -26,11 +26,10 @@ class TodoProgressStageStatus(StrEnum):
 
 @dataclass(frozen=True)
 class TodoProgressStep:
-    """One normalized Bot/Human execution message projected as a sub-step."""
+    """One persisted model summary rendered as stateless progress evidence."""
 
     step_id: str
     name: str
-    status: TodoProgressStageStatus
     detail: str
     occurred_at: str | None = None
 
@@ -80,6 +79,7 @@ class TodoStageProgress:
     updated_at: str | None = None
     stage_rollout_id: int | None = None
     session_id: str | None = None
+    session_assignee_id: str | None = None
     review_required: bool = False
     review_stage_instance_id: str | None = None
 

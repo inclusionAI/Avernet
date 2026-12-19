@@ -67,11 +67,17 @@ async fn large_output_is_archived_and_published_before_starting_the_next_task() 
 
 #[tokio::test(start_paused = true)]
 async fn lost_commit_response_keeps_the_decision_and_large_blob_identity() {
+    use bcs_dist_worker::observer::{Direction, WorkerEvent};
     let runner = Arc::new(FinishingRunner {
         text: 9 * 1024 * 1024,
         ..Default::default()
     });
     let f = Fixture::new(runner.clone()).await;
+    let events = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let recorded = events.clone();
+    assert!(f.runtime.install_observer(move |event| {
+        recorded.lock().unwrap().push(event);
+    }));
     let tid = f.admit("large").await;
     f.warm().await;
     // Commit the queue admission, then freeze the Runner decision.
@@ -94,6 +100,7 @@ async fn lost_commit_response_keeps_the_decision_and_large_blob_identity() {
         result.unwrap();
     }
     assert!(lost, "candidate never reached the injected commit");
+    assert!(!events.lock().unwrap().iter().any(|event| matches!(event, WorkerEvent::Step(_) | WorkerEvent::Task(_))));
     assert_eq!(f.processor.observations().await.unwrap().unknown_commits, 1);
     let frozen = f.sessions.lost.lock().unwrap()[0].clone();
     assert_eq!(
@@ -118,6 +125,31 @@ async fn lost_commit_response_keeps_the_decision_and_large_blob_identity() {
         }
     }
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
+    {
+        let events = events.lock().unwrap();
+        let mut steps = events.iter().filter_map(|event| match event {
+            WorkerEvent::Step(step) => Some(step),
+            _ => None,
+        });
+        let step = steps.next().unwrap();
+        assert_eq!(step.tid, tid);
+        assert_eq!(step.direction, Direction::Forward);
+        assert!(step.offloaded);
+        assert!(step.runner.is_some());
+        assert!(step.commit >= Duration::from_millis(210));
+        assert_eq!(step.cas_retries, 0);
+        assert!(steps.next().is_none());
+        let mut tasks = events.iter().filter_map(|event| match event {
+            WorkerEvent::Task(task) => Some(task),
+            _ => None,
+        });
+        let task = tasks.next().unwrap();
+        assert_eq!(task.tid, tid);
+        assert_eq!(task.status, TerminalStatus::Completed);
+        assert_eq!(task.step_count, 1);
+        assert!(task.archive_write.is_some());
+        assert!(tasks.next().is_none());
+    }
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
     assert_eq!(f.processor.observations().await.unwrap().unknown_commits, 0);
     let archived = f
@@ -479,6 +511,11 @@ impl DistRunnerCoreService for AppendingRunner {
         *update = ArtifactUpdate::AppendText {
             delta: content.clone(),
         };
+        let mut baseline = decision.actions[0].clone();
+        let ActionIntent::Show { update, completion, .. } = &mut baseline else { panic!() };
+        *completion = ArtifactCompletion::InProgress;
+        *update = ArtifactUpdate::Upsert { content: Payload::Inline(serde_json::json!("")) };
+        decision.actions.insert(0, baseline);
         Ok(decision)
     }
 }

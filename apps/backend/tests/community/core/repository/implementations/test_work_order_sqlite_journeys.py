@@ -307,6 +307,28 @@ def test_friend_callback_failure_keeps_db_consistent(world, auto):
     assert sum(category == "NOTICE" for category, _ in state["notices"]) == int(auto)
 
 
+def test_friend_withdrawal_closes_pending_order_and_approver(world):
+    w = world
+    order_id = friend(w, False).work_order_id
+
+    assert w.service.withdraw_friend_request(
+        request_id="request-local", actor_id="applicant-1"
+    )
+    assert not w.service.withdraw_friend_request(
+        request_id="request-local", actor_id="applicant-1"
+    )
+
+    with w.db.orm_session() as session:
+        order = session.get(WorkOrderModel, order_id)
+        approver = session.query(WorkOrderApproverModel).filter_by(
+            work_order_id=order_id
+        ).one()
+        assert order.status == "REJECTED"
+        assert order.review_remark == "Friend request withdrawn by applicant"
+        assert approver.status == "CANCELLED"
+        assert approver.review_remark == "Friend request withdrawn by applicant"
+
+
 def reject_result_notice(session, _context, _instances):
     if any(
         isinstance(row, WorkOrderNotificationModel)

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import type { RecoveryTimelineEvent } from "../task-contracts.js";
 import type { AgentToolCall } from "../../../../repositories/repair/agent-tool-call-repository.js";
-import { bootstrapEvidence, trajectoryIndexReads } from "../bootstrap-evidence.js";
+import { noRecoveryReadFacts } from "../no-recovery-evidence.js";
+import { bootstrapEvidence } from "../../common/bootstrap-evidence.js";
+import { reviewCoverage, trajectoryIndexReads } from "../bootstrap-evidence.js";
 
 function call(index: number, patch: Partial<AgentToolCall> = {}): AgentToolCall {
   return { id: index, callId: `call-${index}`, taskId: "task", stepId: "step", executionId: "execution",
@@ -105,4 +108,44 @@ it("never references an audit item absent from the supplied evidence", () => {
   const projected = bootstrapEvidence(evidence(calls).slice(1), trajectoryIndexReads(calls));
   expect(projected[0].excerpt).not.toContain("same_content_as");
   expect(projected[1].excerpt).toContain(`same_content_as=${projected[0].evidence_id};`);
+});
+
+
+it("retains full-Task audit read times across executions without interpreting empty results as recovery", () => {
+  const calls = [call(1, { toolName: "session_read", executionId: "ais-1", result: { messages: [], recorded_at_ms: 1000 } }),
+    call(2, { toolName: "session_read", executionId: "ais-1", result: { messages: [{ line_no: 1 }], recorded_at_ms: 2000 } }),
+    call(3, { toolName: "runtime_inspect", executionId: "ais-2", result: { state: "running", recorded_at_ms: 3000 } }),
+    call(4, { status: "failed", result: { error: "unavailable", recorded_at_ms: 4000 } }),
+    call(5, { toolName: "retry_message", isWrite: true, result: { recorded_at_ms: 5000 } }),
+    call(6, { result: {} })];
+  const timeline = calls.map(item => ({ event_id: item.callId, at_ms: 9999, kind: "operation", actor: "agent",
+    summary: "read", payload: { tool_call_id: item.callId, status: item.status, result: item.result } })) as RecoveryTimelineEvent[];
+  const projected = bootstrapEvidence(evidence(calls), [], timeline);
+  expect(projected.slice(0, 3).map(item => item.recorded_at_ms)).toEqual([1000, 2000, 3000]);
+  expect(projected.slice(3).every(item => !("recorded_at_ms" in item))).toBe(true);
+  expect(JSON.parse(projected[0].excerpt).messages).toEqual([]);
+  // No fallback to event.at_ms (which may itself fall back to a legacy row's creation time).
+  expect(projected[5]).not.toHaveProperty("recorded_at_ms");
+});
+
+it("counts disjoint new original content even if an index or repeated slice is read last", () => {
+  const page = (start: number, traceId = "trace") => call(start, { request: { field: "output", observation_id: "node" },
+    result: { read_scope: "content", trace: { traceId }, content_offset: start, content: "test" } });
+  const facts = noRecoveryReadFacts([page(0), page(2), page(8), page(12, "other"), page(0), call(4)]);
+  const task = { request: { target: { engine: "TE" }, trace_id: "trace" }, timeline: [],
+    noRecoveryReadFacts: facts } as unknown as Parameters<typeof reviewCoverage>[0];
+  expect(reviewCoverage(task).traceChars).toEqual({ trace: 10 });
+});
+
+it("attributes late-bound content only to the original session, separately by trace", () => {
+  const page = (index: number, traceId: string, sessionId: string) => call(index, { request: { field: "output" },
+    result: { read_scope: "content", trace: { traceId, sessionId }, content_offset: index, content: "test" } });
+  const task = { request: { target: { engine: "TE" }, session_key: "key" },
+    timeline: [{ kind: "operation", payload: { result: { session_id: "original" } } }],
+    sessionReadCoverage: [{ session_id: "other", provided_ranges: [[1, 50]] }, { session_id: "original", provided_ranges: [[1, 5], [7, 9]] }],
+    noRecoveryReadFacts: noRecoveryReadFacts([page(0, "a", "original"), page(5, "a", "other"), page(6, "b", "original")])
+  } as unknown as Parameters<typeof reviewCoverage>[0];
+  expect(reviewCoverage(task)).toEqual({ sessionId: "original", sessionLines: 8, traceChars: { a: 4, b: 4 } });
+  task.timeline = [];
+  expect(reviewCoverage(task).traceChars).toEqual({});
 });

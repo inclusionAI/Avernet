@@ -8,7 +8,7 @@ import {
   type WorkflowAiDraftJob, type WorkflowAiGenerationInput, type WorkflowAiGenerationJob,
   type WorkflowAiJobStatus, type WorkflowAiModificationInput, type WorkflowAiResult, type WorkflowAiWaitOptions,
   type WorkflowAuthoringIdentity, type WorkflowAuthoringIssue, type WorkflowAuthoringSpec,
-  type WorkflowAuthoringValidation, type WorkflowCloneCandidate, type WorkflowClonePreview,
+  type WorkflowAuthoringValidation, type WorkflowClonePreview,
   type WorkflowCloneResult, type WorkflowCreateFromExistingInput, type WorkflowCreateFromSpecInput,
   type WorkflowCreationInput,
 } from '@/domain/taskEscortParity/workflowAuthoringTypes';
@@ -225,18 +225,6 @@ export function createWorkflowAuthoringService(api: WorkflowAuthoringController 
       if (input.botOwnerId !== undefined && input.botOwnerId !== user) throw new Error('创建者身份不匹配');
       if (input.botId) throw new Error('原子创建接口不支持 Bot 绑定；请创建后在管理页配置');
       return persistence.create(input, params, signal);
-    },
-    async listCloneCandidates(params: WorkflowAuthoringIdentity, signal?: AbortSignal): Promise<WorkflowCloneCandidate[]> {
-      const user = identity(params); checkAbort(signal);
-      const row = payload(await api.cloneCandidates(params, signal)); checkAbort(signal); optionalIdentity(row, user);
-      if (!Array.isArray(row.data)) throw new Error('来源列表响应格式无效');
-      const seen = new Set<string>();
-      return row.data.map(raw => {
-        const item = authoringRecord(raw), workflowId = authoringWorkflowId(item.workflowId);
-        if (seen.has(workflowId)) throw new Error('来源列表包含重复工作流');
-        seen.add(workflowId);
-        return { workflowId, title: authoringText(item.title, '来源名称'), packId: item.packId === null ? null : authoringWorkflowId(item.packId), updatedAt: integer(item.updatedAt, '更新时间') };
-      });
     },
     async readClonePreview(sourceWorkflowId: string, params: WorkflowAuthoringIdentity, signal?: AbortSignal): Promise<WorkflowClonePreview> {
       identity(params); const source = authoringWorkflowId(sourceWorkflowId); checkAbort(signal);

@@ -16,9 +16,14 @@ the channel service simply pulls it in via ``@inject``.
 """
 from __future__ import annotations
 
+from typing import Annotated
 from injector import Binder, Module, inject, provider, singleton
 
 from agentclaw.community.api.channel_service import ChannelServiceProtocol
+from agentclaw.community.api.bot_service import BotServiceProtocol
+from agentclaw.community.api.bcn_channel_service import BcnChannelServiceProtocol
+from agentclaw.community.core.channel.services.bcn_channel_service import BcnChannelService
+from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_BCN
 from agentclaw.community.core.channel.services.bcs_binding_client import (
     BcsChannelBindingClientProtocol,
     HttpBcsChannelBindingClient,
@@ -48,6 +53,15 @@ class ChannelModule(Module):
         binder.bind(
             ChannelRepository, to=UnifiedChannelRepository, scope=singleton
         )
+
+    @singleton
+    @provider
+    def _bcn_bot_channels(
+        self, http: Annotated[HttpClient, QUALIFIER_BCN], bots: BotServiceProtocol,
+        channels: ChannelServiceProtocol, bcn: cfg.BcnConfig,
+    ) -> BcnChannelServiceProtocol:
+        callback = f"{bcn.base_url.rstrip('/')}/channels/dingtalk/callback" if bcn.base_url else ""
+        return BcnChannelService(http, bots, channels, callback)
 
     @singleton
     @provider

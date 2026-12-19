@@ -6,11 +6,13 @@ import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalT
 import { Segmented } from '@/components/ui/Segmented';
 import type { BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import { useSkillCenterPicker } from '@/hooks/useSkillCenterPicker';
-import { useLocalSkillFolderUpload } from './useLocalSkillFolderUpload';
 import { Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { CapabilityPickerItemCard, pickerItemId } from './CapabilityPickerItemCard';
 import { CapabilityPickerLocalSkills } from './CapabilityPickerLocalSkills';
+import { CliMarketPicker } from './CliMarketPicker';
+import { PickerLoadMore } from './PickerLoadMore';
+import { useLocalSkillFolderUpload } from './useLocalSkillFolderUpload';
 import { useMcpPickerSources } from './useMcpPickerSources';
 
 type Source = 'mine' | 'market' | 'workshop';
@@ -21,6 +23,7 @@ type PickerItem = BotEditorSkill | BotEditorMcp;
 interface CapabilityPickerModalProps {
   kind: 'skill' | 'mcp';
   open: boolean;
+  kindSelector?: ReactNode;
   marketItems: PickerItem[];
   skillCenterItems: BotEditorSkill[];
   workshopItems: PickerItem[];
@@ -30,7 +33,11 @@ interface CapabilityPickerModalProps {
   onOpenChange: (open: boolean) => void;
   onConfirm: (ids: string[], source: Source | MarketSource) => Promise<void>;
   onViewSkill?: (skill: BotEditorSkill) => void;
-  onSearchMcp?: (source: McpMarketSource, keyword: string) => Promise<void>;
+  onViewMcp?: (mcp: BotEditorMcp) => void;
+  /** MCP 市场搜索（page 缺省 1；page>1 为滚动续读）。 */
+  onSearchMcp?: (source: McpMarketSource, keyword: string, page?: number) => Promise<void>;
+  /** MCP 市场搜索是否还有下一页（滚动哨兵驱动）。 */
+  mcpHasMore?: boolean;
   onUploadFolder?: (files: File[]) => Promise<BotEditorSkill>;
   onLocalToggle?: (skill: BotEditorSkill) => Promise<void>;
   onLocalDelete?: (id: string) => Promise<void>;
@@ -38,8 +45,9 @@ interface CapabilityPickerModalProps {
   editable?: boolean;
 }
 
-export function CapabilityPickerModal({
+function SkillMcpPicker({
   kind,
+  kindSelector,
   open,
   marketItems,
   workshopItems,
@@ -49,7 +57,9 @@ export function CapabilityPickerModal({
   onOpenChange,
   onConfirm,
   onViewSkill,
+  onViewMcp,
   onSearchMcp,
+  mcpHasMore = false,
   onUploadFolder,
   onLocalToggle,
   onLocalDelete,
@@ -77,7 +87,13 @@ export function CapabilityPickerModal({
   const { mcpSourceOptions, activeMcpSource, mcpDescription } = useMcpPickerSources(mcpMarketSource);
   const remoteSearch = kind === 'skill' && source === 'market' && marketSource === 'skillcenter-market';
   const remoteMcpSearch = kind === 'mcp';
+  // MCP 滚动加载：换词/换来源回到第 1 页，哨兵推进 page 续读（追加去重在 hook 层）。
+  const [mcpPage, setMcpPage] = useState(1);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const skillCenter = useSkillCenterPicker(open && remoteSearch, keyword);
+  // 网格 loading 口径：SkillCenter 列表由 useSkillCenterPicker 独立拉取
+  // （candidatesLoading 只覆盖 TeamClaw/工坊与 MCP 候选），以其为准对齐首屏判定。
+  const gridLoading = remoteSearch ? skillCenter.loading : loading;
   const items =
     kind === 'mcp'
       ? marketItems
@@ -97,11 +113,18 @@ export function CapabilityPickerModal({
   }, [items, keyword, remoteMcpSearch, remoteSearch]);
   useEffect(() => {
     if (!open || kind !== 'mcp' || !searchMcpRef.current) return;
+    setMcpPage(1);
     const timer = setTimeout(() => {
-      void searchMcpRef.current?.(activeMcpSource, keyword.trim()).catch(() => undefined);
+      void searchMcpRef.current?.(activeMcpSource, keyword.trim(), 1).catch(() => undefined);
     }, 300);
     return () => clearTimeout(timer);
   }, [kind, keyword, activeMcpSource, open]);
+  /** MCP 滚动续读推进；重复触发由哨兵（loading 蔽）与 hook 的去重追加兜底。 */
+  const loadMoreMcp = () => {
+    const next = mcpPage + 1;
+    setMcpPage(next);
+    void searchMcpRef.current?.(activeMcpSource, keyword.trim(), next).catch(() => undefined);
+  };
   /** 「我的 Skill」未添加卡片可删除（DELETE /openapi/v1/bots/{bot_id}/skills/{skill_id}，onLocalDelete 由页面层实现并刷新列表）。 */
   const canDeleteMine = kind === 'skill' && source === 'mine' && editable && Boolean(onLocalDelete);
   const deleteMySkill = async (id: string) => {
@@ -144,7 +167,8 @@ export function CapabilityPickerModal({
               : '从市场或能力工坊选择，可一次添加多个能力。'}
           </ModalDescription>
         </ModalHeader>
-        <div className="app-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto">
+        {kindSelector}
+        <div ref={scrollRef} className="app-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto">
           {/* 来源切换器：仅多来源时渲染——单来源（MCP 恒为市场；Open Core Skill 仅「我的」）
               保留一个永远选中的孤悬选项无切换意义，弹窗描述与搜索 placeholder 已交代范围。 */}
           {sources.length > 1 && (
@@ -204,7 +228,9 @@ export function CapabilityPickerModal({
             onLocalUpload={onLocalUpload}
           />
           {kind === 'skill' && source === 'mine' && uploadError.message ? (
-            <p role="alert" className="text-sm text-destructive">{uploadError.message}</p>
+            <p role="alert" className="text-sm text-destructive">
+              {uploadError.message}
+            </p>
           ) : null}
           <div className="relative">
             <Search aria-hidden className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -232,7 +258,8 @@ export function CapabilityPickerModal({
             </div>
           ) : null}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {loading ? (
+            {/* 滚动续读期间保留已加载列表，仅首屏（空列表）落在整块 loading 态上。 */}
+            {gridLoading && !visibleItems.length ? (
               <div className="col-span-full py-10 text-center text-xs text-muted-foreground" role="status">
                 正在加载可引用的 {kind === 'skill' ? 'Skill' : 'MCP'}…
               </div>
@@ -255,6 +282,7 @@ export function CapabilityPickerModal({
                       setSelected((current) => (active ? current.filter((value) => value !== id) : [...current, id]))
                     }
                     onViewSkill={onViewSkill}
+                    onViewMcp={onViewMcp}
                   />
                 );
               })
@@ -264,21 +292,39 @@ export function CapabilityPickerModal({
               </div>
             )}
           </div>
-          {remoteSearch && skillCenter.hasMore ? (
-            <Button variant="secondary" disabled={skillCenter.loading} onClick={() => void skillCenter.loadMore()}>
-              {skillCenter.loading ? '加载中…' : '加载更多'}
-            </Button>
+          {/* 滚动加载哨兵：SkillCenter 走本地 hook 续读，MCP 走 onSearchMcp(page) 续读。 */}
+          {remoteSearch ? (
+            <PickerLoadMore
+              rootRef={scrollRef}
+              hasMore={skillCenter.hasMore}
+              loading={skillCenter.loading}
+              onLoadMore={() => void skillCenter.loadMore()}
+            />
+          ) : null}
+          {remoteMcpSearch ? (
+            <PickerLoadMore
+              rootRef={scrollRef}
+              hasMore={mcpHasMore}
+              loading={loading}
+              onLoadMore={loadMoreMcp}
+            />
           ) : null}
         </div>
         <ModalFooter className="shrink-0 border-t border-divider pt-4">
           <Button variant="secondary" onClick={close}>
             取消
           </Button>
-          <Button disabled={!selected.length || submitting} onClick={() => void submit()}>
+          <Button disabled={!selected.length || submitting} loading={submitting} onClick={() => void submit()}>
             添加{selected.length ? `（${selected.length}）` : ''}
           </Button>
         </ModalFooter>
       </ModalContent>
     </Modal>
   );
+}
+
+type CliPickerProps = { kind: 'cli' } & ComponentProps<typeof CliMarketPicker>;
+
+export function CapabilityPickerModal(props: CapabilityPickerModalProps | CliPickerProps) {
+  return props.kind === 'cli' ? <CliMarketPicker {...props} /> : <SkillMcpPicker {...props} />;
 }

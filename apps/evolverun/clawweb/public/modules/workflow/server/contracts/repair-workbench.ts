@@ -6,7 +6,7 @@ import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import type { AutomationOrigin } from './workflow-automation.js';
 import type { RepairReleaseDetail } from './repair-release.js';
 
-export type RepairCapabilities = { generation: boolean; diff: boolean; publication: boolean; reason: string | null };
+export type RepairCapabilities = { generation: boolean; reviewedGeneration?: boolean; diff: boolean; publication: boolean; reason: string | null };
 export type RepairInboxItem = StoredRepairItem & { sourceAvailable: boolean;
   /** Trusted identity of original executable content; independent of supporting runs and list pagination. */
   selectionDigest?: string;
@@ -62,6 +62,12 @@ export type RepairSelectionRequest = {
   workflowId: string; itemIds: string[]; inputDigest: string; instructions: string; requestId: string; includeHistorical?: boolean;
   selection?: Record<string, string>;
 };
+/** Manual initial generation from a reviewed set of original items. */
+export type RepairReviewedGenerationRequest = Omit<RepairSelectionRequest, 'automation' | 'historicalItemIds' | 'selection' | 'targetSnapshotKey'> & {
+  targetSnapshotKey: string;
+  targetConfigDigest: string;
+  selection: Record<string, string>;
+};
 export type RepairSelectionState = { activeSnapshot?: WorkflowSnapshotBinding | null; inputDigest: string; items: RepairInboxItem[]; missing: string[]; canEdit: boolean;
   plans?: Array<Omit<import('./repair-proposal.js').ProposalAggregation, 'originals' | 'flowIds'>> };
 export type RepairFeedbackRequest = RepairSelectionRequest & {
@@ -97,6 +103,7 @@ export type RepairExecutionReadRequest = RepairDispatchRequest & { jobId: string
 export interface RepairExecutionPort {
   materialDeliveryVersion?: 'repair-material-download/v1';
   integrationVersion?: 'workflow-proposal-plan/v1';
+  /** Default mode exposes the snapshot configuration identity in proposalSpecDigest; 'draft' is legacy. */
   resolveBaseline(workflowId: string, purpose?: 'draft'): Promise<RepairBaseline>;
   dispatch(input: RepairDispatchRequest): Promise<{ jobId: string }>;
   status(input: RepairExecutionReadRequest): Promise<RepairJobStatus>;
@@ -114,6 +121,7 @@ export interface RepairWorkbenchService {
   items(workflowId: string, itemIds: string[]): Promise<RepairInboxItem[]>;
   request(workflowId: string, requestId: string): Promise<RepairRevision | null>;
   create(actorId: string, request: RepairSelectionRequest): Promise<RepairRevision>;
+  createReviewed?(actorId: string, request: RepairReviewedGenerationRequest): Promise<RepairRevision>;
   revise(actorId: string, taskId: string, request: RepairFeedbackRequest): Promise<RepairRevision>;
   disposition(actorId: string, input: { workflowId: string; itemId: string; inputDigest: string; expectedStateVersion: number;
     contentRevision: number; untilMs?: number; action: 'no_action' | 'restore'; reason: string; requestId: string; includeHistorical?: boolean }): Promise<StoredRepairItem>;

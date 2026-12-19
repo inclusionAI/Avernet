@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { getModelProviderLabel, groupModelsByProvider } from '@/domain/codingModelProviders';
 import { cn } from '@/utils/cn';
 import { Check, ChevronDown, ChevronRight, X } from 'lucide-react';
 import React from 'react';
@@ -7,10 +8,10 @@ import { isCodefuseAuthPlaceholder } from './compat/codefuse';
 import {
   getCodingRuntimeGroupDisplayName,
   getCodingRuntimeGroupIcon,
-  getCodingRuntimeSourceLabel,
   getModelRuntime,
   getRuntimeIcon,
 } from './compat/runtime';
+import { ProviderCatalogHint } from './ProviderCatalogHint';
 interface CodingModelSelectorProps {
   disabled: boolean;
   selectedModel: ModelOption | null;
@@ -43,11 +44,15 @@ export function CodingModelSelector({
   onClear,
   onAuthorize,
 }: CodingModelSelectorProps) {
+  const displayName = (model: ModelOption) => {
+    const name = model.displayName || model.display_name || model.name || model.id;
+    return name;
+  };
   const renderModelOption = (model: ModelOption) => {
     const selected = selectedModel?.id === model.id && getModelRuntime(selectedModel) === getModelRuntime(model);
     const runtime = getModelRuntime(model);
     const RuntimeIcon = getRuntimeIcon(runtime);
-    return (
+    const option = (
       <Button
         key={`${runtime}:${model.id}`}
         type="button"
@@ -65,9 +70,9 @@ export function CodingModelSelector({
             <span className="truncate text-[13px] !font-medium">
               {model.displayName || model.display_name || model.name || model.id}
             </span>
-            {getCodingRuntimeSourceLabel(runtime) ? (
+            {getModelProviderLabel(model) ? (
               <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
-                {getCodingRuntimeSourceLabel(runtime)}
+                {getModelProviderLabel(model)}
               </span>
             ) : null}
           </div>
@@ -75,6 +80,16 @@ export function CodingModelSelector({
         </div>
         {selected ? <Check size={14} className="shrink-0 text-blue-500" /> : null}
       </Button>
+    );
+    return model.upstream_provider_id ? (
+      <ProviderCatalogHint
+        key={`${runtime}:${model.id}`}
+        label={`${getModelProviderLabel(model)} / ${displayName(model)} · ${model.id}`}
+      >
+        {option}
+      </ProviderCatalogHint>
+    ) : (
+      option
     );
   };
   const authPanel = (
@@ -93,16 +108,11 @@ export function CodingModelSelector({
   );
   const providerOptions = (models: ModelOption[]) => (
     <>
-      {Object.entries(
-        models
-          .filter((model) => !isCodefuseAuthPlaceholder(model))
-          .reduce<Record<string, ModelOption[]>>((groups, model) => {
-            const provider = model.provider || 'Other';
-            (groups[provider] ||= []).push(model);
-            return groups;
-          }, {}),
-      ).map(([provider, providerModels]) => (
-        <div key={provider}>{providerModels.map(renderModelOption)}</div>
+      {groupModelsByProvider(models.filter((model) => !isCodefuseAuthPlaceholder(model))).map((group) => (
+        <div key={group.key} role="group" aria-label={group.label}>
+          <div className="truncate bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">{group.label}</div>
+          {group.models.map(renderModelOption)}
+        </div>
       ))}
       {models.some(isCodefuseAuthPlaceholder) ? authPanel : null}
     </>
@@ -127,9 +137,12 @@ export function CodingModelSelector({
             className: selectedModel ? 'text-blue-500' : 'text-slate-400',
           })}
           {selectedModel ? (
-            <span className="truncate">
-              {selectedModel.displayName || selectedModel.display_name || selectedModel.name || selectedModel.id}
-            </span>
+            <>
+              <span className="truncate">{displayName(selectedModel)}</span>
+              <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                {getModelProviderLabel(selectedModel)}
+              </span>
+            </>
           ) : isResolvingInitialModel ? (
             <span className="text-slate-400">模型列表加载中...</span>
           ) : (

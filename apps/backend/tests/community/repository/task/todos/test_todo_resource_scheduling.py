@@ -97,7 +97,7 @@ def _scheduler(db, repo, *, batch=50, failures=()):
     return scheduler, creation
 
 
-def test_active_count_is_unbounded_status_exact_and_scope_isolated(db):
+def test_active_count_counts_in_progress_only_and_is_scope_isolated(db):
     repo = TodoRepository(db)
     for _ in range(51):
         _seed(db, repo, status=TodoStatus.IN_PROGRESS)
@@ -115,11 +115,11 @@ def test_active_count_is_unbounded_status_exact_and_scope_isolated(db):
     ):
         _seed(db, repo, status=state)
     _seed(db, repo, team="other", status=TodoStatus.IN_PROGRESS)
-    _seed(db, repo, status=TodoStatus.IN_PROGRESS, env="other-env")
+    _seed(db, repo, status=TodoStatus.PENDING_ACTION, env="other-env")
     with avernet_tenant_scope("other-tenant"):
         _seed(db, repo, status=TodoStatus.IN_PROGRESS)
         assert repo.count_active_todos_by_template(template_id="team_1") == 1
-    assert repo.count_active_todos_by_template(template_id="team_1") == 52
+    assert repo.count_active_todos_by_template(template_id="team_1") == 51
 
 
 def test_scheduler_filters_before_limit_and_orders_by_creation_then_row_id(db):
@@ -180,7 +180,7 @@ async def test_full_team_cannot_starve_other_teams_beyond_scan_batch(db):
 
 
 @pytest.mark.asyncio
-async def test_default_limit_counts_pending_action_and_does_not_gate_compensation(db):
+async def test_pending_action_is_not_occupancy_but_is_still_compensated(db):
     repo = TodoRepository(db)
     active = [_seed(db, repo, status=TodoStatus.IN_PROGRESS) for _ in range(9)]
     review = _seed(db, repo, status=TodoStatus.PENDING_ACTION)
@@ -188,10 +188,9 @@ async def test_default_limit_counts_pending_action_and_does_not_gate_compensatio
     scheduler, creation = _scheduler(db, repo)
 
     await scheduler.run_once()
-    assert creation.started == []
+    assert creation.started == [waiting.todo_id]
     assert review.todo_id in creation.calls
     assert all(todo.todo_id in creation.calls for todo in active)
-    assert waiting.todo_id not in creation.calls
 
 
 @pytest.mark.asyncio
@@ -267,17 +266,17 @@ async def test_invalid_team_config_fails_closed_without_blocking_other_teams(db)
 
 
 @pytest.mark.asyncio
-async def test_default_limit_admits_ten_and_leaves_the_rest_unbound(db):
+async def test_default_limit_admits_fifty_and_leaves_the_rest_unbound(db):
     repo = TodoRepository(db)
-    waiting = [_seed(db, repo, age=20 - index) for index in range(12)]
+    waiting = [_seed(db, repo, age=100 - index) for index in range(51)]
     scheduler, creation = _scheduler(db, repo)
 
     await scheduler.run_once()
-    assert creation.started == [todo.todo_id for todo in waiting[:10]]
-    assert repo.count_active_todos_by_template(template_id="team_1") == 10
+    assert creation.started == [todo.todo_id for todo in waiting[:50]]
+    assert repo.count_active_todos_by_template(template_id="team_1") == 50
     assert all(
         repo.get_todo(todo_id=todo.todo_id).product_collet_id is None
-        for todo in waiting[10:]
+        for todo in waiting[50:]
     )
 
 

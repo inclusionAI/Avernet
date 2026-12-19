@@ -9,9 +9,11 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Any, Callable, TypeVar
+from copy import copy
+from typing import Any, Callable, Literal, NoReturn, TypeVar
+from uuid import uuid4
 
-from avernet_e2e.recorder import ResourceRegistry
+from avernet_e2e.recorder import E2ERecorder, ResourceRegistry
 
 T = TypeVar("T")
 
@@ -32,6 +34,7 @@ DEFAULT_MANIFEST = (
 TERMINAL_BOT_STATES = frozenset(
     {
         "READY",
+        "FAILED",
         "CREATE_FAILED",
         "APPLY_FAILED",
         "AUTHORIZATION_REJECTED",
@@ -52,12 +55,14 @@ class SimApiClient:
         *,
         gateway_url: str,
         referer_url: str | None = None,
+        legacy_base_url: str | None = None,
         staff_id: str = "001",
         nick_name: str = "sim_owner",
         registry: ResourceRegistry | None = None,
         run_id: str = "run",
     ) -> None:
         self.gateway_url = gateway_url.rstrip("/")
+        self.legacy_base_url = (legacy_base_url or gateway_url).rstrip("/")
         self.referer_url = (referer_url or gateway_url).rstrip("/")
         self.staff_id = staff_id
         self.nick_name = nick_name
@@ -82,10 +87,17 @@ class SimApiClient:
         if not gateway:
             raise RuntimeError("SIM_GATEWAY_URL is not configured")
         referer = os.environ.get("SIM_REFERER_URL", "").strip() or gateway
-        resolved_staff = staff_id or os.environ.get("SIM_STAFF_ID", "001").strip() or "001"
-        resolved_nick = nick_name or os.environ.get("SIM_NICK_NAME", f"sim_{resolved_staff}").strip()
+        resolved_staff = (
+            staff_id or os.environ.get("SIM_STAFF_ID", "001").strip() or "001"
+        )
+        resolved_nick = (
+            nick_name
+            or os.environ.get("SIM_NICK_NAME", f"sim_{resolved_staff}").strip()
+        )
         return cls(
             gateway_url=gateway,
+            legacy_base_url=os.environ.get("SIM_LEGACY_BASE_URL", "").strip()
+            or gateway,
             referer_url=referer,
             staff_id=resolved_staff,
             nick_name=resolved_nick,
@@ -98,7 +110,11 @@ class SimApiClient:
         parsed = urllib.parse.urlparse(self.referer_url)
         next_target = str(parsed.port or 12009)
         qs = urllib.parse.urlencode(
-            {"next": next_target, "staff_id": self.staff_id, "nick_name": self.nick_name}
+            {
+                "next": next_target,
+                "staff_id": self.staff_id,
+                "nick_name": self.nick_name,
+            }
         )
         url = f"{self.referer_url}/_dev/login?{qs}"
         req = urllib.request.Request(url, method="GET")
@@ -109,10 +125,13 @@ class SimApiClient:
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"/_dev/login failed with HTTP {exc.code}") from exc
 
-    def clone_as(self, *, staff_id: str, nick_name: str | None = None) -> "SimApiClient":
+    def clone_as(
+        self, *, staff_id: str, nick_name: str | None = None
+    ) -> "SimApiClient":
         """Create an isolated client authenticated as another Simulator user."""
         other = SimApiClient(
             gateway_url=self.gateway_url,
+            legacy_base_url=self.legacy_base_url,
             referer_url=self.referer_url,
             staff_id=staff_id,
             nick_name=nick_name or f"sim_{staff_id}",
@@ -134,7 +153,12 @@ class SimApiClient:
         """Issue JSON HTTP request against Simulator OpenAPI gateway."""
         if not self._logged_in:
             self.login()
-        url = f"{self.gateway_url}{path}"
+        base = (
+            self.legacy_base_url
+            if path == "/api" or path.startswith("/api/")
+            else self.gateway_url
+        )
+        url = f"{base}{path}"
         if query:
             sep = "&" if "?" in url else "?"
             url = f"{url}{sep}{urllib.parse.urlencode(query)}"
@@ -171,7 +195,9 @@ class SimApiClient:
             if done:
                 return last_val
             time.sleep(min(interval, max(0.2, deadline - time.monotonic())))
-        raise TimeoutError(f"Timed out after {timeout}s waiting for {desc}; last={last_val!r}")
+        raise TimeoutError(
+            f"Timed out after {timeout}s waiting for {desc}; last={last_val!r}"
+        )
 
     def create_bot_with_manifest(
         self,
@@ -207,7 +233,9 @@ class SimApiClient:
                 lambda bid=bot_id: self.delete_bot_and_verify(bid),
             )
         if status == 202 and (data.get("iframe_url") or data.get("redirect_url")):
-            raise BotAuthorizationRequired("Simulator requires interactive Passport consent")
+            raise BotAuthorizationRequired(
+                "Simulator requires interactive Passport consent"
+            )
         return status, body, bot_id
 
     def wait_bot_terminal(self, bot_id: str, *, timeout: float = 180.0) -> str:
@@ -227,12 +255,18 @@ class SimApiClient:
             if state == "AWAITING_AUTHORIZATION" and (
                 data.get("iframe_url") or data.get("redirect_url")
             ):
-                raise BotAuthorizationRequired("Simulator requires interactive Passport consent")
+                raise BotAuthorizationRequired(
+                    "Simulator requires interactive Passport consent"
+                )
             return state in TERMINAL_BOT_STATES, state
 
-        return self.wait_until(_probe, timeout=timeout, interval=3.0, desc=f"bot {bot_id} terminal")
+        return self.wait_until(
+            _probe, timeout=timeout, interval=3.0, desc=f"bot {bot_id} terminal"
+        )
 
-    def get_bot(self, bot_id: str, *, owner_id: str | None = None) -> tuple[int, dict[str, Any]]:
+    def get_bot(
+        self, bot_id: str, *, owner_id: str | None = None
+    ) -> tuple[int, dict[str, Any]]:
         return self.request(
             "GET",
             f"/openapi/v1/bots/{bot_id}",
@@ -249,4 +283,71 @@ class SimApiClient:
             raise RuntimeError(f"delete bot {bot_id} failed: HTTP {status} {body!r}")
         read_status, _ = self.get_bot(bot_id)
         if read_status != 404:
-            raise RuntimeError(f"deleted bot {bot_id} still readable: HTTP {read_status}")
+            raise RuntimeError(
+                f"deleted bot {bot_id} still readable: HTTP {read_status}"
+            )
+
+
+def ensure_owner_baseline_bot(
+    sim_api: SimApiClient,
+    e2e_recorder: E2ERecorder,
+    *,
+    fail_mode: Literal["skip", "fail"] = "skip",
+) -> None:
+    """Keep the protected first Bot outside disposable case cleanup."""
+
+    def blocked(reason: str) -> NoReturn:
+        import pytest
+
+        e2e_recorder.mark_blocked(reason)
+        if fail_mode == "fail":
+            pytest.fail(reason)
+        pytest.skip(reason)
+
+    def has_bots() -> bool:
+        status, envelope = sim_api.request(
+            "GET",
+            "/openapi/v1/bots",
+            query={"user_id": sim_api.staff_id, "page_size": "1"},
+        )
+        if status != 200:
+            raise AssertionError(f"Bot baseline inventory returned HTTP {status}")
+        items = envelope["data"]["items"]
+        if not isinstance(items, list):
+            raise AssertionError("Invalid Bot baseline inventory")
+        return bool(items)
+
+    if has_bots():
+        return
+    if sim_api.staff_id != "000001" and os.getenv(
+        "SIM_ENSURE_BASELINE_BOT", ""
+    ).strip() not in ("1", "true", "yes"):
+        blocked(
+            "A pre-existing owner Bot is required so the disposable Bot is deletable"
+        )
+
+    # Reuse the authenticated session, but isolate both registry cleanup and
+    # Legacy BaaS cleanup, which also matches names containing the case run ID.
+    seed = copy(sim_api)
+    seed.registry = ResourceRegistry()
+    seed.run_id = uuid4().hex[:12]
+    try:
+        status, _, bot_id = seed.create_bot_with_manifest(name_prefix="sim-baseline")
+        if status != 202 or not bot_id:
+            blocked(f"Baseline Bot creation was not accepted (HTTP {status})")
+        state = seed.wait_bot_terminal(bot_id)
+        if state != "READY":
+            blocked(f"Baseline Bot did not reach READY ({state})")
+        if not has_bots():
+            blocked("Baseline Bot missing from owner inventory after READY")
+    except BotAuthorizationRequired:
+        blocked("Simulator requires interactive Passport consent")
+    except (
+        AssertionError,
+        OSError,
+        RuntimeError,
+        KeyError,
+        TypeError,
+        AttributeError,
+    ) as exc:
+        blocked(f"Baseline Bot provisioning failed ({type(exc).__name__})")

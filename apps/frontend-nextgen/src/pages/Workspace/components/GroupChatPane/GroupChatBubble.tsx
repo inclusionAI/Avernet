@@ -1,4 +1,5 @@
 import { Badge } from '@/components/ui';
+import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
 import { MessageCopyAction, MessageInteractionToolbar } from '@/components/Workspace/MessageInteractionToolbar';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import type { GroupView, ParticipantSummaryView, ParticipantView } from '@/domain/collaboration';
@@ -72,9 +73,6 @@ export function GroupChatBubble({
     onStop,
   };
   const messageActions = <MessageInteractionToolbar showCopy={false} {...messageActionsProps} />;
-  // dmore 协作群聊操作行显隐口径：仅回复对话最后一项(末尾的 Bot 回复)默认展示
-  // 全部操作图标，其余回复项与用户发送的消息都只在悬停/键盘聚焦时展示。
-  const shouldAlwaysShowActions = message.role === 'assistant' && isLastMessage;
 
   return (
     <>
@@ -109,7 +107,7 @@ export function GroupChatBubble({
             timestamp={undefined}
             blocks={getMessageBlocks(message, sessionId)}
             preset="openclaw"
-            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin] }}
+            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
             tool={{ defaultCollapsed: !isStreamingMessage }}
             isStreaming={isStreamingMessage}
             actions={message.role === 'assistant' ? messageActions : undefined}
@@ -122,7 +120,6 @@ export function GroupChatBubble({
             onCopy={() => onCopy?.(messageText)}
             onEdit={onEdit}
             isEditable={message.role === 'user' && isEditable && Boolean(messageText.trim())}
-            revealOnHover={!shouldAlwaysShowActions}
           />
         ) : null}
       </div>

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from agentclaw.community.core.repository.capability_desired_state_types import InstallationFlushPlan
     # Deferred: skills_pool consumers import this contract while their own
     # package __init__ is still executing, so a module-level import of
     # skills_pool.models here would close an import cycle.
@@ -17,8 +18,10 @@ if TYPE_CHECKING:
 class BotCapabilitySnapshot:
     """One reader-backed projection input, never cached across mutations.
 
-    This groups reads after one synchronization, not a database isolation
-    guarantee. Policy defaults remain the effective-MCP collector's concern.
+    This groups reads, not a database isolation guarantee. Normal projections
+    synchronize first; read_effective_mcp_inputs deliberately skips that step
+    and augments MCP codes with unmaterialized Default associations. Engine
+    policy defaults remain the effective-MCP collector's concern.
     """
 
     bot_id: str
@@ -34,7 +37,8 @@ class BotCapabilityStateReaderProtocol(Protocol):
     Installation is the active-identity source of truth.  The configured
     migration mode materializes either full legacy SkillSet state or only the
     applicable Default+exclusion state before effective reads.  The reader
-    never triggers a runtime projection.
+    never triggers a runtime projection. The explicit MCP input read skips
+    installation synchronization and includes unmaterialized Default MCPs.
     """
 
     def member_skill_ids(self, *, bot: Mapping[str, Any]) -> frozenset[int]:
@@ -61,7 +65,7 @@ class BotCapabilityStateReaderProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
-    ) -> None:
+    ) -> InstallationFlushPlan:
         """Materialize the configured reader scope before an effective read."""
         ...
 
@@ -91,11 +95,24 @@ class BotCapabilityStateReaderProtocol(Protocol):
         bot_id: str,
         owner_id: str,
         bot: Mapping[str, Any] | None = None,
+        synchronize: bool = True,
     ) -> BotCapabilitySnapshot:
-        """Synchronize once, then read exact Skills and installed MCP codes.
+        """Read exact Skills and installed MCP codes, synchronizing by default.
 
         Consume only within the current projection; after a write or retry,
         obtain a new snapshot. This does not include engine Policy MCPs.
+        Callers holding the Bot write lock must synchronize before taking it.
+        """
+        ...
+
+    def read_effective_mcp_inputs(
+        self, *, bot_id: str, owner_id: str, bot: Mapping[str, Any] | None = None,
+    ) -> BotCapabilitySnapshot:
+        """Read installed assets plus applicable Default MCP members without flush.
+
+        Default Set precedence and per-Bot exclusions apply. Unmaterialized
+        Default Skills and their MCP dependencies are deliberately not inferred.
+        Engine/template policy MCPs remain the effective collector's concern.
         """
         ...
 

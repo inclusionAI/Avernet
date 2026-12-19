@@ -6,6 +6,51 @@ import threading
 import urllib.request
 
 
+DEDUP = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/message-dedup/v1.md'
+TOOLS = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v1.md'
+TOOLS_V2 = 'https://github.com/inclusionAI/Avernet/blob/dev/docs/specs/a2a/extensions/tools/v2.md'
+
+
+def registry_yaml(url):
+    return f"""agents:
+  - provider_bot_ref: analyst-yaml
+    bearer_env: STORY_ANALYST_TOKEN
+    agent_card:
+      name: Analyst
+      description: Direct Worker story
+      version: 1.0.0
+      supportedInterfaces:
+        - protocolBinding: JSONRPC
+          protocolVersion: "1.0"
+          url: "{url}"
+      capabilities:
+        streaming: true
+        extensions:
+          - uri: {DEDUP}
+          - uri: {TOOLS}
+          - uri: {TOOLS_V2}
+          - uri: https://example.org/optional
+      defaultInputModes: [text/plain]
+      defaultOutputModes: [text/plain]
+      skills: []
+      securitySchemes:
+        auth:
+          httpAuthSecurityScheme:
+            scheme: bearer
+      securityRequirements:
+        - schemes:
+            auth:
+              list: []
+"""
+
+
+def tool_message(phase):
+    record = {'toolCallId': 'lookup', 'phase': phase, 'name': 'search'}
+    if phase == 'result':
+        record['result'] = {'content': [{'type': 'text', 'text': 'found'}]}
+    return {'messageId': phase, 'role': 'ROLE_AGENT', 'extensions': [TOOLS_V2], 'parts': [{'data': record}]}
+
+
 class Agent(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
@@ -17,6 +62,12 @@ class Agent(BaseHTTPRequestHandler):
 
         def result(value):
             return json.dumps({'jsonrpc': '2.0', 'id': reply_id, 'result': value}).encode()
+
+        params = request['params']
+        if params.get('id') == 'remote-reconnect' or (
+                method == 'SendStreamingMessage' and params['message']['parts'][0].get('text') == 'reconnect'):
+            self.reconnect(method, params, result)
+            return
 
         if method == 'CancelTask':
             remote = request['params']['id']
@@ -41,6 +92,8 @@ class Agent(BaseHTTPRequestHandler):
         context = msg['contextId']
         remote = msg.get('taskId', 'remote-' + text)
         task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
+        self.server.headers_by_text[text] = (
+            self.headers.get('Authorization'), self.headers.get('A2A-Extensions'))
         self.server.calls.append((text, context, remote))
         if text == 'lost-start-reply':
             # The agent received the request, but no acceptance reaches the Connector.
@@ -65,6 +118,13 @@ class Agent(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         event({'task': {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text in ('terminal-tool', 'polled-tool'):
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_WORKING', 'message': tool_message('start')}}})
+            if text == 'terminal-tool':
+                event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                       'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}})
+            return
         if text in ('question', 'stop'):
             event({'statusUpdate': {'taskId': remote, 'contextId': context,
                    'status': {'state': 'TASK_STATE_INPUT_REQUIRED', 'message': {
@@ -74,25 +134,74 @@ class Agent(BaseHTTPRequestHandler):
         if text == 'yes':
             task['cancel'].set()
         if text == 'mixed':
-            for index, part in enumerate(mixed_parts()):
+            parts = mixed_parts()
+            for index, part in enumerate(parts):
                 event({'artifactUpdate': {'taskId': remote, 'contextId': context, 'append': index != 0,
+                       'lastChunk': index == len(parts) - 1,
                        'artifact': {'artifactId': 'answer', 'parts': [part]}}})
             event({'statusUpdate': {'taskId': remote, 'contextId': context,
                    'status': {'state': 'TASK_STATE_COMPLETED', 'message': {
                        'messageId': 'done', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Done'}]}}}})
             return
-        for fragment, append in [('draft', False), (text, False), ('!', True)]:
+        for fragment, append, last in [('draft', False, False), (text, False, False), ('!', True, True)]:
             event({'artifactUpdate': {'taskId': remote, 'contextId': context, 'append': append,
+                   'lastChunk': last,
                    'artifact': {'artifactId': 'answer', 'parts': [{'text': fragment}]}}})
         event({'statusUpdate': {'taskId': remote, 'contextId': context,
                                 'status': {'state': 'TASK_STATE_COMPLETED'}}})
 
 
+    def reconnect(self, method, params, result):
+        remote = 'remote-reconnect'
+        if method == 'SendStreamingMessage':
+            self.server.tasks[remote] = {'context': params['message']['contextId'], 'cancel': threading.Event()}
+        context = self.server.tasks[remote]['context']
+        self.server.reconnect_methods.append(method)
+        answer = {'artifactId': 'answer', 'parts': [{'text': '你好'}]}
+        receipt = {'artifactId': 'receipt', 'parts': [{'data': {'count': 2}}]}
+        snapshot = {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}
+        if method != 'SendStreamingMessage':
+            snapshot['artifacts'] = [answer, receipt]
+        if method == 'GetTask':
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(result(snapshot))
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+
+        def emit(value):
+            self.wfile.write(b'data: ' + result(value) + b'\n\n')
+            self.wfile.flush()
+
+        identity = {'taskId': remote, 'contextId': context}
+        emit({'task': snapshot})
+        for phase, fields in [('start', {'args': {}}), ('result', {'isError': False, 'result': {'content': []}})]:
+            tool = {'toolCallId': 'call', 'name': 'lookup', 'phase': phase, **fields}
+            message = {'messageId': phase, 'role': 'ROLE_AGENT', 'metadata': {TOOLS: {'version': '1'}},
+                       'parts': [{'data': tool}]}
+            emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_WORKING', 'message': message}}})
+        if method == 'SendStreamingMessage':
+            progress = {'messageId': 'progress', 'role': 'ROLE_AGENT', 'parts': [{'text': 'Preparing the reply'}]}
+            emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_WORKING', 'message': progress}}})
+            for index, text in enumerate('你好'):
+                emit({'artifactUpdate': {**identity, 'append': index == 1, 'lastChunk': index == 1,
+                      'artifact': {'artifactId': 'answer', 'parts': [{'text': text}]}}})
+            return
+        emit({'artifactUpdate': {**identity, 'append': False, 'lastChunk': True, 'artifact': answer}})
+        emit({'statusUpdate': {**identity, 'status': {'state': 'TASK_STATE_COMPLETED'}}})
+
     def unary(self, request, result):
         """The agent declared without streaming: one answer per SendMessage,
         then the Connector follows the task with GetTask."""
         params = request['params']
-        if request['method'] == 'GetTask':
+        if request['method'] == 'GetTask' and params['id'] == 'remote-polled-tool':
+            remote = params['id']
+            value = {'id': remote, 'contextId': self.server.tasks[remote]['context'],
+                     'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}
+        elif request['method'] == 'GetTask':
             remote = params['id']
             context = self.server.unary[remote]
             value = {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_COMPLETED'},
@@ -123,14 +232,48 @@ def mixed_parts():
             {'data': {'large': 'x' * 70_000}}, {'text': 'caption', 'metadata': {'language': 'en'}}]
 
 
+def reconnect_story(host, url):
+    def stream():
+        request = {'jsonrpc': '2.0', 'id': 'reconnect', 'method': 'SendStreamingMessage',
+                   'params': {'message': {'messageId': 'reconnect', 'role': 'ROLE_USER',
+                                          'parts': [{'text': 'reconnect'}]}}}
+        headers = {'Content-Type': 'application/json', 'A2A-Version': '1.0'}
+        with urllib.request.urlopen(urllib.request.Request(url, json.dumps(request).encode(), headers), timeout=30) as response:
+            return [json.loads(line[5:])['result'] for line in response if line.startswith(b'data:')]
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reading = pool.submit(stream)
+        host.until(reading.done, 'reconnected stream did not finish')
+        frames = reading.result()
+    assert frames[-1]['statusUpdate']['status']['state'] == 'TASK_STATE_COMPLETED', frames
+    updates = [frame['artifactUpdate'] for frame in frames if 'artifactUpdate' in frame]
+    text = [update for update in updates if 'text' in update['artifact']['parts'][0]]
+    assert [(update['artifact']['parts'][0]['text'], update['append'], update['lastChunk'])
+            for update in text] == [('你', False, False), ('好', True, True)], updates
+    assert text[0]['artifact']['artifactId'] == text[1]['artifact']['artifactId']
+    tools = [update for update in updates if update['artifact']['metadata']['class'] == 'tool']
+    assert [(update['artifact']['parts'][0]['data']['phase'], update['lastChunk'])
+            for update in tools] == [('start', False), ('result', True)], updates
+    thinking = [update for update in updates if update['artifact']['metadata']['class'] == 'thinking']
+    assert len(thinking) == 1 and thinking[0]['lastChunk'] is True, updates
+    receipts = [update for update in updates if update['artifact']['parts'] == [{'data': {'count': 2}}]]
+    assert receipts[0]['lastChunk'] is False and receipts[-1]['lastChunk'] is True, updates
+    return frames[0]['task']['id']
+
+
 def run(host, checks):
     agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
     agent.tasks, agent.calls, agent.unary = {}, [], {}
+    agent.reconnect_methods = []
+    agent.headers_by_text = {}
     agent.start_received, agent.release_reply = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
     thread.start()
     try:
-        url = host.call('direct_listen', agent_url=f'http://127.0.0.1:{agent.server_port}/rpc')
+        agent_url = f'http://127.0.0.1:{agent.server_port}/rpc'
+        host.call('direct_listen', agent_url=agent_url, registry_yaml=registry_yaml('http://10.0.0.1/rpc'),
+                  error='agent_card interface address is not allowed')
+        url = host.call('direct_listen', agent_url=agent_url, registry_yaml=registry_yaml(agent_url))
 
         def rpc(method, params, target_url=url):
             data = json.dumps({'jsonrpc': '2.0', 'id': 'story', 'method': method, 'params': params}).encode()
@@ -159,7 +302,8 @@ def run(host, checks):
             host.until(inspect, f'{tid} never reached {state}')
             return current
 
-        missing = url.rsplit('/', 1)[0] + '/missing-agent'
+        base = url.rsplit('/', 1)[0]
+        missing = base + '/missing-agent'
         assert 'error' in send('denied', target_url=missing)
         assert not agent.calls
         first = send('hello')['result']['task']
@@ -188,6 +332,23 @@ def run(host, checks):
         mixed_tid = send('mixed', sid)['result']['task']['id']
         assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
         checks.append('direct_mixed_parts_survive_blob_and_final_status')
+        configured = base + '/analyst-yaml'
+        configured_task = send('configured', target_url=configured)['result']['task']
+        assert wait(configured_task['id'], 'TASK_STATE_COMPLETED', configured)
+        assert agent.headers_by_text['configured'] == ('Bearer dummy', f'{DEDUP},{TOOLS},{TOOLS_V2}')
+        for text in ('terminal-tool', 'polled-tool'):
+            tool_tid = send(text, target_url=configured)['result']['task']['id']
+            artifacts = wait(tool_tid, 'TASK_STATE_COMPLETED', configured)['artifacts']
+            assert len(artifacts) == 1 and artifacts[0]['metadata']['class'] == 'tool', artifacts
+            assert artifacts[0]['parts'] == tool_message('result')['parts'], artifacts
+        checks.append('direct_terminal_tool_result_in_status_and_query')
+        replayed_tid = reconnect_story(host, configured)
+        assert agent.reconnect_methods == ['SendStreamingMessage', 'GetTask', 'SubscribeToTask'], agent.reconnect_methods
+        recovered = wait(replayed_tid, 'TASK_STATE_COMPLETED', configured)
+        assert len(recovered['artifacts']) == 3, recovered
+        assert [unit['parts'] for unit in recovered['artifacts'] if unit['metadata']['class'] == 'output'] == [
+            [{'text': '你好'}], [{'data': {'count': 2}}]]
+        checks.append('direct_reconnect_preserves_completed_output_and_tools')
         # Drain the Connector that owns every partition: it hands them all to
         # its peer, and the peer runs the next call.
         drained = host.call('drain_connector')
@@ -195,12 +356,16 @@ def run(host, checks):
         assert drained['peer_owns_all'], drained
         after_tid = send('after', sid)['result']['task']['id']
         assert wait(after_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'after!'}]
+        assert agent.headers_by_text['after'] == (None, DEDUP)
+        resumed = send('configured-after', configured_task['contextId'], target_url=configured)['result']['task']
+        assert wait(resumed['id'], 'TASK_STATE_COMPLETED', configured)
+        assert agent.headers_by_text['configured-after'] == agent.headers_by_text['configured']
+        checks.append('direct_yaml_registry_and_handoff_headers')
         checks.append('direct_connector_drain_hands_partitions_to_peer')
 
         # Every first result the Connector can observe, across bindings and
         # update modes. Each call opens its own session: an unresolved call
         # keeps its session busy.
-        base = url.rsplit('/', 1)[0]
         unary = base + '/analyst-unary'
         unary_task = send('unary-task', target_url=unary)['result']['task']['id']
         assert wait(unary_task, 'TASK_STATE_COMPLETED', unary)

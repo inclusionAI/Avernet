@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -19,6 +20,7 @@ from agentclaw.community.core.devices.services.device_context import (
     RuntimeBindingTarget,
     expect_runtime_binding,
 )
+from agentclaw.community.core.ports.skill_package_upload_port import LocalSkillDeletionBatch
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.skill_center.errors import (
     LocalSkillEditBusyError,
@@ -29,7 +31,7 @@ from agentclaw.community.core.skill_center.errors import (
     LocalSkillNotReadyError,
     LocalSkillStorageError,
 )
-from agentclaw.community.core.skill_center.factories import SkillServiceFactory
+from agentclaw.community.core.skill_center.factories import SkillServiceFactory, gather_package_io
 from agentclaw.community.core.repository.protocols.skill_center import (
     SkillSetRepository,
 )
@@ -37,6 +39,7 @@ from agentclaw.community.core.repository.protocols.skill_center import SkillRepo
 from agentclaw.community.core.skills_pool.edit_guard import (
     SkillsPoolEditBusyError,
     SkillsPoolEditGuard,
+    SkillsPoolEditLease,
     SkillsPoolEditLockUnavailableError,
     SkillsPoolEditPausedError,
     SkillsPoolEditRollbackError,
@@ -86,16 +89,7 @@ class LocalSkillDeleteService(LocalSkillDeleteServiceProtocol):
         self, *, skill_id: str, owner_id: str, user_id: str
     ) -> None:
         scope = self._discover_scope(skill_id)
-        try:
-            lease = await self._edit_guard.acquire_for_edit_wait(scope=scope)
-        except SkillsPoolEditBusyError as exc:
-            raise LocalSkillEditBusyError() from exc
-        except SkillsPoolEditRollbackError as exc:
-            raise LocalSkillLayoutRollbackError() from exc
-        except SkillsPoolEditLockUnavailableError as exc:
-            raise LocalSkillEditLockUnavailableError() from exc
-        except SkillsPoolEditPausedError as exc:
-            raise LocalSkillEditPausedError() from exc
+        lease = await self._acquire_edit(scope)
         try:
             skill, bot, resolved_owner_id, bot_id = self._authorize(
                 skill_id,
@@ -155,6 +149,102 @@ class LocalSkillDeleteService(LocalSkillDeleteServiceProtocol):
                     )
         finally:
             self._edit_guard.release(lease)
+
+    async def delete_local_skills_batch(
+        self, *, bot_id: str, owner_id: str, user_id: str, skill_ids: frozenset[int],
+    ) -> LocalSkillDeletionBatch:
+        if not skill_ids:
+            return LocalSkillDeletionBatch({}, frozenset())
+        scope = self._scope_for(self._resolve_bot(bot_id, owner_id), bot_id)
+        lease = await self._acquire_edit(scope)
+        try:
+            bot = self._resolve_bot(bot_id, owner_id)
+            owner_id = stable_resource_owner_id(bot)
+            self._require_edit_permission(bot_id, bot, user_id)
+            if self._scope_for(bot, bot_id) != scope:
+                raise LocalSkillNotFoundError()
+            if not is_bot_ready(bot):
+                raise LocalSkillNotReadyError()
+
+            candidates = self._skill_repo.preflight_local_skill_deletion(
+                bot_id=bot_id, owner_id=owner_id, skill_ids=skill_ids,
+            )
+            packages = {}
+            failed = set()
+            for skill_id, candidate in candidates.items():
+                if candidate["retained_by_apply"]:
+                    continue
+                if any(candidate["blockers"].values()):
+                    failed.add(skill_id)
+                    continue
+                packages[skill_id] = (candidate["name"], candidate["git_path"])
+            if not packages:
+                return LocalSkillDeletionBatch({}, frozenset(failed))
+
+            context = await asyncio.to_thread(self._device_context, bot_id=bot_id, owner_id=owner_id)
+            binding = RuntimeBindingTarget(
+                bot_id, str(bot["owner_id"]), owner_id, context.binding_id, context.device_id,
+            )
+            with expect_runtime_binding(binding):
+                resolve_package = await asyncio.to_thread(
+                    self._skill_service_factory.local_skill_package_batch_resolver,
+                    context=context, entity_id=str(bot["entity_id"]), owner_id=owner_id,
+                    bot_id=bot_id, engine_type=bot.get("active_engine"),
+                    entity_type=str(bot.get("entity_type") or "staff"),
+                    is_desktop=bot.get("bot_type") == "desktop",
+                )
+
+                async def remove(skill_id: int, name: str, git_path: str) -> bool:
+                    try:
+                        package = resolve_package(git_path.removeprefix("local://"), name)
+                        return await package.delete_checked()
+                    except Exception:
+                        logger.exception("Local Skill package cleanup failed bot_id=%s skill_id=%s", bot_id, skill_id)
+                        return False
+
+                outcomes = await gather_package_io([
+                    remove(skill_id, name, git_path)
+                    for skill_id, (name, git_path) in packages.items()
+                ])
+                file_removals = {
+                    skill_id: package
+                    for (skill_id, package), removed in zip(packages.items(), outcomes, strict=True)
+                    if removed
+                }
+                deleted = self._skill_repo.delete_bot_local_skills(
+                    bot_id=bot_id, owner_id=owner_id, packages=file_removals,
+                )
+            self._record_batch_deletion(bot_id, owner_id, user_id, deleted)
+            return LocalSkillDeletionBatch(
+                {skill_id: packages[skill_id][0] for skill_id in sorted(deleted)},
+                frozenset(failed | (packages.keys() - deleted)),
+            )
+        finally:
+            self._edit_guard.release(lease)
+
+    def _record_batch_deletion(
+        self, bot_id: str, owner_id: str, actor_id: str, skill_ids: frozenset[int],
+    ) -> None:
+        if not self._security_observation_enabled or not skill_ids:
+            return
+        try:
+            self._security_hook_provider().record_deletions(
+                bot_id=bot_id, owner_id=owner_id, actor_id=actor_id, skill_ids=skill_ids,
+            )
+        except Exception:
+            logger.exception("Local Skill deletion security sync could not be recorded bot_id=%s", bot_id)
+
+    async def _acquire_edit(self, scope: BotSkillLayoutScope) -> SkillsPoolEditLease:
+        try:
+            return await self._edit_guard.acquire_for_edit_wait(scope=scope)
+        except SkillsPoolEditBusyError as exc:
+            raise LocalSkillEditBusyError() from exc
+        except SkillsPoolEditRollbackError as exc:
+            raise LocalSkillLayoutRollbackError() from exc
+        except SkillsPoolEditLockUnavailableError as exc:
+            raise LocalSkillEditLockUnavailableError() from exc
+        except SkillsPoolEditPausedError as exc:
+            raise LocalSkillEditPausedError() from exc
 
     def _package_for_locator(
         self,
@@ -216,28 +306,32 @@ class LocalSkillDeleteService(LocalSkillDeleteServiceProtocol):
             raise LocalSkillNotFoundError()
         skill_owner_id = str(raw["user_id"])
         bot_id = str(raw["bolt_id"])
-        try:
-            bot = self._bot_addresses.resolve(
-                bot_id=bot_id, legacy_owner_id=owner_id
-            ).bot
-        except BotAddressNotFoundError:
-            raise LocalSkillNotFoundError() from None
+        bot = self._resolve_bot(bot_id, owner_id)
         owner_id = stable_resource_owner_id(bot)
         if skill_owner_id != owner_id:
             raise LocalSkillNotFoundError()
-        current_owner = str(bot["owner_id"])
-        if user_id != current_owner:
-            permission = self._collaborators.check_collaborator_permission(
-                bot_id, current_owner, user_id, PermissionLevel.MEMBER
-            )
-            if not permission.get("has_permission"):
-                raise LocalSkillNotFoundError()
+        self._require_edit_permission(bot_id, bot, user_id)
         skill = self._skill_repo.get_bot_local_skill(
             skill_id=skill_id, bot_id=bot_id, user_id=owner_id
         )
         if skill is None:
             raise LocalSkillNotFoundError()
         return skill, bot, owner_id, bot_id
+
+    def _resolve_bot(self, bot_id: str, owner_id: str) -> dict:
+        try:
+            return self._bot_addresses.resolve(bot_id=bot_id, legacy_owner_id=owner_id).bot
+        except BotAddressNotFoundError:
+            raise LocalSkillNotFoundError() from None
+
+    def _require_edit_permission(self, bot_id: str, bot: dict, user_id: str) -> None:
+        current_owner = str(bot["owner_id"])
+        if user_id != current_owner:
+            permission = self._collaborators.check_collaborator_permission(
+                bot_id, current_owner, user_id, PermissionLevel.MEMBER,
+            )
+            if not permission.get("has_permission"):
+                raise LocalSkillNotFoundError()
 
     @staticmethod
     def _scope_for(bot: dict[str, Any], bot_id: str) -> BotSkillLayoutScope:

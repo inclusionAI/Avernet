@@ -59,11 +59,11 @@ export function WorkspaceViews({
         scope={{ key: context.scopeKey, userId: context.userId, ready: context.ready, workflowId: context.workflowId }}
       />
     );
+  if (page === 'editor') return <WorkflowEditorPage context={context} workflows={workflows} />;
   const View = {
     runs: OverviewPage,
     issues: IssuePage,
     experiences: ExperiencePage,
-    editor: WorkflowEditorPage,
     settings: ManagementPage,
     dashboard: null,
   }[page];

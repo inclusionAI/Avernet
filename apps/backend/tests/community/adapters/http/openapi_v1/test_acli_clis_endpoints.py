@@ -38,8 +38,6 @@ from agentclaw.community.api.acli_cli_service import (
     AcliEngineOutdatedError,
     AcliEngineUnsupportedError,
     AcliGrantSyncError,
-    AcliMarketNotConfiguredError,
-    AcliMarketPage,
     AcliMarketUnavailableError,
     AcliOperation,
     AcliOperationCancelledError,
@@ -56,6 +54,7 @@ from agentclaw.community.api.acli_cli_service import (
     OperationStatus,
     OperationStep,
 )
+from agentclaw.community.api.cli_market_service import CliMarketEntry, CliMarketPage
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.service_bot.types import PublishStage
 
@@ -170,28 +169,29 @@ async def test_market_search_is_not_bot_scoped_and_passes_paging() -> None:
     assert rule.__class__.__name__ == "NoCheck"
 
     service = AsyncMock()
-    service.search_market.return_value = AcliMarketPage(
-        (AcliTool("dataphin", "dataphin", "d", "1.4.14"),), 7, True
+    service.search_market.return_value = CliMarketPage(
+        (CliMarketEntry("sample-cli", "sample-cli", "Sample", "sample", "d", "1.4.14",
+                        "build", "", True, "", ""),),
+        7,
+        True,
     )
 
     response = await search_acli_market(_request(), "data", 2, 5, service)
 
-    assert response.data.items[0].name == "dataphin"
+    assert response.data.items[0].name == "Sample"
     assert (response.data.total, response.data.has_more) == (7, True)
-    service.search_market.assert_awaited_once_with(keyword="data", page_no=2, page_size=5)
+    service.search_market.assert_awaited_once_with(
+        keyword="data", category=None, sort_by=None, page_no=2, page_size=5,
+    )
 
 
-@pytest.mark.parametrize(
-    ("error", "status"),
-    [(AcliMarketNotConfiguredError(), 501), (AcliMarketUnavailableError(), 502)],
-)
-async def test_market_errors_map_to_their_status(error, status) -> None:
+async def test_market_unavailable_maps_to_502() -> None:
     service = AsyncMock()
-    service.search_market.side_effect = error
+    service.search_market.side_effect = AcliMarketUnavailableError()
 
     response = await search_acli_market(_request(), "", 1, 20, service)
 
-    assert response.status_code == status
+    assert response.status_code == 502
 
 
 async def test_add_passes_the_current_users_lock_epoch() -> None:

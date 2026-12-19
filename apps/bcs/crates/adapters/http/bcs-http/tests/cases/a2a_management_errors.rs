@@ -54,12 +54,6 @@ fn card() -> ManagedA2aCard {
 }
 #[async_trait]
 impl A2aBotManagementService for Management {
-    async fn resolve_provider_ref_target(&self, provider: &str, name: &str) -> ServiceResult<String> {
-        assert_eq!(provider, "orders");
-        assert_eq!(name, "remote");
-        self.result()?;
-        Ok("target-bot".into())
-    }
     async fn get_agent_by_id(&self, token: &str, name: &str) -> ServiceResult<ManagedA2aCard> {
         assert_eq!(token, "test-admin");
         assert_eq!(name, "bot");
@@ -473,12 +467,6 @@ async fn legacy_registration_errors_are_redacted_and_unconfigured_routes_fail_cl
             r#"{"provider_bot_ref":"remote","owners":[]}"#,
             503,
         ),
-        (
-            "POST",
-            "/a2a/providers/orders/bots/agent/chat-async",
-            r#"{"message":"hello"}"#,
-            503,
-        ),
         ("GET", "/a2a/chat/runs/run-1", "", 401),
         ("POST", "/a2a/chat/runs/run-1/cancel", "", 401),
     ] {
@@ -564,55 +552,14 @@ async fn legacy_service_implementations_cannot_silently_admit_new_public_methods
 
 }
 
-#[tokio::test]
-async fn named_chat_does_not_resolve_targets_before_caller_authentication() {
-    let (app, service) = app(None);
-    let mut req = request(
-        "POST",
-        "/a2a/providers/orders/bots/agent/chat-async",
-        r#"{"message":"hello"}"#,
-    );
-    req.headers_mut().remove("authorization");
-    let response = app.oneshot(req).await.unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        read(response).await,
-        json!({"error":"Caller authentication required"})
-    );
-    assert_eq!(service.calls.load(Ordering::SeqCst), 0);
-}
-
 struct Runs;
 #[async_trait]
 impl bcs_service_api::A2aChatRunService for Runs {
     async fn start_async_chat(
         &self,
-        command: bcs_service_api::AsyncA2aChatCommand,
+        _: bcs_service_api::AsyncA2aChatCommand,
     ) -> ServiceResult<bcs_service_api::AsyncA2aChatAccepted> {
-        assert_eq!(command.target_bot_id, "target-bot");
-        assert!(
-            matches!(command.caller,bcs_service_api::CallerContext::Bot(ref bot) if bot.bot_uuid=="caller-bot")
-        );
-        if command.message == "reject" {
-            return Err(ServiceError::Forbidden(PRIVATE.into()));
-        }
-        if command.message == "test user" {
-            let selection = command.a2a_test_user.as_ref().unwrap();
-            assert_eq!(selection.user_id(), "12345678");
-            assert_eq!(selection.caller_bot_id, "caller-bot");
-            assert_eq!(command.session_key, format!("a2a-test:{}", command.run_id));
-        } else {
-            assert_eq!(command.message, "hello");
-            assert!(command.a2a_test_user.is_none());
-        }
-        Ok(bcs_service_api::AsyncA2aChatAccepted {
-            run_id: command.run_id,
-            bot_uuid: command.target_bot_id,
-            session_id: command.session_key,
-            status: "pending".into(),
-            expires_at_ms: 100,
-            delivery: None,
-        })
+        unreachable!("run controls must not start a chat")
     }
     async fn get_run(
         &self,
@@ -647,11 +594,7 @@ impl bcs_service_api::A2aChatRunService for Runs {
 }
 
 #[tokio::test]
-async fn named_chat_and_run_routes_preserve_caller_checks_and_redact_internal_fields() {
-    assert_named_chat_and_run_routes("").await;
-}
-
-async fn assert_named_chat_and_run_routes(prefix: &str) {
+async fn run_routes_preserve_caller_checks_and_redact_internal_fields() {
     use bcs_service_api::{BotCapabilities, BotRegistryCoreService};
     let dir = tempfile::tempdir().unwrap();
     let registry = Arc::new(bcs_bot::BotCore::with_base_dir(dir.path().to_path_buf()));
@@ -662,59 +605,19 @@ async fn assert_named_chat_and_run_routes(prefix: &str) {
     registry
         .store_token_mapping("test-admin".into(), "caller-bot".into())
         .await;
-    let management = Arc::new(Management {
-        visibility: Default::default(),
-        failure: None,
-        calls: AtomicUsize::new(0),
-    });
     let state = HttpAppState::new(
         Services::builder()
             .registry(registry)
-            .a2a_bot_management(management.clone())
             .a2a_chat_runs(Arc::new(Runs))
             .build_for_test(),
     );
-    let path = format!("{prefix}/a2a/providers/orders/bots/remote/chat-async");
-    let disabled = build_router(state.clone()).oneshot(request("POST", &path,
-        r#"{"message":"test user","user_id":"12345678"}"#)).await.unwrap();
-    assert_eq!(disabled.status(), StatusCode::FORBIDDEN);
-    use bcs_service_api::a2a_test_user::A2aTestUserConfig;
-    let app = build_router(state.with_a2a_test_user_admission(Some(A2aTestUserConfig {
-        caller_bot_id: "caller-bot".into(),
-        target_bot_id: "target-bot".into(),
-        provider_id: "orders".into(),
-        interface_url: "https://provider.example/rpc".into(),
-        header_name: "x-example-agent-user".into(),
-    })));
-    for (payload, status) in [
-        (r#"{"message":"test user","test_user_ref":"weather-smoke"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"unknown"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"12345678","sessionId":"reuse"}"#, StatusCode::BAD_REQUEST),
-        (r#"{"message":"test user","user_id":"12345678"}"#, StatusCode::ACCEPTED),
-    ] {
-        let response = app.clone().oneshot(request("POST", &path, payload)).await.unwrap();
-        assert_eq!(response.status(), status);
-        let json = read(response).await;
-        assert!(json.get("user_id").is_none());
-    }
-    let response = app
-        .clone()
-        .oneshot(request("POST", &path, r#"{"message":"hello"}"#))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::ACCEPTED);
-    let accepted = read(response).await;
-    assert_eq!(accepted["provider_name"], "orders");
-    assert_eq!(accepted["provider_bot_ref"], "remote");
-    assert_eq!(accepted["status"], "pending");
-    assert_eq!(accepted["expires_at_ms"], 100);
-    assert!(accepted.get("bot_uuid").is_none());
-    let run = accepted["run_id"].as_str().unwrap();
+    let app = build_router(state);
+    let run = "run-1";
     let response = app
         .clone()
         .oneshot(request(
             "GET",
-            &format!("{prefix}/a2a/chat/runs/{run}?since_version=3"),
+            &format!("/a2a/chat/runs/{run}?since_version=3"),
             Body::empty(),
         ))
         .await
@@ -735,7 +638,7 @@ async fn assert_named_chat_and_run_routes(prefix: &str) {
         .clone()
         .oneshot(request(
             "POST",
-            &format!("{prefix}/a2a/chat/runs/{run}/cancel"),
+            &format!("/a2a/chat/runs/{run}/cancel"),
             Body::empty(),
         ))
         .await
@@ -746,16 +649,6 @@ async fn assert_named_chat_and_run_routes(prefix: &str) {
     assert_eq!(result["cancelled"], true);
     assert_eq!(result["version"], 5);
     assert!(!result.to_string().contains(PRIVATE));
-    let response = app
-        .oneshot(request("POST", &path, r#"{"message":"reject"}"#))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert_eq!(
-        read(response).await,
-        json!({"error":"Chat admission failed","status":403})
-    );
-    assert_eq!(management.calls.load(Ordering::SeqCst), 3);
 }
 
 #[tokio::test]

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
         BotTeamDetail,
         BotTeamPage,
         BotTeamRecord,
+        BotTeamRevisionRecord,
         BotTeamStatus,
     )
 
@@ -49,6 +50,19 @@ class TodoBotTeamServiceProtocol(Protocol):
         actor_id: str,
         env: str | None = None,
     ) -> BotTeamDetail: ...
+
+    @abstractmethod
+    def get_pinned_bot_team_revision(
+        self,
+        *,
+        bot_team_id: str,
+        bot_team_revision_id: str,
+    ) -> BotTeamRevisionRecord:
+        """Read one pinned revision for internal runtime compensation.
+
+        Backed by an already-persisted Todo, this is not a Human view. It must
+        not impose User-Space membership on the Todo owner.
+        """
 
     @abstractmethod
     async def update_bot_team(

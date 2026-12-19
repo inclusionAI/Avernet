@@ -10,7 +10,7 @@ import { notifyError, notifySuccess } from '@/components/ui/notify';
 import { useRunDetail } from '@/hooks/useRunDetail';
 import { useRunList } from '@/hooks/useRunList';
 import { useRunPolling } from '@/hooks/useRunPolling';
-import { createNewAgentRef, resolveRosterRefs, toSubmitDTO, type ComputeDraft, type DraftIssue } from '@/domain/agentswarm/draft';
+import { resolveRosterRefs, toSubmitDTO, type ComputeDraft, type DraftIssue } from '@/domain/agentswarm/draft';
 import { toIdentityOptions } from '@/domain/agentswarm/identityOptions';
 import { normalizeModelId } from '@/domain/agentswarm/models';
 import { useOwnedBots } from '@/pages/Workspace/hooks/useOwnedBots';
@@ -69,7 +69,10 @@ export function AgentComputePanel({
 
   const emptyDraft = (): ComputeDraft => ({
     goal: '',
-    refs: [createNewAgentRef({ kind: 'bot' })],
+    // No seeded roster entry: a blank agent the operator never asked for is one
+    // they have to remove before describing the run. The form shows its own
+    // empty state instead.
+    refs: [],
     // Default to the Bot this conversation is with: the run then inherits the
     // identity the user is already talking to, instead of forcing a choice.
     identityBotId: defaultIdentityBotId ?? undefined,
@@ -194,7 +197,7 @@ export function AgentComputePanel({
             </h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
               {view === 'draft'
-                ? '根据工作目标定义执行 Agent，启动多个容器协同批量计算。'
+                ? '自动拆分任务、调度多个Agent 并行计算，并汇总结果。'
                 : '查看每次运行的状态、执行 Agent 与最终结果。'}
             </p>
           </div>

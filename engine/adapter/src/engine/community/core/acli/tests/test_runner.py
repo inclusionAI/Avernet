@@ -7,12 +7,14 @@ what reaches the process — the part a shell-free design is meant to guarantee
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import os
 import sys
 import time
 from pathlib import Path
 
 import pytest
+from engine.community.config import ACLI_DEFAULT_CLI_ALIASES
 from engine.community.core.acli.runner import (
     AcliError,
     AcliRunner,
@@ -38,6 +40,24 @@ async def test_install_runs_fixed_argv_under_persisted_home(fake_acli, install_d
     home = acli_home_for(Path(install_dir))
     assert call["home"] == str(home)
     assert home.is_dir()
+
+
+@pytest.mark.parametrize("action", ["install", "remove"])
+async def test_market_mutation_waits_for_bundle_lock(fake_acli, monkeypatch, tmp_path, action):
+    runner, calls = fake_acli
+    lock = tmp_path / "market.lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(lock))
+    with lock.open("w") as packer:
+        fcntl.flock(packer, fcntl.LOCK_EX)
+        operation = asyncio.create_task(getattr(runner, action)("deepinsight-cli"))
+        try:
+            await asyncio.sleep(0.15)
+            assert not calls()
+            assert not operation.done()
+        finally:
+            fcntl.flock(packer, fcntl.LOCK_UN)
+            await asyncio.wait_for(operation, 3)
+    assert len(calls()) == 1
 
 
 async def test_install_failure_carries_masked_acli_error(fake_acli, install_dir, monkeypatch):
@@ -191,6 +211,42 @@ async def test_list_tools_describes_every_installed_tool(fake_acli, install_dir,
 
     assert [(t.name, t.command) for t in tools] == [("yuntu-cli", ""), ("deepinsight-cli", "di")]
     assert [c["args"] for c in calls()] == [["tool", "list", "--json"]]
+
+
+async def test_inventory_lists_only_executable_default_entries(fake_acli, install_dir, tmp_path, monkeypatch):
+    fake, _ = fake_acli
+    default_bin = tmp_path / "agentclaw-default" / "bin"
+    runner = AcliRunner(
+        environ=os.environ, install_dir=install_dir, executable=fake.executable,
+        default_bin_dir=str(default_bin), default_cli_aliases=ACLI_DEFAULT_CLI_ALIASES,
+    )
+    monkeypatch.setenv("FAKE_ACLI_INSTALLED", "market-cli")
+    assert [tool.name for tool in await runner.list_tools()] == ["market-cli"]
+    assert not default_bin.exists()
+
+    default_bin.mkdir(parents=True)
+    dataphin = default_bin / "dataphin"
+    dataphin.write_text("default executable")
+    dataphin.chmod(0o755)
+    baked = tmp_path / "agentclaw-defaults" / "di"
+    baked.parent.mkdir()
+    baked.write_text("baked executable")
+    baked.chmod(0o755)
+    (default_bin / "di").symlink_to(baked)
+    (default_bin / "broken").symlink_to(default_bin / "absent")
+    (default_bin / "readme").write_text("not executable")
+    (default_bin / "directory").mkdir()
+    (default_bin / "bad code").symlink_to(baked)
+
+    assert [(tool.name, tool.command, tool.source) for tool in await runner.list_tools()] == [
+        ("market-cli", "", "market"),
+        ("dataphin", "dataphin", "default"),
+        ("deepinsight-cli", "di", "default"),
+    ]
+    monkeypatch.setenv("FAKE_ACLI_INSTALLED", "deepinsight-cli:di")
+    assert [(tool.name, tool.source) for tool in await runner.list_tools()] == [
+        ("deepinsight-cli", "market"), ("dataphin", "default"),
+    ]
 
 
 async def test_a_failed_listing_is_list_failed(fake_acli, install_dir, monkeypatch):
@@ -364,3 +420,64 @@ async def test_kill_group_tolerates_gone_and_unreapable_processes(monkeypatch):
     monkeypatch.setattr("engine.community.core.acli.runner._REAP_TIMEOUT_SECONDS", 0.1)
 
     await AcliRunner._kill_group(_StuckProcess())
+
+
+async def test_legacy_ledger_is_visible_but_is_never_used_for_mutation(tmp_path):
+    local_dir = tmp_path / "local" / "bin"
+    legacy_dir = tmp_path / "legacy" / "bin"
+    legacy_tools = acli_home_for(legacy_dir) / ".acli" / "tools"
+    legacy_tools.mkdir(parents=True)
+    log = tmp_path / "calls"
+    script = tmp_path / "acli"
+    script.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "home = Path(os.environ['HOME'])\n"
+        "assert os.environ['ACLI_HOME'] == str(home)\n"
+        f"with Path({str(log)!r}).open('a') as trace:\n"
+        "    trace.write(f'{home.parent.name}:{sys.argv[1:3]}\\n')\n"
+        "tools = [{'name': 'legacy-cli'}, {'name': 'dataphin'}] if home.parent.name == 'legacy' else []\n"
+        "print(json.dumps({'success': True, 'tools': tools}))\n"
+    )
+    script.chmod(0o755)
+    default_bin = tmp_path / "default" / "bin"
+    default_bin.mkdir(parents=True)
+    (default_bin / "dataphin").touch(mode=0o755)
+    runner = AcliRunner(
+        environ=os.environ, install_dir=str(local_dir), legacy_install_dir=str(legacy_dir),
+        executable=str(script), default_bin_dir=str(default_bin),
+    )
+
+    assert [(tool.name, tool.source) for tool in await runner.list_tools()] == [
+        ("dataphin", "default"), ("legacy-cli", "market"),
+    ]
+    assert await runner.find_installed("legacy-cli", failure_code="uninstall_failed") is None
+    await runner.remove("legacy-cli")
+
+    assert log.read_text().splitlines() == [
+        "local:['tool', 'list']", "legacy:['tool', 'list']",
+        "local:['tool', 'list']", "local:['tool', 'uninstall']",
+    ]
+
+
+async def test_change_lock_reports_open_failure(tmp_path, monkeypatch):
+    path = tmp_path / "missing" / "market.lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(path))
+
+    with pytest.raises(AcliError, match="cannot open CLI bundle lock") as caught:
+        async with AcliRunner.change_lock("install_failed"):
+            pytest.fail("lock acquired without an existing parent")
+    assert caught.value.code == "install_failed"
+
+
+async def test_change_lock_times_out_when_held_by_another_writer(tmp_path, monkeypatch):
+    path = tmp_path / "market.lock"
+    monkeypatch.setattr("engine.community.core.acli.runner.CLI_BUNDLE_LOCK", str(path))
+    monkeypatch.setattr("engine.community.core.acli.runner.CHANGE_TIMEOUT_SECONDS", 0)
+    with path.open("wb") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        with pytest.raises(AcliError, match="timed out") as caught:
+            async with AcliRunner.change_lock("install_failed"):
+                pytest.fail("lock acquired while another writer held it")
+    assert caught.value.code == "timeout"

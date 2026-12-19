@@ -1,3 +1,5 @@
+import { usesLocalCodingSessionSearch } from '@/domain/conversation/codingSessionSearch';
+import { archiveCountLabel } from '@/domain/conversation/sessionArchiveVisibility';
 import { getCapabilities } from '@/capabilities';
 import type {
   CodingBotSessionArchiveItem,
@@ -47,6 +49,9 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
   const selectedBot = store.selectedBotId === botId && store.selectedSection === view.section;
   const archiveHost =
     view.bot.isAgentCodingBot === true ? getCapabilities().getCodingBotConversationHost().value?.sessionArchive : null;
+  const shortcut = sessions.archives?.shortcut;
+  const archiveCount = archiveHost && shortcut?.botId === botId
+    ? archiveCountLabel(shortcut.counts[origin], shortcut.hasMore) : undefined;
   const archiveEnabled = view.bot.isAgentCodingBot === true && selectedBot;
   const archiveState = archiveEnabled && archiveHost ? cache?.sessionArchives ?? emptySessionArchives() : undefined;
   const sessionArchiveActions =
@@ -115,21 +120,37 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
       sessions={visibleSessions}
       others={othersArea}
       sessionArchives={archiveState}
+      archiveCount={archiveCount}
       sessionArchiveActions={sessionArchiveActions}
       flatCodingSharedSessions={flatCodingSharedSessions}
       onToggle={() => sessions.toggleBot(botId, view.section)}
       onOriginChange={(next) =>
         store.setManagedBotOrigin(botId, next, { supportsScopesOutsideMine: archiveEnabled === true })
       }
-      onScopeChange={(next) => store.setManagedBotScope(botId, next)}
+      onScopeChange={(next) => {
+        if (next === 'archived' || scope === 'archived') store.setCodingSessionKeyFilter(botId, '');
+        if (next === 'archived' && !selectedBot && archiveHost && cache?.sessionArchives &&
+            !cache.sessionArchives.operationIds.length && !cache.sessionArchives.isSubmitting) {
+          store.setManagedBotCache(botId, { ...cache, sessionArchives: undefined });
+        }
+        store.setManagedBotScope(botId, next);
+        if (next === 'archived' && !selectedBot && archiveHost) {
+          store.selectConversation({ botId, section: view.section, origin, scope: next, sessionId: null, friendUserId: null });
+        }
+      }}
       onSearchSession={(nextKey) => {
-        // 提交只落该 Bot 的过滤并展开其列表(mine/others 均按新条件重拉);不制造主舞台选中。
-        store.setSessionKeyFilter(botId, nextKey);
-        store.setExpandedBot(botId, true);
+        if (usesLocalCodingSessionSearch(view, scope)) {
+          store.setCodingSessionKeyFilter(botId, nextKey);
+        } else {
+          store.setSessionKeyFilter(botId, nextKey);
+          store.setExpandedBot(botId, true);
+        }
       }}
       createSessionPending={sessions.isCreatingSession(botId)}
-      onCreateSession={() => void sessions.createSession(botId)}
-      onSelectSession={(sessionId) => sessions.selectMineSession(botId, sessionId)}
+      onCreateSession={() => void sessions.createSession(botId, view.section)}
+      onSelectSession={(sessionId) =>
+        sessions.selectMineSession(botId, sessionId, view.section === 'team' ? 'team' : 'managed')
+      }
       onLoadMore={() => void sessions.loadMoreSessions(botId, view.section, scope)}
       onToggleFavorite={
         hideCodingSessionActions
@@ -182,7 +203,7 @@ export function FriendItem({
         store.setSessionKeyFilter(botId, nextKey);
         store.setExpandedBot(botId, true);
       }}
-      onCreateSession={() => void sessions.createSession(botId)}
+      onCreateSession={() => void sessions.createSession(botId, 'friend')}
       onSelectSession={(sessionId) => sessions.selectFriendBotSession(botId, sessionId)}
       onLoadMore={() => void sessions.loadMoreSessions(botId, 'friend', scope)}
       onToggleFavorite={(sessionId) => void sessions.favorites.toggleFavorite(botId, 'friend', sessionId)}

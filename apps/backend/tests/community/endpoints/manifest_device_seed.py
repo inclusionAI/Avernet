@@ -1,12 +1,19 @@
 """Device reads for Manifest endpoint cases with an unprovisioned test bot."""
 
+from agentclaw.community.core.devices.services.device_context import DeviceContext
+from agentclaw.community.core.devices.services.device_filesystem import (
+    DeviceFileSystem,
+)
 from agentclaw.community.core.services.identity import IdentityService
 from agentclaw.community.core.services.resource_file_service import ResourceFileService
 from tests.community.framework import bind_overrides
 
 
-async def _empty_files(_self, *_args, **_kwargs):
-    return ()
+class _EmptyWorkspace(DeviceFileSystem):
+    """The workspace exists and lists successfully with no entries."""
+
+    async def list_dir(self, _path: str, *, recursive: bool = False) -> list[dict]:
+        return []
 
 
 async def _empty_identity_contents(_self, *_args, **_kwargs) -> dict[str, str]:
@@ -21,7 +28,33 @@ def seed_empty_identity(world) -> None:
 
 def seed_empty_manifest_device(world) -> None:
     seed_empty_identity(world)
-    bind_overrides(world, ResourceFileService, {"list_entries": _empty_files})
+    workspace = _EmptyWorkspace()
+
+    def resolve_workspace_io(
+        _service,
+        *,
+        entity_id: str,
+        bot_id: str,
+        **_kwargs,
+    ) -> tuple[DeviceContext, DeviceFileSystem]:
+        context = DeviceContext(
+            provider="local",
+            conn_info={},
+            binding_id=0,
+            bot_id=bot_id,
+            user_id=entity_id,
+        )
+        return context, workspace
+
+    async def list_entries(service, **kwargs):
+        kwargs.setdefault("device_fs", workspace)
+        return await ResourceFileService.list_entries(service, **kwargs)
+
+    bind_overrides(
+        world,
+        ResourceFileService,
+        {"list_entries": list_entries, "resolve_workspace_io": resolve_workspace_io},
+    )
 
 
 def seed_empty_default_scope(world, engine_type: str) -> None:

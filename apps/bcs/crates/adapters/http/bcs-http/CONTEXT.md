@@ -2,12 +2,11 @@
 
 ## Direct chat empty-input rejection (v1)
 
-POST /bots/{id}/chat-async and its named Provider/Bot alias retain caller
+`POST /bots/{id}/chat-async` retains caller
 credential authentication before application admission. The real direct-chat
 service rejects message="" with InvalidOperation; the existing HTTP mapping is
 400 and the chat digest records success=false/status_code=400, not acceptance.
-The UUID route retains {error,status}; the named alias retains its existing
-sanitized "Chat admission failed" error body. No Run is returned or admitted.
+The response contains `{error,status}`. No Run is returned or admitted.
 The text-only DTO has no attachment field. Nonempty text is passed unchanged,
 including whitespace-only text. Other attachment-capable routes are unchanged.
 
@@ -156,7 +155,7 @@ service. Memory-only test servers may omit this durable capability and return
 Versioned A2A registration and Card management are owned by `bcs-api-http` at
 `/api/v1/collaboration/a2a/` and is not mounted in this adapter. Legacy root
 `/a2a/...` paths retain their bare success objects and v0.1 error shape.
-Chat and run controls remain on the legacy root routes.
+Bot-ID chat and run controls remain on the legacy root routes.
 Both management adapters reuse the same application capabilities and Provider-admin credentials;
 V1 wraps results in its standard envelope through a dedicated application facade.
 Remote AgentCard interface URLs and persistence are unchanged.
@@ -169,8 +168,10 @@ provider_bot_ref and returns items (zero or one), scoped by Provider credentials
 Public registration requires provider_bot_ref, returns it alongside bot_id, and permits
 duplicate Card display names. Owners remain required. Old source_agent_id is rejected.
 Old name-management URLs are not aliased; no versions or PATCH endpoint exists.
-Provider-name registration also requires/returns provider_bot_ref. Chat uses
-`/a2a/providers/{provider_name}/bots/{provider_bot_ref}/chat-async`; it does not resolve Card.name.
+Provider-name registration also requires/returns provider_bot_ref. To start an ordinary
+Bot chat, use `POST /bots/{id}/chat-async` with the registered Bot ID and caller Bot
+credentials. Organization administrators cannot submit or look up chat runs through
+the organization management API.
 
 `GET /bots/{id}/agent-card` calls the same authorized Bot detail use case and
 returns the registered source Card, or 404 for a legacy Bot. It does not advertise
@@ -221,3 +222,31 @@ facade remains available to existing clients. Its [request DTOs](../../../contra
 still validate the optional string fields `from_actor`, `actor_kind`, `message`
 and the unsigned `page`/`page_size` query parameters; these fields do not
 select the legacy caller or enable pagination.
+
+## Chat A2A gray policy
+
+`GET /admin/chat-a2a-gray/{scene}/policy` returns the selected scene’s static
+`mode`, active `bot_uuids`, and `source`. A cached override also includes
+`updated_by` and `updated_at_ms`. The scene is `direct_a2a` or `group`.
+Authenticated Humans can inspect either policy. `PUT` and `DELETE` on
+`/admin/chat-a2a-gray/{scene}/bots` require the authenticated staff number
+in `[chat_a2a_gray].operator_staff_nos`. An empty or omitted list makes both
+policies read-only. These routes authenticate the Human login independently of any accompanying machine credentials.
+
+Each scene has an independent `disable`, `gray`, or `all` mode in static
+configuration. Configure `[chat_a2a_gray.direct_a2a]` and
+`[chat_a2a_gray.group]` with `mode` and a fallback `bot_uuids` array.
+If the `direct_a2a` table is present it supplies both fields. Otherwise the
+flat `mode` and `bot_uuids` in `[chat_a2a_gray]` continue to govern direct
+chat. An omitted `group` table defaults to `disable` and an empty list.
+
+With `[chat_a2a_gateway]` configured, `POST /bots/{id}/chat-async` applies
+`direct_a2a` regardless of `X-BCS-Client`. Group operators can manage their list
+independently while ordinary group deliveries remain on the legacy transport.
+See [routing and queue recovery](../../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing).
+
+`PUT` accepts `{"bot_uuids":["target-bot"]}` and replaces only the selected
+scene’s override. `DELETE` restores its static fallback. Group uses a separate
+cache key. During a rolling upgrade the scene-specific paths are served only by
+updated instances. Upgrade config readers before distributing new scene tables
+to instances sharing a config.

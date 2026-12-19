@@ -121,15 +121,6 @@ export const defaultCapabilities: AppCapabilities = {
   // 守卫（阿里云形态 spaces=false 时 SpaceAdmin 页 replace 回落 /ticket-center），不在运行期重定向。
   // 返回 null。internal overlay 仍显式 override 为 null 作为防御性回归护栏（见 src/extensions/internal.ts）。
   getRuntimeRouteRedirect: () => ({ status: 'available', value: null }),
-  getBotHealthCapability: () => ({
-    status: 'available',
-    value: {
-      dimensions: ['configuration'],
-      showRadar: false,
-      showLogDetails: false,
-      showRawSnapshot: false,
-    },
-  }),
   getCurrentOpenApiUserId: (context) => {
     const normalized = normalizeOpenApiUserId(context?.activeIdentityId);
     if (!normalized) return unsupported(undefined, '缺少当前用户身份');
@@ -276,6 +267,9 @@ export const defaultCapabilities: AppCapabilities = {
   // Open Core / 阿里云不具备内部 SkillCenter 与能力工坊产品入口，只展示用户自己的 Skill。
   getBotSkillPickerSources: () => ({ status: 'available', value: ['mine'] }),
   getBotSkillPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
+  // Open Core 无内部 MCP/CLI 市场门户，弹窗卡片不渲染外部详情链接（internal overlay 注入）。
+  getBotMcpPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
+  getBotCliPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
   getBotEditorPanels: () => ({ status: 'available', value: [] }),
   getConversationComposer: () => ({ status: 'available', value: null }),
   getUserMessagePresentation: () => ({ status: 'available', value: null }),
@@ -404,5 +398,6 @@ export const defaultCapabilities: AppCapabilities = {
     markElementReady: () => {},
     markStreamBodyRoot: () => {},
     markStreamPhase: () => {},
+    markBodyRenderComplete: () => {},
   },
 };

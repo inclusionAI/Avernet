@@ -18,7 +18,6 @@
 use std::collections::HashSet;
 use std::io::ErrorKind;
 use std::io::Write;
-use std::path::Path;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -45,7 +44,13 @@ pub(super) struct StoredBotProfile {
     pub(super) record: PersistedCapabilities,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) avatar_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) agent_card: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "is_zero_revision")]
+    pub(super) agent_card_revision: u64,
 }
+
+fn is_zero_revision(value: &u64) -> bool { *value == 0 }
 
 /// Live registry projection used by the profile writes and reads.
 /// Tombstone and file-backed identities have no snapshot.
@@ -207,13 +212,15 @@ impl MemoryBotRepo {
         };
         drop(bots);
         let avatar_url = match avatar {
-            AvatarChange::Keep => existing.and_then(|stored| stored.avatar_url),
+            AvatarChange::Keep => existing.as_ref().and_then(|stored| stored.avatar_url.clone()),
             AvatarChange::Clear => None,
             AvatarChange::Set(url) => Some(url.clone()),
         };
         let stored = StoredBotProfile {
             record: self.capabilities_record(bot_id, caps, created_by, registration_env).await?,
             avatar_url,
+            agent_card: existing.as_ref().and_then(|stored| stored.agent_card.clone()),
+            agent_card_revision: existing.as_ref().map_or(0, |stored| stored.agent_card_revision),
         };
         self.write_stored_profile(bot_id, &stored).await
     }
@@ -289,7 +296,13 @@ impl MemoryBotRepo {
             .await?;
         record.agent_code = agent_code;
         record.agent_token = agent_token;
-        let stored = StoredBotProfile { record, avatar_url };
+        let revision = stored_existing.as_ref().map_or(0, |stored| stored.agent_card_revision);
+        let agent_card = update.agent_card.clone()
+            .or_else(|| stored_existing.as_ref().and_then(|stored| stored.agent_card.clone()));
+        let agent_card_revision = if update.agent_card.is_some() {
+            revision.checked_add(1).ok_or_else(|| ServiceError::InternalError("Card revision overflow".into()))?
+        } else { revision };
+        let stored = StoredBotProfile { record, avatar_url, agent_card, agent_card_revision };
 
         // 先完成可失败的文件写入，再发布内存值。
         self.write_stored_profile(bot_id, &stored).await?;
@@ -353,6 +366,7 @@ impl MemoryBotRepo {
                         snapshot.registration_env)
                     .await?,
                 avatar_url: None,
+                agent_card: None, agent_card_revision: 0,
             },
             (None, None) => return Ok(ProfileWrite::Missing),
         };
@@ -426,16 +440,6 @@ impl MemoryBotRepo {
             actor_kind: bot.actor_kind.clone(),
         })
     }
-}
-
-/// Read only the stored avatar from a record file, tolerating absent or
-/// unreadable files: avatar preservation must never block an ordinary
-/// attribute write that today also tolerates unreadable records.
-pub(super) async fn stored_avatar_at(path: &Path) -> Option<String> {
-    let content = fs::read_to_string(path).await.ok()?;
-    serde_json::from_str::<StoredBotProfile>(&content)
-        .ok()
-        .and_then(|stored| stored.avatar_url)
 }
 
 #[cfg(test)]

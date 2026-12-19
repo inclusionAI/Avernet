@@ -54,9 +54,12 @@ def render_stage_task_input(
     execution_context: str = "",
 ) -> str:
     """Render actual declared dependencies and this Stage's frozen conditions."""
+    task_description = "\n".join(
+        part for part in (spec.stage_instruction, content) if part
+    )
     lines = [
         "你的任务描述：",
-        content,
+        task_description,
         f"当前节点：{stage.name}",
         f"stage_rollout_id：{stage.stage_rollout_id}",
         f"need_manual_review={str(spec.need_manual_review).lower()}",

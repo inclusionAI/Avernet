@@ -6,7 +6,7 @@ use bcs_service_api::{
     BotPagedListCommand, BotQueryByIdsCommand, BotQueryService, BotRegistryCoreService,
     BotRuntimeConnectCommand, BotRuntimeConnectionService, BotRuntimeDisconnectCommand,
     BotRuntimeStatusCommand, BotStatusUpdateCommand, BotUseCaseError, BotVisibilityCommand,
-    BotVisibilityQueryCommand, ConnectError, FriendCoreService, ProviderAuthMode,
+    BotVisibilityQueryCommand, ConnectError, ProviderAuthMode,
     AuthorizedOrganizationPair, OrganizationCandidateBot, OrganizationCandidateQuery,
     OrganizationCoreService, ProviderBotBindingRepoPort, ProviderBotCoreService,
     ProviderCoreService, ProviderCredentialRepoPort, ProviderRepoPort, RegisterProviderBotParams,
@@ -55,14 +55,14 @@ impl RegistryFixture {
         // 删除/配置/状态 consult the authority hook
         // (row 28 family); the lazy chain is seeded
         // per test via `seed_owner`.
-        Bot::new(registry)
+        Bot::new(registry, Arc::new(StaticEdgeGrantRepo::default()))
             .with_bot_core(self.registry.clone())
             .with_bot_authority(self.authority.clone())
     }
 
     fn service_with_friends(&self, friends: Vec<(&str, &str)>) -> Bot {
         let registry: Arc<dyn BotRegistryCoreService> = self.registry.clone();
-        Bot::new_with_friend(registry, Arc::new(StaticFriendCoreService::new(friends)))
+        Bot::new(registry, Arc::new(StaticEdgeGrantRepo::new(friends)))
             .with_bot_authority(self.authority.clone())
     }
 
@@ -116,7 +116,7 @@ impl ProviderRegistryFixture {
 
     fn service(&self) -> Bot {
         let registry: Arc<dyn BotRegistryCoreService> = self.registry.clone();
-        Bot::new(registry)
+        Bot::new(registry, Arc::new(StaticEdgeGrantRepo::default()))
             .with_bot_core(self.registry.clone())
             .with_bot_authority(self.authority.clone())
     }
@@ -215,57 +215,90 @@ fn organization_member_auth(provider: &OrganizationProviderFixture) -> Organizat
 }
 
 #[derive(Default)]
-struct StaticFriendCoreService {
+struct StaticEdgeGrantRepo {
+    peer_batches: std::sync::Mutex<Vec<Vec<String>>>,
     friends: HashSet<(String, String)>,
 }
 
-impl StaticFriendCoreService {
+impl StaticEdgeGrantRepo {
     fn new(friends: Vec<(&str, &str)>) -> Self {
         Self {
             friends: friends
                 .into_iter()
                 .map(|(a, b)| ordered_pair(a, b))
                 .collect(),
+            ..Default::default()
         }
     }
 }
 
 #[async_trait::async_trait]
-impl FriendCoreService for StaticFriendCoreService {
-    async fn list_friends(&self, bot_id: &str) -> Vec<String> {
-        self.friends
+impl bcs_service_api::port::repo::EdgeGrantRepoPort for StaticEdgeGrantRepo {
+    async fn list_active_grants(
+        &self,
+        _: &str,
+        _: &str,
+        _: &str,
+    ) -> Vec<bcs_domain::edge_permission::EdgeGrant> {
+        Vec::new()
+    }
+
+    async fn is_authorized(&self, _: &str, _: &str, _: &str) -> bool {
+        false
+    }
+
+    async fn find_friend_peers(
+        &self,
+        actor: &str,
+        _: &str,
+        peer_ids: &[String],
+    ) -> ServiceResult<HashSet<String>> {
+        self.peer_batches.lock().unwrap().push(peer_ids.to_vec());
+        Ok(peer_ids
+            .iter()
+            .filter(|peer| self.friends.contains(&ordered_pair(actor, peer)))
+            .cloned()
+            .collect())
+    }
+
+    async fn list_friends(&self, actor: &str, _: &str) -> ServiceResult<Vec<String>> {
+        Ok(self
+            .friends
             .iter()
             .filter_map(|(a, b)| {
-                if a == bot_id {
+                if a == actor {
                     Some(b.clone())
-                } else if b == bot_id {
+                } else if b == actor {
                     Some(a.clone())
                 } else {
                     None
                 }
             })
-            .collect()
+            .collect())
     }
 
-    async fn are_friends(&self, bot_a: &str, bot_b: &str) -> bool {
-        self.friends.contains(&ordered_pair(bot_a, bot_b))
+    async fn list_friends_paginated(
+        &self,
+        _: &str,
+        _: &str,
+        _: bcs_service_api::port::repo::edge_grant::FriendListQuery,
+    ) -> ServiceResult<bcs_service_api::port::repo::edge_grant::FriendIdsPage> {
+        unimplemented!()
     }
 
-    async fn are_all_friends(&self, bot_id: &str, others: &[String]) -> ServiceResult<()> {
-        for other in others {
-            if !self.are_friends(bot_id, other).await {
-                return Err(ServiceError::NotFriends(vec![other.clone()]));
-            }
-        }
+    async fn insert_grant(
+        &self,
+        _: bcs_domain::edge_permission::EdgeGrant,
+    ) -> ServiceResult<u64> {
+        Ok(1)
+    }
+
+    async fn revoke_grant(&self, _: u64, _: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn add_friendship(&self, _bot_a: &str, _bot_b: &str) -> ServiceResult<()> {
-        Ok(())
-    }
-
-    async fn remove_all_friendships(&self, _bot_id: &str) -> ServiceResult<usize> {
-        Ok(0)
+    async fn get_default_profile_id(&self, _: &str, _: &str) -> Option<u64> {
+        None
     }
 }
 

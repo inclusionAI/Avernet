@@ -3,7 +3,8 @@ tests: the worker drains within its grace window; over-grace slices are
 released to a reclaimable dispatch state through the existing D34 slice_lost
 cooperative path, never cancelled mid-persist. The breaker trips OPEN on
 consecutive upstream failures, expires to a probe window, and while OPEN
-the runtime fails fast without constructing a subagent. Real _TestDB for
+the runtime waits it out for a bounded window and then sheds the attempt
+without constructing a subagent. Real _TestDB for
 the end-to-end drain runs, hand-fakes only — no MagicMock.
 """
 from __future__ import annotations
@@ -93,6 +94,45 @@ class TestUpstreamBreaker:
         assert breaker.state is BreakerState.OPEN
         assert breaker.consecutive_failures == 1
 
+    def test_last_failure_reason_records_what_opened_the_breaker(self):
+        """The breaker reports the cause, so a shed execution can name it.
+
+        Without this an operator sees only ``upstream_breaker_open`` and has to
+        replay logs to learn whether the persona timed out, the chat was
+        refused, or the database died.
+        """
+        breaker = UpstreamBreaker(failure_threshold=2, open_seconds=60.0)
+        assert breaker.last_failure_reason is None
+
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_failure(101.0, "RuntimeError: gateway 503")
+
+        assert breaker.state is BreakerState.OPEN
+        assert breaker.last_failure_reason == "RuntimeError: gateway 503"
+
+    def test_last_failure_reason_survives_the_probe_reopen(self):
+        """A probe failure re-opens and must update the reason, not keep a stale one."""
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_failure(161.0, "DatabaseError: record changed")
+
+        assert breaker.last_failure_reason == "DatabaseError: record changed"
+
+    def test_success_clears_the_recorded_reason(self):
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0, "timeout")
+        breaker.record_success()
+
+        assert breaker.last_failure_reason is None
+
+    def test_reason_is_optional_for_existing_callers(self):
+        """Callers that record only the fact of a failure still work."""
+        breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+        breaker.record_failure(100.0)
+
+        assert breaker.state is BreakerState.OPEN
+        assert breaker.last_failure_reason is None
+
 
 # ---------------------------------------------------------------------------
 # Breaker + runtime integration (12.5). max_width=1 keeps pool processing
@@ -115,6 +155,27 @@ class _RaisingSubagent:
 
     async def run_task(self, envelope) -> dm.SubagentResult:
         raise RuntimeError("llm down")
+
+
+class _TimingOutSubagent:
+    """Hangs past the per-task timeout — the failure mode a slow persona boot
+    produces, and the one that trips the breaker in practice."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    async def setup(self) -> None:
+        return None
+
+    async def teardown(self) -> None:
+        return None
+
+    async def halt(self) -> None:
+        return None
+
+    async def run_task(self, envelope) -> dm.SubagentResult:
+        await asyncio.sleep(60.0)
+        raise AssertionError("unreachable: the boundary timeout must win")
 
 
 class _FlakySubagent:
@@ -178,13 +239,21 @@ def _env_for(name: str) -> dm.TaskEnvelope:
 
 class TestBreakerRuntimeIntegration:
 
-    def test_open_breaker_fails_fast_without_constructing_subagent(self):
+    def test_open_breaker_waits_then_sheds_without_constructing_subagent(self):
+        """An OPEN breaker is waited out, not shed on sight.
+
+        The breaker opens on ordinary concurrency bursts, so an attempt parks
+        for up to ``breaker_wait_max_seconds`` and only then falls back to the
+        original fail-fast shed. This pins that order with a short wait bound.
+        """
         async def main():
             factory = _CountingFactory(_RaisingSubagent)
             breaker = UpstreamBreaker(failure_threshold=2, open_seconds=60.0)
             rt = SubagentRuntime(
                 factory=factory, max_width=1, max_attempts=1,
                 upstream_breaker=breaker,
+                breaker_wait_interval=0.01,
+                breaker_wait_max_seconds=0.05,
             )
             run = _flat_run()
             # Spawn after start(): max_width=1 bounds the queue too, and an
@@ -215,13 +284,48 @@ class TestBreakerRuntimeIntegration:
         # The OPEN breaker fails the third execution before any subagent is
         # constructed — no attempt cycle against the dead upstream.
         assert third["status"] is dm.AgentStatus.FAILED
-        assert third["error"] == "upstream_breaker_open"
+        # The shed error carries the cause that opened the breaker ("llm down"
+        # from the two prior failures), so the report alone explains itself.
+        assert third["error"] == "upstream_breaker_open: llm down"
         assert third["attempts"] == 1
 
         assert breaker.state is BreakerState.OPEN
         assert factory.creates.get("a1") == 1
         assert factory.creates.get("a2") == 1
         assert "a3" not in factory.creates
+
+    def test_breaker_shed_names_a_timeout_as_the_cause(self):
+        """The observed production failure: slow persona boots time out until
+        the breaker opens, and every later run reports only
+        ``upstream_breaker_open``. The shed error must name the timeout, so the
+        run report answers "why" without a log replay.
+        """
+
+        async def main():
+            breaker = UpstreamBreaker(failure_threshold=1, open_seconds=60.0)
+            rt = SubagentRuntime(
+                factory=_CountingFactory(_TimingOutSubagent), max_width=1,
+                max_attempts=1, per_task_timeout=0.05,
+                upstream_breaker=breaker,
+                breaker_wait_interval=0.01,
+                breaker_wait_max_seconds=0.05,
+            )
+            run = _flat_run()
+            await rt.start()
+            first = await rt.spawn(run, _env_for("a1"))
+            second = await rt.spawn(run, _env_for("a2"))
+            try:
+                completions = await rt.wait_for_completions(timeout=10.0)
+            finally:
+                await rt.stop()
+            return first, second, completions
+
+        first, second, completions = asyncio.run(main())
+
+        by_agent = {c["agent_id"]: c for c in completions}
+        assert by_agent[first]["error"] == "timeout"
+        assert by_agent[second]["status"] is dm.AgentStatus.FAILED
+        assert by_agent[second]["error"] == "upstream_breaker_open: timeout"
 
     def test_probe_success_closes_breaker_through_runtime(self):
         async def main():
@@ -296,6 +400,10 @@ class DrainDispatchRepo:
         self.fails: list = []
         self.reschedules: list = []
         self.claim_ticks = 0
+        # How many times each run was handed to the worker. Stays 1 per run:
+        # the claim predicate only matches READY rows, so a dispatch already
+        # taken is never taken again on a later tick.
+        self.claimed_runs: list = []
         self.pending = pending
 
     def enqueue_dispatch(self, dispatch: dict) -> None:
@@ -310,7 +418,11 @@ class DrainDispatchRepo:
     def claim_batch(self, worker_id, tenant_filter, limit, lease_seconds):
         self.claim_ticks += 1
         claimed, self._dispatches = self._dispatches[:limit], []
+        self.claimed_runs.extend(d["run_id"] for d in claimed)
         return claimed
+
+    def claims_of(self, run_id: str) -> int:
+        return self.claimed_runs.count(run_id)
 
     def renew_lease(self, run_id, tenant, worker_id, lease_seconds, claim_epoch):
         self.leases.append((run_id, claim_epoch))
@@ -440,7 +552,12 @@ class TestWorkerDrain:
         # cancelled mid-slice and no dispatch was dropped on the floor.
         assert worker._task.done() and not worker._task.cancelled()
         assert repo.fails == []
-        assert repo.claim_ticks == 1
+        # The poll loop keeps ticking while a slice runs (run_once hands the
+        # dispatch off instead of awaiting it), so claim_ticks counts empty
+        # polls as well as the claiming one. What matters is that nothing was
+        # claimed twice: the claim predicate only matches READY rows.
+        assert repo.claim_ticks >= 1
+        assert repo.claims_of("drain-run-1") == 1
 
     def test_heartbeats_renew_while_draining(self):
         async def main():
@@ -532,10 +649,18 @@ class TestRealHandlerDrain:
         # non-terminal for its whole 10s budget, so grace cannot cover it.
         # Grace 0.4 keeps the abort join (min(grace, 5s)) above the wait
         # loop's 0.25s lost-check chunk, so the unwind stays cooperative.
+        wait_started = asyncio.Event()
+
+        class ObservedWaitProvider(RepeatingLLMProvider):
+            async def complete(self, request):
+                response = await super().complete(request)
+                wait_started.set()
+                return response
+
         env = _build_env(
             real_db, [], FakeFactory(),
             config=_real_drain_config(grace=0.4),
-            llm=RepeatingLLMProvider(_wait_decision("ghost")),
+            llm=ObservedWaitProvider(_wait_decision("ghost")),
         )
         run = _mk_run()
         _spin_ref(env, run)
@@ -547,9 +672,12 @@ class TestRealHandlerDrain:
                 config=env.cfg, handler=env.handler, dispatch_repo=env.dispatch_repo,
             )
             await worker.startup()
-            await asyncio.sleep(0.08)   # the real slice is mid-loop
-            start = time.monotonic()
-            await worker.shutdown()
+            try:
+                # Do not charge dispatch startup to the drain budget.
+                await asyncio.wait_for(wait_started.wait(), timeout=30.0)
+            finally:
+                start = time.monotonic()
+                await worker.shutdown()
             return time.monotonic() - start
 
         elapsed = asyncio.run(main())

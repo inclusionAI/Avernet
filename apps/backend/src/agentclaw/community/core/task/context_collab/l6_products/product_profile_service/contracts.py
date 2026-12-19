@@ -1,5 +1,9 @@
 """Seven-method product Service API; progress ingress is a separate L5 capability."""
 
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
 from abc import abstractmethod
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -12,6 +16,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ClarificationRecord,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfile,
     ProductProfileStatus,
@@ -19,6 +26,14 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile im
 )
 from agentclaw.community.core.task.context_collab.l6_products.profile_record import (
     ProductProfileRecord,
+)
+
+
+from ..collaboration_dsl.options import CollaborationOptions
+from ..collaboration_dsl.definition import DslProductProfile
+from ...l4_context_primitives.collaboration_collet import CollaborationCollet
+from ...l6_products.collaboration_runtime.views import (
+    CollaborationStageDetails,
 )
 
 
@@ -35,6 +50,15 @@ class ReviewApprovalResult:
 
 
 @dataclass(frozen=True)
+class ProductShutdownResult:
+    """The bounded result of one explicit whole-runtime stop request."""
+
+    stopped: bool
+    collet_rollout_id: int | None
+    message: str = ""
+
+
+@dataclass(frozen=True)
 class StageRolloutDetails:
     stage_rollout_id: int
     session_id: str
@@ -47,9 +71,14 @@ class StageRolloutDetails:
 
 @runtime_checkable
 class ProductProfileServiceProtocol(Protocol):
-    """No context/request_id parameters; trusted entrypoints bind the G1 actor scope.
+    """No top-level context/request_id parameters; trusted entrypoints bind the G1 actor scope.
 
-    Profile creation accepts only name/stages and installs interactive
+    Optional collaboration selects config@3 standard-mode/DSL on either create
+    method. Omission preserves legacy Profile creation; an unselected manual Collet
+    inherits the Profile. Platform-auto delegation needs no Profile. Explicit Collet
+    selection overrides this instance only. DSL results
+    are versioned branches; query False returns one head per root, True history.
+    Legacy Profile creation accepts name/stages and installs interactive
     MultiRollout NEST Swarm over the static YAML workflow. Profile update is a
     lifecycle-guarded edit that never accepts a composition or runtime capability
     grant. Authenticated callers need not match the recorded owner for creation,
@@ -86,7 +115,9 @@ class ProductProfileServiceProtocol(Protocol):
         self,
         name: str,
         stages: YAML,
-    ) -> ProductProfile: ...
+        *,
+        collaboration: CollaborationOptions | None = None,
+    ) -> ProductProfile | DslProductProfile: ...
     @abstractmethod
     async def update_product_profile(
         self,
@@ -96,9 +127,45 @@ class ProductProfileServiceProtocol(Protocol):
         description: str | None = None,
         stages: YAML | None = None,
         status: ProductProfileStatus | None = None,
-    ) -> ProductProfileRecord: ...
+    ) -> ProductProfileRecord | DslProductProfile: ...
     @abstractmethod
-    async def create_product_collet(self, profile_id: int, content: str) -> Collet: ...
+    async def create_product_collet(
+        self,
+        profile_id: int | None,
+        content: str,
+        *,
+        collaboration: CollaborationOptions | None = None,
+        mode: str = "manual",
+        candidate_scope_binding: CandidateScopeBinding | None = None,
+        candidate_scope: CandidateScope | None = None,
+    ) -> Collet | CollaborationCollet:
+        """An explicit standard mode admits directly, without mode-prediction Bot IO.
+
+        profile_id=None is valid with an explicit standard mode or platform_auto;
+        neither path creates a Profile. Explicit creation defaults its namespace
+        to agent_collaboration and bindings to {}.
+        Explicit standard-mode multi_rollout width defaults to 1; supplied widths
+        and inherited frozen Profile definitions remain unchanged. A selected mode
+        takes precedence over platform_auto, which still requires its trusted hook.
+        With no selected mode, platform_auto persists a delegated pending Collet
+        and returns before prediction Bot IO. Prediction uses the todo namespace
+        and admits that same Collet without preparing a Profile. A supplied Profile
+        must still be an ONLINE config@3 Todo Profile for compatibility.
+
+        candidate_scope_binding is a server-side named hook/opaque reference;
+        platform_auto requires it. Ordinary DSL defaults to public discovery.
+        An ordinary DSL caller may instead provide one explicit allowlist
+        CandidateScope; this is trusted request input at the transport boundary,
+        persists beside the create receipt, and never contributes to platform_auto.
+        An empty explicit allowlist is rejected before creating a work item. Neither
+        task text nor assistant/DSL parameters can select either form.
+        Deferred prediction is the Todo delegation path, independent of a Profile.
+        Collaboration may carry a stable request_id but no DSL or bindings. Recovery
+        continues the persisted delegation and rechecks runtime authorization and
+        the business candidate scope at admission; no product ACL is configured.
+        """
+        ...
+
     @abstractmethod
     async def query_collet_rollout(
         self, collet_id: int, all_rollout: bool = True
@@ -125,9 +192,25 @@ class ProductProfileServiceProtocol(Protocol):
         interactive_context: str,
     ) -> InteractiveResult: ...
     @abstractmethod
+    async def request_shutdown(
+        self,
+        collet_id: int,
+        shutdown_uuid: str,
+    ) -> ProductShutdownResult: ...
+    @abstractmethod
     async def query_stage_rollout_details(
         self, stage_rollout_id: int, *, limit: int = 50
-    ) -> StageRolloutDetails: ...
+    ) -> StageRolloutDetails | CollaborationStageDetails: ...
+
+    @abstractmethod
+    async def query_open_clarification(
+        self, stage_rollout_id: int
+    ) -> ClarificationRecord | None: ...
+
+    @abstractmethod
+    async def query_clarifications(
+        self, stage_rollout_ids: tuple[int, ...]
+    ) -> tuple[ClarificationRecord, ...]: ...
 
 
 @runtime_checkable
@@ -137,7 +220,8 @@ class ProductProfileConfigAdminProtocol(Protocol):
     Requires a trusted authenticated human actor, without super-admin or owner
     authorization. The positive Profile primary key is resolved without
     env/avernet_tenant filtering in the connected DB. Every logged-in human may
-    replace any reachable Profile; library callers must bind trusted identity.
+    replace any reachable legacy Profile; library callers must bind trusted identity.
+    Non-legacy engine rows are rejected, never downgraded by config replacement.
     Validate the complete versioned YAML but persist it verbatim; ONLINE and
     OFFLINE Profiles are writable. Every other column, including audit and GMT
     metadata, remains unchanged. Ordinary APIs retain their isolation/lifecycle
@@ -157,13 +241,15 @@ class RolloutList(list[ColletRollout]):
         self,
         values: list[ColletRollout],
         revision: int,
-        current_rollout_id: int,
+        current_rollout_id: int | None,
         stopped: bool,
         *,
         multi_rollout_control: dict | None = None,
+        execution_engine: str = "legacy",
     ) -> None:
         super().__init__(values)
         self.revision = revision
         self.current_rollout_id = current_rollout_id
         self.stopped = stopped
         self.multi_rollout_control = multi_rollout_control
+        self.execution_engine = execution_engine

@@ -1,5 +1,6 @@
 import { backendRequest } from '@/services/backendApi/httpClient';
 import {
+  cancelTodo,
   createBotTeam,
   createTodoAutoImportRule,
   createTodo,
@@ -237,12 +238,12 @@ describe('todoController', () => {
       retryOnTransient: true,
     });
 
-    await listTodoSourceWorkItems('P/1', '  支付  ');
+    await listTodoSourceWorkItems('P/1', { spaceId: 10, query: '  支付  ' });
     expect(request).toHaveBeenLastCalledWith(
       '/openapi/v1/collaboration/tasks/todos/sources/dima/projects/P%2F1/work-items',
       {
         method: 'GET',
-        params: { query: '支付', user_id: 'human-1' },
+        params: { query: '支付', space_id: 10, user_id: 'human-1' },
         operation: 'list-todo-source-work-items',
         retryOnTransient: true,
       },
@@ -261,11 +262,11 @@ describe('todoController', () => {
   });
 
   it('Dima 工作项空搜索不下发 query', async () => {
-    await listTodoSourceWorkItems('P1', '   ');
+    await listTodoSourceWorkItems('P1', { spaceId: 10, query: '   ' });
 
     expect(request).toHaveBeenCalledWith(
       '/openapi/v1/collaboration/tasks/todos/sources/dima/projects/P1/work-items',
-      expect.objectContaining({ params: userParams }),
+      expect.objectContaining({ params: { space_id: 10, user_id: 'human-1' } }),
     );
   });
 
@@ -339,6 +340,7 @@ describe('todoController', () => {
           approvalRequired: true,
           completionGate: '代码已提交并通过验证',
           gateFailureAction: 'automated_replan',
+          stageInstruction: '执行前先阅读需求文档。',
         },
       ],
     });
@@ -358,6 +360,7 @@ describe('todoController', () => {
             approval_required: true,
             completion_gate: '代码已提交并通过验证',
             gate_failure_action: 'automated_replan',
+            stage_instruction: '执行前先阅读需求文档。',
           },
         ],
       },
@@ -383,6 +386,17 @@ describe('todoController', () => {
         targets: [],
       },
       operation: 'accept-todo',
+    });
+  });
+
+  it('取消待办时下发给定的原因与当前用户', async () => {
+    await cancelTodo('todo/1', '不再需要');
+
+    expect(request).toHaveBeenCalledWith('/openapi/v1/collaboration/tasks/todos/todo%2F1/cancel', {
+      method: 'POST',
+      params: userParams,
+      data: { reason: '不再需要' },
+      operation: 'cancel-todo',
     });
   });
 

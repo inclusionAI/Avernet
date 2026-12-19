@@ -13,12 +13,19 @@ type SourceErrorKind = 'projects' | 'workItems' | 'draft';
 
 interface UseTodoSourceImportOptions {
   open: boolean;
+  spaceId: number;
   sourceType: TodoSourceType;
   setTitle: Dispatch<SetStateAction<string>>;
   setDescription: Dispatch<SetStateAction<string>>;
 }
 
-export function useTodoSourceImport({ open, sourceType, setTitle, setDescription }: UseTodoSourceImportOptions) {
+export function useTodoSourceImport({
+  open,
+  spaceId,
+  sourceType,
+  setTitle,
+  setDescription,
+}: UseTodoSourceImportOptions) {
   const [projects, setProjects] = useState<TodoSourceProject[]>([]);
   const [projectId, setProjectId] = useState('');
   const [workItems, setWorkItems] = useState<TodoSourceWorkItem[]>([]);
@@ -74,7 +81,7 @@ export function useTodoSourceImport({ open, sourceType, setTitle, setDescription
     setSourceError('');
     setSourceErrorKind(null);
     try {
-      const result = await loadTodoSourceWorkItems(selectedProjectId);
+      const result = await loadTodoSourceWorkItems(selectedProjectId, { spaceId });
       if (generation !== sourceRequestGeneration.current) return;
       setWorkItems(result);
     } catch {

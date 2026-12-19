@@ -30,6 +30,7 @@ _SIDECAR_CONTAINER_NAME = "envoy-sidecar"
 _SIDECAR_HEADER_RULES_PATH = "/etc/sidecar/header-rules/header-rules.yaml"
 
 _BOT_DATA_MOUNT_PATH = "/home/admin"
+_TEMPLATE_ID_ANNOTATION = "secbaas.local-k8s.io/template-id"
 _STORAGE_ID_ANNOTATION = "secbaas.local-k8s.io/storage-id"
 
 # Shared PVC used for all local_k8s bot data. Each bot gets a distinct subPath
@@ -58,6 +59,7 @@ ENV_MEMORY_LIMIT = "LOCAL_K8S_MEMORY_LIMIT"
 ENV_IMAGE_PULL_POLICY = "LOCAL_K8S_IMAGE_PULL_POLICY"
 ENV_NODE_PORT = "LOCAL_K8S_NODE_PORT"
 ENV_EXTRA_ENVS = "LOCAL_K8S_EXTRA_ENVS"
+ENV_TRUSTED_CA_CONFIGMAP = "LOCAL_K8S_TRUSTED_CA_CONFIGMAP"
 ENV_OUTBOUND_RULE = "LOCAL_K8S_OUTBOUND_RULE"
 ENV_SHARED_PVC_NAME = "LOCAL_K8S_SHARED_PVC_NAME"
 ENV_SHARED_PVC_SIZE = "LOCAL_K8S_SHARED_PVC_SIZE"
@@ -111,11 +113,30 @@ def _sanitize_name(name: str) -> str:
     return sanitized or "local-k8s-sandbox"
 
 
+def _deployment_metadata(
+    deployment_name: str, template_id: str, storage_id: str | None
+) -> tuple[dict[str, str], dict[str, str]]:
+    labels = {
+        "app": deployment_name,
+        "sandbox-id": deployment_name,
+        "template-id": _sanitize_name(template_id)[:63].rstrip("-"),
+        "managed-by": "secbaas-local-k8s",
+    }
+    annotations = {_TEMPLATE_ID_ANNOTATION: template_id}
+    if storage_id:
+        annotations[_STORAGE_ID_ANNOTATION] = storage_id
+    return labels, annotations
+
+
 def _build_deployment_name(template_id: str) -> str:
     """生成 Deployment 名称。"""
     uid = uuid.uuid4().hex[:12]
     base = _sanitize_name(template_id)[:30]
     return f"{base}-{uid}"
+
+
+def _build_header_rules_configmap_name(deployment_name: str) -> str:
+    return f"envoy-header-rules-{deployment_name}"
 
 
 def _build_service_name(deployment_name: str) -> str:

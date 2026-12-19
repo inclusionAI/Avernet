@@ -150,12 +150,11 @@ async fn direct_result(gated: bool, accepted_alias: bool) {
     let port = Arc::new(InternalRunPort(runs.clone()));
     let store = Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::new());
     let a2a = bcs_message_flow::a2a_chat::A2aChat::new_with_run_ports(f.support.bot_delivery.clone(), store.clone(),
-        10000, f.support.registry.clone(), Arc::new(bcs_test_support::NoopFriendCoreService), port.clone(), port)
+        10000, f.support.registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo), "dev".to_string(), port.clone(), port)
         .with_bot_run_context(f.contexts.clone());
     let run = "direct-run";
     let session = "direct-session";
     a2a.start_async_chat(AsyncA2aChatCommand {
-        a2a_test_user: None,
         caller: CallerContext::Bot(BotActor { bot_uuid:"bot-driver".into() }), target_bot_id:"bot-observer".into(),
         message:"hello".into(), from_actor_id:None, run_channel_from:None, authenticated_staff_id:None,
         run_id:run.into(), session_key:session.into(), timeout_ms:10000, client:None, tags:vec![],

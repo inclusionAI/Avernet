@@ -17,6 +17,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum,
 )
@@ -28,7 +31,6 @@ from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout impor
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
-    StageRolloutDetails,
 )
 from agentclaw.community.core.repository.protocols.task.todo_progress_projection import (
     TodoProgressProjectionRepositoryProtocol,
@@ -41,6 +43,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
     MAX_TODO_ID_LENGTH,
     TodoRecord,
+    TodoMode,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
     build_single_bot_stage,
@@ -110,6 +113,26 @@ def parse_product_rollouts(value: Any) -> ProductRolloutSnapshot:
     )
 
 
+def gate_failure_message(runtime_stage: Any) -> str:
+    """Build a concise gate-failure message from failed acceptances."""
+    details: list[str] = []
+    for value in runtime_stage.acceptances:
+        if not isinstance(value, AcceptanceResult) or value.passed:
+            continue
+        condition = _safe_text(value.condition)
+        reason = _safe_text(value.reason)
+        detail = (
+            f"{condition}：{reason}"
+            if condition and condition not in reason
+            else reason or condition
+        )
+        if detail and detail not in details:
+            details.append(detail)
+    if not details:
+        return _safe_text(runtime_stage.error_msg)
+    return "门禁未通过：\n" + "\n".join(f"- {detail}" for detail in details)
+
+
 def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
     """Exhaustively map the closed runtime enum; unknown values fail closed."""
     if status is StatusEnum.CREATE:
@@ -120,6 +143,8 @@ def map_product_stage_status(status: Any) -> TodoProgressStageStatus:
         return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.REVIEWING:
         return TodoProgressStageStatus.REVIEWING
+    if status is StatusEnum.RUN_BLOCKED:
+        return TodoProgressStageStatus.PENDING_ACTION
     if status is StatusEnum.RUN_FAILED:
         return TodoProgressStageStatus.INTERRUPTED
     if status is StatusEnum.ACCEPTANCE_SUCCEED:
@@ -145,23 +170,6 @@ def _safe_text(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     return value.strip()[:_MAX_SAFE_TEXT_LENGTH]
-
-
-def _ignored_message_count(messages: list[Any]) -> int:
-    return sum(
-        not (isinstance(message, dict) and _message_has_text(message))
-        for message in messages
-    )
-
-
-def _message_has_text(message: dict[str, Any]) -> bool:
-    for key in ("text", "content", "message"):
-        candidate = message.get(key)
-        if isinstance(candidate, str) and candidate.strip():
-            return True
-        if isinstance(candidate, dict) and isinstance(candidate.get("text"), str):
-            return bool(candidate["text"].strip())
-    return False
 
 
 def _artifact_output(artifact: Any) -> TodoProgressOutput | None:
@@ -233,6 +241,39 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             todo_id=normalized_todo_id,
             actor_id=normalized_actor_id,
         )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_dsl_projection import dsl_progress
+
+            context = ActorContext(
+                PrincipalRef("human", normalized_actor_id), "todo_product"
+            )
+            with actor_context_scope(context):
+                try:
+                    raw = (
+                        await self._product_profiles.query_collet_rollout(
+                            todo.product_collet_id, False
+                        )
+                        if todo.product_collet_id
+                        else []
+                    )
+                    return await dsl_progress(
+                        todo,
+                        raw,
+                        normalized_expanded_stage,
+                        self._product_profiles,
+                        limit,
+                    )
+                except TodoNotFoundError:
+                    raise
+                except Exception:
+                    return TodoProgress(
+                        todo.todo_id,
+                        todo.status,
+                        TodoRuntimeKind.PRODUCT_COLLET,
+                        True,
+                        "product_progress_unavailable",
+                        (),
+                    )
         all_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo_id,
@@ -321,17 +362,9 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             )
         details_failure: str | None = None
         details_fetched = False
-        messages_complete: bool | None = None
-        if selected is not None and selected.session_id:
+        if selected is not None:
             try:
-                with actor_context_scope(context):
-                    details = await self._product_profiles.query_stage_rollout_details(
-                        selected.stage_rollout_id,
-                        limit=limit,
-                    )
-                messages_complete = details_complete(details.complete)
-                projected = await self._apply_details(
-                    details,
+                projected = await self._apply_projection_details(
                     projected,
                     selected_stage_code or "",
                     todo.todo_id,
@@ -346,7 +379,6 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 **{
                     **stage.__dict__,
                     "details_loaded": details_fetched,
-                    "messages_complete": messages_complete,
                 }
             )
             for stage in projected
@@ -501,6 +533,18 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                 and stage.stage_key in review_stage_instances
                 and runtime_stage.status is StatusEnum.RUN_FINISHED
             )
+            gate_failed = (
+                runtime_stage is not None
+                and runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED
+            )
+            session_id = None
+            session_assignee_id = None
+            if runtime_stage is not None:
+                session_id = _safe_text(runtime_stage.session_id) or None
+                if session_id is not None:
+                    session_assignee_id = (
+                        _safe_text(runtime_stage.assignee_uuid) or None
+                    )
             projected.append(
                 TodoStageProgress(
                     stage_instance_id=stage.stage_instance_id,
@@ -522,13 +566,26 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                     ),
                     blocker=(
                         TodoProgressBlocker(
-                            reason=_safe_text(runtime_stage.error_msg) or None,
+                            reason=(
+                                gate_failure_message(runtime_stage)
+                                if gate_failed
+                                else _safe_text(runtime_stage.error_msg)
+                            )
+                            or None,
                             requested_action=(
-                                "请查看运行失败原因并决定重试或调整"
-                                if status is TodoProgressStageStatus.INTERRUPTED
-                                else None
+                                "请根据门禁反馈调整执行方案"
+                                if gate_failed
+                                else (
+                                    "请查看运行失败原因并决定重试或调整"
+                                    if status is TodoProgressStageStatus.INTERRUPTED
+                                    else None
+                                )
                             ),
-                            error_code=_safe_text(runtime_stage.error_msg) or None,
+                            error_code=(
+                                "ACCEPTANCE_FAILED"
+                                if gate_failed
+                                else _safe_text(runtime_stage.error_msg) or None
+                            ),
                         )
                         if runtime_stage is not None
                         and status
@@ -540,17 +597,18 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                         else None
                     ),
                     attempt_count=0,
-                    updated_at=stage.updated_at.isoformat(),
+                    updated_at=(
+                        runtime_stage.updated_at
+                        if runtime_stage is not None and runtime_stage.updated_at
+                        else stage.updated_at.isoformat()
+                    ),
                     stage_rollout_id=(
                         runtime_stage.stage_rollout_id
                         if runtime_stage is not None
                         else None
                     ),
-                    session_id=(
-                        _safe_text(runtime_stage.session_id) or None
-                        if runtime_stage is not None
-                        else None
-                    ),
+                    session_id=session_id,
+                    session_assignee_id=session_assignee_id,
                     review_required=stage.stage_key in review_stage_instances,
                     review_stage_instance_id=(
                         review_stage_instances[stage.stage_key]
@@ -561,14 +619,12 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
             )
         return tuple(projected)
 
-    async def _apply_details(
+    async def _apply_projection_details(
         self,
-        details: StageRolloutDetails,
         stages: tuple[TodoStageProgress, ...],
         stage_code: str,
         todo_id: str,
     ) -> tuple[TodoStageProgress, ...]:
-        ignored = _ignored_message_count(details.messages)
         projected_stage = next(
             (stage for stage in stages if stage.code == stage_code),
             None,
@@ -615,10 +671,10 @@ class TodoProductProgressService(TodoProductProgressServiceProtocol):
                             "summary": summary,
                             "current_step": current_step,
                             "steps": persisted_steps,
-                            "ignored_message_count": ignored,
                             "updated_at": (
                                 cursor.last_seen_at.isoformat()
                                 if cursor is not None
+                                and stage.status is TodoProgressStageStatus.IN_PROGRESS
                                 else stage.updated_at
                             ),
                         }
@@ -659,7 +715,6 @@ def _projected_step(
     return TodoProgressStep(
         step_id=record.progress_step_id,
         name=record.title,
-        status=record.status,
         detail=_projected_step_detail(record),
         occurred_at=record.occurred_at,
     )
@@ -675,11 +730,6 @@ def _projected_step_detail(record: TodoProgressProjectionStepRecord) -> str:
     if not remainder or remainder.startswith("当前正在进行："):
         return ""
     return record.detail
-
-
-def details_complete(value: bool | None) -> bool | None:
-    """Do not claim completeness unless the runtime explicitly said it is complete."""
-    return True if value is True else value
 
 
 def _visible_product_stages(

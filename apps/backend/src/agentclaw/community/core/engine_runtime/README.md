@@ -161,3 +161,37 @@ without headers and existing WS sockets retain their contracts.
 The HTTP proxy must allow `x-iam-token` on the A2A RPC preflight without
 changing its origin or token validation. A2A SSE responses carry
 `X-Accel-Buffering: no` so reverse proxies do not batch streaming output.
+
+## Engine restart conflicts
+
+The public engine restart route always forwards `{"force": true}` to
+`POST /api/engine/restart` (even when the caller omits the JSON body or sends
+`{"force": false}`) so persistent/pooled client connections such as BaaS
+WebSocket pools do not block manual restarts. The optional request body
+remains accepted for backward compatibility with `force` defaulting to `true`.
+If the daemon still returns 409, the relay maps only a
+`POST /api/engine/restart` conflict to `EngineRestartConflictError`; the
+public adapter returns 409 with a fixed message (never swallowed as 502).
+Other upstream failures remain 502 and transport deadlines remain 504.
+
+The daemon waits for process shutdown, startup health and plugin activation
+before returning. The public restart request therefore gives its device call
+a 180-second budget rather than the ordinary 30-second request deadline;
+callers must allow the same budget and may then confirm engine status. A
+transport timeout is still a failure, not proof that the restart completed.
+
+## Session ID path transport
+
+The public HTTP session routes accept raw IDs by default. IDs containing `/`,
+URL query/fragment delimiters, percent escapes or backslashes can travel as
+URL-safe unpadded UTF-8 Base64 with `session_id_encoding=base64url`. The HTTP
+adapter validates and decodes that explicit transport before existing operator,
+friend, stage and file authorization; it never guesses whether an unmarked ID
+is Base64. Responses retain the original session ID.
+
+Engine wire encoding is a separate step: teclaw encodes every session ID; the
+default codec preserves ordinary IDs and encodes path-breaking IDs for the
+bundled adapter's `decode_session_key`. This prevents an ID from changing the
+relay URL's path or query. Ordinary colon-bearing IDs retain their wire form.
+See the [public API contract](../../../../../docs/openapi-v1/README.md#session-id-path-transport)
+and [transport regression tests](../../../../../tests/community/adapters/http/openapi_v1/engine_runtime/test_session_id_transport.py).

@@ -92,10 +92,9 @@ from sqlalchemy import and_, func, literal, or_, select, text, union_all
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.sql.elements import ColumnElement
 
+from .task_queue_coalescing import CoalescingTaskQueueCommands
+
 from agentclaw.community.core.task_queue.repository.models import TaskQueueModel
-from agentclaw.community.core.task_queue.repository.trace_carrier import (
-    encode_trace_carrier,
-)
 from agentclaw.community.core.task_queue.types import (
     TERMINAL_STATUSES,
     ClaimOutcome,
@@ -300,6 +299,7 @@ def _is_active_idem_conflict(exc: IntegrityError) -> bool:
 
 
 class TaskQueueRepository(
+    CoalescingTaskQueueCommands,
     TaskQueueRepositoryProtocol,
 ):
     """Unified ORM ``TaskQueueRepositoryProtocol`` implementation."""
@@ -427,23 +427,10 @@ class TaskQueueRepository(
         the default names one particular deployment, and any other one would
         insert rows it could never claim."""
         with self._db.orm_session() as db:
-            row = self.Model(
-                task_type=task_type,
-                payload=payload_json,
-                status=TaskStatus.PENDING.value,
-                run_at=self._now_plus(db, delay_seconds),
-                deadline_at=self._now_plus(db, deadline_seconds),
-                attempts=0,
-                env=env,
-                app=app,
-                idempotency_key=idempotency_key,
-                # Mirrors the key while the task is live; nulled on terminal.
-                active_idempotency_key=idempotency_key,
-                trace_id=trace_id,
-                # Serialized here rather than by the caller so the column's
-                # encoding stays this layer's business, exactly like payload —
-                # but guarded, unlike payload. See _encode_trace_carrier.
-                trace_carrier=encode_trace_carrier(trace_carrier),
+            row = self._pending_task(
+                db, task_type=task_type, payload_json=payload_json, delay_seconds=delay_seconds,
+                deadline_seconds=deadline_seconds, env=env, app=app,
+                idempotency_key=idempotency_key, trace_id=trace_id, trace_carrier=trace_carrier,
             )
             db.add(row)
             db.flush()

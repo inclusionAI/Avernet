@@ -35,7 +35,7 @@ export function useTodoAutoImportRules({ active, spaceId }: UseTodoAutoImportRul
     } catch {
       if (generation !== requestGeneration.current) return;
       setRules([]);
-      setError('自动导入规则加载失败，请重试。');
+      setError('周期导入规则加载失败，请重试。');
     } finally {
       if (generation === requestGeneration.current) setLoading(false);
     }
@@ -58,7 +58,7 @@ export function useTodoAutoImportRules({ active, spaceId }: UseTodoAutoImportRul
       setRules((current) => [created, ...current.filter((rule) => rule.ruleId !== created.ruleId)]);
       return true;
     } catch {
-      setError('自动导入规则保存失败，请重试。');
+      setError('周期导入规则保存失败，请重试。');
       return false;
     } finally {
       setSaving(false);
@@ -73,7 +73,7 @@ export function useTodoAutoImportRules({ active, spaceId }: UseTodoAutoImportRul
       setRules((current) => current.map((item) => (item.ruleId === updated.ruleId ? updated : item)));
       return true;
     } catch {
-      setError('自动导入规则更新失败，请重试。');
+      setError('周期导入规则更新失败，请重试。');
       return false;
     } finally {
       setUpdatingRuleId('');
@@ -89,7 +89,7 @@ export function useTodoAutoImportRules({ active, spaceId }: UseTodoAutoImportRul
       });
       setRules((current) => current.map((item) => (item.ruleId === updated.ruleId ? updated : item)));
     } catch {
-      setError('自动导入规则状态更新失败，请重试。');
+      setError('周期导入规则状态更新失败，请重试。');
     } finally {
       setUpdatingRuleId('');
     }

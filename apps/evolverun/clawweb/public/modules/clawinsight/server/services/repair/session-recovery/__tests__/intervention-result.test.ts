@@ -61,7 +61,7 @@ beforeEach(async () => {
   reporter = { report: async result => { callbacks.push(result); } };
   service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
 });
-afterEach(async () => { await service?.dispose(); await db.close(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => { await service?.dispose(); await db.close(); await rm(directory, { recursive: true, force: true }); vi.restoreAllMocks(); });
 
 it("recomputes the public effect projection even when a previous judgment is cleared", async () => {
   let task = await create();
@@ -122,6 +122,12 @@ it.each(["applied", "not_applied"] as const)("does not substitute generic write 
   expect(callbacks.at(-1)?.intervention_status).toBe("unknown");
 });
 it.each(["success", "nonzero", "lost", "applied", "not_applied"] as const)("derives environment intervention from execution and reconciliation: %s", async outcome => {
+  // Valid UUID tails can resemble phone numbers; audit identity must survive redaction.
+  const createToolCall = AgentToolCallRepository.prototype.createToolCall;
+  vi.spyOn(AgentToolCallRepository.prototype, "createToolCall").mockImplementation(function (input) {
+    return createToolCall.call(this, input.toolName === "apply_action"
+      ? { ...input, callId: "tc-aaaaaaaa-bbbb-4ccc-8ddd-a13800138000" } : input);
+  });
   let task = await create("automatic");
   const read = await inspect(task);
   await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment", summary: "需要获批的环境动作", evidence_ids: [read.evidenceId] });
@@ -132,8 +138,10 @@ it.each(["success", "nonzero", "lost", "applied", "not_applied"] as const)("deri
   const call = await agent.apply(task, { actionId: "fix", clientRequestId: "intervention-action", purpose: "执行已批准动作" });
   if (outcome === "applied" || outcome === "not_applied") {
     const evidence = await inspect(await current(task.taskId), "intervention-check");
-    await agent.reconcileWrite(await current(task.taskId), { clientRequestId: "intervention-reconcile", purpose: "依据后续现场核实", sourceToolCallId: call.toolCallId,
-      outcome, summary: "依据后续读取回执核实动作", evidenceToolCallIds: [evidence.toolCallId] });
+    const reconciled = await agent.reconcileWrite(await current(task.taskId), { clientRequestId: "intervention-reconcile", purpose: "依据后续现场核实", sourceToolCallId: call.toolCallId,
+      outcome, summary: "依据后续读取回执核实动作 13800138000", evidenceToolCallIds: [evidence.toolCallId] });
+    expect(reconciled.result).toMatchObject({ sourceToolCallId: call.toolCallId, evidenceToolCallIds: [evidence.toolCallId],
+      summary: "依据后续读取回执核实动作 [REDACTED_PHONE]" });
   }
   // Rehydrate with a new repository, as after a process restart.
   tasks = new SessionRecoveryTaskRepository(db, repo, artifactStore);

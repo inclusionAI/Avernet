@@ -1,6 +1,7 @@
 """Single product-rollout transition authority. SQL performs revision arbitration."""
 
 from dataclasses import replace
+from datetime import datetime, timezone
 from typing import Callable
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError as Invalid,
@@ -27,6 +28,24 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 TERMINAL = {S.RUN_FAILED, S.ACCEPTANCE_FAILED, S.ACCEPTANCE_SUCCEED}
 
 
+def project_stopped(snapshot: RuntimeSnapshot) -> None:
+    """Expose a durable stop through the existing closed status vocabulary.
+
+    Active aggregate statuses fail immediately for readers. Existing terminal
+    outcomes and all Stage statuses remain factual; a running Stage fails only
+    after provider cancellation is actually confirmed.
+    """
+
+    snapshot.stopped = True
+    if snapshot.collet.status not in TERMINAL:
+        snapshot.collet = replace(snapshot.collet, status=S.RUN_FAILED)
+    current = snapshot.current()
+    if current.status not in TERMINAL:
+        snapshot.rollouts[snapshot.rollouts.index(current)] = replace(
+            current, status=S.RUN_FAILED
+        )
+
+
 def append_rollout(
     snapshot: RuntimeSnapshot,
     identity: Callable[[str], int],
@@ -36,6 +55,7 @@ def append_rollout(
     previous = snapshot.current() if snapshot.rollouts else None
     rid = identity("rollout")
     stages = []
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for spec in snapshot.specs:
         sid = identity("stage")
         old = (
@@ -44,13 +64,20 @@ def append_rollout(
             else None
         )
         if old and spec.name not in affected and old.status is S.ACCEPTANCE_SUCCEED:
-            stage = replace(old, stage_rollout_id=sid, session_id="")
+            stage = replace(
+                old,
+                stage_rollout_id=sid,
+                session_id="",
+                created_at=now,
+                updated_at=now,
+            )
             record = StageRecord(
                 sid, reused_from=old.stage_rollout_id, dispatch_state="reused"
             )
         else:
             stage = StageRollout(
-                spec.name, sid, S.CREATE, "", "", content, "", [], [], ""
+                spec.name, sid, S.CREATE, "", "", content, "", [], [], "",
+                now, now,
             )
             record = StageRecord(sid)
         stages.append(stage)
@@ -184,6 +211,7 @@ def apply_progress(
         replace(
             stage,
             status=status,
+            updated_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
             # Review/follow-up reports may omit replacement output. Keep the
             # original event untouched for evidence, audit and receipt identity.
             artifacts=event.artifacts or stage.artifacts,

@@ -13,6 +13,8 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionTimelineEvent,
 )
 
+from .schemas import TodoArtifactRecordResponse
+
 TodoProductInteractionKindSchema = Literal["human_message", "stop_request", "gate_failure"]
 TodoProductInteractionDeliveryStateSchema = Literal[
     "sending",
@@ -28,6 +30,8 @@ TodoProductInteractionTimelineEventTypeSchema = Literal[
     "stage_started",
     "progress",
     "artifact",
+    "clarification_required",
+    "clarification_result",
 ]
 
 
@@ -172,6 +176,41 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
         default=None,
         description="Human interaction that triggered this rollout event.",
     )
+    clarification_ref: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Stable Product clarification event reference.",
+    )
+    clarification_question: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Question raised by the Product runtime clarification.",
+    )
+    clarification_context: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Stored context explaining the clarification request.",
+    )
+    clarification_result: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Outcome returned by the Product runtime.",
+    )
+    clarification_conclusion: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Human-readable conclusion derived from the clarification.",
+    )
+    clarification_participants: list[str] = Field(
+        default_factory=list,
+        exclude_if=lambda value: not value,
+        description="Actor identities that supplied clarification information.",
+    )
+    confirmed_at: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Timestamp recorded when the clarification was confirmed.",
+    )
 
     @classmethod
     def from_record(
@@ -189,6 +228,13 @@ class TodoProductInteractionTimelineEventSchema(BaseModel):
             artifact_id=record.artifact_id,
             rollout_id=record.rollout_id,
             trigger_interaction_id=record.trigger_interaction_id,
+            clarification_ref=record.clarification_ref,
+            clarification_question=record.clarification_question,
+            clarification_context=record.clarification_context,
+            clarification_result=record.clarification_result,
+            clarification_conclusion=record.clarification_conclusion,
+            clarification_participants=list(record.clarification_participants),
+            confirmed_at=record.confirmed_at,
         )
 
 
@@ -279,6 +325,9 @@ class TodoProductInteractionPageResponse(BaseModel):
     timeline: TodoProductInteractionTimelineSchema = Field(
         description="Concise Product history projected for the interaction view.",
     )
+    artifacts: list[TodoArtifactRecordResponse] = Field(
+        description="Historical Product artifacts usable by the interaction timeline.",
+    )
 
     @classmethod
     def from_record(cls, record) -> "TodoProductInteractionPageResponse":
@@ -290,4 +339,8 @@ class TodoProductInteractionPageResponse(BaseModel):
             can_send=record.can_send,
             blocking_interaction_id=record.blocking_interaction_id,
             timeline=TodoProductInteractionTimelineSchema.from_record(record.timeline),
+            artifacts=[
+                TodoArtifactRecordResponse.from_record(artifact)
+                for artifact in record.artifacts
+            ],
         )

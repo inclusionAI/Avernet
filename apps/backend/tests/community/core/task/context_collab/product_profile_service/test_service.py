@@ -18,6 +18,7 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum as S,
     AdjustTypeEnum as A,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import Adjustment
 from agentclaw.community.core.task.context_collab.l6_products.persistence.rollout_repository import (
     SqlProductRuntimeRepository,
 )
@@ -274,6 +275,70 @@ async def test_invalid_message_limits(created, limit):
             stage.stage_rollout_id, limit=limit
         )
     created.bot.get_session_messages.assert_not_awaited()
+
+
+async def test_request_shutdown_persists_before_one_best_effort_notification(created):
+    h = created
+    saved = h.repository.get_collet(h.collet.id)
+
+    async def notification(snapshot, content, context):
+        assert h.repository.get_collet(h.collet.id).stopped
+        assert not snapshot.stopped
+        assert content == "请停止当前待办执行。"
+        assert context == h.owner
+        return Adjustment(A.SHUTDOWN, "stop requested")
+
+    h.interaction.propose.side_effect = notification
+
+    result = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+
+    assert result.stopped is True
+    assert result.collet_rollout_id == saved.current_rollout_id
+    assert result.message == "Product runtime stopped"
+    h.interaction.propose.assert_awaited_once()
+    stopped = h.repository.get_collet(h.collet.id)
+    assert stopped.stopped
+    assert stopped.collet.status is S.RUN_FAILED
+    assert stopped.current().status is S.RUN_FAILED
+    assert all(stage.status is S.CREATE for stage in stopped.current().stages)
+
+    replay = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+    assert replay.stopped is True
+    assert replay.collet_rollout_id is None
+    h.interaction.propose.assert_awaited_once()
+
+
+async def test_request_shutdown_ignores_a_non_shutdown_notification_result(created):
+    h = created
+    h.interaction.propose.return_value = Adjustment(A.DO_NOTHING, "unchanged")
+
+    result = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+
+    assert result.stopped
+    assert h.repository.get_collet(h.collet.id).stopped
+    h.interaction.propose.assert_awaited_once()
+
+
+async def test_request_shutdown_ignores_notification_failure(created):
+    h = created
+    h.interaction.propose.side_effect = RuntimeError("notification unavailable")
+
+    result = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+    replay = await h.service.request_shutdown(
+        h.collet.id, "todo_cancel:todo_1:v1"
+    )
+
+    assert result.stopped and replay.stopped
+    assert h.repository.get_collet(h.collet.id).stopped
+    h.interaction.propose.assert_awaited_once()
 
 
 async def test_di_resolves_protocol_and_single_storage_instance(runtime):

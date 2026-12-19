@@ -15,6 +15,8 @@ pub enum TaskPhase {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
     /// Committed Runner reductions, excluding replay and consumed-only work.
     #[serde(default)]
     pub steps: u32,

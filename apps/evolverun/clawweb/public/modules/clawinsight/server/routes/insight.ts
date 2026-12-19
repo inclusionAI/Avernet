@@ -29,23 +29,14 @@ import type { RuleEvolutionService } from "../services/insight/rule-evolution-se
 import { readAutoRepairRule, type AutoRepairRuleSnapshot } from "../services/insight/auto-repair-policy.js";
 import { createAdminConsentToken } from "../services/insight/admin-consent.js";
 import { getClawWebPublicBaseUrl } from "@avernet/clawweb-shared/server/env";
-import { InsightTaskCreationError } from "../services/evolve/insight-task-service.js";
-import type { CreateInsightTaskInput, InsightTaskCreationResult } from "@avernet/clawevolve/server/internal/module-api";
-import type { RepairTaskService } from "../services/repair/full-repair/repair-runtime.js";
-import { AgentToolError as RepairError } from "../services/repair/common/agent-tools/errors.js";
+import { RuntimeTaskError } from "../services/repair/common/runtime-error.js";
+import { BotRuntimeError } from "@avernet/clawweb-shared/server/services/bot-runtime";
+import { createRepairRouter } from "./repair-v2.js";
+import type { RuntimeRepairRuntime } from "../services/repair/index.js";
+import type { GovernanceRepair } from "../services/insight/governance-repair.js";
+import { withRequestCancellation } from "./request-cancellation.js";
 
 const MAX_PAGE_SIZE = 100;
-
-type InsightTaskCreator = { create(input: CreateInsightTaskInput): Promise<InsightTaskCreationResult> };
-
-function isInsightTaskCreationError(error: unknown): error is InsightTaskCreationError {
-  if (error instanceof InsightTaskCreationError) return true;
-  if (!(error instanceof Error) || !("code" in error) || !("category" in error)) return false;
-  const category = (error as { category?: unknown }).category;
-  return typeof (error as { code?: unknown }).code === "string"
-    && typeof category === "string"
-    && ["validation", "auth", "forbidden", "not_found", "conflict", "source"].includes(category);
-}
 
 type InsightRouterOptions = {
   monitoring?: MonitoringRuntime;
@@ -56,8 +47,9 @@ type InsightRouterOptions = {
   agentAuthorizer?: InsightAgentAuthorizer | null;
   ruleProvider?: GovernanceRuleProvider | null;
   autoRepairRepo?: InsightAutoRepairRepository | null;
-  insightTaskService?: InsightTaskCreator | null;
-  repairService?: RepairTaskService | null;
+  runtimeRepair?: RuntimeRepairRuntime;
+  resolveRepairActor?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+  governanceRepair?: GovernanceRepair | null;
   ruleEvolutionService?: RuleEvolutionService | null;
 };
 
@@ -315,11 +307,22 @@ function authorizeAgent(req: Request, options: InsightRouterOptions, scope: stri
   return options.agentAuthorizer.authorize(req, scope);
 }
 
-function repairAuthHeaders(req: Request, userId: string): Record<string, string> {
-  const headers: Record<string, string> = { "x-user-id": userId };
-  const cookie = req.header("cookie")?.trim();
-  if (cookie) headers.cookie = cookie;
-  return headers;
+async function repairActor(req: Request, options: InsightRouterOptions) {
+  if (!options.resolveRepairActor) return { userId: resolveUserId(req), isAdmin: req.isAdmin === true };
+  const actor = await options.resolveRepairActor(req);
+  if (!actor) throw new InsightUnauthorizedError("无法识别当前登录用户");
+  return actor;
+}
+
+function requireRepair(options: InsightRouterOptions): GovernanceRepair {
+  if (!options.governanceRepair) throw new InsightDataNotReadyError("任务修复服务不可用");
+  return options.governanceRepair;
+}
+
+function repairRequestId(req: Request) {
+  const key = req.header("Idempotency-Key")?.trim();
+  if (!key || key.length > 128) throw new InsightValidationError("Idempotency-Key 必填且不能超过 128 个字符");
+  return key;
 }
 
 type AutoDispatchImprovement = Pick<ImprovementView, "improvementId" | "ownerUserId" | "botOwnerUserId" | "botId" | "title" | "suggestedAction" | "userGuidance" | "sourceRuleId">;
@@ -366,53 +369,18 @@ async function assertAgentMayAutoApprove(
 
 async function dispatchGrantAuthorizedRepair(input: {
   req: Request;
+  res: Response;
   options: InsightRouterOptions;
   improvement: AutoDispatchImprovement;
   grant: AutoRepairGrantView;
-  remark: string;
-}): Promise<string | null> {
-  const { req, options, improvement, grant, remark } = input;
-  const requestId = `insight-auto:${improvement.improvementId}:grant:${grant.grantId}`;
-  const crossBotConfirmed = improvement.ownerUserId !== improvement.botOwnerUserId || grant.botId !== improvement.botId;
-  if (options.repairService) {
-    const task = await options.repairService.createTask({
-      actorUserId: grant.ownerUserId,
-      authHeaders: repairAuthHeaders(req, grant.ownerUserId),
-      body: {
-        taskName: `${improvement.title.slice(0, 119)} · 自动修复`,
-        symptom: improvement.title,
-        repairDirection: improvement.suggestedAction ?? improvement.userGuidance ?? undefined,
-        targetUserId: grant.ownerUserId,
-        botId: grant.botId,
-        insightImprovementId: improvement.improvementId,
-        insightRequestId: requestId,
-        authorizationGrantId: grant.grantId,
-        crossBotConfirmed,
-      },
-    });
-    return String(task.taskId);
-  }
-  if (options.insightTaskService) {
-    const task = await options.insightTaskService.create({
-      taskType: "full",
-      taskName: `${improvement.title.slice(0, 119)} · 自动修复`,
-      remark: remark.slice(0, 1000),
-      userId: grant.ownerUserId,
-      botId: grant.botId,
-      improvementId: improvement.improvementId,
-      crossBotConfirmed,
-      maxRounds: 3,
-      nodeCommandYamls: undefined,
-      forceMessage: false,
-      idempotencyKey: requestId,
-      actorUserId: null,
-      authorizationGrantId: grant.grantId,
-      createdByOverride: "insight-auto-repair",
-      callbackUrl: (taskId, stepId) => `${req.protocol}://${req.get("host")}/api/evolve/internal/tasks/${encodeURIComponent(taskId)}/steps/${encodeURIComponent(stepId)}/bot-callback`,
-    });
-    return task.task.task_id;
-  }
-  throw new InsightDataNotReadyError("Insight Repair/Evolve Source 服务不可用");
+}): Promise<string> {
+  const { req, res, options, improvement, grant } = input;
+  return withRequestCancellation(req, res, signal => requireRepair(options).dispatch({
+    actor: grant.ownerUserId, ownerId: grant.ownerUserId, botId: grant.botId,
+    improvementId: improvement.improvementId, grant,
+    crossBotConfirmed: improvement.botOwnerUserId !== grant.ownerUserId || improvement.botId !== grant.botId,
+    requestId: `insight-auto:${improvement.improvementId}:grant:${grant.grantId}`,
+  }, signal));
 }
 
 function parsePositiveInteger(value: unknown, name: string, fallback: number, max: number): number {
@@ -652,11 +620,16 @@ function errorResponse(error: unknown, _req: Request, res: Response, next: NextF
     res.status(503).json({ code: error.code, message: error.message });
     return;
   }
+  if (error instanceof RuntimeTaskError || error instanceof BotRuntimeError) {
+    res.status(error.status).json({ error: error.code, message: error.message });
+    return;
+  }
   next(error);
 }
 
 export function createInsightRouter(service: InsightService | null, options: InsightRouterOptions = {}): Router {
   const router = Router();
+  if (options.runtimeRepair) router.use(createRepairRouter(options.runtimeRepair, options.resolveRepairActor));
   router.use(createMonitoringRouter(options.monitoring));
 
   router.get("/evidence-access/:ownerUserId/:improvementId/:sessionId/:taskIndex", asyncHandler(async (req, res) => {
@@ -785,32 +758,39 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     }, idempotencyKey, body, { notify: false });
     let improvement: ImprovementDetail | ImprovementView = result.improvement;
     let autoTaskId: string | null = null;
+    // Approval commits before admission. Only resume the original grant on an unlinked item.
+    const reviewerPrefix = "governance-auto-owner-consent:";
+    const retryApproved = !result.created && improvement.status === "ACTIVE"
+      && !improvement.latestEvolveTaskId && !improvement.handledAt && !improvement.appliedAt
+      && improvement.adminReviewedBy?.startsWith(reviewerPrefix);
+    let dispatching = retryApproved;
     if (
-      result.created
+      (result.created || retryApproved)
       && improvement.actionType === "DIRECT_EVOLUTION"
       && improvement.sourceRuleId
       && options.ruleProvider
       && options.autoRepairRepo
-      && (options.insightTaskService || options.repairService)
     ) {
       try {
         const { grant } = await resolveAutoDispatchScope(options, improvement);
+        const reviewer = reviewerPrefix + grant?.grantId;
+        if (retryApproved && (!grant?.autoExecute || improvement.adminReviewedBy !== reviewer))
+          throw new InsightConflictError("原自动执行授权已失效，请重新确认");
         if (grant?.autoExecute) {
-          improvement = await requireService(service).reviewAdminAction(
-            "governance-auto-owner-consent",
-            improvement.improvementId,
-            { decision: "APPROVE", version: improvement.version },
-            { notifyApproved: false },
-          );
-          autoTaskId = await dispatchGrantAuthorizedRepair({
-            req,
-            options,
-            improvement,
-            grant,
-            remark: improvement.suggestedAction ?? improvement.userGuidance ?? "Owner 已授权的自动修复项",
-          });
+          if (result.created) {
+            improvement = await requireService(service).reviewAdminAction(
+              reviewer,
+              improvement.improvementId,
+              { decision: "APPROVE", version: improvement.version },
+              { notifyApproved: false },
+            );
+          }
+          dispatching = true;
+          autoTaskId = await dispatchGrantAuthorizedRepair({ req, res, options, improvement, grant });
+          improvement = await requireService(service).getAdminImprovement(improvement.improvementId);
         }
       } catch (error) {
+        if (dispatching) throw error;
         console.warn(`[clawweb] Governance owner auto-execution skipped improvement=${improvement.improvementId}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -850,21 +830,23 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     }
     let improvement = await insightService.reviewAdminAction(`agent:${agentId}`, improvementId, body, { notifyApproved: false });
     let autoRepairStarted = false;
+    let dispatching = false;
     if (decision === "APPROVE" && improvement.actionType === "DIRECT_EVOLUTION" && improvement.sourceRuleId) {
       try {
         const { grant } = await resolveAutoDispatchScope(options, improvement);
-        if (grant) {
+        if (grant?.autoExecute) {
+          dispatching = true;
           await dispatchGrantAuthorizedRepair({
-            req,
+            req, res,
             options,
             improvement,
             grant,
-            remark: improvement.suggestedAction ?? improvement.userGuidance ?? "Agent 已批准的自动修复项",
           });
           improvement = await insightService.getAdminImprovement(improvement.improvementId);
           autoRepairStarted = improvement.status === "IN_PROGRESS";
         }
       } catch (error) {
+        if (dispatching) throw error;
         console.warn(`[clawweb] Agent approved auto-repair continuation skipped improvement=${improvement.improvementId}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -878,17 +860,15 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     authorizeAgent(req, options, "action.evolve");
     const insightService = requireService(service);
     const improvement = await insightService.getAdminImprovement(parseImprovementId(req.params.improvementId));
-    if (!options.repairService && !options.insightTaskService) {
-      throw new InsightDataNotReadyError("Insight Repair/Evolve Source 服务不可用");
-    }
+    requireRepair(options);
     if (improvement.actionType !== "DIRECT_EVOLUTION") {
-      throw new InsightConflictError("只有 DIRECT_EVOLUTION 治理项可以推送到进化室");
+      throw new InsightConflictError("只有 DIRECT_EVOLUTION 治理项可以发起任务修复");
     }
     if (improvement.adminReviewStatus === "PENDING") {
-      throw new InsightConflictError("治理项必须先审批后才能推送到进化室");
+      throw new InsightConflictError("治理项必须先审批后才能发起任务修复");
     }
     if (improvement.adminReviewStatus === "REJECTED") {
-      throw new InsightConflictError("已驳回的治理项不能推送到进化室");
+      throw new InsightConflictError("已驳回的治理项不能发起任务修复");
     }
     const status = improvement.status.toUpperCase();
     if (status === "RESOLVED" || status === "ARCHIVED") {
@@ -905,44 +885,10 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     const grant = await options.autoRepairRepo.findLatestActiveGrantForRule(improvement.ownerUserId, rule);
     if (!grant) throw new InsightConflictError("Owner 未授权该规则的持续自动修复，无法自动派发");
     if (!grant.autoExecute) {
-      throw new InsightConflictError("Owner 授权未开启自动执行，Agent 不能自动推送到进化室");
+      throw new InsightConflictError("Owner 授权未开启自动执行，Agent 不能自动发起任务修复");
     }
     const requestId = `insight-auto:${improvement.improvementId}:grant:${grant.grantId}`;
-    let taskId: string | null;
-    try {
-      taskId = await dispatchGrantAuthorizedRepair({
-        req,
-        options,
-        improvement,
-        grant,
-        remark: improvement.suggestedAction ?? improvement.userGuidance ?? "Owner 已授权的自动修复项",
-      });
-    } catch (error) {
-      if (error instanceof RepairError) {
-        res.status(error.status).json({
-          error: error.code,
-          message: error.message,
-          ...(error.toolCallId ? { toolCallId: error.toolCallId } : {}),
-          ...(error.recovery ? { recovery: error.recovery } : {}),
-        });
-        return;
-      }
-      if (isInsightTaskCreationError(error)) {
-        const status = error.category === "validation" ? 400
-          : error.category === "auth" ? 401
-            : error.category === "forbidden" ? 403
-              : error.category === "not_found" ? 404
-                : error.category === "conflict" ? 409 : 422;
-        res.status(status).json({
-          code: error.code,
-          error: error.message,
-          stage: error.stage,
-          retryable: error.retryable,
-        });
-        return;
-      }
-      throw error;
-    }
+    const taskId = await dispatchGrantAuthorizedRepair({ req, res, options, improvement, grant });
     res.status(202).json({
       improvementId: improvement.improvementId,
       taskId,
@@ -1191,7 +1137,6 @@ export function createInsightRouter(service: InsightService | null, options: Ins
       && improvement.sourceRuleId
       && options.ruleProvider
       && options.autoRepairRepo
-      && (options.insightTaskService || options.repairService)
     ) {
       let activeGrantMatched = false;
       try {
@@ -1199,14 +1144,14 @@ export function createInsightRouter(service: InsightService | null, options: Ins
         if (grant) {
           activeGrantMatched = true;
           await dispatchGrantAuthorizedRepair({
-            req,
+            req, res,
             options,
             improvement,
             grant,
-            remark: improvement.suggestedAction ?? improvement.userGuidance ?? "Admin 已批准的自动修复项",
           });
         }
       } catch (error) {
+        if (activeGrantMatched) throw error;
         console.warn(`[clawweb] Insight approved auto-repair continuation skipped improvement=${improvement.improvementId}: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
         if (activeGrantMatched) {
@@ -1222,21 +1167,17 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.post("/admin/improvements/:improvementId/execute-once", asyncHandler(async (req, res) => {
-    const actorUserId = requireAdmin(req, "只有管理员可以代用户执行改进项");
-    const taskService = options.insightTaskService;
-    const repairService = options.repairService;
-    if (!taskService && !repairService) throw new InsightDataNotReadyError("Insight Repair/Evolve Source 服务不可用");
-
+    const { userId: actorUserId, isAdmin } = await repairActor(req, options);
+    if (!isAdmin) throw new InsightUnauthorizedError("只有管理员可以代用户执行改进项");
+    const repair = requireRepair(options);
     const body = bodyRecord(req);
     const allowedFields = new Set([
       "targetUserId",
       "targetBotId",
       "botEnv",
       "repairDirection",
-      "diagnosticMode",
       "reason",
       "crossBotConfirmed",
-      "maxRounds",
     ]);
     const unknownFields = Object.keys(body).filter((field) => !allowedFields.has(field));
     if (unknownFields.length) {
@@ -1247,23 +1188,10 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     const improvement = await insightService.getAdminImprovement(
       parseImprovementId(req.params.improvementId),
     );
-    const rerunnable = improvement.status.toUpperCase() === "IN_PROGRESS"
-      && (["failed", "canceled", "cancelled"].includes(improvement.latestEvolveTaskStatus?.toLowerCase() ?? "")
-        || ["STILL_PRESENT", "INSUFFICIENT_DATA"].includes(improvement.verificationStatus));
-    if (improvement.status.toUpperCase() !== "ACTIVE" && !rerunnable) {
-      throw new InsightConflictError("当前改进项没有可重新发起的修复运行");
-    }
-    if (improvement.adminReviewStatus === "PENDING") {
-      throw new InsightConflictError("候选改进项必须先批准后，才能由管理员代用户执行");
-    }
-    if (improvement.adminReviewStatus === "REJECTED") {
-      throw new InsightConflictError("已驳回的改进项不能执行");
-    }
-
     const targetUserId = normalizeString(body.targetUserId, "targetUserId", { max: 128 })
       ?? improvement.ownerUserId;
     if (targetUserId !== improvement.ownerUserId) {
-      throw new InsightValidationError("第一版管理员代处理只能针对改进项所属用户");
+      throw new InsightValidationError("管理员代处理只能针对改进项所属用户");
     }
     const targetBotId = normalizeString(body.targetBotId, "targetBotId", { max: 128 })
       ?? improvement.botId;
@@ -1276,124 +1204,39 @@ export function createInsightRouter(service: InsightService | null, options: Ins
     if (improvement.actionType === "ASSIGN_OWNER" && !repairDirection) {
       throw new InsightValidationError("手动改进项必须填写修复方向，才能进入进化室");
     }
-    const diagnosticMode = body.diagnosticMode === undefined ? "observe" : body.diagnosticMode;
-    if (diagnosticMode !== "observe" && diagnosticMode !== "deep") {
-      throw new InsightValidationError("diagnosticMode 必须是 observe 或 deep");
-    }
-    const crossBotConfirmed = body.crossBotConfirmed === true;
-    if (targetBotId !== improvement.botId && !crossBotConfirmed) {
-      throw new InsightValidationError("目标 Bot 与问题证据来源不同，必须明确确认跨 Bot 执行");
-    }
-    const maxRounds = normalizeInteger(body.maxRounds, "maxRounds", { min: 1 }) ?? 3;
-    if (maxRounds > 100) throw new InsightValidationError("maxRounds 必须是 1 到 100 的整数");
-    const idempotencyKey = req.header("Idempotency-Key")?.trim();
-    if (!idempotencyKey || idempotencyKey.length > 128) {
-      throw new InsightValidationError("Idempotency-Key 必填且不能超过 128 个字符");
-    }
+    const taskId = await withRequestCancellation(req, res, signal => repair.dispatch({
+      actor: actorUserId, ownerId: targetUserId, botId: targetBotId, env: botEnv, adminReason: reason,
+      crossBotConfirmed: body.crossBotConfirmed === true, improvementId: improvement.improvementId,
+      requestId: repairRequestId(req), direction: repairDirection,
+    }, signal));
+    res.status(202).json({
+      taskId, improvementId: improvement.improvementId, executionMode: "ADMIN_ONCE",
+      operatorUserId: actorUserId, targetUserId, targetBotId, persistentAuthorization: false,
+    });
+  }));
 
-    if (repairService) {
-      try {
-        const result = await repairService.createTask({
-          actorUserId,
-          isAdmin: true,
-          authHeaders: repairAuthHeaders(req, actorUserId),
-          body: {
-            taskName: `${improvement.title.slice(0, 119)} · 管理员代处理`,
-            symptom: improvement.title,
-            repairDirection,
-            diagnosticMode,
-            targetUserId,
-            botId: targetBotId,
-            targetEnvironment: botEnv,
-            insightImprovementId: improvement.improvementId,
-            insightRequestId: idempotencyKey,
-            adminOverrideReason: reason,
-            crossBotConfirmed,
-          },
-        });
-        res.status(202).json({
-          taskId: result.taskId,
-          taskName: result.taskName,
-          status: result.status,
-          improvementId: improvement.improvementId,
-          executionMode: "ADMIN_ONCE",
-          operatorUserId: actorUserId,
-          targetUserId,
-          targetBotId,
-          persistentAuthorization: false,
-          insightSource: result.insightSource ?? null,
-        });
-      } catch (error) {
-        if (error instanceof RepairError) {
-          res.status(error.status).json({
-            error: error.code,
-            message: error.message,
-            ...(error.toolCallId ? { toolCallId: error.toolCallId } : {}),
-            ...(error.recovery ? { recovery: error.recovery } : {}),
-          });
-          return;
-        }
-        throw error;
-      }
-      return;
-    }
+  router.get("/repair-bots", asyncHandler(async (req, res) => {
+    const { userId, isAdmin } = await repairActor(req, options);
+    const ownerId = stringValue(req.query.ownerUserId) ?? userId;
+    if (ownerId !== userId && !isAdmin) throw new InsightUnauthorizedError("只有管理员可以切换用户范围");
+    res.json({ userId, bots: await requireRepair(options).listBots(ownerId) });
+  }));
 
-    if (!taskService) throw new InsightDataNotReadyError("Insight Evolve Source 服务不可用");
-    try {
-      const result = await taskService.create({
-        taskType: "full",
-        taskName: `${improvement.title.slice(0, 119)} · 管理员代处理`,
-        remark: repairDirection,
-        userId: targetUserId,
-        botId: targetBotId,
-        botEnv,
-        improvementId: improvement.improvementId,
-        crossBotConfirmed,
-        maxRounds,
-        nodeCommandYamls: undefined,
-        forceMessage: false,
-        runtimeMaintenance: true,
-        idempotencyKey,
-        actorUserId,
-        createdByOverride: "insight-admin-override",
-        adminOverrideOnce: {
-          operatorUserId: actorUserId,
-          reason,
-          repairDirection,
-        },
-        callbackUrl: (taskId, stepId) => `${req.protocol}://${req.get("host")}/api/evolve/internal/tasks/${encodeURIComponent(taskId)}/steps/${encodeURIComponent(stepId)}/bot-callback`,
-      });
-      res.status(result.created ? 201 : 200).json({
-        taskId: result.task.task_id,
-        taskName: result.task.task_name,
-        status: result.task.status,
-        improvementId: improvement.improvementId,
-        executionMode: "ADMIN_ONCE",
-        operatorUserId: actorUserId,
-        targetUserId,
-        targetBotId,
-        persistentAuthorization: false,
-        source: result.source,
-        steps: result.steps,
-        idempotent: result.idempotent,
-      });
-    } catch (error) {
-      if (isInsightTaskCreationError(error)) {
-        const status = error.category === "validation" ? 400
-          : error.category === "auth" ? 401
-            : error.category === "forbidden" ? 403
-              : error.category === "not_found" ? 404
-                : error.category === "conflict" ? 409 : 422;
-        res.status(status).json({
-          code: error.code,
-          error: error.message,
-          stage: error.stage,
-          retryable: error.retryable,
-        });
-        return;
-      }
-      throw error;
-    }
+  router.post("/improvements/:improvementId/repair", asyncHandler(async (req, res) => {
+    const { userId: actor } = await repairActor(req, options);
+    const body = bodyRecord(req);
+    const fields = ["botId", "botEnv", "crossBotConfirmed", "repairDirection", "persistAutoRepairGrant", "adminConsentToken"];
+    if (Object.keys(body).some(key => !fields.includes(key))) throw new InsightValidationError("修复请求包含未知字段");
+    const taskId = await withRequestCancellation(req, res, signal => requireRepair(options).dispatch({
+      actor, ownerId: actor, improvementId: parseImprovementId(req.params.improvementId),
+      botId: normalizeString(body.botId, "botId", { required: true, max: 128 })!,
+      env: normalizeString(body.botEnv, "botEnv", { max: 32 }) ?? undefined,
+      requestId: repairRequestId(req), crossBotConfirmed: body.crossBotConfirmed === true,
+      direction: normalizeString(body.repairDirection, "repairDirection", { max: 5000 }),
+      persistent: body.persistAutoRepairGrant === true,
+      consent: normalizeString(body.adminConsentToken, "adminConsentToken", { max: 4096 }) ?? undefined,
+    }, signal));
+    res.status(202).json({ taskId });
   }));
 
   router.post("/admin/improvements/:improvementId/force-resolved", asyncHandler(async (req, res) => {
@@ -1435,7 +1278,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/admin/improvements/:improvementId/consent-link", asyncHandler(async (req, res) => {
-    requireAdmin(req, "只有管理员可以生成 Owner 授权链接");
+    if (!(await repairActor(req, options)).isAdmin) throw new InsightUnauthorizedError("只有管理员可以生成 Owner 授权链接");
     const insightService = requireService(service);
     const improvement = await insightService.getAdminImprovement(parseImprovementId(req.params.improvementId));
     if (improvement.status.toUpperCase() !== "ACTIVE" || improvement.actionType !== "DIRECT_EVOLUTION" || !improvement.sourceRuleId) {
@@ -1453,7 +1296,7 @@ export function createInsightRouter(service: InsightService | null, options: Ins
       ruleVersion: rule.ruleVersion,
       exp: expiresAt,
     });
-    const url = `${getClawWebPublicBaseUrl().replace(/\/$/, "")}/evolve/new?type=full&source=improvement&improvementId=${encodeURIComponent(improvement.improvementId)}&adminConsent=${encodeURIComponent(token)}`;
+    const url = `${getClawWebPublicBaseUrl().replace(/\/$/, "")}/insight?tab=todo&improvementId=${encodeURIComponent(improvement.improvementId)}&adminConsent=${encodeURIComponent(token)}`;
     res.json({
       improvementId: improvement.improvementId,
       ownerUserId: improvement.ownerUserId,
@@ -1464,12 +1307,12 @@ export function createInsightRouter(service: InsightService | null, options: Ins
   }));
 
   router.get("/auto-repair-grants", asyncHandler(async (req, res) => {
-    const ownerUserId = resolveUserId(req);
+    const { userId: ownerUserId } = await repairActor(req, options);
     res.json({ items: await requireAutoRepairRepo(options).list(ownerUserId) });
   }));
 
   router.delete("/auto-repair-grants/:grantId", asyncHandler(async (req, res) => {
-    const ownerUserId = resolveUserId(req);
+    const { userId: ownerUserId } = await repairActor(req, options);
     const grantId = parseImprovementId(req.params.grantId);
     const body = bodyRecord(req);
     const version = Number(body.version);

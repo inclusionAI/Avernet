@@ -23,7 +23,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
-regex = { workspace = true }
 tokio = { workspace = true }
 
 bcs-domain = { workspace = true }
@@ -67,7 +66,6 @@ bcs-group-store = { workspace = true }
 bcs-edge-permission = { workspace = true }
 bcs-edge-permission-store = { workspace = true }
 bcs-group = { workspace = true }
-bcs-friend = { workspace = true }
 bcs-relation = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-app-group = { workspace = true }

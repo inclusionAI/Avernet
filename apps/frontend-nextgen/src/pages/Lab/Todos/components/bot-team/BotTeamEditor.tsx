@@ -14,7 +14,7 @@ interface BotTeamEditorProps {
   loading: boolean;
   onChange: (next: BotTeamEditorState) => void;
   onBack: () => void;
-  onEdit: () => void;
+  onEdit?: () => void;
   onSave: () => Promise<void>;
 }
 
@@ -133,9 +133,11 @@ export function BotTeamEditor({ editor, bots, resolveUserName, loading, onChange
           <p className="m-0 mt-0.5 text-xs text-muted-foreground">按节点从左到右线性执行</p>
         </div>
         {editor.mode === 'view' ? (
-          <Button className="ml-auto" onClick={onEdit} leftIcon={<Pencil className="size-3.5" aria-hidden />}>
-            编辑
-          </Button>
+          onEdit ? (
+            <Button className="ml-auto" onClick={onEdit} leftIcon={<Pencil className="size-3.5" aria-hidden />}>
+              编辑
+            </Button>
+          ) : null
         ) : (
           <Button className="ml-auto" loading={loading} disabled={!valid} onClick={() => void onSave()}>
             {editor.mode === 'create' ? '创建并发布' : '保存并发布新版本'}

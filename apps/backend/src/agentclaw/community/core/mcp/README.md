@@ -39,7 +39,6 @@ provides:
   - "normalize_network_types"
   - "primary_transport_protocol"
   - "ALLOWED_NETWORK_TYPES"
-  - "select_mcp_endpoint"
   # Dependency-free domain errors each surface maps.
   - "McpError"
   - "McpServerNotFoundError"
@@ -59,18 +58,21 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.digital_employee.contracts
   - agentclaw.community.core.bot_config_surface    # BotConfigCoords, the shared config-category address type
+  - agentclaw.community.core.repository.capability_desired_state_types
   - agentclaw.community.core.repository.protocols.bot    # repository contracts consumed by this module
   - agentclaw.community.core.repository.protocols.identity # Caller identity overrides used for Passport scope sync
   - agentclaw.community.core.default_capabilities
   - agentclaw.community.core.bot_management
   - agentclaw.community.core.config
   - agentclaw.community.core.devices
+  - agentclaw.community.core.errors    # Domain error for inherited Passport scope violations
   - agentclaw.community.core.skill_center.capability_projection_reconcile
   - agentclaw.community.core.skill_center.runtime_projection_contract
   - agentclaw.community.core.skill_center.errors    # SkillSet control-plane error taxonomy the config flow passes through
   - agentclaw.community.core.workspace
   - agentclaw.community.di.modules
   - agentclaw.community.log
+  - agentclaw.community.plugin_api.cache
   - agentclaw.community.plugin_api.device_mcp_sync
   - agentclaw.community.plugin_api.device_sync_dispatcher
   - agentclaw.community.plugin_api.devices
@@ -79,6 +81,7 @@ internal_dependencies:
   - agentclaw.community.plugin_api.passport
   - agentclaw.community.plugin_api.secret_resolver
   - agentclaw.community.di.config
+  - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.utils.env_utils
 ```
 

@@ -6,6 +6,7 @@ from agentclaw.community.core.apply_engine.desired_state import (
     Declaration,
     DefaultSkillSetRef,
     DesiredCapabilities,
+    DesiredMarketCli,
     DesiredSkillSet,
     EntryFailure,
 )
@@ -30,15 +31,25 @@ async def compile_capabilities(
     resolver: DeclaredSourceResolver,
     content: ContentStoreProtocol,
     validator: SkillPackageValidator,
-) -> CapabilityDeclaration:
+) -> CapabilityDeclaration | None:
     kwargs = dict(resolver=resolver, content=content, validator=validator)
-    skills = await compile_skills(session, target.get("skills", []), **kwargs)
+    skills = (
+        await compile_skills(session, target["skills"], **kwargs)
+        if "skills" in target
+        else None
+    )
     sets: list[DesiredSkillSet | DefaultSkillSetRef] = []
     failures: list[EntryFailure] = []
     for entry in target.get("skill_sets", []):
         name = entry["name"]
         if name == "default":
-            sets.append(DefaultSkillSetRef())
+            sets.append(
+                DefaultSkillSetRef(
+                    excluded_clis=tuple(
+                        member["cli_code"] for member in entry.get("exclude_clis", [])
+                    ),
+                )
+            )
             continue
         members = await compile_skills(session, entry["skills"], **kwargs)
         if members.failures:
@@ -59,16 +70,20 @@ async def compile_capabilities(
                 skills=members.entries,
                 mcp=tuple(member["server_code"] for member in entry["mcp"]),
                 description=entry.get("description"),
+                clis=tuple(member["cli_code"] for member in entry.get("clis", [])),
             )
         )
-    declaration = CapabilityDeclaration.from_target(
+    return CapabilityDeclaration.from_target(
         DesiredCapabilities(
             skills=skills,
-            skill_sets=Declaration(tuple(sets), tuple(failures)),
-            mcp=compile_mcp(target.get("mcp", [])),
+            skill_sets=Declaration(tuple(sets), tuple(failures))
+            if "skill_sets" in target
+            else None,
+            mcp=compile_mcp(target["mcp"]) if "mcp" in target else None,
+            clis=Declaration(
+                tuple(DesiredMarketCli(row["cli_code"]) for row in target["clis"])
+            )
+            if "clis" in target
+            else None,
         )
     )
-    assert (
-        declaration is not None
-    )  # all three Manifest scopes participate, including empty targets
-    return declaration

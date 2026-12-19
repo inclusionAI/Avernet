@@ -77,8 +77,12 @@ export function ComputeConfigForm({
   const issues = [...validateDraft(draft), ...submitIssues];
   const issueFor = (field: DraftIssue['field']) => issues.find((issue) => issue.field === field);
   // Only a roster that provisions Bots needs an execution-permission Bot; an
-// llm-only run has none, so the control would be a dead affordance.
-  const botRelevant = draft.refs.some((ref) => ref.body.kind === 'bot');
+  // llm-only run has none, so the control would be a dead affordance.
+  // An empty roster counts as Bot-relevant: the operator picks that identity
+  // before adding agents, and every agent they can add today is bot-kind. Keying
+  // this strictly off the current refs hid the picker on a fresh run.
+  const botRelevant =
+    draft.refs.length === 0 || draft.refs.some((ref) => ref.body.kind === 'bot');
   // Field errors appear once the user has tried to submit, so an untouched form
   // is not a wall of red.
   const showFieldErrors = touched || submitIssues.length > 0;

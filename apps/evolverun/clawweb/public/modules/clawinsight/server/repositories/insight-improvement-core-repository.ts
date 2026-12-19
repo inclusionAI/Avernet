@@ -3,7 +3,7 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db";
 import type { ImprovementDetail, ImprovementView } from "../services/insight/contracts.js";
 import { OWNER_VISIBLE_SOURCE_TYPES, actionTypeFromSourceType, appendGovernanceEvent, buildGovernanceGuidance, isGovernanceSourceType, isRejectedGovernanceSourceType, rejectedGovernanceSourceType, restoredGovernanceSourceType, type ImprovementSourceType } from "../services/insight/governance-item.js";
 
-import { ImprovementItemRow, ImprovementEvidenceRow, ImprovementEvolveLinkRow, GOVERNANCE_SOURCE_SQL, OWNER_VISIBLE_SOURCE_SQL, TRUSTED_GOVERNANCE_SOURCE_SQL, REVIEWED_GOVERNANCE_SOURCE_SQL, REJECTED_GOVERNANCE_SOURCE_SQL, encodeImprovementCursor, decodeImprovementCursor, CreateImprovementInput, itemView, appendPendingVerification, evidenceView, evolveLinkView } from "./insight-improvement-model.js";
+import { canMarkHandled, ITEM_WITH_LATEST_TASK, VISIBLE_GOVERNANCE_TASKS, ImprovementItemRow, ImprovementEvidenceRow, ImprovementEvolveLinkRow, GOVERNANCE_SOURCE_SQL, OWNER_VISIBLE_SOURCE_SQL, TRUSTED_GOVERNANCE_SOURCE_SQL, REVIEWED_GOVERNANCE_SOURCE_SQL, REJECTED_GOVERNANCE_SOURCE_SQL, encodeImprovementCursor, decodeImprovementCursor, CreateImprovementInput, itemView, appendPendingVerification, evidenceView, evolveLinkView } from "./insight-improvement-model.js";
 
 export class InsightImprovementCoreRepository {
   constructor(protected readonly db: IDatabase) {}
@@ -152,17 +152,7 @@ export class InsightImprovementCoreRepository {
     }
     params.push(input.pageSize + 1);
     const rows = await this.db.query<ImprovementItemRow>(
-      `SELECT i.*,
-              (SELECT l.evolve_task_id
-                 FROM insight_improvement_evolve_link l
-                WHERE l.improvement_id = i.id
-                ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_id,
-              (SELECT t.status
-                 FROM insight_improvement_evolve_link l
-                 LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
-                WHERE l.improvement_id = i.id
-                ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_status
-         FROM insight_improvement_item i
+      `${ITEM_WITH_LATEST_TASK}
        WHERE ${conditions.join(" AND ")}
        ORDER BY i.gmt_modified DESC, i.id DESC
        LIMIT ?`,
@@ -222,13 +212,7 @@ export class InsightImprovementCoreRepository {
     return (
       (
         await this.db.query<ImprovementItemRow>(
-          `SELECT i.*,
-                  (SELECT l.evolve_task_id FROM insight_improvement_evolve_link l
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_id,
-                  (SELECT t.status FROM insight_improvement_evolve_link l
-                    LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_status
-             FROM insight_improvement_item i
+          `${ITEM_WITH_LATEST_TASK}
             WHERE i.owner_user_id = ? AND i.id = ?
               AND i.status <> 'PENDING_ADMIN'
               AND i.source_type IN (${OWNER_VISIBLE_SOURCE_SQL}) LIMIT 1`,
@@ -251,13 +235,7 @@ export class InsightImprovementCoreRepository {
     return (
       (
         await this.db.query<ImprovementItemRow>(
-          `SELECT i.*,
-                  (SELECT l.evolve_task_id FROM insight_improvement_evolve_link l
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_id,
-                  (SELECT t.status FROM insight_improvement_evolve_link l
-                    LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_status
-             FROM insight_improvement_item i
+          `${ITEM_WITH_LATEST_TASK}
             WHERE i.id = ? LIMIT 1`,
           [improvementId],
         )
@@ -282,9 +260,9 @@ export class InsightImprovementCoreRepository {
       ),
       this.db.query<ImprovementEvolveLinkRow>(
         `SELECT l.evolve_task_id, l.request_id, l.gmt_create,
-                t.status AS task_status, t.task_name
+                t.status AS task_status, t.task_type, t.task_name
          FROM insight_improvement_evolve_link l
-         LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
+         JOIN ce_tasks t ON t.task_id = l.evolve_task_id AND t.task_type IN (${VISIBLE_GOVERNANCE_TASKS})
          WHERE l.improvement_id = ? ORDER BY l.id DESC`,
         [improvementId],
       ),
@@ -351,13 +329,7 @@ export class InsightImprovementCoreRepository {
     }
     params.push(input.pageSize + 1);
     const rows = await this.db.query<ImprovementItemRow>(
-      `SELECT i.*,
-              (SELECT l.evolve_task_id FROM insight_improvement_evolve_link l
-                WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_id,
-              (SELECT t.status FROM insight_improvement_evolve_link l
-                LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
-                WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_status
-         FROM insight_improvement_item i
+      `${ITEM_WITH_LATEST_TASK}
         WHERE ${conditions.join(" AND ")}
         ORDER BY i.gmt_modified DESC, i.id DESC LIMIT ?`,
       params,
@@ -456,13 +428,7 @@ export class InsightImprovementCoreRepository {
 
       const updated = (
         await tx.query<ImprovementItemRow>(
-          `SELECT i.*,
-                  (SELECT l.evolve_task_id FROM insight_improvement_evolve_link l
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_id,
-                  (SELECT t.status FROM insight_improvement_evolve_link l
-                    LEFT JOIN ce_tasks t ON t.task_id = l.evolve_task_id
-                    WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1) AS latest_evolve_task_status
-             FROM insight_improvement_item i
+          `${ITEM_WITH_LATEST_TASK}
             WHERE i.id = ? LIMIT 1`,
           [input.improvementId],
         )
@@ -479,8 +445,9 @@ export class InsightImprovementCoreRepository {
     const existing = await this.findItem(ownerUserId, improvementId);
     if (!existing) return null;
     if (existing.version !== expectedVersion) return "VERSION_CONFLICT";
-    if (!["ACTIVE", "IN_PROGRESS"].includes(existing.status.toUpperCase())) return "STATE_CONFLICT";
+    if (!canMarkHandled(existing)) return "STATE_CONFLICT";
     const now = this.db.dialect.now();
+    const repair = existing.latest_evolve_task_type === "runtime_repair";
     // 无论治理/非治理源：Owner 标记已修复即写入「用户已处理」+「自动验证/PENDING」，
     // 使 handledAt 有值、可进标准验收队列(listVerificationCandidates 按 handledAt 过滤)。
     const guidance = appendPendingVerification(appendGovernanceEvent(existing.user_guidance, {
@@ -489,11 +456,12 @@ export class InsightImprovementCoreRepository {
     }));
     const result = await this.db.exec(
       `UPDATE insight_improvement_item
-          SET status = 'IN_PROGRESS', user_guidance = ?, version = version + 1, gmt_modified = ?
+          SET status = 'IN_PROGRESS', user_guidance = ?,
+              ${repair ? "applied_at = ?, applied_by = ?," : ""} version = version + 1, gmt_modified = ?
         WHERE owner_user_id = ? AND id = ? AND version = ?
           AND source_type IN (${OWNER_VISIBLE_SOURCE_SQL})
           AND status IN ('ACTIVE', 'IN_PROGRESS')`,
-      [guidance, now, ownerUserId, improvementId, expectedVersion],
+      [guidance, ...(repair ? [now, ownerUserId] : []), now, ownerUserId, improvementId, expectedVersion],
     );
     if (result.affectedRows !== 1) return "VERSION_CONFLICT";
     const updated = await this.findItem(ownerUserId, improvementId);
@@ -511,8 +479,9 @@ export class InsightImprovementCoreRepository {
     if (!OWNER_VISIBLE_SOURCE_TYPES.includes(existing.source_type as typeof OWNER_VISIBLE_SOURCE_TYPES[number])) {
       return "STATE_CONFLICT";
     }
-    if (!["ACTIVE", "IN_PROGRESS"].includes(existing.status.toUpperCase())) return "STATE_CONFLICT";
+    if (!canMarkHandled(existing)) return "STATE_CONFLICT";
     const now = this.db.dialect.now();
+    const repair = existing.latest_evolve_task_type === "runtime_repair";
     const guidance = appendPendingVerification(appendGovernanceEvent(existing.user_guidance, {
       title: "管理员已处理",
       values: [
@@ -523,10 +492,11 @@ export class InsightImprovementCoreRepository {
     }));
     const result = await this.db.exec(
       `UPDATE insight_improvement_item
-          SET status = 'IN_PROGRESS', user_guidance = ?, version = version + 1, gmt_modified = ?
+          SET status = 'IN_PROGRESS', user_guidance = ?,
+              ${repair ? "applied_at = ?, applied_by = ?," : ""} version = version + 1, gmt_modified = ?
         WHERE id = ? AND version = ? AND status IN ('ACTIVE', 'IN_PROGRESS')
           AND source_type IN (${OWNER_VISIBLE_SOURCE_SQL})`,
-      [guidance, now, input.improvementId, input.expectedVersion],
+      [guidance, ...(repair ? [now, input.operatedBy] : []), now, input.improvementId, input.expectedVersion],
     );
     if (result.affectedRows !== 1) return "VERSION_CONFLICT";
     const updated = await this.findItemById(input.improvementId);

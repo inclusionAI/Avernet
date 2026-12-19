@@ -249,8 +249,7 @@ fn test_router(service: Arc<FakeRuntimeService>) -> axum::Router {
             Arc::new(NoopMessageService),
             Arc::new(NoopInvitationService),
             Arc::new(NoopRegisterService),
-            Arc::new(NoopFriendshipService),
-            Arc::new(HeaderVerifier),
+                Arc::new(HeaderVerifier),
         )
         .with_collaboration_runtime_service(service),
     )
@@ -752,48 +751,6 @@ impl InvitationService for NoopInvitationService {
         &self,
         _: AcceptInvitation,
     ) -> Result<InvitationAcceptResult, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-}
-
-struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        _: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn delete_bot_friendship(
-        &self,
-        _: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn create_bot_friend_request(
-        &self,
-        _: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn list_bot_friend_requests(
-        &self,
-        _: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn accept_friend_request(
-        &self,
-        _: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("not configured"))
-    }
-    async fn reject_friend_request(
-        &self,
-        _: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
         Err(ApplicationError::internal("not configured"))
     }
 }

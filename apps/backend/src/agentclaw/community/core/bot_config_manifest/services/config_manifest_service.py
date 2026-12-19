@@ -15,10 +15,12 @@ W13's pre-creation preflight, both land on :meth:`validate` — there is no seco
 implementation for the path that has no bot record, because the capability
 resolver answers from an engine type and a bot type rather than from a bot.
 """
+
 from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
+import yaml
 from injector import inject
 
 from agentclaw.community.core.bot_config_manifest.bot_config_manifest_service_protocol import (
@@ -36,6 +38,9 @@ from agentclaw.community.core.bot_config_manifest.repository.models import (
 from agentclaw.community.core.bot_config_manifest.schema import (
     ValidationResult,
     validate_document,
+)
+from agentclaw.community.core.bot_config_manifest.schema.skill_sets import (
+    capability_input,
 )
 from agentclaw.community.core.bot_startup_script.protocols import (
     TeclawEngineTestProtocol,
@@ -117,16 +122,12 @@ class BotConfigManifestService(BotConfigManifestServiceProtocol):
         """
         return validate_document(
             document,
-            self.resolve_capabilities(
-                active_engine=active_engine, bot_type=bot_type
-            ),
+            self.resolve_capabilities(active_engine=active_engine, bot_type=bot_type),
         )
 
     # ── storage ─────────────────────────────────────────────────────────────
 
-    def get(
-        self, *, entity_id: str, bot_id: str
-    ) -> Optional[BotConfigManifestRecord]:
+    def get(self, *, entity_id: str, bot_id: str) -> Optional[BotConfigManifestRecord]:
         """Return the bot's stored manifest, or ``None``.
 
         No ownership check on top of the key: ``(env, entity_id, bot_id)`` names
@@ -137,6 +138,26 @@ class BotConfigManifestService(BotConfigManifestServiceProtocol):
         return self._repository.get(
             env=get_current_env(), entity_id=entity_id, bot_id=bot_id
         )
+
+    def declared_categories(self, *, entity_id: str, bot_id: str) -> frozenset[str]:
+        """Read participation from the validated stored document, without fetching sources."""
+        record = self.get(entity_id=entity_id, bot_id=bot_id)
+        if record is None:
+            return frozenset()
+        parsed = yaml.safe_load(record.document) or {}
+        manifest = parsed.get("manifest") or {}
+        categories = {
+            artifact
+            for key, artifact in (
+                ("identity", "identity_files"),
+                ("resources", "resources"),
+            )
+            if key in manifest
+        }
+        capabilities = capability_input(manifest)
+        if "skills" in capabilities or "skill_sets" in capabilities:
+            categories.add("skills")
+        return frozenset(categories)
 
     def put(
         self,
@@ -202,4 +223,3 @@ class BotConfigManifestService(BotConfigManifestServiceProtocol):
         return self._repository.delete(
             env=get_current_env(), entity_id=entity_id, bot_id=bot_id
         )
-

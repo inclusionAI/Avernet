@@ -6,6 +6,7 @@ import { TodoProgressStageItem } from './TodoProgressStageItem';
 export function TodoProgressPanel({
   progress,
   ownerBotUserIdMap,
+  botNameMap,
   loading,
   error,
   onRetry,
@@ -13,10 +14,11 @@ export function TodoProgressPanel({
 }: {
   progress: TodoProgress | null;
   ownerBotUserIdMap: Record<string, string>;
+  botNameMap: Record<string, string>;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
-  onExpandStage: (stageCode: string) => void;
+  onExpandStage: (stageCode: string) => void | Promise<void>;
 }) {
   if (loading && !progress) {
     return <Spin tip="执行进度加载中…" className="py-8" />;
@@ -50,6 +52,13 @@ export function TodoProgressPanel({
         </div>
       ) : null}
 
+      {progress.runtimeErrorCode === 'product_stage_details_unavailable' ? (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <p className="m-0">子步骤加载失败，请重试。</p>
+        </div>
+      ) : null}
+
       <ol className="m-0 list-none p-0">
         {progress.stages.map((stage, index) => (
           <TodoProgressStageItem
@@ -57,6 +66,7 @@ export function TodoProgressPanel({
             stage={stage}
             canViewSession={progress.runtimeKind === 'product_collet'}
             ownerBotUserIdMap={ownerBotUserIdMap}
+            botNameMap={botNameMap}
             isCurrent={progress.currentStageCode === stage.code}
             isLast={index === progress.stages.length - 1}
             onExpandStage={onExpandStage}

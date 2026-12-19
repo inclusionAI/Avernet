@@ -24,7 +24,7 @@ function setup(callbackFails = false, now = () => 100) {
     listForMaintenance: async (limit, afterTaskId = "") => [...records.values()].filter(value => value.taskId > afterTaskId).slice(0, limit),
     update: async (id, version, change) => {
       const value = records.get(id); if (!value || value.version !== version) return null;
-      const { resultToReport: _snapshot, ...changed } = change(structuredClone(value)); records.set(id, structuredClone(changed)); return changed;
+      const { resultToReport: _snapshot, ...changed } = change(structuredClone(value), { ownerExpiryEnabled: false }); records.set(id, structuredClone(changed)); return changed;
     },
     updateExecution: async () => { throw new Error("not used by the task service"); },
     appendResultOutcome: async () => {},
@@ -119,6 +119,35 @@ describe("self-healing task orchestration", () => {
     await flush();
     expect(agent.start).toHaveBeenCalledOnce();
   });
+
+  it("stores diagnosis completion separately and preserves old/new creation replays", async () => {
+    const { service, records, agent } = setup();
+    const diagnosed = { ...request, fault_at_ms: 1796806014419, diagnosed_at_ms: 1796806408750 };
+    const created = await service.create(diagnosed, actor);
+    expect(records.get(created.task_id)?.request).toMatchObject({
+      fault_at_ms: 1796806014419, diagnosed_at_ms: 1796806408750,
+    });
+    expect(await service.create(diagnosed, actor)).toEqual(created);
+    expect(await service.create(request, actor)).toEqual(created);
+    await expect(service.create({ ...diagnosed, diagnosed_at_ms: 1796806408751 }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    await flush(); expect(agent.start).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a new diagnostic timestamp on a legacy replay without inventing or backfilling it", async () => {
+    const { service, records, agent } = setup();
+    const created = await service.create(request, actor);
+    expect(await service.create({ ...request, diagnosed_at_ms: 1796806408750 }, actor)).toEqual(created);
+    expect(records.get(created.task_id)?.request).not.toHaveProperty("diagnosed_at_ms");
+    await flush(); expect(agent.start).toHaveBeenCalledOnce();
+  });
+
+  it.each([null, "1796806408750", 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects an invalid diagnosis completion timestamp before creating a Task: %j", async diagnosed_at_ms => {
+      const { service, records, agent } = setup();
+      await expect(service.create({ ...request, diagnosed_at_ms }, actor)).rejects.toMatchObject({ status: 422 });
+      expect(records.size).toBe(0); expect(agent.start).not.toHaveBeenCalled();
+    });
 
   it.each(["none", "unknown", "performed", "accepted", "unknown_delivery", "missing_read"] as const)(
     "closes an assessment as unnecessary only with verified evidence and no possible intervention (%s)", async scenario => {
@@ -431,7 +460,7 @@ describe("self-healing task orchestration", () => {
     const { service, deps, records } = setup();
     const { task_id } = await service.create(request, actor); await flush();
     vi.spyOn(deps.tasks, "update").mockImplementationOnce(async (id, _version, change) => {
-      change(structuredClone(records.get(id)!));
+      change(structuredClone(records.get(id)!), { ownerExpiryEnabled: false });
       return null;
     });
     await service.executionFailure(task_id, "AIS failed", undefined, false, undefined, "AIS_EXECUTION_FAILED");

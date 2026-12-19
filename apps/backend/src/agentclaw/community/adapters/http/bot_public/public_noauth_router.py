@@ -301,6 +301,9 @@ async def update_bot_ext_public(
     bot_id: str = Path(..., description="Bot ID"),
     request: Request = None,
     bot_repo: BotRepository = Injected(BotRepository),
+    # R8 分层：HTTP 适配层经 api 层 Protocol 解析服务，不 import 具体
+    # service 类（与同文件 binding/appcoding 路由的注入用法一致）。
+    bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
 ) -> ApiResponse:
     """局部更新 bot ext 字段（限制白名单）。
 
@@ -382,6 +385,12 @@ async def update_bot_ext_public(
 
         # 通过 repository 更新 ext
         bot_repo.update_by_owner(bot_id, owner_id, {"ext": ext})
+
+        # 架构身份确认走服务端可信入口（不依赖浏览器补建）：ext 落库成功
+        # 即触发幂等建队——工作台的真实开通时点在此，而非创建回调（后者看
+        # 不到延迟写入的 is_domain_bot）。非架构标记更新不触发，节省行读。
+        if "is_domain_bot" in filtered_update:
+            bot_service.ensure_accs_team_on_architect_identity(bot_id, owner_id)
 
         logger.info(
             f"[public_noauth.update_bot_ext] Updated bot_id={bot_id} "

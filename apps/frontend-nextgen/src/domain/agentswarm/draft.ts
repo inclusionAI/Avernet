@@ -44,7 +44,7 @@ export interface ComputeDraft {
  * a user who just wrote an agent should see that it will be saved, not have it
  * look identical to one picked from the library.
  */
-export type AgentRefOrigin = 'library' | 'new' | 'bot';
+export type AgentRefOrigin = 'library' | 'new' | 'bot' | 'expert';
 
 /** One roster entry: a stored definition (or one about to be stored) plus its alias. */
 export interface AgentRefDraft {
@@ -79,6 +79,13 @@ export interface AgentRefDraft {
    * sending the source Bot explicitly would be the same thing said longer.
    */
   identityBotId?: string;
+  /**
+   * For an `expert` entry: the catalogue id this agent is described by. The
+   * gateway exports that expert at submit, so this is an addressing field, not
+   * a document — and unlike a Bot there is no owner to pair with it, because
+   * the expert catalogue is scoped by tenant rather than by person.
+   */
+  sourceExpertId?: string;
 }
 
 export interface DraftIssue {
@@ -146,16 +153,12 @@ export function validateDraft(draft: ComputeDraft): DraftIssue[] {
   }
 
   // A bot-sourced roster carries addressing, not a document: an entry with no
-  // Bot chosen cannot be submitted, and a mixed roster is refused by the
-  // gateway — so it is refused here, where the message can say why.
+  // Bot chosen cannot be submitted. Mixing sources is allowed — a Bot, an
+  // expert and a stored definition are independent roster sources and the
+  // gateway merges them into one catalog — so only the per-source checks run
+  // here.
   const botEntries = draft.refs.filter((ref) => ref.origin === 'bot');
   if (botEntries.length > 0) {
-    if (botEntries.length !== draft.refs.length) {
-      issues.push({
-        field: 'agents',
-        message: '同一次运行不能混用以 Bot 为依据与定义为依据的 Agent',
-      });
-    }
     const unresolved = botEntries.find(
       (ref) => !(ref.sourceBotId || '').trim() || !(ref.sourceBotOwnerId || '').trim(),
     );
@@ -272,14 +275,16 @@ export function toSubmitDTO(
     tenant,
     goal: draft.goal,
   };
+  // Every roster entry is submitted as a reference, and the three reference
+  // forms are independent sources rather than exclusive alternatives: a run
+  // whose executor is a Bot and whose reviewer is an expert sends both arrays.
+  // Empty arrays are omitted so the gateway never sees a placeholder it would
+  // have to interpret.
   const botRefs = draft.refs.filter((ref) => ref.origin === 'bot');
+  const expertRefs = draft.refs.filter((ref) => ref.origin === 'expert');
+  const definitionRefs = draft.refs.filter((ref) => ref.origin !== 'bot' && ref.origin !== 'expert');
+
   if (botRefs.length > 0) {
-    // The gateway admits exactly one roster form. A roster that mixes a Bot
-    // reference with a definition reference would be refused there, so it is
-    // refused here first — with a message about the roster rather than a 422.
-    if (botRefs.length !== draft.refs.length) {
-      throw new Error('同一次运行不能混用以 Bot 为依据与定义为依据的 Agent');
-    }
     dto.bot_refs = botRefs.map((ref) => {
       const botId = (ref.sourceBotId || '').trim();
       const ownerId = (ref.sourceBotOwnerId || '').trim();
@@ -306,25 +311,51 @@ export function toSubmitDTO(
       }
       return entry;
     });
-    // The run-level source is not sent alongside bot references: every entry
-    // resolves to its own Bot, so a run-level value could only be consulted
-    // for an agent that has none — which this form never produces.
-    const botOptions = normalizeOptions(draft.options);
-    if (botOptions) dto.options = botOptions;
-    return dto;
   }
-  dto.agent_refs = draft.refs.map((ref) => {
-    const definitionId = ref.origin === 'new' ? resolvedIds[ref.key] : ref.definitionId;
-    if (!definitionId) {
-      throw new Error(`${ref.body.name.trim() || '未命名 Agent'} 还没有保存为定义，无法提交`);
-    }
-    // Blank alias means "use the definition's own name" — omit rather than
-    // send "", which the gateway would treat as a name.
-    const alias = ref.alias.trim();
-    return alias ? { definition_id: definitionId, alias } : { definition_id: definitionId };
-  });
+
+  if (expertRefs.length > 0) {
+    dto.expert_refs = expertRefs.map((ref) => {
+      const expertId = (ref.sourceExpertId || '').trim();
+      if (!expertId) {
+        throw new Error(`${ref.alias.trim() || '未命名 Agent'} 还没有选择来源专家，无法提交`);
+      }
+      const entry: NonNullable<SubmitRunDTO['expert_refs']>[number] = {
+        expert_id: expertId,
+      };
+      const alias = ref.alias.trim();
+      if (alias) entry.alias = alias;
+      const role = (ref.body.role || '').trim();
+      if (role) entry.role = role;
+      const instructions = (ref.body.instructions || '').trim();
+      if (instructions) entry.instructions = instructions;
+      // No per-agent identity is sent: an expert has no source Bot, so it runs
+      // under the run-level source like any inline agent.
+      return entry;
+    });
+  }
+
+  if (definitionRefs.length > 0) {
+    dto.agent_refs = definitionRefs.map((ref) => {
+      const definitionId = ref.origin === 'new' ? resolvedIds[ref.key] : ref.definitionId;
+      if (!definitionId) {
+        throw new Error(`${ref.body.name.trim() || '未命名 Agent'} 还没有保存为定义，无法提交`);
+      }
+      // Blank alias means "use the definition's own name" — omit rather than
+      // send "", which the gateway would treat as a name.
+      const alias = ref.alias.trim();
+      return alias ? { definition_id: definitionId, alias } : { definition_id: definitionId };
+    });
+  }
+
+  // The run-level source is sent whenever any entry would inherit it. A
+  // Bot-sourced entry runs as its own Bot, so a roster of nothing but Bot
+  // references does not need one — and sending it there would be dead weight
+  // the gateway could only consult for an agent that has no source.
+  const hasUnsourcedBotAgent = draft.refs.some(
+    (ref) => ref.body.kind === 'bot' && ref.origin !== 'bot',
+  );
   const identity = (draft.identityBotId || '').trim();
-  if (identity) dto.identity_bot_id = identity;
+  if (identity && hasUnsourcedBotAgent) dto.identity_bot_id = identity;
   const options = normalizeOptions(draft.options);
   if (options) dto.options = options;
   return dto;
@@ -558,6 +589,10 @@ export function createAgentRefDraft(partial: Partial<AgentRefDraft> = {}): Agent
     // produced an entry that looked selected but had no source to submit.
     ...(partial.sourceBotId ? { sourceBotId: partial.sourceBotId } : {}),
     ...(partial.sourceBotOwnerId ? { sourceBotOwnerId: partial.sourceBotOwnerId } : {}),
+    // An expert-sourced entry addresses its expert here. Same reason as the Bot
+    // pair above: this constructor is a whitelist, and dropping the id left an
+    // entry that looked selected but had nothing to submit.
+    ...(partial.sourceExpertId ? { sourceExpertId: partial.sourceExpertId } : {}),
     ...(partial.sourceDocument ? { sourceDocument: partial.sourceDocument } : {}),
     ...(partial.sourceDocumentWarnings
       ? { sourceDocumentWarnings: partial.sourceDocumentWarnings }
@@ -613,6 +648,42 @@ export function createBotSourceRef(
     alias: name,
     sourceBotId: botId,
     sourceBotOwnerId: bot.ownerId,
+    ...(exported
+      ? { sourceDocument: exported.document, sourceDocumentWarnings: exported.warnings }
+      : {}),
+  });
+}
+
+/**
+ * A roster entry sourced from an expert in the collaboration-square catalogue.
+ *
+ * Like a Bot source, nothing is exported here: the gateway produces the document
+ * at submit. Unlike a Bot source there is no owner to address — the catalogue is
+ * tenant-scoped — and no per-agent identity, because an expert has no source Bot
+ * to borrow a passport from.
+ */
+export function createExpertSourceRef(
+  expert: {
+    expert_id: string;
+    name: string;
+    description?: string;
+  },
+  /** The export fetched when the expert was selected, carried so the card's
+   * YAML panel renders what was already fetched instead of racing its own. */
+  exported?: { document: string; warnings: string[] },
+): AgentRefDraft {
+  const name = (expert.name || expert.expert_id).trim();
+  return createAgentRefDraft({
+    origin: 'expert',
+    body: createAgentDraft({
+      name,
+      // Same reason as a Bot source: role is required, so seed it from the
+      // expert's own description rather than opening on an invalid form.
+      role: (expert.description || '').trim() || name,
+      kind: 'bot',
+    }),
+    alias: name,
+    sourceExpertId: expert.expert_id,
     ...(exported
       ? { sourceDocument: exported.document, sourceDocumentWarnings: exported.warnings }
       : {}),

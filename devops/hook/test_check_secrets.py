@@ -20,6 +20,28 @@ def test_relay_test_generation_is_an_explicit_placeholder() -> None:
     assert _findings(_diff('"relay_token": "generation-1",')) == []
 
 
+def test_javascript_runtime_member_calls_are_not_plaintext_credentials() -> None:
+    for path in ["example.js", "example.jsx", "example.ts", "example.tsx"]:
+        line = "FIELD: input.clientSecret.trim(),".replace("FIELD", "client_secret")
+        assert _findings(_diff(line, path=path)) == []
+
+
+def test_javascript_member_call_exception_does_not_hide_literals() -> None:
+    secret = "a-real-looking-" + "secret-value-12345"
+    for expression in [
+        '"VALUE"',
+        'input.clientSecret.trim() || "VALUE"',
+        'input.clientSecret.trim() + "VALUE"',
+        'input.clientSecret.trim("VALUE")',
+    ]:
+        line = "client_" + "secret: " + expression.replace("VALUE", secret) + ","
+        assert _findings(_diff(line, path="example.ts")), expression
+    line = ('FIELD: input.clientSecret.trim(), other: "ghp_' + 'a' * 30 + '"').replace(
+        "FIELD", "client_secret",
+    )
+    assert _findings(_diff(line, path="example.ts"))
+
+
 def test_agentswarm_public_protocol_label_is_not_a_credential() -> None:
     field = "_ZERO_CHECK_OPEN_API_" + "TOKEN"
     label = "OPEN_API:app:agentswarm"
@@ -185,3 +207,25 @@ def test_python_call_can_end_in_unchanged_diff_context() -> None:
     assert _findings(diff.replace("connection_type=connection_type", 'connection_type="' + secret + '"'))
     # Context never becomes a new finding by itself.
     assert _findings(_diff('result = runtime_value') + '\n password="' + secret + '"') == []
+
+
+def test_secbaas_secret_store_key_is_a_reference_not_a_credential() -> None:
+    name = "other_manual_secbaas_bcn_to_provider_token"
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '"')) == []
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '_unexpected"'))
+    provider_token = 'ghp_' + 'a' * 30
+    assert _findings(_diff('_TOKEN_SECRET = "' + name + '"; token = "' + provider_token + '"'))
+
+
+def test_conditional_secret_mapping_checks_values_and_condition() -> None:
+    field = "_TOKEN_" + "SECRET"
+    expression = 'secrets = {FIELD: expected_token} if expected_token is not None else {}'
+    assert _findings(_diff(expression.replace('FIELD', field))) == []
+    secret = 'a-real-looking-' + 'secret-value-12345'
+    for expression in [
+        '{FIELD: "VALUE"} if expected_token is not None else {}',
+        '{FIELD: expected_token} if expected_token == "VALUE" else {}',
+        '{FIELD: expected_token} if expected_token is not None else {"key": "VALUE"}',
+    ]:
+        source = expression.replace('FIELD', field).replace('VALUE', secret)
+        assert _findings(_diff('secrets = ' + source))

@@ -155,6 +155,23 @@ def test_same_dima_source_in_another_space_is_allowed(db):
         assert session.query(TodoSourceBindingModel).count() == 2
 
 
+def test_imported_source_item_ids_are_scoped_to_requested_space(db):
+    repo = TodoRepository(db)
+    _create(repo, source=_source(item_id="item-1"))
+    _create(repo, space_id=8, source=_source(item_id="item-2"))
+
+    assert repo.get_imported_source_item_ids(
+        space_id=7,
+        source_type="dima",
+        source_item_ids=("item-1", "item-2"),
+    ) == {"item-1"}
+    assert repo.get_imported_source_item_ids(
+        space_id=8,
+        source_type="dima",
+        source_item_ids=("item-1", "item-2"),
+    ) == {"item-2"}
+
+
 def test_source_binding_duplicate_race_rolls_back_new_todo(db, monkeypatch):
     repo = TodoRepository(db)
     existing = _create(repo, source=_source())
@@ -179,7 +196,7 @@ def test_source_binding_duplicate_race_rolls_back_new_todo(db, monkeypatch):
         assert session.query(TodoSourceBindingModel).count() == 1
 
 
-def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
+def test_list_todos_filters_status_search_title_and_paginates_in_database(db):
     repo = TodoRepository(db)
     first = _create(repo, title="Alpha", bot_name="Research Bot")
     second = _create(
@@ -205,7 +222,7 @@ def test_list_todos_filters_status_search_bot_and_paginates_in_database(db):
         page_size=1,
     )
 
-    assert page.total == 2
+    assert page.total == 1
     assert page.items == (repo.get_todo(todo_id=first.todo_id),)
 
 
@@ -439,6 +456,60 @@ def test_transition_status_requires_expected_status(db):
             TodoStatus.PENDING,
             TodoStatus.IN_PROGRESS,
         )
+
+
+def test_project_product_state_updates_status_and_clarification_fields_atomically(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+    _transition(repo, created.todo_id, TodoStatus.PENDING, TodoStatus.IN_PROGRESS)
+
+    projected = repo.project_product_state(
+        todo_id=created.todo_id,
+        expected_status=TodoStatus.IN_PROGRESS,
+        new_status=TodoStatus.PENDING_ACTION,
+        pending_action_kind="requirement_confirmation",
+        state_reason="需求确认中",
+    )
+
+    assert projected.status is TodoStatus.PENDING_ACTION
+    assert projected.pending_action_kind == "requirement_confirmation"
+    assert projected.state_reason == "需求确认中"
+
+
+def test_project_product_state_can_fill_fields_without_status_change(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+    _transition(repo, created.todo_id, TodoStatus.PENDING, TodoStatus.PENDING_ACTION)
+
+    projected = repo.project_product_state(
+        todo_id=created.todo_id,
+        expected_status=TodoStatus.PENDING_ACTION,
+        new_status=TodoStatus.PENDING_ACTION,
+        pending_action_kind="requirement_confirmation",
+        state_reason="需求确认中",
+    )
+
+    assert projected.pending_action_kind == "requirement_confirmation"
+    assert projected.state_reason == "需求确认中"
+
+
+def test_project_product_state_rejects_stale_status_without_partial_write(db):
+    repo = TodoRepository(db)
+    created = _create(repo)
+
+    with pytest.raises(TodoStateConflictError, match="expected in_progress"):
+        repo.project_product_state(
+            todo_id=created.todo_id,
+            expected_status=TodoStatus.IN_PROGRESS,
+            new_status=TodoStatus.PENDING_ACTION,
+            pending_action_kind="requirement_confirmation",
+            state_reason="需求确认中",
+        )
+
+    loaded = repo.get_todo(todo_id=created.todo_id)
+    assert loaded.status is TodoStatus.PENDING
+    assert loaded.pending_action_kind is None
+    assert loaded.state_reason is None
 
 
 def test_list_product_todos_excludes_processed_rows_before_limiting(db):
@@ -843,3 +914,10 @@ def test_legacy_todo_without_owner_binding_falls_back_to_creator_without_backfil
     with db.orm_session() as session:
         row = session.query(TodoModel).filter_by(todo_id=created.todo_id).one()
         assert row.participant_bindings_json == "[]"
+
+
+def test_todo_description_uses_mediumtext_for_mysql():
+    from sqlalchemy.dialects import mysql
+
+    description = TodoModel.__table__.c.description
+    assert str(description.type.compile(dialect=mysql.dialect())) == "MEDIUMTEXT"

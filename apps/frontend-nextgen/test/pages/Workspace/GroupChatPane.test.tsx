@@ -549,7 +549,12 @@ describe('GroupChatBubble', () => {
     expect((mockBubbleRenders[0].sender as { align?: string; bubbleColor?: string }).align).toBe('left');
     expect((mockBubbleRenders[0].sender as { bubbleColor?: string }).bubbleColor).toBeUndefined();
     expect((mockBubbleRenders[1].sender as { align?: string }).align).toBe('left');
-    expect((mockBubbleRenders[0].markdown as { extensions?: unknown[] }).extensions).toEqual([{}, {}]);
+    // 预置的业务卡片、文件引用两个扩展之后，追加代码块扩展（按扩展顺序合并，最后一个注册的 code 生效）。
+    expect((mockBubbleRenders[0].markdown as { extensions?: unknown[] }).extensions).toEqual([
+      {},
+      {},
+      expect.objectContaining({ name: 'code-block' }),
+    ]);
   });
 });
 
@@ -665,8 +670,8 @@ describe('GroupChatBubble edit action', () => {
   });
 });
 
-describe('GroupChatBubble copy action reveal', () => {
-  it('仅最后一条回复默认展示操作行；用户消息与非末尾回复 hover 时才展示', async () => {
+describe('GroupChatBubble copy action visibility', () => {
+  it('每条消息的操作行一律常显，不再携带 hover/聚焦显隐类（2026-11 推翻 dmore 仅末条常显口径）', async () => {
     mockBubbleRenders.length = 0;
     const onCopy = jest.fn();
     render(
@@ -699,16 +704,19 @@ describe('GroupChatBubble copy action reveal', () => {
       </>,
     );
 
-    // 用户消息与其他回复：默认隐藏，悬停宿主 .group 行 / 键盘聚焦 / 触屏再显。
-    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('justify-end', 'pr-11', 'opacity-0');
-    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('group-hover:opacity-100');
-    expect(screen.getByTestId('message-copy-action-m-bot-mid')).toHaveClass('justify-start', 'pl-11', 'opacity-0');
-    // 最后一条回复：常显操作行。
+    // 用户消息与非末尾回复：常显操作行，不携带 opacity-0 / group-hover 显隐类
+    // （守护断言与 GroupChatBubble.identity.test 的常显守护同源）。
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).toHaveClass('justify-end', 'pr-11');
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).not.toHaveClass('opacity-0');
+    expect(screen.getByTestId('message-copy-action-m-user-copy')).not.toHaveClass('group-hover:opacity-100');
+    expect(screen.getByTestId('message-copy-action-m-bot-mid')).toHaveClass('justify-start', 'pl-11');
+    expect(screen.getByTestId('message-copy-action-m-bot-mid')).not.toHaveClass('opacity-0');
+    // 最后一条回复：常显操作行（口径不变）。
     expect(screen.getByTestId('message-copy-action-m-bot-copy')).toHaveClass('justify-start', 'pl-11');
     expect(screen.getByTestId('message-copy-action-m-bot-copy')).not.toHaveClass('opacity-0');
     expect(screen.getAllByRole('button', { name: '复制整条消息' })).toHaveLength(3);
 
-    // 默认隐藏不等于不可用：hover 态只是视觉显隐，按钮始终可触发。
+    // 常显即可用：复制按钮始终可触发，成功反馈闭环不变。
     // 等待复制成功反馈，避免异步 setCopyFeedback 离开 act 作用域产生警告。
     const userCopyAction = screen.getByTestId('message-copy-action-m-user-copy');
     fireEvent.click(userCopyAction.querySelector('button') as HTMLButtonElement);

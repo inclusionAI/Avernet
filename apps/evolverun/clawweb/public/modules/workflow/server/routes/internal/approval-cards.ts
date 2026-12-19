@@ -8,6 +8,9 @@
  */
 import { Router, type Request, type Response } from "express";
 import { AUDITED_CARD_WEB_MODE, AuditedApprovalWriteConflict, ApprovalCardRepository } from "../../repositories/approval-card-repository.js";
+import { offReadyPollPolicy, type ReadyPollPolicy } from "../../config/approval-ready-polling.js";
+import { batchReadyPolls } from "../../services/approval-ready-batch.js";
+import { ApprovalPollUnavailable, type ReaderService } from "../../services/approval-ready-polling.js";
 import { apiLog } from "../internal-logger.js";
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
 
@@ -18,6 +21,17 @@ import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-ha
 // latency impact — the poller already runs on 60s+ intervals.
 
 const RESOLVED_CACHE_TTL_MS = 30_000; // 30 seconds
+const MAX_RESOLVED_LIMIT = 200;
+
+function parseReadyResolvedLimit(req: Request): number | null {
+  // Read wire keys: simple parsers leave limit[] literal; others may collapse duplicates.
+  const entries = [...new URL(req.originalUrl, "http://localhost").searchParams]
+    .filter(([key]) => key === "limit" || key.startsWith("limit["));
+  if (!entries.length) return 50;
+  if (entries.length !== 1 || entries[0][0] !== "limit" || !/^\d+$/.test(entries[0][1])) return null;
+  const limit = Number(entries[0][1]);
+  return Number.isSafeInteger(limit) && limit >= 1 && limit <= MAX_RESOLVED_LIMIT ? limit : null;
+}
 
 /** ClawMind's API writer rejects success responses that omit this handshake. */
 const APPROVAL_INPUT_SNAPSHOT_CAPABILITY = "approval-input-snapshot-v45";
@@ -29,25 +43,10 @@ function approvalCardCreationData(id: number): { id: number; snapshot_capability
 
 type CachedResult = { data: unknown; timestamp: number };
 
-const _resolvedCache = new Map<string, CachedResult>();
 let resolvedCacheGeneration = 0;
 
-/** Invalidate the resolved-cards cache (call on writes that change the set). */
-export function invalidateResolvedCache(): void {
-  resolvedCacheGeneration += 1;
-  _resolvedCache.clear();
-}
-
-/** Return cached data if fresh, otherwise null. */
-function getResolvedCache(key: string): unknown | null {
-  const cached = _resolvedCache.get(key);
-  if (!cached) return null;
-  if (Date.now() - cached.timestamp > RESOLVED_CACHE_TTL_MS) {
-    _resolvedCache.delete(key);
-    return null;
-  }
-  return cached.data;
-}
+/** All mounted readers observe invalidation, but never share payloads across stores. */
+export function invalidateResolvedCache(): void { resolvedCacheGeneration++; }
 
 /** Match the engine's immutable storage pairs, not role/permission normalization. */
 function sameNotificationPairs(
@@ -69,8 +68,17 @@ function sameNotificationPairs(
   return key(ids.map((id, index) => [id, names[index]])) === key(reported.map(person => [person.id, person.name]));
 }
 
-export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCardRepository | null): Router {
+const legacyOnly = offReadyPollPolicy();
+
+/** The host supplies a stable in-memory snapshot per policy epoch. Unwired hosts stay on legacy. */
+export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCardRepository | null,
+  currentPolicy: () => ReadyPollPolicy = () => legacyOnly): Router {
   const router = Router();
+  let ready: ReaderService;
+  let localPolicy = currentPolicy();
+  const cache = new Map<string, CachedResult>();
+  const inFlight = new Map<string, Promise<unknown>>();
+  let localGeneration = resolvedCacheGeneration;
 
   /** POST / — insert a new approval card */
   router.post("/", asyncHandler(async (req: Request, res: Response) => {
@@ -211,8 +219,7 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
         res.status(200).json({ success: true, data: approvalCardCreationData(existing.id) });
         return;
       }
-      const id = creation.id;
-      invalidateResolvedCache();
+      const id = creation.id; // A newly inserted pending card cannot enter the resolved set.
       res.status(201).json({ success: true, data: approvalCardCreationData(id) });
     } catch (error) {
       if (error instanceof AuditedApprovalWriteConflict) {
@@ -228,36 +235,58 @@ export function createInternalApprovalCardsRouter(approvalCardRepo: ApprovalCard
   }));
 
   /** GET /resolved — find resolved card-web cards for workflow runtime polling */
-  router.get("/resolved", asyncHandler(async (_req: Request, res: Response) => {
-    if (!approvalCardRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-
+  router.get("/resolved", asyncHandler(async (req: Request, res: Response) => {
     try {
-      const limit = parseInt(_req.query.limit as string, 10) || 50;
-      const botId = typeof _req.query.botId === "string" && _req.query.botId.trim()
-        ? _req.query.botId.trim()
-        : undefined;
-      // Distinguish legacy polling from a literal "*" Bot ID.
-      const cacheKey = JSON.stringify([botId ?? null, limit]);
-
-      // Serve from TTL cache if fresh — avoids hitting DB on every poll
-      const cached = getResolvedCache(cacheKey);
-      if (cached) {
-        res.json(cached);
+      const policy = currentPolicy();
+      if (policy.mode === 'unknown') throw new ApprovalPollUnavailable('Approval polling policy unavailable');
+      const readyLimit = policy.mode === 'ready' ? parseReadyResolvedLimit(req) : undefined;
+      if (readyLimit === null) {
+        res.status(400).json({ success: false, error: "Bad Request", message: `limit must be a decimal integer from 1 to ${MAX_RESOLVED_LIMIT}` });
+        return;
+      }
+      if (!approvalCardRepo) {
+        res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
         return;
       }
 
+      // OFF preserves HEAD's permissive query coercion and has no new upper bound.
+      const limit = readyLimit ?? (parseInt(req.query.limit as string, 10) || 50);
+      const botId = typeof req.query.botId === "string" && req.query.botId.trim()
+        ? req.query.botId.trim()
+        : undefined;
       const generation = resolvedCacheGeneration;
-      const cards = await approvalCardRepo.findResolvedCardWeb(limit, botId);
-      const body = { success: true, data: cards };
-      // An in-flight pre-write read must not repopulate invalidated cache.
-      if (generation === resolvedCacheGeneration) {
-        _resolvedCache.set(cacheKey, { data: body, timestamp: Date.now() });
+      if (localGeneration !== generation || localPolicy !== policy) {
+        cache.clear(); inFlight.clear(); localGeneration = generation; localPolicy = policy;
       }
-      res.json(body);
-    } catch {
+      // Shadow comparisons are offline diagnostics, not an HTTP polling mode.
+      if (policy.mode === 'ready') {
+        ready ??= batchReadyPolls(approvalCardRepo.createReadyPoller('ready'));
+        res.json({ success: true, data: await ready(limit, botId) });
+        return;
+      }
+      // Same mount (and therefore DB/auth boundary), scope, limit and generation only.
+      const key = JSON.stringify([botId ?? null, limit]);
+      const cached = cache.get(key);
+      if (cached && Date.now() - cached.timestamp <= RESOLVED_CACHE_TTL_MS) { res.json(cached.data); return; }
+      cache.delete(key);
+      let pending = inFlight.get(key);
+      if (!pending) {
+        const query = approvalCardRepo.findResolvedCardWeb(limit, botId).then(data => {
+          const body = { success: true, data };
+          if (generation === resolvedCacheGeneration && policy === currentPolicy()) {
+            if (cache.size >= 512) cache.delete(cache.keys().next().value);
+            cache.set(key, { data: body, timestamp: Date.now() });
+          }
+          return body;
+        }).finally(() => { if (inFlight.get(key) === query) inFlight.delete(key); });
+        inFlight.set(key, query); pending = query;
+      }
+      res.json(await pending);
+    } catch (error) {
+      if (error instanceof ApprovalPollUnavailable) {
+        res.set('Retry-After', '2').status(503).json({ success: false, error: 'Service Unavailable', message: 'Approval poll temporarily unavailable' });
+        return;
+      }
       res.status(500).json({ success: false, error: "Internal Server Error", message: "Approval card operation failed" });
     }
   }));

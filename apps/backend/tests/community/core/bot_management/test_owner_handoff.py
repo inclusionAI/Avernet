@@ -52,6 +52,7 @@ class Passport:
         self.issues, self.retired = [], []
         self.status, self.timeout_after_issue, self.retire_fail = "ISSUED", False, False
         self.target_owner, self.next_credential_id = "B", "selected"
+        self.bot_type = "service"
 
     def owner_handoff_supported(self, **kwargs):
         return True
@@ -68,7 +69,7 @@ class Passport:
             kwargs["owner_workno"],
             kwargs["expected_credential_id"],
             kwargs["bot_type"],
-        ) == ("A", self.target_owner, self.current["credential_id"], "service")
+        ) == ("A", self.target_owner, self.current["credential_id"], self.bot_type)
         self.issues.append(kwargs)
         self.current = {
             "credential_id": self.next_credential_id,
@@ -254,7 +255,11 @@ def test_full_handoff_preserves_b6_resource_identity_and_other_collaborators(wor
     assert "credential_id" not in world.service().get(operation_id=op, actor_id="B")
 
 
-def test_independent_staff_executor_and_binding_are_preserved(world):
+@pytest.mark.parametrize("bot_type", ["service", "personal"])
+def test_independent_staff_executor_and_binding_are_preserved(world, bot_type):
+    world.passport.bot_type = bot_type
+    with world.db.orm_session() as db:
+        db.get(BotModel, world.bot["id"]).bot_type = bot_type
     with world.db.orm_session() as db:
         row = BotExecutionIdentityBindingModel(
             bot_pk=world.bot["id"],
@@ -380,9 +385,9 @@ def test_disabled_feature_does_not_read_missing_journal(world):
 
 
 @pytest.mark.parametrize(
-    "kind,bot_id", [("personal", "service"), ("service", "default")]
+    "kind,bot_id", [("desktop", "service"), ("service", "default")]
 )
-def test_personal_and_default_cannot_transfer(world, kind, bot_id):
+def test_unsupported_type_and_default_cannot_transfer(world, kind, bot_id):
     with world.db.orm_session() as db:
         row = db.get(BotModel, world.bot["id"])
         row.bot_type, row.bot_id = kind, bot_id

@@ -43,11 +43,13 @@ from agentclaw.community.core.bot_genome.capture.capture import (
 )
 from agentclaw.community.core.bot_genome.errors import CaptureRefused, Reason
 from agentclaw.community.core.bot_genome.models import BotRef
+from agentclaw.community.core.bot_genome.owner import current_owner_id
 from agentclaw.community.core.bot_startup_script.bot_startup_script_service_protocol import (
     BotStartupScriptServiceProtocol,
 )
 from agentclaw.community.core.mcp.mcp_config_service_protocol import MCPConfigServiceProtocol
 from agentclaw.community.core.ports.identity_file_port import IdentityFilePort
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.resources.resource_service_protocol import ResourceServiceFactoryProtocol
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
@@ -79,13 +81,15 @@ class PlatformBotStateReader(BotStateReader):
         capabilities: BotCapabilityStateReaderProtocol,
         skill_factory: SkillServiceFactoryProtocol,
         resource_services: ResourceServiceFactoryProtocol,
-        resource_files: "ResourceFileService",
+        resource_files: ResourceFileService,
         activation: DirectActivationServiceProtocol,
         mcp_config: MCPConfigServiceProtocol,
         scripts: BotStartupScriptServiceProtocol,
         is_teclaw: Callable[[str | None], bool],
         teclaw_platform_managed: bool,
+        bots: BotRepository | None = None,
     ) -> None:
+        self._bots = bots
         self._identity = identity
         self._capabilities = capabilities
         self._skill_factory = skill_factory
@@ -105,41 +109,58 @@ class PlatformBotStateReader(BotStateReader):
         return None
 
     async def persona_files(self, bot: BotRef) -> tuple[CapturedPersonaFile, ...]:
+        owner = current_owner_id(bot, self._bots)
         listed = await self._identity.list_bot_files(
-            bot.entity_type, bot.entity_id, bot.bot_id, bot.owner_id, engine_type=bot.engine_type
+            bot.entity_type, bot.entity_id, bot.bot_id, owner, engine_type=bot.engine_type
         )
         out: list[CapturedPersonaFile] = []
         for file_type, exists in listed:
             if not exists:
                 continue
             text = await self._identity.read_identity_file(
-                bot.entity_type, bot.entity_id, bot.bot_id, file_type, bot.owner_id, engine_type=bot.engine_type
+                bot.entity_type, bot.entity_id, bot.bot_id, file_type, owner, engine_type=bot.engine_type
             )
             out.append(CapturedPersonaFile(file_type, text))
         return tuple(out)
 
     async def skills(self, bot: BotRef) -> tuple[CapturedSkill, ...]:
         captured: list[CapturedSkill] = []
+        owner = current_owner_id(bot, self._bots)
         supplied, _codes = self._activation.set_supplied_capabilities(
-            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.owner_id
+            bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=owner
         )
-        for asset in self._capabilities.active_skill_assets(bot_id=bot.bot_id, owner_id=bot.owner_id):
+        for asset in self._capabilities.active_skill_assets(
+            bot_id=bot.bot_id, owner_id=bot.owner_id
+        ):
             if asset.name in supplied:
                 continue  # a skill set's, not the bot's own: outside the revision as it is outside an apply
             locator = str(asset.git_path or "")
             if locator.startswith(LOCAL_PREFIX):
-                _, storage = self._skill_factory.local_skill_package_storage_for_locator(
-                    entity_id=bot.entity_id,
-                    owner_id=bot.owner_id,
-                    bot_id=bot.bot_id,
-                    engine_type=bot.engine_type,
-                    entity_type=bot.entity_type,
-                    is_desktop=bot.bot_type == "desktop",
-                    is_teclaw=self._is_teclaw(bot.engine_type),
-                    locator=locator,
-                    skill_name=asset.name,
-                )
-                files = await storage.read_package_files()
+                try:
+                    storage = (
+                        self._skill_factory.local_skill_package_storage_for_locator(
+                            entity_id=bot.entity_id,
+                            owner_id=owner,
+                            bot_id=bot.bot_id,
+                            engine_type=bot.engine_type,
+                            entity_type=bot.entity_type,
+                            is_desktop=bot.bot_type == "desktop",
+                            is_teclaw=self._is_teclaw(bot.engine_type),
+                            locator=locator[len(LOCAL_PREFIX) :],
+                            skill_name=asset.name,
+                        )
+                    )
+                    files = await storage.read_package_files()
+                except (ValueError, OSError) as exc:
+                    raise CaptureRefused(
+                        [
+                            Reason(
+                                "skill_package",
+                                f"skills/{asset.name}",
+                                "Local Skill package cannot be read",
+                            )
+                        ]
+                    ) from exc
                 captured.append(
                     CapturedSkill(
                         asset.name, SkillOrigin.LOCAL, files=tuple(CapturedFile(path, data) for path, data in files)
@@ -158,7 +179,7 @@ class PlatformBotStateReader(BotStateReader):
     async def resources(self, bot: BotRef) -> tuple[CapturedResource, ...]:
         service = self._resource_services.create(bot_id=bot.bot_id)
         captured: list[CapturedResource] = []
-        for resource in service.list_resources(user_id=bot.owner_id):
+        for resource in service.list_resources(user_id=bot.entity_id):
             if not resource.path or resource.is_directory:
                 continue  # URL, link and node resources are not workspace files; a folder row has no bytes
             # A row's path is workspace-relative, as the Open API records it and the apply writes it.
@@ -187,7 +208,8 @@ class PlatformBotStateReader(BotStateReader):
         )
 
     async def mcp_servers(self, bot: BotRef) -> tuple[CapturedMcpServer, ...]:
-        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=bot.owner_id)
+        owner = current_owner_id(bot, self._bots)
+        who = dict(bot_id=bot.bot_id, owner_id=bot.owner_id, actor_id=owner)
         _names, supplied = self._activation.set_supplied_capabilities(**who)
         codes = set(self._activation.list_installed_mcps(**who)) - set(supplied)
         servers = []

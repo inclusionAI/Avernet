@@ -154,6 +154,17 @@ class CandidatePrepareTest(unittest.TestCase):
         self.assertEqual(result['output']['artifact']['sha256'],
                          hashlib.sha256(self.uploads[0]).hexdigest())
 
+    def test_freeze_ignores_cache_files_without_changing_the_workspace(self):
+        runtime._prepare(self.args)
+        clean = runtime._canonical_zip(self.target)
+        for path in ['scripts/__pycache__/run.cpython-312.pyc', 'scripts/__pycache__/index',
+                     'run.pyo', 'scripts/tool.pyc', '.git/config', '__MACOSX/info', 'assets/.DS_Store']:
+            file = self.target / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(b'cache')
+        self.assertEqual(runtime._canonical_zip(self.target), clean)
+        self.assertTrue((self.target / 'run.pyo').exists())
+
     def test_incomplete_prepare_is_rebuilt_without_touching_other_tasks(self):
         self.target.mkdir(parents=True)
         (self.target / 'partial.txt').write_text('Interrupted prepare')

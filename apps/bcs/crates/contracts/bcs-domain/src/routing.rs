@@ -33,7 +33,9 @@ pub struct RoutingDecision {
     pub targets: Vec<RoutingTarget>,
     /// Extracted @mentions from the message.
     pub mentions: Vec<String>,
-    /// Message with @mentions stripped (e.g. "@张三" becomes "张三").
+    /// Message with the `@` of participant mentions and `@all` removed (e.g.
+    /// "@张三" becomes "张三"); email addresses and other `@` text are kept.
+    /// See [`crate::mention`].
     pub cleaned_message: String,
     /// @mentions that were suppressed because the target bot is hidden.
     pub hidden_mentions: Vec<HiddenMentionInfo>,

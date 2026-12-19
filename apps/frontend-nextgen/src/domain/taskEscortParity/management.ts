@@ -1,5 +1,4 @@
 import type { ManagementJob, ManagementVersionSource } from './managementTypes';
-export const MANAGEMENT_WRITE_REASON = '未接入写入契约';
 export function managementTime(value: number | null): string {
   return value === null
     ? '时间未记录'

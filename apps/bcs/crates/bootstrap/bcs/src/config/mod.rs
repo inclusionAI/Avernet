@@ -6,6 +6,7 @@
 //! - `invite` — Human invite-code configuration.
 //! - `session_files` — session file workspace and share-token configuration.
 //! - `http` — provider HTTP webhook and CORS configuration.
+//! - `a2a_card_bcs_interfaces` — BCS A2A interfaces added to business AgentCards.
 //! - `telemetry` — OpenTelemetry export configuration.
 //! - `collaboration` — collaboration authoring templates and OpenAPI V1 URLs.
 //! - `principal` — gateway principal and group-session JWT signing lookup.
@@ -17,7 +18,8 @@
 //! - `tests` — configuration tests (colocated at module scope).
 
 mod bot_authority;
-mod a2a_input;
+mod a2a_card_bcs_interfaces;
+mod agent_card_template;
 mod collaboration;
 mod http;
 mod invite;
@@ -67,7 +69,7 @@ pub use collaboration::{
     OpenApiV1Config,
 };
 #[allow(unused_imports)]
-pub use http::{CorsConfig, ProviderHttpConfig};
+pub use a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig;
 pub use invite::InviteConfig;
 pub use metrics::{MetricsConfig, MetricsMode};
 pub use message_history::MessageHistoryConfig;

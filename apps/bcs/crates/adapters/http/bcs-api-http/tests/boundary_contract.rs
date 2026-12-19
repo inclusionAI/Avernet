@@ -35,7 +35,7 @@ fn manifest_does_not_depend_on_legacy_or_concrete_bcs_crates() {
         "bcs-jwt",
         "bcs-group",
         "bcs-session",
-        "bcs-friend",
+        "bcs-friend", // Retired crate; keep forbidden.
         "bcs-bot",
         "bcs-relation",
         "bcs-app-bot",

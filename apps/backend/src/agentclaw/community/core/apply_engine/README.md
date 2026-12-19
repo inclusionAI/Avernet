@@ -77,6 +77,11 @@ An unchanged Direct Skill installation still reaches the claim flow so Device
 delivery can retry runtime projection. The report keeps `unchanged` and exposes
 any pending/degraded projection; Platform delegates retain their no-projection
 behavior. Dry run stops after planning and can still fetch and cache sources.
+Platform-managed TeClaw file ownership follows compiled participation at closing
+delivery and the stored declaration at provision. Omitted file categories remain
+engine-owned; explicit empty targets are platform-owned. An apply with no
+category results does not redeliver. File collection uses the same category
+answer as the artifact ownership map.
 For a live platform-managed TeClaw Apply, the closing redelivery records the
 MCP codes in the artifact actually accepted by the runtime. The Passport-only
 projection returns the codes actually written to its scope; permission notes
@@ -87,6 +92,14 @@ existing projection flow on unchanged desired state. Inactive unchanged Set
 declarations remain no-ops. Set replacement tracks resolved prior supply and
 recorded Set-owned installations separately from historical raw membership keys,
 so cleanup cannot retire an unrelated Direct or unknown-source installation.
+
+Deferred manifests resolve current Direct Skill names from a fresh Skill-only
+snapshot, revoke them under one Bot/binding fence, and append the combined
+Skill/MCP release scope after commit. Collaborator audit rows share one insert
+and each actual revocation emits its source transition. Workspace clear uses
+one addressed device filesystem for its fresh listing and the deletes; known
+files go directly to the file-delete operation. Protected roots are excluded
+before any descendant is listed.
 
 An MCP entry carries a configuration action separately from its supply:
 Manifest treats an absent `config` and an explicit `{}` as clearing the
@@ -102,6 +115,19 @@ records the resources-root rule (the workspace root minus
 `core/workspace/protected_entries`, cleared then written on every
 apply that declares resources) and the typed state reference an apply run
 starts from.
+
+`ApplyContext.owner_id` keeps the supplied storage coordinate for identity
+files, workspace resources and cleanup across Bot transfers. At execution,
+`mcp_owner_id` uses the current Bot owner for MCP permission checks and
+personal configuration. Delivery still reads Bot overrides by stable
+`entity_id`. The actor remains the caller for Bot authorization and audit.
+Personal Manifest report notes retain their separately verified subject.
+
+NAS file sync reads both Bots’ layout states before writing. Only steady
+layouts and a Pool-native initializing destination are eligible. Mounts and
+migration state belong to the receiving runtime. Across layouts the workspace
+pass leaves both Skills trees alone and a separate pass mirrors only local
+packages into the destination store. Activation owns the links.
 
 ## Context Boundary
 
@@ -195,6 +221,7 @@ consumed_by:
   - "di/modules/apply_engine_module, bot_management_module — binds ports, strategies, compilers and the run service"
   - "plugins/community/agentswarm — reads a bot's last apply"
 internal_dependencies:
+  - agentclaw.community.core.acli_clis.service
   - agentclaw.community.core.base
   - agentclaw.community.core.bot_management.engines.registry  # the runtime-engine routing policy the resources materialiser addresses workspaces through
   - agentclaw.community.core.bot_management.render_screen_service_protocol  # the render-screen service the bot_config render_screen handler converges a copy's screens through
@@ -204,12 +231,14 @@ internal_dependencies:
   - agentclaw.community.core.config_compose.protocols  # ManagedFilesReader + PlatformOwnershipReader, the compose seams the managed-files reader inherits
   - agentclaw.community.core.content_store
   - agentclaw.community.core.devices.services.device_context
+  - agentclaw.community.core.devices.services.device_filesystem
   - agentclaw.community.core.mcp
   - agentclaw.community.core.ports
   - agentclaw.community.core.repository
   - agentclaw.community.core.resources
   - agentclaw.community.core.services
   - agentclaw.community.core.skill_center
+  - agentclaw.community.core.skills_pool.types
   - agentclaw.community.core.task_queue
   - agentclaw.community.core.workspace
   - agentclaw.community.kernel  # OwnershipCategory (bot_config) for the managed-files reader; lifecycle for the apply task handler

@@ -7,11 +7,11 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use bcs_api_http::v1::openapi::SessionFileUrlProjector;
 use bcs_api_http::{ApiState, CredentialKind, PrincipalVerificationError, PrincipalVerifier, VerifiedRequestIdentity, router};
 use bcs_service_api::application::v1::{
-    AcceptFriendRequest, AcceptInvitation, BotRegistration, CreateBotFriendRequest,
-    CreateGroupInvitation, CreateSessionInvitation, DeleteBotFriendship, FriendRequest,
-    Friendship, FriendshipService, Invitation, InvitationAcceptResult, InvitationService,
-    IssueRegisterToken, ListBotFriendRequests, ListBotFriendships, RegisterBot, RegisterService,
-    RegisterTokenView, RejectFriendRequest,
+    AcceptInvitation, BotRegistration,
+    CreateGroupInvitation, CreateSessionInvitation,
+    Invitation, InvitationAcceptResult, InvitationService,
+    IssueRegisterToken, RegisterBot, RegisterService,
+    RegisterTokenView,
 };
 use bcs_service_api::application::v1::{
     AddGroupParticipant, AddSessionParticipant, ApplicationError, AuthenticatedAppIdentity,
@@ -325,53 +325,6 @@ impl InvitationService for NoopInvitationService {
         _command: AcceptInvitation,
     ) -> Result<InvitationAcceptResult, ApplicationError> {
         Err(ApplicationError::internal("invitation not configured"))
-    }
-}
-
-struct NoopFriendshipService;
-
-#[async_trait]
-impl FriendshipService for NoopFriendshipService {
-    async fn list_bot_friendships(
-        &self,
-        _command: ListBotFriendships,
-    ) -> Result<Page<Friendship>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn delete_bot_friendship(
-        &self,
-        _command: DeleteBotFriendship,
-    ) -> Result<DeleteResult, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn create_bot_friend_request(
-        &self,
-        _command: CreateBotFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn list_bot_friend_requests(
-        &self,
-        _command: ListBotFriendRequests,
-    ) -> Result<Page<FriendRequest>, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn accept_friend_request(
-        &self,
-        _command: AcceptFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
-    }
-
-    async fn reject_friend_request(
-        &self,
-        _command: RejectFriendRequest,
-    ) -> Result<FriendRequest, ApplicationError> {
-        Err(ApplicationError::internal("friendship not configured"))
     }
 }
 
@@ -696,8 +649,7 @@ fn test_session_router_for_caller(
             message,
             Arc::new(NoopInvitationService),
             Arc::new(NoopRegisterService),
-            Arc::new(NoopFriendshipService),
-            Arc::new(HeaderVerifier {
+                Arc::new(HeaderVerifier {
                 caller: authenticated_caller,
             }),
         )

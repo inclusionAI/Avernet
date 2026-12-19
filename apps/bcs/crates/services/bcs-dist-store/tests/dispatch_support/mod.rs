@@ -208,6 +208,7 @@ pub fn me() -> Instance {
 }
 pub fn spec() -> DispatchSpec {
     DispatchSpec {
+        hop: HopMetadata::new(2000, Some("trace-a".into())),
         schema_version: 1,
         sid: Sid(crate::common::SID.into()),
         tid: Tid(crate::common::TID.into()),

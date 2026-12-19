@@ -31,6 +31,13 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Authorize the exact publication and reuse its failed-device retry workflow."""
+        ...
+
     def get_publish_progress(
         self,
         bot_id: str,
@@ -40,6 +47,42 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]:
         """Read-only BaaS batched publish progress for one publication."""
+        ...
+
+    def can_rollback(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Check whether a SUCCESS publication can roll back to the previous version.
+
+        ADMIN-gated. Returns ``{can_rollback, target_publish_id?, target_version?, reason?}``.
+        ``can_rollback`` is true only when domain ``PublishRollbackMixin.can_rollback``'s
+        six conditions all hold (SUCCESS / has predecessor / no rollback_restored_from
+        marker / version chain not extended / predecessor UPGRADED / predecessor has
+        build artifact).
+        """
+        ...
+
+    async def rollback_publish(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Roll back a SUCCESS publication to the previous formal version.
+
+        ADMIN-gated. Atomically flips current SUCCESS→DRAFT (recording ``ext.rollback``)
+        and previous UPGRADED→SUCCESS (marking ``rollback_restored_from``), then
+        re-deploys the target version's artifact to the live in-place sandbox and
+        enqueues progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback
+        result (rolled_back/target publish ids + deploy status).
+        """
         ...
 
     def get_service_config(
@@ -96,6 +139,17 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]: ...
+
+    async def scale_service_bot(
+        self,
+        bot_id: str,
+        count: int,
+        *,
+        actor_id: str,
+        entity_id: str,
+    ) -> dict[str, Any]:
+        """Scale a live online service Bot after fail-closed allowlist/CPU checks."""
+        ...
 
     def reset_failed_to_draft(
         self, bot_id: str, version: int, *, actor_id: str, entity_id: str

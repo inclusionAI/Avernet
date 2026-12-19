@@ -1,4 +1,4 @@
-"""Thin authenticated HTTP delivery of the six-method product Service API."""
+"""Product Service API HTTP delivery with trusted product runtime ingress."""
 
 from dataclasses import asdict
 from typing import AsyncIterator, Literal
@@ -14,13 +14,26 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.task.product_profile_service import (
     ProductProfileServiceProtocol,
+    CollaborationOptions,
+    DslProductProfile,
+)
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError,
 )
 from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
     ActorContext,
     actor_context_scope,
+    current_actor_context,
 )
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
+)
+from agentclaw.community.core.task.context_collab.collaboration import (
+    CandidateScope,
+    CandidateScopeBinding,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
+    INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile import (
     ProductProfileStatus,
@@ -44,9 +57,55 @@ async def authenticated_actor(
         yield
 
 
+async def trusted_collet_creator() -> AsyncIterator[None]:
+    """Bind a fixed create actor for trusted deployment ingress, never claims.
+
+    Deployment must restrict this endpoint; this dependency does not enforce a
+    network ACL. Tenant/environment and the service's G1 checks still apply.
+    """
+    with actor_context_scope(
+        ActorContext(
+            PrincipalRef("system", "product-runtime-ingress"), "product_create"
+        )
+    ):
+        yield
+
+
+async def internal_rollout_reader() -> AsyncIterator[None]:
+    """Bind a fixed read actor for trusted deployment ingress, never claims.
+
+    Deployment must restrict the trusted product routes using this dependency.
+    It does not implement a network ACL. Tenant/environment and service G1 read
+    checks remain server-owned.
+    """
+    with actor_context_scope(
+        ActorContext(PrincipalRef("system", "product-runtime-ingress"), "product_query")
+    ):
+        yield
+
+
+async def trusted_interactive_actor() -> AsyncIterator[None]:
+    """Bind a fixed human-typed actor for the trusted interactive ingress.
+
+    The actor is intentionally human-typed so the interactive adapter still
+    follows its human-feedback path (activity recording and receipts) without
+    depending on browser login. Deployment ingress must still restrict this
+    exact write route; this dependency is not a network ACL.
+    """
+    with actor_context_scope(
+        ActorContext(
+            PrincipalRef("human", "product-runtime-ingress"), "product_interactive"
+        )
+    ):
+        yield
+
+
 router = APIRouter(
     prefix="/api/v1/collaboration/task/products",
     tags=["product-profiles"],
+    route_class=ProductBodyLimitRoute,
+)
+_authenticated_routes = APIRouter(
     route_class=ProductBodyLimitRoute,
     dependencies=[Depends(authenticated_actor)],
 )
@@ -66,17 +125,114 @@ def _payload_size(value: str) -> int:
         return 0
 
 
+def collaboration_options(value):
+    if value is None:
+        return None
+    selection = (
+        {
+            "kind": "standard_mode",
+            "mode": value.mode,
+            "parameters": value.parameters,
+        }
+        if value.mode is not None
+        else {
+            "kind": "dsl",
+            "language": "context-collab-dsl",
+            "language_version": 1,
+            "source": value.dsl,
+        }
+    )
+    return CollaborationOptions.from_dict(
+        {
+            "selection": selection,
+            "product_key": value.product_key,
+            "bindings": value.bindings,
+            "request_id": value.request_id,
+        }
+    )
+
+
+class CollaborationSelection(ProductRequest):
+    mode: (
+        Literal[
+            "CollabModeWorkflow",
+            "CollabModeReact",
+            "CollabModeHandOff",
+            "CollabModeOpen",
+        ]
+        | None
+    ) = Field(
+        default=None,
+        description="Explicit standard collaboration-mode domain object name.",
+    )
+    parameters: dict = Field(
+        default_factory=dict,
+        description="Mode parameters; defaults are supplied by the mode definition.",
+    )
+    dsl: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=32768,
+        description="Complete context-collab-dsl@1 source for a custom definition.",
+    )
+    product_key: str | None = Field(
+        default=None, description="Definition namespace; required for Profile creation."
+    )
+    bindings: dict | None = Field(
+        default=None, description="Complete typed binding document."
+    )
+    request_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Stable creation/retry identity for supported operations.",
+    )
+
+    @model_validator(mode="after")
+    def require_one_definition(self):
+        if (self.mode is None) == (self.dsl is None):
+            raise ValueError("select exactly one standard mode or custom DSL")
+        if self.mode is None and self.parameters:
+            raise ValueError("parameters require a standard mode")
+        if self.request_id is not None and (
+            not self.request_id.strip() or len(self.request_id.encode()) > 128
+        ):
+            raise ValueError("request_id must contain 1..128 nonblank characters")
+        return self
+
+
 class ProfileCreate(ProductRequest):
+    collaboration: CollaborationSelection | None = Field(
+        default=None,
+        description="Optional standard collaboration mode or custom DSL selection.",
+    )
     name: str = Field(
         min_length=1,
         max_length=256,
         description="ProductProfile configuration name.",
     )
     stages: str = Field(
-        min_length=1,
+        min_length=0,
         max_length=262144,
         description="Static Swarm workflow YAML; creation installs human-feedback MultiRollout.",
     )
+
+    @model_validator(mode="after")
+    def validate_collaboration(self):
+        if self.collaboration is None and not self.stages:
+            raise ValueError("legacy stages cannot be empty")
+        if self.collaboration is not None:
+            try:
+                collaboration_options(self.collaboration)
+            except Exception as exc:
+                from agentclaw.community.core.task.context_collab.errors import (
+                    ContextCollabValidationError,
+                )
+
+                if isinstance(exc, ContextCollabValidationError):
+                    raise ValueError(str(exc)) from None
+                raise
+        return self
 
 
 class ProfileUpdate(ProductRequest):
@@ -112,13 +268,68 @@ class ProfileUpdate(ProductRequest):
         return self
 
 
+class CandidateScopeInput(ProductRequest):
+    kind: Literal["allowlist"] = Field(description="Explicit candidate scope kind.")
+    bot_ids: list[str] = Field(
+        min_length=0,
+        max_length=100,
+        description="Bounded server-trusted participant allowlist; empty is fail-closed.",
+    )
+
+    @model_validator(mode="after")
+    def validate_scope(self):
+        seen = set()
+        for value in self.bot_ids:
+            if not value.strip() or len(value) > 256 or value in seen:
+                raise ValueError(
+                    "bot_ids must be unique and contain 1..256 nonblank characters"
+                )
+            seen.add(value)
+        return self
+
+
 class ColletCreate(ProductRequest):
-    profile_id: int = Field(
-        gt=0, description="Exact persisted ProductProfile identity."
+    collaboration: CollaborationSelection | None = Field(
+        default=None,
+        description="Optional per-instance standard-mode or custom-DSL override.",
+    )
+    profile_id: int | None = Field(
+        default=None,
+        gt=0,
+        description="Optional persisted Profile; omit only with an explicit standard mode.",
     )
     content: str = Field(
         min_length=1, max_length=262144, description="Collaboration request content."
     )
+    candidate_scope: CandidateScopeInput | None = Field(
+        default=None,
+        description="Optional explicit participant allowlist; omission uses public Bot discovery.",
+    )
+    initiator_bot_uuid: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description=(
+            "Trusted initiator Bot UUID for deployment-network creation; "
+            "space-owned initiators constrain candidates to that Space."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def require_profile_or_mode(self):
+        if self.profile_id is None and (
+            self.collaboration is None or self.collaboration.mode is None
+        ):
+            raise ValueError("profile_id or an explicit collaboration.mode is required")
+        if self.initiator_bot_uuid is not None:
+            if self.candidate_scope is not None:
+                raise ValueError(
+                    "candidate_scope and initiator_bot_uuid are mutually exclusive"
+                )
+            bot_id, separator, entity_id = self.initiator_bot_uuid.partition(":")
+            if not separator or not bot_id.strip() or not entity_id.strip():
+                raise ValueError("initiator_bot_uuid must be <bot_id>:<entity_id>")
+        return self
 
 
 class Interaction(ProductRequest):
@@ -134,7 +345,7 @@ class Interaction(ProductRequest):
     )
 
 
-@router.post("/profiles", response_model=Envelope[dict])
+@_authenticated_routes.post("/profiles", response_model=Envelope[dict])
 @envelope_errors
 async def create_profile(
     private_body: ProfileCreate,
@@ -151,11 +362,21 @@ async def create_profile(
     result = await service.create_product_profile(
         private_body.name,
         private_body.stages,
+        **(
+            {"collaboration": collaboration_options(private_body.collaboration)}
+            if private_body.collaboration is not None
+            else {}
+        ),
     )
-    return envelope(encode_profile(result), request)
+    return envelope(
+        result.to_dict()
+        if isinstance(result, DslProductProfile)
+        else encode_profile(result),
+        request,
+    )
 
 
-@router.patch("/profiles/{profile_id}", response_model=Envelope[dict])
+@_authenticated_routes.patch("/profiles/{profile_id}", response_model=Envelope[dict])
 @envelope_errors
 async def update_profile(
     profile_id: int,
@@ -181,10 +402,39 @@ async def update_profile(
         if private_body.status is not None
         else None,
     )
-    return envelope(encode_profile_response(result), request)
+    return envelope(
+        result.to_dict()
+        if isinstance(result, DslProductProfile)
+        else encode_profile_response(result),
+        request,
+    )
 
 
-@router.post("/collets", response_model=Envelope[dict])
+def _trusted_initiator_binding(body: ColletCreate):
+    if body.initiator_bot_uuid is None:
+        return {}
+    actor = current_actor_context()
+    if (
+        actor.source != "product_create"
+        or actor.actor.principal_type != "system"
+        or actor.actor.principal_id != "product-runtime-ingress"
+    ):
+        raise ContextCollabValidationError(
+            "initiator_bot_uuid requires trusted Collet creation ingress"
+        )
+    return {
+        "candidate_scope_binding": CandidateScopeBinding(
+            INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+            body.initiator_bot_uuid,
+        )
+    }
+
+
+@router.post(
+    "/collets",
+    response_model=Envelope[dict],
+    dependencies=[Depends(trusted_collet_creator)],
+)
 @envelope_errors
 async def create_collet(
     private_body: ColletCreate,
@@ -192,7 +442,7 @@ async def create_collet(
     service: ProductProfileServiceProtocol = Injected(ProductProfileServiceProtocol),
 ) -> Envelope[dict]:
     logger.info(
-        "product_collet.http.create.start path=%r request_id=%r caller_request_id=%r profile_id=%d content_bytes=%d",
+        "product_collet.http.create.start path=%r request_id=%r caller_request_id=%r profile_id=%r content_bytes=%d",
         request.url.path,
         trace_id(request),
         request.headers.get("X-Request-ID", ""),
@@ -202,12 +452,30 @@ async def create_collet(
     result = await service.create_product_collet(
         private_body.profile_id,
         private_body.content,
+        **(
+            {"collaboration": collaboration_options(private_body.collaboration)}
+            if private_body.collaboration is not None
+            else {}
+        ),
+        **(
+            {
+                "candidate_scope": CandidateScope(
+                    private_body.candidate_scope.kind,
+                    tuple(private_body.candidate_scope.bot_ids),
+                )
+            }
+            if private_body.candidate_scope is not None
+            else {}
+        ),
+        **_trusted_initiator_binding(private_body),
     )
     return envelope(asdict(result), request)
 
 
 @router.get(
-    "/collets/{collet_id}/rollouts", response_model=Envelope[RolloutQueryResponse]
+    "/collets/{collet_id}/rollouts",
+    response_model=Envelope[RolloutQueryResponse],
+    dependencies=[Depends(internal_rollout_reader)],
 )
 @envelope_errors
 async def query_rollouts(
@@ -219,7 +487,14 @@ async def query_rollouts(
     result = await service.query_collet_rollout(collet_id, all_rollout)
     return envelope(
         {
-            "rollouts": [r.to_dict() for r in result],
+            "rollouts": [
+                (
+                    {**r.to_dict(), "execution_engine": result.execution_engine}
+                    if result.execution_engine == "collaboration_dsl_v1"
+                    else r.to_dict()
+                )
+                for r in result
+            ],
             "revision": result.revision,
             "current_rollout_id": result.current_rollout_id,
             "stopped": result.stopped,
@@ -233,7 +508,11 @@ async def query_rollouts(
     )
 
 
-@router.post("/rollouts/{rollout_id}/interactive", response_model=Envelope[dict])
+@router.post(
+    "/rollouts/{rollout_id}/interactive",
+    response_model=Envelope[dict],
+    dependencies=[Depends(trusted_interactive_actor)],
+)
 @envelope_errors
 async def interactive(
     rollout_id: int,
@@ -249,7 +528,11 @@ async def interactive(
     return envelope(asdict(result), request)
 
 
-@router.get("/stages/{stage_rollout_id}/messages", response_model=Envelope[dict])
+@router.get(
+    "/stages/{stage_rollout_id}/messages",
+    response_model=Envelope[dict],
+    dependencies=[Depends(internal_rollout_reader)],
+)
 @envelope_errors
 async def stage_messages(
     stage_rollout_id: int,
@@ -259,3 +542,6 @@ async def stage_messages(
 ) -> Envelope[dict]:
     result = await service.query_stage_rollout_details(stage_rollout_id, limit=limit)
     return envelope(asdict(result), request)
+
+
+router.include_router(_authenticated_routes)

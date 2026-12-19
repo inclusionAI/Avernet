@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "factory": "runtime/factory.py",
+  "prepare": "runtime/prepare_environment.py",
+  "asset_manifest": "source/asset-manifest.json",
+  "reuse_directories": [
+    "work/environments/task13"
+  ]
+}

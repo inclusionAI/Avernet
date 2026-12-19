@@ -17,7 +17,7 @@ use crate::{
     codec::{decode_json, encode_json},
     coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
-    identity::{digest_fields, digest_json, hex_of},
+    identity::{digest_fields, digest_json, effect_digest, hex_of},
     layout::KeyLayout,
 };
 use async_trait::async_trait;
@@ -28,7 +28,6 @@ use bcs_service_api::{
 };
 use bcs_store_api::{
     StoreCapability, Version, Versioned, WriteOutcome, document::DocumentStorePlugin, stream::*,
-    zset::ZSetStorePlugin,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -43,7 +42,6 @@ use std::{
 pub struct TaskFeedStores {
     pub documents: Arc<dyn DocumentStorePlugin>,
     pub streams: Arc<dyn StreamStorePlugin>,
-    pub index: Arc<dyn ZSetStorePlugin>,
     pub blobs: Arc<dyn BlobStorePort>,
     pub results: Arc<dyn ResultStorePort>,
 }
@@ -113,7 +111,6 @@ impl StoreTaskFeed {
         }
         if !stores.documents.supports(StoreCapability::DocumentCas)
             || !stores.streams.supports(StoreCapability::Stream)
-            || !stores.index.supports(StoreCapability::ZSet)
         {
             return Err(unavailable("task_feed_capabilities"));
         }
@@ -167,6 +164,13 @@ struct Completion {
     identity: String,
     digest: Digest,
     operation: CompletedOperation,
+}
+#[derive(Serialize, Deserialize)]
+struct StoredCompletion {
+    #[serde(flatten)]
+    proof: Completion,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    terminal_batch_hops: Vec<HopMetadata>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskRetention {

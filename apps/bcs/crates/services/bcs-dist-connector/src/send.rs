@@ -162,6 +162,7 @@ impl Call {
             if self.start_expired() {
                 return self.resolve_expired_start(operation, request_id).await;
             }
+            crate::observer::calling();
             match self.ports.agent.start(&target, send).await {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
@@ -259,14 +260,15 @@ impl Call {
         let mut backoff = self.backoff();
         let mut tries = 0u32;
         loop {
+            crate::observer::calling();
             match self.ports.agent.query(&target, RemoteQuery::ByRequest(request_id.clone())).await {
                 // The answer may already carry the task's state, even its
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
-                QueryOutcome::Found { remote, status, snapshot } => {
+                QueryOutcome::Found { remote, status, tool_observations, snapshot } => {
                     let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
-                    self.report_task_state(status, snapshot).await?;
+                    self.report_task_state(status, snapshot, tool_observations).await?;
                     if !self.ended && !self.awaiting_input {
                         self.reattach().await?;
                     }
@@ -373,6 +375,7 @@ impl Call {
                         return Ok(());
                     }
                 }
+                crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
                     Ok(stream) => self.events = Some(stream),
                     Err(error) => {
@@ -394,11 +397,16 @@ impl Call {
     /// (intermediate); input/auth-required → a question (key); completed →
     /// final; failed/canceled/rejected → error (B10). Terminal events then
     /// end the call through `on_event`.
-    pub async fn report_task_state(&mut self, status: TaskStatus, snapshot: Payload) -> Flow {
-        if self.last_polled.as_ref() == Some(&(status, snapshot.clone())) {
+    pub async fn report_task_state(&mut self, status: TaskStatus, snapshot: Payload, tools: Vec<Payload>) -> Flow {
+        if self.last_polled.as_ref().is_some_and(|(last, value, records)| {
+            *last == status && value == &snapshot && records == &tools
+        }) {
             return Ok(());
         }
-        self.last_polled = Some((status, snapshot.clone()));
+        self.last_polled = Some((status, snapshot.clone(), tools.clone()));
+        for payload in tools {
+            self.report(AgentEventKind::Tool, None, payload).await?;
+        }
         // The interaction ids are placeholders; the rules derive them.
         let placeholder = || InteractionId(String::new());
         let kind = match status {
@@ -434,9 +442,10 @@ impl Call {
         let Some(remote) = self.held.view().execution.remote.clone() else {
             return Ok(RemoteRead::Gone);
         };
+        crate::observer::calling();
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
-            QueryOutcome::Found { status, snapshot, .. } => {
-                self.report_task_state(status, snapshot).await?;
+            QueryOutcome::Found { status, snapshot, tool_observations, .. } => {
+                self.report_task_state(status, snapshot, tool_observations).await?;
                 Ok(RemoteRead::Found)
             }
             QueryOutcome::Unsupported if self.polling => {

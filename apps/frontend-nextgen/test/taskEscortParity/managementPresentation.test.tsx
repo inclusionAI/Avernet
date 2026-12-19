@@ -96,7 +96,7 @@ it('groups version, current marker and deployment above the note/provenance in o
   expect(cards[0]).not.toHaveClass('bg-primary/5', 'border-primary');
   expect(screen.getAllByText('当前')).toHaveLength(1);
   expect(within(cards[2]).queryByRole('button', { name: '回滚' })).not.toBeInTheDocument();
-  expect(within(cards[0]).getByRole('button', { name: '回滚' })).toBeDisabled();
+  expect(within(cards[0]).getByRole('button', { name: '回滚' })).toBeEnabled();
   expect(service.version).not.toHaveBeenCalled();
   expect(service.deploy).not.toHaveBeenCalled();
 });
@@ -153,10 +153,8 @@ it('shows all configured event-message cards together without a disclosure or ev
   expect(screen.getByLabelText('appSecret')).toHaveValue('');
   expect(screen.getByLabelText('appSecret')).toBeDisabled();
   expect(screen.getByLabelText('appSecret')).toHaveAttribute('type', 'password');
-  for (const name of ['保存通知配置', '删除通知配置']) {
-    const button = screen.getByRole('button', { name });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription('未接入写入契约');
+  for (const name of ['编辑通知配置', '删除通知配置']) {
+    expect(screen.getByRole('button', { name })).toBeEnabled();
   }
 });
 

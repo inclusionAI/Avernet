@@ -48,7 +48,6 @@ class TodoAutoImportRepositoryProtocol(Protocol):
     def list_rules(
         self,
         *,
-        created_by: str,
         space_id: int | None = None,
         status: TodoAutoImportRuleStatus | None = None,
     ) -> tuple[TodoAutoImportRuleRecord, ...]: ...

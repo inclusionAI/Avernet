@@ -126,7 +126,7 @@ export function useConversationSessionPlaceholder(options: {
       inFlight.current = true;
       if (isFriendBot) setFriendCreating(true);
       try {
-        await options.sessions.createSession(view.bot.botId);
+        await options.sessions.createSession(view.bot.botId, view.section);
       } catch {
         toast.error('创建会话失败，请稍后重试。');
       } finally {

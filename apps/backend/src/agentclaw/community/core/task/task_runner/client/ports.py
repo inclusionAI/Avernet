@@ -25,6 +25,32 @@ class BotSendResult:
     session_id: str | None = None
 
 
+TASK_LOOP_CANDIDATE_PATHS: tuple[str, ...] = (
+    "/home/admin/.openclaw/workspace/skills-pool/skills-repo/infra/task-loop/SKILL.md",
+    "/home/admin/.openclaw/workspace/skills/skills-repo/infra/task-loop/SKILL.md",
+)
+
+
+@dataclass(frozen=True)
+class TaskLoopSkillStatus:
+    """Read-only availability check for whether a Bot has task-loop installed."""
+
+    installed: bool
+    candidate_paths: tuple[str, ...] = TASK_LOOP_CANDIDATE_PATHS
+
+
+@runtime_checkable
+class TaskLoopSkillAvailabilityPort(Protocol):
+    """Check whether the target Bot has task-loop active in SkillCenter DB."""
+
+    def check_task_loop_skill(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str | None = None,
+    ) -> TaskLoopSkillStatus | None: ...
+
+
 class BotSessionRuntimeStatus(BaseModel):
     """Live Engine observation, scoped to one run; never Relay task state."""
 
@@ -148,6 +174,21 @@ class BcsClientPort(Protocol):
     ) -> list[dict[str, Any]]:
         """Read existing delivery facts as the same authenticated participant."""
         ...
+    async def cancel_message_delivery(
+        self,
+        session_id: str,
+        *,
+        message_id: str,
+        delivery_id: str,
+        caller_bearer: str,
+    ) -> list[dict[str, Any]]:
+        """Cancel the ORIGINAL managed member delivery as its session participant.
+
+        Returns provider cancellation observations, not proof of termination.
+        Callers must query the same delivery and require terminal evidence.
+        """
+        ...
+
     # ``caller_bearer``:会话历史读口有参与者级 ACL("valid Human identity or
     # Bot token is required")——服务 HMAC 签名不足。传入持有者 bot 的
     # session_token 时 HTTP 实现携带 ``Authorization: Bearer``(同 ``create_group``

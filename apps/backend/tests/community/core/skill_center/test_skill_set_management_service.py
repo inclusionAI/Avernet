@@ -506,7 +506,8 @@ def test_create_active_empty_set_does_not_require_runtime_readiness() -> None:
     assert repository.create_calls[0]["engine_type"] == "claude_code"
 
 
-def test_inactive_set_metadata_updates_do_not_require_runtime_readiness() -> None:
+@pytest.mark.asyncio
+async def test_inactive_set_metadata_updates_do_not_require_runtime_readiness() -> None:
     repository = _Repository()
     service = SkillSetManagementService(
         repository=repository,
@@ -531,7 +532,7 @@ def test_inactive_set_metadata_updates_do_not_require_runtime_readiness() -> Non
         name="renamed draft",
         description=None,
     )
-    service.delete_set(
+    await service.delete_set(
         bot_id="bot-1",
         owner_id="true-owner",
         user_id="true-owner",

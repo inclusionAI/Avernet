@@ -37,8 +37,7 @@ wait spans the avatar transaction.
 Name-based management uses the existing Provider slug as provider_name, with
 `[a-z][a-z0-9_-]{0,63}` validation. Bot names are exact, case-sensitive Card.name
 values (2–64 Unicode characters, no control characters or surrounding whitespace).
-Name resolution does not grant chat permission: the existing asynchronous chat
-admission use case authenticates and authorizes the caller after resolution.
+Provider reference lookup is a management operation, not chat authorization.
 Name-only registration currently rejects AgentPass modes without a trusted
 external Agent identity mapping; it never invents an AgentPass identity from a UUID.
 Legacy identity-aware registration remains available.
@@ -67,8 +66,7 @@ the stable Bot identity. Public get/update/refresh use only bot_id, never Card.n
 Updates fence the original Bot ID and Provider binding across the fetch, retry local
 CAS conflicts at most three times without refetching, and cannot retarget a renamed/deleted Bot.
 Refresh retains single-CAS protection against newer explicit updates. Unmounted name
-management handlers and their Service API methods are removed. Provider chat resolves
-provider_bot_ref, not mutable names. Public registration requires that ref and returns
+management handlers and their Service API methods are removed. Public registration requires the stable provider_bot_ref and returns
 it with bot_id; Card names may repeat. Reference recovery authenticates the Provider,
 queries existing env/Provider/ref columns exactly, rechecks binding and returns zero
 or one management result. Classification v2 contains optional mutable party, no agentId. It is
@@ -122,3 +120,47 @@ V1 typed management failures now report code/field/reason to the explicit
 HTTP owns the original wire snapshot; the application never reconstructs it or
 logs raw ServiceError Debug strings or credentials. Without a transport snapshot,
 the diagnostic marks payload unavailable. No extra database/network calls occur.
+
+## BCS interfaces in stored Cards
+
+The [BCS published interface spec](../../../specs/2026-12-10-a2a-bcs-published-interface/spec.md)
+owns the rules. Bootstrap builds one `BcsInterfacePolicy` from
+`[a2a_card_bcs_interfaces]` and injects it into both the registration Core and
+`A2aBotCore`; each Core normalizes the Card in memory before its existing single
+write, so a stored Card always lists the `active` BCS interfaces first. This
+application never edits `supportedInterfaces` itself. A no-op refresh compares the
+stored Card with `normalize_card` of the fetched Card, so a business Card that
+lacks the BCS interface does not bump the revision on every refresh.
+
+`reconcile_card_bcs_interfaces` is the manual, Human-only reconcile behind
+`POST /admin/a2a/card-bcs-interfaces:reconcile`. Each call reads one keyset page
+(at most 100 Cards) and performs at most one revision-fenced write per changed
+Card. That write changes only the Card document and revision, fenced by the
+Provider binding and expected revision in one statement, so a visibility or status
+change made after the page was read is kept. Conflicts, rows that cannot be decoded
+and per-Card failures are counted, not retried. Rewrites notify the catalog queue like any other Card write.
+
+The V1 register service's `ProviderRegistrationCore` takes the same policy, and
+both Card fetchers skip BCS addresses when they select the delivery interface.
+
+## Profile-generated Card backfill
+
+`backfill_agent_cards` is a Provider-admin use case over existing live Bots.
+Its required Provider ID must match the authenticated admin token before any
+Bot snapshot is loaded; the HTTP entry is `POST /providers/{provider_id}/bots:backfill`.
+This scope comparison adds no database query. It does not reuse registration-only slug/default-owner/static-bearer checks or
+require a previously valid Card. The injected deployment template and the core's
+protected profile snapshot generate a replacement document; a narrow store CAS
+preserves raw bot_info, labels, URL, connection mode and all other business
+fields. Every committed replacement increments revision and notifies the shared
+catalog queue. Errors are per-item safe codes; processing remains sequential
+with a pause after each ten items, outside transactions. The result describes
+DB commits only. Explicit Card registration remains a separate source path and
+has priority over the optional profile-generation flag.
+
+Legacy backfill affiliation is resolved by the repository: empty canonical
+Provider ID may use a same-environment active binding, but conflicting nonempty
+metadata cannot authorize the request. The authenticated Provider remains the
+scope for every item. Binding changes and raw nullable affiliation/mode changes
+are CAS-fenced; no metadata repair is performed. Native management and runtime
+admission policies are unchanged.

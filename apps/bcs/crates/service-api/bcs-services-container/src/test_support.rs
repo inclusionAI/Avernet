@@ -7,7 +7,7 @@ use bcs_test_support::{
     NoopBotDiscoveryService, NoopBotManagementService, NoopBotOnboardingService,
     NoopBotQueryService, NoopBotRegistryCoreService, NoopBotRunContextPort,
     NoopBotRuntimeConnectionService, NoopCollaborationRuntimeService,
-    NoopCollaborationTemplateService, NoopFriendCoreService,
+    NoopCollaborationTemplateService,
     NoopFriendService, NoopFrontendDeliveryPort,
     NoopFusionCoreService, NoopGroupCoreService, NoopGroupFusionService,
     NoopGroupManagementService, NoopGroupMessageHistoryService,
@@ -29,7 +29,6 @@ pub fn with_all_noop() -> ServicesBuilder {
         .group(Arc::new(NoopGroupCoreService))
         .routing(Arc::new(NoopRoutingCoreService))
         .fusion(Arc::new(NoopFusionCoreService))
-        .friend(Arc::new(NoopFriendCoreService))
         .relation(Arc::new(NoopRelationCoreService))
         .message_flow(Arc::new(NoopMessageFlowService))
         .interactions(Arc::new(NoopInteractionService))

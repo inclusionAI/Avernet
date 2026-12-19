@@ -90,25 +90,13 @@ impl RelationCoreService for NoopRelation {
         Ok(bcs_service_api::EnsureOwnerEdgesResult::default())
     }
 
-    async fn add_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_friend_edges(&self, _a: &str, _b: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
-    async fn remove_all_friend_edges(&self, _actor_id: &str, _env: &str) -> ServiceResult<()> {
-        Ok(())
-    }
 
     async fn add_relation_edge(&self, _caller: &str, _target: &str, _env: &str) -> ServiceResult<()> {
         Ok(())
     }
 
-    async fn list_friends_via_relation(&self, _actor_id: &str, _env: &str) -> ServiceResult<Vec<String>> {
-        Ok(Vec::new())
-    }
 }
 
 fn bot_record_files(base_dir: &PathBuf) -> Vec<PathBuf> {

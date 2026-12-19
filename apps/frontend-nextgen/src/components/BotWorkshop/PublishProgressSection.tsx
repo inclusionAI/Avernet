@@ -3,8 +3,9 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { usePublishProgress } from '@/hooks/usePublishProgress';
 import { botContainerService, type ContainerInstance } from '@/services/botWorkshop/botContainerService';
+import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { Check, ChevronRight, Copy, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
 /** 分批进度仅对 online 发布且正在部署/运行的发布单展示。 */
 export function isOnlineDeploying(item: {
@@ -71,6 +72,31 @@ const PUBLISH_STATUS_LABEL: Record<string, string> = {
   ROLLED_BACK: '已回滚',
 };
 
+/** 失败实例行：实例标签 + 逐台原因文本 */
+type FailureLine = { key: string; label: string; detail?: string };
+
+/** lifecycle 单设备失败的展示文本：code：message（缺 message 只剩 code，反之只剩 message） */
+const failureDeviceDetail = (device: { code?: string; message?: string }): string | undefined =>
+  device.code
+    ? `${device.code}${device.message ? `：${device.message}` : ''}`
+    : device.message;
+
+/** 失败实例块（progress 不可读、仅 lifecycle 有明细的场景同样渲染） */
+const renderFailureBlock = (lines: FailureLine[]) =>
+  lines.length > 0 ? (
+    <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">
+      <p className="m-0 text-sm font-medium">失败实例（{lines.length}）</p>
+      <ul className="m-0 mt-1 list-inside list-disc text-xs">
+        {lines.slice(0, 10).map((line, index) => (
+          <li key={`${line.key || index}`} className="break-all">
+            {line.label}
+            {line.detail ? ` · ${line.detail}` : ''}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ) : null;
+
 /**
  * Read-only batched publish progress section. Polls BaaS progress for one
  * publication and renders the overall bar plus per-batch device tables.
@@ -82,14 +108,22 @@ export function PublishProgressSection({
   userId,
   publicationId,
   onProgress,
+  rollbackSlot,
+  progressPolling,
 }: {
   botId?: string;
   ownerId?: string;
   userId?: string;
   publicationId: number;
   onProgress?: (progress: { timeline?: { gmt_create?: string; gmt_modified?: string }; status?: string } | undefined) => void;
+  /** Action row rendered right after the publish-status badge. Surfaced for
+   * SUCCESS (成功回滚/重新发布) and FAILED terminals (失败回滚/重试失败设备). */
+  rollbackSlot?: ReactNode;
+  /** 受限轮询门（service-bot-retry-failed-devices）：仅设备级重试受理后的「重试中」
+   * 窗口由弹窗置真；其余场景缺省保持单次拉取 + 手动刷新的行为不变。 */
+  progressPolling?: { active?: boolean; intervalMs?: number };
 }) {
-  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId));
+  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId), progressPolling);
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     onProgress?.(progress);
@@ -103,6 +137,33 @@ export function PublishProgressSection({
   // 关联容器实例:progress 的 device_uuid 与容器实例 id 同源(均为 BaaS device uuid),
   // 用容器实例的 providerInstanceId/id 作为实例名,与「容器实例」页展示一致。
   const [instanceByName, setInstanceByName] = useState<Record<string, ContainerInstance>>({});
+  // lifecycle 的 deployment.failure.devices（2026-12-15）：失败实例错误信息的唯一数据源——
+  // progress.failed_devices 的 result_message 是原始 stdout/stderr 大 JSON,不再作为错误信息
+  // 展示（2026-12-15 拍板：实例错误只展示 lifecycle 逐台 code+message）。弹窗打开即拉
+  // （不看 progress 状态）:陈年失败单（lifecycle status 仍为 deploying 的 internal failed）
+  // BaaS workflow 常不可读,progress 409/无数据时 lifecycle 仍是失败明细唯一数据源——spec
+  // 要求进度失败不清生命周期的失败信息。lifecycle 无设备级明细/拉取失败时静默不渲染。
+  const [lifecycleFailureDevices, setLifecycleFailureDevices] = useState<
+    { instanceId?: string; code?: string; message?: string }[] | undefined
+  >();
+  useEffect(() => {
+    if (!botId || !publicationId) return;
+    let active = true;
+    botEditorService
+      .listLifecycle(botId, ownerId, { suppressErrorNotification: true })
+      .then((items) => {
+        if (!active) return;
+        const current = items.find((item) => String(item.publicationId) === String(publicationId));
+        setLifecycleFailureDevices(current?.deployment?.failure?.devices);
+      })
+      .catch(() => {
+        // 拉取失败不阻塞展示:留空走 progress.failed_devices 降级,不报错打扰。
+        if (active) setLifecycleFailureDevices(undefined);
+      });
+    return () => {
+      active = false;
+    };
+  }, [botId, ownerId, publicationId]);
   const [copiedKey, setCopiedKey] = useState<string>();
   const copyValue = useCallback(async (key: string, value: string) => {
     if (!value || !navigator.clipboard) return;
@@ -116,7 +177,7 @@ export function PublishProgressSection({
     let active = true;
     setContainersLoading(true);
     botContainerService
-      .list(botId, userId, ownerId)
+      .list(botId, userId, ownerId, { suppressErrorNotification: true })
       .then((snapshot) => {
         if (!active) return;
         const map: Record<string, ContainerInstance> = {};
@@ -147,8 +208,20 @@ export function PublishProgressSection({
   if (loading && !progress) {
     return <p className="m-0 text-xs text-[var(--color-muted)]">加载分批进度…</p>;
   }
+  // 进度不可读（409 发布单创建中/网络错误）：lifecycle 的失败明细是唯一展示面,
+  // spec 要求不得因进度失败清空失败信息（specs/service-bot-publish-ticket-modal）。
+  const lifecycleFailureLines = (lifecycleFailureDevices ?? []).map((device) => ({
+    key: device.instanceId ?? '',
+    label: instanceLabel({ device_uuid: device.instanceId }),
+    detail: failureDeviceDetail(device),
+  }));
   if (error && !progress) {
-    return <p className="m-0 text-xs text-destructive">{error}</p>;
+    return (
+      <div>
+        <p className="m-0 text-xs text-destructive">{error}</p>
+        {renderFailureBlock(lifecycleFailureLines)}
+      </div>
+    );
   }
   if (!progress) return null;
   const batches = progress.device_details ?? [];
@@ -161,6 +234,15 @@ export function PublishProgressSection({
   const completedBatches = batches.filter((b) => b.status === 'COMPLETED' || b.status === 'SUCCESS').length;
   const totalBatches = batches.length || progress.overall_progress.total_batches;
   const customPct = totalBatches > 0 ? Math.min(100, (completedBatches / totalBatches) * 100) : 0;
+  // 失败实例列表（2026-12-15 拍板）：lifecycle deployment.failure.devices 单一数据源（逐台
+  // code+message，如 HOOK_FAILED：The instance startup hook failed.）；progress.failed_devices
+  // 的 result_message（原始 stdout/stderr JSON）不再展示。
+  const failureLines: { key: string; label: string; detail?: string }[] = lifecycleFailureLines;
+  // 批次表实例行的错误文本同源：按 device_uuid 匹配 lifecycle 逐台明细,无匹配不渲染错误文本。
+  const lifecycleErrorByUuid = new Map<string, string | undefined>();
+  for (const device of lifecycleFailureDevices ?? []) {
+    if (device.instanceId) lifecycleErrorByUuid.set(device.instanceId, failureDeviceDetail(device));
+  }
   return (
     <div className="space-y-4">
       <div className="space-y-1">
@@ -180,11 +262,19 @@ export function PublishProgressSection({
               }}
             />
           </span>
-          <Badge tone={PUBLISH_STATUS_TONE[progress.status] ?? 'neutral'}>
-            {customPct >= 100 && !['SUCCESS', 'COMPLETED', 'FAILED', 'REJECTED', 'REVOKED'].includes(progress.status)
-              ? '即将完成'
-              : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
-          </Badge>
+          <span className="flex items-center gap-2">
+            <Badge
+              tone={PUBLISH_STATUS_TONE[progress.status] ?? 'neutral'}
+              className="min-w-[64px] justify-center"
+            >
+              {customPct >= 100 && !['SUCCESS', 'COMPLETED', 'FAILED', 'REJECTED', 'REVOKED'].includes(progress.status)
+                ? '即将完成'
+                : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
+            </Badge>
+            {/* 插槽门控含 FAILED 终态（service-bot-retry-failed-devices）：重试失败设备
+                与失败回滚都以 FAILED 为宿主态；SUCCESS 维持原有成功回滚/重新发布。 */}
+            {(progress.status === 'SUCCESS' || progress.status === 'FAILED') && rollbackSlot ? rollbackSlot : null}
+          </span>
         </div>
         <div className="flex justify-between text-xs text-[var(--color-muted)]">
           <span>
@@ -196,19 +286,7 @@ export function PublishProgressSection({
         </div>
         <progress className="h-2 w-full" max={100} value={customPct} aria-label="发布进度" />
       </div>
-      {progress.failed_devices && progress.failed_devices.length > 0 ? (
-        <div className="rounded-md border border-destructive/30 bg-destructive/5 p-2 text-destructive">
-          <p className="m-0 text-sm font-medium">失败实例（{progress.failed_devices.length}）</p>
-          <ul className="m-0 mt-1 list-inside list-disc text-xs">
-            {progress.failed_devices.slice(0, 10).map((device, index) => (
-              <li key={`${device.device_uuid ?? index}`} className="break-all">
-                {instanceLabel(device)}
-                {device.result_message ? ` · ${device.result_message}` : ''}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
+      {renderFailureBlock(failureLines)}
       {batches.length > 0 ? (
         <div className="space-y-4">
           {batches.map((batch) => (
@@ -229,6 +307,9 @@ export function PublishProgressSection({
                 </div>
                 {batch.devices.map((device, index) => {
                   const instance = instanceByName[device.device_uuid ?? ''];
+                  // 失败原因文本只取 lifecycle 逐台 code：message（2026-12-15 拍板），不透传
+                  // progress 的 result_message 原始 JSON。
+                  const lifecycleError = lifecycleErrorByUuid.get(device.device_uuid ?? '') ?? undefined;
                   return (
                     <div
                       key={`${device.device_uuid ?? index}`}
@@ -243,8 +324,8 @@ export function PublishProgressSection({
                         {(() => {
                           if (containersLoading) return null;
                           if (!instance) {
-                            return device.result_status === 'FAILED' && device.result_message ? (
-                              <p className="mt-1 break-all text-xs text-destructive">{device.result_message}</p>
+                            return device.result_status === 'FAILED' && lifecycleError ? (
+                              <p className="mt-1 break-all text-xs text-destructive">{lifecycleError}</p>
                             ) : null;
                           }
                           return (
@@ -275,8 +356,8 @@ export function PublishProgressSection({
                                   />
                                 </div>
                               ) : null}
-                              {device.result_status === 'FAILED' && device.result_message ? (
-                                <p className="m-0 break-all text-destructive">{device.result_message}</p>
+                              {device.result_status === 'FAILED' && lifecycleError ? (
+                                <p className="m-0 break-all text-destructive">{lifecycleError}</p>
                               ) : null}
                             </div>
                           );

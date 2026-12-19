@@ -7,6 +7,7 @@
 // 拉取整个目录(当前 Service 只有组合目录一个入口)。
 import type { ConversationBotView } from '@/domain/conversation/types';
 import { conversationService } from '@/services/workspace/conversationService';
+import { markRequestReady } from '@/tracking/perf';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useConversationTeamDirectory } from './useConversationTeamDirectory';
 
@@ -71,6 +72,10 @@ export function useConversationDirectory(userId: string | null): ConversationDir
     void conversationService.listDirectory(userId).then((result) => {
       // 卸载或用户切换/重试后丢弃,而不是 abort(generation 兜底;Service 无 signal 参数)。
       if (!active || generation !== generationRef.current) return;
+      // page_ready 证据（成败均回执）：这里是对话页目录的真源——SPA 重访时本 Hook 必随
+      // listDirectory 终态重打一次（全局 useOwnedBots 不重访重拉，曾致 conversation 重访
+      // 结构性 timeout——2026-12-08 预发 71 条实证）。契约不匹配的页自然忽略。
+      markRequestReady('chat/my-bots');
       if (!result.ok) {
         setState({
           managedBots: [],
@@ -105,9 +110,12 @@ export function useConversationDirectory(userId: string | null): ConversationDir
     return team.teamBots.filter((view) => !managedIds.has(view.bot.botId));
   }, [state.managedBots, team.teamBots]);
   const friendBots = useMemo(() => {
-    const primaryIds = new Set([...state.managedBots, ...teamBots].map((view) => view.bot.botId));
-    return state.friendBots.filter((view) => !primaryIds.has(view.bot.botId));
-  }, [state.managedBots, state.friendBots, teamBots]);
+    // 好友关系(ac_bot_friend)与项目成员关系(bcs_friendships)是两套独立数据体系:
+    // 同一 Bot 同时具备两种关系时,好友组也必须保留入口,不能因它同时出现在团队组而
+    // 被去重隐藏(双关系展示需求)。管理组仍优先去重,避免 owner 与好友身份重复展示。
+    const managedIds = new Set(state.managedBots.map((view) => view.bot.botId));
+    return state.friendBots.filter((view) => !managedIds.has(view.bot.botId));
+  }, [state.managedBots, state.friendBots]);
 
   return {
     ...team,

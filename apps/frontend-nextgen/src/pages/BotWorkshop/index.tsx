@@ -44,7 +44,9 @@ const BotWorkshopPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅挂载一次性消费,workshop 方法每渲染重建不进依赖。
   }, []);
   const [evalGateModalBot, setEvalGateModalBot] = useState<BotDomain>();
-  const [publishProgress, setPublishProgress] = useState<{ bot: BotDomain; publicationId: number } | undefined>();
+  const [publishProgress, setPublishProgress] = useState<
+    { bot: BotDomain; publicationId: number; internalStatus?: string; version?: number } | undefined
+  >();
   const [generalConfigBot, setGeneralConfigBot] = useState<BotDomain>();
   const [basicInfoBot, setBasicInfoBot] = useState<BotDomain>();
   const [containerBot, setContainerBot] = useState<BotDomain>();
@@ -163,11 +165,8 @@ const BotWorkshopPage: React.FC = () => {
                       onEdit={(bot) =>
                         workshop.canEnterDetail(bot) ? workshop.openDetail(bot, 'edit') : setBasicInfoBot(bot)
                       }
-                      canEnterDetail={workshop.canEnterDetail}
                       onConversation={workshop.openConversation}
                       canOpenConversation={workshop.canOpenConversation}
-                      onHealthCheck={workshop.openHealthCheck}
-                      getHealthCheckAvailability={workshop.getHealthCheckAvailability}
                       onOpenLogs={showBotLogs ? workshop.openLogs : undefined}
                       getLogAction={showBotLogs ? workshop.logActionFor : undefined}
                       onOpenTaskInstances={workshop.openTaskInstances}
@@ -188,7 +187,7 @@ const BotWorkshopPage: React.FC = () => {
                       onGeneralConfig={setGeneralConfigBot}
                       onPublicationChanged={() => workshop.retry({ silent: true })}
                       onPublicationGateBlocked={setEvalGateModalBot}
-                      onViewPublishProgress={(bot, publicationId) => setPublishProgress({ bot, publicationId })}
+                      onViewPublishProgress={(bot, publicationId, internalStatus, version) => setPublishProgress({ bot, publicationId, internalStatus, version })}
                       onOpenEvaluation={openEvaluation}
                       onOpenEvalHistory={openEvaluationHistory}
                       onAction={workshop.runAction}
@@ -272,6 +271,21 @@ const BotWorkshopPage: React.FC = () => {
         <PublishProgressModal
           bot={publishProgress?.bot}
           publicationId={publishProgress?.publicationId}
+          version={publishProgress?.version}
+          internalStatus={publishProgress?.internalStatus}
+          userId={workshop.currentUserId}
+          onRollbackSuccess={() => void workshop.retry()}
+          onRestartPublish={() => {
+            // 弹窗保持打开(PublishProgressModal 不调 onClose),用户在查看发布单里
+            // 看重启进度。列表后台静默刷新——弹窗后面 bot 行状态格也更新到部署中。
+            void workshop.retry({ silent: true });
+            setTimeout(() => void workshop.retry({ silent: true }), 2000);
+          }}
+          onDeviceRetryAccepted={() => {
+            // 设备重试受理/窗口收敛：只读静默刷新行卡片（受理后状态恢复较慢，
+            // 窗口收敛时 modal 会再触发一次；此处不做延迟轮询,刷新只发 GET）。
+            void workshop.retry({ silent: true });
+          }}
           onClose={() => setPublishProgress(undefined)}
         />
         <ContainerInstancesModal

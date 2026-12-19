@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Segmented } from '@/components/ui/Segmented';
-import { createLibraryAgentRef, createBotSourceRef, type AgentRefDraft } from '@/domain/agentswarm/draft';
+import { createLibraryAgentRef, createBotSourceRef, createExpertSourceRef, type AgentRefDraft } from '@/domain/agentswarm/draft';
+import { useExpertExports } from '@/hooks/useExpertExports';
+import type { ExpertSummary } from '@/domain/expertMarket';
 import { exportedDocument } from '@/domain/agentswarm/botExport';
 import { useBotExports } from '@/hooks/useBotExports';
 import { useDefinitions } from '@/hooks/useDefinitions';
@@ -9,6 +11,7 @@ import { useSpaceBots } from '@/hooks/useSpaceBots';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 
 import { BOTS_PER_PAGE, MyBotsBody } from './MyBotsBody';
+import { ExpertMarketBody } from './ExpertMarketBody';
 import { LibraryBody } from './LibraryBody';
 import { PickerFooter } from './PickerFooter';
 
@@ -27,7 +30,7 @@ const SOURCES: Array<{ value: DefinitionSource; label: string; enabled: boolean;
   // A space Bot is an existing Bot the caller owns but assigned to a business
   // space; adding one makes the roster agent run that Bot's configuration.
   { value: 'space', label: '我的 Bot', enabled: true },
-  { value: 'market', label: '专家市场', enabled: false, note: '本期暂未开放' },
+  { value: 'market', label: '专家市场', enabled: true },
 ];
 
 /**
@@ -75,6 +78,13 @@ export function DefinitionPicker({
    * already fetched and fires no request of its own.
    */
   const { exports, requestExport } = useBotExports(tenant);
+  /** The export preview per selected expert — the expert counterpart of the Bot
+   * map above, kept separate because the two are addressed by different ids. */
+  const { exports: expertExports, requestExport: requestExpertExport } = useExpertExports();
+  const [expertPage, setExpertPage] = useState(1);
+  /** The expert rows currently on screen, so a tick's bare id can be turned
+   * back into the expert it names when the roster entry is built. */
+  const [expertRows, setExpertRows] = useState<ExpertSummary[]>([]);
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
@@ -106,7 +116,29 @@ export function DefinitionPicker({
     return !state || state.status === 'loading' || state.status === 'error';
   });
 
+  /** The expert counterpart: a selected expert whose export is not in hand. */
+  const blockingExpert = selected.find((id) => {
+    const state = expertExports[id];
+    return !state || state.status === 'loading' || state.status === 'error';
+  });
+
   const confirm = () => {
+    if (source === 'market') {
+      // Same rule as a Bot: only an expert whose export is already in hand is
+      // added, because a failed export means the gateway would refuse the submit.
+      const byExpertId = new Map(expertRows.map((row) => [row.expert_id, row]));
+      const experts = selected
+        .map((id) => ({ row: byExpertId.get(id), document: exportedDocument(expertExports[id]) }))
+        .filter(
+          (entry): entry is { row: ExpertSummary; document: { document: string; warnings: string[] } } =>
+            Boolean(entry.row && entry.document),
+        )
+        .map(({ row, document }) => createExpertSourceRef(row, document));
+      if (experts.length) onAdd(experts);
+      setSelected([]);
+      onOpenChange(false);
+      return;
+    }
     const refs =
       source === 'space'
         ? spaceBots.bots
@@ -125,7 +157,12 @@ export function DefinitionPicker({
     onOpenChange(false);
   };
 
-  const blockedReason = source === 'space' && blockingBot ? '所勾选 Bot 的配置尚未导出成功，不能添加' : '';
+  const blockedReason =
+    source === 'space' && blockingBot
+      ? '所勾选 Bot 的配置尚未导出成功，不能添加'
+      : source === 'market' && blockingExpert
+        ? '所勾选专家的配置尚未导出成功，不能添加'
+        : '';
 
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
@@ -158,9 +195,23 @@ export function DefinitionPicker({
           />
 
           {source === 'market' ? (
-            <p role="status" className="m-0 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-              本期只接入「我的 Agent 库」与「我的 Bot」，专家市场保留入口。
-            </p>
+            <ExpertMarketBody
+              exports={expertExports}
+              selected={selected}
+              page={expertPage}
+              onPageChange={setExpertPage}
+              onLoaded={setExpertRows}
+              onToggle={(expertId, checking) => {
+                // Fetch on tick, exactly as the Bot source does: the export has
+                // to be in hand before the row may be added.
+                if (checking) requestExpertExport(expertId);
+                setSelected((current) =>
+                  current.includes(expertId)
+                    ? current.filter((id) => id !== expertId)
+                    : [...current, expertId],
+                );
+              }}
+            />
           ) : null}
 
           {source === 'space' ? (

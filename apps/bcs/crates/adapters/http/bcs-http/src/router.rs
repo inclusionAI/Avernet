@@ -60,6 +60,18 @@ fn channel_http_method_router(method: ChannelHttpMethod) -> MethodRouter<HttpApp
 
 fn build_api_routes() -> Router<HttpAppState> {
     Router::new()
+        .route("/admin/chat-a2a-gray/policy", get(routes::chat_a2a_gray::get_policy))
+        .route(
+            "/admin/chat-a2a-gray/bots",
+            put(routes::chat_a2a_gray::put_bots)
+                .delete(routes::chat_a2a_gray::delete_bots),
+        )
+        .route("/admin/chat-a2a-gray/{scene}/policy", get(routes::chat_a2a_gray::get_policy))
+        .route(
+            "/admin/chat-a2a-gray/{scene}/bots",
+            put(routes::chat_a2a_gray::put_bots)
+                .delete(routes::chat_a2a_gray::delete_bots),
+        )
         .merge(routes::collaboration_drafts::router())
         .route("/tasks/dispatch", post(routes::task_handle::dispatch).layer(DefaultBodyLimit::max(8 * 1024 * 1024)))
         .route("/tasks/status", post(routes::task_handle::status))
@@ -87,7 +99,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         .route("/providers", post(routes::providers::register_provider))
         .route("/bots/{id}/agent-card", get(routes::bot_agent_card::get))
         .route("/a2a/providers/{provider_name}/bots", post(routes::a2a_names::register))
-        .route("/a2a/providers/{provider_name}/bots/{provider_bot_ref}/chat-async", post(routes::a2a_names::chat))
         .route("/a2a/agents", axum::routing::any(routes::a2a_management::handle))
         .route("/a2a/agents/{bot_id}/agent-card", axum::routing::any(routes::a2a_management::handle))
         .route("/a2a/agents/{bot_id}/agent-card:refresh", axum::routing::any(routes::a2a_management::handle))
@@ -136,14 +147,6 @@ fn build_api_routes() -> Router<HttpAppState> {
         .route(
             "/providers/{provider_id}/organization-candidate-bots/{bot_uuid}",
             get(routes::organizations::candidate_bot_detail),
-        )
-        .route(
-            "/organizations/{organization_code}/admin-runs",
-            post(routes::admin_invocations::create_admin_run),
-        )
-        .route(
-            "/organizations/{organization_code}/admin-runs/{run_id}",
-            get(routes::admin_invocations::get_admin_run),
         )
         .route("/bot/events", post(routes::bot_events::post_bot_event))
         .route(
@@ -417,6 +420,7 @@ fn build_api_routes() -> Router<HttpAppState> {
         )
         .route("/sessions/{sid}/chat", post(routes::sessions::session_chat))
         .route("/admin/message-delivery/policy", get(routes::delivery_policy::get).put(routes::delivery_policy::put))
+        .route("/admin/a2a/card-bcs-interfaces:reconcile", post(routes::a2a_card_bcs_interfaces::reconcile))
         .route(
             "/sessions/{sid}/messages",
             get(routes::sessions::get_session_messages),

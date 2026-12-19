@@ -2,18 +2,16 @@
 import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
-import { useBotCapabilitySets } from '@/pages/Workspace/hooks/useBotCapabilitySets';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('@/pages/Workspace/hooks/useBotChat');
-jest.mock('@/pages/Workspace/hooks/useBotCapabilitySets');
 jest.mock('@umijs/max', () => ({ history: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/services/workspace/botSessionService', () => ({
   ...jest.requireActual('@/services/workspace/botSessionService'),
-  botSessionService: { listSessions: jest.fn(), listModels: jest.fn(), createSession: jest.fn() },
+  botSessionService: { listSessions: jest.fn(), listModels: jest.fn(), createSession: jest.fn(), deleteSession: jest.fn() },
 }));
 jest.mock('@/components/BotWorkshop/Editor/DebugChatComposer', () => ({
   DebugChatComposer: () => <div data-testid="composer" />,
@@ -37,7 +35,6 @@ beforeEach(() => {
     chat: { messages: [], isRequesting: false }, connectionStatus: 'disconnected',
     send: jest.fn(), stop: jest.fn(),
   } as unknown as ReturnType<typeof useBotChat>);
-  jest.mocked(useBotCapabilitySets).mockReturnValue(null);
 });
 
 afterEach(() => useWorkspaceStore.setState({ activeIdentityId: null }));
@@ -63,7 +60,7 @@ test('调试对话标题区:无下边框、无 Human-to-Agent 副标题', async 
   expect(screen.queryByText(/草稿环境|线上环境/)).not.toBeInTheDocument();
 });
 
-test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → 关闭,关闭前有短分割线', async () => {
+test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → 删除会话 → 任务护航 → 关闭,关闭前有短分割线', async () => {
   render(
     <DebugChatPanel
       bot={bot}
@@ -74,7 +71,7 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   );
   await waitFor(() => expect(sessions).toHaveBeenCalled());
 
-  const labels = ['新建会话', '刷新调试会话', '全屏调试对话窗口', '历史会话', '关闭调试对话'];
+  const labels = ['新建会话', '刷新调试会话', '全屏调试对话窗口', '历史会话', '删除当前会话', '任务护航', '关闭调试对话'];
   const nodes = labels.map((label) => screen.getByLabelText(label));
   for (let index = 0; index < nodes.length - 1; index += 1) {
     expect(
@@ -87,4 +84,93 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   const divider = close.previousElementSibling;
   expect(divider?.className).toContain('w-px');
   expect(divider?.className).toContain('h-5');
+});
+
+test('任务护航入口与主对话共用盾牌图标和抽屉关联', async () => {
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+
+  const trigger = screen.getByRole('button', { name: '任务护航' });
+  expect(trigger.querySelector('svg.lucide-shield-check')).toBeInTheDocument();
+  expect(trigger).toHaveAttribute('aria-pressed', 'false');
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(trigger).toHaveAttribute('aria-controls', 'task-escort-panel');
+  expect(trigger).toHaveAttribute('data-task-escort-trigger');
+});
+
+const debugSessions = [
+  { sessionId: 'dingtalk:bot:g:cidABC/DEF==:user', botId: 'default', title: '钉钉会话', messageCount: 1, gmtModified: '', gmtCreate: '' },
+  { sessionId: 'next', botId: 'default', title: '剩余会话', messageCount: 0, gmtModified: '', gmtCreate: '' },
+];
+
+async function openDeleteDialog(items = debugSessions) {
+  sessions.mockResolvedValue({ ok: true, data: items });
+  render(<DebugChatPanel bot={{ ...bot, serviceMode: 'service' }} authenticatedUserId="collaborator" runtimeStage="draft" />);
+  await waitFor(() => expect(screen.getByLabelText('删除当前会话')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('删除当前会话'));
+  await screen.findByRole('alertdialog');
+}
+
+test('调试删除先确认，取消不提交', async () => {
+  await openDeleteDialog();
+  expect(botSessionService.deleteSession).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(botSessionService.deleteSession).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('历史会话')).toHaveTextContent('钉钉会话');
+});
+
+test('协作者删除成功保留 Owner/draft 调试范围并选中剩余会话', async () => {
+  jest.mocked(botSessionService.deleteSession).mockResolvedValue({ ok: true, data: null });
+  await openDeleteDialog();
+  fireEvent.click(screen.getByRole('button', { name: /^删除$/ }));
+  await waitFor(() => expect(screen.getByLabelText('历史会话')).toHaveTextContent('剩余会话'));
+  expect(botSessionService.deleteSession).toHaveBeenCalledWith(
+    expect.objectContaining({ ownerId: '197262', runtimeStage: 'draft' }),
+    'collaborator', debugSessions[0].sessionId, false,
+  );
+});
+
+test('删除失败保留当前会话和确认窗口', async () => {
+  jest.mocked(botSessionService.deleteSession).mockResolvedValue({ ok: false, error: { code: 'FAILED', friendlyMessage: '删除失败', canRetry: true } });
+  await openDeleteDialog();
+  fireEvent.click(screen.getByRole('button', { name: /^删除$/ }));
+  await waitFor(() => expect(botSessionService.deleteSession).toHaveBeenCalledTimes(1));
+  expect(screen.getByLabelText('历史会话')).toHaveTextContent('钉钉会话');
+  expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+});
+
+test('最后一个会话删除后清空选中并禁用删除按钮', async () => {
+  jest.mocked(botSessionService.deleteSession).mockResolvedValue({ ok: true, data: null });
+  await openDeleteDialog([debugSessions[0]]);
+  fireEvent.click(screen.getByRole('button', { name: /^删除$/ }));
+  await waitFor(() => expect(screen.getByLabelText('删除当前会话')).toBeDisabled());
+  expect(screen.getByLabelText('历史会话')).not.toHaveTextContent('钉钉会话');
+});
+
+
+test('删除请求防重入，切换 Bot 后旧请求不会改写新会话列表', async () => {
+  let finish!: (value: { ok: true; data: null }) => void;
+  jest.mocked(botSessionService.deleteSession).mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
+  const view = render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
+  await waitFor(() => expect(screen.getByLabelText('删除当前会话')).toBeEnabled());
+  fireEvent.click(screen.getByLabelText('删除当前会话'));
+  const confirm = await screen.findByRole('button', { name: /^删除$/ });
+  fireEvent.click(confirm);
+  expect(confirm).toBeDisabled();
+  fireEvent.click(confirm);
+  expect(botSessionService.deleteSession).toHaveBeenCalledTimes(1);
+  const next = { ...debugSessions[1], botId: 'different', title: '新 Bot 会话' };
+  sessions.mockResolvedValue({ ok: true, data: [next] });
+  view.rerender(<DebugChatPanel bot={{ ...bot, id: 'different' }} authenticatedUserId="197262" />);
+  await waitFor(() => expect(screen.getByLabelText('历史会话')).toHaveTextContent('新 Bot 会话'));
+  await act(async () => { finish({ ok: true, data: null }); });
+  expect(screen.getByLabelText('历史会话')).toHaveTextContent('新 Bot 会话');
+});
+
+test('只读查看不能删除会话', async () => {
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" composerDisabled />);
+  await waitFor(() => expect(screen.getByLabelText('历史会话')).toHaveTextContent('钉钉会话'));
+  expect(screen.getByLabelText('删除当前会话')).toBeDisabled();
 });

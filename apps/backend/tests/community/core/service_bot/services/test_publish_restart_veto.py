@@ -143,7 +143,9 @@ async def test_published_partial_backup_passes_enabled_guard_without_failure_fie
     assert result['success'] is True
     build.upgrade_async.assert_awaited_once()
     assert ledger.get_latest_by_kind(1, 'restart', 'online').state == PublishOperationState.COMPLETED.value
-    assert record.status == PublishStatus.SUCCESS.value
+    # Parked at ONLINE_PUB (部署中) while BaaS re-deploys; the durable restart
+    # poll writes SUCCESS back on BaaS SUCCESS.
+    assert record.status == PublishStatus.ONLINE_PUB.value
     assert not record.ext.get('error_message')
     assert 'phase=prepared status=partial_success' in caplog.text
     assert 'phase=verify status=' not in caplog.text
@@ -176,7 +178,9 @@ async def test_published_nonblocking_failure_keeps_warning_until_completion(publ
     assert progress['phase'] == 'WAITING_READY'
     assert progress['warning']['code'] == 'backup_failed_continue'
     assert '数据丢失风险' in progress['warning']['message']
-    assert record.status == 'success'
+    # Parked at online_pub (部署中) while BaaS re-deploys; sync_restart_progress
+    # below writes 'success' back on BaaS SUCCESS.
+    assert record.status == 'online_pub'
     assert record.ext['unrelated'] == {'keep': True}
 
     svc.get_baas_publish_progress = Mock(return_value={'status': 'SUCCESS'})

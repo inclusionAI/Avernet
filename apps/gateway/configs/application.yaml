@@ -281,6 +281,10 @@ user_config:
       user: optional
       app: optional
 
+    # User-authenticated BCN bindings mirror Backend's REFUSED app-only mode.
+    "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/**":
+      user: required
+
     # ── The refusals: operations that still require a human on the wire ──────
 
     "/openapi/v1/org/**":

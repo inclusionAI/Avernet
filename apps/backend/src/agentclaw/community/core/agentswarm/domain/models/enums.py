@@ -83,6 +83,12 @@ class DecisionKind(StrEnum):
     FINISH = "finish"
 
 
+# Content kind persisted for a turn the parser could not decode. Deliberately
+# NOT a DecisionKind member: nothing ever constructs a Decision from it, it
+# only marks a persisted exchange whose raw reply is the payload that matters.
+INVALID_DECISION_KIND = "invalid_decision"
+
+
 class WaitMode(StrEnum):
     ALL = "all"
     ANY = "any"
@@ -153,6 +159,21 @@ WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP = 3600.0
 #: the deadline normally binds first. It exists so a deployment that widens
 #: the budget still cannot loop unbounded.
 WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP = 64
+
+#: How many characters a spawned agent's name may occupy.
+#:
+#: A spawn is named ``{catalog_name}_{agent_id[:12]}``
+#: (``runtime/handler/impl.py``), so it costs 13 characters beyond the catalog
+#: name, and ``ac_agent_swarm_agent.name`` is ``varchar(128)``. A catalog name
+#: longer than ``128 - 13 = 115`` therefore dies at INSERT with a raw MySQL
+#: "Data too long" error — after the run row exists, so the operator sees a
+#: failed run instead of a refusal. Submit validates against this so the limit
+#: is stated up front.
+SPAWN_NAME_MAX_CHARS = 128
+#: ``_`` + the 12-hex-character agent id appended to every spawn name.
+SPAWN_NAME_SUFFIX_CHARS = 13
+#: The longest catalog name that can still spawn: the column minus the suffix.
+MAX_CATALOG_NAME_CHARS = SPAWN_NAME_MAX_CHARS - SPAWN_NAME_SUFFIX_CHARS
 
 
 def _as_bool(value: object) -> bool | None:

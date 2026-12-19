@@ -7,6 +7,7 @@ from contextlib import ExitStack
 from typing import Any, Callable, Optional
 
 from agentclaw.community.core.digital_employee.contracts import DigitalEmployeeServiceProtocol
+from agentclaw.community.core.mcp.services.cli_defaults import excluded_default_cli_codes
 from agentclaw.community.core.mcp.services.cli_passport_scope import extract_passport_mcp_items
 from agentclaw.community.core.mcp.services._defaults import get_default_cli_items
 from agentclaw.community.core.mcp.services.passport_scope import (
@@ -158,6 +159,9 @@ def update_mcp_passport_scope(
             ext_info={"template_config": template_config} if template_config else None,
         )
         try:
+            if bot and default_cli_items:
+                exclusions = excluded_default_cli_codes(caller_identity_repository, bot)
+                default_cli_items = [item for item in default_cli_items if item["cli_code"] not in exclusions]
             if bot and employee_service is not None:
                 mcp_items = employee_service.prepare_mcp_change(
                     bot, mcp_items, extract_passport_mcp_items(passport), user_id

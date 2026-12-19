@@ -1465,6 +1465,8 @@ bots_dynamic_prereqs() {
 
     if check_bcs_cli_binary; then
         prereq_ok "bcs-cli: $(bcs_cli_path)"
+    elif [ "${SINGLEBOX_COMMAND:-}" = "start" ] && type -t bcs_coverage_prebuild_pending &>/dev/null && bcs_coverage_prebuild_pending; then
+        prereq_ok "bcs-cli: deferred until BCS coverage prebuild completes ($(bcs_cli_path))"
     else
         prereq_error "bcs-cli not found. Run: $(singlebox_cmd setup bcs)"
         has_error=true
@@ -1741,6 +1743,10 @@ bots_setup() {
 }
 
 bots_start() {
+    if type -t wait_bcs_coverage_prebuild &>/dev/null; then
+        wait_bcs_coverage_prebuild || return 1
+    fi
+
     if bots_dynamic_enabled; then
         bots_dynamic_start
         return
@@ -1913,6 +1919,8 @@ bots_prereqs() {
 
     if check_bcs_cli_binary; then
         prereq_ok "bcs-cli: $(bcs_cli_path)"
+    elif [ "${SINGLEBOX_COMMAND:-}" = "start" ] && type -t bcs_coverage_prebuild_pending &>/dev/null && bcs_coverage_prebuild_pending; then
+        prereq_ok "bcs-cli: deferred until BCS coverage prebuild completes ($(bcs_cli_path))"
     else
         prereq_error "bcs-cli not found. Run: $(singlebox_cmd setup bcs)"
         has_error=true

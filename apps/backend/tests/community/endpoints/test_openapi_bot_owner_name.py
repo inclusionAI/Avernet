@@ -35,7 +35,9 @@ def client(app_with_testing_modules):
 def test_creation_persists_verified_owner_name(
     client, world, flow, display_name, expected
 ):
-    _seed_for_completion(world)
+    # Owner metadata is persisted before readiness. Keep the publish pending
+    # so the test poller can shut down without entering device activation.
+    _seed_for_completion(world, publish_status="PENDING")
     claims = jwt.decode(_principal(), _KEY, algorithms=["HS256"], audience="backend")
     claims["principals"][0]["subject"]["display_name"] = display_name
     headers = {PRINCIPAL_HEADER: jwt.encode(claims, _KEY, algorithm="HS256")}

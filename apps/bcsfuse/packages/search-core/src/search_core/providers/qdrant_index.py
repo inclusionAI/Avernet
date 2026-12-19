@@ -4,6 +4,7 @@ import math
 
 from qdrant_client import models
 
+from search_core.api.models import PeerVisibilityFilter
 from search_core.config.qdrant import LOCAL_QDRANT, QdrantConnection
 from search_core.plugin_api.vector_point import VectorPoint
 from search_core.providers.index_lock import IndexLock
@@ -121,37 +122,47 @@ class QdrantRetrievalIndex:
 
     @staticmethod
     def _filters(filters):
-        if any(key.startswith("_") for key in filters):
+        common = filters.common if isinstance(filters, PeerVisibilityFilter) else filters
+        if any(key.startswith("_") for key in common):
             raise ValueError("internal index fields cannot be caller filters")
-        return {key: list(values) for key, values in filters.items()}
+        if not all(common.values()):
+            return None
+        if isinstance(filters, PeerVisibilityFilter):
+            if filters.matches_nothing:
+                return None
+            return filters
+        return {key: list(values) for key, values in common.items()}
 
     def filtered_source_ids(self, filters, limit):
-        if not all(filters.values()) or limit <= 0:
+        filters = self._filters(filters)
+        if filters is None or limit <= 0:
             return []
         with self._lock.read(self.read_timeout_seconds):
             return self._keyword.filtered_source_ids(
-                self._filters(filters), limit, **self._query_options
+                filters, limit, **self._query_options
             )
 
     def vector_search(self, vector, limit, filters):
-        if any(not values for values in filters.values()):
+        filters = self._filters(filters)
+        if filters is None:
             return []
         with self._lock.read(self.read_timeout_seconds):
             return self._dense.search(
                 vector,
                 top_k=limit,
-                filters=self._filters(filters),
+                filters=filters,
                 **self._query_options,
             )
 
     def keyword_search(self, query, limit, filters):
-        if any(not values for values in filters.values()):
+        filters = self._filters(filters)
+        if filters is None:
             return []
         with self._lock.read(self.read_timeout_seconds):
             return self._keyword.search(
                 query,
                 limit,
-                self._filters(filters),
+                filters,
                 **self._query_options,
             )
 

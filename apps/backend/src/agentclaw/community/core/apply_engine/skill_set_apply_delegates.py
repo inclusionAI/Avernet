@@ -34,6 +34,13 @@ class _SkillSetApply(SkillSetApplyPort):
             actor_id=actor_id,
         )
 
+    def read_direct_skill_snapshot(
+        self, *, bot_id: str, owner_id: str, actor_id: str,
+    ) -> SkillSetApplySnapshot:
+        return self._inner.read_direct_skill_snapshot(
+            bot_id=bot_id, owner_id=owner_id, actor_id=actor_id,
+        )
+
     async def replace_apply_skill_sets(
         self,
         *,
@@ -44,6 +51,7 @@ class _SkillSetApply(SkillSetApplyPort):
         default_change: DefaultExclusionChange,
         platform_default_codes: frozenset[str],
         retry_mcp_codes: frozenset[str] = frozenset(),
+        direct_clis: frozenset[str] | None = None,
     ) -> SkillSetApplyResult:
         return await self._inner.replace_apply_skill_sets(
             scope=scope,
@@ -54,6 +62,7 @@ class _SkillSetApply(SkillSetApplyPort):
             platform_default_codes=platform_default_codes,
             retry_mcp_codes=retry_mcp_codes,
             project=self._PROJECT,
+            direct_clis=direct_clis,
         )
 
 

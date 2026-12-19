@@ -92,6 +92,9 @@ _NON_ENDPOINT_FILES: frozenset[str] = frozenset({
     # 1000-line module cap when export joined them. Policy rows only, no HTTP
     # stack; concrete-service imports remain checked.
     "authorization_rules_config_manifest.py",
+    # RSI control policy rows follow the same table split at the module cap.
+    # This exemption is endpoint-shape only; service-import checks still apply.
+    "authorization_rules_evolution.py",
 
     "__init__.py",
 })
@@ -114,6 +117,10 @@ _NON_ENDPOINT_PATHS: frozenset[str] = frozenset({
     # with the current node generation, deliberately without importing FastAPI,
     # so the guard is testable without instantiating the HTTP stack.
     "task/relay_guard.py",
+    # Declarative per-route lock policy consumed by PublicAPIRoute, like the
+    # authorization_rules tables above. Only endpoint-shape classification is
+    # exempt; the concrete-service import scan still covers this exact file.
+    "openapi_v1/authorization_rules_personal_collaboration.py",
 })
 
 _NON_ENDPOINT_NAME_PATTERNS: tuple[str, ...] = (

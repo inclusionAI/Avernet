@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any
 from time import monotonic
 
-from fastapi import APIRouter, Path, Query, Request
+from fastapi import APIRouter, Body, Path, Query, Request
 from starlette.concurrency import run_in_threadpool
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import (
@@ -35,16 +35,22 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import trace_id
 from agentclaw.community.adapters.http.openapi_v1.responses import error_response_for, mapped_error_response
 from agentclaw.community.core.service_bot.errors import ServicePublicationStaleVersionError
+from agentclaw.community.core.service_bot.baas_service_errors import BaasDeviceRetryError
+from agentclaw.community.core.service_bot.services.publish_exceptions import PublishNotFoundError
+from agentclaw.community.core.service_bot.services.publish_flow.errors import PublishFlowServiceError
 from agentclaw.community.di import Injected
 
 from .schemas import (
     EditLock,
     EditLockRelease,
     LifecycleAdvanceRequest,
+    LifecycleDeviceRetryRequest,
     LifecycleRestartRequest,
     LifecycleResetToDraftRequest,
     ServiceBotConfig,
     ServiceBotConfigUpdate,
+    ServiceBotScaleRequest,
+    ServiceBotScaleResult,
     ServicePublication,
     ServicePublicationList,
     ServicePublicationOperation,
@@ -66,6 +72,7 @@ def _lock_payload(info: Any, *, acquired: bool | None = None) -> EditLock:
     has_collaborators = bool(getattr(info, "has_collaborators", False))
     return EditLock(
         locked=lock is not None,
+        can_edit=bool(getattr(info, "can_edit", False)),
         acquired=acquired,
         holder_user_id=getattr(lock, "holder_user_id", None),
         holder_name=getattr(info, "holder_name", None),
@@ -116,6 +123,66 @@ async def upgrade_publication(
     return envelope(ServicePublication.model_validate(result), request)
 
 
+@router.post(
+    "/{publication_id}/devices/retry-failed", response_model=Envelope[dict[str, Any]],
+    responses={409: {"model": Envelope[dict[str, Any]],
+                     "description": "Retry refused, or accepted by BaaS but Backend coordination failed; data retains accepted devices."}},
+)
+@envelope_errors
+async def retry_failed_publication_devices(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    body: LifecycleDeviceRetryRequest | None = Body(default=None),
+    facade: ServicePublicationFacadeProtocol = Injected(ServicePublicationFacadeProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Retry failed devices of the exact publication without creating another workflow."""
+    logger = get_logger()
+    started = monotonic()
+    budget = body.max_manual_retries if body is not None else 3
+    fields = {
+        "system": "backend", "direction": "inbound", "operation": "retry_failed_devices",
+        "method": "POST", "route": "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed",
+        "trace_id": trace_id(request), "actor_id": actor_id, "bot_id": bot_id,
+        "entity_id": owner_id, "publication_id": publication_id, "max_manual_retries": budget,
+    }
+    logger.info("service_publication.device_retry.request fields=%s", fields)
+    try:
+        result = await run_in_threadpool(
+            facade.retry_failed_devices, bot_id, publication_id,
+            actor_id=actor_id, owner_id=owner_id, max_manual_retries=budget,
+        )
+    except (PublishNotFoundError, PublishFlowServiceError, BaasDeviceRetryError) as exc:
+        status = (exc.status_code if isinstance(exc, BaasDeviceRetryError)
+                  else 404 if isinstance(exc, PublishNotFoundError) else 409)
+        message = "Not found" if status == 404 else "Publish retry refused" if status == 409 else "Publish service error"
+        logger.warning(
+            "service_publication.device_retry.failed fields=%s error_type=%s status=%s error=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, status, message, (monotonic() - started) * 1000,
+        )
+        return error_response_for(status, message, request)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        logger.warning(
+            "service_publication.device_retry.failed fields=%s error_type=%s status=%s elapsed_ms=%.3f",
+            fields, type(exc).__name__, response.status_code if response is not None else 500,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    status = 409 if result.get("coordination_status") == "failed" else 200
+    logger.info(
+        "service_publication.device_retry.response fields=%s status=%s response=%s elapsed_ms=%.3f",
+        fields, status, result, (monotonic() - started) * 1000,
+    )
+    if status == 409:
+        return error_response_for(
+            409, "BaaS accepted device retries; Backend coordination failed", request, data=result,
+        )
+    return envelope(result, request)
+
+
 @router.get(
     "/{publication_id}/progress",
     response_model=Envelope[dict[str, Any]],
@@ -145,6 +212,73 @@ async def get_publish_progress(
         owner_id=owner_id,
     )
     return envelope(progress, request)
+
+
+@router.get(
+    "/{publication_id}/can-rollback",
+    response_model=Envelope[dict[str, Any]],
+)
+@envelope_errors
+async def can_rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Read-only rollback eligibility for one service-Bot publication.
+
+    ADMIN-gated. Returns {can_rollback, target_publish_id, target_version,
+    reason}. Only a SUCCESS publication with its previous version still UPGRADED,
+    or a FAILED online-gray publication (source_status=ONLINE_PUB) with its
+    previous version still SUCCESS, can roll back (the paired target must also
+    carry a build artifact). Other FAILED / in-progress publications are not
+    rollback-eligible and never surface the rollback action.
+    """
+    result = facade.can_rollback(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return envelope(result, request)
+
+
+@router.post(
+    "/{publication_id}/rollback",
+    response_model=Envelope[dict[str, Any]],
+    status_code=202,
+)
+@envelope_errors
+async def rollback_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[dict[str, Any]]:
+    """Roll a SUCCESS or online-gray FAILED publication back to the previous formal version.
+
+    ADMIN-gated. Atomically demotes the current version to DRAFT and restores the
+    previous UPGRADED version to SUCCESS, then re-deploys the target version's
+    artifact to the live in-place sandbox and drives ONLINE_PUB→SUCCESS via a
+    durable progress poll. Returns the rollback result (rolled_back/target publish
+    ids, deploy status). The progress of the target version can be tracked via
+    GET /{publication_id}/progress using target_publish_id.
+    """
+    result = await facade.rollback_publish(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
+    )
+    return accepted(result, request)
 
 
 @router.get("", response_model=Envelope[ServicePublicationList])
@@ -359,6 +493,82 @@ async def reset_failed_publication_to_draft(
         fields, data.publication_id, data.model_dump(mode="json"), (monotonic() - started) * 1000,
     )
     return envelope(data, request)
+
+
+@router.post(
+    "/scale",
+    status_code=202,
+    response_model=Envelope[ServiceBotScaleResult],
+    name="scale_service_bot",
+)
+@envelope_errors
+async def scale_service_bot(
+    bot_id: BotIdPath,
+    body: ServiceBotScaleRequest,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    entity_id: Annotated[
+        str,
+        Query(min_length=1, description="Exact entity owning the service Bot."),
+    ],
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[ServiceBotScaleResult]:
+    """Scale a live online service Bot within its allowlisted CPU capacity."""
+    logger = get_logger()
+    started = monotonic()
+    fields = {
+        "system": "backend",
+        "direction": "inbound",
+        "operation": "scale_service_bot",
+        "method": "POST",
+        "route": "/openapi/v1/bots/{bot_id}/lifecycle/scale",
+        "trace_id": trace_id(request),
+        "actor_id": actor_id,
+        "bot_id": bot_id,
+        "entity_id": entity_id,
+        "target_count": body.count,
+    }
+    logger.info("service_publication.scale.request fields=%s", fields)
+    try:
+        result = await facade.scale_service_bot(
+            bot_id,
+            body.count,
+            actor_id=actor_id,
+            entity_id=owner_id,
+        )
+        data = ServiceBotScaleResult.model_validate(result)
+    except Exception as exc:
+        response = mapped_error_response(exc, request)
+        reason = getattr(exc, "reason", None) or type(exc).__name__
+        logger.warning(
+            "service_publication.scale.failed fields=%s status=%s error_type=%s "
+            "reason=%s elapsed_ms=%.3f",
+            fields,
+            response.status_code if response is not None else 500,
+            type(exc).__name__,
+            reason,
+            (monotonic() - started) * 1000,
+        )
+        raise
+    logger.info(
+        "service_publication.scale.succeeded fields=%s publication_id=%s "
+        "bot_uuid=%s per_instance_cpu=%s cpu_source=%s required_cpu=%s "
+        "capacity_cpu=%s baas_publish_id=%s status=202 response=%s elapsed_ms=%.3f",
+        fields,
+        data.publication_id,
+        data.bot_uuid,
+        data.per_instance_cpu,
+        data.cpu_source,
+        data.required_cpu,
+        data.capacity_cpu,
+        data.baas_publish_id,
+        data.model_dump(mode="json"),
+        (monotonic() - started) * 1000,
+    )
+    return accepted(data, request)
 
 
 @router.delete("", response_model=Envelope[Deleted])

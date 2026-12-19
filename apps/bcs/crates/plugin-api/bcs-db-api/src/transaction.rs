@@ -72,12 +72,13 @@ impl From<DbValue> for DbTransactionParam {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct DbTransactionBinding {
     parameter_index: usize,
     step_index: usize,
     row_index: usize,
     column: String,
+    default: Option<DbValue>,
 }
 
 /// SQL statement plus positional parameters.
@@ -87,6 +88,7 @@ pub struct DbStatement {
     params: Vec<DbValue>,
     transaction_bindings: Vec<DbTransactionBinding>,
     stop_transaction_on_no_rows: bool,
+    transaction_u64_columns: Vec<String>,
 }
 
 impl DbStatement {
@@ -103,6 +105,7 @@ impl DbStatement {
             params: Vec::new(),
             transaction_bindings: Vec::new(),
             stop_transaction_on_no_rows: false,
+            transaction_u64_columns: Vec::new(),
         }
     }
 
@@ -119,6 +122,7 @@ impl DbStatement {
             params,
             transaction_bindings: Vec::new(),
             stop_transaction_on_no_rows: false,
+            transaction_u64_columns: Vec::new(),
         }
     }
 
@@ -151,6 +155,7 @@ impl DbStatement {
                         step_index,
                         row_index,
                         column,
+                        default: None,
                     });
                 }
             }
@@ -160,7 +165,28 @@ impl DbStatement {
             params: values,
             transaction_bindings,
             stop_transaction_on_no_rows: false,
+            transaction_u64_columns: Vec::new(),
         }
+    }
+
+    /// Append one positional parameter from an earlier Query. Only a missing row
+    /// uses `default`; a missing step or column is still a binding error.
+    pub fn bind_optional_query_result(
+        mut self,
+        step_index: usize,
+        row_index: usize,
+        column: impl Into<String>,
+        default: impl Into<DbValue>,
+    ) -> Self {
+        self.transaction_bindings.push(DbTransactionBinding {
+            parameter_index: self.params.len(),
+            step_index,
+            row_index,
+            column: column.into(),
+            default: Some(default.into()),
+        });
+        self.params.push(DbValue::Null);
+        self
     }
 
     /// End a transaction successfully when this Execute step affects zero rows.
@@ -180,6 +206,30 @@ impl DbStatement {
         self.stop_transaction_on_no_rows
     }
 
+    /// Require every returned row of a transaction Query to expose these
+    /// columns as existing, non-null unsigned 64-bit integer values. Both SQL
+    /// drivers enforce this before commit and before a later step may bind the
+    /// values, so a row-decoding failure rolls back preceding writes.
+    pub fn with_transaction_u64_columns<I, S>(mut self, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.transaction_u64_columns = columns.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Check the declared unsigned-ID columns. Drivers call this while the
+    /// transaction is still open; conversion errors are rollback conditions.
+    pub fn validate_transaction_u64_columns(&self, rows: &[DbRow]) -> DbResult<()> {
+        for row in rows {
+            for column in &self.transaction_u64_columns {
+                crate::db_get_column::<u64>(row, column)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn sql(&self) -> &str {
         &self.sql
     }
@@ -196,9 +246,9 @@ impl DbStatement {
 
     /// Return literal parameters for a standalone query or execute call.
     pub fn standalone_params(&self) -> DbResult<&[DbValue]> {
-        if self.stop_transaction_on_no_rows {
+        if self.stop_transaction_on_no_rows || !self.transaction_u64_columns.is_empty() {
             return Err(DbError::InvalidInput(
-                "stop-on-no-rows requires a transaction Execute step".to_string(),
+                "u64 result validation requires DbPlugin::transaction".to_string(),
             ));
         }
         if self.transaction_bindings.is_empty() {
@@ -239,19 +289,22 @@ impl DbStatement {
                     )));
                 }
             };
-            let row = rows.get(binding.row_index).ok_or_else(|| {
-                DbError::InvalidInput(format!(
-                    "transaction parameter {} references missing row {} from step {}",
-                    binding.parameter_index, binding.row_index, binding.step_index
-                ))
-            })?;
-            let value = row.get(&binding.column).ok_or_else(|| {
-                DbError::InvalidInput(format!(
-                    "transaction parameter {} references missing column '{}' from step {} row {}",
-                    binding.parameter_index, binding.column, binding.step_index, binding.row_index
-                ))
-            })?;
-            params[binding.parameter_index] = value.clone();
+            let value = match rows.get(binding.row_index) {
+                Some(row) => row.get(&binding.column).ok_or_else(|| {
+                    DbError::InvalidInput(format!(
+                        "transaction parameter {} references missing column '{}' from step {} row {}",
+                        binding.parameter_index, binding.column, binding.step_index, binding.row_index
+                    ))
+                })?.clone(),
+                None => match &binding.default {
+                    Some(default) => default.clone(),
+                    None => return Err(DbError::InvalidInput(format!(
+                        "transaction parameter {} references missing row {} from step {}",
+                        binding.parameter_index, binding.row_index, binding.step_index
+                    ))),
+                },
+            };
+            params[binding.parameter_index] = value;
         }
         Ok(params)
     }
@@ -302,9 +355,19 @@ impl DbTransactionStep {
     /// parameter bindings are evaluated only when a step is reached.
     pub fn validate(&self) -> DbResult<()> {
         match self {
-            Self::Query(statement) | Self::ExecuteChecked { statement, .. }
-                if statement.stops_transaction_on_no_rows() =>
+            Self::Execute(statement) | Self::ExecuteChecked { statement, .. }
+                if !statement.transaction_u64_columns.is_empty() =>
             {
+                Err(DbError::InvalidInput(
+                    "u64 result validation requires a transaction Query step".to_string(),
+                ))
+            }
+            Self::ExecuteChecked { statement, .. } if statement.stops_transaction_on_no_rows() => {
+                Err(DbError::InvalidInput(
+                    "stop-on-no-rows requires a transaction Execute step".to_string(),
+                ))
+            }
+            Self::Query(statement) if statement.stops_transaction_on_no_rows() => {
                 Err(DbError::InvalidInput(
                     "stop-on-no-rows requires a transaction Execute step".to_string(),
                 ))

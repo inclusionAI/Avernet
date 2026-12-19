@@ -81,6 +81,9 @@ fn public_reason(reason: &str) -> Option<&'static str> {
         "OBJECT_REQUIRED" => "a JSON object is required",
         "ARRAY_REQUIRED" => "an array is required",
         "NONEMPTY_ARRAY_REQUIRED" => "a non-empty array is required",
+        "BUSINESS_INTERFACE_REQUIRED" => {
+            "the Card must keep at least one interface that is not a BCS address"
+        }
         "BOOLEAN_REQUIRED" => "a boolean is required",
         "INVALID_JSON" => "the Card must be valid JSON",
         "INVALID_NAME" => {

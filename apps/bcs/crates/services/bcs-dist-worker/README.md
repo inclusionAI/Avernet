@@ -18,6 +18,26 @@ shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
+### Direct A2A terminal output
+
+The [Runner](../bcs-direct-a2a-runner/CONTEXT.md) specifies `completion` on
+every `Show`. For the first append to a unit the Worker publishes a matching
+text or parts replacement. Later appends retain the delta, including when the
+baseline came from a restored snapshot or an earlier action in this decision.
+Each Thinking event has its own identity derived from dispatch, holder epoch
+and sequence. It completes immediately and stays out of the display.
+
+`CompleteArtifact` closes a known open unit using its existing content. The
+Worker marks the last pending update complete in the same decision or publishes
+the stored value as a complete replacement. No extra remote query is needed.
+Direct A2A can confirm an already committed unit after [reattachment](tests/direct_a2a_chain/output.rs)
+or confirm a unit at successful Final. Only the latter may confirm an update
+in the same decision. The projection checks identity, format, content and
+completed state and charges the confirmation without publishing it again.
+The first transition to `Completed` is observable
+even with unchanged content. Success requires every persistent unit to be
+complete. Failure and cancellation preserve the last confirmed display.
+
 ## Output read boundary
 
 `WorkerOutputReader` implements
@@ -34,7 +54,7 @@ The host wires a formatter at composition time. The
 [A2A implementation](../../adapters/output/bcs-dist-a2a-output/README.md) formats
 full artifacts and Upsert/AppendText changes using the same stable identity.
 Gateway core forwards the formatted results; protocol DTOs stay in adapters.
-Neutral `DisplaySnapshot` and `ArtifactChange` persistence remains unchanged.
+Neutral `DisplaySnapshot` units and `ArtifactChange` records carry completion through replay.
 Snapshot history/status messages have no ordinary Worker source and are omitted;
 the adapter preserves explicit sources if supplied. Structured input and
 interaction conversion (A02) remains separate.
@@ -71,6 +91,39 @@ window, clears local session and feed state, and retires the registration
 without offering shards to peers. Durable checkpoints and pending effects remain
 available for the next owner. The host owns shutdown of its processor and
 auxiliary tasks.
+
+## Optional observations
+
+Before running a generation, a host can call `WorkerRuntime::install_observer`
+once with a synchronous callback for [WorkerEvent](src/observer.rs). The first
+installation wins. Hosts should keep callbacks nonblocking. The runtime
+isolates callback unwinds and needs no observer for normal operation.
+`capacity()` reads owned shards and resident sessions from local state without
+probing membership. Renewal signals distinguish an uncertain response from a
+confirmed loss. Ownership signals describe claim attempts, takeovers of
+existing epochs and incoming handoff decisions. Scan permit signals expose
+deferrals and subsequent progress in discovery and session acquisition.
+
+The [processor timing hooks](src/processor/timing.rs) retain the first
+effective Inbox read through commit resolution. A step requires a confirmed
+checkpoint that advanced the consumed position for that input. Resolving a
+lost reply without repeating the write adds no CAS retry. Timer work,
+acknowledgements and replay alone produce no input step.
+With an observer installed, the processor scopes checkpoint writes and
+resolution to the consumed envelope's trace. Replay uses the current effect
+or its matching committed task, so an unrelated queued input cannot supply
+the trace for an archive write.
+
+A fresh terminal snapshot publication produces a task observation. A replay
+receipt for an already published snapshot cannot duplicate that observation.
+The queue wait ends at the first observed Working publication. Queue wait and
+archive write durations can be absent after local eviction or takeover.
+Dispatch counts use the task's committed dispatch sequences. Redeliveries count
+additional holder generations visible in those sequences. A process exit or
+lost publication response can leave a gap in these best-effort diagnostics.
+
+See the [commit tests](tests/processor_execution.rs), [lifecycle tests](tests/processor_lifecycle.rs),
+[handoff tests](tests/handoff_confirmation.rs) and [Connector observations](../bcs-dist-connector/README.md).
 
 ## Processor integration
 

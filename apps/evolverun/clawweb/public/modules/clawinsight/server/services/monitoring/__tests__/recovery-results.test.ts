@@ -21,6 +21,10 @@ let db: IDatabase, repo: MonitoringRepository, dir: string;
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "monitoring-recovery-")); db = database(join(dir, "db.sqlite3"));
   await initializeMonitoringSqlite(db); repo = new MonitoringRepository(db);
+  await db.exec("CREATE TABLE ce_tasks(task_id TEXT PRIMARY KEY, task_type TEXT, config_json TEXT)");
+  for (const id of ["SR-test", "SR-other", "SR-another", "sr-test", "SR-generated"]) {
+    await db.exec("INSERT INTO ce_tasks VALUES (?, 'session_recovery', ?)", [id, JSON.stringify({ request: { event_id: event.eventId } })]);
+  }
   await repo.insertDiagnosis(resolved(parseDiagnosis(event, event.eventId)), 123);
 });
 afterEach(async () => { vi.restoreAllMocks(); await db?.close(); if (dir) rmSync(dir, { recursive: true, force: true }); });
@@ -28,6 +32,17 @@ const read = async () => (await db.query("SELECT * FROM insight_monitoring_diagn
 const history = async () => JSON.parse(String((await read()).self_healing_results));
 
 describe("recovery callback durable append contract", () => {
+  it("rejects a different task type or event before changing recovery history or effect", async () => {
+    await repo.appendRecoveryResult(result);
+    const before = await read();
+    await db.exec("INSERT INTO ce_tasks VALUES (?, 'runtime_repair', ?)", ["same-event", JSON.stringify({ request: { event_id: event.eventId } })]);
+    await db.exec("INSERT INTO ce_tasks VALUES (?, 'session_recovery', ?)", ["different-event", JSON.stringify({ request: { event_id: "different" } })]);
+    for (const task_id of ["same-event", "different-event", "missing"]) {
+      await expect(repo.appendRecoveryResult({ ...result, task_id, effect: "recovered" }))
+        .rejects.toMatchObject({ code: "RESULT_TARGET_NOT_FOUND" });
+    }
+    expect(await read()).toEqual(before);
+  });
   it("appends JSON objects without changing original diagnosis or its idempotency", async () => {
     const before = await read();
     expect(await repo.appendRecoveryResult(result)).toBe(true);
@@ -166,6 +181,17 @@ it("stores assessment completion without intervention", async () => {
   expect(await history()).toEqual([input]);
   expect(() => parseRecoveryResult({ ...input, intervention_status: "unknown" }))
     .toThrowError(expect.objectContaining({ code: "INVALID_RESULT" }));
+});
+
+it("stores evidence-limited completion without rewriting the prior failure history", async () => {
+  const prior = { ...result, status: "failed" as const, waiting_reason: null, effect: "unknown" as const };
+  await repo.appendRecoveryResult(prior);
+  const input = { ...prior, result_version: 7, status: "completed" as const,
+    completion_reason: "insufficient_evidence" as const, intervention_status: "none" as const,
+    result_text: "核查依据不足，本次调查结束，原任务效果未知" };
+  expect(parseRecoveryResult(input)).toEqual(input);
+  expect(await repo.appendRecoveryResult(input)).toBe(true);
+  expect(await history()).toEqual([prior, input]);
 });
 
 it.each([{ completion_reason: "other", status: "completed", waiting_reason: null },

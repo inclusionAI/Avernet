@@ -31,6 +31,7 @@ synchronous, so calls run on a thread.
 from __future__ import annotations
 
 import asyncio
+from pathlib import PurePosixPath
 from typing import Any, Callable
 
 import httpx
@@ -271,6 +272,37 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
         except Exception as e:
             logger.error("[TeclawDeviceFileSystem.list_dir] error: %s", e)
             return None
+
+    async def directory_exists_checked(self, dir_path: str) -> bool:
+        """Prove a 404 means absence by listing a reachable ancestor."""
+        path = PurePosixPath(self._path_mapper(dir_path))
+        child = None
+        while len(path.parts) > 1:
+            response = await asyncio.to_thread(
+                self._transport.post,
+                "/api/v1/file/list",
+                json={"dir_path": str(path), "recursive": False},
+            )
+            if response.status_code == 404 and len(path.parts) > 2:
+                child, path = path.name, path.parent
+                continue
+            response.raise_for_status()
+            body = response.json()
+            files = body["data"]["files"]
+            if body.get("code", 0) != 0 or not isinstance(files, list):
+                raise ValueError("Invalid Teclaw directory listing")
+            if child is None:
+                return True
+            names = set()
+            for entry in files:
+                name = entry.get("name")
+                if not isinstance(name, str) or not name or "/" in name or name in {".", ".."}:
+                    raise ValueError("Invalid Teclaw directory entry")
+                names.add(name)
+            if child in names:
+                raise OSError("Teclaw reported a listed directory as unavailable")
+            return False
+        raise ValueError("Invalid Teclaw directory path")
 
     async def exists(self, path: str) -> bool:
         try:

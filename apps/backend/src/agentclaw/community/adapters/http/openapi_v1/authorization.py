@@ -178,7 +178,18 @@ class PublicAPIRoute(APIRoute):
                 *(kwargs.get("dependencies") or []),
                 Depends(gate),
             ]
-        if isinstance(rule, Check) and rule.edit_lock is EDIT_LOCK:
+        from .authorization_rules_personal_collaboration import TEAM_PERSONAL_EDIT_LOCK_OPERATIONS
+        personal_lock = any(
+            (method.upper(), path) in TEAM_PERSONAL_EDIT_LOCK_OPERATIONS
+            for method in kwargs.get("methods", [])
+        )
+        if personal_lock:
+            from .bot_access import require_owned_team_personal_edit_lock, require_team_personal_edit_lock
+            personal_gate = require_owned_team_personal_edit_lock if rule is OWNER_SCOPED else require_team_personal_edit_lock
+            kwargs["dependencies"] = [
+                *(kwargs.get("dependencies") or []), Depends(personal_gate),
+            ]
+        if personal_lock or (isinstance(rule, Check) and rule.edit_lock is EDIT_LOCK):
             from agentclaw.community.adapters.http.openapi_v1.contracts import (
                 ErrorEnvelope,
                 error_example,

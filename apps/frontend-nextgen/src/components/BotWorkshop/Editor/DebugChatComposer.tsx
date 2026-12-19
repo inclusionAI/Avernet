@@ -1,6 +1,6 @@
 import { ConversationComposerHost } from '@/components/Workspace/ConversationComposerHost';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
-import type { ComposerCapabilitySetsState } from '@/components/Workspace/CapabilitySetViewer/types';
+import type { UseBotSessionFilesFeatureResult } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
 import type { SendFileRefs } from '@/pages/Workspace/hooks/useBotChat';
 import { Sender } from '@tc-chat/ui/es/Sender';
@@ -15,7 +15,7 @@ interface DebugChatComposerProps {
   isRequesting: boolean;
   /** 会话模型选择器放在发送按钮左侧，保持调试输入区操作聚合。 */
   modelSelector?: ReactNode;
-  capabilitySets?: ComposerCapabilitySetsState | null;
+  decorateCommands?: UseBotSessionFilesFeatureResult['decorateCommands'];
   command?: CommandConfig;
   fileChip?: FileChipConfig;
   senderRef?: RefObject<SenderRef | null>;
@@ -53,7 +53,7 @@ export function DebugChatComposer({
   userId,
   isRequesting,
   modelSelector,
-  capabilitySets,
+  decorateCommands,
   command,
   fileChip,
   senderRef,
@@ -92,7 +92,9 @@ export function DebugChatComposer({
           sender.focus();
         }}
       >
-        {(composer) => (
+        {(composer) => {
+          const { header, onSend: submit } = decorateCommands?.(composer) ?? composer;
+          return (
           <Sender
             ref={inputRef as Ref<SenderRef>}
             className="sender-shell w-full"
@@ -102,14 +104,16 @@ export function DebugChatComposer({
             submitType="enter"
             placeholder={composerDisabled && composerDisabledPlaceholder
               ? composerDisabledPlaceholder
-              : composer.placeholder ?? (fileChip
-                ? '可使用 /file 引用文件、/skill 调用能力、/clear 清空上下文'
-                : '可使用 /skill 调用能力、/clear 清空上下文')}
+              : bot.isFriendBot
+                ? (fileChip ? '可使用 /file 引用文件' : '请输入你的问题或任务')
+                : composer.placeholder ?? (fileChip
+                ? '可使用 /file 引用文件、/skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI、/clear 清空上下文'
+                : '可使用 /skill 调用技能、/mcp 调用 MCP、/cli 调用 CLI、/clear 清空上下文')}
             command={composer.command}
-            slots={{ header: composer.header }}
+            slots={{ header }}
             fileChip={fileChip}
             onChange={setDraft}
-            onSubmit={composer.onSend}
+            onSubmit={submit}
             onCancel={onStop}
             toolbar={{
               left: (
@@ -117,7 +121,6 @@ export function DebugChatComposer({
                   onUpload={onUpload}
                   disabled={disabled}
                   selections={[]}
-                  capabilitySets={capabilitySets}
                   showTaskEntries={false}
                   extraMenuRows={composer.extraMenuRows}
                 />
@@ -125,7 +128,8 @@ export function DebugChatComposer({
               right: modelSelector,
             }}
           />
-        )}
+          );
+        }}
       </ConversationComposerHost>
     </div>
   );

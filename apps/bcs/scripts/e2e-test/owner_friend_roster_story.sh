@@ -123,6 +123,10 @@ story_owner_manages_bot_friend_roster() {
     require_status "owner removes a Bot friend through the public API" "200" || return
     assert_json_eq "Bot friend removal reports the transition" "$RESPONSE" "data.deleted" "true"
 
+    _ofr_request GET "/friend-connections?actor_type=bot&actor_id=${owner_bot}" "$principal"
+    require_status "owner lists remaining Bot friends after removal" "200" || return
+    assert_not_contains "removed Bot friend is absent from the roster" "$RESPONSE" "$friend_bot"
+
     _ofr_delete "actor_type=bot&actor_id=${owner_bot}&target_actor_type=bot&target_actor_id=${friend_bot}" "$principal"
     require_status "repeated Bot friend removal stays idempotent" "200" || return
     assert_json_eq "repeated Bot friend removal transitions nothing" "$RESPONSE" "data.deleted" "false"

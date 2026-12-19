@@ -220,15 +220,14 @@ async fn leave_bot_route_soft_deletes_owner_bot() {
     // test's shared authority store.
     let registry_service: Arc<dyn BotRegistryCoreService> = registry.clone();
     let bot_use_cases = Arc::new(
-        Bot::new_with_friend(
+        Bot::new(
             registry_service.clone(),
-            Arc::new(NoopFriendCoreService),
+            Arc::new(NoopEdgeGrantRepo),
         )
         .with_bot_authority(authority.hook.clone()),
     );
     let services = Services::builder()
         .registry(registry_service)
-        .friend(Arc::new(NoopFriendCoreService))
         .bot_query(bot_use_cases.clone())
         .bot_management(bot_use_cases.clone())
         .bot_discovery(bot_use_cases)
@@ -638,7 +637,7 @@ async fn discover_bots_route_filters_private_and_marks_collaboration_friends() {
             .await
             .unwrap();
     }
-    let friend = Arc::new(StaticFriendCoreService::new(vec![(
+    let friend = Arc::new(StaticFriendEdges::new(vec![(
         "caller-bot",
         "friend-bot",
     )]));

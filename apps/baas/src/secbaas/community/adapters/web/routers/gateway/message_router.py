@@ -13,6 +13,9 @@ from dependency_injector.wiring import Provide, inject
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
 
+from secbaas.community.adapters.web.rate_limit import (
+    build_rate_limit_http_exception,
+)
 from secbaas.community.adapters.web.routers.gateway.dependencies import (
     GatewayAuthContext,
     check_bot_access,
@@ -35,6 +38,7 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRateLimitError,
     BotRunner,
     BotServiceError,
     TooManyRequestsError,
@@ -105,6 +109,7 @@ async def deliver_message(
             metadata=metadata,
             callback=callback,
             message_id=request.message_id,
+            attachments=[a.to_domain() for a in request.attachments or []],
         )
         elapsed_ms = (time.monotonic() - t_start) * 1000
 
@@ -134,12 +139,9 @@ async def deliver_message(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
-    except TooManyRequestsError as e:
-        logger.warning(f"deliver_message too many requests: bot_id={bot_id}, error={e}")
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": 42901, "message": str(e)},
-        )
+    except (BotRateLimitError, TooManyRequestsError) as e:
+        logger.warning(f"deliver_message rate limited: bot_id={bot_id}, error={e}")
+        raise build_rate_limit_http_exception(e)
     except BotNotAvailableError as e:
         logger.warning(f"deliver_message bot not available: bot_id={bot_id}, error={e}")
         raise HTTPException(
@@ -209,6 +211,7 @@ async def deliver_message_stream(
             message=request.message,
             context=context,
             metadata=metadata,
+            attachments=[a.to_domain() for a in request.attachments or []],
         )
     except ValueError as e:
         raise HTTPException(
@@ -220,11 +223,8 @@ async def deliver_message_stream(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"code": 60001, "message": str(e)},
         )
-    except TooManyRequestsError as e:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"code": 42901, "message": str(e)},
-        )
+    except (BotRateLimitError, TooManyRequestsError) as e:
+        raise build_rate_limit_http_exception(e)
     except BotNotAvailableError as e:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,

@@ -12,7 +12,7 @@
 //! | `GetTask` | `get_task` |
 //! | `SubscribeToTask` | `subscribe(Resume)` with a usable `Last-Event-ID`, else `subscribe(Snapshot)` |
 //! | `CancelTask` | `cancel`, then `wait_task(Final)` |
-//! | `ListTasks` | `list_tasks` |
+//! | `ListTasks` | `UnsupportedOperation` |
 //!
 //! Push notifications are not supported (agent card and `-32003`).
 //!
@@ -20,9 +20,13 @@
 //! [cursor codec](cursor) preserves the replay token's backend, generation,
 //! and opaque value in format 2.
 //!
-//! The optional [Cell router](cell_router) uses the supplied routing snapshot
-//! and local bundle factory. Its Gateway peer credential authenticates only
-//! the forwarding hop; application caller authentication remains separate.
+//! The optional [Cell router](cell_router) is the HTTP front end of a shared
+//! [`CellDispatcher`](bcs_cell_runtime::CellDispatcher), which owns the
+//! routing snapshot, the per-Cell services and their drain. Other inbound
+//! adapters in the same process share that dispatcher, and forward to a
+//! remote zone's Gateway with [`CellForwarder::forward_a2a`]. The Gateway peer
+//! credential authenticates only the forwarding hop; application caller
+//! authentication remains separate.
 
 mod card;
 mod cell;
@@ -31,8 +35,10 @@ mod content;
 pub mod cursor;
 mod error;
 mod mapping;
+mod observation;
 mod request;
 mod rpc;
+mod sse;
 mod stream;
 
 use axum::Router;
@@ -44,7 +50,10 @@ use std::time::Duration;
 
 pub use bcs_service_api::application::dist_gateway::GatewayCaller;
 pub use cell::{CellGatewayConfig, HomeCellResolver, TrustedHomeCell, cell_router};
-pub use cell_proxy::{ForwardingConfig, validate_forward_origins};
+pub use bcs_cell_runtime::validate_forward_origins;
+pub use cell_proxy::{CellForwarder, ForwardA2a, ForwardedA2a, ForwardingConfig};
+pub use observation::{GatewayEvent, GatewayMethod, GatewayObserver, GatewayOperation};
+pub use sse::SseEvent;
 
 const DEFAULT_MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
@@ -60,8 +69,6 @@ pub struct GatewayHttpConfig {
     pub keep_alive: Duration,
     /// Largest accepted request body.
     pub max_message_bytes: usize,
-    /// Page size of `ListTasks` when the request names none.
-    pub default_page_size: u32,
 }
 
 impl GatewayHttpConfig {
@@ -72,7 +79,6 @@ impl GatewayHttpConfig {
             cancel_wait: Duration::from_secs(4),
             keep_alive: Duration::from_secs(15),
             max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
-            default_page_size: 20,
         }
     }
 }

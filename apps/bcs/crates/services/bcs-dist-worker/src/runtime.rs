@@ -115,6 +115,7 @@ pub type CheckpointInitializer =
 type SharedFeed = Arc<AsyncMutex<Option<Box<dyn ShardFeedPort>>>>;
 
 pub struct WorkerRuntime {
+    pub(crate) observer: std::sync::OnceLock<Box<dyn Fn(crate::observer::WorkerEvent) + Send + Sync>>,
     pub(crate) instance: Instance,
     pub(crate) lease: MembershipLease,
     pub(crate) config: WorkerConfig,
@@ -301,6 +302,7 @@ impl WorkerRuntime {
                 drain_retries: BTreeMap::new(),
             }),
             timer_changed: Default::default(),
+            observer: Default::default(),
             recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
             quiesced: tokio::sync::Notify::new(),
@@ -460,7 +462,10 @@ impl WorkerRuntime {
             }
             prior
         };
-        match self.bounded(self.owners.claim(request.clone())).await {
+        let started = Instant::now();
+        let result = self.bounded(self.owners.claim(request.clone())).await;
+        self.observe_claim(shard, request.expected_epoch, result.as_ref().ok(), started.elapsed());
+        match result {
             Ok(LeaseClaim::Claimed(claim)) | Ok(LeaseClaim::AlreadyClaimed(claim)) => {
                 tracing::info!(shard=shard.0, epoch=claim.owner.epoch.0, node=%self.instance.node, incarnation=%self.instance.incarnation, request_id=%request.request_id.0, "Worker shard claim confirmed");
                 let mut state = self.state()?;
@@ -525,12 +530,16 @@ impl WorkerRuntime {
             }
             state.last_heartbeat = start;
         }
-        match timeout(
+        let result = timeout(
             self.config.request_timeout,
             self.membership.renew(&self.lease, self.config.lease_ttl),
         )
-        .await
-        {
+        .await;
+        self.observe(crate::observer::WorkerEvent::Renewal {
+            outcome: result.as_ref().ok().and_then(|renewal| renewal.as_ref().ok()).copied(),
+            elapsed: start.elapsed(),
+        });
+        match result {
             Ok(Ok(Renewal::Renewed)) => {
                 let mut s = self.state()?;
                 let was_ready = self.ready_locked(&s);

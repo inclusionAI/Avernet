@@ -256,6 +256,56 @@ async fn refresh_scan_is_keyset_bounded_and_excludes_inline_cards() {
 }
 
 #[tokio::test]
+async fn card_page_is_keyset_bounded_and_includes_inline_cards() {
+    let db=database().await;
+    for i in 0..105 {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_url,agent_card_revision,is_deleted) VALUES (?,'test','provider',?,'gateway',?,?,1,?)",
+            vec![format!("page-{i:03}").into(),format!("page-ref-{i}").into(),if i==7 {bcs_db_api::DbValue::Null} else {"{}".into()},
+                if i%2==0 {bcs_db_api::DbValue::Null} else {"https://example.org/card".into()},i64::from(i==9).into()])).await.unwrap();
+    }
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    let first=store.cards_page(None,u32::MAX).await.unwrap();assert_eq!(first.len(),100);
+    assert!(first.iter().any(|c|c.record.as_ref().unwrap().agent_card_url.is_none()));
+    let mut cursor=None;let mut seen=Vec::new();
+    loop {let page=store.cards_page(cursor.as_deref(),16).await.unwrap();if page.is_empty() {break;}
+        assert!(page.len()<=16);cursor=Some(page.last().unwrap().bot_uuid.clone());seen.extend(page.into_iter().map(|c|c.bot_uuid));}
+    assert_eq!(seen.len(),103);
+    assert!(!seen.contains(&"page-007".to_string()) && !seen.contains(&"page-009".to_string()));
+    assert!(DbA2aBotStore::sqlite(db,"other".into()).cards_page(None,100).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn card_page_reports_a_damaged_row_without_failing_the_page() {
+    let db=database().await;
+    for (id,card,labels) in [("a","{}","{}"),("b","invalid-json","{}"),("c","{}","not-labels"),("d","{}","{}")] {
+        db.execute(DbStatement::with_params("INSERT INTO bcs_bots (bot_uuid,env,provider_id,provider_bot_ref,connection_mode,agent_card,agent_card_revision,catalog_labels) VALUES (?,'test','provider',?,'gateway',?,1,?)",
+            vec![id.into(),id.into(),card.into(),labels.into()])).await.unwrap();
+    }
+    let page=DbA2aBotStore::sqlite(db,"test".into()).cards_page(None,100).await.unwrap();
+    let ids:Vec<_>=page.iter().map(|entry|(entry.bot_uuid.as_str(),entry.record.is_ok())).collect();
+    assert_eq!(ids,vec![("a",true),("b",false),("c",false),("d",true)]);
+}
+
+#[tokio::test]
+async fn card_document_rewrite_is_fenced_and_leaves_other_columns() {
+    let db=database().await;
+    let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
+    assert!(store.compare_and_set(&record(),0).await.unwrap());
+    db.execute(DbStatement::new("UPDATE bcs_bots SET visibility='private',status='hidden' WHERE env='test' AND bot_uuid='bot'")).await.unwrap();
+    let mut next=record();next.revision=2;next.agent_card["description"]="rewritten".into();
+    next.visibility=bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Public;
+    let mut other_binding=next.clone();other_binding.provider_bot_ref="moved".into();
+    assert!(!store.rewrite_card_document(&other_binding,1).await.unwrap());
+    assert!(!store.rewrite_card_document(&next,0).await.unwrap());
+    assert!(store.rewrite_card_document(&next,1).await.unwrap());
+    let stored=store.get("bot").await.unwrap().unwrap();
+    assert_eq!((stored.revision,stored.agent_card["description"].as_str()),(2,Some("rewritten")));
+    assert_eq!(stored.visibility,bcs_service_api::types::a2a_bot::A2aRegistrationVisibility::Private);
+    assert_eq!(stored.status,bcs_service_api::ActorStatus::Hidden);
+    assert!(!store.rewrite_card_document(&next,1).await.unwrap());
+}
+
+#[tokio::test]
 async fn malformed_data_and_database_write_errors_are_not_success() {
     let db = database().await;
     let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
@@ -274,21 +324,6 @@ async fn sqlite_a2a_repository_conformance() {
     use bcs_test_support::contract::a2a_bot::a2a_bot_repo_port_contract_tests;
     let store = DbA2aBotStore::sqlite(database().await, "test".into());
     a2a_bot_repo_port_contract_tests(&store, record()).await;
-}
-
-#[tokio::test]
-async fn availability_is_bounded_scope_local_and_retains_invalid_a2a_markers() {
-    let db = database().await;
-    let store = DbA2aBotStore::sqlite(db.clone(), "test".into());
-    assert!(store.availability_many(&["bot".into()]).await.unwrap().is_empty());
-    assert!(store.compare_and_set(&record(), 0).await.unwrap());
-    let states = store.availability_many(&["bot".into(), "plugin".into(), "missing".into()]).await.unwrap();
-    assert_eq!(states.len(), 1);
-    assert!(states[0].ready);
-    assert!(DbA2aBotStore::sqlite(db.clone(), "other".into()).availability_many(&["bot".into()]).await.unwrap().is_empty());
-    db.execute(DbStatement::new("UPDATE bcs_bots SET agent_card='{}' WHERE env='test' AND bot_uuid='bot'")).await.unwrap();
-    assert!(!store.availability_many(&["bot".into()]).await.unwrap()[0].ready);
-    assert!(store.availability_many(&vec!["bot".into(); 257]).await.is_err());
 }
 
 #[tokio::test]
@@ -336,7 +371,7 @@ impl DbPlugin for CountedDb {
 }
 
 #[tokio::test]
-async fn refresh_and_availability_have_one_bounded_query_even_on_failure() {
+async fn refresh_has_one_bounded_query_even_on_failure() {
     use std::sync::atomic::{AtomicBool,AtomicUsize,Ordering};
     let inner=database().await;
     let setup=DbA2aBotStore::sqlite(inner.clone(),"test".into());
@@ -349,16 +384,9 @@ async fn refresh_and_availability_have_one_bounded_query_even_on_failure() {
     let store=DbA2aBotStore::sqlite(db.clone(),"test".into());
     assert_eq!(store.refreshable(None,u32::MAX).await.unwrap().len(),16);
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    let ids=(0..256).map(|n|format!("batch-{n:03}")).collect::<Vec<_>>();
-    assert_eq!(store.availability_many(&ids).await.unwrap().len(),256);
-    assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    assert!(store.availability_many(&vec!["bot".into();257]).await.is_err());
-    assert_eq!(db.queries.load(Ordering::SeqCst),0);
     db.fail.store(true,Ordering::SeqCst);
     assert!(store.refreshable(None,16).await.is_err());
     assert_eq!(db.queries.swap(0,Ordering::SeqCst),1);
-    assert!(store.availability_many(&ids).await.is_err());
-    assert_eq!(db.queries.load(Ordering::SeqCst),1);
 }
 
 #[tokio::test]

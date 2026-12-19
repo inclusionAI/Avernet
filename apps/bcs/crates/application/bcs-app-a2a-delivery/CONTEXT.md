@@ -1,0 +1,105 @@
+# BCS A2A delivery
+
+`A2aTaskDriver` accepts only `Send` for an ordinary Direct Chat Run with the
+`CHAT_GATEWAY` credential. [Routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
+checks the requested Bot and configured HTTPS destination. The driver uses
+the host's [HTTP peer](../../plugin-api/bcs-a2a-binding-api/src/delivery.rs)
+for JSON-RPC and publishes output through Provider event ingestion.
+
+The [delivery core](../../service-api/bcs-service-api/src/core/a2a_delivery.rs)
+checks the ChatRun identity and reuses the Bot's saved session mapping when
+available. [Concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
+can reach the gateway before a mapping exists. The first Task binds its ID
+and context in one transaction. A standalone Message may omit `contextId`
+or establish a context. Before publishing any text, the driver rejects a
+supplied ID that is blank, contains control characters, exceeds 256 characters
+or differs from the known context. The [conformance tests](tests/conformance_a2a_delivery.rs)
+cover submission, projection, recovery, cancellation and terminal publication.
+
+## Distributed Connector
+
+[A2aDistAgentClient](src/dist_agent/mod.rs) implements `DistAgentClientPort`.
+Each operation asks the [resolver](../../plugin-api/bcs-a2a-binding-api/src/dist.rs)
+for a selected interface, credential and negotiated extensions. The host supplies
+an HTTP peer and optional gRPC routes. Custom interfaces use the installed
+binding registry. [DirectA2aStores](../../bootstrap/bcs/src/dist_direct_a2a.rs)
+requires the host to supply the client port.
+
+The Connector omits incoming message metadata by default.
+Hosts can opt in with `with_message_tag_forwarding()` to forward only `message.metadata.tags`
+on starts and replies. A nonempty array of nonblank strings keeps its order and duplicates.
+Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
+cover streaming and unary sends.
+
+Start and input use the stable request ID as the message ID. Input also carries
+the stored Task ID and context. A unary response or first stream event identifies
+the Task or completes the call with a direct Message. The first-event budget is
+120 seconds. Only a proven pre-send failure yields `NotSent`. An explicit initial
+refusal yields `Rejected`. A first-frame error, empty stream or timeout leaves
+the outcome unknown. The Connector owns resubmission and takeover. The adapter
+does no database I/O and makes one call per operation, with one follow-up query
+for a typed non-cancelable Task.
+
+`with_outbound_observer` lets a host collect individual transport intervals from
+[participating bindings](../../auxiliary/bcs-a2a-client-support/CONTEXT.md#distributed-outbound-observation).
+Each call gets its own scope, including a follow-up query after cancellation.
+The adapter captures that scope at dispatch and keeps it through stream EOF,
+failure or drop. The first-event deadline marks the scope before dropping the
+pending operation. A first-result log is independent of transport completion.
+Other bindings can ignore the scope without changing their delivery contract.
+
+The [client contract](tests/conformance_dist_agent_client.rs) and
+[loopback tests](tests/dist_agent.rs) cover classification, continuation,
+stream recovery, cancellation and negotiated tool events.
+
+The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
+observations from status messages before forwarding the actual task state.
+This applies to streamed updates, whole Tasks and `GetTask` recovery. Queries
+return the observations separately in `QueryOutcome::Found` so the Connector
+can report each `Tool` before admitting the terminal event. A marked tool
+message never supplies answer text or a second output artifact. Ordinary
+status messages and authoritative task artifacts retain their existing roles.
+
+## Delivery guarantees
+
+Each first response has a 15-second budget within the Run deadline. Negotiated
+deduplication permits one additional attempt with the same `messageId`.
+An uncertain inline submission fails the ChatRun and reports the unconfirmed
+remote result. Managed delivery records `unknown`. Neither switches transport.
+
+Cancellation requires the original Run, current validated gateway for the Bot
+and exact Task ID. The driver checks the Task ID and context on the response.
+A confirmed cancellation is idempotent. A typed non-cancelable Task triggers
+one query within the same deadline to distinguish a terminal race from an
+unconfirmed cancellation.
+
+The driver tracks each Artifact independently. It commits text projection
+only after successful ingestion. At most three queries resolve unspecified
+Task states. Stream recovery permits three consecutive failed rounds within
+the Run deadline. A successfully ingested resumed event resets the count.
+Terminal notification retries use the same payload up to three times, 250 ms
+apart. Exhaustion reports lost tracking to the queue. ChatRun and managed
+delivery own durable lifecycle state. Live streams belong to the process.
+
+## Non-streaming tracking and authentication
+
+A validated Card with streaming absent/false selects Poll; true selects Stream.
+Poll uses SendMessage with returnImmediately=true, then GetTask at one-second
+intervals. Each query is bounded by 15 seconds and the remaining run deadline;
+three consecutive query failures stop tracking and invoke existing exact-task
+cleanup. Successfully applied snapshots reset this counter. Poll never invokes
+SubscribeToTask or SendStreamingMessage. Message replies finish directly; Task
+snapshots share prefix-preserving text projection and real taskId cancellation.
+Optional tool/Structured Input extensions are not negotiated in Poll mode;
+required stream-only extensions fail Card validation. INPUT_REQUIRED and
+AUTH_REQUIRED are unsupported waits and follow failure/cancellation handling.
+
+For the chat gateway, the driver marks every HTTP operation from the frozen
+credential kind and supplies only the gateway Bearer. Application identity
+stays off this route, including during recovery and cancellation.
+Initial Stream and Poll requests carry nonempty `chat.send` tags in
+`message.metadata.tags`. The live driver keeps the request digest for replay
+checks while the Run is active. The digest includes the same ordered tags,
+including duplicates. Untagged submissions and other routes keep their existing
+parts-only digest. The [gateway tests](tests/support/chat_gateway.rs) cover
+the request, retries, recovery, cancellation and target validation.

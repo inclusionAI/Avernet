@@ -50,6 +50,7 @@ from agentclaw.community.core.task.todos.models import (
     TodoInteractionMentionActorType,
     TodoPage,
     TodoRecord,
+    TodoMode,
     TodoSourceType,
     TodoStatus,
 )
@@ -67,6 +68,7 @@ from agentclaw.community.core.task.todos.source_models import (
     TodoSourceInput,
     normalize_todo_source_metadata,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationEvent,
     TodoCollaborationEventRequest,
@@ -159,11 +161,20 @@ class TodoService(TodoServiceProtocol):
             items=tuple(
                 replace(
                     item,
-                    source_type=(
-                        "dima" if item.todo_id in sources else "manual"
-                    ),
+                    description=normalize_todo_description(item.description),
+                    source_type=("dima" if item.todo_id in sources else "manual"),
                     source_import_mode=(
                         sources[item.todo_id].import_mode
+                        if item.todo_id in sources
+                        else None
+                    ),
+                    source_metadata=(
+                        sources[item.todo_id].metadata
+                        if item.todo_id in sources
+                        else {}
+                    ),
+                    source_url=(
+                        sources[item.todo_id].url
                         if item.todo_id in sources
                         else None
                     ),
@@ -181,6 +192,16 @@ class TodoService(TodoServiceProtocol):
         )
         return self._project_todo(todo)
 
+    def get_todo_for_runtime(self, *, todo_id: str) -> TodoRecord:
+        """Read a persisted Todo for trusted internal runtime compensation."""
+
+        normalized_todo_id = self._required_text(
+            todo_id, "todo_id", MAX_TODO_ID_LENGTH
+        )
+        return self._project_todo(
+            self._repository.get_todo(todo_id=normalized_todo_id)
+        )
+
     def create_todo(
         self,
         *,
@@ -188,7 +209,8 @@ class TodoService(TodoServiceProtocol):
         actor_id: str,
         title: str,
         description: str,
-        bot_id: str,
+        bot_id: str | None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput | None = None,
         source: TodoSourceInput | None = None,
         env: str | None = None,
@@ -198,42 +220,77 @@ class TodoService(TodoServiceProtocol):
             actor_id, "actor_id", MAX_ACTOR_ID_LENGTH
         )
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
+        if not isinstance(description, str):
+            raise ValidationError("description must be a string")
         normalized_description = self._text_allow_empty(
-            description, "description", MAX_DESCRIPTION_LENGTH
+            normalize_todo_description(description),
+            "description",
+            MAX_DESCRIPTION_LENGTH,
         )
-        normalized_bot_id = self._required_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH)
+        try:
+            mode = TodoMode(mode)
+        except (ValueError, TypeError):
+            raise ValidationError("unsupported Todo mode") from None
+        if mode is TodoMode.PLATFORM_AUTO and bot_id is not None:
+            raise ValidationError("platform_auto cannot select a Bot")
+        normalized_bot_id = (
+            self._required_text(bot_id, "bot_id", MAX_BOT_ID_LENGTH)
+            if mode is TodoMode.MANUAL
+            else ""
+        )
         normalized_owner = self._owner(owner)
         normalized_source = self._source(source)
-        space, _member = self._space_access.require_space_member(
+        space, member = self._space_access.require_space_member(
             space_id=normalized_space_id,
             user_id=normalized_actor_id,
             env=env,
         )
-        bot = resolve_todo_bot(
-            bot_repository=self._bot_repository,
-            space=space,
-            actor_id=normalized_actor_id,
-            bot_id=normalized_bot_id,
-        )
-        require_todo_bot_owner_id(bot)
+        bot = None
+        if mode is TodoMode.MANUAL:
+            bot = resolve_todo_bot(
+                bot_repository=self._bot_repository,
+                space=space,
+                actor_id=normalized_actor_id,
+                bot_id=normalized_bot_id,
+            )
+            require_todo_bot_owner_id(bot)
         create_args: dict[str, Any] = {
             "space_id": normalized_space_id,
             "title": normalized_title,
             "description": normalized_description,
             "bot_id": normalized_bot_id,
-            "bot_name": todo_bot_name(bot, normalized_bot_id),
+            "bot_name": todo_bot_name(bot, normalized_bot_id)
+            if bot is not None
+            else "平台代理",
             "created_by": normalized_actor_id,
         }
+        if mode is TodoMode.PLATFORM_AUTO:
+            create_args["mode"] = mode
         if normalized_owner is not None:
-            create_args["participant_bindings"] = (
-                TodoParticipantBinding(
-                    key="todo_owner",
-                    label="待办负责人",
-                    subject_type="human",
-                    subject_id=normalized_owner.user_id,
-                    subject_name=normalized_owner.user_name,
+            owner_binding = TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id=normalized_owner.user_id,
+                subject_name=normalized_owner.user_name,
+            )
+        else:
+            # Every newly created Todo persists its responsible Human explicitly.
+            # Legacy bot-only callers have no owner input, so the acting Space
+            # member becomes the owner binding instead of relying on created_by.
+            member_name = getattr(member, "user_name", None)
+            owner_binding = TodoParticipantBinding(
+                key="todo_owner",
+                label="待办负责人",
+                subject_type="human",
+                subject_id=normalized_actor_id,
+                subject_name=(
+                    member_name.strip()
+                    if isinstance(member_name, str) and member_name.strip()
+                    else normalized_actor_id
                 ),
             )
+        create_args["participant_bindings"] = (owner_binding,)
         if normalized_source is not None:
             create_args["source"] = normalized_source
         return self._project_todo(self._repository.create_todo(**create_args))
@@ -242,9 +299,7 @@ class TodoService(TodoServiceProtocol):
         """Add display facts from the owning source and stage records."""
 
         source = self._repository.get_source_binding(todo_id=todo.todo_id)
-        source_type: TodoSourceType = (
-            "dima" if source is not None else "manual"
-        )
+        source_type: TodoSourceType = "dima" if source is not None else "manual"
         completed_at = None
         if todo.status is TodoStatus.COMPLETED:
             stage_times = tuple(
@@ -256,8 +311,11 @@ class TodoService(TodoServiceProtocol):
                 completed_at = max(stage_times)
         return replace(
             todo,
+            description=normalize_todo_description(todo.description),
             source_type=source_type,
             source_import_mode=source.import_mode if source is not None else None,
+            source_metadata=source.metadata if source is not None else {},
+            source_url=(source.url or None) if source is not None else None,
             completed_at=completed_at,
         )
 
@@ -613,7 +671,9 @@ class TodoService(TodoServiceProtocol):
             and event.event_type in _REPLYABLE_INTERACTION_EVENT_TYPES
             for event in events
         ):
-            raise ValidationError("reply_to_event_id is not a visible interaction event")
+            raise ValidationError(
+                "reply_to_event_id is not a visible interaction event"
+            )
 
     @classmethod
     def _acceptance_message(

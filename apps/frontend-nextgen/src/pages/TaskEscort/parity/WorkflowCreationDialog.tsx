@@ -2,14 +2,16 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Segmented } from '@/components/ui/Segmented';
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import { useWorkflowCreation, type WorkflowCreationSource } from '@/hooks/taskEscortParity/useWorkflowCreation';
 import { useId } from 'react';
 import { WorkflowCloneSource } from './WorkflowCloneSource';
 import { WorkflowCreationAiPreview } from './WorkflowCreationAiPreview';
+import { WorkflowCreationPermissions } from './WorkflowCreationPermissions';
 
 interface Props {
   context: TaskEscortParityContext;
+  workflows: TaskEscortWorkflowSummary[];
   onClose: () => void;
   initialSource?: WorkflowCreationSource;
 }
@@ -18,7 +20,7 @@ const modes: { value: WorkflowCreationSource; label: string }[] = [
   { value: 'existing', label: '基于已有工作流' },
   { value: 'ai', label: 'AI 生成' },
 ];
-export function WorkflowCreationDialog({ context, onClose, initialSource = 'blank' }: Props) {
+export function WorkflowCreationDialog({ context, workflows, onClose, initialSource = 'blank' }: Props) {
   const creation = useWorkflowCreation(context, onClose, initialSource);
   const id = useId();
   const titleId = useId();
@@ -49,7 +51,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
             value={form.source}
             options={modes.map((mode) => ({
               ...mode,
-              disabledReason: creation.busy || creation.uncertain ? '正在创建，请等待或关闭弹窗' : undefined,
+              disabledReason: creation.formLocked ? '正在创建，请等待或关闭弹窗' : undefined,
             }))}
             onChange={(source) => update({ source })}
             aria-label="创建方式"
@@ -57,17 +59,19 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
           {form.source === 'ai' && (
             <WorkflowCloneSource
               context={context}
+              workflows={workflows}
               sourceId={form.aiSourceWorkflowId}
               purpose="ai"
-              disabled={creation.busy || creation.uncertain}
+              disabled={creation.formLocked}
               onSelect={(aiSourceWorkflowId) => update({ aiSourceWorkflowId })}
             />
           )}
           {form.source === 'existing' && (
             <WorkflowCloneSource
               context={context}
+              workflows={workflows}
               sourceId={form.sourceWorkflowId}
-              disabled={creation.busy || creation.uncertain}
+              disabled={creation.formLocked}
               onSelect={(sourceWorkflowId, sourceTitle) =>
                 update({ sourceWorkflowId, ...(form.title.trim() ? {} : { title: sourceTitle }) })
               }
@@ -85,7 +89,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
                 id={id}
                 value={form.workflowId}
                 required
-                disabled={creation.busy || creation.uncertain}
+                disabled={creation.formLocked}
                 placeholder="例如 my-workflow"
                 maxLength={128}
                 aria-invalid={!!form.workflowId && !!creation.idError}
@@ -112,7 +116,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
                 id={titleId}
                 value={form.title}
                 required
-                disabled={creation.busy || creation.uncertain}
+                disabled={creation.formLocked}
                 placeholder="例如 我的工作流"
                 onChange={(event) => update({ title: event.target.value })}
               />
@@ -122,9 +126,10 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
             <WorkflowCreationAiPreview
               ai={ai}
               fieldsValid={!creation.idError && !!form.title.trim()}
-              creating={creation.busy || creation.uncertain}
+              creating={creation.formLocked}
             />
           )}
+          <WorkflowCreationPermissions {...creation} />
           {form.source === 'existing' && form.sourceWorkflowId === form.workflowId.trim() && (
             <p role="alert" className="text-xs text-destructive">
               新工作流 ID 不能与源工作流相同。
@@ -137,6 +142,9 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
             >
               {creation.error}
             </p>
+          )}
+          {creation.pendingGrant && !creation.error && (
+            <p role="status" className="text-xs text-muted-foreground">工作流已创建，正在完成授权…</p>
           )}
           {creation.uncertain && (
             <div role="alert" className="space-y-2 rounded-md border border-input bg-muted p-3 text-xs">
@@ -156,7 +164,7 @@ export function WorkflowCreationDialog({ context, onClose, initialSource = 'blan
               取消
             </Button>
             <Button type="submit" loading={creation.busy} disabled={!creation.canSubmit}>
-              {creation.busy || creation.uncertain ? '创建中…' : '创建'}
+              {creation.pendingGrant ? (creation.busy ? '授权中…' : '重试授权') : creation.formLocked ? '创建中…' : '创建'}
             </Button>
           </ModalFooter>
         </form>

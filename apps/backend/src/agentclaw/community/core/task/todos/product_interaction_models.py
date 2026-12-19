@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
+
 
 MAX_PRODUCT_INTERACTION_ID_LENGTH = 128
 MAX_PRODUCT_INTERACTION_CLIENT_REQUEST_ID_LENGTH = 128
@@ -81,6 +83,8 @@ class TodoProductInteractionTimelineEventType(StrEnum):
     STAGE_STARTED = "stage_started"
     PROGRESS = "progress"
     ARTIFACT = "artifact"
+    CLARIFICATION_REQUIRED = "clarification_required"
+    CLARIFICATION_RESULT = "clarification_result"
 
 
 @dataclass(frozen=True)
@@ -98,6 +102,13 @@ class TodoProductInteractionTimelineEvent:
     artifact_id: str | None = None
     rollout_id: int | None = None
     trigger_interaction_id: str | None = None
+    clarification_ref: str | None = None
+    clarification_question: str | None = None
+    clarification_context: str | None = None
+    clarification_result: str | None = None
+    clarification_conclusion: str | None = None
+    clarification_participants: tuple[str, ...] = ()
+    confirmed_at: str | None = None
 
 
 class TodoProductInteractionSessionSpeaker(StrEnum):
@@ -137,6 +148,7 @@ class TodoProductInteractionPage:
     can_send: bool
     blocking_interaction_id: str | None
     timeline: TodoProductInteractionTimeline = TodoProductInteractionTimeline()
+    artifacts: tuple[TodoArtifactRecord, ...] = ()
 
 
 def build_product_interaction_id() -> str:
@@ -157,3 +169,9 @@ def build_stop_request_id(interaction_id: str) -> str:
     """Build the one deterministic stop identity for a target interaction."""
 
     return f"{interaction_id}:shutdown:v1"
+
+
+def build_todo_stop_request_id(todo_id: str) -> str:
+    """Build the durable identity for one whole-Todo shutdown request."""
+
+    return f"todo_cancel:{todo_id}:v1"

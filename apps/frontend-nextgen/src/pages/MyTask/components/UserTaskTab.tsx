@@ -7,6 +7,7 @@ import { Pagination } from '@/components/ui/Pagination';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Spin } from '@/components/ui/Spin';
 import type { TaskListItem } from '@/domain/tasks/models';
+import type { MyTaskSortBy } from '@/services/myTask';
 import { cn } from '@/utils/cn';
 import { Search } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
@@ -39,6 +40,11 @@ function Td({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement
   return <td className={cn('border-t border-divider px-4 py-3 align-top text-xs', className)} {...props} />;
 }
 
+const USER_TASK_SORT_OPTIONS: Array<{ value: MyTaskSortBy; label: string }> = [
+  { value: 'create_time', label: '发起时间倒序' },
+  { value: 'finish_time', label: '完成时间倒序' },
+];
+
 export interface UserTaskTabProps {
   taskRecords: TaskListItem[];
   total: number;
@@ -47,9 +53,11 @@ export interface UserTaskTabProps {
   loading: boolean;
   error: string | null;
   statusFilter: UserTaskStatusFilter;
+  sortBy: MyTaskSortBy;
   keyword: string;
   onKeywordChange: (keyword: string) => void;
   onStatusFilterChange: (status: UserTaskStatusFilter) => void;
+  onSortByChange: (sortBy: MyTaskSortBy) => void;
   onRetry: () => void;
   onSelectTask: (taskId: string) => void;
   selectedTaskId: string | null;
@@ -71,9 +79,11 @@ export function UserTaskTab({
   loading,
   error,
   statusFilter,
+  sortBy,
   keyword,
   onKeywordChange,
   onStatusFilterChange,
+  onSortByChange,
   onRetry,
   onSelectTask,
   selectedTaskId,
@@ -101,7 +111,12 @@ export function UserTaskTab({
 
   return (
     <section className="space-y-4">
-      <div className={cn('grid gap-3', isLabVariant ? 'md:grid-cols-[2fr_1.2fr_1.2fr]' : 'md:grid-cols-2')}>
+      <div
+        className={cn(
+          'grid gap-3',
+          isLabVariant ? 'md:grid-cols-[2fr_1fr_1fr_1.2fr]' : 'md:grid-cols-3',
+        )}
+      >
         <div className="relative min-w-0">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -122,6 +137,21 @@ export function UserTaskTab({
             </SelectTrigger>
             <SelectContent>
               {userTaskStatusOptions.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 text-xs font-medium text-muted-foreground">排序</span>
+          <Select value={sortBy} onValueChange={(value) => onSortByChange(value as MyTaskSortBy)}>
+            <SelectTrigger aria-label="排序" className="w-full text-xs">
+              <SelectValue placeholder="请选择排序" />
+            </SelectTrigger>
+            <SelectContent>
+              {USER_TASK_SORT_OPTIONS.map((item) => (
                 <SelectItem key={item.value} value={item.value}>
                   {item.label}
                 </SelectItem>

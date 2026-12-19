@@ -26,7 +26,7 @@ export function packagePath(value: unknown): string {
   return value;
 }
 
-function ignored(path: string): boolean {
+export function isIgnoredSkillPath(path: string): boolean {
   const parts = path.split("/");
   return parts.at(-1) === ".DS_Store" || parts[0] === "__MACOSX" || parts.includes(".git")
     || parts.includes("__pycache__") || /\.py[co]$/.test(path);
@@ -37,7 +37,7 @@ function ignored(path: string): boolean {
  */
 export function encodeSkillPackage(files: Array<{ path: string; bytes: Buffer }>) {
   const sorted = files.map((file) => ({ ...file, path: packagePath(file.path) }))
-    .filter((file) => !ignored(file.path))
+    .filter((file) => !isIgnoredSkillPath(file.path))
     .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
   if (!sorted.length || sorted.length > 500 || new Set(sorted.map((file) => file.path)).size !== sorted.length) {
     throw new Error("Skill 包文件数量或重复路径不合法");
@@ -120,7 +120,7 @@ export async function readSkillPackage(
       entries.push({ path, size: entry.size });
     }
   }
-  const paths = entries.map((entry) => entry.path).filter((path) => !ignored(path));
+  const paths = entries.map((entry) => entry.path).filter((path) => !isIgnoredSkillPath(path));
   if (!paths.length || paths.length > 500) throw new Error("Skill 目录文件数量不合法");
   const files: Array<{ path: string; bytes: Buffer }> = [];
   let total = 0;

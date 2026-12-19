@@ -110,14 +110,14 @@ def _seed_baas_template_config(world) -> None:
     )
 
 
-def _install_baas(world) -> None:
+def _install_baas(world, *, publish_status: str = "SUCCESS") -> None:
     """Stub the BaaS edge so device allocation for the created bot succeeds."""
 
     def _get(path: str, **_kw):
         if "/progress" in path:
             return http_envelope_response(
                 {
-                    "status": "SUCCESS",
+                    "status": publish_status,
                     "device_details": [],
                     "overall_progress": {},
                     "failed_devices": [],
@@ -135,13 +135,13 @@ def _install_baas(world) -> None:
     client.set_override("post", _post)
 
 
-def _seed_for_completion(world) -> None:
+def _seed_for_completion(world, *, publish_status: str = "SUCCESS") -> None:
     """Everything the poll's real completion path touches, bot excluded —
     creating the bot is the operation under test."""
     _seed_verifier(world)
     make_staff_user(world, user_id=_OWNER)
     _seed_baas_template_config(world)
-    _install_baas(world)
+    _install_baas(world, publish_status=publish_status)
 
 
 @endpoint_test(

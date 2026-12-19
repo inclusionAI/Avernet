@@ -36,7 +36,7 @@ async fn next_event(follow: &mut Follow) -> (EventId, String) {
         .expect("stream still open")
         .expect("no error");
     match item {
-        FollowItem::Events { items, next } => {
+        FollowItem::Events { items, next, .. } => {
             assert_eq!(items.len(), 1, "one event per item, so each has its own cursor");
             (items[0].id, next.token.value)
         }
@@ -106,6 +106,28 @@ async fn subscribers_of_one_session_share_one_reader() {
     assert_eq!(ids(&mut c, 2).await, ["1-1", "2-1"]);
     assert_eq!(f.reader.served_sessions(), 1, "still one blocking read for the session");
     assert!(f.stream.ranges.load(Ordering::SeqCst) >= 1, "the late subscriber used a catch-up read");
+}
+
+#[tokio::test]
+async fn live_subscribers_share_read_time_and_catch_up_has_none() {
+    let fixture = fixture();
+    fixture.worker.create(&snapshot(TID, TaskStatus::Working, None, 1)).await;
+    fixture.worker.append(&text_event(TID, eid(1, 1), "prior")).await;
+    let mut fast = fixture.reader.follow(scope(), cursor(TID, "0-0"));
+    let mut slow = fixture.reader.follow(scope(), cursor(TID, "0-0"));
+    for subscriber in [&mut fast, &mut slow] {
+        let Some(Ok(FollowItem::Events { read_at_ms, .. })) = subscriber.next().await else { panic!() };
+        assert_eq!(read_at_ms, None);
+    }
+    let mut live = text_event(TID, eid(2, 1), "live");
+    live.hop = HopMetadata::new(123, Some("trace-a".into()));
+    fixture.worker.append(&live).await;
+    let Some(Ok(FollowItem::Events { read_at_ms, .. })) = fast.next().await else { panic!() };
+    assert!(read_at_ms.is_some());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let Some(Ok(FollowItem::Events { read_at_ms: delayed, items, .. })) = slow.next().await else { panic!() };
+    assert_eq!(delayed, read_at_ms);
+    assert_eq!(items, [live]);
 }
 
 #[tokio::test]

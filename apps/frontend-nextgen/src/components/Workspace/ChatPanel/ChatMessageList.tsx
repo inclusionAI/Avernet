@@ -2,17 +2,17 @@ import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
+import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
 import {
   MessageCopyAction,
   MessageInteractionToolbar,
   MessageSelectionToolbar,
 } from '@/components/Workspace/MessageInteractionToolbar';
-import { getMessageSpacingClass } from '@/components/Workspace/messagePresentation';
+import { CHAT_MESSAGE_MAX_WIDTH, getMessageSpacingClass } from '@/components/Workspace/messagePresentation';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import { workflowRunAixUiPlugin } from '@/components/Workspace/WorkflowRunCard/markdownPlugin';
 import { WorkflowRunMessageScope, workflowRunRenderers } from '@/components/Workspace/WorkflowRunCard/messageRenderers';
 import {
-  getProjectedWorkflowRun,
   projectWorkflowRunMessages,
   type WorkflowRunReference,
 } from '@/domain/workflowRunCard';
@@ -189,14 +189,14 @@ export function ChatMessageList({
                           bubbleColor: message.role === 'user' ? 'hsl(var(--muted))' : undefined,
                           // The SDK treats assistant maxWidth as a fixed width. Keep the timeline inside
                           // the available chat column on mobile as well as beside the detail drawer.
-                          maxWidth: blocks.some(getProjectedWorkflowRun) ? 'min(100%, 48rem)' : '48rem',
+                          maxWidth: CHAT_MESSAGE_MAX_WIDTH,
                         }}
                         timestamp={undefined}
                         blocks={blocks}
                         renderers={workflowRunRenderers}
                         preset="openclaw"
                         renderText={userText}
-                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin] }}
+                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
                         tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
                         isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
                         actions={

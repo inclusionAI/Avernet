@@ -1,9 +1,8 @@
 # Outbound application identity
 
-The public bootstrap optionally selects one linked `OutboundAppIdentityFactory`
-by name under `[a2a_http_identity]` in server configuration. The plugin receives
-its own options. Leaving this section absent disables the contract. An invalid,
-missing, or ambiguous factory fails initialization.
+SDK hosts can select a linked `OutboundAppIdentityFactory` by name and pass
+its options to the plugin. Monolithic Chat Gateway calls use only the gateway
+Bearer. They never invoke the application identity plugin.
 
 Built-in A2A HTTP delivery calls `OutboundAppIdentity` with the Provider ID and
 the canonical origin of the HTTP request after the standard outbound address
@@ -18,5 +17,5 @@ including SSE setup and subsequent subscriptions. Card discovery, Provider
 webhooks, and other A2A bindings use their own transports. Application identity
 verification on inbound requests can be added as a separate capability.
 
-[HTTP consumer contract tests](../../external-clients/bcs-a2a-http/src/http_client/tests.rs)
-exercise the two bindings over loopback with a recording plugin.
+[Shared header helpers](../../auxiliary/bcs-a2a-client-support/CONTEXT.md)
+and host SDK adapters exercise the two bindings with recording plugins.

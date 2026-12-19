@@ -1,12 +1,25 @@
 import { useState, useEffect, useCallback } from 'react'
 import { api } from '@avernet/clawweb-shared/web/api/client'
 import type { BotPermission, BotPermissionUpsert } from '@avernet/clawweb-shared/web/types'
+import BindingManagementPanel from './binding-management/BindingManagementPanel'
 
 interface PermissionPanelProps {
   workflowId: string
 }
 
 export default function PermissionPanel({ workflowId }: PermissionPanelProps) {
+  return <PermissionViews key={workflowId} workflowId={workflowId} />
+}
+
+function PermissionViews({ workflowId }: PermissionPanelProps) {
+  const [manageBindings, setManageBindings] = useState(false)
+  return manageBindings
+    ? <BindingManagementPanel workflowId={workflowId} onBack={() => setManageBindings(false)} />
+    : <LegacyPermissionPanel workflowId={workflowId} onManageBindings={() => setManageBindings(true)} />
+}
+
+function LegacyPermissionPanel({ workflowId, onManageBindings }: PermissionPanelProps & { onManageBindings: () => void }) {
+  const [pendingDeletes, setPendingDeletes] = useState(0)
   const [permissions, setPermissions] = useState<BotPermission[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -60,11 +73,14 @@ export default function PermissionPanel({ workflowId }: PermissionPanelProps) {
 
   const handleDelete = useCallback(
     async (permissionId: number) => {
+      setPendingDeletes(count => count + 1)
       try {
         await api.workflows.botPermissions.delete(workflowId, permissionId)
         await loadPermissions()
       } catch (err) {
         setError(err instanceof Error ? err.message : '删除权限失败')
+      } finally {
+        setPendingDeletes(count => count - 1)
       }
     },
     [workflowId, loadPermissions],
@@ -94,17 +110,28 @@ export default function PermissionPanel({ workflowId }: PermissionPanelProps) {
   const isBotWildcard = (perm: BotPermission) =>
     perm.botId === '*'
 
+  const managementEntry = (
+    <button type="button" disabled={submitting || pendingDeletes > 0} onClick={onManageBindings}
+      className="mb-3 text-sm text-blue-600 hover:text-blue-800 disabled:opacity-50">
+      权限与版本
+    </button>
+  )
+
   if (loading) {
     return (
-      <div className="flex items-center gap-2 py-4 text-sm text-gray-400">
-        <div className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
-        加载权限…
+      <div>
+        {managementEntry}
+        <div className="flex items-center gap-2 py-4 text-sm text-gray-400">
+          <div className="h-4 w-4 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600" />
+          加载权限…
+        </div>
       </div>
     )
   }
 
   return (
     <div>
+      {managementEntry}
       <div className="mb-3 flex items-center justify-between">
         <h4 className="text-sm font-medium text-gray-700">Bot 权限配置</h4>
         <button

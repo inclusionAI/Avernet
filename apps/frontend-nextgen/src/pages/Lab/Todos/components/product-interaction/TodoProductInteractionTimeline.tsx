@@ -3,22 +3,23 @@ import type {
   TodoArtifact,
   TodoProductInteraction,
   TodoProductInteractionTimeline,
+  TodoStageProgress,
 } from '@/domain/todos/models';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { InteractionMessage } from './InteractionMessage';
-import { TODO_ASSISTANT_NAME } from './interactionConversation';
-import { buildProductInteractionSessionViews } from './productInteractionSessions';
 import { TodoFilePreviewModal } from '../TodoFilePreviewModal';
 import type { TodoFileArtifact } from '../useTodoFilePreview';
+import { InteractionMessage } from './InteractionMessage';
 import {
   assistantIntro,
   AssistantIntroMessage,
-  buildExecutionBlocks,
   buildSessionContent,
-  ExecutionSection,
+  buildStageExecutionBlocks,
+  StageExecutionSection,
 } from './TodoProductInteractionExecution';
+import { TODO_ASSISTANT_NAME } from './interactionConversation';
+import { buildProductInteractionSessionViews } from './productInteractionSessions';
 
 const EMPTY_MESSAGE = '该会话还没有可展示的待办进展。';
 
@@ -26,13 +27,13 @@ interface TodoProductInteractionTimelineViewProps {
   timeline: TodoProductInteractionTimeline;
   interactions: TodoProductInteraction[];
   artifacts?: TodoArtifact[];
-  onReadArtifact?: (
-    artifactId: string,
-    disposition: 'inline' | 'attachment',
-  ) => Promise<Blob>;
+  onReadArtifact?: (artifactId: string, disposition: 'inline' | 'attachment') => Promise<Blob>;
   blockingInteractionId?: string;
+  canStop?: boolean;
   onCancel: (interactionId: string) => Promise<boolean> | boolean;
-  renderReply?: (interaction?: TodoProductInteraction) => ReactNode;
+  activeStage?: TodoStageProgress;
+  renderActiveStageFooter?: ReactNode;
+  renderInteractionFooter?: (interaction: TodoProductInteraction) => ReactNode;
 }
 
 export function TodoProductInteractionTimelineView({
@@ -41,93 +42,153 @@ export function TodoProductInteractionTimelineView({
   artifacts = [],
   onReadArtifact,
   blockingInteractionId,
+  canStop = false,
   onCancel,
-  renderReply,
+  activeStage,
+  renderActiveStageFooter,
+  renderInteractionFooter,
 }: TodoProductInteractionTimelineViewProps) {
-  const sessions = useMemo(
-    () => buildProductInteractionSessionViews(timeline, interactions),
-    [timeline, interactions],
-  );
+  const sessions = useMemo(() => buildProductInteractionSessionViews(timeline, interactions), [timeline, interactions]);
   const sessionViews = useMemo(
     () =>
       sessions.map((session) => {
         const intro = assistantIntro(session);
-        const executions = buildExecutionBlocks(session, intro?.eventId);
+        const stages = buildStageExecutionBlocks(session, intro?.eventId);
         return {
           session,
           intro,
-          executions,
-          content: buildSessionContent(session, executions),
+          stages,
+          content: buildSessionContent(session, stages),
         };
       }),
     [sessions],
   );
-  const executionIds = useMemo(
+  const matchedActiveStage = useMemo(() => {
+    if (!activeStage) return undefined;
+    let matched: { blockId: string; sessionId: string } | undefined;
+    sessionViews.forEach((view) => {
+      view.content.forEach((block) => {
+        if (block.kind !== 'stage') return;
+        const codeMatches = Boolean(block.stage.stageCode) && block.stage.stageCode?.trim() === activeStage.code.trim();
+        const nameMatches = block.stage.stageName.trim() === activeStage.name.trim();
+        if (codeMatches || nameMatches) {
+          matched = { blockId: block.stage.id, sessionId: view.session.sessionId };
+        }
+      });
+    });
+    return matched;
+  }, [activeStage, sessionViews]);
+  const syntheticActiveStageSessionId = useMemo(() => {
+    if (!activeStage || matchedActiveStage) return undefined;
+    const stageSession = activeStage.sessionId
+      ? sessionViews.find((view) => view.session.sessionId === activeStage.sessionId)
+      : undefined;
+    return (
+      stageSession?.session.sessionId ??
+      sessionViews.findLast((view) => view.session.speaker === 'todo_assistant')?.session.sessionId ??
+      sessionViews.at(-1)?.session.sessionId
+    );
+  }, [activeStage, matchedActiveStage, sessionViews]);
+  const syntheticActiveStageId =
+    activeStage && syntheticActiveStageSessionId
+      ? `${syntheticActiveStageSessionId}:stage:active:${activeStage.code}`
+      : undefined;
+  const activeStageBlockId = matchedActiveStage?.blockId ?? syntheticActiveStageId;
+  const activeStageSessionId = matchedActiveStage?.sessionId ?? syntheticActiveStageSessionId;
+  const renderedSessionViews = useMemo(
     () =>
-      sessionViews.flatMap((view) =>
-        view.content.flatMap((block) =>
-          block.kind === 'execution' ? [block.execution.id] : [],
-        ),
-      ),
-    [sessionViews],
+      sessionViews.map((view) => {
+        if (!activeStage || !syntheticActiveStageId || view.session.sessionId !== syntheticActiveStageSessionId) {
+          return view;
+        }
+        return {
+          ...view,
+          content: [
+            ...view.content,
+            {
+              kind: 'stage' as const,
+              stage: {
+                id: syntheticActiveStageId,
+                stageCode: activeStage.code,
+                stageName: activeStage.name,
+                events: [],
+              },
+            },
+          ],
+        };
+      }),
+    [activeStage, sessionViews, syntheticActiveStageId, syntheticActiveStageSessionId],
   );
-  const latestExecutionId = executionIds.at(-1);
+  const stageIds = useMemo(
+    () =>
+      renderedSessionViews.flatMap((view) =>
+        view.content.flatMap((block) => (block.kind === 'stage' ? [block.stage.id] : [])),
+      ),
+    [renderedSessionViews],
+  );
+  const latestStageId = stageIds.at(-1);
+  const preferredExpandedStageId = activeStageBlockId ?? latestStageId;
   const manuallyToggled = useRef(new Set<string>());
-  const [expandedExecutions, setExpandedExecutions] = useState<Record<string, boolean>>({});
-  const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<
-    Record<string, boolean>
-  >({});
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
+  const [collapsedAssistantSessions, setCollapsedAssistantSessions] = useState<Record<string, boolean>>({});
   const [previewArtifact, setPreviewArtifact] = useState<TodoFileArtifact | null>(null);
+  const [downloadingArtifactId, setDownloadingArtifactId] = useState<string | null>(null);
   const artifactById = useMemo(
     () => new Map(artifacts.map((artifact) => [artifact.artifactId, artifact])),
     [artifacts],
   );
 
+  useEffect(() => {
+    if (!activeStageSessionId) return;
+    setCollapsedAssistantSessions((current) =>
+      current[activeStageSessionId] ? { ...current, [activeStageSessionId]: false } : current,
+    );
+  }, [activeStageSessionId]);
+
   const downloadArtifact = async (artifact: TodoFileArtifact) => {
     if (!onReadArtifact) return;
-    const blob = await onReadArtifact(artifact.artifactId, 'attachment');
-    const objectUrl = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = objectUrl;
-    anchor.download = artifact.content.fileName || artifact.artifactName;
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    URL.revokeObjectURL(objectUrl);
+    setDownloadingArtifactId(artifact.artifactId);
+    try {
+      const blob = await onReadArtifact(artifact.artifactId, 'attachment');
+      const objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = objectUrl;
+      anchor.download = artifact.content.fileName || artifact.artifactName;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(objectUrl);
+    } finally {
+      setDownloadingArtifactId(null);
+    }
   };
 
   useEffect(() => {
-    setExpandedExecutions((current) => {
-      let changed = Object.keys(current).length !== executionIds.length;
+    setExpandedStages((current) => {
+      let changed = Object.keys(current).length !== stageIds.length;
       const next: Record<string, boolean> = {};
 
-      executionIds.forEach((executionId) => {
-        const shouldExpand = manuallyToggled.current.has(executionId)
-          ? Boolean(current[executionId])
-          : executionId === latestExecutionId;
-        next[executionId] = shouldExpand;
-        if (current[executionId] !== shouldExpand) changed = true;
+      stageIds.forEach((stageId) => {
+        const shouldExpand = manuallyToggled.current.has(stageId)
+          ? Boolean(current[stageId])
+          : stageId === preferredExpandedStageId;
+        next[stageId] = shouldExpand;
+        if (current[stageId] !== shouldExpand) changed = true;
       });
 
       return changed ? next : current;
     });
-  }, [executionIds, latestExecutionId]);
+  }, [preferredExpandedStageId, stageIds]);
 
   if (!sessions.length) return null;
 
   return (
-    <ol
-      className="m-0 list-none space-y-3 p-0"
-      aria-label={`${TODO_ASSISTANT_NAME}互动会话`}
-    >
-      {sessionViews.map(({ session, intro, content }, sessionIndex) => {
-        const latestInteraction = session.interactions.at(-1);
-        const hasVisibleContent =
-          session.speaker === 'todo_assistant' || content.length > 0;
+    <ol className="m-0 list-none space-y-3 p-0" aria-label={`${TODO_ASSISTANT_NAME}互动会话`}>
+      {renderedSessionViews.map(({ session, intro, content }) => {
+        const hasVisibleContent = session.speaker === 'todo_assistant' || content.length > 0;
         const sessionContentId = `todo-product-session-${session.sessionId}-content`;
         const isAssistantSession = session.speaker === 'todo_assistant';
-        const isSessionExpanded =
-          !isAssistantSession || !collapsedAssistantSessions[session.sessionId];
+        const isSessionExpanded = !isAssistantSession || !collapsedAssistantSessions[session.sessionId];
 
         return (
           <li key={session.sessionId}>
@@ -166,49 +227,47 @@ export function TodoProductInteractionTimelineView({
                     {content.map((block) => {
                       if (block.kind === 'interaction') {
                         return (
-                          <InteractionMessage
-                            key={`interaction-${block.interaction.interactionId}`}
-                            interaction={block.interaction}
-                            blocking={
-                              block.interaction.kind === 'human_message' &&
-                              block.interaction.interactionId === blockingInteractionId
-                            }
-                            onCancel={onCancel}
-                          />
+                          <div key={`interaction-${block.interaction.interactionId}`} className="space-y-3">
+                            <InteractionMessage
+                              interaction={block.interaction}
+                              blocking={
+                                block.interaction.kind === 'human_message' &&
+                                block.interaction.interactionId === blockingInteractionId
+                              }
+                              canStop={canStop}
+                              onCancel={onCancel}
+                            />
+                            {renderInteractionFooter?.(block.interaction)}
+                          </div>
                         );
                       }
 
-                      const isExpanded =
-                        expandedExecutions[block.execution.id] ??
-                        block.execution.id === latestExecutionId;
+                      const isExpanded = expandedStages[block.stage.id] ?? block.stage.id === preferredExpandedStageId;
                       return (
-                        <ExecutionSection
-                          key={block.execution.id}
-                          execution={block.execution}
+                        <StageExecutionSection
+                          key={block.stage.id}
+                          stage={block.stage}
                           artifactById={artifactById}
-                          onOpenFile={onReadArtifact ? setPreviewArtifact : undefined}
+                          onPreviewFile={setPreviewArtifact}
+                          onDownloadFile={(artifact) => void downloadArtifact(artifact)}
+                          previewArtifactId={previewArtifact?.artifactId ?? null}
+                          busyAction={downloadingArtifactId ? `${downloadingArtifactId}:attachment` : null}
+                          footer={block.stage.id === activeStageBlockId ? renderActiveStageFooter : undefined}
                           expanded={isExpanded}
                           onToggle={() => {
-                            manuallyToggled.current.add(block.execution.id);
-                            setExpandedExecutions((current) => ({
+                            manuallyToggled.current.add(block.stage.id);
+                            setExpandedStages((current) => ({
                               ...current,
-                              [block.execution.id]: !isExpanded,
+                              [block.stage.id]: !isExpanded,
                             }));
                           }}
                         />
                       );
                     })}
-                    {!hasVisibleContent ? (
-                      <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p>
-                    ) : null}
+                    {!hasVisibleContent ? <p className="m-0 text-sm text-muted-foreground">{EMPTY_MESSAGE}</p> : null}
                     {timeline.errorCode && session.speaker === 'todo_assistant' ? (
-                      <p className="m-0 text-xs text-warning">
-                        部分运行历史暂不可用，已展示待办本地事实。
-                      </p>
+                      <p className="m-0 text-xs text-warning">部分运行历史暂不可用，已展示待办本地事实。</p>
                     ) : null}
-                    {sessionIndex === sessionViews.length - 1 && renderReply
-                      ? renderReply(latestInteraction)
-                      : null}
                   </div>
                 ) : null}
               </div>

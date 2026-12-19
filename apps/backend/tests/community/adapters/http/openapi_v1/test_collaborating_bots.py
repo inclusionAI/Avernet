@@ -15,7 +15,10 @@ from agentclaw.community.adapters.http.openapi_v1.admission import ActingCaller
 from agentclaw.community.adapters.http.openapi_v1.principal import require_acting_caller
 from agentclaw.community.api.bot_service import BotServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
-from agentclaw.community.api.collaborator_service import CollaboratorServiceProtocol
+from agentclaw.community.api.collaborator_service import (
+    CollaboratorServiceProtocol,
+    PermissionLevel,
+)
 from agentclaw.community.core.bot_collaborator.models import CollaboratorRecord
 from agentclaw.community.core.bot_inventory.protocols import (
     BotInventoryTemplatePort,
@@ -39,6 +42,28 @@ def _relation(*, bot_id: str = "shared-1", owner_id: str = "owner-1"):
         gmt_create=datetime(2026, 9, 1, 10, 30),
         gmt_modified=datetime(2026, 9, 1, 10, 30),
     )
+
+
+def _live_row(bot_pk: int, *, bot_id: str = "shared-1", owner_id: str = "owner-1"):
+    return {
+        "id": bot_pk,
+        "bot_id": bot_id,
+        "bot_name": "Shared Bot",
+        "bot_desc": "Works together",
+        "entity_id": "team-entity-8",
+        "owner_id": owner_id,
+        "active_engine": "teclaw",
+        "bot_type": "personal",
+        "status": "ACTIVE",
+        "template_type": "applicationCoding",
+        "space_id": "18",
+    }
+
+
+def _standing(bots, collaborators, rows, levels):
+    """Wire the pre-pagination standing recheck of the listing route."""
+    bots.get_live_bots_by_pks.return_value = rows
+    collaborators.get_operable_permission_levels.return_value = levels
 
 
 def _client(*, bots, collaborators, caller=None, template_port=None, space_context=None):
@@ -91,6 +116,12 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
     }
     collaborators = MagicMock()
     collaborators.list_user_collaborations.return_value = [_relation()]
+    _standing(
+        bots,
+        collaborators,
+        rows=[_live_row(91)],
+        levels={91: PermissionLevel.ADMIN},
+    )
     template_port = MagicMock()
     template_port.list_template_configs_by_bot_ids.return_value = {
         "shared-1": {"token": "test-token"}
@@ -114,7 +145,7 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
     assert data["total"] == 1
     assert data["items"] == [
         {
-            "bcn_bot_id": "shared-1:owner-1",
+            "bcn_bot_id": "shared-1:team-entity-8",
             "avatar_url": None,
             "bot_id": "shared-1",
             "bot_name": "Shared Bot",
@@ -143,6 +174,9 @@ def test_lists_only_collaborations_and_keeps_entity_and_owner_separate():
         current_space=None,
     )
     collaborators.list_user_collaborations.assert_called_once_with("collab-1")
+    collaborators.get_operable_permission_levels.assert_called_once_with(
+        bots=[_live_row(91)], user_id="collab-1"
+    )
     bots.page_live_bots_by_pks.assert_called_once_with(
         bot_pks=[91], exclude_owner_id="collab-1", entity_pairs=None, page=2, page_size=7, stage="draft"
     )
@@ -170,6 +204,12 @@ def test_application_filter_uses_exact_bot_and_owner_pair():
         _relation(bot_id="default", owner_id="owner-1"),
         _relation(bot_id="default", owner_id="owner-2"),
     ]
+    _standing(
+        bots,
+        collaborators,
+        rows=[_live_row(91, bot_id="default"), _live_row(92, bot_id="default", owner_id="owner-2")],
+        levels={91: PermissionLevel.ADMIN, 92: PermissionLevel.ADMIN},
+    )
     grants = MagicMock()
     grants.list_for_app.return_value = [
         MagicMock(bot_id="default", owner_id="owner-2")
@@ -184,3 +224,73 @@ def test_application_filter_uses_exact_bot_and_owner_pair():
     bots.page_live_bots_by_pks.assert_called_once_with(
         bot_pks=[91, 92], exclude_owner_id="collab-1", entity_pairs=[("default", "owner-2")], page=1, page_size=20, stage="draft"
     )
+
+
+def test_lapsed_team_space_standing_is_filtered_before_pagination():
+    """A collaborator row on a Team Space the user left never reaches the page.
+
+    The single-Bot admission path masks such a Bot behind a 404, so listing
+    it as a live collaboration only offers a row that cannot be opened.
+    """
+    bots = MagicMock()
+    bots.list_bots_by_owner_bot_pairs.return_value = {
+        "total": 1,
+        "items": [_live_row(91)],
+    }
+    collaborators = MagicMock()
+    collaborators.list_user_collaborations.return_value = [
+        _relation(),
+        _relation(bot_id="shared-2", owner_id="owner-2"),
+    ]
+    _standing(
+        bots,
+        collaborators,
+        rows=[_live_row(91), _live_row(92, bot_id="shared-2", owner_id="owner-2")],
+        levels={91: PermissionLevel.ADMIN, 92: PermissionLevel.NONE},
+    )
+
+    response = _client(bots=bots, collaborators=collaborators).get(
+        "/openapi/v1/bots/collaborations"
+    )
+
+    assert response.status_code == 200, response.json()
+    bots.page_live_bots_by_pks.assert_called_once_with(
+        bot_pks=[91], exclude_owner_id="collab-1", entity_pairs=None, page=1, page_size=20, stage="draft"
+    )
+    assert response.json()["data"]["total"] == 1
+
+
+def test_all_lapsed_standing_skips_paging_entirely():
+    bots = MagicMock()
+    collaborators = MagicMock()
+    collaborators.list_user_collaborations.return_value = [_relation()]
+    _standing(
+        bots,
+        collaborators,
+        rows=[_live_row(91)],
+        levels={91: PermissionLevel.NONE},
+    )
+
+    response = _client(bots=bots, collaborators=collaborators).get(
+        "/openapi/v1/bots/collaborations"
+    )
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"] == {"total": 0, "items": []}
+    bots.page_live_bots_by_pks.assert_not_called()
+
+
+def test_dead_relation_target_is_dropped_like_lapsed_standing():
+    """A relation whose Bot is no longer live resolves to no level at all."""
+    bots = MagicMock()
+    collaborators = MagicMock()
+    collaborators.list_user_collaborations.return_value = [_relation()]
+    _standing(bots, collaborators, rows=[], levels={})
+
+    response = _client(bots=bots, collaborators=collaborators).get(
+        "/openapi/v1/bots/collaborations"
+    )
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["data"] == {"total": 0, "items": []}
+    bots.page_live_bots_by_pks.assert_not_called()

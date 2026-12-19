@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { RecoverySessionReader } from "../session-reader.js";
+import { RecoverySessionReader } from "../../common/session-reader.js";
 const target = { environment: "prod" as const, ownerId: "owner", botId: "bot", provider: "teclaw", bindingId: "1", deviceId: "device", activeEngine: "teclaw" };
 it("rejects TE session reads locally without requesting the session API or Shell", async () => {
   const runtime = { request: vi.fn(), executeShell: vi.fn() };

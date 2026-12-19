@@ -103,8 +103,12 @@ untangling first: `baas_service.py`, `bot_build_service.py`,
 ```yaml
 purpose: "Service API Protocols — transport-agnostic contracts between adapters and core services."
 provides:
+  - EvolutionBindingServiceProtocol
+  - EvolutionCatalogServiceProtocol
+  - KnowledgeAutoAuthorizationServiceProtocol
   - ProductProfileServiceProtocol
   - ProductProfileConfigAdminProtocol  # Internal login-only, cross-scope config replacement
+  - CollaborationTemplateAdminProtocol  # Internal permission-free template create/update maintenance
   - ContextCollabArtifactObjectFileServiceProtocol
   - RolloutProgressServiceProtocol
   - TaskCommissionServiceProtocol  # Product use cases and binding-scoped Swarm controls
@@ -155,11 +159,17 @@ consumes:
   - "No service impls at import time — Protocols only declare shape, they don't depend on concrete services"
   - "A small number of core dataclass / schema types used to type Protocol method signatures (see internal_dependencies)"
 internal_dependencies:
+  - agentclaw.community.core.knowledge_management.automation.contracts
   - agentclaw.community.core.service_bot.bot_retirement_protocol
+  - agentclaw.community.core.evolution_bindings.protocols
+  - agentclaw.community.core.evolution_runs.protocols
+  - agentclaw.community.core.evolution_catalog.protocols
   - agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service
   - agentclaw.community.core.task.todos.auto_import_service_protocol  # External-Agent Dima auto-import configuration and checkpoint Service API re-export
   - agentclaw.community.core.task.context_collab.l5_methods.rollout_progress_protocol
   - agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts
+  - agentclaw.community.core.task.context_collab.l6_products.collaboration_mode # collaboration-mode values typed by ProductProfile Service
+  - agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin # CollaborationTemplateAdminProtocol plus create request, patch and result values
   - agentclaw.community.core.task.todos.source_service_protocol  # Todo source-import Service API contract re-export
   - agentclaw.community.core.bot_management.managed_bots_protocol
   - agentclaw.community.core.task.bot_grant_reconciliation_service_protocol  # Owned-Bot secbaas grant compensation Service API re-export
@@ -206,7 +216,7 @@ internal_dependencies:
   - agentclaw.community.core.bot_config_manifest.credentials.service_protocol  # SourceCredentialServiceProtocol — defined in its owning core module, re-exported here (W3 #1471)
   - agentclaw.community.core.bot_config_manifest.credentials.errors  # error family raised by the re-exported Protocol's implementations
   - agentclaw.community.core.caller_identity.contracts  # Caller identity API DTOs and stable errors
-  - agentclaw.community.core.acli_clis.protocols  # acli CLI service contract, DTOs and errors, re-exported in acli_cli_service.py
+  - agentclaw.community.core.acli_clis.protocols  # CLI runtime and catalog contracts, DTOs and errors
   - agentclaw.community.core.caller_identity.credential  # CallerToken — typed in caller_credential.py
   - agentclaw.community.core.execution_identity.protocols  # execution identity service contract
   - agentclaw.community.core.caller_identity.protocols  # Caller collaborators — typed in caller_identity_service.py
@@ -231,6 +241,7 @@ internal_dependencies:
   - agentclaw.community.core.work_orders.callbacks    # Work-order callback credential typed in work_order_service.py
   - agentclaw.community.core.service_bot.services.baas_service  # BotWsConnectionInfoResponse / HttpConnectionInfo — typed in baas_service.py (BaasService is a plain core service)
   - agentclaw.community.core.service_bot.baas_service_errors  # Stable BaaS Service error hierarchy re-exported by the Protocol module
+  - agentclaw.community.core.service_bot.schemas.publish_failure  # Safe publication failure DTO re-exported by publish_flow_service.py
   - agentclaw.community.core.service_bot.types       # PublishStage enum — typed in baas_service.py
   - agentclaw.community.core.skills_pool             # Skills Pool rollout/query/recovery domain DTOs used by operator Service API Protocols
   - agentclaw.community.core.skill_center            # Local Skill desired-state query service DTOs
@@ -295,6 +306,7 @@ internal_dependencies:
   - agentclaw.community.core.caller_identity.caller_iam_token_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.caller_identity.caller_identity_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.channel.channel_service_protocol  # Protocol defined in its owning core module, re-exported here
+  - agentclaw.community.core.channel.bcn_channel_service_protocol # User-authenticated historical BCN bindings
   - agentclaw.community.core.common_config.beta_quota_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.common_config.common_config_service_protocol  # Protocol defined in its owning core module, re-exported here
   - agentclaw.community.core.common_config.bot_config_protocol  # Protocol + BotCommonConfigEntry defined in their owning core module, re-exported here

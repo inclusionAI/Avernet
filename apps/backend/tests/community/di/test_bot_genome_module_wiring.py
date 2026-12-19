@@ -10,6 +10,7 @@ from agentclaw.community.core.bot_genome.capture import BotStateReader
 from agentclaw.community.core.bot_genome.promotion import GenomePromotionService, RevisionApplier
 from agentclaw.community.core.bot_genome.promotion.direct_applier import DirectApplier
 from agentclaw.community.core.bot_genome.registry import GenomeRegistryService
+from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.di.container import build_injector
 from agentclaw.community.di.profile import DeployProfile
 
@@ -21,6 +22,7 @@ def test_both_services_resolve_and_share_one_registry() -> None:
     assert isinstance(registry, GenomeRegistryService)
     assert isinstance(promotion, GenomePromotionService)
     assert promotion._registry is registry
+    assert registry._bots is promotion._bots is injector.get(BotRepository)
     applier = injector.get(RevisionApplier)
     assert isinstance(applier, DirectApplier) and promotion._applier is applier
 
@@ -30,6 +32,7 @@ def test_the_state_reader_is_a_thunk_that_builds_the_platform_reader() -> None:
     thunk = injector.get(Callable[[], BotStateReader])
     assert callable(thunk)
     reader = thunk()
+    assert reader._bots is injector.get(BotRepository)
     assert reader.refusal.__self__.__class__.__name__ == "PlatformBotStateReader"
 
 

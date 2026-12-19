@@ -1,3 +1,4 @@
+import {cardText,ownerCardText} from "../common/card-text.js";
 import { DingTalkCardNotDispatchedError, type DingTalkNotificationSender } from "../../notifications/dingtalk-sender.js";
 import type { RecoveryTaskNotifier } from "./task-service.js";
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
@@ -15,17 +16,6 @@ export function recoveryOwnerCardTrackId(taskId: string, environment: AgentContr
   return `sr-owner:${environment}:${taskId}`;
 }
 
-function cardText(text: string): string {
-  if (Buffer.byteLength(text) <= 1000) return text;
-  let prefix = ""; for (const char of text) { if (Buffer.byteLength(prefix + char) > 900) break; prefix += char; }
-  return `${prefix}\n（完整事项见任务页）`;
-}
-
-// Actionable text is either complete or explicitly delegated to the full Task.
-// Never cut a material list or a permission URL in the middle.
-function ownerCardText(text: string, overflow: string): string {
-  return Buffer.byteLength(text) <= 1024 ? text : overflow;
-}
 
 export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   constructor(private readonly sender: RecoveryNotificationSender | null | undefined,
@@ -59,7 +49,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       // Clear the retired display field on partial updates to existing cards as well.
       status: "",
       confirm_visible: "true", confirm_enabled: String(canConfirm), confirm_status: canConfirm ? "normal" : "disabled",
-      confirm_label: request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
+      confirm_label: request.status === "expired" ? "自愈已过期" : request.status === "confirmed" ? "已处理" : "已处理，继续任务" };
     const outTrackId = recoveryOwnerCardTrackId(task.taskId, environment);
     const startedAt = Date.now();
     logRepairEvent("session-recovery", "session_recovery_notification", "sending", context);
@@ -68,6 +58,13 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
       templateId: config.template_id, callbackRouteKey: config.callback_route_key });
     logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
       outcome: "succeeded", status: updateOnly ? "updated" : "delivered", elapsedMs: Date.now() - startedAt });
+    return true;
+  }
+
+  async notifyOwnerRequestExpired(taskId: string): Promise<boolean> {
+    if (!this.sender?.updateCard || !this.controlPlaneEnvironment) throw new Error("Owner card update unavailable");
+    await this.sender.updateCard({ outTrackId: recoveryOwnerCardTrackId(taskId, this.controlPlaneEnvironment),
+      cardParamMap: { confirm_enabled: "false", confirm_status: "disabled", confirm_label: "自愈已过期" } });
     return true;
   }
 
@@ -95,6 +92,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   }
 
   private sessionUrl(input: { botId: string; ownerId: string; sessionKey: string }): string {
+    if (!input.sessionKey) return "";
     // An oversized navigation URL must be omitted, never truncated into a different target.
     return ownerCardText(this.resolveSessionUrl?.(input) ?? "", "");
   }
@@ -297,7 +295,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     const webhook = config.webhook;
     const source = task.timeline.find(event => event.event_id === input.eventId);
     if (!source) return skipped("source_event_missing");
-    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return skipped("insufficient_evidence");
+    if (input.kind === "result" && (task.completionReason === "insufficient_evidence" || source.payload.failure_code === "INSUFFICIENT_EVIDENCE")) return skipped("insufficient_evidence");
     if (input.kind === "owner_card_sent" && (source.kind !== "notification" || source.payload.channel !== "owner_card"
       || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return skipped("owner_card_not_delivered");
     const id = `notification-${input.kind}-${input.kind === "owner_card_sent" ? task.taskId : input.eventId}`;

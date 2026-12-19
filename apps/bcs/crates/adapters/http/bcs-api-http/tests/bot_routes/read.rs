@@ -22,7 +22,6 @@ fn api_state_builder_methods_attach_optional_services() {
         Arc::new(NoopMessageService),
         Arc::new(NoopInvitationService),
         Arc::new(NoopRegisterService),
-        Arc::new(NoopFriendshipService),
         Arc::new(HeaderVerifier),
     )
     .with_auth_service(Arc::new(NoopAuthService), "http://127.0.0.1/openapi/v1/auth".to_string())
@@ -405,8 +404,7 @@ async fn bot_routes_reject_invalid_queries_and_missing_service() {
             Arc::new(NoopMessageService),
             Arc::new(NoopInvitationService),
             Arc::new(NoopRegisterService),
-            Arc::new(NoopFriendshipService),
-            Arc::new(HeaderVerifier),
+                Arc::new(HeaderVerifier),
         )
         .with_invite_code_gate_enabled(false),
     );

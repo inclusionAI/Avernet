@@ -67,6 +67,7 @@ pub struct SupervisorReport {
 }
 #[derive(Clone)]
 struct Facts {
+    trace_id: Option<String>,
     sid: Sid,
     tid: Tid,
     pool: PoolId,

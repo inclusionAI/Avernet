@@ -7,10 +7,17 @@ import type {
   BotEditorSkill,
   BotEngineConfig,
   BotRenderScreenInput,
+  DeviceRetryFailedResult,
+  DeviceRetryOutcome,
   PublishProgress,
 } from '@/domain/botEditor';
 import type { ResourceRuntimeScope } from '@/domain/botWorkshop';
-import { botEditorController, type SkillDto, type SpaceSkillDto } from '@/services/backendApi/bots/botEditorController';
+import {
+  botEditorController,
+  type DeviceRetryFailedResultDto,
+  type SkillDto,
+  type SpaceSkillDto,
+} from '@/services/backendApi/bots/botEditorController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { isEnvelopeFailure } from '@/services/backendApi/types';
 import { clearBotCdnConfig, splitScopedBotId, storeBotCdnConfigs } from '@/services/bcs/libraryCdnInjector';
@@ -152,7 +159,13 @@ export const botEditorService = {
             })),
             clis: (set.clis ?? []).flatMap((item) => {
               const code = item.cli_code ?? item.resource_code ?? item.code;
-              return code ? [{ code, name: item.name || code, description: item.description }] : [];
+              if (!code) return [];
+              return [{
+                code,
+                name: item.name || code,
+                description: item.description,
+                ...(item.command ? { command: item.command } : {}),
+              }];
             }),
           } satisfies BotCapabilitySet;
         }),
@@ -217,6 +230,7 @@ export const botEditorService = {
           isOfficial: item.isOfficial === true ? true : undefined,
           isRecommended: item.isRecommended === true ? true : undefined,
           tags: Array.isArray(item.tagList) ? item.tagList.map((tag) => String(tag)) : undefined,
+          iconUrl: item.iconUrl || undefined,
         },
       ];
     });
@@ -230,17 +244,29 @@ export const botEditorService = {
     botId: string,
     spaceId: string | undefined,
     kind: 'skill' | 'mcp',
-    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string },
+    mcpQuery?: { source: 'internal' | 'open-platform'; keyword?: string; page?: number },
     ownerId?: string,
   ) {
     if (kind === 'mcp') {
+      // MCP 市场弹窗滚动加载：每页 20 条（后端 page_size 上限 100，20 为其默认值），
+      // hasMore 与 searchSkillCenterSkills 同口径：优先显式 hasMore，否则 total 比较。
+      const pageSize = 20;
+      const page = mcpQuery?.page ?? 1;
       const [boundMcps, mcpServers] = await Promise.all([
         botEditorController.listBotMcps(botId, ownerId),
         botEditorController.searchMarketMcpServers({
           keyword: mcpQuery?.keyword || undefined,
           tenants: mcpQuery?.source === 'open-platform' ? ['THIRD_PARTNER'] : undefined,
+          page,
+          pageSize,
         }),
       ]);
+      const data = mcpServers.data;
+      const hasMore =
+        data?.hasMore ??
+        (typeof data?.total === 'number'
+          ? page * pageSize < data.total
+          : (data?.items?.length ?? 0) >= pageSize);
       return {
         availableMcps: dataOr(mcpServers.data?.items, []).map(
           (item): BotEditorMcp => ({
@@ -248,8 +274,11 @@ export const botEditorService = {
             name: item.name || item.server_code,
             description: item.description,
             active: Boolean(boundMcps.data?.some((bound) => bound.server_code === item.server_code && bound.active)),
+            icon: item.icon || undefined,
+            tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : undefined,
           }),
         ),
+        hasMore: Boolean(hasMore) && (mcpServers.data?.items?.length ?? 0) > 0,
         marketSkills: [] as BotEditorSkill[],
         skillCenterSkills: [] as BotEditorSkill[],
         workshopSkills: [] as BotEditorSkill[],
@@ -261,6 +290,7 @@ export const botEditorService = {
     ]);
     return {
       availableMcps: [] as BotEditorMcp[],
+      hasMore: false,
       marketSkills: dataOr(repositorySkills.data?.items, []).map(
         (item): BotEditorSkill => ({
           id: String(item.skill_id ?? item.id ?? ''),
@@ -342,8 +372,9 @@ export const botEditorService = {
     }
     throw new Error('SkillCenter Skill 仍在添加中，请稍后刷新查看');
   },
-  async setSkillSetMcp(botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string) {
-    if (active) {
+  async setSkillSetMcp(botId: string, setId: string, serverCode: string, active: boolean, ownerId?: string, isOwner = true) {
+    // The personal permission endpoint only checks the caller. For collaborators the PUT checks the Bot owner.
+    if (active && isOwner) {
       const permission = await botEditorController.getMcpPermission(serverCode);
       if (!permission.data?.has_access) {
         throw new Error('无法添加，请去 MCP 详情页申请权限后重试');
@@ -386,8 +417,8 @@ export const botEditorService = {
     botEditorController.updateRenderScreen(botId, id, { name: input.name, cdn_url: input.cdnUrl }, ownerId),
   deleteScreen: (botId: string, id: number, ownerId?: string) =>
     botEditorController.deleteRenderScreen(botId, id, ownerId),
-  async listLifecycle(botId: string, ownerId?: string) {
-    return (await botEditorController.getLifecycle(botId, ownerId)).data?.items.map(mapPublication) ?? [];
+  async listLifecycle(botId: string, ownerId?: string, options?: { suppressErrorNotification?: boolean }) {
+    return (await botEditorController.getLifecycle(botId, ownerId, options)).data?.items.map(mapPublication) ?? [];
   },
   upgradeLifecycle: (botId: string, publicationId: number, ownerId?: string) =>
     botEditorController.upgradeLifecycle(botId, publicationId, ownerId),
@@ -398,6 +429,66 @@ export const botEditorService = {
   cancelStaging: (botId: string, ownerId?: string) => botEditorController.cancelStaging(botId, ownerId),
   offlineLifecycle: (botId: string, ownerId?: string) => botEditorController.offlineLifecycle(botId, ownerId),
   retryLifecycle: (botId: string, ownerId?: string) => botEditorController.retryLifecycle(botId, ownerId),
+  /**
+   * 发布失败设备级重试（service-bot-retry-failed-devices，interaction.md §4）。
+   * 请求层 suppressErrorNotification 自持错误呈现；本方法按响应语义返回三种 outcome：
+   * - 'accepted'：HTTP 200，受理数/跳过数/明细由调用方分支展示（零受理也是 200）。
+   * - 'coordination-failed'：HTTP 409 且信封 data 含受理设备（accepted_count>0）——
+   *   受理已发生、状态同步异常，必须保留受理结果（不得提示"未执行请重试"）。
+   * - 'refused'：HTTP 409 无受理数据——服务端拒绝（无资格契约，候选入口由其裁决）。
+   * 其它异常（网络/5xx/解析）原样上抛，由调用方按「结果待确认」处理；调用方自担防重复提交。
+   */
+  async retryFailedDevices(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    maxManualRetries?: number,
+  ): Promise<DeviceRetryFailedResult> {
+    const toResult = (data: DeviceRetryFailedResultDto, outcome: DeviceRetryOutcome): DeviceRetryFailedResult => ({
+      outcome,
+      publicationId: data.publication_id,
+      baasPublishId: data.baas_publish_id ?? data.publish_id ?? undefined,
+      requested: data.requested,
+      acceptedCount: data.accepted_count,
+      skippedCount: data.skipped_count,
+      maxManualRetries: data.max_manual_retries,
+      coordinationStatus: data.coordination_status,
+      accepted: (data.accepted ?? []).map((record) => ({
+        recordId: record.record_id,
+        deviceUuid: record.device_uuid,
+        publishManualRetryCount: record.publish_manual_retry_count,
+      })),
+      skipped: (data.skipped ?? []).map((record) => ({
+        recordId: record.record_id,
+        deviceUuid: record.device_uuid,
+        errorCode: record.error_code,
+        message: record.message,
+      })),
+    });
+    try {
+      const envelope = await botEditorController.retryFailedDevices(botId, publicationId, ownerId, maxManualRetries);
+      if (!envelope.data) throw new Error('设备重试受理响应缺少数据');
+      return toResult(envelope.data, 'accepted');
+    } catch (cause) {
+      if (!(cause instanceof BackendRequestError) || cause.status !== 409) throw cause;
+      // BackendRequestError.data 为完整信封；有受理设备（accepted_count>0）说明受理已发生
+      //（协调同步异常），否则按服务端拒绝返回 refused 供调用方走固定拒绝文案。
+      const data = (cause.data as { data?: unknown } | undefined)?.data;
+      if (data && typeof data === 'object' && 'accepted_count' in data) {
+        const result = toResult(data as DeviceRetryFailedResultDto, 'refused');
+        if (result.acceptedCount > 0) return { ...result, outcome: 'coordination-failed' };
+        return result;
+      }
+      return {
+        outcome: 'refused',
+        publicationId,
+        acceptedCount: 0,
+        skippedCount: 0,
+        accepted: [],
+        skipped: [],
+      };
+    }
+  },
   /**
    * 失败版本退回草稿（frontend-interaction.md §3/§6）：
    * - 必须显式 entity_id（契约字段，不传 owner_id 别名）；缺失由调用方阻断提示。
@@ -420,9 +511,49 @@ export const botEditorService = {
     }
   },
   deleteLifecycleDraft: (botId: string, ownerId?: string) => botEditorController.deleteLifecycleDraft(botId, ownerId),
-  async getPublishProgress(botId: string, publicationId: number, ownerId?: string): Promise<PublishProgress | undefined> {
-    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId);
+  async getPublishProgress(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+    options?: { suppressErrorNotification?: boolean },
+  ): Promise<PublishProgress | undefined> {
+    const response = await botEditorController.getPublishProgress(botId, publicationId, ownerId, options);
     return response.data as PublishProgress | undefined;
+  },
+  /** 成功时版本回滚资格(只读):带 target_version 给确认弹窗。 */
+  async canRollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ canRollback: boolean; targetPublishId?: number; targetVersion?: number; reason?: string } | undefined> {
+    const response = await botEditorController.canRollbackPublication(botId, publicationId, ownerId);
+    const data = response.data;
+    if (!data) return undefined;
+    return {
+      canRollback: data.can_rollback,
+      targetPublishId: data.target_publish_id,
+      targetVersion: data.target_version,
+      reason: data.reason,
+    };
+  },
+  /** 成功时回滚到上一正式版本(202);返回 target_publish_id 供前端切发布单进度轮询。 */
+  async rollbackPublication(
+    botId: string,
+    publicationId: number,
+    ownerId?: string,
+  ): Promise<{ rolledBackPublishId: number; targetPublishId: number; targetVersion?: number; targetStatus?: string }> {
+    const response = await botEditorController.rollbackPublication(botId, publicationId, ownerId, {
+      suppressErrorNotification: true,
+    });
+    if (isEnvelopeFailure(response) || !response.data) {
+      throw new Error('回滚失败，服务返回了异常响应。');
+    }
+    return {
+      rolledBackPublishId: response.data.rolled_back_publish_id,
+      targetPublishId: response.data.target_publish_id,
+      targetVersion: response.data.target_version,
+      targetStatus: response.data.target_status,
+    };
   },
   createRoutine(botId: string, input: BotEditorRoutineInput, ownerId?: string) {
     const key = `${botId}\u0000${ownerId ?? ''}\u0000${input.name.trim()}\u0000${
@@ -456,6 +587,9 @@ export const botEditorService = {
       id: item.model_id,
       name: item.name || item.model_id,
       provider: item.provider,
+      ...(item.upstream_provider_id ? { upstream_provider_id: item.upstream_provider_id } : {}),
+      ...(item.upstream_provider_name ? { upstream_provider_name: item.upstream_provider_name } : {}),
+      ...(item.model_provider ? { model_provider: item.model_provider } : {}),
     }));
   },
   saveEngineConfig: (botId: string, config: BotEngineConfig, ownerId?: string) =>
@@ -475,3 +609,11 @@ export const botEditorService = {
   saveApproval: (botId: string, enabled: boolean, ownerId?: string) =>
     botEditorController.updateApprovalConfig(botId, enabled, ownerId),
 };
+
+/** 发布类操作报错的确定性判定：非 5xx 的 BackendRequestError（403 权限/404 不存在/422 校验/
+ * 423 编辑锁）视为服务端已裁决失败，可直接展示其 message；其余（网络/超时/5xx/解析）视为
+ * 结果不确定。组件层据它分流文案，不直连 API 层的错误类型（Component → Service 分层）。
+ */
+export function isDefiniteBackendRejection(cause: unknown): boolean {
+  return cause instanceof BackendRequestError && cause.status !== undefined && cause.status < 500;
+}

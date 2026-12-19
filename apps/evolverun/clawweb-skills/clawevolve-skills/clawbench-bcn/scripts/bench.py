@@ -6,8 +6,7 @@ from core.profile_loader import load_bench
 from core.runner import run
 from core.evaluation import finalize
 from adapters.local.config import load_local_config
-from adapters.local.runtime import LocalRuntime
-from adapters.local.solo import SoloRuntime
+from adapters.local.case_runtime import create_case_runtime, load_runtime_spec
 from outputs.file import FileOutput, load_evaluation, save_evaluation
 
 
@@ -17,7 +16,7 @@ def main(argv=None):
     launch = commands.add_parser('run', help='运行一套 Case/Profile')
     launch.add_argument('--mode', choices=['local'], required=True, help='当前仅实现 local；不支持的模式直接拒绝')
     launch.add_argument('--bench-dir', required=True)
-    launch.add_argument('--strategy', choices=['solo', 'manager-worker', 'peer-to-peer'], default='manager-worker')
+    launch.add_argument('--strategy', choices=['solo', 'manager-worker', 'peer-to-peer', 'a2a'], default='manager-worker')
     launch.add_argument('--profile-dir', help='Profile override; defaults to <bench-dir>/profiles')
     launch.add_argument('--model-config')
     launch.add_argument('--output-dir')
@@ -36,6 +35,7 @@ def main(argv=None):
         return 0
     case, source, manifest = load_bench(args.bench_dir, args.strategy, args.profile_dir)
     if args.check:
+        load_runtime_spec(args.bench_dir)
         print(f"Bench valid: {case['meta']['id']}; members={len(manifest['bots'])}; no processes started")
         return 0
     config = load_local_config(args.model_config, args.output_dir, args.strategy)
@@ -43,8 +43,7 @@ def main(argv=None):
     config['execution_timeout_seconds'] = case['meta']['timeout_seconds']
     output = FileOutput(config['output_dir'])
     output.progress(f'运行目录: {output.directory}')
-    runtime_class = SoloRuntime if args.strategy == "solo" else LocalRuntime
-    runtime = runtime_class(config, source, output)
+    runtime = create_case_runtime(config, source, output, args.bench_dir, case['meta']['id'])
     def cancelled(*_):
         raise KeyboardInterrupt()
     previous = signal.signal(signal.SIGTERM, cancelled)

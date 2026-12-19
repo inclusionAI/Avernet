@@ -186,7 +186,7 @@ class ContextCollabArtifactObjectFileService(
             )
         return self._artifact_repo.append(record)
 
-    @runtime_logged
+    @runtime_logged(expected=(TaskArtifactObjectNotFoundError,))
     def read_object_file(self, artifact_id: str) -> ContextCollabArtifactObjectDownload:
         storage = self._storage()
         record = self._artifact_repo.get_by_artifact_id(artifact_id)

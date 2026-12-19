@@ -21,6 +21,11 @@
 
 set -euo pipefail
 
+# Explicit deployment contracts. Never infer expectations from a response.
+case "${BCS_E2E_SECRET_ORIGIN:-loopback}" in loopback|remote) ;; *) echo "Invalid BCS_E2E_SECRET_ORIGIN" >&2; exit 2 ;; esac
+case "${BCS_E2E_AGENT_VERIFIER:-absent}" in absent|present) ;; *) echo "Invalid BCS_E2E_AGENT_VERIFIER" >&2; exit 2 ;; esac
+case "${BCS_E2E_CHAT_ENGINE:-mock}" in mock|live) ;; *) echo "Invalid BCS_E2E_CHAT_ENGINE" >&2; exit 2 ;; esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Source shared library
@@ -93,6 +98,7 @@ source "$SCRIPT_DIR/authority.sh"
 source "$SCRIPT_DIR/owner_friend_roster_story.sh"
 source "$SCRIPT_DIR/provider_scope_story.sh"
 source "$SCRIPT_DIR/provider_managers_story.sh"
+source "$SCRIPT_DIR/directed_edges_story.sh"
 source "$SCRIPT_DIR/a2a_story.sh"
 source "$SCRIPT_DIR/cli-stories.sh"
 source "$SCRIPT_DIR/cli_error_paths_story.sh"
@@ -111,6 +117,7 @@ source "$SCRIPT_DIR/task_handle_story.sh"
 source "$SCRIPT_DIR/service_policy_story.sh"
 source "$SCRIPT_DIR/group_card_story.sh"
 source "$SCRIPT_DIR/fuse_cards_story.sh"
+source "$SCRIPT_DIR/agentcard_generation_story.sh"
 source "$SCRIPT_DIR/delivery_fault_isolation_story.sh"
 source "$SCRIPT_DIR/log_rotation_story.sh"
 source "$SCRIPT_DIR/caller_config_storage_story.sh"
@@ -135,6 +142,16 @@ story_provider_operator_manages_subbots() {
 }
 
 E2E_TESTS_STORIES+=("story_provider_operator_manages_subbots")
+
+story_chat_a2a_gray_policy() {
+    info "Story: operators hot-update and clear the chat A2A gray rollout lists"
+    local result=0
+    python3 "$SCRIPT_DIR/chat_a2a_gray_policy_story.py" \
+        --base-url "$BCS_API_BASE_URL" --human "$BCS_MOCK_USER_ID" || result=$?
+    assert_eq "chat A2A gray policy operator journey" "$result" "0"
+}
+
+E2E_TESTS_STORIES+=(story_chat_a2a_gray_policy)
 
 # Keep isolated Worker coverage in the BCS story phase, so both split and
 # standalone coverage runs finish this producer before aggregating profiles.

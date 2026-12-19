@@ -73,7 +73,10 @@ test('an empty roster renders a prompt instead of crashing', () => {
     />,
   );
   expect(screen.getByText('还没有执行 Agent')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /添加 Agent/ })).toBeInTheDocument();
+  // The shortcut is labelled after what it does; the source menu above it is
+  // the 添加 Agent control, so this one must not read the same.
+  expect(screen.getByRole('button', { name: /空白创建/ })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /添加 Agent/ })).toBeNull();
 });
 
 const draft = (refs: AgentRefDraft[]): ComputeDraft => ({

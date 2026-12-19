@@ -33,6 +33,7 @@ fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: vec![TaskProgress {
+            trace_id: None,
             steps: 0,
             tid: Tid("s0042.session.task".into()),
             phase: TaskPhase::Running,
@@ -129,6 +130,7 @@ async fn stream_namespace_rejects_a_fork_and_an_unpublished_output_position() {
     request.candidate.last_event_id = Some(first);
     assert!(store.commit(request.clone()).await.is_err());
     let event = OutputEvent {
+        hop: Default::default(),
         id: first,
         tid: Tid("s0042.session.task".into()),
         body: OutputBody::Status { status: TaskStatus::Working, interactions: vec![] },
@@ -327,6 +329,12 @@ async fn unknown_commit_is_confirmed_by_identity_not_version() {
             .unwrap(),
         CommitResolution::Committed(_)
     ));
+    let mut replay = request.clone();
+    replay.candidate.tasks[0].trace_id = Some("different".into());
+    assert!(matches!(s.commit(replay.clone()).await.unwrap(), CommitOutcome::AlreadyCommitted(_)));
+    assert_eq!(s.load(&sid()).await.unwrap().unwrap().checkpoint, request.candidate);
+    replay.candidate.tasks[0].steps += 1;
+    assert_eq!(s.commit(replay).await.unwrap(), CommitOutcome::ContentConflict);
     assert_eq!(
         s.resolve_commit(
             &request.owner,

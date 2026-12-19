@@ -32,6 +32,20 @@ class BotRepository(Protocol):
     """
 
     @abstractmethod
+    def list_for_bot_pagination(
+        self, user_id: str, *, bot_id: str | None = None,
+        owner_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Complete live owner/collaborator metadata in the current tenant/env.
+
+        Deduplicate immutable Bot PK; order creation descending (null last),
+        then PK ascending. Optional exact business ID/current owner filters
+        restrict the SQL query, not a post-fetch single-Bot filter. No runtime
+        enrichment or silent truncation; metadata failures propagate.
+        """
+        ...
+
+    @abstractmethod
     def insert(self, bot_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new bot record."""
         ...
@@ -424,6 +438,19 @@ class BotRepository(Protocol):
     @abstractmethod
     def soft_delete_by_owner(self, bot_id: str, owner_id: str) -> bool:
         """Soft delete a bot by bot_id and owner_id."""
+        ...
+
+    @abstractmethod
+    def get_by_id_including_soft_deleted(self, bot_id: str) -> Optional[Dict[str, Any]]:
+        """Read one Bot row regardless of ``is_delete`` (teardown/reconcile only).
+
+        The ordinary lookups all filter ``is_delete == 0``, so post-soft-delete
+        readers (accs retire revision — soft delete bumps the row's
+        ``gmt_modified`` to the delete moment, and that value must stay
+        re-readable for retries/reconcile) would read ``None``. Returns the
+        row dict, or ``None`` when no such bot_id exists in this env. Never
+        used for user-facing reads: a deleted row must not be treated as live.
+        """
         ...
 
     @abstractmethod

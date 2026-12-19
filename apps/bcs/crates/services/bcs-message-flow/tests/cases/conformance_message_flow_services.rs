@@ -6,7 +6,7 @@ use bcs_message_flow::{
     RedisBotRunContextStore,TrackedBotRunContext,
 };
 use bcs_test_support::{
-    NoopBotDeliveryPort, NoopBotRegistryCoreService, NoopFriendCoreService,
+    NoopBotDeliveryPort, NoopBotRegistryCoreService, NoopEdgeGrantRepo,
     NoopFrontendDeliveryPort, NoopFusionCoreService, NoopGroupCoreService,
     NoopGroupHistoryBotRequestPort, NoopRoutingCoreService,
 };
@@ -31,7 +31,8 @@ async fn a2a_chat_passes_application_contracts() {
         Arc::new(ChatRunStore::new()),
         30_000,
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
+        "dev".to_string(),
     );
 
     bcs_test_support::contract::application::a2a_chat_service_contract_tests(&svc).await;

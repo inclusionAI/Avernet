@@ -18,10 +18,9 @@ from qdrant_client.models import (
     Distance,
     VectorParams,
     Filter,
-    FieldCondition,
-    MatchValue,
-    MatchAny,
 )
+from search_core.api.models import PeerVisibilityFilter
+from search_core.providers.qdrant_filters import filter_conditions
 from search_core.providers.storage_logging import (
     log_storage_event,
     log_storage_error,
@@ -288,7 +287,7 @@ class QdrantLocalVectorStore(QdrantMutations):
         query_vector: List[float],
         top_k: int = 10,
         filter: Optional[Dict[str, Any]] = None,
-        filters: Optional[Dict[str, Any]] = None,
+        filters: Dict[str, Any] | PeerVisibilityFilter | None = None,
         timeout: int | None = None,
     ) -> List[Dict[str, Any]]:
         """Search for similar vectors.
@@ -311,7 +310,9 @@ class QdrantLocalVectorStore(QdrantMutations):
             "Qdrant search collection=%s dimension=%d filter_count=%d",
             self.collection_name,
             len(query_vector),
-            len(effective_filter or {}),
+            len(effective_filter.common) + 1
+            if isinstance(effective_filter, PeerVisibilityFilter)
+            else len(effective_filter or {}),
         )
 
         # Check dimension mismatch
@@ -334,23 +335,8 @@ class QdrantLocalVectorStore(QdrantMutations):
 
         try:
             # Convert filter to Qdrant filter
-            qdrant_filter = None
-            if effective_filter:
-                conditions = []
-                for k, v in effective_filter.items():
-                    # Handle multi-value filters (e.g., availability=['protected', 'public'])
-                    if isinstance(v, list):
-                        # Phase 2.6.1: Use MatchAny for list values (OR condition)
-                        # MatchAny matches if the field value is ANY of the values in the list
-                        conditions.append(FieldCondition(key=k, match=MatchAny(any=v)))
-                    else:
-                        # Single value filter
-                        conditions.append(
-                            FieldCondition(key=k, match=MatchValue(value=v))
-                        )
-
-                if conditions:
-                    qdrant_filter = Filter(must=conditions)
+            conditions = filter_conditions(effective_filter)
+            qdrant_filter = Filter(must=conditions) if conditions else None
             # query_points is supported by the declared client dependency.
             # Backend failures must not turn into a successful empty result.
             results = self._client.query_points(

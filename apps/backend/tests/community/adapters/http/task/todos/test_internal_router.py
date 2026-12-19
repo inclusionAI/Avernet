@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from typing import Any
 
+import jwt
+import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute, _IncludedRouter
 from fastapi.testclient import TestClient
@@ -32,7 +35,11 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router imp
     router as public_template_router,
 )
 from agentclaw.community.adapters.http.task.router import router as task_router
+from agentclaw.community.adapters.http.task.todos.artifact_routes import (
+    router as artifact_router,
+)
 from agentclaw.community.adapters.http.task.todos.internal_router import router
+from agentclaw.community.api.task.todo_stage_service import TodoStageServiceProtocol
 from agentclaw.community.api.task.todo_template_capability_service import (
     TodoTemplateCapabilityServiceProtocol,
 )
@@ -40,7 +47,7 @@ from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
-from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.models import TodoPage, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
     EnsureProductColletResult,
     TodoDimaImportResult,
@@ -53,6 +60,10 @@ from agentclaw.community.core.task.todos.product_creation_models import (
 from agentclaw.community.core.task.todos.services.todo_template_capability_service import (
     TodoTemplateCapabilityService,
 )
+from agentclaw.community.utils.gateway_principal_config import (
+    init_principal_verifier_config,
+    reset_principal_verifier_config_cache,
+)
 
 _PUBLIC_PREFIX = "/openapi/v1/collaboration/tasks"
 _INTERNAL_PREFIX = "/api/v1/collaboration/tasks"
@@ -64,7 +75,66 @@ _PUBLIC_ROUTERS = (
     public_todo_router,
     public_todo_state_sync_router,
 )
+_EXECUTION_CREDENTIAL_READS = {
+    (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/source",
+        frozenset({"GET"}),
+    ),
+    (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/artifacts",
+        frozenset({"GET"}),
+    ),
+    (
+        "/api/v1/collaboration/tasks/todos/{todo_id}/artifacts/{artifact_id}/content",
+        frozenset({"GET"}),
+    ),
+}
 _NOW = datetime(2026, 11, 27, 8, 0, tzinfo=timezone.utc)
+_AGENT_USER = "149844"
+_PRINCIPAL_KEY = "todo-internal-route-shared-secret-32-bytes"
+
+
+class _Secret:
+    secret_user = "gateway"
+
+    def __init__(self, value: str) -> None:
+        self.secret_value = value
+
+
+class _Resolver:
+    def get_secret(self, _secret_name: str) -> _Secret:
+        return _Secret(_PRINCIPAL_KEY)
+
+
+@pytest.fixture(autouse=True)
+def _principal_verifier():
+    init_principal_verifier_config(_Resolver(), "todo_internal_signing_key", strict=False)
+    yield
+    reset_principal_verifier_config_cache()
+
+
+def _agent_principal_token(user_id: str = _AGENT_USER) -> str:
+    now = int(time.time())
+    return jwt.encode(
+        {
+            "iss": "gateway",
+            "aud": "backend",
+            "iat": now,
+            "exp": now + 60,
+            "principals": [
+                {
+                    "type": "user",
+                    "subject": {
+                        "id": user_id,
+                        "username": "agent@example.test",
+                        "display_name": "Agent",
+                    },
+                }
+            ],
+        },
+        _PRINCIPAL_KEY,
+        algorithm="HS256",
+    )
 
 
 def _todo() -> TodoRecord:
@@ -99,9 +169,7 @@ class _RecordingProductCreationService:
         self.create_calls.append(kwargs)
         return _todo()
 
-    async def ensure_product_collet(
-        self, **_kwargs: Any
-    ) -> EnsureProductColletResult:
+    async def ensure_product_collet(self, **_kwargs: Any) -> EnsureProductColletResult:
         return EnsureProductColletResult(
             status=TodoProductColletStatus.NOT_APPLICABLE,
             todo=_todo(),
@@ -130,10 +198,11 @@ def _ordered_routes(routes, prefix: str = ""):
         if isinstance(route, _IncludedRouter):
             nested_prefix = prefix + route.include_context.prefix
             yield from _ordered_routes(route.original_router.routes, nested_prefix)
-            yield from _ordered_routes(route.original_router._low_priority_routes, nested_prefix)
+            yield from _ordered_routes(
+                route.original_router._low_priority_routes, nested_prefix
+            )
         elif isinstance(route, APIRoute):
             yield prefix + route.path, route
-
 
 
 def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
@@ -144,7 +213,7 @@ def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
         )
         for source in _PUBLIC_ROUTERS
         for route in _routes(source)
-    }
+    } - _EXECUTION_CREDENTIAL_READS
     actual = {
         (_INTERNAL_PREFIX + route.path, frozenset(route.methods or ()))
         for route in _routes(router)
@@ -156,6 +225,20 @@ def test_internal_routes_have_method_and_path_parity_with_public_todo_routes():
         "/api/v1/collaboration/tasks/bot-teams",
         frozenset({"POST"}),
     ) in actual
+
+
+def test_execution_credential_artifact_reads_are_not_login_mirrors():
+    login_mirror_routes = {
+        (_INTERNAL_PREFIX + route.path, frozenset(route.methods or ()))
+        for route in _routes(router)
+    }
+    artifact_routes = {
+        (route.path, frozenset(route.methods or ()))
+        for route in _routes(artifact_router)
+    }
+
+    assert _EXECUTION_CREDENTIAL_READS.isdisjoint(login_mirror_routes)
+    assert _EXECUTION_CREDENTIAL_READS <= artifact_routes
 
 
 def test_internal_support_routes_cover_todo_dependencies_outside_task_openapi():
@@ -192,6 +275,124 @@ def test_internal_todo_routes_are_registered_before_generic_task_id_read():
     assert exact_key in route_positions
     assert generic_key in route_positions
     assert route_positions[exact_key] < route_positions[generic_key]
+
+
+class _TodoReadService:
+    def __init__(self, *, todo: TodoRecord) -> None:
+        self.todo = todo
+        self.calls: dict[str, list[dict[str, Any]]] = {"list_todos": [], "get_todo": []}
+
+    def list_todos(self, **kwargs: Any) -> TodoPage:
+        self.calls["list_todos"].append(kwargs)
+        return TodoPage(total=1, items=(self.todo,))
+
+    def get_todo(self, **kwargs: Any) -> TodoRecord:
+        self.calls["get_todo"].append(kwargs)
+        return self.todo
+
+
+class _TodoStageReadService:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def can_cancel(self, **kwargs: Any) -> bool:
+        self.calls.append(kwargs)
+        return True
+
+
+def _agent_todo() -> TodoRecord:
+    todo = _todo()
+    return todo.__class__(
+        **{
+            **todo.__dict__,
+            "source_type": "dima",
+            "source_import_mode": "automatic",
+            "source_url": "https://dima.example.invalid/work-items/123",
+        }
+    )
+
+
+def _agent_todo_read_app(
+    todo: TodoRecord,
+    *,
+    todo_service: _TodoReadService,
+    stage_service: _TodoStageReadService,
+) -> FastAPI:
+    app = FastAPI()
+    app.include_router(router, prefix=_INTERNAL_PREFIX)
+    injector = Injector()
+    injector.binder.bind(TodoServiceProtocol, to=todo_service)
+    injector.binder.bind(TodoStageServiceProtocol, to=stage_service)
+    attach_injector(app, injector)
+    return app
+
+
+def test_internal_todo_list_read_uses_agent_principal_without_browser_login():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={"user_id": _AGENT_USER, "space_id": 107},
+            headers={"X-Avernet-Principal": _agent_principal_token()},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["items"][0]["source_url"] == (
+        "https://dima.example.invalid/work-items/123"
+    )
+    assert todo_service.calls["list_todos"][0]["actor_id"] == _AGENT_USER
+    assert stage_service.calls == []
+
+
+def test_internal_todo_detail_read_uses_agent_principal_without_browser_login():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1",
+            params={"user_id": _AGENT_USER},
+            headers={"X-Avernet-Principal": _agent_principal_token()},
+        )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["source_url"] == (
+        "https://dima.example.invalid/work-items/123"
+    )
+    assert todo_service.calls["get_todo"][0]["actor_id"] == _AGENT_USER
+    assert stage_service.calls[0]["todo_id"] == "todo_1"
+
+
+def test_internal_todo_agent_principal_read_rejects_missing_principal_without_login():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1",
+            params={"user_id": _AGENT_USER},
+        )
+
+    assert response.status_code == 401
+    assert todo_service.calls["get_todo"] == []
+    assert stage_service.calls == []
 
 
 def test_internal_capability_route_uses_login_identity_without_public_header():

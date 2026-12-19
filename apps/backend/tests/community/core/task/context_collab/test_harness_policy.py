@@ -51,7 +51,7 @@ def test_idle_thresholds_and_priority(status, seconds, expected):
     )
 
 
-@pytest.mark.parametrize("seconds", [1799, 1800, 1801])
+@pytest.mark.parametrize("seconds", [599, 600, 601])
 def test_missing_work_uses_strict_dispatch_age_not_recent_human_input(seconds):
     assert due_action(
         S.RUNNING,
@@ -59,7 +59,7 @@ def test_missing_work_uses_strict_dispatch_age_not_recent_human_input(seconds):
         state_entered_at=NOW - timedelta(seconds=seconds),
         last_human_at=NOW - timedelta(seconds=1),
         history_check=True,
-    ) is (K.MISSING_WORK_INTERVENTION if seconds > 1800 else None)
+    ) is (K.MISSING_WORK_INTERVENTION if seconds > 600 else None)
 
 
 @pytest.mark.parametrize("status", [S.CREATE, S.REVIEWING, S.RUN_FINISHED])

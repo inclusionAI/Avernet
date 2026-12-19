@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 from injector import inject
 
@@ -36,6 +37,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoProductRuntimeUnavailableError,
     TodoSourceAlreadyImportedError,
     TodoStateConflictError,
+    TodoTemplateNotFoundError,
     TodoTemplateStateConflictError,
     TodoTemplateValidationError,
 )
@@ -46,6 +48,7 @@ from agentclaw.community.core.task.todos.models import (
     MAX_DESCRIPTION_LENGTH,
     MAX_TITLE_LENGTH,
     TodoRecord,
+    TodoMode,
     TodoStatus,
 )
 from agentclaw.community.core.task.todos.product_creation_models import (
@@ -74,6 +77,7 @@ from agentclaw.community.core.task.todos.stage_models import (
 from agentclaw.community.core.task.todos.template_creation_protocol import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 
 _MAX_BOT_TEAM_ID_LENGTH = 64
 _MAX_BOT_TEAM_REVISION_ID_LENGTH = 64
@@ -105,18 +109,39 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         actor_id: str,
         title: str,
         description: str,
-        executor: TodoExecutorSelection,
+        executor: TodoExecutorSelection | None = None,
+        mode: TodoMode = TodoMode.MANUAL,
         owner: TodoOwnerInput,
         source: TodoSourceInput | None = None,
         env: str | None = None,
     ) -> TodoRecord:
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
+        if not isinstance(description, str):
+            raise ValidationError("description must be a string")
         normalized_description = self._text_allow_empty(
-            description,
+            normalize_todo_description(description),
             "description",
             MAX_DESCRIPTION_LENGTH,
         )
         normalized_owner = self._owner(owner)
+        try:
+            mode = TodoMode(mode)
+        except (ValueError, TypeError):
+            raise ValidationError("unsupported Todo mode") from None
+        if mode is TodoMode.PLATFORM_AUTO:
+            if executor is not None:
+                raise ValidationError("platform_auto cannot select an executor")
+            return self._todos.create_todo(
+                space_id=space_id,
+                actor_id=actor_id,
+                title=normalized_title,
+                description=normalized_description,
+                bot_id=None,
+                mode=mode,
+                owner=normalized_owner,
+                source=source,
+                env=env,
+            )
         executor_kind = self._executor_kind(executor)
 
         if executor_kind is TodoExecutorKind.BOT:
@@ -303,27 +328,31 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 status=TodoProductColletStatus.READY,
                 todo=todo,
             )
+        if todo.mode is TodoMode.PLATFORM_AUTO:
+            from .todo_platform_auto import ensure_platform_auto_collet
+
+            todo = await asyncio.to_thread(
+                self._todos.get_todo,
+                todo_id=normalized_todo_id,
+                actor_id=normalized_actor_id,
+                env=env,
+            )
+            return await ensure_platform_auto_collet(
+                self._product_profiles, self._repository, todo
+            )
         if not todo.template_id or not todo.template_version_id:
             return await self._ensure_single_bot_product_runtime(
                 todo=todo,
                 actor_id=normalized_actor_id,
             )
 
-        detail = await asyncio.to_thread(
-            self._bot_teams.get_bot_team,
-            bot_team_id=todo.template_id,
-            actor_id=normalized_actor_id,
-            env=env,
-        )
-        revision = next(
-            (
-                revision
-                for revision in detail.revisions
-                if revision.bot_team_revision_id == todo.template_version_id
-            ),
-            None,
-        )
-        if revision is None:
+        try:
+            revision = await asyncio.to_thread(
+                self._bot_teams.get_pinned_bot_team_revision,
+                bot_team_id=todo.template_id,
+                bot_team_revision_id=todo.template_version_id,
+            )
+        except TodoTemplateNotFoundError:
             return EnsureProductColletResult(
                 status=TodoProductColletStatus.INVALID_BINDING,
                 todo=todo,
@@ -355,8 +384,9 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
             )
 
+        runtime_todo = await self._project_todo_for_runtime(todo)
         content = build_product_collet_content(
-            todo=todo,
+            todo=runtime_todo,
         )
         try:
             with actor_context_scope(
@@ -399,6 +429,21 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         return EnsureProductColletResult(
             status=TodoProductColletStatus.READY,
             todo=bound,
+        )
+
+    async def _project_todo_for_runtime(self, todo: TodoRecord) -> TodoRecord:
+        """Load the source binding projection used by the runtime task text."""
+
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo.todo_id,
+        )
+        if source is None or not source.url:
+            return todo
+        return replace(
+            todo,
+            source_type=source.source_type,
+            source_url=source.url,
         )
 
     async def start_product_todo(
@@ -480,7 +525,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
                 error_code="product_runtime_unavailable",
             )
-        content = build_product_collet_content(todo=todo)
+        runtime_todo = await self._project_todo_for_runtime(todo)
+        content = build_product_collet_content(todo=runtime_todo)
         try:
             with actor_context_scope(context):
                 collet = await self._product_profiles.create_product_collet(

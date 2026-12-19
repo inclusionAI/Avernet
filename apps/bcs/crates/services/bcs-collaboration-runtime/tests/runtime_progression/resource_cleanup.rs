@@ -13,7 +13,7 @@ use super::{
     MemoryCollaborationStore,
     MemoryMessageRepo,
     NoopBotRegistryCoreService,
-    NoopFriendCoreService,
+    NoopEdgeGrantRepo,
     RecordingDelivery,
     SessionManagementService,
     SessionManagementWithRuntimeCleanup,
@@ -125,7 +125,7 @@ async fn deleting_group_aborts_active_state_machine_runs() {
     let group_management = Arc::new(GroupManagement::with_defaults(
         group,
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
     let service = GroupManagementWithRuntimeCleanup::new(group_management, runtime);
 
@@ -185,7 +185,7 @@ async fn retrying_deleted_group_cleanup_aborts_orphaned_active_runs() {
     let group_management = Arc::new(GroupManagement::with_defaults(
         group,
         Arc::new(NoopBotRegistryCoreService),
-        Arc::new(NoopFriendCoreService),
+        Arc::new(NoopEdgeGrantRepo),
     ));
     let service = GroupManagementWithRuntimeCleanup::new(group_management, runtime);
 

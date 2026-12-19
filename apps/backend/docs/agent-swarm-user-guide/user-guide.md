@@ -132,13 +132,18 @@ run's bot agents inherit it, so none of them waits for approval.
 
 ### 5.1 Submitting a run — `POST /runs`
 
-Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
+Request body (`SubmitRunDTO`, strict — unknown keys are `422`). At least one
+roster field is required; the three reference forms compose, inline `agents`
+does not:
 
 | Field | Type | Required | Constraints |
 | --- | --- | --- | --- |
 | `tenant` | string | ✅ | 1–64 chars |
 | `goal` | string | ✅ | ≤ 8,000 chars; what the orchestrator decomposes |
-| `agents` | array | ✅ | 1–64 entries (table below) |
+| `agents` | array | one roster form | 1–64 entries (table below); exclusive with `agent_refs` |
+| `agent_refs` | array | one roster form | Roster as stored-definition references; composes with `bot_refs` and `expert_refs` |
+| `bot_refs` | array | one roster form | Roster as existing-Bot references; composes with `expert_refs` and `agent_refs` |
+| `expert_refs` | array | one roster form | Roster as collaboration-square expert references; composes with `bot_refs` and `agent_refs` |
 | `provider` | enum | — | `default` \| `stub` \| `avernet` |
 | `model` | string | — | Run-level model override; **outranks** `options.model_name` |
 | `idempotency_key` | string | — | ≤ 190 chars; same key joins the same run |
@@ -146,10 +151,12 @@ Request body (`SubmitRunDTO`, strict — unknown keys are `422`):
 | `options` | object | — | Operational overrides (table below) |
 
 **`identity_bot_id` — the identity a run's Bot agents inherit.** A run whose
-`bot`-kind agents come from inline `agents` or `agent_refs` **must** name it: a
-bot agent cannot wait for its own approval, so it runs under an existing Bot's
-passport instead. An `llm`-only run needs none, and a value supplied there is
-ignored.
+`bot`-kind agents include any entry with no source of its own — inline `agents`,
+`agent_refs`, or `expert_refs` — **must** name it: such an agent cannot wait for
+its own approval, so it runs under an existing Bot's passport instead. An
+`llm`-only run needs none, and a value supplied there is ignored. In a mixed
+roster this applies as soon as one unsourced entry is present, even when
+`bot_refs` entries are also on the roster.
 
 An agent taken from an existing Bot (a `bot_refs` entry) needs no run-level
 value: it runs as the Bot it was exported from. A `bot_refs` entry may carry
@@ -157,9 +164,13 @@ its own `identity_bot_id` (≤ 64 chars) to point that agent at a different Bot;
 omitting it means "use the source Bot". Every distinct source a run would use is
 validated by the rules below, and a refusal names the agent it came from.
 
+An agent taken from an expert (an `expert_refs` entry) **does** need the
+run-level value: an expert has no source Bot, so there is nothing to inherit an
+identity from. An `expert_refs` entry never carries `identity_bot_id`.
+
 | Situation | Answer |
 | --- | --- |
-| A bot-kind run omits it and has no other source (inline or `agent_refs`) | `400` — the field is required |
+| A bot-kind run omits it and has no other source (inline, `agent_refs`, or `expert_refs`) | `400` — the field is required |
 | It names a Bot the caller does not own (including one that does not exist) | `422` — refused, and the Bot's passport is not consulted |
 | It names a Bot with no issued passport | `422` — issue a passport for it, or name another Bot |
 | The Bot's passport could not be resolved | `422` — retry; this is never a verdict on the Bot |
@@ -354,8 +365,10 @@ run keeps the version it actually used.
   version retire a row identically, so "no live version" is otherwise the only
   signal. A definition id with no row at all answers `404`.
 
-Submit a run by reference with `agent_refs`, or inline with `agents` — never
-both in one request:
+Submit a run by reference with `agent_refs`, with `bot_refs`, with
+`expert_refs`, or inline with `agents`. The three reference forms are
+independent roster *sources* and **may be combined in one submit**; inline
+`agents` is the one form that stands alone:
 
 ```json
 {
@@ -369,7 +382,62 @@ both in one request:
 A reference to a definition that is missing, deleted, or owned by someone else
 refuses the **whole** submission before any run is created.
 
+A submit carrying both `agents` and `agent_refs` is refused: both are documents
+the caller authors directly, and merging them would raise a naming question this
+surface does not answer. Supplying none of the four is also refused.
+
 The inline `agents` form is unchanged, field for field.
+
+### 5.2a Rosters from Bots and experts
+
+`bot_refs` and `expert_refs` are roster *sources*: they name an existing object,
+and the gateway produces that agent's configuration at submit. Both are
+snapshotted onto the run, so editing the source afterwards does not change a
+run already submitted.
+
+**Sources compose.** A run may name a Bot *and* an expert *and* stored
+definitions in the same submit; every referenced entry lands in one catalog:
+
+```json
+{
+  "tenant": "teamclaw",
+  "goal": "ship the release notes",
+  "bot_refs":    [{"bot_id": "…", "owner_id": "…", "alias": "executor"}],
+  "expert_refs": [{"expert_id": "code-reviewer", "alias": "reviewer"}],
+  "agent_refs":  [{"definition_id": "7c1e4b9a…", "alias": "writer"}]
+}
+```
+
+Catalog names must be distinct **across** the whole roster, not just within one
+source: a repeated name is refused before any run is created, because the
+orchestrator resolves spawns to catalog entries by name.
+
+```json
+{ "tenant": "teamclaw", "goal": "review this PR",
+  "expert_refs": [{"expert_id": "code-reviewer", "alias": "reviewer"}] }
+```
+
+An entry carries `expert_id` plus the usual `alias` / `role` / `instructions` /
+`engine` / `bot_type`. There is no `owner_id` — the expert catalogue is scoped
+by tenant, not by person — and no `identity_bot_id`, as above.
+
+**What an expert contributes.** Its identity files (`SOUL.md`, `IDENTITY.md`,
+`AGENTS.md` …) are folded, in the author's declared order, into one identity
+file named `AGENTS.md`, carried as **inline content**; the document declares no
+source at all. A bot created from it therefore fetches nothing: no repository,
+no object store, no source Bot. That differs from a `bot_refs` document, which
+is a *reference* to the source Bot and does depend on it.
+
+To see exactly what an expert would contribute before submitting, call
+`POST /openapi/v1/experts/{expert_id}/config-manifest/export`. It returns
+`{expert_id, document, warnings}` and writes nothing — the same contract as
+`POST /openapi/v1/bots/{bot_id}/config-manifest/export`, except the document is
+self-contained. The warnings name the expert's declared skills, MCP servers and
+workspace resources, none of which are carried.
+
+An expert reference is refused at submit, before any run exists, when the expert
+is not in the caller's scope (`404`), declares no identity, or exports past the
+manifest document limit (`422`).
 
 ## 6. Vocabulary
 

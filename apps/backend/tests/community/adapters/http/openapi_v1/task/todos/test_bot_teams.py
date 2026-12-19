@@ -54,6 +54,7 @@ def _definition(name: str = "Coding team") -> BotTeamDefinition:
                 bot_ids=("bot_developer", "bot_reviewer"),
                 approval_required=True,
                 completion_gate="代码已提交并通过验证",
+                stage_instruction="执行前先阅读需求文档。",
             ),
         ),
     )
@@ -70,6 +71,7 @@ def _payload(name: str = "Coding team") -> dict[str, Any]:
                 "bot_ids": ["bot_developer", "bot_reviewer"],
                 "approval_required": True,
                 "completion_gate": "代码已提交并通过验证",
+                "stage_instruction": "执行前先阅读需求文档。",
             }
         ],
     }
@@ -163,6 +165,9 @@ async def test_create_bot_team_returns_product_contract_and_delegates() -> None:
         "bot_reviewer",
     ]
     assert result.data.revisions[0].nodes[0].completion_gate == "代码已提交并通过验证"
+    assert (
+        result.data.revisions[0].nodes[0].stage_instruction == "执行前先阅读需求文档。"
+    )
     assert "template_id" not in result.data.model_dump()
     assert service.calls == [
         {

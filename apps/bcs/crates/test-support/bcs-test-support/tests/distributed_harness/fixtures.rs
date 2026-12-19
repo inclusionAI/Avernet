@@ -68,6 +68,7 @@ pub fn payload() -> Payload {
 
 pub fn input() -> InputEnvelope {
     InputEnvelope {
+        hop: Default::default(),
         schema_version: 1,
         sid: owner().sid,
         tid: Tid("task-a".into()),
@@ -160,6 +161,7 @@ pub fn checkpoint() -> Checkpoint {
         commit_seq: CommitSeq(8),
         consumed: Some(position()),
         tasks: vec![TaskProgress {
+            trace_id: None,
             steps: 0,
             tid: input().tid,
             phase: TaskPhase::Running,
@@ -232,6 +234,7 @@ pub fn spec() -> SessionSpec {
 pub fn dispatch_view() -> DispatchView {
     DispatchView {
         spec: DispatchSpec {
+            hop: Default::default(),
             schema_version: 1,
             sid: owner().sid,
             tid: input().tid,

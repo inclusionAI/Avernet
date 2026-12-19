@@ -34,6 +34,13 @@ export function failedServiceDeleteReason(bot: BotDomain) {
     : undefined;
 }
 
+/** OpenClaw 和两种 Coding 引擎复用同一预检流程；其他引擎保持原行为。 */
+const FILE_CHECK_ENGINES = new Set(['openclaw', 'aicoding', 'claude_code']);
+export function shouldSkipTrialPublishFileCheck(bot: BotDomain): boolean {
+  const engine = bot.runtime.engine?.trim().toLowerCase();
+  return !FILE_CHECK_ENGINES.has(engine ?? '');
+}
+
 export function botDeleteDisabledReason(bot: BotDomain, lockedByOther: boolean) {
   if (lockedByOther) return '该 Bot 正被他人编辑，暂时无法删除。';
   if (bot.actions.includes('delete')) return undefined;

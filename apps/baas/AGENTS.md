@@ -3,14 +3,14 @@
 Module guidance for the BaaS app (`apps/baas/`). In the Avernet repo this is
 the community edition (`src/secbaas/community/`); the internal OCB monorepo
 carries an enterprise overlay (`src/secbaas/enterprise/`) against the same
-app root. Product usage lives in `README.md`; this file covers architecture
+app root. Product usage lives in [README.md](README.md); this file covers architecture
 orientation.
 
 ## Read the ADRs before architecture work
 
 - `docs/adr/` is the authority for BaaS architecture **decisions** and their
   consequences. Start at its [`README.md`](docs/adr/README.md) index; the
-  current set is ADR-0001 … ADR-0019.
+  current set is ADR-0001 … ADR-0021.
 - Orientation set: ADR-0001 (layering and where code belongs), ADR-0003
   (the spi ↔ plugins seam for any new backend), ADR-0007 (how the two
   editions relate). ADR-0005/0004 before touching publish or lifecycle code;
@@ -31,8 +31,14 @@ orientation.
 Any hard-to-reverse BaaS decision — a new layering rule, protocol or state
 machine change, a new external seam, a change to the packaging split — gets
 an ADR **before** implementation, following the README recipe: next number is
-0020, use the seven required sections, and cite verified `## Evidence` paths
+0022, use the seven required sections, and cite verified `## Evidence` paths
 (code wins over prose).
+
+## Review instructions
+
+Read [REVIEW.md](REVIEW.md) for app-specific review checks; it adds to the
+repository-level [review instructions](../../REVIEW.md) and must not relax
+them.
 
 ## Two-edition rules
 
@@ -55,4 +61,7 @@ an ADR **before** implementation, following the README recipe: next number is
   (community tree; enterprise runtime code is under the same principle).
 - Contribute shared changes through the Avernet dev branch first; the
   internal monorepo consumes them and bumps its submodule pointer.
+
+For architecture changes, run `just test-arch` and read the affected [gate](tests/architecture/) and its [frozen baseline](tests/architecture/architecture-baseline.json). Remove resolved exceptions and lower recorded size limits when shrinking an oversized file or function.
+
 For knowledge or architecture changes, read the [app knowledge standard](docs/agents/knowledge-standard.md), [architecture index](docs/arch/README.md), and [decision index](docs/adr/README.md).

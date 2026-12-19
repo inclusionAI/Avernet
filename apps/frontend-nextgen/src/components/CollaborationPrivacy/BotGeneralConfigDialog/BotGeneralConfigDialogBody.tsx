@@ -70,6 +70,8 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
   // 外部 Bot 由入口显式声明（绝不按 ID 猜测）：加载与可见性提交都走外部 PATCH 直改合同，无审批链路。
   const privacy = useCollaborationPrivacy({ fixedBotId: bot.id, isExternalBot });
   const targetBot = privacy.visibleBots[0];
+  // 桌面 Bot 不支持好友关系与好友会话：保留 Bot→Bot 协作配置，隐藏所有面向用户好友关系的入口。
+  const isDesktopBot = bot.deployment === 'local';
   // Coding Bot 按 AgentCoding 模板能力裁剪协作能力；未声明 BCN 时整个分组不渲染。
   const isAgentCodingBot = bot.runtime.isAgentCodingBot;
   const showCollaborationAbilitySettings = !isAgentCodingBot || bot.runtime.bcnEnabled === true;
@@ -100,8 +102,8 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
   const displayId = targetBot?.id ?? bot.id;
   const showPublishApproval =
     getCapabilities().getGeneralConfigPublishApprovalEnabled().value && bot.spaceKind === 'team';
-  // 分区仍仅团队空间渲染；开关仅服务 Bot 可用——个人 Bot 切到团队空间后无协作者语义，
-  // 禁用置关并提示原因，且不发审批配置请求（后端对非服务 Bot 拒绝）。
+  // 分区仍仅团队空间渲染；开关仅服务 Bot 可用——发布审批由服务 Bot 的发布链路消费，
+  // 非服务 Bot 即使有编辑者成员也不走该链路，禁用置关并提示原因，且不发审批配置请求。
   const publishApprovalEnabled = showPublishApproval && bot.serviceMode === 'service';
   const publishApproval = useBotPublishApproval(bot.id, bot.ownerId, publishApprovalEnabled);
   // 公开风险检测进度与失败恢复入口仅在「对用户」行展示。
@@ -111,7 +113,7 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
     <PublishApprovalSettings
       checked={publishApproval.required}
       disabled={!publishApprovalEnabled}
-      notice={publishApprovalEnabled ? undefined : '个人 Bot 暂不支持协作者申请'}
+      notice={publishApprovalEnabled ? undefined : '发布审批仅服务 Bot 可配置'}
       loading={publishApproval.loading || publishApproval.updating}
       error={publishApproval.error}
       onChange={(checked) => void publishApproval.update(checked)}
@@ -127,7 +129,11 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
       <ModalContent size="xl">
         <ModalHeader>
           <ModalTitle>公开设置</ModalTitle>
-          <ModalDescription>管理该 Bot 在 BCN 网络中的协作状态及好友审批策略。</ModalDescription>
+          <ModalDescription>
+            {isDesktopBot
+              ? '管理该 Bot 在 BCN 网络中的协作状态。'
+              : '管理该 Bot 在 BCN 网络中的协作状态及好友审批策略。'}
+          </ModalDescription>
         </ModalHeader>
         {/* 身份带：全弹窗唯一填充面（bg-muted/40），锚定「这是哪个 Bot 的配置」；左缘与下方分区卡片内容对齐。 */}
         <div className="flex min-w-0 items-center gap-2.5 rounded-xl bg-muted/40 px-5 py-3">
@@ -191,22 +197,24 @@ export function BotGeneralConfigDialogBody(props: BotGeneralConfigDialogBodyProp
             <div className={sectionCardClass}>
               <BotVisibilitySettings
                 bot={targetBot}
-                showUserVisibility={!isExternalBot}
+                showUserVisibility={!isExternalBot && !isDesktopBot}
                 isExternalBot={isExternalBot}
                 userRiskStatus={isExternalBot ? undefined : userRiskStatus}
                 onEditPublication={privacy.openPublicationEditor}
                 onViewScope={privacy.openScopeViewer}
               />
             </div>
-            <div className={sectionCardClass}>
-              <FriendApprovalSettings
-                bot={targetBot}
-                onEditFriendApproval={privacy.openFriendEditor}
-                onViewFriendApprovalScope={privacy.openFriendScopeViewer}
-              />
-            </div>
+            {!isDesktopBot ? (
+              <div className={sectionCardClass}>
+                <FriendApprovalSettings
+                  bot={targetBot}
+                  onEditFriendApproval={privacy.openFriendEditor}
+                  onViewFriendApprovalScope={privacy.openFriendScopeViewer}
+                />
+              </div>
+            ) : null}
             {/* 仅 Owner 可见；好友名单读取、移除都使用已解析的协作身份 ID。 */}
-            {isOwner ? (
+            {isOwner && !isDesktopBot ? (
               <div className={sectionCardClass}>
                 <BotFriendListSettings botUuid={targetBot.id} />
               </div>

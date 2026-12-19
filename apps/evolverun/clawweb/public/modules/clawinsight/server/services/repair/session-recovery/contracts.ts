@@ -10,6 +10,8 @@ export type RecoveryRequest = {
   session_id?: string;
   trace_id?: string;
   fault_at_ms?: number;
+  /** Diagnosis completion, distinct from the original fault and Task admission times. */
+  diagnosed_at_ms?: number;
   delivery_key: string;
   diagnosis: string;
   error_location?: string;
@@ -68,7 +70,7 @@ export interface SessionRecoveryTaskApi extends SessionRecoveryApi {
 export interface SessionRecoveryAgentApi {
   readonly handleAisStatus: AisStatusHandler;
   verify(taskId: string, executionId: string, ticket: string, control?: boolean, forBootstrap?: boolean): Promise<RecoveryStoredTask>;
-  bootstrap(task: RecoveryStoredTask): Promise<unknown>;
+  bootstrap(task: RecoveryStoredTask, assessmentHint?: boolean): Promise<unknown>;
   heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string): Promise<unknown>;
   sessionRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
   trajectoryRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
@@ -101,6 +103,7 @@ export interface RecoveryLogger { log(result: RecoveryDeliveryLog): void }
 
 /** Service assembly contract; HTTP authentication belongs to the router adapter. */
 export type SessionRecoveryRuntime = {
+  relatedTasks?: Pick<import("./task-contracts.js").RecoveryTaskStore,"listForEvent">;
   service: SessionRecoveryApi;
   tasks?: SessionRecoveryTaskApi;
   agent?: SessionRecoveryAgentApi;

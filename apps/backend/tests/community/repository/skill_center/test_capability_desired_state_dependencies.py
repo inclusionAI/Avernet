@@ -9,6 +9,8 @@ from agentclaw.community.core.models.skill import (
     SkillSet,
     SkillSetSkill,
 )
+from agentclaw.community.core.models.skill_installation_source import SkillInstallationSourceKind
+from agentclaw.community.core.repository.implementations.skill_center.tables import skill_installations
 from agentclaw.community.core.models.mcp import (
     BotMCPConfig,
     BotMCPInstallation,
@@ -409,10 +411,11 @@ def test_excluding_a_default_member_releases_its_dependencies():
         session.flush()
         session.add_all([
             SkillSetSkill(skill_set_id=default.id, skill_id=skill.id, env="dev"),
-            BotSkillInstallation(
-                bot_id="bot", owner_id="owner", skill_id=skill.id, env="dev"
-            ),
         ])
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(skill.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default.id),
+        )
 
     excluded = repository.exclude_default_skill(
         set_id=str(default.id), skill_id=str(skill.id), **_DEFAULT_SCOPE
@@ -466,10 +469,11 @@ def test_center_default_exclusion_uses_published_version_dependencies():
                 skill_uuid=skill.skill_uuid,
                 env="dev",
             ),
-            BotSkillInstallation(
-                bot_id="bot", owner_id="owner", skill_id=skill.id, env="dev"
-            ),
         ])
+        skill_installations.install(
+            session, bot_id="bot", owner_id="owner", skill_id=int(skill.id), env="dev",
+            source_kind=SkillInstallationSourceKind.DEFAULT, source_set_id=int(default.id),
+        )
 
     excluded = repository.exclude_default_skill(
         set_id=str(default.id), skill_id=str(skill.id), **_DEFAULT_SCOPE

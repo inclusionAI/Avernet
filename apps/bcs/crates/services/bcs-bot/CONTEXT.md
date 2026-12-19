@@ -2,6 +2,35 @@
 
 ## Provides
 
+- [Chat target resolution](src/core/bot_delivery.rs) checks the current Bot,
+  Provider affiliation and downlink. `Legacy` skips Card reads and chooses
+  WebSocket or Provider webhook. `Gateway` selects the first JSONRPC 1.0
+  interface matching the configured HTTP or HTTPS origin and the target Bot by
+  [agent path or RPC tenant](../bcs-message-flow/CONTEXT.md#chat-gateway-routing).
+  A missing Card or interface
+  logs `agent_card_missing` or `bcn_http_interface_missing` with the Run, Bot,
+  scene and fallback transport. Store, affiliation and security errors propagate.
+  Queued sends retain the selected interface across Card changes.
+  `GatewayCancel` uses the same interface matching rules and uses the configured
+  per-Bot path when the Card no longer offers a match.
+  Default delivery and abort always select `Legacy`. A Card alone does
+  not establish ordinary transport availability.
+  Explicit Connector selection remains independent.
+
+- Gateway chat and explicit `resolve_connector_target` may use an active
+  Plugin's `bcs_bots` Provider ID and reference when the binding is absent.
+  A disabled binding rejects delivery. The Card's Bot, Provider and reference
+  must agree with the resolved identity. Frozen routes recheck current ownership.
+  This lookup confers no webhook or management privileges.
+- For Connector lookups, BotCore passes eligible URLs in Card order to the
+  [host selector](../../service-api/bcs-service-api/src/core/registry.rs).
+  It keeps the validated binding, tenant and streaming mode for the returned
+  index. A missing or out-of-range index stops resolution.
+- `agent_card` evaluates Card security requirements. `provider_downlink`
+  requires an enabled, nonblank `downlink_bcs_to_provider` credential even
+  for an anonymous Card. Missing business interfaces and authentication
+  failures stop resolution.
+
 - Delivery and abort do not infer WebSocket from a missing local Provider binding.
   A retained affiliation marker needs current, nondeleted Plugin metadata to select
   WebSocket. A missing Gateway route or missing metadata is an explicit error until
@@ -41,6 +70,10 @@ Provider admin and Human owner checks. Corrupt discovery config remains an error
   closed until composition wiring injects the control plane. Genuinely missing
   registry ids are skipped even when the entire semantic subset vanishes,
   returning an empty `Semantic` result without triggering name fallback.
+- In `/bots/discover`, exclude the requester and candidates outside the requested
+  visibility before checking friendship. The SQL store reads at most 100 remaining
+  IDs per batch (no query for zero IDs). Friendship-dependent filtering still runs
+  on the resulting live edges.
 - Bot onboarding, discovery, status, connectivity, and binding metadata behavior.
 - Application-facing orchestration around registry reads and writes.
 - Admin onboard (`BotOnboarding`) applies an optional `AvatarChange`
@@ -179,12 +212,10 @@ Core batches Card reads; discovery predicates identify nonmatching A2A Bots
 without loading their full payload or falling back to legacy capabilities.
 Cards are read from persistence, so refresh needs no duplicated query cache.
 Query/discovery orchestration is in application/bot_query.rs and bot_cards.rs.
-Refresh failure preserves the last validated Card for new sends and cancellation.
-New delivery interfaces derive from current egress/gRPC policy, without a saved
-route projection; availability uses the same pure selector.
-Affiliation, disabled binding/Provider/downlink and credential checks remain
-unchanged. Cancellation skips new extension negotiation and the outbound adapter
-uses the already-frozen Run endpoint/Task. No new database read or cache is added.
+Refresh failure preserves the last validated Card. Only the distributed
+Connector selects business interfaces. Ordinary Direct Chat can match the
+configured gateway. Cancellation resolves that Bot on the configured gateway
+and uses the saved Task ID. Default delivery skips Card lookup.
 Delivery targets project typed extension declarations with their required flag
 and full params. Core does not select an experimental draft/business profile;
 that interpretation belongs to the outbound protocol adapter. Invalid stored
@@ -264,3 +295,34 @@ undo a committed notification. The call site emits an allowlisted
 `agent_card.catalog_change_requested` observation (Bot/Provider/ref/revision and
 existing request ID). The port and queue still carry only resource identities;
 no tracing or transport context is required by Core.
+
+## Generated Card identity on ordinary profile writes
+
+The shared profile identity guard reads Card content through the bounded
+`A2aBotRepoPort::cards_for_bots` contract (one ID/one keyed query), not the
+native Provider-management `get` record. Generated Cards on unaffiliated Bots
+and binding-only legacy Bots therefore remain readable by ordinary onboarding
+and capability/profile updates. These writes preserve the stored Card/revision
+and nullable affiliation. Card-name and Provider-parent identity protections
+remain enforced; malformed Cards and database failures still propagate. Native
+Provider Card management admission is unchanged.
+
+## Generated Card registration replays
+
+W-before-P registration distinguishes an existing Bot from an already affiliated
+replay: a first attachment uses `attach_provider_bot` before publishing its
+replacement profile/Card, retaining its credential and initialized authority.
+That port rechecks affiliation policy and membership under its existing
+persistence boundary. Attachment errors propagate before Card writes; if the
+later profile write fails, affiliation remains committed and the error is
+returned. Retrying completes the Card update without reattaching or resetting
+authority. Affiliated replays do not rewrite Provider metadata or bindings.
+
+Generated Card replacement adds no display-name uniqueness check. It updates the
+requested Bot identity even when another registered Bot has the same display
+name; existing name checks in ordinary registration and restoration are unchanged.
+
+First attachment reuses the existing membership read and cached binding lookup
+plus the short affiliation transaction (three guard queries and one Bot update;
+Plugin mode adds no binding). Affiliated Card replacement adds no name query.
+No loop, new cache, retry, or network call is introduced inside that transaction.

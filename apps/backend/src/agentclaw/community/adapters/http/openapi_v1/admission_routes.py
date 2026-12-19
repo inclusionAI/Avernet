@@ -10,22 +10,15 @@ from .admission_task_routes import (
 
 _SPACE_SKILL_BASE = "/openapi/v1/bots/spaces/{space_id}/skills/{skill_id}"
 _SPACE_SKILL_PUBLICATION = f"{_SPACE_SKILL_BASE}/publications"
-#: Every public operation, keyed by ``(method, path)`` exactly as FastAPI
-#: reports it. Grouped by mode, with the reason each group has the mode it has.
-#:
-#: **This table has a counterpart at the edge.** The gateway's
-#: ``route_security`` (``apps/gateway/configs/application.yaml``) decides which
-#: identities are *resolvable* for a path; this decides which operations admit a
-#: machine caller once they arrive. Both must agree that a ``REFUSED`` operation
-#: still requires a human — an operation left open at both hops because someone
-#: edited only one is the hole the pair exists to prevent.
-#:
-#: The agreement is pinned on the gateway side
-#: (``tests/unit/core/authn/test_route_security.py``), because that is where the
-#: path matcher lives and a second implementation of "most specific" is exactly
-#: what ``gateway/core/paths/_pattern.py`` exists to prevent. Change ``REFUSED``
-#: here and that test is the one that will fail.
+_BOT_PUBLICATION = "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}"
+# Every public operation is keyed exactly as FastAPI reports ``(method, path)``.
+# Gateway route_security and this table must both require a human for REFUSED;
+# its route-security tests pin that agreement through the real path matcher.
 ADMISSION: dict[tuple[str, str], AdmissionMode] = {
+    # These user-driven operations forward the current Human's BCN identity.
+    ("GET", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): AdmissionMode.REFUSED,
+    ("POST", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings"): AdmissionMode.REFUSED,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}"): AdmissionMode.REFUSED,
     ("PATCH", "/openapi/v1/bots/{bot_id}/caller-instances/{caller_user_id}/token-expiry"): AdmissionMode.REFUSED,
     ("POST", "/openapi/v1/bots/service-envs/{bot_uuid}/env-teardown"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/service-envs/env-publish/{baas_publish_id}/progress"): AdmissionMode.OPEN,
@@ -140,6 +133,8 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "PUT",
         "/openapi/v1/bots/{bot_id}/engine/config",
     ): AdmissionMode.GRANT_CHECKED_OWN_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/file-count"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/build-ignore"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/startup-script",
@@ -251,6 +246,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/deactivate",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("PUT", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("DELETE", "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/clis/{cli_code}"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/clis/{cli_code}/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/skill-sets/{set_id}/mcps",
@@ -619,6 +618,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", f"{_BOT_PUBLICATION}/rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -627,6 +627,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "GET",
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/progress",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("GET", f"{_BOT_PUBLICATION}/can-rollback"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "DELETE",
         "/openapi/v1/bots/{bot_id}/lifecycle",
@@ -647,19 +648,12 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/restart",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/offline",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/offline"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/retry",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/scale"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/edit-lock",
@@ -771,8 +765,11 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/experts"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/categories"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/experts/{expert_id}"): AdmissionMode.OPEN,
+    ("POST", "/openapi/v1/experts/{expert_id}/config-manifest/export"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skills"): AdmissionMode.OPEN,
     ("GET", "/openapi/v1/bots/market/clis"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/availability"): AdmissionMode.OPEN,
+    ("GET", "/openapi/v1/bots/market/clis/{cli_code}"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/mcp-servers"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/skills"): AdmissionMode.OPEN,
     ("POST", "/openapi/v1/bots/market/skill-center/sync"): AdmissionMode.USER_GATED,
@@ -959,6 +956,10 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("GET", "/openapi/v1/bots/work-orders/{work_order_id}"): AdmissionMode.USER_GATED,
     (
         "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): AdmissionMode.USER_GATED,
+    (
+        "POST",
         "/openapi/v1/bots/work-orders/{work_order_id}/approval",
     ): AdmissionMode.USER_GATED,
     (
@@ -981,6 +982,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/work-order-notifications/{notification_id}/read",
     ): AdmissionMode.USER_GATED,
+    (("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/open")): AdmissionMode.USER_GATED,
     (
         "POST",
         "/openapi/v1/bots/work-order-notifications/read-all",

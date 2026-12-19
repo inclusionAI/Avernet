@@ -393,7 +393,7 @@ async fn admin_onboard_preserves_existing_name_and_summary_when_missing_or_empty
     );
 
     let result = service
-        .admin_onboard_bot(AdminBotOnboardCommand {
+        .admin_onboard_bot(AdminBotOnboardCommand { a2a_supported: false,
             bot_uuid: "target".to_string(),
             name: Some(String::new()),
             summary: None,
@@ -436,7 +436,7 @@ async fn first_admin_onboard_without_name_returns_error() {
     );
 
     let result = service
-        .admin_onboard_bot(AdminBotOnboardCommand {
+        .admin_onboard_bot(AdminBotOnboardCommand { a2a_supported: false,
             bot_uuid: "target".to_string(),
             name: None,
             summary: None,

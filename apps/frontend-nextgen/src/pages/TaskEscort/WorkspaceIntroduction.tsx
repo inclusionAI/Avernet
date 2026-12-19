@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui';
-import type { TaskEscortParityContext } from '@/domain/taskEscortParity/types';
+import type { TaskEscortParityContext, TaskEscortWorkflowSummary } from '@/domain/taskEscortParity/types';
 import {
   ArrowDown,
   ArrowLeft,
@@ -51,7 +51,7 @@ const steps = [
 ];
 
 /** A product introduction, not a synthetic dashboard or a source of workflow evidence. */
-export function WorkspaceIntroduction({ context }: { context: TaskEscortParityContext }) {
+export function WorkspaceIntroduction({ context, workflows }: { context: TaskEscortParityContext; workflows: TaskEscortWorkflowSummary[] }) {
   const titleId = useId();
   const benefitId = useId();
   const startId = useId();
@@ -168,7 +168,7 @@ export function WorkspaceIntroduction({ context }: { context: TaskEscortParityCo
         </ol>
       </section>
       {creationReady && openScope === creationScope && (
-        <WorkflowCreationDialog key={creationScope} context={context} onClose={() => setOpenScope(null)} />
+        <WorkflowCreationDialog key={creationScope} context={context} workflows={workflows} onClose={() => setOpenScope(null)} />
       )}
     </div>
   );

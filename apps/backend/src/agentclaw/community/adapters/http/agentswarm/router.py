@@ -57,7 +57,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     DefinitionManifestInvalid, DefinitionNameConflict, DefinitionRowConflict,
     AgentSwarmConfigError, AgentSwarmRunNotFoundError,
     GlobalRunLimitExceeded, IdentitySourceInvalid, IdentitySourceRequired,
-    QueueDepthExceeded, TenantRunLimitExceeded,
+    QueueDepthExceeded, TenantRunLimitExceeded, UserRunLimitExceeded,
     IDENTITY_SOURCE_NO_PASSPORT, IDENTITY_SOURCE_NOT_OWNED,
     IDENTITY_SOURCE_UNVERIFIED,
 )
@@ -86,6 +86,7 @@ from agentclaw.community.core.skill_center.skill_set_management_service_protocol
 from agentclaw.community.utils.env_utils import get_current_env
 from agentclaw.community.di import Injected
 from agentclaw.community.adapters.http.agentswarm.bot_refs import resolve_bot_refs
+from agentclaw.community.adapters.http.agentswarm.expert_refs import resolve_expert_refs
 from agentclaw.community.adapters.http.agentswarm.run_projections import (
     _GOAL_EXCERPT_CHARS, _goal_excerpt, _render_report, _to_detail_dto, _to_summary,
 )
@@ -131,6 +132,59 @@ TenantQuery = Annotated[
     str,
     Query(min_length=1, max_length=64, description="tenant scope for the run"),
 ]
+
+
+def _bot_name_resolver(request: Request, owner_id: str):
+    """A callable returning a source Bot's display name, or ``None``.
+
+    Read off the injector rather than declared as a handler parameter, for the
+    reason ``bot_refs._service`` records: the read is needed by one route, and
+    declaring it would make every harness bind a repository it never uses. A
+    deployment without the binding simply reports ids — the detail still
+    renders.
+    """
+    from agentclaw.community.core.repository.protocols.bot import BotRepository
+
+    injector = getattr(request.app.state, "injector", None)
+    if injector is None:
+        return lambda bot_id, bot_owner: None
+    try:
+        repo = injector.get(BotRepository)
+    except Exception:  # noqa: BLE001 — any resolution failure is "not wired"
+        return lambda bot_id, bot_owner: None
+
+    def resolve(bot_id: str, bot_owner: str | None) -> str | None:
+        # The provenance row pairs the id with its owner because a bot_id is not
+        # globally unique; reading by id alone could return another account's
+        # Bot and put the wrong name on this run.
+        try:
+            row = repo.get_by_id_and_owner(bot_id, bot_owner or owner_id)
+        except Exception:  # noqa: BLE001 — a name is best-effort, never fatal
+            return None
+        name = str((row or {}).get("bot_name") or "").strip()
+        return name or None
+
+    return resolve
+
+
+def _definition_name_resolver(svc, tenant: str, owner_id: str):
+    """A callable returning a stored definition's name, or ``None``.
+
+    Scoped to the caller exactly as roster resolution is, so a foreign id cannot
+    leak a name. A definition that was deleted after the run resolves to
+    ``None`` and the entry keeps reporting its id.
+    """
+
+    def resolve(definition_id) -> str | None:
+        try:
+            definition = svc.get_definition(definition_id, tenant, owner_id)
+        except Exception:  # noqa: BLE001 — a name is best-effort, never fatal
+            return None
+        if definition is None:
+            return None
+        return definition.name or None
+
+    return resolve
 
 
 def _owned_or_404(run, owner_id: str) -> None:
@@ -239,21 +293,50 @@ async def submit_run(
     wait: bool = Query(False, description="block until terminal and return the full run"),
 ) -> SubmitRunResponseDTO | RunSummaryDTO:
     tenant = (dto.tenant or "").strip()
+    # Every reference form is a roster *source*, so any combination of them may
+    # appear in one request — a Bot-sourced executor beside an expert-sourced
+    # reviewer is the ordinary case. Exporting happens here rather than in the
+    # service because export needs platform services the swarm core may not
+    # import (D17/D35). A refusal raises before the service is called, so a bad
+    # reference never creates a run.
+    #
+    # `agent_refs` is the exception: resolving it needs the definition
+    # repository the service owns, so it stays on the request and the service
+    # merges it with `agents` below. Inline `agents` cannot appear beside a
+    # reference form (the schema refuses `agents` + `agent_refs`, and presence of
+    # either reference array means `agents` was empty), so `exported` is the
+    # whole adapter-side roster.
+    exported = []
+    provenance = []
     if dto.bot_refs:
-        # Export each referenced Bot into an ordinary inline spec. This happens
-        # here rather than in the service because export needs platform services
-        # the swarm core may not import (D17/D35). A refusal raises before the
-        # service is called, so a bad reference never creates a run.
-        exported, provenance = await resolve_bot_refs(
+        bot_specs, bot_provenance = await resolve_bot_refs(
             dto.bot_refs,
             owner_id=user.staffId,
             request=request,
             tenant=tenant,
         )
-        dto = dto.model_copy(update={"agents": [], "bot_refs": []})
+        exported.extend(bot_specs)
+        provenance.extend(bot_provenance)
+    if dto.expert_refs:
+        # Exported into an ordinary inline spec — the same shape the Bot branch
+        # produces, with a self-contained document instead of a reference one.
+        # No provenance is carried: an expert is not addressed by (bot_id,
+        # owner_id), and the exported document already rides the run's catalog
+        # snapshot.
+        exported.extend(
+            resolve_expert_refs(
+                dto.expert_refs,
+                request=request,
+                tenant=tenant,
+            )
+        )
+    if exported or dto.bot_refs or dto.expert_refs:
+        dto = dto.model_copy(update={"agents": [], "bot_refs": [], "expert_refs": []})
         req = _to_domain(dto, user.staffId)
         req = dataclasses.replace(
-            req, agents=tuple(exported), bot_ref_provenance=tuple(provenance)
+            req,
+            agents=tuple(exported),
+            bot_ref_provenance=tuple(provenance),
         )
     else:
         req = _to_domain(dto, user.staffId)
@@ -268,6 +351,10 @@ async def submit_run(
     except TenantRunLimitExceeded:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
                action=AuditAction.SUBMIT_REJECTED, reason="tenant_limit")
+        raise
+    except UserRunLimitExceeded:
+        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+               action=AuditAction.SUBMIT_REJECTED, reason="user_limit")
         raise
     except GlobalRunLimitExceeded:
         _audit(audit_writer, tenant=tenant, actor=user.staffId,
@@ -307,6 +394,15 @@ async def submit_run(
             status_code=422,
             detail=str(exc),
         ) from exc
+    except ValueError as exc:
+        # Roster refusals raised by resolution — a duplicate catalog name, or a
+        # name too long to spawn. These are caller errors about the request, not
+        # server faults, so they answer 422 with their own explanation instead of
+        # surfacing as a 500. Before this, both fell through unhandled.
+        _audit(audit_writer, tenant=tenant, actor=user.staffId,
+               action=AuditAction.SUBMIT_REJECTED,
+               reason="roster_rejected")
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     _audit(audit_writer, tenant=tenant, actor=user.staffId,
            action=AuditAction.SUBMIT_ACCEPTED, run_id=run_id)
     return summary
@@ -392,12 +488,19 @@ async def run_detail(
     svc: AgentSwarmServiceDep,
     tenant: TenantQuery,
     user: CurrentUserDep,
+    request: Request,
 ) -> RunDetailDTO:
     from agentclaw.community.core.agentswarm.service.protocols import RunDetail
 
     detail: RunDetail | None = svc.get_run_detail(run_id, tenant)
     _owned_or_404(detail, user.staffId)
-    return _to_detail_dto(detail)
+    return _to_detail_dto(
+        detail,
+        resolve_bot_name=_bot_name_resolver(request, user.staffId),
+        resolve_definition_name=_definition_name_resolver(
+            svc, tenant, user.staffId,
+        ),
+    )
 
 
 @router.get("/runs/{run_id}/events")
@@ -545,6 +648,7 @@ def _identity_source_message(exc: IdentitySourceInvalid) -> str:
 
 def register_exception_handlers(app: FastAPI) -> FastAPI:
     app.add_exception_handler(TenantRunLimitExceeded, _tenant_limit_handler)
+    app.add_exception_handler(UserRunLimitExceeded, _user_limit_handler)
     app.add_exception_handler(GlobalRunLimitExceeded, _global_limit_handler)
     app.add_exception_handler(QueueDepthExceeded, _queue_depth_handler)
     app.add_exception_handler(AgentSwarmConfigError, _config_error_handler)
@@ -559,6 +663,16 @@ def _tenant_limit_handler(request: Request, exc: TenantRunLimitExceeded) -> JSON
         content={
             "error": "tenant_run_limit_exceeded",
             "tenant": exc.tenant,
+            "limit": exc.limit,
+        },
+    )
+
+
+def _user_limit_handler(request: Request, exc: UserRunLimitExceeded) -> JSONResponse:
+    return JSONResponse(
+        status_code=429,
+        content={
+            "error": "user_run_limit_exceeded",
             "limit": exc.limit,
         },
     )

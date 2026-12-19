@@ -391,14 +391,18 @@ def test_inventory_openapi_declares_restart_publish_action(client):
     assert "restart_publish" in schema["properties"]["actions"]["items"]["enum"]
 
 
-def test_inventory_openapi_reuses_edit_lock_contract(client):
+def test_inventory_openapi_separates_state_from_caller_standing(client):
+    from agentclaw.community.adapters.http.openapi_v1.service_publications.schemas import EditLock
+
     schemas = client.app.openapi()["components"]["schemas"]
 
     edit_lock = schemas["BotInventoryItem"]["properties"]["edit_lock"]
     assert {item.get("$ref") for item in edit_lock["anyOf"]} == {
-        "#/components/schemas/EditLock",
+        "#/components/schemas/EditLockState",
         None,
     }
+    assert "can_edit" not in schemas["EditLockState"]["properties"]
+    assert "can_edit" in EditLock.model_json_schema()["properties"]
 
 
 def test_list_inventory_filters_non_service_bots(client):

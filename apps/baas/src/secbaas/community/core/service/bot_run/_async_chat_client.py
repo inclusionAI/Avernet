@@ -32,10 +32,16 @@ from ._async_chat_client_transport import (
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
 from ._chat_errors import BotSessionError as BotSessionError
-from ._chat_errors import ChatRequestError
+from ._chat_errors import (
+    BotSessionRateLimitError,
+    ChatRequestError,
+    build_chat_request_error,
+    chat_request_error_chunk,
+)
 from ._chat_errors import NotConnectedError as NotConnectedError
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
+from ._stream_disconnect import disconnect_current_stream
 from ._ws_failure import WsErrorChunk, ack_error_code
 
 logger = get_logger("core-bot-run")
@@ -313,15 +319,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.ws_ack = None
-                    state.ws_error = None
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -359,20 +357,7 @@ class AsyncChatClient(AsyncChatEvents):
 
                 # 6. 检查是否以 error 状态终止（带上引擎侧真实错误，
                 #    否则上游 error 字段只剩 "error state" 外壳）
-                if state.state == "error":
-                    detail = (
-                        f", error={state.error_message}" if state.error_message else ""
-                    )
-                    error_code = None
-                    if state.ws_error is not None:
-                        error_code = state.ws_error.resolve_code(
-                            state.ws_ack, session_key
-                        )
-                    raise BotSessionError(
-                        f"session ended with error state: "
-                        f"session_key={session_key}{detail}",
-                        ws_error_code=error_code,
-                    )
+                self._raise_terminal_error(state, session_key)
 
                 return state.content, state.agent_payloads
 
@@ -387,6 +372,30 @@ class AsyncChatClient(AsyncChatEvents):
             # 8. 释放并发信号量
             if self._concurrency_sem is not None:
                 self._concurrency_sem.release()
+
+    @staticmethod
+    def _raise_terminal_error(state: SessionState, session_key: str) -> None:
+        if state.state == "error":
+            detail = f", error={state.error_message}" if state.error_message else ""
+            error_code = None
+            if state.ws_error is not None:
+                error_code = state.ws_error.resolve_code(state.ws_ack, session_key)
+            raise BotSessionError(
+                f"session ended with error state: session_key={session_key}{detail}",
+                ws_error_code=error_code,
+            )
+
+        if state.state == "aborted":
+            raise BotSessionError(
+                state.error_message or "aborted",
+                ws_error_code="BOT_RUN_ABORTED",
+            )
+
+        if state.state == "rate_limit":
+            raise BotSessionRateLimitError(
+                state.error_message or "rate limit",
+                ws_error_code=state.error_code or "LLM_CALL_RATE_LIMIT_EXCEEDED",
+            )
 
     async def chat_abort(
         self,
@@ -421,13 +430,7 @@ class AsyncChatClient(AsyncChatEvents):
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
     ) -> AsyncIterator[StreamChunk]:
-        """流式发送消息，逐 chunk 产出 StreamChunk。
-
-        与 send_message 相同的并发控制和 session 注册逻辑，
-        但不等 chat_complete Event，而是从 state.stream_queue 消费。
-
-        终止 chunk（type=final/error/agent_end）之后迭代器自然结束。
-        """
+        """Reserve the session through terminal output or direct-stream abort."""
         if session_key is None:
             session_key = f"{uuid.uuid4().hex}"
 
@@ -457,15 +460,7 @@ class AsyncChatClient(AsyncChatEvents):
                 trace_ctx = _capture_trace_context()
                 if session_key in self._sessions:
                     state = self._sessions[session_key]
-                    state.content = ""
-                    state.state = ""
-                    state.agent_payloads = []
-                    state.last_stream_is_assistant = False
-                    state.chat_complete.clear()
-                    state.agent_complete.clear()
-                    state.ws_ack = None
-                    state.ws_error = None
-                    state.trace_context = trace_ctx
+                    state.reset_turn(trace_ctx)
                 else:
                     state = SessionState(trace_context=trace_ctx)
                     self._sessions[session_key] = state
@@ -491,13 +486,7 @@ class AsyncChatClient(AsyncChatEvents):
                     )
                 except ChatRequestError as e:
                     state.chat_complete.set()
-                    content = f"chat.send failed: {e.error_code} - {e.error_message}"
-                    if e.ws_error_code is not None:
-                        yield WsErrorChunk(
-                            type="error", content=content, error_code=e.ws_error_code
-                        )
-                    else:
-                        yield StreamChunk(type="error", content=content)
+                    yield chat_request_error_chunk(e)
                     return
 
                 # 消费 stream_queue，逐 chunk 产出
@@ -513,6 +502,9 @@ class AsyncChatClient(AsyncChatEvents):
                         )
                     yield chunk
 
+            except asyncio.CancelledError:
+                await disconnect_current_stream()
+                raise
             finally:
                 async with self._condition:
                     self._active_sessions.discard(session_key)
@@ -647,7 +639,7 @@ class AsyncChatClient(AsyncChatEvents):
         total timeout（timeout）：整个流的最大持续时间（秒），None 表示不限制。
         超时后 yield error chunk 并结束流。
         """
-        terminal_types = {"final", "error"}
+        terminal_types = {"final", "error", "rate_limit", "aborted"}
         deadline = None
         if timeout:
             deadline = asyncio.get_event_loop().time() + timeout
@@ -716,22 +708,15 @@ class AsyncChatClient(AsyncChatEvents):
         )
 
         if not send_result.get("ok"):
-            raw_error = send_result.get("error")
-            error_payload = raw_error if isinstance(raw_error, dict) else {}
+            err = build_chat_request_error(send_result)
             logger.error(
                 "[%s] chat.send failed: session_key=%s, error_code=%s, error_message=%s",
                 caller_label,
                 session_key,
-                error_payload.get("code"),
-                error_payload.get("message"),
+                err.error_code,
+                err.error_message,
             )
-            raise ChatRequestError(
-                message=f"chat.send failed: {error_payload.get('code')} - {error_payload.get('message')}",
-                error_code=error_payload.get("code"),
-                error_message=error_payload.get("message"),
-                retryable=error_payload.get("retryable"),
-                ws_error_code=ack_error_code(send_result),
-            )
+            raise err
 
         logger.info(
             "[%s] Sent successfully: session_key=%s",

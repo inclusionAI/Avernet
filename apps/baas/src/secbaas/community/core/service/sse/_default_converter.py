@@ -132,12 +132,6 @@ def _transform_chunk(
         return {"event": "chat", "data": data}
 
     if ctype == "final":
-        # Rebuild `message` from the chunk's full text (content == the engine's
-        # message.content[].text on the BaaS side). BCS's relay path reads
-        # message.content[].text to decide relay + to route the final to the
-        # group, so an empty final would be skipped. For persistence BCS is in
-        # self-accumulate mode and flushes its own delta buffer, ignoring this
-        # message (no duplication). Deltas still carry only deltaText.
         data: dict[str, Any] = {"state": "final"}
         if chunk.content:
             data["message"] = {
@@ -145,32 +139,31 @@ def _transform_chunk(
                 "content": [{"type": "text", "text": chunk.content}],
                 "timestamp": int(time.time() * 1000),
             }
-        metadata = chunk.metadata or {}
-        _copy_present(metadata, data, ("stopReason", "usage"))
+        _copy_present(chunk.metadata or {}, data, ("stopReason", "usage"))
         return {"event": "chat", "data": data}
 
+    if ctype == "rate_limit":
+        reason = (chunk.metadata or {}).get("stopReason") or "rate_limit"
+        data = {
+            "state": "rate_limit",
+            "errorMessage": chunk.content or "",
+            "stopReason": reason,
+        }
+        return {"event": "chat", "data": data}
     if ctype == "error":
         data = {"state": "error", "errorMessage": chunk.content or "Unknown error"}
-        metadata = chunk.metadata or {}
-        _copy_present(metadata, data, ("errorKind",))
+        _copy_present(chunk.metadata or {}, data, ("errorKind",))
         return {"event": "chat", "data": data}
-
     if ctype == "aborted":
         data = {"state": "aborted"}
-        metadata = chunk.metadata or {}
-        _copy_present(metadata, data, ("stopReason",))
+        _copy_present(chunk.metadata or {}, data, ("stopReason",))
         return {"event": "chat", "data": data}
-
     if ctype == "agent":
         return _transform_agent(_agent_payload(chunk), engine)
-
     if ctype == "interaction":
         return _transform_interaction(chunk, run_id)
-
     if ctype == "heartbeat":
         return {"event": ": heartbeat", "data": {}}
-
-    # usage / unknown: no standalone SSE event.
     return None
 
 

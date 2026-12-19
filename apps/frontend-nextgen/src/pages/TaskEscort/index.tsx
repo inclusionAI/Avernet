@@ -40,7 +40,7 @@ export default function TaskEscortPage() {
         {!showIntroduction && <WorkspaceNavigation page={page} navigate={context.navigate} />}
         <div className="content-area">
           {showIntroduction ? (
-            <WorkspaceIntroduction context={context} />
+            <WorkspaceIntroduction context={context} workflows={workflows} />
           ) : (
             <div
               key={`${scope.key}:${page}`}

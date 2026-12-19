@@ -27,7 +27,7 @@ fn profile_update(
     domain: &str,
     avatar: AvatarChange,
 ) -> ExistingProfileUpdate {
-    ExistingProfileUpdate {
+    ExistingProfileUpdate { agent_card: None,
         capabilities: caps(name, summary, domain),
         avatar,
     }
@@ -55,7 +55,7 @@ fn profile_update_bound(
 ) -> ExistingProfileUpdate {
     let mut capabilities = caps(name, "binding contract summary", "binding-domain");
     capabilities.binding_channels = Some(bound);
-    ExistingProfileUpdate {
+    ExistingProfileUpdate { agent_card: None,
         capabilities,
         avatar,
     }

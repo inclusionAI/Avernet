@@ -58,6 +58,9 @@ pub struct BcsServerState {
     /// Runtime gray list controlling provider 2.0 SSE rollout by bot creator.
     pub provider_stream_gray_list: Arc<ProviderStreamGrayList>,
 
+    /// Application-layer admin service for `bcs-cli chat` A2A gray rollout.
+    pub chat_a2a_gray_admin: Option<Arc<dyn bcs_service_api::ChatA2aGrayAdminService>>,
+
     /// Host-mounted channel provider HTTP ingress routes.
     pub channel_http_ingress: Option<Arc<ChannelHttpIngressRegistry>>,
 
@@ -118,17 +121,18 @@ pub struct BcsServerState {
     /// integration tests seed strict sessions via this handle.
     pub auth_session_identity: Option<Arc<dyn bcs_auth_api::session::AuthSessionIdentityPort>>,
 
-    /// User-controlled outbound HTTP URL security policy.
-    pub outbound_url_guard: OutboundUrlGuard,
-
-    /// Process-local organization-admin invocation callback associations.
-    pub admin_invocation_runs: Arc<AdminInvocationStore>,
-
     /// Edge-permission ConnectService (real DB-backed impl in the production
     /// path; the real impl over in-memory repo ports in the in-memory/dev
     /// path). Injected into the HTTP adapter `HttpAppState` for the
     /// `/friends/*` connect endpoints.
     pub connect_service: Arc<dyn bcs_service_api::application::ConnectService>,
+
+    /// Registration-side active default profiles. Exposed at the composition
+    /// root so integration checks can compare them with Connect's edge refs.
+    pub permission_profiles: Arc<dyn bcs_service_api::port::repo::PermissionProfileRepoPort>,
+
+    /// Edge grants written by Connect, exposed for store-level integration checks.
+    pub edge_grants: Arc<dyn bcs_service_api::port::repo::EdgeGrantRepoPort>,
 
     /// Edge-permission AdmissionService (real DB-backed impl in the production
     /// path; Noop in the in-memory/dev path). Injected into the HTTP adapter
@@ -152,6 +156,7 @@ impl std::fmt::Debug for BcsServerState {
             .field("lifecycle", &"<LifecycleOrchestrator>")
             .field("provider_credentials", &"<ProviderCredentialRepoPort>")
             .field("provider_stream_gray_list", &"<ProviderStreamGrayList>")
+            .field("chat_a2a_gray_admin", &self.chat_a2a_gray_admin.is_some())
             .field("channel_http_ingress", &self.channel_http_ingress.is_some())
             .field("group_metrics_snapshot", &"<GroupMetricsSnapshotPort>")
             .field(
@@ -172,7 +177,6 @@ impl std::fmt::Debug for BcsServerState {
                 &"<InternalBotAttributesService>",
             )
             .field("group_session_secret_access", &"<SecretAccessPort>")
-            .field("outbound_url_guard", &self.outbound_url_guard)
             .field("connect_service", &"<ConnectService>")
             .field("admission_service", &"<AdmissionService>")
             .finish()
@@ -185,6 +189,8 @@ impl std::fmt::Debug for BcsServerState {
 /// of the public plugin contracts without adding private SDKs to this crate.
 #[derive(Clone, Default)]
 pub struct BcsServerExtensions {
+    /// The host supplies standard HTTP operations; BCS owns the monolith task lifecycle.
+    pub a2a_http: Option<Arc<dyn bcs_a2a_binding_api::delivery::HttpDeliveryPeer>>,
     /// Shared with separately assembled adapters; public bootstrap owns its sole worker.
     pub card_changes: Option<Arc<bcs_fusion::CardChangeQueue>>,
     pub auth_plugin_factories: Vec<AuthPluginFactory>,

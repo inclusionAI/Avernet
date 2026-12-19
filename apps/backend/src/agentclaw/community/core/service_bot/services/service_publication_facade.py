@@ -9,6 +9,8 @@ service.  That relation check is the IDOR boundary for publication identifiers.
 
 from __future__ import annotations
 
+from agentclaw.community.core.service_bot.services.publish_flow.publish_failure import project_failure
+
 import copy
 import json
 from collections.abc import Iterable
@@ -44,6 +46,7 @@ from agentclaw.community.core.devices.services.device_instance_service import (
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
 from agentclaw.community.core.bot_management.errors import BotAddressNotFoundError
+from agentclaw.community.core.repository.protocols.identity import UserListRepositoryProtocol
 from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
@@ -67,6 +70,8 @@ from agentclaw.community.core.service_bot.errors import (
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotPublishService,
 )
+from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import ServicePublicationFacadeRollbackMixin
+from agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin import ServicePublicationFacadeScaleMixin
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
     PublishStatusInvalidError,
@@ -76,13 +81,16 @@ from agentclaw.community.core.service_bot.services.baas_service import BaasServi
 from agentclaw.community.core.service_bot.services.publish_approval_service import (
     PublishApprovalService,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
+    progress_stage_order,
+)
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
 )
 from agentclaw.community.core.service_bot.types import (
-    PublishStage,
     can_reset_to_draft_from_records,
     can_upgrade_publication_from_records,
+    retreat_stage_for_status,
 )
 from agentclaw.community.plugin_api.service_bot_eval import (
     ServiceBotEvalContext,
@@ -97,6 +105,7 @@ _DEPLOYING = {
     PublishStatus.VALIDATE_PUB.value,
     PublishStatus.ONLINE_PUB.value,
 }
+
 @dataclass(frozen=True)
 class _ServiceEditLockInfo:
     """Public lock projection enriched with service-draft applicability."""
@@ -108,7 +117,7 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade:
+class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePublicationFacadeScaleMixin):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -123,6 +132,7 @@ class ServicePublicationFacade:
         bot_service: BotService,
         device_service: ServiceRuntimeDevicePort,
         eval_gate: ServiceBotEvalPlugin,
+        user_list_repo: UserListRepositoryProtocol | None = None,
     ) -> None:
         self._bot_repo = bot_repo
         self._publish_repo = publish_repo
@@ -134,6 +144,7 @@ class ServicePublicationFacade:
         self._bot_service = bot_service
         self._device_service = device_service
         self._eval_gate = eval_gate
+        self._user_list_repo = user_list_repo
 
     def _resolve_bot(
         self,
@@ -262,17 +273,13 @@ class ServicePublicationFacade:
             action, target = "restart_publish", "running"
         else:
             action, target = "publish_staging", "prestable"
+        failure = project_failure(record)
         return {
             "action": action,
             "target": target,
             "status": "failed" if status == PublishStatus.FAILED.value else "running",
-            # Raw BaaS/device failures may contain credentials, internal hosts or
-            # stack traces. Public callers get a stable message and use logs for detail.
-            "error_message": (
-                "Deployment failed; inspect Bot logs for details."
-                if status == PublishStatus.FAILED.value
-                else None
-            ),
+            "error_message": failure.message if failure else None,
+            "failure": failure.model_dump(mode="json") if failure else None,
             "started_at": record.gmt_modified,
             "finished_at": (
                 record.gmt_modified if status == PublishStatus.FAILED.value else None
@@ -788,6 +795,18 @@ class ServicePublicationFacade:
             acknowledgement["ext"] = result["ext"]
         return acknowledgement
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Retry the authorized publication's existing workflow, using the caller identity."""
+        _, publication, _ = self._resolve_publication(
+            bot_id, publication_id, actor_id=actor_id, owner_id=owner_id,
+        )
+        return self._flow_service.retry_failed_devices(
+            publication.id, operator=actor_id, max_manual_retries=max_manual_retries,
+        )
+
     def get_publish_progress(
         self,
         bot_id: str,
@@ -796,16 +815,12 @@ class ServicePublicationFacade:
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Return BaaS batched publish progress for one publication.
+        """Read-only BaaS publish progress for one publication.
 
-        Read-only: queries the BaaS publish-workflow progress and never advances
-        the publication. Resolves the BaaS publish workflow id from the
-        publication's ``ext["publish"][stage]`` slot (written by
-        ``PublishExtMixin.record_release_ext``), preferring the online-stage
-        workflow then falling back to verify. This intentionally differs from
-        ``_determine_sync_stage`` (used by the progress poll task), which only
-        resolves a stage during the narrow ``*_PUB`` wait states — the detail
-        page must serve any non-terminal publication regardless of wait state.
+        Stage is status-driven (``progress_stage_order``) so a verify-track
+        publication can't read an online workflow and vice-versa. Within a stage
+        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` to track a
+        restart in flight. No matching workflow id → 409.
         """
         _, publication, _ = self._resolve_publication(
             bot_id,
@@ -813,10 +828,14 @@ class ServicePublicationFacade:
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        publish_info = (publication.ext or {}).get("publish", {}) or {}
-        baas_publish_id = publish_info.get(PublishStage.ONLINE.value) or publish_info.get(
-            PublishStage.VERIFY.value
-        )
+        ext = publication.ext or {}
+        restart_info = ext.get("restart", {}) or {}
+        publish_info = ext.get("publish", {}) or {}
+        baas_publish_id = None
+        for stage in progress_stage_order(publication.status):
+            baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
+            if baas_publish_id:
+                break
         if not baas_publish_id:
             raise ServicePublicationConflictError(
                 "no BaaS publish workflow for this publication"
@@ -896,6 +915,11 @@ class ServicePublicationFacade:
             raise ServicePublicationStaleVersionError(reason)
         expected_ext = copy.deepcopy(record.ext)
         ext = copy.deepcopy(record.ext or {})
+        # 复位坑位:只清 publish/restart 中对应 stage(source_status=online_pub
+        # → online,否则 verify)的引用,防再推进时进度查询读老发布id;binding 保留。
+        stage = retreat_stage_for_status((record.ext or {}).get("source_status") or "")
+        ext.get("publish", {}).pop(stage, None)
+        ext.get("restart", {}).pop(stage, None)
         ext["source_status"] = ""
         try:
             updated = self._publish_service.update_publish_status_with_ext(

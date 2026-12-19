@@ -91,6 +91,7 @@ from agentclaw.community.plugins.community.agentswarm.host_chat import (
     ChatLegMixin, ChatTimeoutError, _CHAT_TIMEOUT_SECONDS,
     _DEFAULT_MAX_PLATFORM_WORKERS, _ZERO_CHECK_OPEN_API_TOKEN,
     chat_bridge_executor, set_chat_bridge_max_workers,
+    set_platform_bridge_max_workers,
     shutdown_chat_bridge,
 )
 from agentclaw.community.plugins.community.agentswarm.chat.base import (
@@ -314,6 +315,7 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         space_context: BusinessSpaceContextProtocol,
         baas_service: BaasService,
         max_platform_workers: int = _DEFAULT_MAX_PLATFORM_WORKERS,
+        max_platform_leg_workers: int | None = None,
         chat_timeout_seconds: float = _CHAT_TIMEOUT_SECONDS,
         chat_transport: ChatTransport | None = None,
         answer_judge_enabled: bool | None = None,
@@ -357,6 +359,11 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
             answer_judge_retry_timeout_seconds)
         self.answer_judge_max_retries = int(answer_judge_max_retries)
         set_chat_bridge_max_workers(max_platform_workers)
+        # The short legs (create/status/delete) get their own pool so a
+        # saturated chat bridge cannot starve bot creation. Deployments that
+        # do not set the limit inherit the bridge's own default.
+        if max_platform_leg_workers is not None:
+            set_platform_bridge_max_workers(max_platform_leg_workers)
 
     # ── chat ──────────────────────────────────────────────────────────────
 

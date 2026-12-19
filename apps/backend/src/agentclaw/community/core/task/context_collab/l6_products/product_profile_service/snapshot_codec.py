@@ -93,6 +93,11 @@ def encode_snapshot(snapshot: RuntimeSnapshot) -> str:
             "conditions": s.conditions,
             "review_required": s.review_required,
             **({"need_manual_review": True} if s.need_manual_review else {}),
+            **(
+                {"stage_instruction": s.stage_instruction}
+                if s.stage_instruction
+                else {}
+            ),
         }
         for s in snapshot.specs
     ]
@@ -147,8 +152,14 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
         shape(raw, {f.name for f in fields(ColletRollout)})
         stages = []
         for item in raw["stages"]:
-            shape(item, {f.name for f in fields(StageRollout)})
-            item = dict(item)
+            if type(item) is not dict:
+                raise Invalid("stored stage value must be an object")
+            field_names = {f.name for f in fields(StageRollout)}
+            if set(item) - field_names:
+                raise Invalid("unknown stored stage field")
+            if field_names - {"created_at", "updated_at"} - set(item):
+                raise Invalid("missing stored stage field")
+            item = {"created_at": "", "updated_at": "", **item}
             positive_id(item["stage_rollout_id"])
             item["status"] = StatusEnum(item["status"])
             item["artifacts"] = [Artifact.from_dict(a) for a in item["artifacts"]]
@@ -184,7 +195,12 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
     for item in data["specs"]:
         if type(item) is not dict:
             raise Invalid("stored stage spec must be an object")
-        item = {"review_required": False, "need_manual_review": False, **item}
+        item = {
+            "review_required": False,
+            "need_manual_review": False,
+            "stage_instruction": "",
+            **item,
+        }
         shape(item, {f.name for f in fields(CompiledStage)})
         specs.append(
             CompiledStage(
@@ -194,6 +210,7 @@ def decode_snapshot(value: str) -> RuntimeSnapshot:
                 tuple(item["conditions"]),
                 review_required=item["review_required"],
                 need_manual_review=item["need_manual_review"],
+                stage_instruction=item["stage_instruction"],
             )
         )
     snapshot = RuntimeSnapshot(

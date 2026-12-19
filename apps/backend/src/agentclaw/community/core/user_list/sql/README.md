@@ -33,3 +33,13 @@ and collisions that would violate the old three-column unique key. Preserve a
 backup, obtain approval for any record disposition, and restore compatible data and
 schema before re-enabling an old process. No automatic DELETE or DROP rollback is
 provided. Removing a rule affects future eligibility, not already-issued tokens.
+
+## `business_ext` column migration (`2026_12_11_bot_scale_business_ext.sql`)
+
+`2026_12_11_bot_scale_business_ext.sql` adds the nullable `business_ext VARCHAR(2048) NULL`
+column used by Bot-scoped allowlists (such as `user_list_type='service_bot_scale'`,
+`subject_type='bot'`, `entity_id='{bot_id}:{entity_id}'`, `business_ext='{"capacity": 32}'`).
+The column is nullable and does not participate in any index. Apply this offline DDL
+before deploying code that reads or writes `business_ext`. For application rollback,
+keep the nullable column in place rather than running `ALTER TABLE ... DROP COLUMN`;
+previous processes ignore the column safely.

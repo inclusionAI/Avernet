@@ -6,9 +6,7 @@
 //! - `follow` yields one item per event of the task, each with the cursor of
 //!   that event, from the shared per-session reader (plus a catch-up read for
 //!   a subscriber that starts behind it).
-//! - `list` pages the per-session task index written by admission.
 
-use crate::page;
 use crate::position::{self, START};
 use crate::readers::{Message, ReaderConfig, SessionReaders, Subscription};
 use async_trait::async_trait;
@@ -17,13 +15,12 @@ use bcs_dist_store::capability;
 use bcs_dist_store::codec::{decode_ev_entry, decode_json, ev_entry_tid, stream_id};
 use bcs_dist_store::error::from_read;
 use bcs_dist_store::layout::KeyLayout;
-use bcs_service_api::port::repo::distributed::common::{Page, PageRequest, StoreError};
+use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_service_api::port::repo::distributed::result::ResultStorePort;
 use bcs_service_api::port::repo::distributed::task_feed::*;
 use bcs_store_api::StoreCapability;
 use bcs_store_api::document::DocumentStorePlugin;
 use bcs_store_api::stream::{StreamEntry, StreamId, StreamStorePlugin};
-use bcs_store_api::zset::{ZSetRange, ZSetStorePlugin};
 use futures::StreamExt;
 use futures::stream::BoxStream;
 use std::collections::VecDeque;
@@ -36,9 +33,6 @@ use tokio::sync::broadcast::error::RecvError;
 /// Code of the error a subscriber gets when it reads too slowly; it resumes
 /// from its last cursor.
 pub const SUBSCRIBER_LAGGED: &str = "subscriber_lagged";
-
-/// Task snapshots read at once while listing.
-const LIST_READ_CONCURRENCY: usize = 8;
 
 /// Settings of the Gateway's readers.
 #[derive(Debug, Clone)]
@@ -70,7 +64,6 @@ impl GatewayStoreConfig {
 
 struct Shared {
     documents: Arc<dyn DocumentStorePlugin>,
-    zset: Arc<dyn ZSetStorePlugin>,
     stream: Arc<dyn StreamStorePlugin>,
     results: Arc<dyn ResultStorePort>,
     layout: KeyLayout,
@@ -84,10 +77,9 @@ pub struct StoreTaskReader {
 
 impl StoreTaskReader {
     /// Fails when a store lacks `DocumentCas` (the namespace `task` is created
-    /// and published in), `ZSet` or `Stream`.
+    /// and published in) or `Stream`.
     pub fn new(
         documents: Arc<dyn DocumentStorePlugin>,
-        zset: Arc<dyn ZSetStorePlugin>,
         stream: Arc<dyn StreamStorePlugin>,
         results: Arc<dyn ResultStorePort>,
         layout: KeyLayout,
@@ -95,7 +87,6 @@ impl StoreTaskReader {
     ) -> Result<Self, StoreError> {
         capability::require(&[
             (documents.as_ref(), StoreCapability::DocumentCas),
-            (zset.as_ref(), StoreCapability::ZSet),
             (stream.as_ref(), StoreCapability::Stream),
         ])?;
         if config.read_block.is_zero() {
@@ -113,7 +104,6 @@ impl StoreTaskReader {
         Ok(Self {
             shared: Arc::new(Shared {
                 documents,
-                zset,
                 stream,
                 results,
                 layout,
@@ -234,13 +224,6 @@ fn archived_view(record: FinalTaskRecord) -> TaskView {
     }
 }
 
-fn stored_view(stored: Stored) -> TaskView {
-    match stored {
-        Stored::Live(snapshot) => live_view(snapshot),
-        Stored::Archived(record) => archived_view(record),
-    }
-}
-
 fn invalid(code: &str) -> StoreError {
     StoreError::Invalid {
         code: code.to_owned(),
@@ -323,69 +306,13 @@ impl TaskReaderPort for StoreTaskReader {
         };
         futures::stream::unfold(follow, Follow::step).boxed()
     }
-
-    async fn list(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError> {
-        let shared = &self.shared;
-        let Some(sid) = &filter.sid else {
-            return Err(invalid("session_filter_required"));
-        };
-        let after = page.after.as_ref().map(page::decode).transpose()?;
-        let index = shared
-            .zset
-            .range(
-                &shared.layout.session_tasks(sid)?,
-                &ZSetRange {
-                    min: Bound::Unbounded,
-                    max: Bound::Unbounded,
-                    after,
-                    limit: page.limit,
-                },
-            )
-            .await
-            .map_err(|e| from_read(&e))?;
-        let next = (index.len() >= page.limit.get() as usize)
-            .then(|| index.last().map(page::encode))
-            .flatten();
-        let reads: Vec<_> = index
-            .iter()
-            .map(|entry| read_stored(shared.clone(), scope.clone(), Tid(entry.member.clone())))
-            .collect();
-        let stored: Vec<_> = futures::stream::iter(reads)
-            .buffered(LIST_READ_CONCURRENCY)
-            .collect()
-            .await;
-        let mut items = Vec::with_capacity(stored.len());
-        for task in stored {
-            // Absent: another scope's task, or expired with no final record.
-            let Some(view) = task?.map(stored_view) else {
-                continue;
-            };
-            if filter.statuses.is_empty() || filter.statuses.contains(&view.content.status) {
-                items.push(view);
-            }
-        }
-        Ok(Page { items, next })
-    }
-}
-
-async fn read_stored(
-    shared: Arc<Shared>,
-    scope: TaskScope,
-    tid: Tid,
-) -> Result<Option<Stored>, StoreError> {
-    shared.stored(&scope, &tid).await
 }
 
 struct Follow {
     shared: Arc<Shared>,
     scope: TaskScope,
     cursor: TaskCursor,
-    pending: VecDeque<OutputEvent>,
+    pending: VecDeque<(OutputEvent, Option<i64>)>,
     state: State,
 }
 
@@ -411,9 +338,11 @@ type Step = Option<(Result<FollowItem, StoreError>, Follow)>;
 impl Follow {
     async fn step(mut self) -> Step {
         loop {
-            if let Some(event) = self.pending.pop_front() {
+            if let Some((event, read_at_ms)) = self.pending.pop_front() {
                 let next = self.shared.cursor(&self.cursor.sid, &self.cursor.tid, stream_id(event.id));
                 let item = FollowItem::Events {
+                    read_at_ms,
+                    replay_through: None,
                     items: vec![event],
                     next,
                 };
@@ -454,15 +383,15 @@ impl Follow {
                             floor: upto,
                         },
                     };
-                    self.take(&entries, None);
+                    self.take(&entries, None, None);
                 }
                 State::Live {
                     mut subscription,
                     floor,
                 } => match subscription.rx.recv().await {
-                    Ok(Message::Entries(entries)) => {
+                    Ok(Message::Entries { entries, read_at_ms }) => {
                         let last = entries.last().map_or(floor, |entry| entry.id);
-                        self.take(&entries, Some(floor));
+                        self.take(&entries, Some(floor), Some(read_at_ms));
                         self.state = State::Live {
                             subscription,
                             floor: floor.max(last),
@@ -522,7 +451,7 @@ impl Follow {
     }
 
     /// Queues this task's events from `entries`, skipping ids at or below `floor`.
-    fn take(&mut self, entries: &[StreamEntry], floor: Option<StreamId>) {
+    fn take(&mut self, entries: &[StreamEntry], floor: Option<StreamId>, read_at_ms: Option<i64>) {
         for entry in entries {
             if floor.is_some_and(|floor| entry.id <= floor) {
                 continue;
@@ -531,7 +460,7 @@ impl Follow {
                 continue;
             }
             match decode_ev_entry(entry) {
-                Ok(event) => self.pending.push_back(event),
+                Ok(event) => self.pending.push_back((event, read_at_ms)),
                 // Not readable by this version: move on, don't forward.
                 Err(error) => tracing::warn!(?error, id = ?entry.id, "skipping undecodable ev entry"),
             }

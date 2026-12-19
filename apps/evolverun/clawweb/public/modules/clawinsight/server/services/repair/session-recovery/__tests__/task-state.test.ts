@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decideRecoveryPlan, observeRecovery, recoveryTaskResult, resumeRecoveryObservation, submitRecoveryPlan, terminateRecoveryTask } from "../task-state.js";
 import type { RecoveryPlan, RecoveryTaskState } from "../task-contracts.js";
-import { assertActionScope, engineActionScope } from "../action-scope.js";
+import { assertActionScope, engineActionScope } from "../../common/action-scope.js";
 
 function state(): RecoveryTaskState {
   return { schemaVersion: "session-recovery-task/v1", taskId: "SR-1", level: "approval", status: "running",
@@ -34,7 +34,7 @@ describe("session recovery business lifecycle", () => {
   });
   it("puts Owner cooperation in a complete plan and binds approval to its digest", () => {
     const planned = submitRecoveryPlan({ ...state(), phase: "plan" }, plan, 100);
-    expect(planned).toMatchObject({ status: "waiting_owner", ownerDeadlineAt: null, phase: "apply" });
+    expect(planned).toMatchObject({ status: "waiting_owner", ownerDeadlineAt: 100 + 24 * 3600000, phase: "apply" });
     expect(() => decideRecoveryPlan(planned, "stale-plan", true, 200)).toThrow();
     const approved = decideRecoveryPlan(planned, planned.plan!.digest, true, 200);
     expect(approved.plan!.approvedAt).toBe(200);

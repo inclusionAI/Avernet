@@ -2,7 +2,7 @@
 
 Distributed Relay retries do not own node preparation or dispatch.  This module
 only continues the already-created Bot conversation so the executor can finish
-its task-loop S1--S6 steps.  It intentionally keeps task id, node id, relay
+its current task-loop execution.  It intentionally keeps task id, node id, relay
 token, runtime mode, assignee and session identity unchanged.
 """
 
@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from agentclaw.community.core.task.domain.identity import (
     compose_bot_identity,
@@ -22,18 +23,29 @@ logger = logging.getLogger("task.harness.relay")
 
 
 RELAY_HARNESS_RESUME_PROMPT = (
-    "继续当前节点 task-loop。按 relay-execution-ledger.md 的统一 resume 入口"
-    "读取 S1 与本节点账本，遵守返回 decision，复用已完成成果直到协议收口。"
-    "不要新建任务、重新澄清或提交 execute；不要重放结果未知的业务操作。"
+    "继续当前节点 task-loop。这是同会话恢复消息，不是新任务；"
+    "按 [harness-resume] 身份块读取最新 task-loop Skill 并调用 context。"
+    "依据 accepted_execution_patch / accepted_plan_report 幂等继续；"
+    "不要新建任务、重新澄清，不要重放结果未知的业务操作。"
 )
 
 
-def relay_harness_resume_prompt(resume_step: str | None = None) -> str:
-    """Backend hints bound scope; the runtime ledger selects the exact action."""
-    if not resume_step:
-        return RELAY_HARNESS_RESUME_PROMPT
-    return f"{RELAY_HARNESS_RESUME_PROMPT} 后端恢复范围：{resume_step}（不覆盖账本精确阶段）。"
-
+def relay_harness_resume_prompt(
+    *,
+    task_id: str,
+    node_id: str,
+    relay_token: str,
+    backend_url: str,
+) -> str:
+    """Return the only machine-checked identity allowed by the resume branch."""
+    return (
+        f"{RELAY_HARNESS_RESUME_PROMPT}\n\n"
+        "[harness-resume]\n"
+        f"task_id={task_id}\n"
+        f"node_id={node_id}\n"
+        f"relay_token={relay_token}\n"
+        f"backend_url={backend_url}"
+    )
 
 
 class RelaySessionRecoveryError(RuntimeError):
@@ -61,20 +73,52 @@ class RelaySessionRecovery:
     it never authorizes a new group or dispatch.
     """
 
-    def __init__(self, *, bot: Any = None, bcs: Any = None, bot_tokens: Any = None):
+    def __init__(
+        self,
+        *,
+        bot: Any = None,
+        bcs: Any = None,
+        bot_tokens: Any = None,
+        backend_url: str,
+    ):
         self._bot = bot
         self._bcs = bcs
         self._bot_tokens = bot_tokens
+        self._backend_url = str(backend_url or "").strip()
+
+    def _resume_identity(self, node: TaskNode) -> tuple[str, str, str, str]:
+        props = getattr(node.run_info, "extend_props", {}) or {}
+        identity = {
+            "task_id": str(node.task_id or "").strip(),
+            "node_id": str(node.node_id or "").strip(),
+            "relay_token": str(props.get("relay_token") or "").strip(),
+            "backend_url": self._backend_url.rstrip("/"),
+        }
+        if not all(identity.values()):
+            raise RelaySessionPreconditionError(
+                "relay resume requires task_id, node_id, relay_token and backend_url"
+            )
+        parsed = urlsplit(identity["backend_url"])
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            raise RelaySessionPreconditionError(
+                "relay resume backend_url must be an http/https origin"
+            )
+        return (
+            identity["task_id"],
+            identity["node_id"],
+            identity["relay_token"],
+            identity["backend_url"],
+        )
 
     async def resume(
         self,
         node: TaskNode,
         *,
-        resume_step: str | None = None,
         abort_before_resume_run_id: str | None = None,
     ) -> RelayResumeResult:
         props = getattr(node.run_info, "extend_props", {}) or {}
         group_id = str(props.get("group_id") or "").strip()
+        task_id, node_id, relay_token, backend_url = self._resume_identity(node)
         session_id = str(props.get("session_id") or "").strip()
         if abort_before_resume_run_id and group_id:
             raise RelaySessionPreconditionError(
@@ -92,22 +136,36 @@ class RelaySessionRecovery:
             caller_bearer = await self._resolve_group_bearer(group_id, node)
             result = await self._bcs.send_session_chat(
                 session_id,
-                message=relay_harness_resume_prompt(resume_step),
+                message=relay_harness_resume_prompt(
+                    task_id=task_id,
+                    node_id=node_id,
+                    relay_token=relay_token,
+                    backend_url=backend_url,
+                ),
                 caller_bearer=caller_bearer,
             )
             admission = result.get("queue_admission")
             admitted = []
             if isinstance(admission, dict) and admission.get("message_id"):
-                admitted = [row for row in admission.get("deliveries", [])
-                            if isinstance(row, dict) and row.get("run_id")
-                            and result.get("driver_bot")
-                            and row.get("message_id") == admission["message_id"]
-                            and row.get("target_bot_id") == result.get("driver_bot")
-                            and row.get("status") in {"queued", "dispatching", "running", "unknown", "completed"}]
+                admitted = [
+                    row
+                    for row in admission.get("deliveries", [])
+                    if isinstance(row, dict)
+                    and row.get("run_id")
+                    and result.get("driver_bot")
+                    and row.get("message_id") == admission["message_id"]
+                    and row.get("target_bot_id") == result.get("driver_bot")
+                    and row.get("status")
+                    in {"queued", "dispatching", "running", "unknown", "completed"}
+                ]
                 if len(admitted) != 1:
-                    raise RelaySessionRecoveryError("resume queue did not admit the coordinator")
+                    raise RelaySessionRecoveryError(
+                        "resume queue did not admit the coordinator"
+                    )
             if not admitted and result.get("delivered") is False:
-                raise RelaySessionRecoveryError("existing group session did not accept resume")
+                raise RelaySessionRecoveryError(
+                    "existing group session did not accept resume"
+                )
             handle = str(
                 (admitted[0]["run_id"] if admitted else None)
                 or result.get("state_machine_run_id")
@@ -187,7 +245,12 @@ class RelaySessionRecovery:
 
         sent = await self._bot.send_message(
             bot_id=compose_bot_identity(assignee, props.get("assignee_owner_id")),
-            message=relay_harness_resume_prompt(resume_step),
+            message=relay_harness_resume_prompt(
+                task_id=task_id,
+                node_id=node_id,
+                relay_token=relay_token,
+                backend_url=backend_url,
+            ),
             metadata=metadata,
         )
         logger.info(

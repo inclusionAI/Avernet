@@ -31,7 +31,7 @@ task-cli 的命令、intake session 和 HTTP adapter 设计见 [`task-cli/design
 
 Bot 只消费一种 `TaskContext`，且只能由节点级 context API 返回：
 
-- 第一棒：`TaskService.execute()` 创建根节点并返回 `TaskOpResult(task_id, node_id)`，同时在 `extend_props.root_execution_instruction` 返回 Backend 生成的权威执行指令。正常任务由前端将该指令原样发送到用户确认任务的当前 Bot 会话；`benchmark_execute` 评测任务由 Backend 发送到同一个评测会话。
+- 第一棒：`TaskService.execute()` 创建根节点并返回 `TaskOpResult(task_id, node_id)`，同时在 `extend_props.root_execution_instruction` 返回 Backend 生成的权威执行指令，并在 `extend_props.relay_execution_context` 返回同一次根节点投影的结构化标识 `{task_id,node_id,relay_token,backend_url}`。正常任务由前端将该指令原样发送到用户确认任务的当前 Bot 会话；`benchmark_execute` 评测任务由 Backend 发送到同一个评测会话。创建侧如需生成交接文本，必须逐字段消费结构化 context，不得解析指令原文。
 - 后续棒：S5.5 创建下一节点时同事务登记待投递意图；当前棒 Skill 调用 S6 HTTP 派发，后台消费者在未投递时恢复。派发消息只携带下一节点的 `task_id` 与 `node_id`。
 - S1：Bot Runtime 以这两个标识调用节点级 context API，取得 `TaskContext`。
 - harness 恢复：使用已持有的同一对标识调用同一接口。
@@ -80,7 +80,7 @@ Bot 本地推理：
   -> CLI POST /start {session_id}
   -> P2 Backend 读取 CONFIRMED Result 并构造内部 TaskInfoRequest
   -> TaskService.execute(TaskInfoRequest)
-  -> 返回 TaskOpResult(task_id, node_id, root_execution_instruction)
+  -> 返回 TaskOpResult(task_id, node_id, extend_props.root_execution_instruction, extend_props.relay_execution_context)
   -> 正常任务 Frontend / benchmark 评测任务 Backend 将 root_execution_instruction 发送到当前 Bot 会话
   -> 首棒 S1 读取节点级 TaskContext
   -> S2 calculate_task_gaps
@@ -434,7 +434,13 @@ HTTP 请求体仅为 `{"session_id": "..."}`；Backend 应用层按认证用户�
     "extend_props": {
       "orchestration_mode": "relay",
       "root_node_id": "task-001",
-      "root_execution_instruction": "[task-execute]\\n..."
+      "root_execution_instruction": "[task-execute]\\n...",
+      "relay_execution_context": {
+        "task_id": "task-001",
+        "node_id": "task-001",
+        "relay_token": "generation-1",
+        "backend_url": "https://backend.example"
+      }
     }
   }
 }
@@ -467,12 +473,12 @@ Group 目标 -> root_node.run_info.run_mode == "coop_group"
 
 #### 处理函数
 
-`TaskService.execute()` 从已持久化根节点读取服务端生成的 `relay_token`，结合部署配置中的 `backend_url` 生成完整 `root_execution_instruction`，随 `TaskOpResult` 返回。转发方不得解释或重建协议，只把该指令隐藏附加到任务面板消息并发送给当前会话；正常任务转发方是前端，`benchmark_execute` 评测任务转发方是 Backend。根节点不调用 `TaskDispatcher.dispatch(root_node)` 或 `TaskRunner.start_run(root_node)`，避免创建新会话或触发权限兜底建群。`TaskInfoRequest` 仅用于创建任务，不能替代包含节点和执行事实的 `TaskContext`。
+`TaskService.execute()` 从同一次权威根节点投影读取服务端生成的 `relay_token`，结合部署配置中的 `backend_url` 生成完整 `root_execution_instruction` 和结构化 `relay_execution_context`，随 `TaskOpResult` 返回。二者共享同一 `task_id/node_id/relay_token/backend_url`；入口文本中的用户可控 `objective` 与 `instruction` 必须按 JSON string 编码成单值，禁止未转义换行或协议标记泄漏成额外协议行；任何消费者不得从用户可控的指令文本反解析标识，创建侧只消费 `relay_execution_context`。转发方不得解释或重建协议，只把该指令隐藏附加到任务面板消息并发送给当前会话；正常任务转发方是前端，`benchmark_execute` 评测任务转发方是 Backend。根节点不调用 `TaskDispatcher.dispatch(root_node)` 或 `TaskRunner.start_run(root_node)`，避免创建新会话或触发权限兜底建群。`TaskInfoRequest` 仅用于创建任务，不能替代包含节点和执行事实的 `TaskContext`。
 
 #### 输出对象
 
 ```python
-TaskOpResult；当前 Bot 收到 Backend 生成的 root_execution_instruction
+TaskOpResult；当前 Bot 收到 Backend 生成的 root_execution_instruction；创建侧可消费 relay_execution_context
 ```
 
 首棒不变量：
@@ -707,7 +713,7 @@ PLAN_RESULT(event=TaskNode, run_mode=bbs) + APPLIED -> target_node_id 非空且 
 PLAN_RESULT(event=TaskNode, run_mode=single_bot/coop_group) + APPLIED -> target_node_id 非空，可进入 S6
 ```
 
-`report` 是节点状态迁移，不是可任意追加的事件流：每次有效执行尝试的 `EXECUTION_RESULT` 和每个节点最终的 `PLAN_RESULT` 各只能接纳一次。Backend 在首派前生成 `relay_token`；只有开启新的执行代次并重新 prepare/dispatch 时才轮换该值。Relay 运行时无进展的 same-session harness 恢复不轮换 token，只在既有会话发送自然语言续跑消息。Bot 使用派发指令中的代次值调用节点级 context/report/dispatch，旧执行代次持旧值的迟到请求被拒绝。Relay Skill 只调用生产内网白名单保护的 `/api/v1/collaboration/tasks/**`，不携带用户或 Bot 认证凭证；`relay_token` 仅是节点执行代次栅栏，不是通用身份凭证。`event_id` 由 Bot 调用层为每个上报事件生成，同一 HTTP 请求重试必须复用；Backend 将事件 ID、规范化内容指纹和原 `TaskReportResult` 与图谱迁移同事务保存。相同事件重试返回原结果（包括 `target_node_id`），相同 ID 不同内容或同一阶段不同内容返回冲突；并发由图谱版本和唯一后继关系兜底。Relay 是 Skill 驱动执行，携带当前 `relay_token` 的新上报代表 Bot 侧最新执行事实，不以节点后台快照状态（例如 `HUNG`）拒绝；上报落地后的终态迁移以该事实为准。Bot 不生成 `relay_token`，也不传 graph_version、attempt 或自报身份；不修改 BaaS/OpenClaw 插件。
+`report` 是节点状态迁移，不是可任意追加的事件流：每次有效执行尝试的 `EXECUTION_RESULT` 和 `PLAN_RESULT` 各只能接纳一次。节点因 `waiting_for_user_input` 进入 `HUNG` 且尚无后继时，用户在同一会话的回复不新增协议：Bot 携带当前 `relay_token` 再次上报 `EXECUTION_RESULT` 即表示用户已回复，Backend 在接纳前把该节点重开为下一执行代次（`attempt + 1`，旧代次 `PLAN_RESULT` 回执归档保留），节点与图谱回到 `RUNNING`，之后按同一协议上报并收口；其它原因的 `HUNG` 不重开。用户回复开启的代次不计入 Harness 重试预算。Backend 在首派前生成 `relay_token`；只有开启新的执行代次并重新 prepare/dispatch 时才轮换该值。Relay 运行时无进展的 same-session harness 恢复不轮换 token，只在既有会话发送自然语言续跑消息。Bot 使用派发指令中的代次值调用节点级 context/report/dispatch，旧执行代次持旧值的迟到请求被拒绝。Relay Skill 只调用生产内网白名单保护的 `/api/v1/collaboration/tasks/**`，不携带用户或 Bot 认证凭证；`relay_token` 仅是节点执行代次栅栏，不是通用身份凭证。`event_id` 由 Bot 调用层为每个上报事件生成，同一 HTTP 请求重试必须复用；Backend 将事件 ID、规范化内容指纹和原 `TaskReportResult` 与图谱迁移同事务保存。相同事件重试返回原结果（包括 `target_node_id`），相同 ID 不同内容或同一阶段不同内容返回冲突；并发由图谱版本和唯一后继关系兜底。Relay 是 Skill 驱动执行，携带当前 `relay_token` 的新上报代表 Bot 侧最新执行事实，不以节点后台快照状态（例如 `HUNG`）拒绝；上报落地后的终态迁移以该事实为准。Bot 不生成 `relay_token`，也不传 graph_version、attempt 或自报身份；不修改 BaaS/OpenClaw 插件。
 
 `trace` 是使 Bot 本地推理过程在后端可观测的唯一补充载荷，不参与状态机分支。`EXECUTION_RESULT.trace` 必须按顺序覆盖 S1、S2、S3、S4a、S4b 的执行检查点；`PLAN_RESULT.trace` 必须按顺序覆盖 S5.1～S5.5 的检查点。`trace` 是通用上报接口长期保留的 HTTP 可选字段；分布式接力 Runtime 不要求构造或上报轨迹，正确性校验不依赖它。不提供时不写 Bot 步骤轨迹，服务端业务动作日志照常保留；一旦提供，`trace.steps` 必须存在，每个 step 必须是扁平七字段 `action_type/action_input/action_result/status_from/status_to/boost_reason/error_msg`，不允许 `step/status/detail` 旧结构或额外一级字段。`action_type` 直接使用该步骤的 S 码，不能使用 `execute/plan` 等旧事件名；`action_input` 只能是字符串或 `None`，记录该步骤输入，结构化内容必须序列化为 JSON 文本；`action_result` 必须是非空字符串，记录该步骤推理输出/产出摘要，且必须是可解析的 JSON object 字符串，包含非空 `status` 字段与至少一个实际输出字段；`completed/failed/ready/not_applicable` 等状态值只能作为 JSON 内的 `status` 字段；`boost_reason` 记录执行过程证据：为什么推进、为什么选择等等维度信息；`error_msg` 记录失败原因；`status_from/status_to` 记录本步骤前后节点状态。每个 `TaskReportTraceStep` 只包含该步骤的事实和必要摘要，不包含 `relay_token`、原始凭证或可被请求方伪造的图谱版本。Backend 在接纳报告时把每个 trace step 独立写入 `task_trajectory_events`；后续同事件的幂等重试不重复追加。trace 变化视作同一 `event_id` 的内容变化，服务端返回冲突。S6 由 dispatch API 的服务端动作日志和 dispatch 轨迹事件记录，不要求 Bot 事后补一条第三个 report 事件；S6 服务端记录同样沿用七字段语义，`action_result` 记录实际派发输出 JSON（包含 `status` 与派发结果字段），不是 delivered/failed 裸状态词，失败原因保存在 `error_msg`。
 
