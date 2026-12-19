@@ -9,6 +9,8 @@ remain in profile-specific composition roots. The moved Core
 helper classifies HTTP failures via the transport-neutral exception aliases
 re-exported from ``plugin_api.http_client`` (no ``httpx`` import in Core).
 """
+import logging
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -260,6 +262,47 @@ class TestFilterServers:
 
         assert len(t.calls) == 4
         assert [call.args[0] for call in sleep.call_args_list] == [1, 2, 4]
+
+    def test_no_active_devices_404_is_expected_steady_state(self, caplog):
+        # 404 NO_ACTIVE_DEVICES = bot 无活跃设备的稳态：白名单空投即满足期望
+        # 状态——成功返回、不重试、不产生 ERROR 级日志（CDO ONLINE_ERROR 误报根因）。
+        t = FakeTransport(
+            _resp(
+                404,
+                text='{"detail":{"error":"NO_ACTIVE_DEVICES","message":'
+                     '"No active devices found for bot: BOT-a9d0cbdb812a4bddb0df3b5ef01e7511"}}',
+            )
+        )
+        with patch("time.sleep") as sleep, \
+                caplog.at_level(logging.ERROR, logger="start"):
+            assert mcp_transport.filter_servers(t, [{"server_code": "a"}]) is True
+        assert len(t.calls) == 1
+        sleep.assert_not_called()
+        assert not [
+            r for r in caplog.records
+            if r.levelno >= logging.ERROR and "filter-servers" in r.getMessage()
+        ]
+
+    def test_no_active_devices_404_logs_expected_warning(self, caplog):
+        t = FakeTransport(_resp(404, text='{"detail":{"error":"NO_ACTIVE_DEVICES"}}'))
+        with caplog.at_level(logging.WARNING, logger="start"):
+            assert mcp_transport.filter_servers(t, []) is True
+        assert any(
+            r.levelno == logging.WARNING
+            and "no active devices" in r.getMessage()
+            and "expected steady state" in r.getMessage()
+            for r in caplog.records
+        )
+
+    def test_other_404_still_logs_error_and_fails(self, caplog):
+        # 回归护栏：非 NO_ACTIVE_DEVICES 的 404 维持失败 + ERROR 日志。
+        t = FakeTransport(_resp(404, text='{"detail":{"error":"OTHER"}}'))
+        with caplog.at_level(logging.ERROR, logger="start"):
+            assert mcp_transport.filter_servers(t, []) is False
+        assert any(
+            r.levelno >= logging.ERROR and "filter-servers error" in r.getMessage()
+            for r in caplog.records
+        )
 
     def test_request_error_returns_false(self):
         with patch("time.sleep"):
