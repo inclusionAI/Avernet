@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING
 
-import httpx
-
-from agentclaw.community.core.devices.errors import DeviceHeaderUpdateFailure, DeviceServiceError
+from agentclaw.community.core.devices.errors import (
+    DeviceHeaderUpdateFailure,
+    DeviceServiceError,
+    is_dead_device_connection_failure,
+    safe_baas_error_code,
+)
 from agentclaw.community.core.devices.models import AllocatedDevice
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
@@ -25,11 +27,6 @@ if TYPE_CHECKING:
 
 logger = get_logger()
 
-#: Machine-readable BaaS ``detail.error_code`` tokens safe to log. BaaS error
-#: payloads can echo submitted rule values, so summaries keep only this
-#: structured token — never exception text or response bodies.
-_BAAS_ERROR_CODE_TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-
 
 class BaasDeviceHeaderUpdateError(DeviceServiceError):
     """Internal failure surfaced by the BaaS header-update module."""
@@ -38,25 +35,15 @@ class BaasDeviceHeaderUpdateError(DeviceServiceError):
 class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
     """Bot-level fan-out failure summary, already logged by the batch loop."""
 
-
-def _safe_baas_error_code(failure: BaseException) -> str:
-    """Sanitized BaaS ``detail.error_code`` from a wrapped failure, or ``""``."""
-    cause: BaseException | None = failure
-    for _ in range(8):
-        if isinstance(cause, httpx.HTTPStatusError):
-            try:
-                detail = (cause.response.json() or {}).get("detail")
-                if isinstance(detail, dict):
-                    code = str(detail.get("error_code") or "")
-                    if _BAAS_ERROR_CODE_TOKEN.fullmatch(code):
-                        return code
-            except Exception:
-                return ""
-            return ""
-        cause = getattr(cause, "__cause__", None)
-        if cause is None:
-            return ""
-    return ""
+    def __init__(
+        self,
+        message: str,
+        *,
+        sandbox_id: str,
+        all_dead_device_connection_failures: bool,
+    ) -> None:
+        super().__init__(message, sandbox_id=sandbox_id)
+        self.all_dead_device_connection_failures = all_dead_device_connection_failures
 
 
 class BaasDeviceHeaderUpdater:
@@ -183,12 +170,17 @@ class BaasDeviceHeaderUpdater:
             )
             return updated_devices
         except Exception as e:
-            # Controlled BaaS-side failure: every caller converts it to a
-            # per-binding warning and keeps a retryable failure response, so an
-            # ERROR here only fed the ONLINE_ERROR cascade (CDO 20261220). The
-            # bot-level batch summary is logged once by the loop below.
+            # The bot-level batch summary is already logged once by
+            # _update_bot_devices. For non-batch failures (single-device mode or
+            # device listing errors), log WARNING only when confirmed as
+            # dead-device 502 DEVICE_CONNECTION_FAILED; keep ERROR otherwise.
             if not isinstance(e, _BatchDeviceHeaderUpdateFailure):
-                logger.warning(
+                log_fn = (
+                    logger.warning
+                    if is_dead_device_connection_failure(e)
+                    else logger.error
+                )
+                log_fn(
                     f"[BaasDeviceHeaderUpdater.update] BaaS API error: "
                     f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}, error={e}"
                 )
@@ -251,6 +243,7 @@ class BaasDeviceHeaderUpdater:
         updated_devices: list[dict] = []
         failures: list[str] = []
         first_failure: DeviceHeaderUpdateFailure | None = None
+        all_dead_device_failures = True
         for physical_device in devices:
             paas_device_id = physical_device.get("provider_device_id")
             device_uuid = physical_device.get("device_uuid", "")
@@ -263,19 +256,18 @@ class BaasDeviceHeaderUpdater:
             try:
                 self._update_physical_device(device, paas_device_id, outbound_rule)
             except DeviceHeaderUpdateFailure as exc:
-                # Isolate one dead physical device: the remaining live devices
-                # must still receive this hot update (CDO 20261220: a dead
-                # ARCA sandbox aborted the loop, so live siblings never got
-                # the refreshed passport token). The batch still reports the
-                # failure via raise, keeping the retryable response contract;
-                # the log converges into one summary line instead of
-                # per-device ERROR cascades. COSEC: per-entry summaries keep
-                # only the structured error_code, never exception text.
+                # Isolate a failing physical device so remaining live siblings
+                # still receive this outbound-rule update. The batch still
+                # raises to preserve the caller's retryable failure contract;
+                # per-entry summaries keep only the structured error_code, never
+                # raw exception text or response bodies.
                 if first_failure is None:
                     first_failure = exc
+                if not is_dead_device_connection_failure(exc):
+                    all_dead_device_failures = False
                 failures.append(
                     f"paas_device_id={paas_device_id} error_type={type(exc).__name__} "
-                    f"error_code={_safe_baas_error_code(exc)}"
+                    f"error_code={safe_baas_error_code(exc)}"
                 )
                 continue
             updated_devices.append(
@@ -292,7 +284,8 @@ class BaasDeviceHeaderUpdater:
         if not failures:
             return updated_devices
         summary = "; ".join(failures)
-        logger.warning(
+        log_fn = logger.warning if all_dead_device_failures else logger.error
+        log_fn(
             f"[BaasDeviceHeaderUpdater.update] device_batch_failures: "
             f"device_id={device.device_id}, bot_uuid={bot_uuid}, "
             f"failed={len(failures)}, updated={len(updated_devices)}, "
@@ -302,6 +295,7 @@ class BaasDeviceHeaderUpdater:
         raise _BatchDeviceHeaderUpdateFailure(
             f"{outcome} header 更新失败({len(failures)}/{len(devices)}): {summary}",
             sandbox_id=first_failure.sandbox_id if first_failure is not None else "",
+            all_dead_device_connection_failures=all_dead_device_failures,
         ) from first_failure
 
     def _update_physical_device(

@@ -68,6 +68,10 @@ from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
+from agentclaw.community.core.devices.errors import (
+    is_dead_device_connection_failure,
+    safe_baas_error_code,
+)
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -105,39 +109,6 @@ if TYPE_CHECKING:
     from agentclaw.community.core.common_config import CommonWhiteListService
 
 logger = get_logger()
-
-
-#: Machine-readable error-code tokens a BaaS ``detail.error_code`` may take in
-#: logs. BaaS error bodies can echo submitted rule values back (see the
-#: ``test_failed_update_preserves_exception_contract_and_safe_logs`` COSEC
-#: contract), so only this structured token is ever logged — never the body.
-_BAAS_ERROR_CODE_TOKEN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
-
-
-def _safe_baas_error_code(exc: Exception) -> str:
-    """Structured BaaS failure code for logs, or ``""`` when unavailable.
-
-    Walks the cause chain for an ``httpx.HTTPStatusError`` and returns the
-    sanitized ``detail.error_code`` (e.g. ``DEVICE_CONNECTION_FAILED``) so CDO
-    signatures split by real cause (CDO 20261220) without ever copying the
-    response body or free-form exception text into the log.
-    """
-    cause: BaseException | None = exc
-    for _ in range(8):
-        if isinstance(cause, httpx.HTTPStatusError):
-            try:
-                detail = (cause.response.json() or {}).get("detail")
-                if isinstance(detail, dict):
-                    code = str(detail.get("error_code") or "")
-                    if _BAAS_ERROR_CODE_TOKEN.fullmatch(code):
-                        return code
-            except Exception:
-                return ""
-            return ""
-        cause = getattr(cause, "__cause__", None)
-        if cause is None:
-            return ""
-    return ""
 
 
 ENGINE_DIR_MOUNT_WHITELIST_BUSINESS_CODE = "nas_mount"
@@ -3677,21 +3648,22 @@ class BaasService:  # pragma: no cover
             return True
 
         except Exception as exc:
-            # Controlled per-device failure: every caller converts and reports
-            # it upward (BaasServiceError / BaasDeviceHeaderUpdateError) with a
-            # retryable response, and the seam's sibling failure slugs
-            # (token_outbound_append_http_failed, caller_outbound_update_failed)
-            # are already WARNING. ERROR here fed 54k/3d of ONLINE_ERROR noise
-            # (CDO 20261220) collapsed into one undifferentiated signature, so
-            # classify as WARNING and keep the structured BaaS error_code for
-            # triage. COSEC: never log the raw body or exception text — BaaS
-            # error payloads can echo submitted rule values.
-            logger.warning(
+            # Downgrade to WARNING only for confirmed dead-device HTTP 502
+            # DEVICE_CONNECTION_FAILED responses; keep ERROR for all other HTTP
+            # 4xx/5xx, transport errors, business rejections, and unexpected
+            # exceptions. Never log the raw body or exception text — BaaS error
+            # payloads can echo submitted rule values.
+            log_fn = (
+                logger.warning
+                if is_dead_device_connection_failure(exc)
+                else logger.error
+            )
+            log_fn(
                 "baas_outbound_update_failed system=baas operation=update_device_outbound_rule "
                 "paas_device_id=%s mode=%s status_code=%s result_code=%s "
                 "error_type=%s error_code=%s duration_ms=%s",
                 paas_device_id, mode, status_code, result_code, type(exc).__name__,
-                _safe_baas_error_code(exc),
+                safe_baas_error_code(exc),
                 int((time.perf_counter() - started) * 1000),
             )
             if isinstance(exc, httpx.HTTPStatusError):

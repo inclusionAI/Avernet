@@ -103,6 +103,7 @@ from agentclaw.community.api.engine_config_service import EngineConfigServicePro
 from agentclaw.community.core.skill_center.factories import SkillSetServiceFactory
 from agentclaw.community.core.engine_runtime.stage import STAGE_DRAFT
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE, _get_engine_types
+from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
 from agentclaw.community.core.devices.services.device_context import (
     DeviceConnectionUnavailableError,
     DeviceNotBoundError,
@@ -1711,12 +1712,16 @@ async def refresh_bot_passport_token(
             data=None,
         )
     except BotServiceError as e:
-        # Controlled per-bot push failure (dead devices, binding data debt): the
-        # response below keeps the retryable-500 contract the provider relies
-        # on, and each binding failure is already collected as a warning
-        # upstream. Classify as WARNING like ClientDisconnect above so this
-        # hot-update seam stops feeding the ONLINE_ERROR cascade (CDO 20261220).
-        logger.warning(f"[bot_router.refresh_bot_passport_token] Bot service error: {e}")
+        # Downgrade to WARNING only when every underlying failure is a
+        # confirmed dead-device 502 DEVICE_CONNECTION_FAILED; keep ERROR for
+        # all other BaaS, SDK, or binding failures while preserving the
+        # retryable-500 callback contract.
+        log_fn = (
+            logger.warning
+            if is_dead_device_connection_failure(e)
+            else logger.error
+        )
+        log_fn(f"[bot_router.refresh_bot_passport_token] Bot service error: {e}")
         return ApiResponse(
             success=False,
             message=str(e),

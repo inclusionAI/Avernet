@@ -275,12 +275,10 @@ class TestBaasServiceHttpMethods:
         return response
 
     def test_update_device_outbound_rule_502_logs_warning_with_baas_error_code(self, monkeypatch):
-        """BaaS 502(DEVICE_CONNECTION_FAILED)按受控失败分类:WARNING 且保留 error_code。
+        """Confirmed dead-device 502 (DEVICE_CONNECTION_FAILED) logs WARNING with error_code.
 
-        线上 CDO(``baas_outbound_update_failed``, 3 天 1.8 万条)全部折叠在同一
-        ERROR 签名且丢失原因;上层已按 WARNING 收集并保持可重试响应,缝内 ERROR 只产生
-        噪音。降级后必须携带 BaaS ``detail.error_code`` 供 CDO 分诊;COSEC:响应体可能
-        回显规则值,日志只允许结构化 error_code,不允许原始 body。
+        Logs must carry the structured BaaS ``detail.error_code`` for triage
+        while never echoing raw response bodies or free-form exception text.
         """
         from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 
@@ -325,8 +323,8 @@ class TestBaasServiceHttpMethods:
         assert "Physical provider not connected" not in logged
         assert baas_body not in logged
 
-    def test_update_device_outbound_rule_transport_error_logs_warning_with_type(self, monkeypatch):
-        """非 HTTP 异常(传输断开等)同样按 WARNING 分类;COSEC 下不落异常文本。"""
+    def test_update_device_outbound_rule_transport_error_logs_error_with_type(self, monkeypatch):
+        """Transport errors (e.g. ConnectError) must remain ERROR and never leak exception text."""
         import httpx
 
         test_logger = MagicMock()
@@ -343,9 +341,9 @@ class TestBaasServiceHttpMethods:
         with pytest.raises(httpx.ConnectError):
             service.update_device_outbound_rule("ARCA-DEV-2@0", rule)
 
-        test_logger.error.assert_not_called()
+        test_logger.warning.assert_not_called()
         failure_calls = [
-            call for call in test_logger.warning.call_args_list
+            call for call in test_logger.error.call_args_list
             if call.args and "baas_outbound_update_failed" in str(call.args[0])
         ]
         assert len(failure_calls) == 1
@@ -354,6 +352,76 @@ class TestBaasServiceHttpMethods:
         assert "ConnectError" in logged
         # COSEC: 异常文本可能携带上游回显,不进日志。
         assert "connection refused by baas gateway" not in logged
+
+    @pytest.mark.parametrize(
+        ("status_code", "error_code"),
+        [
+            (500, "INTERNAL_SERVER_ERROR"),
+            (403, "FORBIDDEN"),
+            (502, "UPSTREAM_BAD_GATEWAY"),
+        ],
+    )
+    def test_update_device_outbound_rule_non_dead_http_errors_stay_error(
+        self, monkeypatch, status_code, error_code
+    ):
+        """Non-dead-device HTTP errors (500, 403, or non-DEVICE_CONNECTION_FAILED 502) stay ERROR."""
+        from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_service_module, "logger", test_logger)
+        service, http = _make_service()
+
+        baas_body = f'{{"detail":{{"error_code":"{error_code}","message":"sensitive-detail"}}}}'
+        http.set_response(
+            "put",
+            self._baas_http_error(
+                status_code,
+                baas_body,
+                detail={"error_code": error_code, "message": "sensitive-detail"},
+            ),
+        )
+        rule = MagicMock()
+        rule.header_operation_rules = []
+
+        with pytest.raises(BaasServiceError):
+            service.update_device_outbound_rule("ARCA-DEV-3@0", rule)
+
+        test_logger.warning.assert_not_called()
+        failure_calls = [
+            call for call in test_logger.error.call_args_list
+            if call.args and "baas_outbound_update_failed" in str(call.args[0])
+        ]
+        assert len(failure_calls) == 1
+        logged = " ".join(str(arg) for arg in failure_calls[0].args)
+        assert str(status_code) in logged
+        assert error_code in logged
+        assert "sensitive-detail" not in logged
+
+    def test_update_device_outbound_rule_unexpected_runtime_error_stays_error(self, monkeypatch):
+        """Unexpected runtime exceptions must remain ERROR."""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_service_module, "logger", test_logger)
+        service, http = _make_service()
+
+        def _boom(*args, **kwargs):
+            raise RuntimeError("unexpected failure")
+
+        http.set_override("put", _boom)
+        rule = MagicMock()
+        rule.header_operation_rules = []
+
+        with pytest.raises(RuntimeError):
+            service.update_device_outbound_rule("ARCA-DEV-4@0", rule)
+
+        test_logger.warning.assert_not_called()
+        failure_calls = [
+            call for call in test_logger.error.call_args_list
+            if call.args and "baas_outbound_update_failed" in str(call.args[0])
+        ]
+        assert len(failure_calls) == 1
+        logged = " ".join(str(arg) for arg in failure_calls[0].args)
+        assert "RuntimeError" in logged
+        assert "unexpected failure" not in logged
 
     def test_append_token_uses_exact_append_path_and_jit_header(self, monkeypatch):
         service, http = _make_service()
