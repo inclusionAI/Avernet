@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 import requests
@@ -15,6 +16,13 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 _RETAINED_SKILLS_DIR = ".retained-skills"
+
+# Retry policy for OSS put_file / put_object when the remote end resets the
+# connection (RemoteDisconnected, ConnectionError, timeout, etc.).  The
+# storage plugin swallows transport errors and returns False, so callers
+# must implement their own retry.
+_OSS_PUT_MAX_RETRIES = 3
+_OSS_PUT_BACKOFF_BASE = 2.0  # seconds; exponential: 2, 4, 8 for 3 retries
 
 
 def _rsync_path_pattern(relative: Path) -> str:
@@ -399,13 +407,34 @@ class GitSyncStorageIO:
                 err = result.stderr.decode("utf-8", errors="replace")
                 raise RuntimeError(f"Tar creation failed: {err}")
 
-            # Upload to OSS (for VM download)
+            # Upload to OSS (for VM download) with retry on transient failures.
+            # RemoteDisconnected / ConnectionError are swallowed by the storage
+            # plugin (returns False), so the caller retries here.
             oss_path = self.config.oss_archive_path
-            logger.info(f"[GitSyncService] Uploading tar.gz to OSS: {oss_path}")
-            ok = self._oss_storage.put_file(oss_path, str(tar_output))
-            if not ok:
-                raise RuntimeError(f"OSS upload failed: {oss_path}")
-            logger.info(f"[GitSyncService] OSS upload complete: {oss_path}")
+            last_err: str | None = None
+            for attempt in range(1 + _OSS_PUT_MAX_RETRIES):
+                logger.info(
+                    "[GitSyncService] Uploading tar.gz to OSS: %s (attempt %d/%d)",
+                    oss_path, attempt + 1, 1 + _OSS_PUT_MAX_RETRIES,
+                )
+                ok = self._oss_storage.put_file(oss_path, str(tar_output))
+                if ok:
+                    logger.info("[GitSyncService] OSS upload complete: %s", oss_path)
+                    break
+                last_err = f"OSS put_file returned False for {oss_path}"
+                if attempt < _OSS_PUT_MAX_RETRIES:
+                    backoff = _OSS_PUT_BACKOFF_BASE ** (attempt + 1)
+                    logger.warning(
+                        "[GitSyncService] OSS upload attempt %d/%d failed; "
+                        "retrying in %.1fs",
+                        attempt + 1, 1 + _OSS_PUT_MAX_RETRIES, backoff,
+                    )
+                    time.sleep(backoff)
+            else:
+                raise RuntimeError(
+                    f"OSS upload failed after {1 + _OSS_PUT_MAX_RETRIES} "
+                    f"attempts: {last_err}"
+                )
         finally:
             tar_output.unlink(missing_ok=True)
 
