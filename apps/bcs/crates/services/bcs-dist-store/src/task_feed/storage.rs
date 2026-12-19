@@ -194,6 +194,37 @@ impl StoreTaskFeed {
             .map(|stored| stored.event)
             .collect())
     }
+    fn page_count(&self) -> Result<NonZeroU32, StoreError> {
+        // The plugin takes a count, not a byte limit. Use the maximum admitted
+        // wire event size to bound even its returned page before deserialization.
+        let count = self
+            .config
+            .page_entries
+            .min((self.config.page_bytes / MAX_ENTRY_BYTES).max(1) as u32);
+        NonZeroU32::new(count).ok_or_else(|| invalid("output_page_count"))
+    }
+    pub(super) async fn follow_page(
+        &self,
+        key: &str,
+        after: Option<EventId>,
+    ) -> Result<Vec<OutputEvent>, StoreError> {
+        let Some(block) = self.follow_block else {
+            return self.page(key, after, None).await;
+        };
+        let count = self.page_count()?;
+        let streams = [StreamRead { key: key.to_owned(), after: after.map(stream_id) }];
+        let options = ReadOptions { max_entries: count, block: Some(block) };
+        let batches = self.io(async {
+            self.stores.streams.read(&streams, options).await
+                .map_err(|error| crate::error::from_read(&error))
+        }).await?;
+        let [batch]: [StreamBatch; 1] = batches.try_into().map_err(|_| invalid("output_stream_batch"))?;
+        if batch.key != key {
+            return Err(invalid("output_stream_key"));
+        }
+        Ok(self.decode_page(batch.page, count, after, None)?
+            .into_iter().map(|stored| stored.event).collect())
+    }
     pub(super) async fn stored_page(
         &self,
         key: &str,
@@ -201,12 +232,7 @@ impl StoreTaskFeed {
         through: impl Into<Option<EventId>>,
     ) -> Result<Vec<StoredOutput>, StoreError> {
         let through = through.into();
-        // The plugin takes a count, not a byte limit. Use the maximum admitted
-        // wire event size to bound even its returned page before deserialization.
-        let count = self
-            .config
-            .page_entries
-            .min((self.config.page_bytes / MAX_ENTRY_BYTES).max(1) as u32);
+        let count = self.page_count()?;
         let page = self
             .io(async {
                 self.stores
@@ -217,14 +243,23 @@ impl StoreTaskFeed {
                             .map(|id| Bound::Excluded(stream_id(id)))
                             .unwrap_or(Bound::Unbounded),
                         through.map(|id| Bound::Included(stream_id(id))).unwrap_or(Bound::Unbounded),
-                        NonZeroU32::new(count).ok_or_else(|| invalid("output_page_count"))?,
+                        count,
                         false,
                     )
                     .await
                     .map_err(|e| crate::error::from_read(&e))
             })
             .await?;
-        if page.entries.len() > count as usize {
+        self.decode_page(page, count, after, through)
+    }
+    fn decode_page(
+        &self,
+        page: StreamPage,
+        count: NonZeroU32,
+        after: Option<EventId>,
+        through: Option<EventId>,
+    ) -> Result<Vec<StoredOutput>, StoreError> {
+        if page.entries.len() > count.get() as usize {
             return Err(invalid("output_page_count"));
         }
         let mut bytes = 0usize;

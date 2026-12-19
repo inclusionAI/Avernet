@@ -35,14 +35,7 @@ impl StoreTaskFeed {
             }
             let result: Result<FollowItem, StoreError> = async {
                 if state.permit.is_none() {
-                    state.permit = Some(
-                        state
-                            .store
-                            .followers
-                            .clone()
-                            .try_acquire_owned()
-                            .map_err(|_| unavailable("follow_capacity"))?,
-                    );
+                    state.permit = Some(state.store.followers.acquire()?);
                 }
                 if state.task.is_none() {
                     let after = state.store.cursor_after(&state.cursor)?;
@@ -73,6 +66,9 @@ impl StoreTaskFeed {
                     .await
             }
             .await;
+            if matches!(result, Ok(FollowItem::Gap)) {
+                state.store.followers.gap();
+            }
             state.done = match &result {
                 Ok(FollowItem::Gap) | Err(_) => true,
                 Ok(FollowItem::Events { items, .. }) => items
@@ -118,15 +114,16 @@ impl StoreTaskFeed {
         cursor: &mut TaskCursor,
     ) -> Result<FollowItem, StoreError> {
         let (position, replay_through) = self.cursor_position(cursor)?;
+        let key = self.layout.ev(&cursor.sid)?;
         loop {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let events = self
-                .page(&self.layout.ev(&cursor.sid)?, position, None)
-                .await?;
+            let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
-                tokio::time::sleep(self.config.poll_interval).await;
+                if self.follow_block.is_none() {
+                    tokio::time::sleep(self.config.poll_interval).await;
+                }
                 continue;
             }
             let read_at_ms = Some(SystemClock.now().0);
