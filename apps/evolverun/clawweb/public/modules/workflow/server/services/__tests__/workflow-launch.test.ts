@@ -388,6 +388,51 @@ describe('default workflow YAML policy', () => {
   });
 });
 
+describe('explicitly disabled follow', () => {
+  // Frozen v1 hashes for the original launch key and a disabled follow of deploy #5.
+  // The same candidate must fail without a receipt and replay with one.
+  const launchHash = '8b313d7be8b4696c57a769c16db8567a94b78091e696559618cbd18ee9a5723d';
+  const candidateHash = '58dca4e0cd57b918977fe94d84598fa9de3cd4ef3d5280532b2c69457ac1757f';
+  const request = { ...input, ...digests, candidateHash };
+
+  beforeEach(async () => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 0, binding_revision = ${bindingRevision}, primary_release_id = NULL`);
+    await db.exec('UPDATE workflow_deploy_history SET is_active = (deploy_number = 5)');
+  });
+
+  it.each([undefined, false, true])('rejects new prepare and admit even with a valid old candidate (admitFollow=%s)', async admitFollow => {
+    const caller = { ...host, admitFollow };
+    await expect(service.prepare(caller, input)).rejects.toMatchObject({ status: 409, code: 'STABLE_BINDING_REQUIRED' });
+    await expect(service.admit(caller, request)).rejects.toMatchObject({ status: 409, code: 'LAUNCH_CANDIDATE_CHANGED' });
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+    expect(await db.query('SELECT flow_id FROM flow_runs')).toEqual([]);
+  });
+
+  it('reads, replays and binds a previously admitted disabled-follow receipt without granting another execution', async () => {
+    const admissionId = '3'.repeat(64);
+    const { specJson, ...publication } = release;
+    const descriptor = { ...identity, ...authority, ...publication, bindingRevision, commit,
+      specHash: createHash('sha256').update(specJson).digest('hex'), candidateHash, ...digests,
+      follow: { bindingEnabled: 0, activeId: releaseId, activeAction: 'deploy', activeDeployNumber: 5, fromDeployNumber: null } };
+    await db.exec(`INSERT INTO workflow_launch_admissions (launch_hash, request_hash, admission_id, descriptor_json)
+      VALUES (?, ?, ?, ?)`, [launchHash, input.requestHash, admissionId, JSON.stringify(descriptor)]);
+    const pending: LaunchReceipt = { kind: 'admitted', created: false, admissionId, releaseId, bindingRevision, flowId: null };
+    expect(await service.prepare(host, input)).toEqual(pending);
+    expect(await service.admit(host, request)).toEqual(pending);
+    await mirror(pending);
+    const binding = { ...input, admissionId, flowId };
+    const bound = { ...pending, flowId };
+    expect(await service.bind(host, binding)).toEqual(bound);
+    expect(await service.bind(host, binding)).toEqual(bound);
+    expect(await service.prepare(host, input)).toEqual(bound);
+    expect(await service.admit(host, request)).toEqual(bound);
+    expect(host.authorizeNew).not.toHaveBeenCalled();
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([{ admission_id: admissionId, descriptor_json: JSON.stringify(descriptor), flow_id: flowId }]);
+  });
+});
+
 describe('durable follow admissions', () => {
   const active = { ...release, releaseId: '9223372036854775806', deployNumber: 6, version: 18, tagName: 'deploy/invoice/#6' };
   const rollbackId = '9007199254740998';
@@ -416,24 +461,29 @@ describe('durable follow admissions', () => {
     expect(await stored()).toEqual([]);
   });
 
-  it('uses MySQL current reads for both the activation and original tag at admission, not at prepare', async () => {
+  it('uses MySQL current reads for the grant, activation and original tag at admission, not at prepare', async () => {
     await rollback();
+    const grants: string[] = [];
     const history: string[] = [];
     host.authorizeReceipt = async tx => {
       // Capture the MySQL query shape; only the backing in-memory DB omits the lock clause.
       Object.assign(tx, { dialect: mysqlDialect });
       const query = tx.query.bind(tx);
       vi.spyOn(tx, 'query').mockImplementation((sql, params) => {
+        if (sql.includes('FROM bot_workflow_permissions')) grants.push(sql);
         if (sql.includes('FROM workflow_deploy_history')) history.push(sql);
         return query(sql.replace(/ FOR UPDATE$/, ''), params);
       });
       return true;
     };
     const request = await prepared();
+    expect(grants).toEqual([expect.not.stringContaining('FOR UPDATE')]);
     expect(history).toHaveLength(2);
     expect(history.join(' ')).not.toContain('FOR UPDATE');
+    grants.length = 0;
     history.length = 0;
     expect(await service.admit(host, request)).toMatchObject({ created: true, releaseId });
+    expect(grants).toEqual([expect.stringMatching(/FOR UPDATE$/)]);
     expect(history).toEqual([expect.stringMatching(/is_active = 1 .*FOR UPDATE$/), expect.stringMatching(/tag_name = \? .*FOR UPDATE$/)]);
   });
 
@@ -498,16 +548,31 @@ describe('durable follow admissions', () => {
     expect(host.resolveCommit).not.toHaveBeenCalled();
   });
 
-  it.each([0, 1])('retains the real configured follow revision (enabled=%i) across a racing policy change', async enabled => {
-    await grantUpdate(`version_mode = 'follow', binding_enabled = ${enabled}, binding_revision = ${bindingRevision}`);
+  it.each([`version_mode = 'lock', binding_enabled = 1, primary_release_id = ${releaseId}, binding_revision = 42`,
+    'binding_enabled = 0'])('retains the admitted follow revision across a racing policy change: %s', async change => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 1, binding_revision = ${bindingRevision}`);
     const request = await prepared();
     const winner = await service.admit(host, request);
     expect(winner).toMatchObject({ created: true, releaseId: active.releaseId, bindingRevision });
-    await grantUpdate(`version_mode = 'lock', binding_enabled = 1, primary_release_id = ${releaseId}, binding_revision = 42`);
+    await grantUpdate(change);
     // Miss the winner in a repeatable-read snapshot, then observe the changed grant under lock.
     host.authorizeReceipt = async tx => { vi.spyOn(tx, 'query').mockResolvedValueOnce([]); return true; };
     expect(await service.admit(host, request)).toEqual({ ...winner, created: false });
     expect(await stored()).toHaveLength(1);
+  });
+
+  it('does not run a published release for a service follow skipped at first publication', async () => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 1, binding_revision = ${bindingRevision}`);
+    host.canFollowPublished = async () => true;
+    const request = await prepared();
+    host.canFollowPublished = async () => false;
+    await expect(service.prepare(host, input)).rejects.toMatchObject({ status: 409, code: 'STABLE_BINDING_REQUIRED' });
+    await expect(service.admit(host, request)).rejects.toMatchObject(stale);
+    expect(await stored()).toEqual([]);
+    host.canFollowPublished = async () => true;
+    const winner = await service.admit(host, request);
+    host.canFollowPublished = async () => false;
+    expect(await service.prepare(host, input)).toEqual({ ...winner, created: false });
   });
 
   it('fences follow vs lock and enabled vs disabled even with identical revision and release', async () => {
@@ -516,7 +581,11 @@ describe('durable follow admissions', () => {
     await expect(service.admit(host, unconfigured)).rejects.toMatchObject(stale);
     const explicit = await prepared();
     await grantUpdate('binding_enabled = 0');
+    vi.mocked(host.resolveCommit).mockClear();
     await expect(service.admit(host, explicit)).rejects.toMatchObject(stale);
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+    expect(await db.query('SELECT flow_id FROM flow_runs')).toEqual([]);
     await grantUpdate(`binding_enabled = 1, version_mode = 'lock', primary_release_id = ${active.releaseId}`);
     await expect(service.admit(host, explicit)).rejects.toMatchObject(stale);
     const lock = await prepared();

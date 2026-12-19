@@ -2,23 +2,31 @@ import type { TaskEscortWorkflowItem } from '@/components/BotWorkshop/TaskEscort
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
 import { Switch } from '@/components/ui/Switch';
-import type {
-  WorkflowBindingConfig,
-  WorkflowBindingReleaseLabel,
+import type { BotServiceMode } from '@/domain/botWorkshop';
+import {
+  canUseBindingRelease,
+  draftFrom,
+  retainedLockId,
+  toConfig,
+  type BindingDraft,
+  type WorkflowBindingConfig,
+  type WorkflowBindingReleaseLabel,
 } from '@/domain/taskEscortWorkflowBinding';
+import { bindingCardPolicy, missingGrantHint, type WorkflowBindingState } from '@/hooks/useTaskEscortWorkflowBindings';
 import { ChevronDown, History, Workflow, Zap } from 'lucide-react';
-import { useId, useState } from 'react';
-import { addPermissionHint, type WorkflowBindingState } from '@/hooks/useTaskEscortWorkflowBindings';
-import { canUseBindingRelease, draftFrom, retainedLockId, toConfig, type BindingDraft } from '@/domain/taskEscortWorkflowBinding';
+import { useId, useRef, useState } from 'react';
 
 interface Props {
   workflow: TaskEscortWorkflowItem;
   selected: boolean;
   selectionDisabled?: boolean;
   hasExactTarget: boolean;
+  serviceMode: BotServiceMode;
+  editable: boolean;
   state: WorkflowBindingState;
   onSelect: () => void;
   onSave: (config: WorkflowBindingConfig) => Promise<boolean>;
@@ -33,21 +41,28 @@ export default function WorkflowBindingCard({
   selected,
   selectionDisabled,
   hasExactTarget,
+  serviceMode,
+  editable: parentEditable,
   state,
   onSelect,
   onSave,
 }: Props) {
   const titleId = useId();
-  const [draft, setDraft] = useState<BindingDraft | null>(null);
+  // Keep only user edits: the release read may finish after the dialog opens.
+  const [edits, setEdits] = useState<Partial<BindingDraft> | null>(null);
+  const pendingFollow = useRef(false);
+  const [confirmFollow, setConfirmFollow] = useState(false);
+  const [pickingRelease, setPickingRelease] = useState(false);
   const title = workflow.title || workflow.workflowId;
   const permission = state.permission.kind === 'ready' ? state.permission.value : null;
-  const releases =
-    state.releases.kind === 'ready'
-      ? state.releases.value.options.filter(
-          (release) => !permission?.lockUnavailable || release.releaseId !== permission.primaryReleaseId,
-        )
-      : [];
-  const active = state.releases.kind === 'ready' ? state.releases.value.active : null;
+  const history = state.releases.kind === 'ready' ? state.releases.value : null;
+  const active = history?.active;
+  const policy = bindingCardPolicy(state, serviceMode, parentEditable);
+  const { options: releases, allowFollow, activeReleaseId, canManage: editable } = policy;
+  const initialDraft = draftFrom(permission, policy);
+  // A late access denial leaves the dialog open for inspection, never as a preview of unsaved changes.
+  const draft = edits && (editable ? { ...initialDraft, ...edits } : initialDraft);
+  const displayedMode = editable ? draft?.mode : permission?.versionMode;
   const readingPermission = hasExactTarget && state.permission.kind === 'loading';
   const locked = permission?.versionMode === 'lock';
   const lockedReleaseId = retainedLockId(permission);
@@ -64,27 +79,61 @@ export default function WorkflowBindingCard({
   const newest = releases[0];
   const hasNewRelease = Boolean(primary && newest && newest.deployNumber > primary.deployNumber);
   const enabled = permission?.bindingEnabled === 1 && !permission.lockUnavailable;
-  const canEdit = Boolean(permission) && !state.saveError;
-  const config = draft ? toConfig(draft, permission, releases) : null;
+  const serviceBot = permission?.botType === 'service';
+  const needsLock = serviceBot && history !== null && !allowFollow && permission?.versionMode === 'follow';
+  const canEdit =
+    editable &&
+    hasExactTarget &&
+    Boolean(permission) &&
+    !state.saveError &&
+    !state.saving &&
+    (allowFollow || Boolean(lockedReleaseId) || releases.length > 0);
+  const config = draft ? toConfig(draft, permission, policy) : null;
+  const serviceHint =
+    !serviceBot || !policy.typeMatches
+      ? null
+      : !history
+      ? '工作流发布情况尚未确认，服务 Bot 暂不能跟随默认运行版本。'
+      : allowFollow
+      ? '此工作流从未发布，服务 Bot 暂可跟随默认运行版本。通过标准编辑器首次发布工作流时，若此 Bot 的草稿绑定已启用且仍在跟随，系统会自动锁定首发版本，不会发布 Bot。'
+      : '为避免默认版本变化影响线上服务，服务 Bot 必须锁定已发布版本，不能跟随默认运行版本。';
   const permissionHint = !hasExactTarget
     ? '缺少明确的 Bot 或 Owner，暂不能配置绑定。'
     : state.permission.kind === 'error'
     ? state.permission.message
     : state.permission.kind === 'ready' && !permission
-    ? addPermissionHint
+    ? missingGrantHint
+    : permission && !policy.typeMatches
+    ? 'Bot 类型与绑定权限不一致，当前仅可查看。请刷新 Bot 详情和绑定。'
+    : permission && !permission.canManageBinding
+    ? '当前仅可查看绑定和发布记录，修改绑定需要此 Bot 的管理权限。'
     : null;
   const releaseError =
     state.releases.kind === 'error' && state.releases.message !== permissionHint ? state.releases.message : null;
 
   function toggle(checked: boolean) {
-    const next = { ...draftFrom(permission), enabled: checked };
-    const update = toConfig(next, permission, releases);
-    if (update) void onSave(update);
-    else setDraft(next); // Do not silently replace a missing/unavailable locked release.
+    if (!canEdit || permission?.lockUnavailable) return;
+    const update = toConfig({ ...initialDraft, enabled: checked }, permission, policy);
+    // A legacy service follow needs an explicit lock choice, not a policy rewrite by the switch.
+    if (!update || needsLock) setEdits({ enabled: checked });
+    else void onSave(update);
+  }
+
+  function changeMode(mode: BindingDraft['mode']) {
+    if (!canEdit || (mode === 'follow' && !allowFollow)) return;
+    if (locked && mode === 'follow') pendingFollow.current = true;
+    else setEdits({ ...edits, mode });
+  }
+
+  function afterModeSelection() {
+    // Let the picker finish handling Enter before the confirmation takes keyboard focus.
+    if (!pendingFollow.current) return;
+    pendingFollow.current = false;
+    setConfirmFollow(true);
   }
 
   async function saveDraft() {
-    if (config && (await onSave(config))) setDraft(null);
+    if (canEdit && config && (await onSave(config))) setEdits(null);
   }
 
   return (
@@ -138,10 +187,21 @@ export default function WorkflowBindingCard({
                 </Badge>
               )}
             {hasNewRelease && (
-              <Badge tone="primary">
-                <Zap aria-hidden className="mr-1 size-3" />
-                新版本 {releaseLabel(newest)}
-              </Badge>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-auto rounded-full p-0"
+                disabled={!canEdit}
+                onClick={() => {
+                  setEdits({ mode: 'lock' });
+                  setPickingRelease(true);
+                }}
+              >
+                <Badge tone="primary">
+                  <Zap aria-hidden className="mr-1 size-3" />
+                  新版本 {releaseLabel(newest)}
+                </Badge>
+              </Button>
             )}
             {state.releases.kind === 'ready' && (
               <Badge tone="warning">{releases.length ? `可选发布 ${releases.length} 个` : '无可选发布'}</Badge>
@@ -152,7 +212,7 @@ export default function WorkflowBindingCard({
             size="sm"
             className="h-auto gap-1 p-0 text-primary"
             disabled={readingPermission || state.saving}
-            onClick={() => setDraft(draftFrom(permission))}
+            onClick={() => setEdits({})}
           >
             绑定态 <ChevronDown aria-hidden className="size-3" />
           </Button>
@@ -169,12 +229,19 @@ export default function WorkflowBindingCard({
           size="icon"
           aria-label={`发布版本：${title}`}
           disabled={readingPermission || state.saving}
-          onClick={() => setDraft(draftFrom(permission))}
+          onClick={() => setEdits({})}
         >
           <History aria-hidden className="size-4" />
         </Button>
       </div>
       {permissionHint && <p className="text-xs text-muted-foreground">{permissionHint}</p>}
+      {serviceHint && !locked && (
+        <p className="text-xs text-muted-foreground">
+          {editable && permission?.versionMode === null && active && activeReleaseId
+            ? `启用时将锁定当前默认版本 ${releaseLabel(active)}。`
+            : serviceHint}
+        </p>
+      )}
       {releaseError && <p className="text-xs text-destructive">{releaseError}</p>}
       {state.saveError && !draft && (
         <p role="alert" className="text-xs text-destructive">
@@ -185,14 +252,22 @@ export default function WorkflowBindingCard({
       <Modal
         open={draft !== null}
         onOpenChange={(open) => {
-          if (!open && !state.saving) setDraft(null);
+          if (!open && !state.saving) {
+            setConfirmFollow(false);
+            setPickingRelease(false);
+            setEdits(null);
+          }
         }}
       >
         {draft && (
           <ModalContent size="md">
             <ModalHeader>
               <ModalTitle>{title} · 工作流绑定</ModalTitle>
-              <ModalDescription>绑定配置与 DAG/YAML 编辑独立。</ModalDescription>
+              <ModalDescription>
+                {editable
+                  ? '绑定设置仅影响此 Bot 能否启动该工作流及使用的版本，不修改工作流定义。'
+                  : '当前为只读模式，可查看绑定和发布记录。'}
+              </ModalDescription>
             </ModalHeader>
             <div className="space-y-3 text-sm">
               <p>
@@ -216,14 +291,19 @@ export default function WorkflowBindingCard({
                   {releases.map((release) => (
                     <li key={release.releaseId}>
                       {releaseLabel(release)}
-                      {release.deployNumber === active?.deployNumber ? '（默认）' : ''}
+                      {release.releaseId === activeReleaseId ? '（默认）' : ''}
                     </li>
                   ))}
                 </ul>
               )}
               {permissionHint && <p className="text-xs text-muted-foreground">{permissionHint}</p>}
+              {serviceHint && <p className="text-xs text-muted-foreground">{serviceHint}</p>}
+              {editable && needsLock && <p>当前保存的策略仍是跟随。请选择已发布版本并保存，才能改为锁定。</p>}
               {permission?.lockUnavailable && (
-                <p>原锁定版本不属于当前工作流。请选择新的发布版本，或改为跟随默认运行版本。</p>
+                <p>
+                  原锁定版本不属于当前工作流。
+                  {editable && `请重新选择已发布版本${allowFollow ? '，或改为跟随默认运行版本' : ''}。`}
+                </p>
               )}
               {permission && (
                 <>
@@ -232,28 +312,33 @@ export default function WorkflowBindingCard({
                     <Switch
                       aria-label="启用绑定"
                       checked={draft.enabled}
-                      disabled={!canEdit || state.saving}
-                      onCheckedChange={(next) => setDraft({ ...draft, enabled: next })}
+                      disabled={!canEdit}
+                      onCheckedChange={(enabled) => setEdits({ ...edits, enabled })}
                     />
                   </div>
-                  <Select
-                    value={draft.mode}
-                    disabled={!canEdit || state.saving}
-                    onValueChange={(mode: BindingDraft['mode']) => setDraft({ ...draft, mode })}
-                  >
+                  <Select value={displayedMode ?? ''} disabled={!canEdit} onValueChange={changeMode}>
                     <SelectTrigger aria-label="版本策略">
-                      <SelectValue />
+                      <SelectValue placeholder="未配置" />
                     </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="follow">跟随默认运行版本</SelectItem>
-                      <SelectItem value="lock">锁定已发布版本</SelectItem>
+                    <SelectContent onCloseAutoFocus={afterModeSelection}>
+                      <SelectItem value="follow" disabled={!allowFollow}>
+                        跟随默认运行版本
+                      </SelectItem>
+                      <SelectItem value="lock" disabled={!releases.length && !lockedReleaseId}>
+                        锁定已发布版本
+                      </SelectItem>
                     </SelectContent>
                   </Select>
-                  {draft.mode === 'lock' && (
+                  {displayedMode === 'follow' && !serviceBot && (
+                    <p className="text-xs text-muted-foreground">工作流发布或回滚后，新任务使用的默认版本可能变化。</p>
+                  )}
+                  {displayedMode === 'lock' && (
                     <Select
+                      open={canEdit && pickingRelease}
+                      onOpenChange={setPickingRelease}
                       value={canUseBindingRelease(draft.releaseId, permission, releases) ? draft.releaseId : ''}
-                      disabled={!canEdit || state.saving || (releases.length === 0 && !retainedReleaseId)}
-                      onValueChange={(releaseId) => setDraft({ ...draft, releaseId })}
+                      disabled={!canEdit || (releases.length === 0 && !retainedReleaseId)}
+                      onValueChange={(releaseId) => setEdits({ ...edits, releaseId })}
                     >
                       <SelectTrigger aria-label="锁定已发布版本">
                         <SelectValue placeholder={releasePlaceholder} />
@@ -273,6 +358,17 @@ export default function WorkflowBindingCard({
                       </SelectContent>
                     </Select>
                   )}
+                  <ConfirmDialog
+                    open={canEdit && confirmFollow}
+                    title="确认解除版本锁定？"
+                    description={`保存后，「${title}」将不再锁定当前版本。工作流发布或回滚时，新任务可能使用不同的版本，已启动的任务不受影响。`}
+                    confirmText="确认跟随默认运行版本"
+                    onCancel={() => setConfirmFollow(false)}
+                    onConfirm={() => {
+                      if (canEdit && allowFollow) setEdits({ ...edits, mode: 'follow' });
+                      setConfirmFollow(false);
+                    }}
+                  />
                 </>
               )}
               {state.saveError && (
@@ -282,8 +378,8 @@ export default function WorkflowBindingCard({
               )}
             </div>
             <ModalFooter>
-              <Button variant="secondary" disabled={state.saving} onClick={() => setDraft(null)}>
-                {permission ? '取消' : '关闭'}
+              <Button variant="secondary" disabled={state.saving} onClick={() => setEdits(null)}>
+                {permission && editable ? '取消' : '关闭'}
               </Button>
               {permission && (
                 <Button loading={state.saving} disabled={!canEdit || !config} onClick={() => void saveDraft()}>

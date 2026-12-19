@@ -24,20 +24,36 @@ export type ExecutableWorkflowBot = {
   ownerId: string;
 };
 
+function isValidIdentity(value: string): boolean {
+  return value.length > 0 && value.length <= 255 &&
+    !/[\u0000-\u001f\u007f-\u009f\s*]/u.test(value);
+}
+
+/** A target, never a caller identity. Do not trim, case-fold or accept wildcard scopes. */
+export function parseWorkflowBotRef(value: unknown): ExecutableWorkflowBot | null {
+  if (typeof value !== 'string') return null;
+  const [botId, ownerId, extra] = value.split(':');
+  return extra === undefined && ownerId && isValidIdentity(botId) && isValidIdentity(ownerId)
+    ? { botId, ownerId } : null;
+}
+
 export type ExecutableWorkflowTargetAuthorization =
-  | { status: "authorized"; accessibleBots: ExecutableWorkflowBot[] }
+  | { status: "authorized"; accessibleBots: ExecutableWorkflowBot[]; configurationVerified?: true }
   | { status: "denied" };
 
 export type ExecutableWorkflowTargetDirectory = {
   authorizeTarget(input: {
     userId: string;
     target: ExecutableWorkflowBot;
+    purpose?: 'configuration';
   }): Promise<ExecutableWorkflowTargetAuthorization>;
 };
 
 export type ExecutableWorkflowPermissionSets = {
   userWorkflowIds: string[];
   targetWorkflowIds: string[];
+  /** Exact Bot + owner in the server environment, independent of execute grants. */
+  disabledTargetWorkflowIds: string[];
 };
 
 export type ExecutableWorkflowPermissionReader = {
@@ -73,6 +89,8 @@ export type ExecutableWorkflowItem = {
 export type ExecutableWorkflowListInput = {
   principal: ExecutableWorkflowPrincipal;
   target: ExecutableWorkflowBot;
+  /** Include disabled bindings for configuration discovery only; grants no edit or execution rights. */
+  purpose?: "configuration";
   page: number;
   pageSize: number;
   q?: string;

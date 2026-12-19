@@ -1,137 +1,31 @@
 /** @jest-environment jsdom */
 
-import WorkflowBindingPanel from '@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowBindingPanel';
 import { useTaskEscortWorkflowBindings } from '@/hooks/useTaskEscortWorkflowBindings';
-import { BackendRequestError, backendRequest } from '@/services/backendApi/httpClient';
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import {
+  botId,
+  botOwnerId,
+  nextRevision,
+  priorRevision,
+  published,
+  releases,
+  renderPanel,
+  request,
+  resetBindingApi,
+  riskConfig,
+  riskPermissions,
+  stubApi,
+  writes,
+} from './TaskEscortFlowConfig.bindingFixtures';
 
 jest.mock('@/services/backendApi/httpClient', () => ({
   ...jest.requireActual('@/services/backendApi/httpClient'),
   backendRequest: jest.fn(),
 }));
 
-const request = jest.mocked(backendRequest);
-const workflows = [
-  { workflowId: 'risk/a', title: '风险处理器', packId: null, updatedAt: 1 },
-  { workflowId: 'orders', title: '订单审核', packId: null, updatedAt: 2 },
-];
-const botId = 'bot-1';
-const botOwnerId = 'owner-1';
-const priorRevision = '90071992547409933';
-const nextRevision = '90071992547409934';
-const allowed = {
-  id: 4,
-  botId,
-  botOwnerId,
-  bindingEnabled: 1,
-  versionMode: 'follow',
-  primaryReleaseId: null,
-  bindingRevision: priorRevision,
-};
-const other = { ...allowed, id: 7, botOwnerId: 'another-owner', bindingEnabled: 0 };
-const risk = '/api/workflows/risk%2Fa/binding-management';
-const riskPermissions = `${risk}/permissions`;
-const riskConfig = `${riskPermissions}/${allowed.id}/version-config`;
-const releases = [
-  { releaseId: '90071992547409931', version: 8, deployNumber: 29, tagName: 'stable', isActive: false },
-  { releaseId: '101', version: 8, deployNumber: 15, tagName: null, isActive: false },
-];
-const active = { version: 3, deployNumber: 33, tagName: 'rollback' };
-
-function stubApi({
-  orderStatus,
-  failSave = false,
-  neverConfigured = false,
-  lockedReleaseId,
-  lockUnavailable,
-  bindingEnabled = 1,
-  releaseOptions = releases,
-  failReleases = false,
-}: {
-  orderStatus?: number;
-  failSave?: boolean;
-  neverConfigured?: boolean;
-  lockedReleaseId?: string;
-  lockUnavailable?: boolean;
-  bindingEnabled?: 0 | 1;
-  releaseOptions?: typeof releases;
-  failReleases?: boolean;
-} = {}) {
-  let current: {
-    id: number;
-    botId: string;
-    botOwnerId: string;
-    bindingEnabled: number | null;
-    versionMode: string | null;
-    primaryReleaseId: string | null;
-    bindingRevision: string | null;
-    lockUnavailable?: boolean;
-  } = neverConfigured
-    ? { ...allowed, bindingEnabled: null, versionMode: null, bindingRevision: null }
-    : lockedReleaseId
-    ? { ...allowed, bindingEnabled, versionMode: 'lock', primaryReleaseId: lockedReleaseId, lockUnavailable }
-    : allowed;
-  request.mockImplementation(async (url, options) => {
-    if (url === riskConfig && options?.method === 'PUT') {
-      if (failSave) throw new BackendRequestError('upstream failure', { status: 500, apiPath: url });
-      const { expectedRevision, ...config } = options.data as Partial<typeof current> & {
-        expectedRevision: string | null;
-      };
-      if (expectedRevision !== current.bindingRevision) {
-        throw new BackendRequestError('stale revision', { status: 409, apiPath: url });
-      }
-      current = {
-        ...current,
-        ...config,
-        lockUnavailable: undefined,
-        bindingRevision: String(BigInt(current.bindingRevision ?? '0') + BigInt(1)),
-      };
-      return { ok: true, permissionId: current.id, ...current };
-    }
-    if (options?.method !== 'GET') throw new Error(`Unexpected write: ${url}`);
-    if (url === riskPermissions) return [other, current, { ...other, id: 13, botId: '*' }];
-    if (url === '/api/workflows/orders/binding-management/permissions') {
-      if (orderStatus) throw new BackendRequestError('order read failed', { status: orderStatus, apiPath: url });
-      return [other, { ...allowed, id: 11, botId: 'other-bot' }, { ...allowed, id: 12, botOwnerId: 'space-1' }];
-    }
-    if (url === `${risk}/releases`) {
-      if (failReleases) throw new BackendRequestError('release lookup failed', { status: 500, apiPath: url });
-      return { workflowId: 'risk/a', versions: releaseOptions, active };
-    }
-    if (url === '/api/workflows/orders/binding-management/releases')
-      return { workflowId: 'orders', versions: [], active: null };
-    throw new Error(`Unexpected request ${url}`);
-  });
-  return {
-    lockElsewhere: (releaseId: string) => {
-      current = { ...current, versionMode: 'lock', primaryReleaseId: releaseId, bindingRevision: nextRevision };
-    },
-  };
-}
-
-function renderPanel(onSelectWorkflow = jest.fn()) {
-  return render(
-    <WorkflowBindingPanel
-      workflows={workflows}
-      selectedWorkflowId={null}
-      botId={botId}
-      botOwnerId={botOwnerId}
-      onSelectWorkflow={onSelectWorkflow}
-    />,
-  );
-}
-
-const writes = () => request.mock.calls.filter(([, options]) => options?.method !== 'GET');
-
-beforeEach(() => {
-  request.mockReset();
-  HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
-  HTMLElement.prototype.setPointerCapture = jest.fn();
-  HTMLElement.prototype.releasePointerCapture = jest.fn();
-  HTMLElement.prototype.scrollIntoView = jest.fn();
-});
+beforeEach(resetBindingApi);
 
 test('renders one card per workflow with a confirmed count and leaves DAG selection independent of binding', async () => {
   stubApi();
@@ -141,11 +35,12 @@ test('renders one card per workflow with a confirmed count and leaves DAG select
   const orders = within(screen.getByRole('group', { name: '订单审核' }));
 
   expect(await screen.findByText('已启用 1 / 2 个流程')).toBeInTheDocument();
+  expect(screen.getByText(/停用绑定后，此 Bot 不能启动该工作流的新任务/)).toBeInTheDocument();
   expect(await risk.findByText('跟随默认运行版本 · V3 #33 · rollback')).toBeInTheDocument();
   expect(risk.getByRole('switch')).toBeChecked();
   expect(risk.getByText('可选发布 2 个')).toBeInTheDocument();
   expect(orders.getByRole('switch')).toBeDisabled();
-  expect(orders.getByText(/ClawWeb.*为此 Bot 和 Owner 添加精确记录/)).toBeInTheDocument();
+  expect(orders.getByText(/当前 Bot 和 Owner 没有此工作流的精确执行授权/)).toBeInTheDocument();
   fireEvent.click(orders.getByRole('button', { name: '查看流程：订单审核' }));
   expect(onSelect).toHaveBeenCalledWith('orders');
   expect(writes()).toEqual([]);
@@ -182,11 +77,15 @@ test('uses real immutable release IDs, keeps the default separate, and reads bac
       expect.objectContaining({
         method: 'PUT',
         injectUserId: false,
+        params: { botRef: 'bot-1:owner-1' },
         data: { bindingEnabled: 1, versionMode: 'lock', primaryReleaseId: '101', expectedRevision: priorRevision },
       }),
     ],
   ]);
-  expect(request).toHaveBeenLastCalledWith(riskPermissions, expect.objectContaining({ method: 'GET' }));
+  expect(request).toHaveBeenLastCalledWith(
+    riskPermissions,
+    expect.objectContaining({ method: 'GET', params: { botRef: 'bot-1:owner-1' } }),
+  );
 
   fireEvent.click(risk.getByRole('switch'));
   expect(await screen.findByText('已启用 0 / 2 个流程')).toBeInTheDocument();
@@ -231,7 +130,10 @@ test('toggles a lock outside the 100 release options without replacing or roundi
       }),
     ],
   ]);
-  expect(request).toHaveBeenLastCalledWith(riskPermissions, expect.objectContaining({ method: 'GET' }));
+  expect(request).toHaveBeenLastCalledWith(
+    riskPermissions,
+    expect.objectContaining({ method: 'GET', params: { botRef: 'bot-1:owner-1' } }),
+  );
 
   fireEvent.click(risk.getByRole('button', { name: '绑定态' }));
   const dialog = within(screen.getByRole('dialog'));
@@ -257,7 +159,7 @@ test('toggles a lock outside the 100 release options without replacing or roundi
 
 test('retains only the current lock when the release request fails', async () => {
   const lockedReleaseId = '90071992547409933';
-  stubApi({ lockedReleaseId, failReleases: true });
+  stubApi({ lockedReleaseId, releaseStatus: 500 });
   const user = userEvent.setup();
   renderPanel();
   const risk = within(screen.getByRole('group', { name: '风险处理器' }));
@@ -294,8 +196,10 @@ test('retains only the current lock when the release request fails', async () =>
 test.each([false, true])(
   'rejects a new unlisted ID even at the save boundary (failed release read: %s)',
   async (failReleases) => {
-    stubApi({ lockedReleaseId: '90071992547409933', failReleases });
-    const { result } = renderHook(() => useTaskEscortWorkflowBindings(['risk/a'], { botId, botOwnerId }));
+    stubApi({ lockedReleaseId: '90071992547409933', releaseStatus: failReleases ? 500 : undefined });
+    const { result } = renderHook(() =>
+      useTaskEscortWorkflowBindings(['risk/a'], { botId, botOwnerId }, 'non-service', true),
+    );
     await waitFor(() => {
       expect(result.current.values?.get('risk/a')?.permission.kind).toBe('ready');
       expect(result.current.values?.get('risk/a')?.releases.kind).toBe(failReleases ? 'error' : 'ready');
@@ -310,79 +214,6 @@ test.each([false, true])(
     expect(writes()).toEqual([]);
   },
 );
-
-test.each([
-  [401, /缺少 ClawWeb 验证身份/],
-  [403, /ClawWeb.*确认你的编辑权限/],
-  [404, /未找到工作流或绑定接口/],
-  [500, /无法读取绑定权限/],
-])('shows a distinct read failure for HTTP %i and leaves the workflow inspectable', async (orderStatus, hint) => {
-  stubApi({ orderStatus });
-  const onSelect = jest.fn();
-  renderPanel(onSelect);
-  const orders = within(screen.getByRole('group', { name: '订单审核' }));
-  expect(await orders.findByText(hint)).toBeInTheDocument();
-  fireEvent.click(orders.getByRole('button', { name: '查看流程：订单审核' }));
-  expect(onSelect).toHaveBeenCalledWith('orders');
-  expect(orders.getByRole('switch')).toBeDisabled();
-  expect(orders.queryByText(/添加精确记录/)).not.toBeInTheDocument();
-  expect(writes()).toEqual([]);
-});
-
-test('does not report a failed write as saved and requires a refresh before retry', async () => {
-  stubApi({ failSave: true });
-  renderPanel();
-  const risk = within(screen.getByRole('group', { name: '风险处理器' }));
-  const toggle = risk.getByRole('switch');
-  await waitFor(() => expect(toggle).toBeEnabled());
-  fireEvent.click(toggle);
-  expect(await risk.findByRole('alert')).toHaveTextContent('未能确认绑定保存');
-  expect(toggle).toBeChecked();
-  expect(toggle).toBeDisabled();
-  fireEvent.click(screen.getByRole('button', { name: '刷新绑定' }));
-  await waitFor(() => expect(risk.queryByRole('alert')).not.toBeInTheDocument());
-  await waitFor(() => expect(screen.getByRole('switch', { name: '启用绑定：风险处理器' })).toBeEnabled());
-  expect(writes()).toHaveLength(1);
-});
-
-test('a stale follow switch does not overwrite a ClawWeb lock or confirm success on conflict', async () => {
-  const server = stubApi();
-  renderPanel();
-  const risk = within(screen.getByRole('group', { name: '风险处理器' }));
-  const toggle = risk.getByRole('switch');
-  expect(await risk.findByText(/跟随默认运行版本/)).toBeInTheDocument();
-  expect(toggle).toBeChecked();
-
-  server.lockElsewhere('101');
-  fireEvent.click(toggle);
-  expect(await risk.findByRole('alert')).toHaveTextContent('绑定已在别处更新，本次未保存。请刷新绑定');
-  expect(toggle).toBeChecked();
-  expect(toggle).toBeDisabled();
-  expect(screen.getByRole('status')).toHaveTextContent('已启用 1 / 2 个流程 · 1 个待确认');
-  expect(writes()).toEqual([
-    [
-      riskConfig,
-      expect.objectContaining({
-        data: { bindingEnabled: 0, versionMode: 'follow', primaryReleaseId: null, expectedRevision: priorRevision },
-      }),
-    ],
-  ]);
-  expect(request.mock.calls.filter(([path]) => path === riskPermissions)).toHaveLength(1);
-
-  fireEvent.click(screen.getByRole('button', { name: '刷新绑定' }));
-  expect(await screen.findByText('锁定 V8 #15')).toBeInTheDocument();
-  const refreshed = screen.getByRole('switch', { name: '启用绑定：风险处理器' });
-  expect(refreshed).toBeEnabled();
-  expect(refreshed).toBeChecked();
-  fireEvent.click(refreshed);
-  expect(await screen.findByText('已停用')).toBeInTheDocument();
-  expect(writes()[1]).toEqual([
-    riskConfig,
-    expect.objectContaining({
-      data: { bindingEnabled: 0, versionMode: 'lock', primaryReleaseId: '101', expectedRevision: nextRevision },
-    }),
-  ]);
-});
 
 test('presents follow as a draft default for an exact row without a saved configuration', async () => {
   stubApi({ neverConfigured: true });
@@ -407,40 +238,12 @@ test('presents follow as a draft default for an exact row without a saved config
   ]);
 });
 
-test('discards an old Bot owner response and never substitutes the Space ID', async () => {
-  let resolveOld!: (rows: unknown) => void;
-  const old = new Promise((resolve) => {
-    resolveOld = resolve;
-  });
-  stubApi();
-  request.mockImplementationOnce(() => old);
-  const onSelectWorkflow = jest.fn();
-  const { rerender } = renderPanel(onSelectWorkflow);
-  const signal = request.mock.calls[0]?.[1]?.signal;
-  rerender(
-    <WorkflowBindingPanel
-      workflows={workflows}
-      selectedWorkflowId={null}
-      botId={`${botId}:wrong`}
-      botOwnerId={botOwnerId}
-      onSelectWorkflow={onSelectWorkflow}
-    />,
-  );
-  await act(async () => {
-    resolveOld([allowed]);
-  });
-  expect(signal?.aborted).toBe(true);
-  expect(screen.getByRole('switch', { name: '启用绑定：风险处理器' })).toBeDisabled();
-  expect(request.mock.calls.filter(([path]) => path === riskPermissions)).toHaveLength(1);
-  expect(writes()).toEqual([]);
-});
-
 // The permissions read is authoritative even if a stale release list still contains the old ID.
 test.each(['follow', 'lock'] as const)('requires an explicit %s repair for a renamed workflow lock', async (mode) => {
   stubApi({
     lockedReleaseId: releases[0].releaseId,
     lockUnavailable: true,
-    failReleases: mode === 'follow',
+    releaseStatus: mode === 'follow' ? 500 : undefined,
     bindingEnabled: mode === 'follow' ? 0 : 1,
   });
   const user = userEvent.setup();
@@ -463,12 +266,15 @@ test.each(['follow', 'lock'] as const)('requires an explicit %s repair for a ren
     await user.click(dialog.getByRole('switch'));
     dialog.getByRole('combobox', { name: '版本策略' }).focus();
     await user.keyboard('{ArrowDown}{Home}{Enter}');
+    const confirmation = within(await screen.findByRole('alertdialog'));
+    await user.click(confirmation.getByRole('button', { name: '确认跟随默认运行版本' }));
   } else {
     dialog.getByRole('combobox', { name: '锁定已发布版本' }).focus();
     await user.keyboard('{ArrowDown}');
     optionTexts = screen.getAllByRole('option').map((option) => option.textContent ?? '');
     await user.keyboard('{Enter}');
   }
+  expect(writes()).toEqual([]);
   expect(save).toBeEnabled();
   expect(optionTexts).toEqual(mode === 'lock' ? ['V8 #15'] : []);
   await user.click(save);
@@ -488,5 +294,173 @@ test.each(['follow', 'lock'] as const)('requires an explicit %s repair for a ren
         },
       }),
     ],
+  ]);
+});
+
+test('switching a lock to follow requires risk confirmation, then a separate binding save', async () => {
+  stubApi({ lockedReleaseId: '101' });
+  const user = userEvent.setup();
+  renderPanel();
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText('锁定 V8 #15')).toBeInTheDocument();
+  await user.click(card.getByRole('button', { name: '绑定态' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const mode = dialog.getByRole('combobox', { name: '版本策略' });
+  mode.focus();
+  await user.keyboard('{ArrowDown}{Home}{Enter}');
+  const confirmation = await screen.findByRole('alertdialog', { name: '确认解除版本锁定？' });
+  expect(confirmation).toHaveTextContent(/风险处理器.*发布或回滚.*新任务/);
+  await user.click(within(confirmation).getByRole('button', { name: '取消' }));
+  expect(mode).toHaveTextContent('锁定已发布版本');
+  expect(dialog.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('V8 #15');
+  mode.focus();
+  await user.keyboard('{ArrowDown}{Home}{Enter}');
+  await user.click(await screen.findByRole('button', { name: '确认跟随默认运行版本' }));
+  expect(mode).toHaveTextContent('跟随默认运行版本');
+  expect(writes()).toEqual([]);
+  await user.click(dialog.getByRole('button', { name: '保存绑定' }));
+  expect(await card.findByText('跟随默认运行版本 · V3 #33 · rollback')).toBeInTheDocument();
+  expect(writes()[0][1]?.data).toEqual({
+    bindingEnabled: 1,
+    versionMode: 'follow',
+    primaryReleaseId: null,
+    expectedRevision: priorRevision,
+  });
+});
+
+test('new-version badge opens the lock picker without changing the current lock or selecting the DAG', async () => {
+  stubApi({
+    botType: 'service',
+    lockedReleaseId: '101',
+    releaseOptions: [{ ...releases[0], isActive: true }, releases[1]],
+    defaultRelease: releases[0],
+  });
+  const user = userEvent.setup();
+  const selectDag = jest.fn();
+  renderPanel(selectDag, 'service');
+  await user.click(await screen.findByRole('button', { name: '新版本 V8 #29 · stable' }));
+  expect(screen.getByRole('option', { name: 'V8 #15' })).toHaveAttribute('data-state', 'checked');
+  await user.click(screen.getByRole('option', { name: 'V8 #29 · stable' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('V8 #29 · stable');
+  expect(writes()).toEqual([]);
+  await user.click(dialog.getByRole('button', { name: '保存绑定' }));
+  expect(await screen.findByText('锁定 V8 #29 · stable')).toBeInTheDocument();
+  expect(writes()[0][1]?.data).toEqual({
+    bindingEnabled: 1,
+    versionMode: 'lock',
+    primaryReleaseId: releases[0].releaseId,
+    expectedRevision: priorRevision,
+  });
+  expect(selectDag).not.toHaveBeenCalled();
+});
+
+test('service defaults to the active published ID, not newest, even if history arrives after opening', async () => {
+  let finish!: () => void;
+  const releaseGate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  stubApi({
+    botType: 'service',
+    neverConfigured: true,
+    releaseOptions: published,
+    defaultRelease: published[1],
+    releaseGate,
+  });
+  const user = userEvent.setup();
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText(/发布情况尚未确认/)).toBeInTheDocument();
+  expect(card.getByRole('switch')).toBeDisabled();
+  await user.click(card.getByRole('button', { name: '绑定态' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const mode = dialog.getByRole('combobox', { name: '版本策略' });
+  const save = dialog.getByRole('button', { name: '保存绑定' });
+  expect(mode).toBeDisabled();
+  expect(save).toBeDisabled();
+  expect(writes()).toEqual([]);
+  await act(async () => finish());
+  expect(dialog.getByText(/避免默认版本变化影响线上服务/)).toBeInTheDocument();
+  expect(mode).toHaveTextContent('锁定已发布版本');
+  expect(dialog.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('V8 #15');
+  mode.focus();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('option', { name: '跟随默认运行版本' })).toHaveAttribute('aria-disabled', 'true');
+  await user.keyboard('{Escape}');
+  await user.click(dialog.getByRole('switch'));
+  await user.click(save);
+  expect(await card.findByText('锁定 V8 #15')).toBeInTheDocument();
+  expect(writes()[0][1]?.data).toEqual({
+    bindingEnabled: 1,
+    versionMode: 'lock',
+    primaryReleaseId: '101',
+    expectedRevision: null,
+  });
+});
+
+test('unpublished service follow explains first-publish draft auto-pin without publishing the Bot', async () => {
+  stubApi({ botType: 'service', neverConfigured: true, releaseOptions: [], defaultRelease: null });
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  const hint = /从未发布.*暂可跟随.*标准编辑器首次发布工作流时.*草稿绑定已启用且仍在跟随.*自动锁定首发版本.*不会发布 Bot/;
+  expect(await card.findByText(hint)).toBeInTheDocument();
+  expect(writes()).toEqual([]);
+  fireEvent.click(card.getByRole('switch'));
+  expect(await card.findByText('已启用')).toBeInTheDocument();
+  expect(writes()).toHaveLength(1);
+  expect(writes()[0][1]?.data).toEqual({
+    bindingEnabled: 1,
+    versionMode: 'follow',
+    primaryReleaseId: null,
+    expectedRevision: null,
+  });
+  fireEvent.click(card.getByRole('button', { name: '绑定态' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(hint)).toBeInTheDocument();
+  expect(dialog.getByRole('combobox', { name: '版本策略' })).toHaveTextContent('跟随默认运行版本');
+  expect(writes()).toHaveLength(1);
+});
+
+test('service release errors never enable a legacy follow, including on the quick toggle', async () => {
+  stubApi({ botType: 'service', releaseStatus: 500 });
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText(/无法读取发布版本/)).toBeInTheDocument();
+  expect(card.getByRole('switch')).toBeDisabled();
+  fireEvent.click(card.getByRole('switch'));
+  fireEvent.click(card.getByRole('button', { name: '绑定态' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('button', { name: '保存绑定' })).toBeDisabled();
+  expect(dialog.getByRole('switch')).toBeDisabled();
+  expect(dialog.queryByText(/从未发布/)).not.toBeInTheDocument();
+  expect(writes()).toEqual([]);
+});
+
+test('a service legacy follow with an out-of-page default requires explicit version selection', async () => {
+  stubApi({ botType: 'service' });
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText(/跟随默认运行版本 · V3 #33/)).toBeInTheDocument();
+  fireEvent.click(card.getByRole('switch'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByRole('combobox', { name: '版本策略' })).toHaveTextContent('锁定已发布版本');
+  expect(dialog.getByRole('combobox', { name: '锁定已发布版本' })).toHaveTextContent('请选择已发布版本');
+  expect(dialog.getByRole('button', { name: '保存绑定' })).toBeDisabled();
+  expect(writes()).toEqual([]);
+});
+
+test('service quick enable previews and pins the actual default; later toggling retains that lock', async () => {
+  stubApi({ botType: 'service', neverConfigured: true, releaseOptions: published, defaultRelease: published[1] });
+  renderPanel(jest.fn(), 'service');
+  const card = within(screen.getByRole('group', { name: '风险处理器' }));
+  expect(await card.findByText('启用时将锁定当前默认版本 V8 #15。')).toBeInTheDocument();
+  expect(writes()).toEqual([]);
+  fireEvent.click(card.getByRole('switch'));
+  expect(await card.findByText('锁定 V8 #15')).toBeInTheDocument();
+  fireEvent.click(card.getByRole('switch'));
+  expect(await card.findByText('已停用')).toBeInTheDocument();
+  expect(writes().map(([, options]) => options?.data)).toEqual([
+    { bindingEnabled: 1, versionMode: 'lock', primaryReleaseId: '101', expectedRevision: null },
+    { bindingEnabled: 0, versionMode: 'lock', primaryReleaseId: '101', expectedRevision: '1' },
   ]);
 });

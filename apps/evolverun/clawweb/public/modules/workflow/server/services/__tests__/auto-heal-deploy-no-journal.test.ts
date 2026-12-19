@@ -6,11 +6,15 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { stringify } from 'yaml';
+import { dialectFor } from '@avernet/clawweb-shared/server/db/dialect';
 import { SqliteDatabase } from '@avernet/clawweb-shared/server/db/sqlite-database';
-import { BotWorkflowPermissionRepository } from '@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository';
+import { BotWorkflowPermissionRepository, type WorkflowBindingTargets } from '@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository';
+import { repairReleaseMigrations } from '@avernet/clawweb-shared/server/schema-repair-release';
+import { workflowBindingMigrations } from '@avernet/clawweb-shared/server/schema-workflow-binding';
 import { WorkflowSpecRepository } from '../../repositories/workflow-spec-repository.js';
 import { WorkflowDeployHistoryRepository } from '../../repositories/workflow-deploy-history-repository.js';
 import { AutoHealDeployService } from '../auto-heal-deploy-service.js';
+import { editorDraftToken } from '../editor-draft-token.js';
 import { assertLosslessJson } from '../lossless-json-validation.js';
 import * as deployment from '../auto-heal-deploy-git.js';
 import { runGit } from './clawflows-git-client-fixture.js';
@@ -31,11 +35,18 @@ describe('AutoHeal deployment without a Pack operation table', () => {
   let raw: Database.Database, db: SqliteDatabase, service: AutoHealDeployService;
   const remoteGit = (...args: string[]) => git(root, '--git-dir', remote, ...args);
 
+  function configureService(bindingTargets?: WorkflowBindingTargets) {
+    const history = new WorkflowDeployHistoryRepository(db);
+    service = new AutoHealDeployService(db, new WorkflowSpecRepository(db, history), history,
+      new BotWorkflowPermissionRepository(db, undefined, undefined, bindingTargets),
+      { remoteUrl: remote, username: author.name, email: author.email }, author);
+  }
+
   beforeEach(() => {
     raw = new Database(':memory:');
     raw.exec(`CREATE TABLE workflow_specs (id INTEGER PRIMARY KEY, workflow_id TEXT UNIQUE, pack_id TEXT, spec_json TEXT, title TEXT, version INTEGER, owner_id TEXT, gmt_create INTEGER, gmt_modified INTEGER);
       CREATE TABLE workflow_deploy_history (id INTEGER PRIMARY KEY, pack_id TEXT, workflow_id TEXT, deploy_number INTEGER, version INTEGER, tag_name TEXT, action TEXT, from_deploy_number INTEGER, spec_json TEXT, note TEXT, bot_id TEXT, owner_id TEXT, is_active INTEGER, gmt_create INTEGER, gmt_modified INTEGER);
-      CREATE TABLE bot_workflow_permissions (id INTEGER PRIMARY KEY, bot_id TEXT, bot_owner_id TEXT, workflow_id TEXT, can_view INTEGER, can_execute INTEGER, can_edit INTEGER, env TEXT DEFAULT 'test', gmt_create INTEGER, gmt_modified INTEGER);
+      CREATE TABLE bot_workflow_permissions (id INTEGER PRIMARY KEY, bot_id TEXT, bot_owner_id TEXT, workflow_id TEXT COLLATE NOCASE, can_view INTEGER, can_execute INTEGER, can_edit INTEGER, env TEXT COLLATE NOCASE DEFAULT 'test', gmt_create INTEGER, gmt_modified INTEGER);
       CREATE TABLE facade_bindings (command TEXT PRIMARY KEY, workflow_id TEXT, pack_id TEXT, remark TEXT, gmt_create INTEGER, gmt_modified INTEGER);`);
     raw.prepare('INSERT INTO workflow_specs (workflow_id, pack_id, spec_json, title, owner_id) VALUES (?, ?, ?, ?, ?)')
       .run('flow', 'pack', JSON.stringify(spec), spec.title, 'user');
@@ -53,9 +64,7 @@ describe('AutoHeal deployment without a Pack operation table', () => {
     git(work, 'add', '.'); git(work, 'commit', '-m', 'saved Pack'); candidate = git(work, 'rev-parse', 'HEAD');
     git(work, 'remote', 'add', 'origin', remote);
     git(work, 'push', 'origin', `HEAD:refs/heads/main`, `HEAD:refs/heads/wf/flow`);
-    const history = new WorkflowDeployHistoryRepository(db);
-    service = new AutoHealDeployService(db, new WorkflowSpecRepository(db, history), history,
-      new BotWorkflowPermissionRepository(db), { remoteUrl: remote, username: author.name, email: author.email }, author);
+    configureService();
   });
 
   afterEach(async () => {
@@ -199,6 +208,173 @@ describe('AutoHeal deployment without a Pack operation table', () => {
       status: 503, code: 'DEPLOY_OUTCOME_UNKNOWN', requestId: 'no-journal-unknown', tagName: 'deploy/flow/#1',
     });
     expect(raw.prepare('SELECT COUNT(*) AS n FROM workflow_deploy_history').get()).toEqual({ n: 0 });
+  });
+
+  describe('first publication of service Bot draft bindings', () => {
+    function installBindings(through = 173) {
+      for (const migration of workflowBindingMigrations) {
+        if (migration.version <= through) for (const sql of migration.sql) raw.exec(sql);
+      }
+    }
+
+    const permissions = () => raw.prepare('SELECT * FROM bot_workflow_permissions ORDER BY id').safeIntegers().all();
+    const follow = `INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, can_execute, binding_enabled, version_mode, binding_revision)
+      VALUES ('service', 'owner', 'flow', 1, 1, 'follow', 7)`;
+    const serviceBots = vi.fn<WorkflowBindingTargets['serviceBots']>();
+    beforeEach(() => {
+      serviceBots.mockReset().mockImplementation(async (_tx, targets) => targets);
+      configureService({ environment: 'test', resolveTarget: async () => null, serviceBots });
+    });
+
+    it('pins only exact verified grants to the first immutable ID and never repins on the next deploy', async () => {
+      installBindings();
+      raw.exec(`INSERT INTO workflow_deploy_history (id, workflow_id, action, deploy_number, version, is_active) VALUES
+          (1, 'other', 'deploy', 1, 1, 1), (9007199254740992, 'flow', 'edit', 3, 5, 0);
+        INSERT INTO bot_workflow_permissions
+          (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled, version_mode, binding_revision, primary_release_id, previous_release_id) VALUES
+          ('legacy', 'owner', 'flow', 'test', 1, NULL, NULL, NULL, NULL, NULL),
+          ('disabled', 'owner', 'flow', 'test', 1, 0, 'follow', 1, NULL, NULL),
+          ('revoked', 'owner', 'flow', 'test', 0, 1, 'follow', 1, NULL, NULL),
+          ('locked', 'owner', 'flow', 'test', 1, 1, 'lock', 2, 42, NULL),
+          ('partial', 'owner', 'flow', 'test', 1, 1, 'follow', NULL, NULL, NULL),
+          ('zero', 'owner', 'flow', 'test', 1, 1, 'follow', 0, NULL, NULL),
+          ('invalid', 'owner', 'flow', 'test', 1, 1, 'follow', 'bad', NULL, NULL),
+          ('pinned', 'owner', 'flow', 'test', 1, 1, 'follow', 1, 42, NULL),
+          ('rolling', 'owner', 'flow', 'test', 1, 1, 'follow', 1, NULL, 42),
+          (NULL, 'owner', 'flow', 'test', 1, 1, 'follow', 1, NULL, NULL),
+          ('*', 'owner', 'flow', 'test', 1, 1, 'follow', 1, NULL, NULL),
+          ('service', '*', 'flow', 'test', 1, 1, 'follow', 1, NULL, NULL),
+          ('service ', 'owner', 'flow', 'test', 1, 1, 'follow', 1, NULL, NULL),
+          ('service', 'ow*ner', 'flow', 'test', 1, 1, 'follow', 1, NULL, NULL),
+          ('service', 'owner', 'flow', 'TEST', 1, 1, 'follow', 3, NULL, NULL),
+          ('service', 'owner', 'FLOW', 'test', 1, 1, 'follow', 4, NULL, NULL),
+          ('personal', 'owner', 'flow', 'test', 1, 1, 'follow', 5, NULL, NULL),
+          ('service', 'Owner', 'flow', 'test', 1, 1, 'follow', 6, NULL, NULL);
+        INSERT INTO bot_workflow_permissions
+          (id, bot_id, bot_owner_id, workflow_id, can_execute, can_view, can_edit, binding_enabled, version_mode, binding_revision)
+          VALUES (9007199254740993, 'service', 'owner', 'flow', 1, 0, 1, 1, 'follow', 9007199254740993)`);
+      const before = permissions();
+      serviceBots.mockImplementationOnce(async (tx, targets) => {
+        expect(tx).not.toBe(db);
+        expect(raw.inTransaction).toBe(true);
+        expect(await tx.query(`SELECT CAST(id AS CHAR) AS id FROM workflow_deploy_history WHERE workflow_id='flow' AND is_active=1`))
+          .toEqual([{ id: '9007199254740993' }]);
+        expect(targets).toEqual([{ botId: 'personal', ownerId: 'owner' }, { botId: 'service', ownerId: 'Owner' },
+          { botId: 'service', ownerId: 'owner' }]);
+        return [{ botId: 'service', ownerId: 'owner' }];
+      });
+      await expect(deploy()).resolves.toMatchObject({ version: 6, deployNumber: 4 });
+      const pinned = permissions();
+      expect(pinned.slice(0, -1)).toEqual(before.slice(0, -1));
+      expect(pinned.at(-1)).toMatchObject({ version_mode: 'lock', primary_release_id: 9007199254740993n,
+        binding_revision: 9007199254740994n, can_view: 0n, can_edit: 1n, can_execute: 1n, binding_enabled: 1n });
+      await expect(deploy()).resolves.toMatchObject({ version: 7, deployNumber: 5 });
+      expect(permissions()).toEqual(pinned);
+      expect(serviceBots).toHaveBeenCalledTimes(1);
+    });
+
+    it('also pins on Editor activation with v171 alone, before previous_release_id exists', async () => {
+      installBindings(171);
+      raw.exec(`UPDATE bot_workflow_permissions SET can_edit=1; ${follow}`);
+      const draft = await new WorkflowSpecRepository(db).findByWorkflowId('flow');
+      await service.editorDeploy({ workflowId: 'flow', actorId: 'user', candidateCommit: candidate, autoRun: false,
+        expectedDraftToken: editorDraftToken(draft!), snapshotProtocol: 'saved-tree-v2', expectedActiveCommit: '', confirmedFileDiff: true });
+      expect(permissions().at(-1)).toMatchObject({ version_mode: 'lock', primary_release_id: 1n, binding_revision: 8n });
+    });
+
+    it('does not treat an inactive deploy under another Pack as an unpublished workflow', async () => {
+      installBindings();
+      raw.exec(`${follow}; INSERT INTO workflow_deploy_history (pack_id, workflow_id, action, deploy_number, version, is_active)
+        VALUES ('old', 'flow', 'deploy', 1, 1, 0)`);
+      const before = permissions();
+      await expect(deploy()).resolves.toMatchObject({ deployed: true });
+      expect(serviceBots).not.toHaveBeenCalled();
+      expect(permissions()).toEqual(before);
+    });
+
+    it('leaves pre-v171 deployments alone even when the host supplies a directory', async () => {
+      raw.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_execute) VALUES ('service', 'owner', 'flow', 1)`);
+      const before = permissions();
+      await expect(deploy()).resolves.toMatchObject({ deployed: true });
+      expect(serviceBots).not.toHaveBeenCalled();
+      expect(permissions()).toEqual(before);
+    });
+
+    it('leaves configured follows alone without a trusted host', async () => {
+      configureService();
+      installBindings();
+      raw.exec(follow);
+      const before = permissions();
+      await expect(deploy()).resolves.toMatchObject({ deployed: true });
+      expect(permissions()).toEqual(before);
+    });
+
+    it.each(['mysql', 'zdas'] as const)('locks scoped grants without a metadata lookup on %s', async dbType => {
+      installBindings(dbType === 'mysql' ? 171 : 173);
+      for (const migration of repairReleaseMigrations) for (const sql of migration.sql) raw.exec(db.dialect.renderDdl(sql));
+      raw.exec(follow);
+      const transaction: SqliteDatabase['transaction'] = db.transaction.bind(db);
+      const reads: string[] = [];
+      vi.spyOn(db, 'transaction').mockImplementation(fn => transaction(async tx => {
+        // Capture the managed dialect's SQL before adapting its locks and binary casts for SQLite.
+        Object.assign(tx, { dbType, dialect: dialectFor(dbType) });
+        const query = tx.query.bind(tx);
+        vi.spyOn(tx, 'query').mockImplementation((sql, params) => {
+          reads.push(sql);
+          return query(sql.replace(/ FOR UPDATE$/, '').replaceAll(' AS BINARY)', ' AS BLOB)'), params);
+        });
+        const exec = tx.exec.bind(tx);
+        vi.spyOn(tx, 'exec').mockImplementation((sql, params) => exec(sql.replaceAll(' AS BINARY)', ' AS BLOB)'), params));
+        return fn(tx);
+      }));
+      await expect(deploy()).resolves.toMatchObject({ deployed: true });
+      expect(reads.join(' ')).not.toMatch(/information_schema|PRAGMA|SHOW COLUMNS/i);
+      expect(reads.filter(sql => /FROM (workflow_specs|bot_workflow_permissions)\b/.test(sql))).toEqual([
+        expect.stringMatching(/FROM workflow_specs .*FOR UPDATE$/),
+        expect.stringMatching(/SELECT \* FROM bot_workflow_permissions [\s\S]*FOR UPDATE$/),
+        expect.stringMatching(/CAST\(binding_revision AS CHAR\)[\s\S]*FOR UPDATE$/),
+      ]);
+      expect(permissions().at(-1)).toMatchObject({ version_mode: 'lock', primary_release_id: 1n, binding_revision: 8n });
+    });
+
+    it('does not silently treat an incomplete binding migration as pre-v171', async () => {
+      raw.exec(`ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER;
+        INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, can_execute) VALUES ('service', 'owner', 'flow', 1)`);
+      await expect(deploy()).rejects.toMatchObject({ code: 'DEPLOY_GIT_SUCCEEDED_DB_OUTCOME_UNKNOWN',
+        cause: { message: 'Incomplete workflow binding schema' } });
+      expect(serviceBots).not.toHaveBeenCalled();
+      expect(raw.prepare('SELECT * FROM workflow_deploy_history').all()).toEqual([]);
+    });
+
+    it('does not require any binding schema when no Bot has a current executable grant', async () => {
+      raw.exec(`ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER;
+        INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute)
+        VALUES ('revoked', 'owner', 'flow', 'test', 0), ('other', 'owner', 'flow', 'other', 1),
+          ('alias', 'owner', 'FLOW', 'test', 1), ('alias', 'owner', 'flow', 'TEST', 1)`);
+      await expect(deploy()).resolves.toMatchObject({ deployed: true });
+      expect(serviceBots).not.toHaveBeenCalled();
+    });
+
+    it.each(['directory failure', 'lost second update'])('rolls back the entire activation on %s', async failure => {
+      installBindings();
+      for (const migration of repairReleaseMigrations) for (const sql of migration.sql) raw.exec(db.dialect.renderDdl(sql));
+      raw.exec(`${follow}; INSERT INTO bot_workflow_permissions
+        (bot_id, bot_owner_id, workflow_id, can_execute, binding_enabled, version_mode, binding_revision)
+        VALUES ('second', 'owner', 'flow', 1, 1, 'follow', 1)`);
+      if (failure === 'directory failure') serviceBots.mockRejectedValueOnce(new Error('directory unavailable'));
+      else raw.exec(`CREATE TRIGGER lost_update BEFORE UPDATE OF version_mode ON bot_workflow_permissions
+        WHEN OLD.bot_id = 'second' AND EXISTS (SELECT 1 FROM bot_workflow_permissions WHERE bot_id = 'service' AND version_mode = 'lock')
+        BEGIN SELECT RAISE(IGNORE); END`);
+      const before = permissions();
+      await expect(deploy()).rejects.toMatchObject({ code: 'DEPLOY_GIT_SUCCEEDED_DB_OUTCOME_UNKNOWN',
+        cause: { message: failure === 'directory failure' ? 'directory unavailable' : 'Service Bot binding update failed' } });
+      expect(remoteGit('rev-parse', 'refs/tags/deploy/flow/#1^{commit}')).toBe(candidate);
+      expect(permissions()).toEqual(before);
+      expect(raw.prepare('SELECT version FROM workflow_specs').get()).toEqual({ version: null });
+      expect(raw.prepare('SELECT * FROM workflow_deploy_history').all()).toEqual([]);
+      expect(raw.prepare('SELECT * FROM workflow_repair_release_records').all()).toEqual([]);
+    });
   });
 });
 

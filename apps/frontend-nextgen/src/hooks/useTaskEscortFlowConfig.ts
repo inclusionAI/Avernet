@@ -10,9 +10,11 @@ export interface UseTaskEscortFlowConfigOptions {
   bindingOwnerId?: string;
   botId?: string;
   enabled: boolean;
+  editable: boolean;
 }
 
 export interface UseTaskEscortFlowConfigReturn {
+  generation: number;
   workflows: TaskEscortWorkflowItem[];
   selectedWorkflowId: string | null;
   spec: TaskEscortWorkflowSpec | null;
@@ -35,11 +37,13 @@ export function useTaskEscortFlowConfig({
   bindingOwnerId,
   botId,
   enabled,
+  editable,
 }: UseTaskEscortFlowConfigOptions): UseTaskEscortFlowConfigReturn {
   const { active, session, view, scopeError, loadList, publish, refreshList, selectWorkflow } = useTaskEscortFlowScope(
     botId,
     bindingOwnerId,
     enabled,
+    JSON.stringify([botOwnerId, editable]),
   );
   const selectionToken = view.selection?.token;
 
@@ -47,6 +51,7 @@ export function useTaskEscortFlowConfig({
     async (input: Pick<CreateWorkflowFromYamlInput, 'yaml' | 'command' | 'remark'>) => {
       const request = session?.request;
       if (
+        !editable ||
         !session ||
         active.current !== session ||
         !request ||
@@ -79,22 +84,23 @@ export function useTaskEscortFlowConfig({
         if (active.current === session) publish(session, { isCreatingWorkflow: false });
       }
     },
-    [botId, botOwnerId, loadList, publish, session],
+    [botId, botOwnerId, editable, loadList, publish, session],
   );
 
   const updateSpec = useCallback(
     (spec: TaskEscortWorkflowSpec) => {
-      if (!session || active.current !== session) return;
+      if (!editable || !session || active.current !== session) return;
       const selection = session.view.selection;
       if (!selection?.spec || selection.token !== selectionToken || selection.workflowId !== spec.id) return;
       publish(session, { selection: { ...selection, spec, dirty: true } });
     },
-    [publish, selectionToken, session],
+    [editable, publish, selectionToken, session],
   );
 
   const saveSpec = useCallback(async () => {
     const selection = session?.view.selection;
     if (
+      !editable ||
       !session ||
       active.current !== session ||
       !selection?.spec ||
@@ -128,9 +134,10 @@ export function useTaskEscortFlowConfig({
         publish(session, { selection: { ...current, saving: false } });
       }
     }
-  }, [botId, botOwnerId, publish, selectionToken, session]);
+  }, [botId, botOwnerId, editable, publish, selectionToken, session]);
 
   return {
+    generation: session?.generation ?? 0,
     workflows: view.workflows ?? [],
     selectedWorkflowId: view.selection?.workflowId ?? null,
     spec: view.selection?.spec ?? null,

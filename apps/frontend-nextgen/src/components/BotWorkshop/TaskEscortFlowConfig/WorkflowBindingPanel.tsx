@@ -1,18 +1,21 @@
 import type { TaskEscortWorkflowItem } from '@/components/BotWorkshop/TaskEscort/types';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import type { BotServiceMode } from '@/domain/botWorkshop';
 import { resolveWorkflowBindingTarget } from '@/domain/taskEscortWorkflowBinding';
+import { loadingWorkflowBinding, useTaskEscortWorkflowBindings } from '@/hooks/useTaskEscortWorkflowBindings';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
 import { RefreshCw } from 'lucide-react';
 import { useId } from 'react';
 import WorkflowBindingCard from './WorkflowBindingCard';
-import { loadingWorkflowBinding, useTaskEscortWorkflowBindings } from '@/hooks/useTaskEscortWorkflowBindings';
 
 interface WorkflowBindingPanelProps {
   workflows: TaskEscortWorkflowItem[];
   selectedWorkflowId: string | null;
   botId?: string;
   botOwnerId?: string;
+  serviceMode: BotServiceMode;
+  editable: boolean;
   selectionDisabled?: boolean;
   onSelectWorkflow: (workflowId: string) => void;
   runBindingSave?: (submit: () => Promise<boolean>) => Promise<boolean>;
@@ -22,6 +25,8 @@ function WorkflowBindingList({
   workflows,
   botId,
   botOwnerId,
+  serviceMode,
+  editable,
   selectedWorkflowId,
   selectionDisabled,
   onSelectWorkflow,
@@ -30,7 +35,12 @@ function WorkflowBindingList({
   const headingId = useId();
   const target = resolveWorkflowBindingTarget(botId, botOwnerId);
   const unique = new Map(workflows.map((workflow) => [workflow.workflowId, workflow]));
-  const { scopeKey, values, reload, save } = useTaskEscortWorkflowBindings([...unique.keys()], target);
+  const { scopeKey, values, reload, save } = useTaskEscortWorkflowBindings(
+    [...unique.keys()],
+    target,
+    serviceMode,
+    editable,
+  );
   const cards = [...unique.values()].map((workflow) => ({
     workflow,
     state: values?.get(workflow.workflowId) ?? loadingWorkflowBinding,
@@ -68,7 +78,10 @@ function WorkflowBindingList({
           )}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">仅保存绑定配置，运行时尚未接入；暂不支持灰度。</p>
+      <p className="text-xs text-muted-foreground">
+        {!editable && '当前为只读模式。'}
+        停用绑定后，此 Bot 不能启动该工作流的新任务。保存绑定不会发布工作流或 Bot，也不会改变已启动的任务。这里不单独设置灰度。
+      </p>
       {cards.map(({ workflow, state }) => (
         <WorkflowBindingCard
           key={JSON.stringify([scopeKey, workflow.workflowId])}
@@ -76,9 +89,12 @@ function WorkflowBindingList({
           selected={selectedWorkflowId === workflow.workflowId}
           selectionDisabled={selectionDisabled}
           hasExactTarget={Boolean(target)}
+          serviceMode={serviceMode}
+          editable={editable}
           state={state}
           onSelect={() => onSelectWorkflow(workflow.workflowId)}
           onSave={(config) => {
+            if (!editable) return Promise.resolve(false);
             const submit = () => save(workflow.workflowId, config);
             return runBindingSave ? runBindingSave(submit) : submit();
           }}
@@ -91,7 +107,7 @@ function WorkflowBindingList({
 export default function WorkflowBindingPanel(props: WorkflowBindingPanelProps) {
   const authEpoch = useExternalAuthStore((state) => state.authEpoch);
   const authStatus = useExternalAuthStore((state) => state.status);
-  return (
-    <WorkflowBindingList key={JSON.stringify([props.botId, props.botOwnerId, authEpoch, authStatus])} {...props} />
-  );
+  // Changing Bot type or losing the edit lock invalidates drafts and queued writes, just like changing identity.
+  const key = JSON.stringify([props.botId, props.botOwnerId, props.serviceMode, props.editable, authEpoch, authStatus]);
+  return <WorkflowBindingList key={key} {...props} />;
 }

@@ -16,7 +16,7 @@ jest.mock('@/hooks/useTaskEscort', () => ({
   useTaskEscort: jest.fn().mockReturnValue({ workflowTypes: [], selectedWorkflowId: null }),
 }));
 
-const bot = { id: 'bot-1', spaceId: 'space-1', ownerId: 'owner-1' } as BotDomain;
+const bot = { id: 'bot-1', spaceId: 'space-1', ownerId: 'owner-1', serviceMode: 'service' } as BotDomain;
 const mockFlowConfig = jest.mocked(TaskEscortFlowConfig);
 
 beforeEach(() => {
@@ -35,7 +35,7 @@ test('renders workflow configuration directly with the selected Bot scope, witho
     const [initialBotId] = React.useState(botId);
     return <div>工作流配置内容：{initialBotId}</div>;
   });
-  const { rerender } = render(<TaskEscort bot={bot} />);
+  const { rerender } = render(<TaskEscort bot={bot} editable={false} />);
 
   expect(screen.getByRole('heading', { name: '任务护航' })).toBeInTheDocument();
   expect(screen.getByText('配置 Bot 的工作流与版本绑定。')).toBeInTheDocument();
@@ -45,14 +45,23 @@ test('renders workflow configuration directly with the selected Bot scope, witho
     botOwnerId: 'space-1',
     bindingOwnerId: 'owner-1',
     botId: 'bot-1',
+    serviceMode: 'service',
+    editable: false,
     enabled: true,
   });
 
-  rerender(<TaskEscort bot={{ ...bot, id: 'bot-2', spaceId: 'space-2', ownerId: 'owner-2' }} />);
+  rerender(
+    <TaskEscort
+      bot={{ ...bot, id: 'bot-2', spaceId: 'space-2', ownerId: 'owner-2', serviceMode: 'non-service' }}
+      editable
+    />,
+  );
   expect(mockFlowConfig.mock.lastCall?.[0]).toEqual({
     botOwnerId: 'space-2',
     bindingOwnerId: 'owner-2',
     botId: 'bot-2',
+    serviceMode: 'non-service',
+    editable: true,
     enabled: true,
   });
   expect(screen.getByText('工作流配置内容：bot-2')).toBeInTheDocument();
@@ -61,7 +70,7 @@ test('renders workflow configuration directly with the selected Bot scope, witho
 });
 
 test('keeps the Bot selection empty state and does not mount workflow configuration without a Bot', () => {
-  render(<TaskEscort />);
+  render(<TaskEscort editable={false} />);
 
   expect(screen.getByRole('heading', { name: '任务护航' })).toBeInTheDocument();
   expect(screen.getByText('配置 Bot 的工作流与版本绑定。')).toBeInTheDocument();
