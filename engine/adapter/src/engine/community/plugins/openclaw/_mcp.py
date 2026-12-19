@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +15,29 @@ log = logging.getLogger("openclaw-port")
 _MCPORTER_CWD = "/home/admin" if Path("/home/admin").is_dir() else None
 
 
+def _parse_config(content: bytes) -> dict[str, Any]:
+    text = content.decode("utf-8")
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise json.JSONDecodeError("mcporter.json 顶层必须为 object", text, 0)
+    return data
+
+
+def _atomic_write(path: Path, content: bytes) -> None:
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+        raise
+
+
 class _McpPortMixin:
     """Domain mixin: MCP server CRUD + tool calls (local-infra, no gateway/pool/token)."""
 
@@ -21,21 +46,24 @@ class _McpPortMixin:
         from engine.community.config import load_mcporter_config_path  # noqa: PLC0415
         return load_mcporter_config_path()
 
-    def _mcp_load(self) -> "tuple[dict[str, Any], str, dict[str, Any]]":
-        """Load mcporter.json; return (root, servers_key, servers_dict).
-
-        Relocated intact from
-        ``engines/openclaw/mcp.py:OpenClawMCPService._load``.
-        """
+    def _mcp_load(self) -> tuple[dict[str, Any], str, dict[str, Any]]:
+        """Load the current config, repairing malformed content from the previous version."""
         path = self._mcporter_config_path()
-        if not path.exists():
+        try:
+            content = path.read_bytes()
+        except FileNotFoundError:
             return {"mcpServers": {}}, "mcpServers", {}
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
-            raise RuntimeError(f"mcporter.json 格式错误: {e}") from e
-        if not isinstance(data, dict):
-            raise RuntimeError("mcporter.json 顶层必须为 object")
+            data = _parse_config(content)
+        except ValueError as error:
+            backup = path.with_name(path.name + ".bak")
+            try:
+                previous = backup.read_bytes()
+                data = _parse_config(previous)
+            except (FileNotFoundError, ValueError) as backup_error:
+                raise RuntimeError(f"mcporter.json 格式错误: {error}") from backup_error
+            log.warning("Invalid mcporter.json (%s), restoring previous version from %s", error, backup.name)
+            _atomic_write(path, previous)
         if isinstance(data.get("mcpServers"), dict):
             return data, "mcpServers", data["mcpServers"]
         if isinstance(data.get("servers"), dict):
@@ -44,15 +72,23 @@ class _McpPortMixin:
         return data, "mcpServers", data["mcpServers"]
 
     def _mcp_save(self, root: dict[str, Any]) -> None:
-        """Persist ``root`` to mcporter.json.
-
-        Relocated intact from
-        ``engines/openclaw/mcp.py:OpenClawMCPService._save``.
-        """
+        """Keep the previous valid snapshot before replacing the current config."""
+        content = (json.dumps(root, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+        _parse_config(content)
         path = self._mcporter_config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        text = json.dumps(root, ensure_ascii=False, indent=2) + "\n"
-        path.write_text(text, encoding="utf-8")
+        try:
+            previous = path.read_bytes()
+        except FileNotFoundError:
+            previous = None
+        if previous is not None:
+            try:
+                _parse_config(previous)
+            except ValueError:
+                log.warning("Invalid mcporter.json, preserving existing backup")
+            else:
+                _atomic_write(path.with_name(path.name + ".bak"), previous)
+        _atomic_write(path, content)
 
     @staticmethod
     def _mcp_serialize_entry(

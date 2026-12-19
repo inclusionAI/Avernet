@@ -11,14 +11,16 @@ Preserves full coverage from legacy engines/openclaw/tests/test_mcp.py.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
-from engine.community.plugins.skills_pool.center_content import MountedCenterContentAdapter
-
 from engine.community.plugins.openclaw.plugin_impl import OpenClawPluginImpl
-
+from engine.community.plugins.skills_pool.center_content import (
+    MountedCenterContentAdapter,
+)
 
 # ── fixtures ─────────────────────────────────────────────────────────────────
 
@@ -474,3 +476,85 @@ async def test_list_reads_legacy_servers_key(impl, cfg_path):
     out = await impl.list_servers()
     assert len(out) == 1
     assert out[0]["server_code"] == "alt"
+
+
+def test_snapshot_tracks_last_valid_version(impl: OpenClawPluginImpl, cfg_path: Path) -> None:
+    backup = cfg_path.with_suffix(".json.bak")
+    for version in range(3):
+        root = {"mcpServers": {"示例": {"version": version}}, "other": True}
+        impl._mcp_save(root)
+        assert impl._mcp_load() == (root, "mcpServers", root["mcpServers"])
+        if version:
+            assert json.loads(backup.read_bytes())["mcpServers"]["示例"]["version"] == version - 1
+        else:
+            assert not backup.exists()
+    before = cfg_path.read_bytes(), backup.read_bytes()
+    with pytest.raises(ValueError):
+        impl._mcp_save({"value": float("nan")})
+    assert (cfg_path.read_bytes(), backup.read_bytes()) == before
+
+
+@pytest.mark.parametrize("broken", [b'{"servers":{', b"[]", b"\\xff"])
+def test_recover_and_preserve_snapshot(
+    impl: OpenClawPluginImpl, cfg_path: Path, caplog: pytest.LogCaptureFixture, broken: bytes,
+) -> None:
+    backup = cfg_path.with_suffix(".json.bak")
+    previous = b'{"servers":{"git":{}},"other":1}'
+    backup.write_bytes(previous)
+    cfg_path.write_bytes(broken)
+    assert impl._mcp_load() == (json.loads(previous), "servers", {"git": {}})
+    assert "restoring previous version" in caplog.text
+    assert cfg_path.read_bytes() == backup.read_bytes() == previous
+    cfg_path.write_bytes(broken)
+    impl._mcp_save({"mcpServers": {}})
+    assert backup.read_bytes() == previous
+    assert json.loads(cfg_path.read_bytes()) == {"mcpServers": {}}
+
+
+@pytest.mark.parametrize("snapshot", [None, b"{", b"null"])
+def test_unrecoverable_config_is_untouched(
+    impl: OpenClawPluginImpl, cfg_path: Path, snapshot: bytes | None,
+) -> None:
+    backup = cfg_path.with_suffix(".json.bak")
+    cfg_path.write_bytes(b"{")
+    if snapshot is not None:
+        backup.write_bytes(snapshot)
+    with pytest.raises(RuntimeError, match="mcporter.json 格式错误:"):
+        impl._mcp_load()
+    assert cfg_path.read_bytes() == b"{"
+    assert (backup.read_bytes() if backup.exists() else None) == snapshot
+
+
+@pytest.mark.parametrize("failure", ["fsync", "backup", "primary", "repair"])
+def test_persistence_errors_propagate(
+    impl: OpenClawPluginImpl, cfg_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str,
+) -> None:
+    backup = cfg_path.with_suffix(".json.bak")
+    original = b"{" if failure == "repair" else b'{"servers":{}}'
+    cfg_path.write_bytes(original)
+    backup.write_bytes(b"{}")
+    error = OSError("disk failure")
+    replace = os.replace
+
+    def fail_sync(fd: int) -> None:
+        raise error
+
+    def replace_or_fail(source: Path, target: Path) -> None:
+        assert source.parent == cfg_path.parent
+        if target == (backup if failure == "backup" else cfg_path):
+            raise error
+        replace(source, target)
+
+    if failure == "fsync":
+        monkeypatch.setattr(os, "fsync", fail_sync)
+    else:
+        monkeypatch.setattr(os, "replace", replace_or_fail)
+    with pytest.raises(OSError) as caught:
+        if failure == "repair":
+            impl._mcp_load()
+        else:
+            impl._mcp_save({"new": True})
+    assert caught.value is error
+    assert set(cfg_path.parent.iterdir()) == {cfg_path, backup}
+    assert cfg_path.read_bytes() == original
+    assert backup.read_bytes() == (original if failure == "primary" else b"{}")
