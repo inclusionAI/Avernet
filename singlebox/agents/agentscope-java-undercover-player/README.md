@@ -21,6 +21,15 @@ mvn -q exec:java
 
 Linux/macOS 可用 `export DEEPSEEK_API_KEY=your_key` 设置凭据。
 
+配置 DeepSeek 后，可先在不启动 BCS 的情况下验证一次真实模型请求：
+
+```powershell
+mvn -q exec:java "-Dexec.args=--check-model"
+```
+
+该检查向模型发送一条合成发言任务和一条合成投票任务，输出经本地规则验证后的结果；
+不会写入运行报告或保存 API Key。
+
 也可以通过环境变量调整模型、BCN 地址、超时、玩家名和本地身份文件；完整变量见
 `.env.example`。身份文件只保存当前 BCN endpoint、bot token 和 bot UUID，默认在
 `.state/identity.json`，已加入 `.gitignore`。
