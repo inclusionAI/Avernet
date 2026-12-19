@@ -116,7 +116,7 @@ impl Task {
         assert_eq!(call.agent, self.config.agent);
         assert_eq!(call.source.0, "agent");
         assert_eq!(call.did.0, "task.agent.1");
-        assert_eq!(call.downstream_context.as_deref(), Some("session:2"));
+        assert_eq!(call.downstream_context.as_deref(), Some("session"));
         assert_eq!(call.request, payload);
         assert_eq!(call.deadline, TimestampMillis(850));
         assert_eq!(d.next_deadlines.len(), 1);

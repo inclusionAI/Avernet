@@ -11,7 +11,7 @@
 //! ```text
 //! key:   bcn:v1:c01:main:s0042:disp:s0042.7f3a9c.b21e.n2.a1
 //! value: {"spec": {"schema_version": 1, "did": "s0042.7f3a9c.b21e.n2.a1",
-//!                  "agent": "agent-analyst", "downstream_context": "s0042.7f3a9c:0", ...},
+//!                  "agent": "agent-analyst", "downstream_context": "s0042.7f3a9c", ...},
 //!         "control": {"cancel": null, "pending_input": [{"seq": 1, ...}]},
 //!         "execution": {"holder": {"instance": {"node": "conn-03",
 //!                       "incarnation": "1794370950"}, "epoch": 1},

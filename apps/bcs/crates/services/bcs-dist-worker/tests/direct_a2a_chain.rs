@@ -456,7 +456,7 @@ async fn direct_rounds(seconds: u32) {
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3);
     for call in calls.iter() {
-        assert_eq!(call["contextId"], format!("{sid}:0"));
+        assert_eq!(call["contextId"], *sid);
     }
     assert_eq!(calls[2]["taskId"], "remote2");
     assert_eq!(calls[2]["messageId"], format!("{next_tid}.agent.1:in:1"));
@@ -465,7 +465,7 @@ async fn direct_rounds(seconds: u32) {
 // Hold the Connector at its reliable Inbox boundary so the test controls the
 // exact ordering of the remote terminal event and the Worker's grace timer.
 #[tokio::test(start_paused = true)]
-async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it() {
+async fn confirmed_and_unconfirmed_aborts_keep_the_downstream_context() {
     use bcs_service_api::core::dist_connector::{DistConnectorCoreService, Report, ReportCursor};
     use bcs_service_api::port::repo::distributed::{
         dispatch::DispatchControlPort, inbox::InboxProducerPort, session::SessionStorePort,
@@ -534,7 +534,7 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
         }
         wait_for(&app, &f, next_tid, "TASK_STATE_WORKING").await;
         let next = f.dispatch.get(&next_did).await.unwrap().unwrap();
-        assert_eq!(next.view.spec.downstream_context, Some(format!("{}:{generation}", sid.0)));
+        assert_eq!(next.view.spec.downstream_context, Some(sid.0.clone()));
         let cp = f.coordination.load(&sid).await.unwrap().unwrap().checkpoint;
         assert_eq!(cp.downstream_generation, generation);
         assert!(cp.pending_cancel_did.is_none());
