@@ -185,8 +185,26 @@ describe("BotWorkflowPermissionRepository", () => {
     expect(await repo.hasBindingManagementEditPermission("wf", "owner")).toBe(true);
     expect(await repo.hasBindingManagementEditPermission("wf", "member")).toBe(false);
     expect(listBots).not.toHaveBeenCalled();
-    expect(await repo.hasEditPermission("wf", "member")).toBe(true); // legacy still uses listBots
+    expect(await repo.hasEditPermission("wf", "member")).toBe(true); // exact directory identity still uses listBots
     expect(await repo.resolveRunViewScope("wf", "member")).toEqual({ bots: [{ botId: "team-bot", ownerId: "owner" }] });
+  });
+
+  it("authorizes inherited grants only for exact directory identities, never collation aliases", async () => {
+    // A NOCASE table must not let a case-aliased directory Bot adopt another Bot's grant.
+    const listBots = vi.fn(async () => [{ botId: "Team-Bot", ownerId: "Owner-A" }] as DirectoryBot[]);
+    const { repo } = createRepo("NOCASE", { listBots });
+    await repo.upsert({ bot_id: "team-bot", bot_owner_id: "owner-a", workflow_id: "wf", can_view: 1, can_edit: 1, can_execute: 1 });
+    // The stored row matches only the lowercase identities; the directory's case-variant
+    // pair must not authorize view, edit, execute, or the workflow id sets.
+    expect(await repo.hasViewPermission("wf", "member")).toBe(false);
+    expect(await repo.hasEditPermission("wf", "member")).toBe(false);
+    expect(await repo.hasExecutePermission("wf", "member")).toBe(false);
+    expect((await repo.getViewByIdsForOwner("member")).viewableIds.has("wf")).toBe(false);
+    expect((await repo.getExecuteIdsForOwner("member")).executableIds.has("wf")).toBe(false);
+    // An exact directory identity still inherits the same row.
+    listBots.mockImplementation(async () => [{ botId: "team-bot", ownerId: "owner-a" }] as DirectoryBot[]);
+    expect(await repo.hasEditPermission("wf", "member")).toBe(true);
+    expect((await repo.getViewByIdsForOwner("member")).viewableIds.has("wf")).toBe(true);
   });
 
   describe("resolveViewScope", () => {

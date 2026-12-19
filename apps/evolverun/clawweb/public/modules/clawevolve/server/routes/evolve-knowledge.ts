@@ -4,9 +4,10 @@ import type { IDatabase } from "@avernet/clawweb-shared/server/db"
 import type { EvolveRepository } from "../repositories/evolve-repository.js"
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository"
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access"
-import { WorkflowEvolutionRepository } from "../repositories/workflow-evolution-repository.js"
+import { WorkflowEvolutionRepository } from "../repositories/workflow-evolution-repository.js";
 import { IssueAggregationRepository } from '../repositories/issue-aggregation-repository.js';
 import { ISSUE_AGGREGATION_INPUT_V2 } from '../services/evolution/issue-aggregation.js';
+import { resolveRunViewRestriction, runViewFlowGuardSql, readableRunFlowIds } from "../services/run-view-scope-guard.js";
 
 function lessonSuccessRate(hitCount: number, rescuedCount: number): number {
   if (!hitCount) return 0;
@@ -71,6 +72,13 @@ export function createEvolveKnowledgeRouter(
     const workflowId = textOrNull(req.query.workflowId);
     if (!workflowId) { res.status(400).json({ error: 'workflowId is required' }); return; }
     if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, 'view')) return;
+    // workflow-access.md: a Bot-restricted run viewer may browse the workflow's
+    // issues, but the groups themselves are rebuilt from the runs its scope
+    // allows — resolved with owner identity, because flow_runs.origin_bot_id is
+    // stored as "botId:ownerId" and a bare Bot ID never matches it.
+    const restriction = await resolveRunViewRestriction(req, res, botPermRepo, workflowId);
+    if (!restriction) return;
+    const runViewScope = restriction.restricted ? restriction.scope : undefined;
     try {
       // Browser eligibility uses supported compaction; Bot preparation still negotiates its version.
       const signature = textOrNull(req.query.signature);
@@ -90,8 +98,8 @@ export function createEvolveKnowledgeRouter(
       }
       const repository = new IssueAggregationRepository(_db);
       const result = paged ? await repository.listPage(workflowId, { page, pageSize, versionScope:scope,
-        sort: sort as 'priority' | 'frequency' | 'recent', severity: severity ?? undefined, nodeId: textOrNull(req.query.nodeId) ?? undefined, failureMode: textOrNull(req.query.failureMode) ?? undefined })
-        : { groups: await repository.list(workflowId, ISSUE_AGGREGATION_INPUT_V2, signature ?? undefined,scope) };
+        sort: sort as 'priority' | 'frequency' | 'recent', severity: severity ?? undefined, nodeId: textOrNull(req.query.nodeId) ?? undefined, failureMode: textOrNull(req.query.failureMode) ?? undefined, runViewScope })
+        : { groups: await repository.list(workflowId, ISSUE_AGGREGATION_INPUT_V2, signature ?? undefined,scope, runViewScope) };
       const groups = result.groups.map(group => ({ ...group, ...(scope ? { versionScope: scope } : {}) }));
       // Opt-in presentation keeps full-source consumers unchanged.
       res.json({ ...result, groups: req.query.view === 'summary' ? groups.map(group => ({ ...group,
@@ -264,16 +272,30 @@ export function createEvolveKnowledgeRouter(
         return;
       }
       if (workflowId && !await requireWorkflowAccess(req, res, botPermRepo, workflowId, "view")) return;
+      // workflow-access.md: Bot-restricted run viewers only read diagnoses whose
+      // runs their scope allows (origin_bot_id "botId:ownerId").
+      let readableFlows: ReadonlySet<string> | undefined;
+      let flowGuardSql: { sql: string; args: unknown[] } | undefined;
+      if (workflowId) {
+        const restriction = await resolveRunViewRestriction(req, res, botPermRepo, workflowId);
+        if (!restriction) return;
+        if (restriction.restricted) {
+          readableFlows = await readableRunFlowIds(_db, workflowId, restriction.scope);
+          flowGuardSql = runViewFlowGuardSql(restriction.scope.bots);
+        }
+      }
       const flowId = textOrNull(req.query.flowId);
       const analysisId = textOrNull(req.query.analysisId);
       const query = textOrNull(req.query.query);
       const limit = positiveInt(req.query.limit, 50, 200);
       const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
       const sourceLimit = Math.min(offset + limit, 200);
+      const runFlowsOf = (row: Record<string, unknown>): string[] =>
+        Array.isArray(row.flow_ids) ? row.flow_ids.map(String) : row.flow_id ? [String(row.flow_id)] : [];
       const [legacy, projected] = await Promise.all([
         analysisId
           ? Promise.resolve({ rows: [], total: 0 })
-          : repo.listDiagnoses({ workflowId, query, limit: sourceLimit, offset: 0 }),
+          : repo.listDiagnoses({ workflowId, query, limit: sourceLimit, offset: 0, flowGuardSql }),
         workflowEvolutionRepo.listProjectedDiagnoses({
           workflowId: workflowId ?? undefined,
           flowId: flowId ?? undefined,
@@ -286,6 +308,11 @@ export function createEvolveKnowledgeRouter(
       const seen = new Set<string>();
       const diagnoses = [...legacy.rows, ...projected.rows]
         .filter((row) => !flowId || String(row.flow_id ?? row.run_id ?? "") === flowId)
+        .filter((row) => {
+          if (!readableFlows) return true;
+          const flows = runFlowsOf(row as unknown as Record<string, unknown>);
+          return flows.length > 0 && flows.every(id => readableFlows!.has(id));
+        })
         .filter((row) => {
           const flowId = String(row.flow_id ?? row.run_id ?? "");
           const signature = String(row.failure_signature ?? "");
@@ -319,6 +346,16 @@ export function createEvolveKnowledgeRouter(
         return;
       }
       if (!await requireWorkflowAccess(req, res, botPermRepo, row.workflow_id, "view")) return;
+      // A diagnosis discloses its run's diagnostics — scope it to readable runs too.
+      const restriction = await resolveRunViewRestriction(req, res, botPermRepo, row.workflow_id);
+      if (!restriction) return;
+      if (restriction.restricted) {
+        const readableFlows = await readableRunFlowIds(_db, row.workflow_id, restriction.scope);
+        if (!row.flow_id || !readableFlows.has(row.flow_id)) {
+          res.status(403).json({ error: "Forbidden", message: "No run view permission for this diagnosis" });
+          return;
+        }
+      }
       res.json({ diagnosis: row });
     } catch (error) {
       res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });
@@ -414,10 +451,20 @@ export function createEvolveKnowledgeRouter(
         return;
       }
       if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "view")) return;
+      // workflow-access.md: a suggestion aggregates run evidence; a Bot-restricted
+      // viewer only reads suggestions whose evidence runs their scope allows.
+      const suggestionRestriction = await resolveRunViewRestriction(req, res, botPermRepo, workflowId);
+      if (!suggestionRestriction) return;
+      const readableSuggestionFlows = suggestionRestriction.restricted
+        ? await readableRunFlowIds(_db, workflowId, suggestionRestriction.scope)
+        : undefined;
       const status = textOrNull(req.query.status);
       const limit = positiveInt(req.query.limit, 50, 200);
       const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
-      const result = await repo.listSuggestions({ workflowId, status, limit, offset });
+      const result = await repo.listSuggestions({
+        workflowId, status, limit, offset,
+        readableFlowIds: readableSuggestionFlows,
+      });
       const suggestions = result.rows.map((row) => {
         const sourceIds = parseJsonStringArray(row.source_diagnosis_ids);
         const evidenceRuns = parseJsonStringArray(row.impact_run_ids);
@@ -517,9 +564,15 @@ export function createEvolveKnowledgeRouter(
         return;
       }
       if (!await requireWorkflowAccess(req, res, botPermRepo, workflowId, "view")) return;
+      // workflow-access.md: weak links aggregate run diagnostics; a Bot-restricted
+      // viewer's groups must be rebuilt from readable runs only (SQL-level guard,
+      // so occurrence counts and totals aggregate the scoped rows exactly).
+      const weakLinkRestriction = await resolveRunViewRestriction(req, res, botPermRepo, workflowId);
+      if (!weakLinkRestriction) return;
+      const flowGuardSql = weakLinkRestriction.restricted ? runViewFlowGuardSql(weakLinkRestriction.scope.bots) : undefined;
       const limit = positiveInt(req.query.limit, 50, 200);
       const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
-      const result = await repo.listWeakLinks({ workflowId, limit, offset });
+      const result = await repo.listWeakLinks({ workflowId, limit, offset, flowGuardSql });
       res.json({ weakLinks: result.rows, total: result.total, limit, offset });
     } catch (error) {
       res.status(500).json({ error: "Internal Server Error", message: error instanceof Error ? error.message : String(error) });

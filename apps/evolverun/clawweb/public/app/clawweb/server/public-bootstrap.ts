@@ -74,6 +74,7 @@ import {
   resolveFlowControlConfig,
 } from "@avernet/clawweb-shared/server/db";
 import { adminAuthMiddleware } from "@avernet/clawweb-shared/server/middleware/admin-auth";
+import type { BotDirectory } from "@avernet/clawweb-shared/server/services/bot-directory";
 import { AdminUserRepository } from "@avernet/clawweb-shared/server/repositories/admin-user-repository";
 import { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { getClawWebPublicBaseUrl } from "@avernet/clawweb-shared/server/env";
@@ -141,6 +142,11 @@ export function createClawWebBootstrap(options: {
   auditedRetryCanary?: AuditedRetryCanary;
   /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
   resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+  /** Authorization-grade Bot roster for the ClawEvolve browser view union
+   * (workflow-access.md). Supply only a directory that has verified the named
+   * user itself; without one this host keeps direct grants only and inherited
+   * access stays disabled — the public host derives no identity from headers. */
+  evolveBotDirectory?: Pick<BotDirectory, "listBots">;
 } = {}): ClawWebBootstrap {
   return {
     async start(context) {
@@ -152,7 +158,7 @@ export function createClawWebBootstrap(options: {
       const { db } = await initDatabase();
       if (db.dbType === "noop") throw new Error("Public ClawWeb requires an available database");
       const insight = createInsightRuntime(db);
-      const clawevolve = createClawevolveModule({ db });
+      const clawevolve = createClawevolveModule({ db, hostBotDirectory: options.evolveBotDirectory });
       await clawevolve.start();
       const adminUserRepo = new AdminUserRepository(db);
       const fallbackAdminConfig = resolveAdminConfigFrom(context.config);
