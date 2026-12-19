@@ -24,6 +24,19 @@ class FileTooLargeError(Exception):
     """
 
 
+class DevicePathIsNotDirectoryError(NotADirectoryError):
+    """Raised by ``list_dir`` when the path exists but is a file.
+
+    The remote engines answer that verdict as HTTP 400 (their file API maps
+    ``NotADirectoryError`` to 400), so a transport-backed impl that has committed
+    to classifying it re-raises this instead of leaking the raw status.
+    Subclasses the builtin so generic ``OSError``-family handling still sees a
+    familiar shape; the HTTP adapter maps it to 400, the same
+    domain-error-then-endpoint-translation pattern as
+    :class:`FileTooLargeError` (device 413).
+    """
+
+
 @runtime_checkable
 class CheckedDeviceFileSystem(Protocol):
     """Opt-in read capability separating absence from runtime failure."""
@@ -134,6 +147,11 @@ class DeviceFileSystem(Protocol):
 
         Returns:
             List of file info dicts, or None if directory does not exist.
+
+        Raises:
+            DevicePathIsNotDirectoryError: When the path is known to exist but
+                is a file. Only impls with a classified verdict raise it; legacy
+                providers fold that case into ``None``.
         """
         ...
 

@@ -154,3 +154,53 @@ def test_internal_api_keeps_detail_shape_for_untranslated_error():
     resp = client.get("/api/internal/probe")
     assert resp.status_code == 500
     assert resp.json() == {"detail": "Internal Server Error"}
+
+
+def _build_classified_verdict_app() -> FastAPI:
+    # The device layer's classified "path exists but is a file" verdict — same
+    # prod handler wiring as the tests above, answering the caller's mistake.
+    from agentclaw.community.adapters.http.app import _unhandled_exception_handler
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathIsNotDirectoryError,
+    )
+
+    app = FastAPI()
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+
+    @app.get("/openapi/v1/bots/{bot_id}/resources/archive")
+    async def raise_classified_verdict(bot_id: str):
+        raise DevicePathIsNotDirectoryError(
+            "Path is not a directory: /workspace/notes/data.json"
+        )
+
+    return app
+
+
+def test_catchall_maps_classified_non_directory_verdict_to_400_envelope():
+    client = TestClient(_build_classified_verdict_app(), raise_server_exceptions=False)
+    resp = client.get("/openapi/v1/bots/b/resources/archive")
+    assert resp.status_code == 400
+    assert resp.json() == {
+        "code": 400000,
+        "message": "Path is not a directory",
+        "data": None,
+        "request_id": "",
+    }
+
+
+def test_catchall_does_not_remap_a_bare_not_a_directory_error():
+    # Only the device layer's classified verdict is mapped; a bare builtin
+    # ``NotADirectoryError`` from anywhere else keeps today's 500 — e.g. the
+    # artifact-validation raises must not silently become public 400s.
+    from agentclaw.community.adapters.http.app import _unhandled_exception_handler
+
+    app = FastAPI()
+    app.add_exception_handler(Exception, _unhandled_exception_handler)
+
+    @app.get("/openapi/v1/bots/{bot_id}/identity")
+    async def raise_builtin(bot_id: str):
+        raise NotADirectoryError("agentclaw artifact path is not a directory")
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.get("/openapi/v1/bots/b/identity")
+    assert resp.status_code == 500

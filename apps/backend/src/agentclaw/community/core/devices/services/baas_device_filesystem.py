@@ -20,6 +20,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.core.devices.errors import DeviceFileSystemReadOnlyError
 from agentclaw.community.core.devices.services.device_filesystem import (
     DeviceFileSystem,
+    DevicePathIsNotDirectoryError,
     FileTooLargeError,
 )
 from agentclaw.community.core.devices.services.device_read_errors import raise_if_unavailable
@@ -340,6 +341,21 @@ class BaasDeviceFileSystem(DeviceFileSystem):
                     "[%s.list_dir] not found: %s", type(self).__name__, dir_path
                 )
                 return None
+            if is_not_directory_error(e):
+                # The engine's file API answers "path is a file" with HTTP 400
+                # (its mapping of ``NotADirectoryError``), which is a caller
+                # verdict, not a device fault — the same closed verdict
+                # ``exists`` already consumes below. Re-raise it as the domain
+                # error instead of an ERROR-grade alarm + raw transport
+                # status: an admin clicking a file in the workspace tree used
+                # to surface as an online-error sample.
+                logger.debug(
+                    "[%s.list_dir] path is a file: %s",
+                    type(self).__name__, dir_path,
+                )
+                raise DevicePathIsNotDirectoryError(
+                    f"Path is not a directory: {dir_path}"
+                ) from e
             logger.error(
                 "[%s.list_dir] HTTP %d: %s",
                 type(self).__name__, e.response.status_code, dir_path,
@@ -365,16 +381,18 @@ class BaasDeviceFileSystem(DeviceFileSystem):
             return True
         try:
             files = await self.list_dir(path)
+        except DevicePathIsNotDirectoryError:
+            # ``list_dir`` classified the engine's "path is a file" verdict
+            # (HTTP 400). A concurrent writer can create the file after the
+            # first read returned 404 but before this directory probe lands.
+            # Re-read once; only verified content turns the probe into True.
+            # Otherwise the classified verdict remains observable.
+            if await self.read_file(path) is not None:
+                return True
+            raise
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 404:
                 return False
-            if is_not_directory_error(e):
-                # A concurrent writer can create the file after the first read
-                # returned 404 but before this directory probe lands. Re-read once;
-                # only verified content turns the probe into True. Otherwise the
-                # original transport error remains observable.
-                if await self.read_file(path) is not None:
-                    return True
             raise
         return files is not None
 
