@@ -208,12 +208,9 @@ impl StoreTaskFeed {
         key: &str,
         after: Option<EventId>,
     ) -> Result<Vec<OutputEvent>, StoreError> {
-        let Some(block) = self.follow_block else {
-            return self.page(key, after, None).await;
-        };
         let count = self.page_count()?;
         let streams = [StreamRead { key: key.to_owned(), after: after.map(stream_id) }];
-        let options = ReadOptions { max_entries: count, block: Some(block) };
+        let options = ReadOptions { max_entries: count, block: Some(self.config.follow_block) };
         let batches = self.io(async {
             self.stores.streams.read(&streams, options).await
                 .map_err(|error| crate::error::from_read(&error))

@@ -76,12 +76,6 @@ async fn every_delivered_event_can_resume_inside_one_fetched_page() {
 
 #[tokio::test]
 async fn snapshot_hands_off_trailing_thinking_and_foreign_rows_in_the_session_stream() {
-    for block in [None, Some(std::time::Duration::from_secs(1))] {
-        hand_off_mixed_rows(block).await;
-    }
-}
-
-async fn hand_off_mixed_rows(block: Option<std::time::Duration>) {
     let f = Fixture::new().await;
     let tid = Tid(TID.into());
     let mut foreign = task();
@@ -113,9 +107,7 @@ async fn hand_off_mixed_rows(block: Option<std::time::Duration>) {
     ];
     let request = f.append_request(1, None, events).await;
     let writer = f.with_config(config());
-    let reader = f.with_config(config()).with_follow_budget(
-        bcs_dist_store::task_feed::FollowBudget::new(1).unwrap(), block,
-    ).unwrap();
+    let reader = f.with_config(config());
     let pause = f
         .storage
         .pause_after("stream.append", &f.layout.ev(&Sid(SID.into())).unwrap(), 3);

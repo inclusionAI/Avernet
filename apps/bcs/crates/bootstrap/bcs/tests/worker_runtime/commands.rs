@@ -58,6 +58,22 @@ impl Host {
             }
             "drain_connector" => super::direct::drain_connector(self).await,
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
+            "gateway_follow_stats" => {
+                let stats = self.gateway_followers.take_stats();
+                Ok(json!({
+                    "active": stats.active, "rejected": stats.rejected, "empty": stats.empty,
+                    "pages": stats.pages, "entries": stats.entries, "failures": stats.failures,
+                    "cancelled": stats.cancelled, "gaps": stats.gaps,
+                }))
+            }
+            "trace_gateway_reads" => {
+                let key = self.layout.ev(&Sid(field(&request, "sid")?.into()))?;
+                let start = request["start"].as_bool().unwrap_or(false);
+                self.model.measure_io.store(start, Ordering::Relaxed);
+                let trace = std::mem::take(&mut *self.model.store_operations.lock().unwrap());
+                let suffix = format!("|r|stream.read|{key}");
+                Ok(json!(trace.iter().filter(|row| row.ends_with(&suffix)).count()))
+            }
             "admit" => {
                 let sid = Sid(field(&request, "sid")?.into());
                 let tid = Tid(field(&request, "tid")?.into());

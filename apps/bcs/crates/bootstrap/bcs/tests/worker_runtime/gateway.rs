@@ -38,8 +38,9 @@ impl Host {
             self.inbox.clone(),
             Arc::new(|| SystemClock.now()),
         );
+        let feed = self.feed.as_ref().clone().with_follow_budget(self.gateway_followers.clone())?;
         let output = bcs_dist_worker::WorkerOutputReader::new(
-            self.feed.clone(),
+            Arc::new(feed),
             self.archive.clone(),
             Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
         );

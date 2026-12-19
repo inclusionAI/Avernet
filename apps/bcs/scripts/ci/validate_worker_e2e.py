@@ -19,6 +19,7 @@ REQUIRED_CHECKS = {
     'gateway_http_retry_conflict_once',
     'gateway_http_concurrent_first_request',
     'gateway_http_sse_get_task_consistency',
+    'gateway_blocking_follow_shared_capacity',
     'document_projection_atomic_patch_and_unknown',
     'inbox_collision_and_lost_reply',
     'finish_archive_restore_and_late_cancel',

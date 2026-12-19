@@ -34,7 +34,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
 - [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
 - [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
-- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, polling and blocking Follow, snapshot publication and logical retention
+- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, blocking Follow, snapshot publication and logical retention
 - [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting
 - [Distributed A2A output adapter](crates/adapters/output/bcs-dist-a2a-output/README.md) — Worker-side protocol formatting over neutral committed output
 - [Session deletion protocol](docs/session-delete-protocol.md)
