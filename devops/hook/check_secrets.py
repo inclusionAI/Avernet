@@ -234,7 +234,8 @@ def _python_reference_is_safe(content: str, assignment: re.Match[str]) -> bool:
         if isinstance(value, ast.Attribute):
             return safe(value.value)
         if isinstance(value, ast.Subscript):
-            return safe(value.value) and safe(value.slice)
+            return (safe(value.value) and isinstance(value.slice, ast.Constant)
+                    and isinstance(value.slice.value, str) and safe(value.slice))
         if isinstance(value, ast.BoolOp):
             return all(safe(item) for item in value.values)
         if isinstance(value, ast.JoinedStr):
@@ -343,6 +344,16 @@ def _findings(diff: str) -> list[Finding]:
                         or (assignment.group("quoted") is None
                             and PYTHON_ATTRIBUTE_RE.fullmatch(value))
                     ):
+                        continue
+                    if path.endswith((".ts", ".tsx", ".js", ".jsx")) and (
+                        assignment.group("quoted") is None
+                        and re.fullmatch(
+                            r"[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+\s*;?\s*",
+                            content[assignment.start("bare"):],
+                        )
+                    ):
+                        # Only a complete property reference is exempt. Quoted
+                        # literals, expressions, and other formats stay checked.
                         continue
                     rust_safe, rust_literal = (
                         _rust_assignment(content, assignment)
