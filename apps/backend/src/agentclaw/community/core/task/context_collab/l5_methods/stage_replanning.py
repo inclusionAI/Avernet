@@ -55,11 +55,19 @@ def parse_replanning_result(
         raise Invalid("replanning Bot run did not complete successfully")
     result = run.get("result")
     content = result.get("content") if isinstance(result, dict) else result
+    if content is None or (isinstance(content, str) and not content.strip()):
+        # A completed run without result content is a distinct, countable
+        # provider failure class: never log or embed the missing payload.
+        raise Invalid(
+            "replanning Bot did not return a valid todo-replan@1 decision"
+            " (run completed without result content)"
+        ) from None
     try:
         decision = _ReplanDecision.model_validate(extract_json(content))
     except (TypeError, ValueError, ValidationError):
         raise Invalid(
             "replanning Bot did not return a valid todo-replan@1 decision"
+            " (result content did not match the todo-replan@1 schema)"
         ) from None
     text(decision.reason, maximum=8192)
     action = A(decision.action)

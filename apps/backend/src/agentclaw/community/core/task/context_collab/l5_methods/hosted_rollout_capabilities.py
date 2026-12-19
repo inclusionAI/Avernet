@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from hashlib import sha256
 
 from agentclaw.community.core.errors import Forbidden
@@ -269,18 +270,30 @@ class AdaptiveStageImprovementStrategy:
         # The provider result is untrusted. Log its shape/status before parsing,
         # then only validated action enums/counts, never its prose or credentials.
         status = run["status"].upper()
+        # Classify failed runs by the provider's bounded machine code only
+        # (for example "RATE_LIMIT"); free-form provider ``error`` prose is
+        # never logged, and anything that does not look like a machine code
+        # is reduced to "-" so classification cannot leak payloads.
+        error_code = run.get("error_code")
+        machine_code = (
+            error_code
+            if type(error_code) is str
+            and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", error_code)
+            else "-"
+        )
         log = logger.info if status == "COMPLETED" else logger.error
         prefix = (
             "CONTEXT_COLLAB， " if status == "COMPLETED" else "CONTEXT_COLLAB_ERROR, "
         )
         log(
-            "%sreplanning.bot.result collet_id=%d rollout_id=%d run_id=%r status=%s result_type=%s",
+            "%sreplanning.bot.result collet_id=%d rollout_id=%d run_id=%r status=%s result_type=%s error_code=%s",
             prefix,
             snapshot.collet.id,
             snapshot.current_rollout_id,
             sent.run_id,
             status,
             type(run.get("result")).__name__,
+            machine_code,
         )
         proposal = parse_replanning_result(run, snapshot, feedback=feedback)
         result_summary = {
