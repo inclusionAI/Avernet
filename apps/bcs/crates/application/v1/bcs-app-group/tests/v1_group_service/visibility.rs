@@ -596,3 +596,120 @@ async fn list_groups_sorts_by_created_at_desc_not_updated_at() {
         .collect::<Vec<_>>();
     assert_eq!(ids, vec!["group-b", "group-c", "group-a"]);
 }
+
+/// The V1 group-update path (`PATCH /openapi/v1/collaboration/groups/{id}`,
+/// the group-management UI's publish toggle) must honor the same
+/// registry-actor-kind authority as `ensure_all_bots_public`: a legacy
+/// participant row persisted before `actor_kind` existed deserializes its
+/// personal-account member as `Bot`, while the registry still records the
+/// actor as a Human with non-public visibility — such a member must not
+/// block making the Group public.
+#[tokio::test]
+async fn update_group_public_ignores_legacy_bot_typed_human_member() {
+    let fixture = Fixture::new().await;
+    fixture.add_public_bot("driver").await;
+    // Production-shaped personal account: `ensure_human_actor` registers a
+    // `human_{staff_no}` row with `ActorKind::Human` and protected visibility.
+    fixture
+        .bots
+        .ensure_human_actor("123", "Alice")
+        .await
+        .expect("register fixture Human actor row");
+
+    let mut group = normal_group(
+        "group-under-test",
+        "driver",
+        vec![
+            Participant::bot("driver", ParticipantRole::Driver),
+            Participant {
+                bot_uuid: "human_123".to_string(),
+                bot_name: Some("Alice".to_string()),
+                kind: None,
+                role: ParticipantRole::Consultant,
+                // Legacy row: the actor-kind column predates the Human
+                // member, so it reads back as the serde default `Bot`.
+                actor_kind: bcs_service_api::ActorKind::Bot,
+                mode: Some(ParticipantMode::Present),
+                tags: Vec::new(),
+                message_view_scope: bcs_service_api::types::MessageViewScope::Full,
+            },
+        ],
+        GroupStrategy::Chat,
+        1,
+    );
+    group.visibility = "private".to_string();
+    fixture.groups.upsert(group).await.expect("store Group");
+
+    let detail = fixture
+        .service
+        .update(UpdateGroup {
+            caller: bot_principal("driver"),
+            group_id: "group-under-test".into(),
+            patch: GroupPatch {
+                visibility: Some(GroupVisibility::Public),
+                ..Default::default()
+            },
+        })
+        .await
+        .expect("legacy Bot-typed Human member must not block publishing");
+    let GroupDetail::Collaboration(updated) = detail else {
+        panic!("expected collaboration detail");
+    };
+    assert!(matches!(updated.visibility, GroupVisibility::Public));
+}
+
+/// The Human-by-registry exemption must not mask real non-public Bot
+/// members on the V1 update path: with a legacy Bot-typed Human AND a
+/// protected Bot in the same Group, publishing is still rejected with
+/// `non_public_participant`.
+#[tokio::test]
+async fn update_group_public_still_rejects_private_bot_alongside_legacy_human() {
+    let fixture = Fixture::new().await;
+    fixture.add_public_bot("driver").await;
+    fixture.add_protected_bot("bot_private").await;
+    fixture
+        .bots
+        .ensure_human_actor("123", "Alice")
+        .await
+        .expect("register fixture Human actor row");
+
+    let mut group = normal_group(
+        "group-under-test",
+        "driver",
+        vec![
+            Participant::bot("driver", ParticipantRole::Driver),
+            Participant {
+                bot_uuid: "human_123".to_string(),
+                bot_name: Some("Alice".to_string()),
+                kind: None,
+                role: ParticipantRole::Consultant,
+                actor_kind: bcs_service_api::ActorKind::Bot,
+                mode: Some(ParticipantMode::Present),
+                tags: Vec::new(),
+                message_view_scope: bcs_service_api::types::MessageViewScope::Full,
+            },
+            Participant::bot("bot_private", ParticipantRole::Consultant),
+        ],
+        GroupStrategy::Chat,
+        1,
+    );
+    group.visibility = "private".to_string();
+    fixture.groups.upsert(group).await.expect("store Group");
+
+    let error = fixture
+        .service
+        .update(UpdateGroup {
+            caller: bot_principal("driver"),
+            group_id: "group-under-test".into(),
+            patch: GroupPatch {
+                visibility: Some(GroupVisibility::Public),
+                ..Default::default()
+            },
+        })
+        .await
+        .expect_err("the protected Bot must still block publishing");
+    assert!(
+        matches!(error, ApplicationError::Conflict { ref code, .. } if code == "non_public_participant"),
+        "expected non_public_participant conflict, got {error:?}"
+    );
+}
