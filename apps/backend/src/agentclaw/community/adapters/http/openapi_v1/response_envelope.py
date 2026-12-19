@@ -8,8 +8,40 @@ from typing import Mapping
 from fastapi import Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from agentclaw.community.adapters.http.openapi_v1.contracts import ErrorEnvelope
+
+
+_DB_POOL_TIMEOUT_ERRNO = 50009
+
+
+def db_pool_exhaustion_response(
+    exc: Exception, request: Request
+) -> JSONResponse | None:
+    """A retryable 503 when ``exc`` is a transient DB pool-acquisition failure.
+
+    Production shape (agentclaw online, 2026-12-16): the ZDAS-proxied mysql
+    driver fails pool acquisition with errno 50009 and a ``pool failed …
+    resource pool timed out`` message, which SQLAlchemy wraps as a
+    ``ProgrammingError``. The pool wording is required so a genuine SQL
+    defect (syntax, undefined column — a real bug that must stay visible)
+    never rides this branch; any error without the fingerprint returns
+    ``None`` and keeps its existing unmapped handling.
+    """
+    orig = getattr(exc, "orig", None)
+    if not isinstance(exc, SQLAlchemyError) or "pool failed" not in str(orig or exc):
+        return None
+    if getattr(orig, "errno", None) == _DB_POOL_TIMEOUT_ERRNO or (
+        "resource pool timed out" in str(orig or exc)
+    ):
+        return error_response_for(
+            503,
+            "Service temporarily unavailable",
+            request,
+            headers={"Retry-After": "3"},
+        )
+    return None
 
 
 def trace_id(request: Request) -> str:
