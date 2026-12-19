@@ -113,6 +113,27 @@
     }
 
     #[test]
+    fn exist_non_public_bots_conflict_enumerates_every_blocking_participant() {
+        let error = map_service_error(ServiceError::ExistNonPublicBots {
+            bots: vec![
+                ("bot-1".into(), Some("Guarded One".into())),
+                ("bot-2".into(), None),
+            ],
+        });
+        assert_eq!(error.code(), "non_public_participant");
+        let ApplicationError::Conflict { message, .. } = &error else {
+            panic!("expected conflict, got {error:?}")
+        };
+        assert!(message.contains("2 participant Bot(s) block publicity"), "{message}");
+        assert!(message.contains("'Guarded One' (id: bot-1"), "{message}");
+        // A missing display name falls back to the Bot id.
+        assert!(message.contains("'bot-2' (id: bot-2"), "{message}");
+        assert!(message.contains(
+            "Switch each listed Bot to public visibility or remove it from the Group, then retry"
+        ));
+    }
+
+    #[test]
     fn collaboration_runtime_errors_map_to_stable_v1_codes() {
         assert_code(
             map_runtime_error(CollaborationRuntimeError::DefinitionNotFound(

@@ -12,6 +12,7 @@ E2E_TESTS_GROUP=(
     "test_remove_member"
     "test_update_group_label"
     "test_update_group_visibility"
+    "test_patch_group_publicity_blocked_enumeration"
     # --- bcs-cli cases (CLI client wrapper path) ---
     "test_group_create_via_cli"
     "test_group_add_member_via_cli"
@@ -178,6 +179,52 @@ test_update_group_visibility() {
     local vis
     vis=$(json_field "$RESPONSE" "visibility")
     assert_eq "visibility is public" "$vis" "public"
+}
+
+test_patch_group_publicity_blocked_enumeration() {
+    info "Group: public flip lists every blocking member instead of a generic dead end"
+    local body="{\"driver_bot\":\"$BOT_CEO_UUID\",\"participants\":[{\"bot_uuid\":\"$BOT_PM_UUID\"},{\"bot_uuid\":\"$BOT_ENG_UUID\"}]}"
+    api_post "/groups" "$body"
+    assert_eq "create group with PM+ENG returns 200" "$HTTP_STATUS" "200"
+    local group_id
+    group_id=$(json_field "$RESPONSE" "id")
+
+    # Two blocking members with different states so the conflict must
+    # enumerate the full set, not stop at the first offender.
+    api_put "/bots/$BOT_PM_UUID/visibility" '{"visibility":"private"}'
+    assert_eq "set PM visibility private returns 200" "$HTTP_STATUS" "200"
+    api_put "/bots/$BOT_ENG_UUID/visibility" '{"visibility":"protected"}'
+    assert_eq "set ENG visibility protected returns 200" "$HTTP_STATUS" "200"
+
+    api_patch "/groups/$group_id" '{"visibility":"public"}'
+    assert_eq "public flip blocked by non-public members returns 409" "$HTTP_STATUS" "409"
+    assert_eq "conflict keeps the stable error code" \
+        "$(json_field "$RESPONSE" "code")" "non_public_participant"
+    assert_contains "message reports the blocking member count" \
+        "$RESPONSE" "2 participant Bot(s) block publicity"
+    assert_contains "message names the private member with the required state" \
+        "$RESPONSE" "id: $BOT_PM_UUID, visibility: 'private', expected: 'public'"
+    assert_contains "message names the protected member with the required state" \
+        "$RESPONSE" "id: $BOT_ENG_UUID, visibility: 'protected', expected: 'public'"
+    assert_contains "message keeps the self-service resolution hint" \
+        "$RESPONSE" "Switch each listed Bot to public visibility or remove it from the Group, then retry"
+
+    # The Group must stay non-published: never half-patched on conflict.
+    api_get "/groups/$group_id"
+    assert_eq "group stays non-public after the blocked flip" \
+        "$(json_field "$RESPONSE" "visibility")" "private"
+
+    # Positive control: the same PATCH path succeeds once every member is
+    # public again.
+    api_put "/bots/$BOT_PM_UUID/visibility" '{"visibility":"public"}'
+    assert_eq "restore PM visibility returns 200" "$HTTP_STATUS" "200"
+    api_put "/bots/$BOT_ENG_UUID/visibility" '{"visibility":"public"}'
+    assert_eq "restore ENG visibility returns 200" "$HTTP_STATUS" "200"
+    api_patch "/groups/$group_id" '{"visibility":"public"}'
+    assert_eq "public flip succeeds once every member is public" "$HTTP_STATUS" "200"
+    api_get "/groups/$group_id"
+    assert_eq "group visibility is public after the retry" \
+        "$(json_field "$RESPONSE" "visibility")" "public"
 }
 
 # ============================================================================

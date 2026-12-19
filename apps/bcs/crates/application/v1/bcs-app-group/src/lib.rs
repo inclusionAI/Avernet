@@ -755,10 +755,16 @@ fn map_service_error(error: ServiceError) -> ApplicationError {
         | ServiceError::SessionInvalidParams(message) => {
             ApplicationError::invalid("invalid_request", message)
         }
-        ServiceError::ExistNonPublicBots { .. } => ApplicationError::conflict(
-            "non_public_participant",
-            "All Bot participants must be public for this operation",
-        ),
+        ServiceError::ExistNonPublicBots { bots } => {
+            let non_public: Vec<(String, Option<String>, String)> = bots
+                .into_iter()
+                .map(|(bot_uuid, bot_name)| (bot_uuid, bot_name, "non-public".to_string()))
+                .collect();
+            ApplicationError::conflict(
+                "non_public_participant",
+                non_public_participant_detail(&non_public),
+            )
+        }
         ServiceError::BotHidden(id) => {
             ApplicationError::forbidden(format!("Bot '{id}' is hidden and cannot collaborate"))
         }
@@ -770,6 +776,37 @@ fn map_service_error(error: ServiceError) -> ApplicationError {
         }
         other => ApplicationError::internal(other.to_string()),
     }
+}
+
+/// Format the `non_public_participant` conflict so the caller sees every
+/// blocking member and the exact difference instead of one generic sentence:
+/// which Bot blocks (name, id), its current visibility versus the required
+/// public state, and the two self-service resolutions the owner controls.
+pub(crate) fn non_public_participant_detail(
+    non_public: &[(String, Option<String>, String)],
+) -> String {
+    let mut message = format!(
+        "All Bot participants must be public before Group visibility is public; {n} participant Bot(s) block publicity",
+        n = non_public.len()
+    );
+    if !non_public.is_empty() {
+        let members = non_public
+            .iter()
+            .map(|(bot_uuid, bot_name, visibility)| {
+                format!(
+                    "'{name}' (id: {bot_uuid}, visibility: '{visibility}', expected: 'public')",
+                    name = bot_name.as_deref().unwrap_or(bot_uuid)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        message.push_str(": ");
+        message.push_str(&members);
+        message.push_str(
+            ". Switch each listed Bot to public visibility or remove it from the Group, then retry",
+        );
+    }
+    message
 }
 
 fn map_runtime_error(error: CollaborationRuntimeError) -> ApplicationError {

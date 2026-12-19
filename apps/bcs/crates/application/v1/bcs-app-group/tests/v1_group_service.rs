@@ -897,6 +897,9 @@ use commands::*;
 #[path = "v1_group_service/visibility.rs"]
 mod visibility;
 
+#[path = "v1_group_service/publicity_block_diagnostics.rs"]
+mod publicity_block_diagnostics;
+
 #[path = "v1_group_service/provisioning.rs"]
 mod provisioning;
 
