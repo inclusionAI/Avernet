@@ -1,0 +1,20 @@
+apps/baas/configs/application.yaml
+  h_d4c664c87f7cc5 135
+apps/baas/singlebox-configs/application.yaml
+  h_d4c664c87f7cc5 61
+apps/backend/src/agentclaw/corp/plugins/prod/rsi_mount_bridge.py
+  h_d4c664c87f7cc5 14,16-19,292-425,460-471,552-579
+apps/backend/tests/corp/plugins/prod/test_rsi_mount_bridge.py
+  h_d4c664c87f7cc5 367-566
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "49dc492ce0caeffbd5b93ca18a7dc0a1baa4116d",
+  "prompts": {},
+  "humans": {
+    "h_d4c664c87f7cc5": {
+      "author": "scuhz <1046354211@qq.com>"
+    }
+  }
+}

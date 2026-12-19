@@ -1,0 +1,50 @@
+apps/backend/src/agentclaw/corp/di/modules/infrastructure/corp/passport_recovery.py
+  s_75f6c098b60728::t_30ac07d631feb4 16-17,51,53-60
+apps/baas/tests/unit/plugins/sandbox/arca/test_arca_sdk.py
+  s_75f6c098b60728::t_388128b8be5b60 1743-1744
+  s_75f6c098b60728::t_9a60cb4febe346 1740-1742
+apps/backend/tests/corp/core/devices/services/test_passport_recovery.py
+  s_75f6c098b60728::t_53374924900d5e 163-168
+  s_75f6c098b60728::t_49d4841be4a7de 30,180,199-200,217-218,247-248,274-275,324-325,337-338,359-360,384-385,408-409
+  s_75f6c098b60728::t_5be77113d22aed 162,173,178-179
+  s_75f6c098b60728::t_fa90a1276b7d55 86,97
+apps/backend/tests/corp/core/devices/test_passport_recovery_target.py
+  s_75f6c098b60728::t_49d4841be4a7de 195-203,206,210,215-221,223,225-226,228,232,235-240
+  s_75f6c098b60728::t_7be7305b8ce60a 52
+  s_75f6c098b60728::t_30ac07d631feb4 57,81,211,229
+apps/baas/src/secbaas/enterprise/plugins/sandbox/arca/_arca_sdk.py
+  s_75f6c098b60728::t_42b751619d5793 285-289,302,305,307,310,312
+GLOSSARY.md
+  s_75f6c098b60728::t_49d4841be4a7de 1-12
+apps/backend/src/agentclaw/corp/core/devices/services/passport_recovery.py
+  s_75f6c098b60728::t_b7aa89d0cb65aa 54-56,285,307,373,380-381,384,402,406,505
+apps/backend/src/agentclaw/corp/plugins/prod/passport_recovery_runtime.py
+  s_75f6c098b60728::t_b7aa89d0cb65aa 49,75,80,82-84,86-90,139-144
+  s_75f6c098b60728::t_30ac07d631feb4 6,13,16,20,62-65,68,77-79,81,85,91-97,99,101-106
+apps/backend/docs/arch/passport-recovery-probe.md
+  s_75f6c098b60728::t_53374924900d5e 34-37
+  s_75f6c098b60728::t_49d4841be4a7de 1-2,4-33
+  s_75f6c098b60728::t_7be7305b8ce60a 3
+apps/backend/docs/diagnostics/bot-runtime.md
+  s_75f6c098b60728::t_7be7305b8ce60a 44,48-51
+apps/baas/docs/openapi/paas-devices.yaml
+  s_75f6c098b60728::t_59950186769309 139-163,257
+submodules/avernet
+  s_75f6c098b60728::t_21ab7028ff9265 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4cef26e3a30eebb9219478f80886e49253ca13e6",
+  "prompts": {},
+  "sessions": {
+    "s_75f6c098b60728": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a232c6-daf7-73f1-8a40-95fbb7546b64",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "卷瓜 <juangua.swj@antgroup.com>"
+    }
+  }
+}

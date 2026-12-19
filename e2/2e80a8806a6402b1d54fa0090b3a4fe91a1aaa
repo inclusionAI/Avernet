@@ -1,0 +1,36 @@
+offline/teamclaw-support-eval/references/batch-audit.md
+  s_31439a3c596ed1::t_c35d896df02ce9 18
+offline/teamclaw-support-eval/references/batch-report.md
+  s_31439a3c596ed1::t_d1414949477158 1-14
+offline/teamclaw-support-eval/references/difficulty.md
+  s_31439a3c596ed1::t_863c17daf8491e 1-12
+offline/teamclaw-support-eval/references/examples.jsonl
+  s_31439a3c596ed1::t_e2135e1a76b08c 1-3
+offline/teamclaw-support-eval/references/mock-preparation.md
+  s_31439a3c596ed1::t_2460baa054267a 5,7
+offline/teamclaw-support-eval/scripts/build_batch_report.py
+  s_31439a3c596ed1::t_4fe8a593e3f833 1-160
+offline/teamclaw-support-eval/tests/test_batch_report.py
+  s_31439a3c596ed1::t_7f44bd56c978b5 1-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "e22e80a8806a6402b1d54fa0090b3a4fe91a1aaa",
+  "prompts": {},
+  "humans": {
+    "h_45bbed694cc8b0": {
+      "author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  },
+  "sessions": {
+    "s_31439a3c596ed1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a216be-957d-7142-96be-3dcdac37bba5",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "yuange.zjy <yuange.zjy@antgroup.com>"
+    }
+  }
+}

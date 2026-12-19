@@ -1,0 +1,26 @@
+apps/evolverun/clawweb/public/modules/clawinsight/docs/session-recovery-contract.md
+  s_27680eeb941c76::t_61a3eb0846406a 48
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/owner-cards.ts
+  s_27680eeb941c76::t_61a3eb0846406a 80,87-95,100-102,119
+apps/evolverun/clawweb/public/modules/clawinsight/server/services/repair/session-recovery/__tests__/owner-expiry.test.ts
+  s_27680eeb941c76::t_930096b777faa6 259,274-280,286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c48f369db36231f6bfa0a581fa03da7e275da832",
+  "prompts": {},
+  "sessions": {
+    "s_27680eeb941c76": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25490-1d9a-72d2-8094-05dd3bc9b3b6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Weijia Sun <freddiesun95@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_61a3eb0846406a": 1
+  }
+}

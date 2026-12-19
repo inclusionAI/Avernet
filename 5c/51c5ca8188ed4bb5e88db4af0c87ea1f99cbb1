@@ -1,0 +1,20 @@
+apps/backend/src/agentclaw/community/adapters/http/task/context_collab/README.md
+  h_059e888e5e4e82 92-112,205-208,392-398,608-612
+apps/backend/src/agentclaw/community/adapters/http/task/product_profiles.py
+  h_059e888e5e4e82 1,49-62,67-69,267,298,332-336,363,397-399,415-417,427-429
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md
+  h_059e888e5e4e82 126-134,351-355
+apps/backend/tests/community/adapters/http/task/test_context_collab_products.py
+  h_059e888e5e4e82 374-391,409-437,439-441,443-445,914-921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5c51c5ca8188ed4bb5e88db4af0c87ea1f99cbb1",
+  "prompts": {},
+  "humans": {
+    "h_059e888e5e4e82": {
+      "author": "jian.jiangj <jian.jiangj@antfin.com>"
+    }
+  }
+}

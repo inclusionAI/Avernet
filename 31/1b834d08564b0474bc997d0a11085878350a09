@@ -1,0 +1,35 @@
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  s_e479ea65138784::t_e5db677fedd07b 39,45,242
+  s_e479ea65138784::t_fd7acf83768509 58,176,207,256
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/service.py
+  s_e479ea65138784::t_fd7acf83768509 409
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker_skills.py
+  s_e479ea65138784::t_fd7acf83768509 31
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_task_worker_paths.py
+  s_e479ea65138784::t_aa550bccfdf6d8 107,115-120,122
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md
+  s_e479ea65138784::t_fd7acf83768509 45-46
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  s_e479ea65138784::t_fd7acf83768509 75,79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "311b834d08564b0474bc997d0a11085878350a09",
+  "prompts": {},
+  "sessions": {
+    "s_e479ea65138784": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a281da-c828-79b1-9a29-702a22fc0374",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  },
+  "trace_turns": {
+    "t_aa550bccfdf6d8": 39,
+    "t_e5db677fedd07b": 39,
+    "t_fd7acf83768509": 39
+  }
+}

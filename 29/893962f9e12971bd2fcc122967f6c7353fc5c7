@@ -1,0 +1,16 @@
+apps/proxy/sofapyapp/servers/web/resolvers/teclaw_resolver.py
+  h_56e8fcc64455cc 38,56
+apps/proxy/tests/test_teclaw_config.py
+  h_56e8fcc64455cc 16-18,23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "29893962f9e12971bd2fcc122967f6c7353fc5c7",
+  "prompts": {},
+  "humans": {
+    "h_56e8fcc64455cc": {
+      "author": "iParadox-ant <caizi.xz@antgroup.com>"
+    }
+  }
+}

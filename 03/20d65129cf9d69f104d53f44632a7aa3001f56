@@ -1,0 +1,21 @@
+apps/frontend-nextgen/README.md
+  s_bffa39660e2c66::t_fbf7b83dda7114 713-720
+apps/frontend-nextgen/src/pages/EvolutionFactory/index.tsx
+  s_bffa39660e2c66::t_708ede740df255 20-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "0320d65129cf9d69f104d53f44632a7aa3001f56",
+  "prompts": {},
+  "sessions": {
+    "s_bffa39660e2c66": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a05-df6b-7c20-a848-738aecc701df",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "xieanyi.xay <xieanyi.xay@antgroup.com>"
+    }
+  }
+}

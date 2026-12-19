@@ -1,0 +1,19 @@
+apps/frontend-nextgen/test/pages/Workspace/hooks/useBotSessions.test.ts
+  s_11a854f763fa9d::t_27baa0a8b13752 116-119,121-126,131-132,134,136-139,143-145,422
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "a6225b0f6ca053aef135995b437c8ec3ab1ec348",
+  "prompts": {},
+  "sessions": {
+    "s_11a854f763fa9d": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "5934f71d-f505-4fc5-b732-7d6f8546791c",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

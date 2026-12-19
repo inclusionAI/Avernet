@@ -1,0 +1,29 @@
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-ais-diagnose/tests/test_diagnose.py
+  s_f9ec5eab8f4aa4::t_5dc8d70d1a31a7 300-361,363-374
+  s_f9ec5eab8f4aa4::t_7c0fd66c0e28aa 362
+apps/evolverun/clawweb-skills/clawevolve-skills/README.md
+  s_f9ec5eab8f4aa4::t_2b12d1e91899cb 39-47
+apps/evolverun/clawweb-skills/clawevolve-skills/clawevolve-ais-diagnose/scripts/session_analysis/main.py
+  s_f9ec5eab8f4aa4::t_2b12d1e91899cb 7,24-37,154,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "671df521a4767f90f0a222b94145f2dc36362577",
+  "prompts": {},
+  "sessions": {
+    "s_f9ec5eab8f4aa4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a0c2d2-ba2d-7031-8b2f-68d24b6afb0c",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_2b12d1e91899cb": 17,
+    "t_5dc8d70d1a31a7": 17,
+    "t_7c0fd66c0e28aa": 17
+  }
+}

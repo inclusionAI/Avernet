@@ -1,0 +1,14 @@
+submodules/avernet
+  h_7a798d84ef6599 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "db3925de84552323eeae5bb929cd395935464e3b",
+  "prompts": {},
+  "humans": {
+    "h_7a798d84ef6599": {
+      "author": "chongwen.zcw <chongwen.zcw@antfin.com>"
+    }
+  }
+}

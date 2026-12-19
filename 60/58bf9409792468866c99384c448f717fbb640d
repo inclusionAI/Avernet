@@ -1,0 +1,47 @@
+engine/adapter/src/engine/community/plugins/file_count.py
+  s_7562e9ab6f728d::t_7b227067bcc89d 187-188
+engine/adapter/src/engine/community/api/tests/test_shared_file_count.py
+  s_7562e9ab6f728d::t_1a234f4386c577 201,214-219
+engine/adapter/docs/file-count-contract.md
+  s_7562e9ab6f728d::t_33beaac6cd8602 96,110-113,123-126,175-179
+  s_7562e9ab6f728d::t_c4cddc845a5a26 97-109,148,170-173
+engine/adapter/src/engine/community/plugins/file_count_worker.py
+  s_7562e9ab6f728d::t_8303ecb640f7c1 180-181,185,197-198,213-214,229-230,309-310
+  s_7562e9ab6f728d::t_5f2c3b94d1eab0 350-351
+  s_7562e9ab6f728d::t_267c2632bd0958 176-179,294-299
+  s_7562e9ab6f728d::t_0025f4e05d7aab 196
+engine/adapter/src/engine/community/plugins/tests/test_effective_file_count.py
+  s_7562e9ab6f728d::t_3faf37f3bec415 27
+  s_7562e9ab6f728d::t_82a11836d631f6 74,76-79,83,86-135,139-152,226-227
+  s_7562e9ab6f728d::t_b4de4504ed6960 85,153-154,156-165,168-169,171-175,183-185
+  s_7562e9ab6f728d::t_6f60272519f816 75,80-82,84,155,166-167,170,176-182,186
+  s_7562e9ab6f728d::t_cd1135f0a2b68f 136-138,187-203,215-225
+  s_7562e9ab6f728d::t_cc92de4f693391 204-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6058bf9409792468866c99384c448f717fbb640d",
+  "prompts": {},
+  "sessions": {
+    "s_7562e9ab6f728d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25099-9350-75f2-bf96-d0bafda3feff",
+        "model": "gpt-6.1-sol"
+      },
+      "human_author": "运海 <zhangyunhai.zyh@antgroup.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1a234f4386c577": 7,
+    "t_33beaac6cd8602": 7,
+    "t_3faf37f3bec415": 7,
+    "t_5f2c3b94d1eab0": 7,
+    "t_7a3bccade0ecb5": 7,
+    "t_7b227067bcc89d": 7,
+    "t_82a11836d631f6": 7,
+    "t_8303ecb640f7c1": 7,
+    "t_b4de4504ed6960": 7
+  }
+}

@@ -1,0 +1,21 @@
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarSettings.tsx
+  s_401a854526fd09::t_959a9cb88aab91 48-50
+apps/frontend-nextgen/src/components/BotWorkshop/BotAvatar/AvatarEditor.tsx
+  s_401a854526fd09::t_d10f26600b1f80 121-123,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.4",
+  "base_commit_sha": "98a153605ffd123a0eb6e11821d49ca2205f3b60",
+  "prompts": {},
+  "sessions": {
+    "s_401a854526fd09": {
+      "agent_id": {
+        "tool": "antcc",
+        "id": "88d194d7-661e-4cc5-9deb-377065421f36",
+        "model": "antchat/GLM-5.3"
+      },
+      "human_author": "拓界 <wangyuqiao.wyq@digital-engine.com>"
+    }
+  }
+}

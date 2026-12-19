@@ -1,0 +1,16 @@
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy.rs
+  h_17d626b26a0ddc 350-358,366-373
+apps/bcs-internal/crates/plugins/bcs-tbase-store/src/transport/proxy/tests/logging.rs
+  h_17d626b26a0ddc 335-367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "f4b49d5cb5b50cd4b30f38c4d33ac881bd9a25b9",
+  "prompts": {},
+  "humans": {
+    "h_17d626b26a0ddc": {
+      "author": "totalfrank <cencen.cc@antgroup.com>"
+    }
+  }
+}

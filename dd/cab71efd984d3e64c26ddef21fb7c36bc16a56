@@ -1,0 +1,14 @@
+apps/frontend-nextgen/test/pages/Lab/Todos.test.tsx
+  h_7d0b9a8bece088 200,229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddcab71efd984d3e64c26ddef21fb7c36bc16a56",
+  "prompts": {},
+  "humans": {
+    "h_7d0b9a8bece088": {
+      "author": "guoke.gk <guoke.gk@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+scripts/check_agent_docs.py
+  s_7e3fe1bb58f358::t_ec2bb15adae211 17,19-20,22-23
+  s_7e3fe1bb58f358::t_975a242001bda5 268-269
+  s_7e3fe1bb58f358::t_66d1affbe9b4f4 200-204,218,220-227,229-231,245-247,262-263
+  s_7e3fe1bb58f358::t_2a6e9ca3e54f22 206-211,217,232-244
+  s_7e3fe1bb58f358::t_c16bb87ba53825 15-16
+  s_7e3fe1bb58f358::t_88e985e4e8d105 228
+  s_7e3fe1bb58f358::t_67e8331babbe8c 18,21
+  s_7e3fe1bb58f358::t_7e48033dcbd759 205,212-216,219
+tests/ci/test_check_agent_docs.py
+  s_7e3fe1bb58f358::t_1c0fc908d8d58e 154-173
+  s_7e3fe1bb58f358::t_58ade6979d1f3e 174-196
+  s_7e3fe1bb58f358::t_7ca949b383a444 116-153,197-208
+apps/baas/AGENTS.md
+  s_7e3fe1bb58f358::t_eaeb93077c0110 40
+  s_7e3fe1bb58f358::t_9f8b0929cf9b50 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "3734ed91d25762ff10e3728febd7c3cec34acdfc",
+  "prompts": {},
+  "sessions": {
+    "s_7e3fe1bb58f358": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "896c1fe2-ef81-487a-8f34-48872ced41e8",
+        "model": "antchat/DeepSeek-V4.1-Flash-1017"
+      },
+      "human_author": null
+    }
+  },
+  "trace_turns": {
+    "t_1c0fc908d8d58e": 1,
+    "t_2a6e9ca3e54f22": 1,
+    "t_58ade6979d1f3e": 1,
+    "t_66d1affbe9b4f4": 1,
+    "t_67e8331babbe8c": 1,
+    "t_7ca949b383a444": 1,
+    "t_7e48033dcbd759": 1,
+    "t_88e985e4e8d105": 1,
+    "t_975a242001bda5": 1,
+    "t_9f8b0929cf9b50": 1,
+    "t_c16bb87ba53825": 1,
+    "t_eaeb93077c0110": 1,
+    "t_ec2bb15adae211": 1
+  }
+}

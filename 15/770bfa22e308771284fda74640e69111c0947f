@@ -1,0 +1,19 @@
+simulator/scripts/bcs-e2e/bcs_e2e_cleanup.py
+  s_de98c0fa7103ab::t_73d6a8a1c51a56 36,43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "15770bfa22e308771284fda74640e69111c0947f",
+  "prompts": {},
+  "sessions": {
+    "s_de98c0fa7103ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24fbf-63ce-74e0-bb79-43ed7ef39f89",
+        "model": "gpt-6-astra"
+      },
+      "human_author": "bingran.wbr <bingran.wbr@antgroup.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+apps/frontend-nextgen/scripts/public-tests.list
+  h_5f06d4d8b4bdd5 214-215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "fb7a955db1e617a25e9f1b4ea2d1f9300a920177",
+  "prompts": {},
+  "humans": {
+    "h_5f06d4d8b4bdd5": {
+      "author": "fudp <dapeng.fdp@antgroup.com>"
+    }
+  }
+}

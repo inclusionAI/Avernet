@@ -1,0 +1,25 @@
+apps/evolverun/clawweb/public/shared/server/__tests__/schema-aistudio-train.test.ts
+  s_f0549c79e4e372::t_5ce866f9c4988a 1-3,5,45-48,82-85
+apps/evolverun/clawweb/public/shared/server/__tests__/retry-audit-producers-migration.test.ts
+  s_f0549c79e4e372::t_c4b3dde4e657b8 1-248
+apps/evolverun/clawweb/public/shared/server/__tests__/database-init.test.ts
+  s_f0549c79e4e372::t_6f311a297aad53 5,9,20,24-26,30,43-44,61,81-106
+apps/evolverun/clawweb/public/shared/server/__tests__/callback-compensation-migration.test.ts
+  s_f0549c79e4e372::t_a8e3aff99d0715 8-10,105-107,128,133,183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2068f72664127f0d69c85c1c4f8fbe689c37b57c",
+  "prompts": {},
+  "sessions": {
+    "s_f0549c79e4e372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2f708797-8892-4822-93c5-3c075b072450",
+        "model": "unknown"
+      },
+      "human_author": "fudapeng <dapeng.fdp@antgroup.com>"
+    }
+  }
+}
