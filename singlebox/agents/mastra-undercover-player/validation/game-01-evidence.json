@@ -1,0 +1,171 @@
+{
+  "phase": "FINISHED",
+  "seats": {
+    "1": {
+      "display": "你",
+      "kind": "human"
+    },
+    "2": {
+      "display": "Mastra卧底玩家",
+      "kind": "bot"
+    },
+    "3": {
+      "display": "话痨小满",
+      "kind": "bot"
+    },
+    "4": {
+      "display": "和事佬阿和",
+      "kind": "bot"
+    },
+    "5": {
+      "display": "稳健老陈",
+      "kind": "bot"
+    },
+    "6": {
+      "display": "戏精阿浪",
+      "kind": "bot"
+    }
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "speeches": {
+        "1": {
+          "text": "找工作的时候需要",
+          "violation": null
+        },
+        "2": {
+          "text": "通常夹在文件夹最前面，薄薄几张纸。",
+          "violation": null
+        },
+        "3": {
+          "text": "填完它总觉着有几行写得特别满",
+          "violation": null
+        },
+        "4": {
+          "text": "递出去以后心里会松一下",
+          "violation": null
+        },
+        "5": {
+          "text": "大概只有巴掌那么大一张",
+          "violation": null
+        },
+        "6": {
+          "text": "说真的，隔一阵就想往里添两笔",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": "超过 10 字",
+          "note": null
+        },
+        "2": {
+          "text": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "text": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "4": {
+          "text": "我投6号",
+          "target": 6,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "text": "我投3号",
+          "target": 3,
+          "violation": null,
+          "note": null
+        },
+        "6": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "5": 2,
+        "6": 3,
+        "3": 1
+      },
+      "eliminated": 6,
+      "tie": false,
+      "tallied": true
+    },
+    {
+      "round": 2,
+      "speeches": {
+        "1": {
+          "text": "上面要写个人信息",
+          "violation": null
+        },
+        "2": {
+          "text": "投出去前总得反复改好几遍才放心",
+          "violation": null
+        },
+        "3": {
+          "text": "抽屉里抽出来时，边角早被翻卷了",
+          "violation": null
+        },
+        "4": {
+          "text": "上头还贴着一张小小的照片",
+          "violation": null
+        },
+        "5": {
+          "text": "隔一阵就得去印一批新的",
+          "violation": null
+        }
+      },
+      "votes": {
+        "1": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": "超过 10 字",
+          "note": null
+        },
+        "2": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": null,
+          "note": null
+        },
+        "3": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": null,
+          "note": null
+        },
+        "4": {
+          "text": "我投5号",
+          "target": 5,
+          "violation": null,
+          "note": null
+        },
+        "5": {
+          "text": "我投3号",
+          "target": 3,
+          "violation": null,
+          "note": null
+        }
+      },
+      "counts": {
+        "5": 4,
+        "3": 1
+      },
+      "eliminated": 5,
+      "tie": false,
+      "tallied": true
+    }
+  ],
+  "source": "referee state; session identifiers and private words omitted"
+}
