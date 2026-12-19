@@ -266,6 +266,37 @@ class TestFilterServers:
             assert mcp_transport.filter_servers(FakeTransport(HttpClientRequestError("net")), []) is False
 
 
+
+class TestPushSingleErrorLogs:
+    """The per-MCP failure log lines must identify the transport error.
+
+    These ERROR lines are the device-side counterpart the fan-out digest:
+    they must keep ``type: message`` so a CDO sample is actionable on its own.
+    """
+
+    def test_request_error_log_keeps_type_and_message(self, caplog):
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "_create_mcp", side_effect=HttpClientRequestError("connection refusal digest")):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(Exception, match="Network error syncing"):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        assert any(
+            "[mcp_transport] Failed to sync single MCP: RequestError: connection refusal digest"
+            in rec.getMessage()
+            for rec in caplog.records
+        ), "the transport failure log must carry the raised error message"
+
+    def test_unexpected_error_log_keeps_type_and_message(self, caplog):
+        with patch.object(mcp_transport, "convert_to_device_format", side_effect=ValueError("bad payload shape")):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(ValueError):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        assert any(
+            "[mcp_transport] Unexpected error during sync single: ValueError: bad payload shape"
+            in rec.getMessage()
+            for rec in caplog.records
+        ), "unexpected failures must remain diagnosable from the log line"
+
 class TestPushSingleRequestError:
     def test_request_error_wrapped_and_raised(self):
         with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \

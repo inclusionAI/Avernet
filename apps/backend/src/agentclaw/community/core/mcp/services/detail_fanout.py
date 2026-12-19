@@ -77,9 +77,12 @@ async def deliver_mcp_detail_batch(
             except (McpDetailNotDispatchedError, SkillSetControlPlaneConflictError):
                 raise
             except Exception as e:
+                # Keep ``type: message`` in the digest: CDO triages this line,
+                # and a bare class name folds every device failure into one
+                # opaque ``error=Exception`` signature.
                 logger.error(
                     "[MCPSyncService] 同步 %s 异常, bot_id=%s, error=%s",
-                    server_code, bot_id, type(e).__name__,
+                    server_code, bot_id, f"{type(e).__name__}: {e}",
                 )
                 return False
 
@@ -105,7 +108,7 @@ async def deliver_mcp_detail_batch(
         if isinstance(result, Exception):
             logger.error(
                 "[MCPSyncService] 任务异常 %s, bot_id=%s, error=%s",
-                server_code_of(mcp), bot_id, type(result).__name__,
+                server_code_of(mcp), bot_id, f"{type(result).__name__}: {result}",
             )
             failures.append(mcp)
             if not isinstance(result, McpDetailNotDispatchedError):

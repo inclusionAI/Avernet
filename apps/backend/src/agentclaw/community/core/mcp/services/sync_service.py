@@ -347,7 +347,7 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 raise
             logger.warning(
                 "[MCPSyncService] failed to prepare MCP detail batch: bot_id=%s, error=%s",
-                _bot, type(exc).__name__,
+                _bot, f"{type(exc).__name__}: {exc}",
             )
             return failed("Bot or device could not be resolved before MCP projection")
 
@@ -738,7 +738,10 @@ class MCPSyncService(MCPSyncServiceProtocol):
                         item["conflict_context"] = exc.conflict_context.to_dict()
                     return item
                 except Exception as e:
-                    logger.error("[MCPSyncService] 同步到 bot=%s 异常: %s", bot_id, type(e).__name__)
+                    logger.error(
+                        "[MCPSyncService] 同步到 bot=%s 异常: %s",
+                        bot_id, f"{type(e).__name__}: {e}",
+                    )
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))

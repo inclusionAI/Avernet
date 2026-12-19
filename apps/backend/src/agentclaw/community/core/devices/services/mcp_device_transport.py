@@ -198,11 +198,19 @@ def push_single_mcp(
         return True
 
     except HttpClientRequestError as e:
-        logger.error("[mcp_transport] Failed to sync single MCP: %s", type(e).__name__)
+        # Keep ``type: message`` — same convention as probe/filter/remove here;
+        # a bare class name leaves CDO samples untriageable.
+        logger.error(
+            "[mcp_transport] Failed to sync single MCP: %s",
+            f"{type(e).__name__}: {e}",
+        )
         sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
         raise Exception(f"Network error syncing {sc}") from None
     except Exception as e:
-        logger.error("[mcp_transport] Unexpected error during sync single: %s", type(e).__name__)
+        logger.error(
+            "[mcp_transport] Unexpected error during sync single: %s",
+            f"{type(e).__name__}: {e}",
+        )
         raise
 
 
