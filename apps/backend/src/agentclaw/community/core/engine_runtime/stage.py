@@ -50,6 +50,11 @@ from agentclaw.community.core.repository.protocols.publishing import (
     BotPublishRepositoryProtocol,
 )
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.core.service_bot.services.lossless_release_routing import (
+    needs_session_pin,
+    persist_session_affinity,
+    select_routed_binding,
+)
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
@@ -180,6 +185,7 @@ def resolve_stage_bind_id(
     bot_id: str,
     stage: str,
     env: str,
+    traffic_key: str | None = None,
 ) -> int:
     """The binding id of ``stage``'s live runtime, or raise.
 
@@ -204,6 +210,12 @@ def resolve_stage_bind_id(
     stages: a verify request is never answered by the online runtime, or the
     reverse. A stage with no live runtime raises
     :class:`EngineStageNotLiveError`, the caller-facing "not live" answer.
+
+    ``traffic_key`` is optional and only meaningful for ``online``: it is the
+    conversation identity a lossless release buckets on. When supplied, the
+    selected record's ``ext.lossless_release`` state may route the caller to the
+    previous version's binding and pins that session to that version for the
+    rest of the cut-over.
     Malformed data on our side (a row that carried no primary key, an
     unreadable ``ext``) stays :class:`DeviceNotBoundError`, exactly as it was
     before stages were addressable.
@@ -227,10 +239,25 @@ def resolve_stage_bind_id(
     # Records come back newest-first; scoped to this bot row, so "newest"
     # cannot mean "some other owner's".
     records = publish_repo.list_by_source_bot(bot_pk, env)
-    return published_stage_binding(
+    record, bind_id = published_stage_record(
         records, bot_id=bot_id, stage=stage, env=env,
         binding_is_active=lambda bind_id: _binding_is_active(binding_repo, bind_id),
     )
+    if stage == STAGE_ONLINE and traffic_key:
+        ext = record.ext or {}
+        routed = select_routed_binding(ext, traffic_key=traffic_key)
+        if routed:
+            if needs_session_pin(ext, traffic_key):
+                try:
+                    persist_session_affinity(publish_repo, record.id, traffic_key)
+                except Exception:  # pragma: no cover - pin is best-effort
+                    logger.exception(
+                        "[engine_runtime] lossless session affinity pin failed "
+                        "for publish_id=%s; routing answer kept",
+                        record.id,
+                    )
+            return int(routed)
+    return bind_id
 
 
 def published_stage_record(

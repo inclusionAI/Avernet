@@ -48,7 +48,9 @@ class FakeConnections:
     def __set_relay(self, relay):  # wired by the fixture
         self._relay = relay
 
-    def build(self, *, bot_id, owner_id, caller_id, stage, device_uuid=None) -> ConnectionResult:
+    def build(
+        self, *, bot_id, owner_id, caller_id, stage, device_uuid=None, session_id=None
+    ) -> ConnectionResult:
         # The real service resolves the addressed bot and adjudicates the
         # caller before touching the device service; model that, or a foreign
         # bot / non-operator appears to succeed here.
@@ -60,6 +62,7 @@ class FakeConnections:
                 "caller_id": caller_id,
                 "stage": stage,
                 **({"device_uuid": device_uuid} if device_uuid is not None else {}),
+                **({"session_id": session_id} if session_id is not None else {}),
             }
         )
         if self.raises is not None:
@@ -127,6 +130,17 @@ def test_connection_pins_requested_instance(client, relay, connections):
     ok(client.get(URL, params={"stage": "online", "device_uuid": "device-B"}))
     assert connections.calls[-1]["device_uuid"] == "device-B"
     assert connections.calls[-1]["stage"] == "online"
+
+
+def test_connection_passes_session_id_as_lossless_traffic_key(
+    client, relay, connections
+):
+    """The openapi connection entry is the production chat entry; the session
+    identity is what the staged rollout buckets on, so it must reach the
+    resolver verbatim rather than being dropped at the adapter."""
+    relay.set_bot_type("service")
+    ok(client.get(URL, params={"stage": "online", "session_id": "conv-1"}))
+    assert connections.calls[-1]["session_id"] == "conv-1"
 
 
 def test_no_terminal_socket_is_offered(client, relay):

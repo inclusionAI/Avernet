@@ -12,7 +12,9 @@ from sqlalchemy.orm import sessionmaker
 
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.service_bot.router_publish import upgrade_publish
-from agentclaw.community.adapters.http.service_bot.schemas_publish import UpgradePublishRequest
+from agentclaw.community.adapters.http.service_bot.schemas_publish import (
+    UpgradePublishRequest,
+)
 from agentclaw.community.api.bot_publish_service import BotPublishServiceProtocol
 from agentclaw.community.core.bot_collaborator.services.collaborator_lock_service import (
     CollaboratorLockService,
@@ -47,18 +49,27 @@ def publication(tmp_path, monkeypatch):
     monkeypatch.setenv("SERVER_ENV", "dev")
     database = Database(tmp_path / "publish.db")
     bots = OrmBotRepository(database)
-    bot = bots.insert({
-        "bot_id": "service", "entity_id": "A", "entity_type": "staff",
-        "owner_id": "B", "creator_id": "A", "bot_type": "service",
-        "active_engine": "moltis", "status": "ACTIVE",
-    })
+    bot = bots.insert(
+        {
+            "bot_id": "service",
+            "entity_id": "A",
+            "entity_type": "staff",
+            "owner_id": "B",
+            "creator_id": "A",
+            "bot_type": "service",
+            "active_engine": "moltis",
+            "status": "ACTIVE",
+        }
+    )
     record = SimpleNamespace(
         source_bot_pk=bot["id"], source_bot_id="service", owner_id="A"
     )
     service = Mock()
     service.get_publish_by_id.return_value = record
     service.upgrade_publish.return_value.to_dict.return_value = {
-        "id": 13821, "source_bot_pk": bot["id"], "owner_id": "A"
+        "id": 13821,
+        "source_bot_pk": bot["id"],
+        "owner_id": "A",
     }
     locks = Mock()
     locks.get_lock_info.return_value = SimpleNamespace(has_collaborators=False)
@@ -70,13 +81,23 @@ def publication(tmp_path, monkeypatch):
     }
     app = FastAPI()
     app.state.injector = SimpleNamespace(get=lambda cls: dependencies[cls])
-    request = Request({
-        "type": "http", "method": "POST", "app": app,
-        "path": "/api/service-bot/publish/upgrade", "headers": [],
-    })
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "app": app,
+            "path": "/api/service-bot/publish/upgrade",
+            "headers": [],
+        }
+    )
     yield SimpleNamespace(
-        database=database, bots=bots, pk=bot["id"], service=service, record=record,
-        locks=locks, request=request,
+        database=database,
+        bots=bots,
+        pk=bot["id"],
+        service=service,
+        record=record,
+        locks=locks,
+        request=request,
     )
     database.engine.dispose()
 
@@ -98,7 +119,7 @@ async def test_new_owner_can_upgrade_using_unchanged_legacy_publish_id(publicati
     assert response.data["owner_id"] == "A"
     assert publication.record.owner_id == "A"
     publication.service.upgrade_publish.assert_called_once_with(
-        publish_id=13820, owner_id="B"
+        publish_id=13820, owner_id="B", lossless=False, lossless_stages=None
     )
     assert publication.locks.get_lock_info.call_args.kwargs["owner_id"] == "B"
 
@@ -116,7 +137,9 @@ async def test_resource_locator_does_not_grant_owner_permission(publication, act
 @pytest.mark.asyncio
 @pytest.mark.parametrize("actor", ["B", "A", "outsider"])
 @pytest.mark.parametrize("publish_locator", ["A", "staff_A"])
-async def test_legacy_owner_and_entity_publish_rows_authorize_by_source_pk(publication, actor, publish_locator):
+async def test_legacy_owner_and_entity_publish_rows_authorize_by_source_pk(
+    publication, actor, publish_locator
+):
     with publication.database.orm_session() as session:
         session.get(BotModel, publication.pk).entity_id = "staff_A"
     publication.record.owner_id = publish_locator
@@ -125,7 +148,9 @@ async def test_legacy_owner_and_entity_publish_rows_authorize_by_source_pk(publi
 
     if actor == "B":
         assert response.success is True
-        publication.service.upgrade_publish.assert_called_once_with(publish_id=13820, owner_id="B")
+        publication.service.upgrade_publish.assert_called_once_with(
+            publish_id=13820, owner_id="B", lossless=False, lossless_stages=None
+        )
         assert publication.locks.get_lock_info.call_args.kwargs["owner_id"] == "B"
     else:
         assert response.status_code == 403
@@ -142,14 +167,16 @@ async def test_owner_equal_to_entity_keeps_existing_upgrade_behavior(publication
 
     assert response.success is True
     publication.service.upgrade_publish.assert_called_once_with(
-        publish_id=13820, owner_id="A"
+        publish_id=13820, owner_id="A", lossless=False, lossless_stages=None
     )
 
 
 @pytest.mark.asyncio
 async def test_handoff_maintenance_still_blocks_new_owner(publication):
     with publication.database.orm_session() as session:
-        session.get(BotModel, publication.pk).ext = json.dumps({"owner_handoff": "pending"})
+        session.get(BotModel, publication.pk).ext = json.dumps(
+            {"owner_handoff": "pending"}
+        )
 
     response = await upgrade(publication, "B")
 
@@ -159,34 +186,59 @@ async def test_handoff_maintenance_still_blocks_new_owner(publication):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("action", [
-    "process_publish", "delete_service_bot", "offline_publish", "restart_publish",
-    "restart_publish_in_place", "retry_publish", "restore_draft", "rollback_publish",
-    "scale_publish_bot", "update_publish_status",
-])
+@pytest.mark.parametrize(
+    "action",
+    [
+        "process_publish",
+        "delete_service_bot",
+        "offline_publish",
+        "restart_publish",
+        "restart_publish_in_place",
+        "retry_publish",
+        "restore_draft",
+        "rollback_publish",
+        "scale_publish_bot",
+        "update_publish_status",
+    ],
+)
 @pytest.mark.parametrize("actor", ["B", "A", "outsider"])
-async def test_other_publish_commands_authorize_current_owner(publication, action, actor):
+async def test_other_publish_commands_authorize_current_owner(
+    publication, action, actor
+):
     from unittest.mock import AsyncMock
     from agentclaw.community.adapters.http.service_bot import router_publish as routes
-    from agentclaw.community.adapters.http.service_bot.schemas_publish import PublishFlowRequest
+    from agentclaw.community.adapters.http.service_bot.schemas_publish import (
+        PublishFlowRequest,
+    )
     from agentclaw.community.core.service_bot.repository.models import PublishStatus
 
     service = publication.service
     publication.record.ext = {}
     result = SimpleNamespace(
-        status=PublishStatus.BUILT, message="accepted", model_dump=lambda: {"accepted": True},
+        status=PublishStatus.BUILT,
+        message="accepted",
+        model_dump=lambda: {"accepted": True},
     )
     methods = {
         "process_publish": ("process", AsyncMock(return_value=result)),
         "delete_service_bot": ("delete_service_bot", Mock(return_value=True)),
-        "offline_publish": ("offline_publish", AsyncMock(return_value={"success": True})),
+        "offline_publish": (
+            "offline_publish",
+            AsyncMock(return_value={"success": True}),
+        ),
         "restart_publish": ("restart_bot", Mock(return_value={"success": True})),
-        "restart_publish_in_place": ("restart_bot", Mock(return_value={"success": True})),
+        "restart_publish_in_place": (
+            "restart_bot",
+            Mock(return_value={"success": True}),
+        ),
         "retry_publish": ("retry", AsyncMock(return_value=result)),
         "restore_draft": ("restore_draft", AsyncMock(return_value={})),
         "rollback_publish": ("rollback_publish", AsyncMock(return_value={})),
         "scale_publish_bot": ("scale_bot", AsyncMock(return_value={"success": True})),
-        "update_publish_status": ("update_publish_status_with_ext", Mock(return_value=SimpleNamespace(to_dict=lambda: {}))),
+        "update_publish_status": (
+            "update_publish_status_with_ext",
+            Mock(return_value=SimpleNamespace(to_dict=lambda: {})),
+        ),
     }
     method_name, command = methods[action]
     setattr(service, method_name, command)
@@ -199,11 +251,22 @@ async def test_other_publish_commands_authorize_current_owner(publication, actio
     else:
         kwargs["publish_id"] = 13820
     if action == "update_publish_status":
-        from agentclaw.community.adapters.http.service_bot.schemas_publish import UpdatePublishStatusRequest
-        kwargs["request"] = UpdatePublishStatusRequest(
-            source_status="building", target_status="failed", failed_status="building",
+        from agentclaw.community.adapters.http.service_bot.schemas_publish import (
+            UpdatePublishStatusRequest,
         )
-    if action in {"process_publish", "restart_publish", "restart_publish_in_place", "retry_publish", "scale_publish_bot"}:
+
+        kwargs["request"] = UpdatePublishStatusRequest(
+            source_status="building",
+            target_status="failed",
+            failed_status="building",
+        )
+    if action in {
+        "process_publish",
+        "restart_publish",
+        "restart_publish_in_place",
+        "retry_publish",
+        "scale_publish_bot",
+    }:
         kwargs["flow_service"] = service
     else:
         kwargs["publish_service"] = service
@@ -224,15 +287,21 @@ async def test_other_publish_commands_authorize_current_owner(publication, actio
 @pytest.mark.parametrize("actor", ["B", "A", "outsider"])
 @pytest.mark.parametrize("maintenance", [False, True])
 async def test_read_preflight_uses_current_owner_without_maintenance_write_fence(
-    publication, actor, maintenance,
+    publication,
+    actor,
+    maintenance,
 ):
-    from agentclaw.community.adapters.http.service_bot.router_publish import can_restore_draft
+    from agentclaw.community.adapters.http.service_bot.router_publish import (
+        can_restore_draft,
+    )
 
     publication.request.scope["method"] = "GET"
     publication.service.can_restore_draft.return_value = (True, "ready", None)
     if maintenance:
         with publication.database.orm_session() as session:
-            session.get(BotModel, publication.pk).ext = json.dumps({"owner_handoff": "pending"})
+            session.get(BotModel, publication.pk).ext = json.dumps(
+                {"owner_handoff": "pending"}
+            )
 
     response = await can_restore_draft(
         publish_id=13820,
@@ -250,21 +319,29 @@ async def test_read_preflight_uses_current_owner_without_maintenance_write_fence
 
 
 @pytest.mark.asyncio
-async def test_existing_admin_collaborator_keeps_upgrade_permission_after_handoff(publication):
+async def test_existing_admin_collaborator_keeps_upgrade_permission_after_handoff(
+    publication,
+):
     publication.locks.get_lock_info.return_value = SimpleNamespace(
-        has_collaborators=True, lock=SimpleNamespace(holder_user_id="collaborator"),
-        holder_name="Collaborator", is_owner=False,
+        has_collaborators=True,
+        lock=SimpleNamespace(holder_user_id="collaborator"),
+        holder_name="Collaborator",
+        is_owner=False,
     )
     collaborators = publication.request.app.state.injector.get(CollaboratorService)
     collaborators.check_collaborator_permission.return_value = {
-        "has_permission": True, "level": "ADMIN",
+        "has_permission": True,
+        "level": "ADMIN",
     }
 
     response = await upgrade(publication, "collaborator")
 
     assert response.success is True
     publication.service.upgrade_publish.assert_called_once_with(
-        publish_id=13820, owner_id="collaborator",
+        publish_id=13820,
+        owner_id="collaborator",
+        lossless=False,
+        lossless_stages=None,
     )
     permission = collaborators.check_collaborator_permission.call_args.kwargs
     assert permission["owner_id"] == "B"
@@ -275,7 +352,9 @@ async def test_existing_admin_collaborator_keeps_upgrade_permission_after_handof
 async def run_operations_command(world, action, actor):
     from unittest.mock import AsyncMock
     from agentclaw.community.adapters.http.service_bot import router_publish as routes
-    from agentclaw.community.adapters.http.service_bot.schemas_publish import UpdatePublishStatusRequest
+    from agentclaw.community.adapters.http.service_bot.schemas_publish import (
+        UpdatePublishStatusRequest,
+    )
 
     world.record.ext = {}
     kwargs = {
@@ -288,7 +367,9 @@ async def run_operations_command(world, action, actor):
         world.service.update_publish_status_with_ext = command
         kwargs.update(
             request=UpdatePublishStatusRequest(
-                source_status="building", target_status="failed", failed_status="building",
+                source_status="building",
+                target_status="failed",
+                failed_status="building",
             ),
             publish_service=world.service,
         )
@@ -304,7 +385,9 @@ async def run_operations_command(world, action, actor):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
 @pytest.mark.parametrize("actor", ["ops", "B", "A", "outsider", "anonymous"])
-async def test_operations_routes_preserve_scoped_admin_and_owner_access(publication, monkeypatch, action, actor):
+async def test_operations_routes_preserve_scoped_admin_and_owner_access(
+    publication, monkeypatch, action, actor
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
@@ -319,12 +402,15 @@ async def test_operations_routes_preserve_scoped_admin_and_owner_access(publicat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
-async def test_operations_admin_does_not_need_another_users_edit_lock(publication, monkeypatch, action):
+async def test_operations_admin_does_not_need_another_users_edit_lock(
+    publication, monkeypatch, action
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
     publication.locks.get_lock_info.return_value = SimpleNamespace(
-        has_collaborators=True, lock=SimpleNamespace(holder_user_id="editor"),
+        has_collaborators=True,
+        lock=SimpleNamespace(holder_user_id="editor"),
     )
     response, command = await run_operations_command(publication, action, "ops")
     assert response.success is True
@@ -335,19 +421,25 @@ async def test_operations_admin_does_not_need_another_users_edit_lock(publicatio
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
-async def test_operations_admin_cannot_bypass_handoff_write_fence(publication, monkeypatch, action):
+async def test_operations_admin_cannot_bypass_handoff_write_fence(
+    publication, monkeypatch, action
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
     with publication.database.orm_session() as session:
-        session.get(BotModel, publication.pk).ext = json.dumps({"owner_handoff": "pending"})
+        session.get(BotModel, publication.pk).ext = json.dumps(
+            {"owner_handoff": "pending"}
+        )
     response, command = await run_operations_command(publication, action, "ops")
     assert response.status_code == 423
     command.assert_not_called()
 
 
 @pytest.mark.asyncio
-async def test_operations_whitelist_does_not_grant_other_publish_routes(publication, monkeypatch):
+async def test_operations_whitelist_does_not_grant_other_publish_routes(
+    publication, monkeypatch
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
@@ -358,7 +450,9 @@ async def test_operations_whitelist_does_not_grant_other_publish_routes(publicat
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
-async def test_empty_operations_whitelist_does_not_grant_access(publication, monkeypatch, action):
+async def test_empty_operations_whitelist_does_not_grant_access(
+    publication, monkeypatch, action
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset())
@@ -369,7 +463,9 @@ async def test_empty_operations_whitelist_does_not_grant_access(publication, mon
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
-async def test_operations_admin_cannot_mutate_a_missing_source_bot(publication, monkeypatch, action):
+async def test_operations_admin_cannot_mutate_a_missing_source_bot(
+    publication, monkeypatch, action
+):
     from agentclaw.community.core.access import admin_scopes
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
@@ -382,11 +478,15 @@ async def test_operations_admin_cannot_mutate_a_missing_source_bot(publication, 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["status", "scale"])
-async def test_operations_admin_audit_keeps_actual_actor_and_current_owner(publication, monkeypatch, action):
+async def test_operations_admin_audit_keeps_actual_actor_and_current_owner(
+    publication, monkeypatch, action
+):
     import asyncio
     from threading import Event
     from agentclaw.community.core.access import admin_scopes
-    from agentclaw.community.core.bot_collaborator.interceptor.collaborator import CollaboratorPermissionInterceptor
+    from agentclaw.community.core.bot_collaborator.interceptor.collaborator import (
+        CollaboratorPermissionInterceptor,
+    )
 
     monkeypatch.setattr(admin_scopes, "super_admin", lambda: frozenset({"ops"}))
     # Real service dependencies are not Pydantic request models.
@@ -394,7 +494,11 @@ async def test_operations_admin_audit_keeps_actual_actor_and_current_owner(publi
     recorded = Event()
     log_repo = Mock()
     log_repo.insert.side_effect = lambda row: recorded.set()
-    monkeypatch.setattr(CollaboratorPermissionInterceptor, "_get_log_repository", lambda self, injector: log_repo)
+    monkeypatch.setattr(
+        CollaboratorPermissionInterceptor,
+        "_get_log_repository",
+        lambda self, injector: log_repo,
+    )
     response, _ = await run_operations_command(publication, action, "ops")
     assert response.success is True
     assert await asyncio.to_thread(recorded.wait, 2)

@@ -1499,6 +1499,7 @@ class DeviceService:
         port: int | None = None,
         ttl: int | None = None,
         device_uuid: str | None = None,
+        session_id: str | None = None,
         default_tag: str | None = None,
     ) -> DeviceConnectionInfo:
         """Get connection info by bot_id (hook — router overrides).
@@ -1508,6 +1509,9 @@ class DeviceService:
 
         When ``default_tag`` is provided, the router resolves the
         eval/default-env binding instead of the production runtime binding.
+
+        ``session_id`` is the lossless-release traffic key: during a staged
+        percentage rollout the same session keeps the same version.
         """
         raise NotImplementedError(
             f"{type(self).__name__} does not support bot_id connection entry"
