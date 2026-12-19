@@ -23,6 +23,7 @@
 
 pub mod claude_code;
 mod claude_completion;
+mod cfuse_engine;
 pub mod cli;
 pub mod codex_app_server;
 pub mod codex_desktop;
