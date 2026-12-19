@@ -31,6 +31,8 @@ export type LaunchProcess = Readonly<{
 export type WorkflowLaunchHost = {
   /** Enrolled hosts require the same durable receipt for active-YAML launches. */
   admitFollow?: boolean;
+  /** Process-backed hosts must positively identify a personal Bot for an explicit published follow. */
+  canFollowPublished?(tx: IDatabase): Promise<boolean>;
   botId: string; ownerId: string; env: string; tenantId: string;
   authorizeReceipt(tx: IDatabase, workflowId: string): Promise<boolean>;
   authorizeNew(tx: IDatabase, workflowId: string): Promise<{ permissionId: string; generation: string; process?: LaunchProcess } | null>;

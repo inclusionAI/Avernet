@@ -5,11 +5,12 @@ import { Card, CardContent } from '@/components/ui/Card';
 import { Empty } from '@/components/ui/Empty';
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/Select';
 import { Spin } from '@/components/ui/Spin';
+import type { BotServiceMode } from '@/domain/botWorkshop';
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { dump as yamlDump } from 'js-yaml';
 import { toast } from 'sonner';
 import { Plus, RefreshCw, Save } from 'lucide-react';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import CreateWorkflowFromYamlModal from './CreateWorkflowFromYamlModal';
 import { NodeEditorPanel } from './node-editor/NodeEditorPanel';
@@ -20,6 +21,8 @@ interface FlowConfigProps {
   botOwnerId?: string;
   bindingOwnerId?: string;
   botId?: string;
+  serviceMode: BotServiceMode;
+  editable: boolean;
   enabled: boolean;
 }
 
@@ -40,7 +43,13 @@ function toText(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOwnerId, botId, enabled }) => {
+const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEscortFlowConfig> }> = ({
+  flow,
+  bindingOwnerId,
+  botId,
+  serviceMode,
+  editable,
+}) => {
   const {
     workflows,
     selectedWorkflowId,
@@ -55,7 +64,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
     createWorkflowFromYaml,
     updateSpec,
     saveSpec,
-  } = useTaskEscortFlowConfig({ botOwnerId, bindingOwnerId, botId, enabled });
+  } = flow;
 
   const [viewMode, setViewMode] = useState<ViewMode>('dag');
   const [createOpen, setCreateOpen] = useState(false);
@@ -64,8 +73,15 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
   const bindingSaveCount = useRef(0);
   const [isSavingBinding, setIsSavingBinding] = useState(false);
 
+  useEffect(() => {
+    if (!editable) {
+      setCreateOpen(false);
+      setSelectedNodeId(null);
+    }
+  }, [editable]);
+
   async function runBindingSave(submit: () => Promise<boolean>) {
-    if (createOpen || isCreatingWorkflow || isLoadingList) return false;
+    if (!editable || createOpen || isCreatingWorkflow || isLoadingList) return false;
     bindingSaveCount.current++;
     setIsSavingBinding(true);
     try {
@@ -81,16 +97,17 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
   }, []);
 
   const handleSaveSpec = useCallback(async () => {
+    if (!editable) return;
     const result = await saveSpec();
     if (result.ok) toast.success('工作流配置保存成功');
     else toast.error(`工作流配置保存失败：${result.message}`);
-  }, [saveSpec]);
+  }, [editable, saveSpec]);
 
   const handleSpecChange = useCallback(
     (nextSpec: TaskEscortWorkflowSpec) => {
-      updateSpec(nextSpec);
+      if (editable) updateSpec(nextSpec);
     },
-    [updateSpec],
+    [editable, updateSpec],
   );
 
   const yamlText = useMemo(() => {
@@ -116,6 +133,8 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           selectedWorkflowId={selectedWorkflowId}
           botId={botId}
           botOwnerId={bindingOwnerId}
+          serviceMode={serviceMode}
+          editable={editable}
           selectionDisabled={selectionDisabled}
           onSelectWorkflow={handleSelectWorkflow}
           runBindingSave={runBindingSave}
@@ -150,7 +169,7 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           variant="secondary"
           size="icon"
           aria-label="从 YAML 创建工作流"
-          disabled={selectionDisabled || isSavingBinding}
+          disabled={!editable || selectionDisabled || isSavingBinding}
           onClick={() => {
             if (bindingSaveCount.current === 0) setCreateOpen(true);
           }}
@@ -208,7 +227,13 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-[10px] text-[var(--color-muted)]">{toText(spec.id)}</div>
-                <Button size="sm" loading={isSaving} onClick={() => void handleSaveSpec()} leftIcon={<Save className="h-3.5 w-3.5" />}>
+                <Button
+                  size="sm"
+                  disabled={!editable}
+                  loading={isSaving}
+                  onClick={() => void handleSaveSpec()}
+                  leftIcon={<Save className="h-3.5 w-3.5" />}
+                >
                   保存
                 </Button>
               </div>
@@ -219,9 +244,13 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
           {viewMode === 'dag' && (
             <div className="flex gap-3">
               <div className="min-w-0 flex-1">
-                <WorkflowDagView spec={spec} selectedNodeId={selectedNodeId} onNodeClick={handleNodeClick} />
+                <WorkflowDagView
+                  spec={spec}
+                  selectedNodeId={selectedNodeId}
+                  onNodeClick={editable ? handleNodeClick : undefined}
+                />
               </div>
-              {selectedNodeId && (
+              {editable && selectedNodeId && (
                 <NodeEditorPanel
                   spec={spec}
                   selectedNodeId={selectedNodeId}
@@ -249,14 +278,24 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = ({ botOwnerId, bindingOw
       {/* Spec loading */}
       {selectedWorkflowId && isLoadingSpec && <Spin tip="加载工作流定义…" />}
 
-      <CreateWorkflowFromYamlModal
-        open={createOpen}
-        loading={isCreatingWorkflow}
-        onOpenChange={setCreateOpen}
-        onCreate={createWorkflowFromYaml}
-      />
+      {editable && (
+        <CreateWorkflowFromYamlModal
+          open={createOpen}
+          loading={isCreatingWorkflow}
+          onOpenChange={setCreateOpen}
+          onCreate={createWorkflowFromYaml}
+        />
+      )}
     </div>
   );
+};
+
+const TaskEscortFlowConfig: React.FC<FlowConfigProps> = (props) => {
+  const { botOwnerId, bindingOwnerId, botId, enabled, editable } = props;
+  const flow = useTaskEscortFlowConfig({ botOwnerId, bindingOwnerId, botId, enabled, editable });
+  // Discovery invalidates on every auth/identity transition, even batched A → B → A.
+  // Remount the local YAML form and pending UI callbacks on that same boundary.
+  return <FlowEditor key={flow.generation} {...props} flow={flow} />;
 };
 
 export default TaskEscortFlowConfig;

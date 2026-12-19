@@ -5,6 +5,7 @@
  * the authorization decision so database collation cannot merge identities.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { getCurrentEnv } from "@avernet/clawweb-shared/server/env";
 import type { BotWorkflowPermissionRow } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { normalizeWorkflowSpec } from "../workflow.js";
 import { parse as parseYaml } from "yaml";
@@ -43,22 +44,30 @@ export class ExecutableWorkflowPermissionRepository {
     accessibleBots: ExecutableWorkflowBot[];
   }): Promise<ExecutableWorkflowPermissionSets> {
     const { userId, target, accessibleBots } = input;
-    const directCandidates = await this.db.query<BotWorkflowPermissionRow>(
-      `SELECT ${PERMISSION_COLUMNS} FROM bot_workflow_permissions
-       WHERE can_execute = 1 AND (bot_owner_id IN (?, ?) OR bot_owner_id = '*')`,
-      [userId, target.ownerId],
+    const env = getCurrentEnv();
+    // Grants remain shared across environments. Also read exact current bindings
+    // even without an execute bit. SELECT * privately supports pre-v171 schemas
+    // without catching a failed query and retrying as if no overrides existed.
+    const directCandidates = await this.db.query<BotWorkflowPermissionRow & { binding_enabled?: number | null }>(
+      `SELECT * FROM bot_workflow_permissions
+       WHERE (can_execute = 1 AND (bot_owner_id IN (?, ?) OR bot_owner_id = '*'))
+          OR (bot_id = ? AND bot_owner_id = ? AND env = ?)`,
+      [userId, target.ownerId, target.botId, target.ownerId, env],
     );
 
     const userWorkflowIds = new Set<string>();
     const targetWorkflowIds = new Set<string>();
+    const disabledTargetWorkflowIds = new Set<string>();
     for (const row of directCandidates) {
+      const exactTarget = !isAllBotScope(row.bot_id) && row.bot_id === target.botId && row.bot_owner_id === target.ownerId;
+      if (exactTarget && row.env === env && Object.hasOwn(row, "binding_enabled")) {
+        if (row.binding_enabled === 0) disabledTargetWorkflowIds.add(row.workflow_id);
+        else if (row.binding_enabled !== 1 && row.binding_enabled !== null) throw new Error("Invalid workflow binding flag");
+      }
+      if (row.can_execute !== 1) continue;
       // Direct user grants are additive and do not depend on bot_id.
       if (row.bot_owner_id === userId) userWorkflowIds.add(row.workflow_id);
-      if (row.bot_id !== null && row.bot_id !== "" && row.bot_id !== "*"
-        && row.bot_owner_id === target.ownerId && row.bot_id === target.botId) {
-        targetWorkflowIds.add(row.workflow_id);
-      }
-      if (row.bot_owner_id === target.ownerId && isAllBotScope(row.bot_id)) {
+      if (exactTarget || (row.bot_owner_id === target.ownerId && isAllBotScope(row.bot_id))) {
         targetWorkflowIds.add(row.workflow_id);
       }
       if (row.bot_owner_id === "*" && isAllBotScope(row.bot_id)) {
@@ -89,6 +98,7 @@ export class ExecutableWorkflowPermissionRepository {
     return {
       userWorkflowIds: [...userWorkflowIds],
       targetWorkflowIds: [...targetWorkflowIds],
+      disabledTargetWorkflowIds: [...disabledTargetWorkflowIds],
     };
   }
 }

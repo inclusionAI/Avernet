@@ -86,6 +86,23 @@ describe("GET /api/workflows/executable", () => {
     expect(f.resolvePrincipal.mock.calls[0]).toHaveLength(1);
   });
 
+  it("passes only the configuration purpose, target and filters alongside the verified principal", async () => {
+    const f = await start();
+    const response = await f.get(
+      "/api/workflows/executable?botRef=Bot%3AOwner&purpose=configuration&page=2&pageSize=5&q=Flow",
+      { "X-User-Id": "admin", "X-Env": "prod" },
+    );
+    expect(await expectStatus(response, 200)).toEqual(expectedSuccess);
+    expect(f.serviceList).toHaveBeenCalledWith({
+      principal: { kind: "user", userId: "Verified:User" },
+      target: { botId: "Bot", ownerId: "Owner" },
+      purpose: "configuration",
+      page: 2,
+      pageSize: 5,
+      q: "Flow",
+    });
+  });
+
   it.each([
     "",
     "?botRef=Only-Owner",
@@ -108,6 +125,13 @@ describe("GET /api/workflows/executable", () => {
     "?botRef=Bot%3AOwner&page=1&page=2",
     "?botRef=Bot%3AOwner&pageSize=1&pageSize=2",
     "?botRef=Bot%3AOwner&q=a&q=b",
+    "?botRef=Bot%3AOwner&purpose=",
+    "?botRef=Bot%3AOwner&purpose=chat",
+    "?botRef=Bot%3AOwner&purpose=Configuration",
+    "?botRef=Bot%3AOwner&purpose=configuration%20",
+    "?botRef=Bot%3AOwner&purpose=configuration&purpose=configuration",
+    "?botRef=Bot%3AOwner&purpose=configuration&%70urpose=admin",
+    "?botRef=Bot%3AOwner&purpose=configuration&env=prod",
     "?botRef=Bot%3AOwner&userId=forged",
     "?botRef=Bot%3AOwner&user_id=forged",
     "?botRef=Bot%3AOwner&botOwnerId=forged",
@@ -144,7 +168,9 @@ describe("GET /api/workflows/executable", () => {
   it("omits blank q and applies defaults while preserving exact identity values", async () => {
     const service = { list: vi.fn(async () => serviceResult) };
     const f = await start({ service });
-    await expectStatus(await f.get("/api/workflows/executable?botRef=bot%3Aowner"), 200);
+    await expectStatus(await f.get("/api/workflows/executable?botRef=bot%3Aowner&q=%20", {
+      "X-Workflow-Purpose": "configuration", "X-Env": "pre",
+    }), 200);
     expect(service.list).toHaveBeenCalledWith({
       principal: { kind: "user", userId: "Verified:User" },
       target: { botId: "bot", ownerId: "owner" },

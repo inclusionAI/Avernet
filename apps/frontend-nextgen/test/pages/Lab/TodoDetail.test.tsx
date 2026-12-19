@@ -633,7 +633,9 @@ describe('TodoDetailPage', () => {
     fireEvent.click(within(interactionView).getByRole('button', { name: '提交并退回返工' }));
     await waitFor(() => expect(mockedService.acceptTodo).toHaveBeenCalledTimes(2));
     expect(mockedService.acceptTodo.mock.calls[1][1].decisionId).toBe(firstDecisionId);
-    expect(within(interactionView).queryByPlaceholderText('填写完整返工要求')).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(interactionView).queryByPlaceholderText('填写完整返工要求')).not.toBeInTheDocument(),
+    );
     expect(within(interactionView).getByPlaceholderText('告诉 Bot 需要补充或修改的内容')).toBeInTheDocument();
   });
 

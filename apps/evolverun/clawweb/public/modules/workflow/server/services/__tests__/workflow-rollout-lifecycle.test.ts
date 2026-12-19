@@ -163,7 +163,9 @@ it('a closed rollout can be withdrawn after a no-op save or a later explicit pol
   await coordinator.apply(plan, 'stop_target');
   await expect(launcher.prepare(host(target), request('withdrawn'))).rejects.toMatchObject({ code: 'ROLLOUT_STOPPED' });
   await coordinator.apply(plan, 'previous_restored', '123995');
-  expect(await launcher.prepare(host({ ...previous, baasOnlinePublishId: '123995' }), request('new')))
+  const restored = host({ ...previous, baasOnlinePublishId: '123995' });
+  await expect(launcher.prepare(restored, request('new'))).rejects.toMatchObject({ code: 'STABLE_BINDING_REQUIRED' });
+  expect(await launcher.prepare({ ...restored, canFollowPublished: async () => true }, request('new')))
     .toEqual({ kind: 'follow', source: 'configured' });
   expect(await read()).toEqual([{ primary_release_id: null, previous_release_id: null, binding_revision: 8 }]);
 });
@@ -188,7 +190,9 @@ it.each(['rolling','closed'])('rename detaches the old %s plan and allows explic
   expect(moved.binding_enabled).toBe(0);
   await permissions.updateVersionConfiguration(42, 'renamed', { binding_enabled: 1, version_mode: 'follow',
     primary_release_id: null, expected_revision: moved.binding_revision }, async () => true);
-  expect(await launcher.prepare(original, { ...request('before-rename'), workflowId: 'renamed' }))
+  const renamed = { ...request('before-rename'), workflowId: 'renamed' };
+  await expect(launcher.prepare(original, renamed)).rejects.toMatchObject({ code: 'STABLE_BINDING_REQUIRED' });
+  expect(await launcher.prepare({ ...original, canFollowPublished: async () => true }, renamed))
     .toEqual({ kind: 'follow', source: 'configured' });
 });
 

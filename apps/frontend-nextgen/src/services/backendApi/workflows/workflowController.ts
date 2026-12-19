@@ -53,6 +53,8 @@ export async function listWorkflows(botOwnerId?: string, botId?: string): Promis
 export interface ListExecutableWorkflowsArgs {
   /** Exact engine identity, always `${botId}:${ownerId}`. */
   botRef: string;
+  /** Configuration also lists grants that have been explicitly disabled for new runs. */
+  purpose?: 'configuration';
   page?: number;
   pageSize?: number;
   q?: string;
@@ -97,6 +99,7 @@ export async function listExecutableWorkflows(args: ListExecutableWorkflowsArgs)
     signal: args.signal,
     params: {
       botRef: args.botRef,
+      ...(args.purpose === 'configuration' ? { purpose: args.purpose } : {}),
       page: args.page ?? 1,
       pageSize: args.pageSize ?? 50,
       ...(q ? { q } : {}),

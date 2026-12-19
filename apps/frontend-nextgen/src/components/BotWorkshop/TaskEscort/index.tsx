@@ -5,9 +5,10 @@ import TaskEscortFlowConfig from '../TaskEscortFlowConfig';
 
 export interface TaskEscortProps {
   bot?: BotDomain;
+  editable: boolean;
 }
 
-const TaskEscort: React.FC<TaskEscortProps> = ({ bot }) => {
+const TaskEscort: React.FC<TaskEscortProps> = ({ bot, editable }) => {
   if (!bot) {
     return (
       <div className="flex min-h-full flex-col bg-card">
@@ -38,6 +39,8 @@ const TaskEscort: React.FC<TaskEscortProps> = ({ bot }) => {
           botOwnerId={bot.spaceId}
           bindingOwnerId={bot.ownerId}
           botId={bot.id}
+          serviceMode={bot.serviceMode}
+          editable={editable}
           enabled
         />
       </div>

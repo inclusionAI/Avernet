@@ -1,0 +1,217 @@
+// @vitest-environment node
+import { once } from "node:events";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import Database from "better-sqlite3";
+import express from "express";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runMigrations, SqliteDatabase } from "@avernet/clawweb-shared/server/db";
+import { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
+import { workflowBindingMigrations } from "@avernet/clawweb-shared/server/schema-workflow-binding";
+import { apiLog } from "@avernet/workflow/server/routes/internal-logger";
+import { ExecutableWorkflowPermissionRepository } from "../../../repositories/executable-workflow-repository.js";
+import { FlowRunRepository } from "../../../repositories/flow-run-repository.js";
+import { createExecutableWorkflowService } from "../../../services/executable-workflows-service.js";
+import { createInternalBotWorkflowPermissionsRouter } from "../bot-workflow-permissions.js";
+import { createInternalRunsRouter } from "../runs.js";
+
+vi.mock("@avernet/workflow/server/routes/internal-logger", () => ({ apiLog: vi.fn() }));
+vi.mock("../../internal-logger.js", () => ({
+  apiLog: vi.fn(), apiLogBody: vi.fn(), RUN_COMPLETION_LOG_PATH: "/runs/:flowId/completion",
+}));
+
+const scope = { botId: "Bot", botOwnerId: "Owner", workflowId: "Flow" };
+const deny = { allowed: false, hasRecords: true };
+const unavailable = { ...deny, code: "EXECUTE_PERMISSION_UNAVAILABLE" };
+const allow = { allowed: true, hasRecords: true };
+let db: SqliteDatabase;
+let repo: BotWorkflowPermissionRepository;
+let server: Server;
+let base: string;
+
+beforeEach(async () => {
+  vi.stubEnv("SERVER_ENV", "prepub");
+  db = new SqliteDatabase(new Database(":memory:"));
+  repo = new BotWorkflowPermissionRepository(db);
+  const app = express();
+  app.use(express.json());
+  app.use("/bot-workflow-permissions", createInternalBotWorkflowPermissionsRouter(repo));
+  app.use("/unconfigured", createInternalBotWorkflowPermissionsRouter(null));
+  app.use("/runs", createInternalRunsRouter(new FlowRunRepository(db)));
+  server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  await db.close();
+});
+
+function send(path: string, body: unknown, method = "POST") {
+  return fetch(base + path, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+async function check(extra: Record<string, unknown> = {}, path = "/bot-workflow-permissions/check") {
+  const response = await send(path, { ...scope, permission: "execute", ...extra });
+  // Legacy ClawMind falls back to YAML on non-2xx as well as hasRecords=false.
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
+async function permissions(pre171 = false) {
+  await db.exec(`CREATE TABLE bot_workflow_permissions (
+    id INTEGER PRIMARY KEY, bot_id TEXT COLLATE NOCASE, bot_owner_id TEXT NOT NULL COLLATE NOCASE,
+    workflow_id TEXT NOT NULL COLLATE NOCASE, env TEXT NOT NULL COLLATE NOCASE,
+    can_execute INTEGER DEFAULT 0, can_view INTEGER DEFAULT 0, can_edit INTEGER DEFAULT 0,
+    gmt_create INTEGER, gmt_modified INTEGER
+  )`);
+  if (!pre171) for (const sql of workflowBindingMigrations[0].sql) await db.exec(sql);
+}
+
+describe("legacy bot workflow execute checks", () => {
+  it('refuses a stale service follow after publication without affecting personal Bots or unconfigured grants', async () => {
+    await permissions();
+    await db.exec(`CREATE TABLE workflow_deploy_history (id INTEGER PRIMARY KEY, workflow_id TEXT, action TEXT, is_active INTEGER);
+      INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled, version_mode, binding_revision)
+      VALUES ('Bot', 'Owner', 'Flow', 'pre', 1, 1, 'follow', 1)`);
+    const canFollowPublished = vi.fn(async () => false);
+    const managed = new BotWorkflowPermissionRepository(db, undefined, undefined, {
+      environment: 'pre', resolveTarget: async () => null, serviceBots: async () => [], canFollowPublished,
+    });
+    const decision = () => managed.checkExecutePermission('Bot', 'Owner', 'Flow');
+    expect(await decision()).toEqual(allow);
+    await db.exec("INSERT INTO workflow_deploy_history VALUES (1, 'Flow', 'deploy', 1)");
+    expect(await decision()).toEqual(deny);
+    expect(canFollowPublished).toHaveBeenCalledWith({ botId: 'Bot', ownerId: 'Owner' });
+    canFollowPublished.mockResolvedValueOnce(true);
+    expect(await decision()).toEqual(allow);
+    await db.exec('UPDATE bot_workflow_permissions SET binding_enabled=NULL,version_mode=NULL,binding_revision=NULL');
+    expect(await decision()).toEqual(allow);
+  });
+
+  it.each([
+    ["*", "*"], [null, "*"], ["", "*"], ["*", "Owner"], [null, "Owner"], ["", "Owner"], ["Bot", "Owner"],
+  ])("vetoes an additive (%s, %s) grant even when the disabled row lacks execute", async (bot, owner) => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled)
+      VALUES (?, ?, 'Flow', 'prod', 1, 1), ('Bot', 'Owner', 'Flow', 'pre', 0, NULL)`, [bot, owner]);
+    expect(await check()).toEqual(allow);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 0 WHERE env = 'pre'");
+    expect(await repo.checkPermission("Bot", "Owner", "Flow", "execute")).toBe(false);
+    const query = vi.spyOn(db, "query");
+    expect(await check({ env: "prod", flowId: "old-run", retry: true, purpose: "configuration" })).toEqual(deny);
+    expect(query).toHaveBeenCalledTimes(1);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 1 WHERE env = 'pre'");
+    expect(await check()).toEqual(allow);
+  });
+
+  it("keeps SQL collation aliases, other environments and wildcard flags out of the exact veto", async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled) VALUES
+      ('*', '*', 'Flow', 'pre', 1, 0), (NULL, 'Owner', 'Flow', 'pre', 1, 0), ('Bot', '*', 'Flow', 'pre', 1, 0),
+      ('bot', 'Owner', 'Flow', 'pre', 0, 0), ('Bot', 'owner', 'Flow', 'pre', 0, 0),
+      ('Bot', 'Owner', 'flow', 'pre', 0, 0), ('Bot', 'Owner', 'Flow', 'PRE', 0, 0),
+      ('Bot', 'Owner', 'Flow', 'prod', 1, 0)`);
+    expect(await check()).toEqual(allow);
+    vi.stubEnv("SERVER_ENV", "gray");
+    expect(await check()).toEqual(deny);
+    expect(await check({ botId: "Other" })).toEqual(allow);
+    expect(await check({ botOwnerId: "Other" })).toEqual(allow);
+  });
+
+  it("preserves the pre-v171 and NULL ACL rules and only falls back for a genuinely absent policy", async () => {
+    await permissions(true);
+    expect(await check()).toEqual({ allowed: false, hasRecords: false });
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute) VALUES
+      ('Other', 'Someone', 'Flow', 'prod', 1)`);
+    expect(await check()).toEqual(deny);
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute) VALUES
+      ('Bot', 'Owner', 'Flow', 'pre', 1)`);
+    expect(await check()).toEqual(allow);
+    for (const sql of workflowBindingMigrations[0].sql) await db.exec(sql);
+    expect(await check()).toEqual(allow);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 1, can_execute = 0 WHERE bot_id = 'Bot'");
+    expect(await check()).toEqual(deny);
+  });
+
+  it("does not grant execute through a case alias or a specific Bot belonging to a wildcard owner", async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute) VALUES
+      ('bot', 'Owner', 'Flow', 'pre', 1), ('Bot', 'owner', 'Flow', 'pre', 1), ('Bot', 'Owner', 'flow', 'pre', 1),
+      ('Bot', '*', 'Flow', 'pre', 1)`);
+    expect(await check()).toEqual(deny);
+  });
+
+  it("matches chat discovery when the user inherits execute and the target has an owner grant", async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled) VALUES
+      ('Shared', 'Someone', 'Flow', 'prod', 1, NULL), (NULL, 'Owner', 'Flow', 'prod', 1, NULL),
+      ('Bot', 'Owner', 'Flow', 'pre', 0, 0)`);
+    const discovery = createExecutableWorkflowService({
+      target: { authorizeTarget: async () => ({ status: "authorized", configurationVerified: true, accessibleBots: [{ botId: "Shared", ownerId: "Someone" }] }) },
+      permissions: new ExecutableWorkflowPermissionRepository(db),
+      metadata: { listMetadata: async ids => ids.map(workflowId => ({
+        workflowId, title: workflowId, updatedAt: 1, packId: null, facadeBindingCommand: null, specFacadeCommand: null,
+      })) },
+    });
+    const input = { principal: { kind: "user" as const, userId: "Member" }, target: { botId: "Bot", ownerId: "Owner" }, page: 1, pageSize: 10 };
+    expect((await discovery.list({ ...input, purpose: "configuration" })).data).toHaveLength(1);
+    expect((await discovery.list(input)).data).toEqual([]);
+    expect(await check()).toEqual(deny);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 1 WHERE bot_id = 'Bot'");
+    expect((await discovery.list(input)).data).toHaveLength(1);
+    expect(await check()).toEqual(allow);
+  });
+
+  it("fails closed on unreadable flags and storage failures without retrying the ACL or exposing errors", async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled) VALUES
+      ('*', '*', 'Flow', 'pre', 1, NULL), ('Bot', 'Owner', 'Flow', 'pre', 1, 2)`);
+    await expect(repo.checkExecutePermission("Bot", "Owner", "Flow")).rejects.toThrow("Invalid workflow binding flag");
+    expect(await check()).toEqual(unavailable);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = NULL");
+    const query = vi.spyOn(db, "query").mockRejectedValueOnce(new Error("private database diagnostic"));
+    expect(await check()).toEqual(unavailable);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(apiLog).toHaveBeenLastCalledWith("READ", "/bot-workflow-permissions/check",
+      expect.objectContaining({ status: 500, error: unavailable.code }), undefined, expect.anything());
+    expect(await check()).toEqual(allow);
+    expect(await check({}, "/unconfigured/check")).toEqual(unavailable);
+    expect((await send("/unconfigured/check", { ...scope, permission: "edit" })).status).toBe(503);
+  });
+
+  it("never interprets a missing table, noop store, malformed identity or invalid decision as an empty policy", async () => {
+    expect(await check()).toEqual(unavailable);
+    await permissions();
+    expect(await check({ botId: ["Bot"] })).toEqual(unavailable);
+    expect(await check({ botOwnerId: "*" })).toEqual(unavailable);
+    vi.spyOn(repo, "checkExecutePermission").mockResolvedValueOnce({ allowed: true, hasRecords: false });
+    expect(await check()).toEqual(unavailable);
+    Object.assign(db, { dbType: "noop" });
+    expect(await check()).toEqual(unavailable);
+  });
+
+  it("rejects disabled new starts without changing view, edit, Run ACL, retry or completion", async () => {
+    await runMigrations(db, "sqlite");
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, can_view, can_edit)
+      VALUES ('Bot', 'Owner', 'Flow', 'pre', 1, 1, 1)`);
+    expect(await check()).toEqual(allow);
+    const run = { flow_id: "in-flight", workflow_id: "Flow", origin_bot_id: "Bot", user_id: "Owner", identity_key: "Bot:Owner",
+      started_at: 100, workflow_version: 2, workflow_deploy_number: 5, state_json: JSON.stringify({ workflowId: "Flow", nodeStates: {} }) };
+    expect((await send("/runs", { ...run, status: "running" })).status).toBe(201);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 0, version_mode = 'follow', binding_revision = 1");
+    expect(await check()).toEqual(deny);
+    expect(await check({ permission: "view" })).toEqual(allow);
+    expect(await check({ permission: "edit" })).toEqual(allow);
+    expect(await repo.hasExecutePermission("Flow", "Owner", "Bot")).toBe(true);
+    const put = (action: string, body: unknown) => send(`/runs/in-flight/${action}`, body, "PUT");
+    expect((await put("completion", { status: "failed", completed_at: 110 })).status).toBe(200);
+    expect((await put("retry-resume", { retry_epoch: 1 })).status).toBe(200);
+    expect((await put("completion", { status: "succeeded", completed_at: 120, retry_epoch: 1 })).status).toBe(200);
+    expect(await db.query("SELECT * FROM flow_runs")).toEqual([expect.objectContaining({ ...run, status: "succeeded", retry_epoch: 1 })]);
+    expect(await check()).toEqual(deny);
+  });
+});

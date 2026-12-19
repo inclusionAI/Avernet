@@ -26,8 +26,10 @@ export function createExecutableWorkflowService(deps: {
       const authorization = await dependency(() => deps.target.authorizeTarget({
         userId,
         target: input.target,
+        ...(input.purpose === 'configuration' ? { purpose: input.purpose } : {}),
       }));
-      if (authorization.status !== "authorized") {
+      if (authorization.status !== "authorized" ||
+          (input.purpose === 'configuration' && authorization.configurationVerified !== true)) {
         throw new ExecutableWorkflowError("BOT_ACCESS_DENIED");
       }
 
@@ -39,6 +41,13 @@ export function createExecutableWorkflowService(deps: {
       const userIds = new Set(permissionSets.userWorkflowIds);
       const targetIds = new Set(permissionSets.targetWorkflowIds);
       const authorizedIds = new Set([...userIds].filter(workflowId => targetIds.has(workflowId)));
+      if (input.purpose !== "configuration") {
+        // Apply the veto after the grant union so inheritance or a wildcard cannot restore it.
+        if (!Array.isArray(permissionSets.disabledTargetWorkflowIds)) {
+          throw new ExecutableWorkflowError("EXECUTABLE_WORKFLOWS_UNAVAILABLE");
+        }
+        for (const workflowId of permissionSets.disabledTargetWorkflowIds) authorizedIds.delete(workflowId);
+      }
       if (authorizedIds.size === 0) {
         return empty(input);
       }

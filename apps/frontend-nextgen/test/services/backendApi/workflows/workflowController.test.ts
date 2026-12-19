@@ -46,6 +46,18 @@ describe('listExecutableWorkflows', () => {
     expect(page.pagination.total).toBe(1);
   });
 
+  it('requests disabled grants only for configuration without changing the verified identity', async () => {
+    mockedRequest.mockResolvedValue(response([row]));
+    await listExecutableWorkflows({ botRef: 'default:60001', purpose: 'configuration' });
+    expect(mockedRequest).toHaveBeenCalledWith(
+      '/api/workflows/executable',
+      expect.objectContaining({
+        injectUserId: false,
+        params: { botRef: 'default:60001', page: 1, pageSize: 50, purpose: 'configuration' },
+      }),
+    );
+  });
+
   it('accepts a valid empty page with total and totalPages equal to zero', async () => {
     mockedRequest.mockResolvedValue({ ...response([], 0), pagination: { page: 1, pageSize: 50, total: 0, totalPages: 0 } });
 

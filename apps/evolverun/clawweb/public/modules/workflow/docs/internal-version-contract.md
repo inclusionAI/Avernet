@@ -333,6 +333,14 @@ reconciliation, not another `createManaged` call.
 
 Reject extra/malformed fields (400), missing authority (401/403), changed binding,
 wrong release or conflicting intent/bind (409), and unavailable dependencies (503).
+An explicit `binding_enabled=0` prevents a new `prepare` or `admit` for either
+mode, including a candidate prepared before the change. This does not revoke
+access to an existing receipt or block its `bind` operation. A legacy all-NULL
+policy is unconfigured, not an explicit disablement. Process-backed callers
+must attest to `canFollowPublished` for an explicit follow at both prepare
+and admit: an unclassified or service Bot must not float to a later version
+after missing its first-publication pin. This proof is not a client field.
+
 Do not infer `follow` or fall back to active on error. Legacy hosts without
 `admitFollow` keep the explicit `follow` response for unconfigured or follow
 grants. An opted-in host with `admitFollow: true` instead returns a candidate

@@ -1,21 +1,18 @@
 import { backendRequest } from '../httpClient';
 
-import type {
-  WorkflowBindingConfig,
-  WorkflowBindingPermission,
-  WorkflowBindingRelease,
-  WorkflowBindingReleaseLabel,
-  WorkflowBindingReleases,
-  WorkflowBindingTarget,
+import {
+  workflowBindingBotRef,
+  type WorkflowBindingConfig,
+  type WorkflowBindingPermission,
+  type WorkflowBindingRelease,
+  type WorkflowBindingReleaseLabel,
+  type WorkflowBindingReleases,
+  type WorkflowBindingTarget,
 } from '@/domain/taskEscortWorkflowBinding';
 
 function bindingPath(workflowId: string): string {
   if (!workflowId.trim() || workflowId === '.' || workflowId === '..') throw new Error('工作流 ID 无效');
   return `/api/workflows/${encodeURIComponent(workflowId)}/binding-management`;
-}
-
-function isExactId(value: string | undefined): value is string {
-  return Boolean(value && !/[\s\p{Cc}\p{Cf}*:]/u.test(value));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -35,8 +32,22 @@ function parsePermission(
   workflowId: string,
   target: WorkflowBindingTarget,
 ): WorkflowBindingPermission {
-  const { id, bindingEnabled, versionMode, primaryReleaseId, bindingRevision, lockUnavailable } = row;
+  const {
+    id,
+    botType,
+    canManageBinding,
+    bindingEnabled,
+    versionMode,
+    primaryReleaseId,
+    bindingRevision,
+    lockUnavailable,
+  } = row;
   if (
+    row.botId !== target.botId ||
+    row.botOwnerId !== target.botOwnerId ||
+    (row.workflowId !== undefined && row.workflowId !== workflowId) ||
+    (botType !== 'personal' && botType !== 'service') ||
+    typeof canManageBinding !== 'boolean' ||
     typeof id !== 'number' ||
     !Number.isSafeInteger(id) ||
     id <= 0 ||
@@ -49,7 +60,18 @@ function parsePermission(
   ) {
     throw new Error('工作流绑定数据无效');
   }
-  return { ...target, workflowId, id, bindingEnabled, versionMode, primaryReleaseId, bindingRevision, lockUnavailable };
+  return {
+    ...target,
+    workflowId,
+    id,
+    botType,
+    canManageBinding,
+    bindingEnabled,
+    versionMode,
+    primaryReleaseId,
+    bindingRevision,
+    lockUnavailable,
+  };
 }
 
 const requestOptions = {
@@ -60,19 +82,17 @@ const requestOptions = {
 } as const;
 
 async function getPermission(workflowId: string, target: WorkflowBindingTarget, signal: AbortSignal) {
-  if (!isExactId(target.botId) || !isExactId(target.botOwnerId)) throw new Error('Bot 绑定目标无效');
   const rows = await backendRequest<unknown>(`${bindingPath(workflowId)}/permissions`, {
     ...requestOptions,
     method: 'GET',
+    params: { botRef: workflowBindingBotRef(target) },
     signal,
   });
   if (!Array.isArray(rows)) throw new Error('工作流权限列表无效');
-  const matches = rows.filter(
-    (row): row is Record<string, unknown> =>
-      isRecord(row) && row.botId === target.botId && row.botOwnerId === target.botOwnerId,
-  );
-  if (matches.length > 1) throw new Error('工作流存在重复的 Bot 权限记录');
-  return matches.length ? parsePermission(matches[0], workflowId, target) : null;
+  if (!rows.length) return null;
+  // An unscoped ACL from an older host is not evidence of a current grant, even if one row matches.
+  if (rows.length !== 1 || !isRecord(rows[0])) throw new Error('工作流权限列表无效');
+  return parsePermission(rows[0], workflowId, target);
 }
 
 function parseReleaseLabel(value: unknown): WorkflowBindingReleaseLabel {
@@ -96,12 +116,16 @@ function parseRelease(value: unknown): WorkflowBindingRelease {
   return { ...parseReleaseLabel(value), releaseId: value.releaseId, isActive: value.isActive };
 }
 
-async function getReleases(workflowId: string, signal: AbortSignal): Promise<WorkflowBindingReleases> {
+async function getReleases(
+  workflowId: string,
+  target: WorkflowBindingTarget,
+  signal: AbortSignal,
+): Promise<WorkflowBindingReleases> {
   const result = await backendRequest<unknown>(`${bindingPath(workflowId)}/releases`, {
     ...requestOptions,
     method: 'GET',
     signal,
-    params: { limit: 100 },
+    params: { limit: 100, botRef: workflowBindingBotRef(target) },
   });
   if (!isRecord(result) || result.workflowId !== workflowId || !Array.isArray(result.versions)) {
     throw new Error('工作流版本列表无效');
@@ -125,8 +149,8 @@ async function saveConfig(
 ): Promise<WorkflowBindingPermission> {
   const expectedRevision = permission.bindingRevision;
   if (
-    !isExactId(target.botId) ||
-    !isExactId(target.botOwnerId) ||
+    permission.canManageBinding !== true ||
+    (permission.botType !== 'personal' && permission.botType !== 'service') ||
     permission.workflowId !== workflowId ||
     permission.botId !== target.botId ||
     permission.botOwnerId !== target.botOwnerId ||
@@ -146,6 +170,7 @@ async function saveConfig(
     {
       ...requestOptions,
       method: 'PUT',
+      params: { botRef: workflowBindingBotRef(target) },
       signal,
       data: { bindingEnabled, versionMode, primaryReleaseId, expectedRevision },
     },
@@ -164,6 +189,7 @@ async function saveConfig(
   if (
     !saved ||
     saved.id !== permission.id ||
+    saved.botType !== permission.botType ||
     saved.bindingRevision !== savedRevision ||
     saved.bindingEnabled !== bindingEnabled ||
     saved.versionMode !== versionMode ||

@@ -186,7 +186,13 @@ export const taskEscortService = {
     // Offset pages are fetched independently. Reject observable drift rather than returning a partial list.
     for (let page = 1; page === 1 || page <= totalPages; page++) {
       signal.throwIfAborted();
-      const { data, pagination } = await listExecutableWorkflows({ botRef, page, pageSize, signal });
+      const { data, pagination } = await listExecutableWorkflows({
+        botRef,
+        page,
+        pageSize,
+        signal,
+        purpose: 'configuration',
+      });
       signal.throwIfAborted();
 
       if (page === 1) {

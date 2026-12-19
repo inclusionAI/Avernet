@@ -29,6 +29,8 @@ interface SelectionToRestore {
 }
 
 interface Session extends AuthScope {
+  generation: number;
+  editorScope: string;
   botRef: string;
   humanId: string | undefined;
   request: AbortController | null;
@@ -54,12 +56,14 @@ export function useTaskEscortFlowScope(
   botId: string | undefined,
   bindingOwnerId: string | undefined,
   enabled: boolean,
+  editorScope: string,
 ) {
   const botRef = resolveTaskEscortWorkflowBotRef(botId, bindingOwnerId);
   const status = useExternalAuthStore((state) => state.status);
   const authEpoch = useExternalAuthStore((state) => state.authEpoch);
   const humanId = useIdentityStore((state) => state.currentIdentityId);
   const active = useRef<Session | null>(null);
+  const generation = useRef(0);
   const [snapshot, setSnapshot] = useState<{ session: Session; view: FlowView } | null>(null);
 
   const publish = useCallback((session: Session, patch: Partial<FlowView>) => {
@@ -136,6 +140,8 @@ export function useTaskEscortFlowScope(
         return;
       }
       const session: Session = {
+        generation: ++generation.current,
+        editorScope,
         botRef: exactBotRef,
         humanId: useIdentityStore.getState().currentIdentityId,
         status: auth.status,
@@ -162,12 +168,13 @@ export function useTaskEscortFlowScope(
       unsubscribeIdentity();
       invalidate();
     };
-  }, [botRef, enabled, loadList]);
+  }, [botRef, editorScope, enabled, loadList]);
 
   // Hide old data in the render itself, before the effect can commit the new scope.
   const session =
     enabled &&
     snapshot?.session.botRef === botRef &&
+    snapshot.session.editorScope === editorScope &&
     snapshot.session.humanId === humanId &&
     snapshot.session.status === status &&
     snapshot.session.authEpoch === authEpoch
