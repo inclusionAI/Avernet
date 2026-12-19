@@ -23,6 +23,10 @@ impl BcsServer {
         use bcs_service_api::BotRegistryCoreService;
         crate::api_auth_wiring::required_api_auth(&config)?;
         let card_changes = super::catalog_wiring::select_card_changes(&config, extensions.card_changes.clone())?;
+        let fuse_card_catalog_writer = super::catalog_wiring::select_fuse_card_catalog_writer(
+            &config,
+            extensions.fuse_card_catalog_writer.clone(),
+        )?;
         let GatewayPrincipalAuthResources {
             group_session_secret_access,
             invite_token_secret,
@@ -181,7 +185,7 @@ impl BcsServer {
                 db_plugin.clone(), crate::env::resolve_env(), db_flavor,
             ));
         register_late_lifecycles(&lifecycle, fuse_client.as_ref(), card_changes.clone(),
-            control_plane_repo.clone(), Some(catalog_cards), sessions.clone(), &config);
+            fuse_card_catalog_writer, control_plane_repo.clone(), Some(catalog_cards), sessions.clone(), &config);
         let (organization_core, organization_management) = build_organization_services(
             organization_repo,
             &provider_repos,

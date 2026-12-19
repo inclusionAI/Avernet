@@ -5,9 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use bcs_fuse_client::{CardResourceType, CardWriteRequest, FuseClient};
 use bcs_service_api::lifecycle::{LifecycleError, ServiceLifecycle};
 use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::{A2aCatalogRepoPort, CatalogCardSnapshot}};
+use bcs_service_api::port::fuse_card_catalog_write::{
+    FuseCardCatalogWritePort, FuseCardCatalogWriteRequest, FuseCardResourceType,
+};
 use bcs_service_api::{ActorKind, BotControlPlaneRecord, BotControlPlaneRepoPort, GroupCoreService, GroupKind, GroupStrategy, UserVisibility};
 use bcs_service_api::types::{GroupCardSnapshot, a2a_card_projection::{project_agent_card_capabilities, ProjectedAgentCardCapabilities}};
 use serde_json::{Value, json};
@@ -78,7 +80,7 @@ impl CardChangeQueue {
     }
 }
 
-pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Result<Option<CardWriteRequest>, String> {
+pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Result<Option<FuseCardCatalogWriteRequest>, String> {
     if bot.kind == ActorKind::Human {
         return Ok(None);
     }
@@ -113,8 +115,8 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
             "scopes": caps.scopes,
         }),
     };
-    Ok(Some(CardWriteRequest {
-        resource_type: CardResourceType::Agent,
+    Ok(Some(FuseCardCatalogWriteRequest {
+        resource_type: FuseCardResourceType::Agent,
         labels: [
             ("status".into(), vec![match bot.status { bcs_service_api::ActorStatus::Online=>"online", bcs_service_api::ActorStatus::Hidden=>"hidden" }.into()]),
             ("visibility".into(), vec![bot.visibility.clone()]),
@@ -128,7 +130,7 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     }))
 }
 
-fn agent_catalog_card(bot: &BotControlPlaneRecord, snapshot: Option<&CatalogCardSnapshot>) -> Result<Option<CardWriteRequest>, String> {
+fn agent_catalog_card(bot: &BotControlPlaneRecord, snapshot: Option<&CatalogCardSnapshot>) -> Result<Option<FuseCardCatalogWriteRequest>, String> {
     let mut published = agent_card(bot, snapshot.and_then(|snapshot| snapshot.agent_card.as_ref()))?;
     if let (Some(payload), Some(snapshot)) = (&mut published, snapshot) {
         let mut labels = snapshot.catalog_labels.as_map().clone();
@@ -138,7 +140,7 @@ fn agent_catalog_card(bot: &BotControlPlaneRecord, snapshot: Option<&CatalogCard
     Ok(published)
 }
 
-pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, String> {
+pub fn group_card(group: GroupCardSnapshot) -> Result<Option<FuseCardCatalogWriteRequest>, String> {
     if group.group_kind != GroupKind::Normal || group.visibility != "public"
         || group.record_status != "active"
         || !matches!(group.group_strategy, GroupStrategy::ManagerWorker | GroupStrategy::StateMachine) {
@@ -147,8 +149,8 @@ pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, 
     let Some(mut card) = group.card_template else { return Ok(None); };
     card.as_object_mut().ok_or("Group Card template must be an object")?
         .insert("groupId".into(), json!(group.group_id));
-    Ok(Some(CardWriteRequest {
-        resource_type: CardResourceType::Group,
+    Ok(Some(FuseCardCatalogWriteRequest {
+        resource_type: FuseCardResourceType::Group,
         labels: {let mut labels=group.catalog_labels.as_map().clone();labels.insert("visibility".into(),vec![group.visibility.clone()]);labels},
         card,
     }))
@@ -156,7 +158,7 @@ pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, 
 
 pub struct FuseCardSyncLifecycle {
     queue: Arc<CardChangeQueue>,
-    client: Arc<FuseClient>,
+    writer: Arc<dyn FuseCardCatalogWritePort>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
     cards: Option<Arc<dyn A2aCatalogRepoPort>>,
     groups: Arc<dyn GroupCoreService>,
@@ -167,18 +169,18 @@ pub struct FuseCardSyncLifecycle {
 
 impl FuseCardSyncLifecycle {
     pub fn new(
-        queue: Arc<CardChangeQueue>, client: Arc<FuseClient>,
+        queue: Arc<CardChangeQueue>, writer: Arc<dyn FuseCardCatalogWritePort>,
         bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aCatalogRepoPort>>,
         groups: Arc<dyn GroupCoreService>, env: String, retry_base_ms: u64,
     ) -> Self {
-        Self { queue, client, bots, cards, groups, env,
+        Self { queue, writer, bots, cards, groups, env,
             retry_delay: Duration::from_millis(retry_base_ms).min(MAX_SYNC_BACKOFF),
             task: Mutex::new(None) }
     }
 }
 
 async fn publish(
-    client: &FuseClient, bots: &dyn BotControlPlaneRepoPort,
+    writer: &dyn FuseCardCatalogWritePort, bots: &dyn BotControlPlaneRepoPort,
     cards: Option<&dyn A2aCatalogRepoPort>, groups: &dyn GroupCoreService,
     env: &str, resource: &Resource,
 ) -> Result<(), String> {
@@ -208,9 +210,16 @@ async fn publish(
             .map(group_card).transpose()?.flatten()),
     };
     match card {
-        Some(card) => client.put_card(id, &card).await.map(|_| ()),
-        None => client.delete_card(id).await,
-    }.map_err(|e| e.to_string())
+        Some(card) => {
+            let ack = writer.upsert(id, card).await.map_err(|e| e.to_string())?;
+            if !ack.saved { return Err(format!("Card was not saved: {id}")); }
+        }
+        None => {
+            let ack = writer.delete(id).await.map_err(|e| e.to_string())?;
+            if !ack.deleted { return Err(format!("Card was not deleted: {id}")); }
+        }
+    }
+    Ok(())
 }
 
 #[async_trait]
@@ -218,8 +227,8 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
     async fn initialize(&self) -> Result<(), LifecycleError> {
         let mut task = self.task.lock().expect("Card sync lifecycle poisoned");
         if task.is_some() { return Ok(()); }
-        let (queue, client, bots, cards, groups, env, retry_delay) = (
-            self.queue.clone(), self.client.clone(), self.bots.clone(), self.cards.clone(),
+        let (queue, writer, bots, cards, groups, env, retry_delay) = (
+            self.queue.clone(), self.writer.clone(), self.bots.clone(), self.cards.clone(),
             self.groups.clone(), self.env.clone(), self.retry_delay,
         );
         *task = Some(tokio::spawn(async move {
@@ -231,7 +240,7 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                 }
                 let mut backoff: Option<Duration> = None;
                 for (resource, attempt) in batch {
-                    if let Err(error) = publish(client.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
+                    if let Err(error) = publish(writer.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
                         if attempt + 1 < MAX_SYNC_RETRIES {
                             tracing::warn!(?resource, attempt = attempt + 1, %error, "Card sync failed; queued for retry");
                             queue.retry(resource, attempt + 1);
@@ -286,11 +295,15 @@ mod tests {
                     bot.visibility = visibility.into();
                     bot.user_visibility = user_visibility;
                     bot.status = status;
-                    let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
-                    assert_eq!(card["labels"]["visibility"], json!([visibility]));
-                    assert_eq!(card["labels"]["status"], json!([status_label]));
-                    assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
-                    assert_eq!(card["labels"].as_object().unwrap().len(), 3);
+                    let card = agent_card(&bot, None).unwrap().unwrap();
+                    assert_eq!(card.labels.get("visibility"), Some(&vec![visibility.to_owned()]));
+                    assert_eq!(card.labels.get("status"), Some(&vec![status_label.to_owned()]));
+                    assert_eq!(card.labels.get("user_visibility"), Some(&vec![match user_visibility {
+                        UserVisibility::Public => "public",
+                        UserVisibility::Protected => "protected",
+                        UserVisibility::Private => "private",
+                    }.to_owned()]));
+                    assert_eq!(card.labels.len(), 3);
                 }
             }
         }
@@ -310,7 +323,7 @@ mod tests {
         let mut expected = template;
         expected["groupId"] = json!("group");
         assert_eq!(card.card, expected);
-        assert_eq!(serde_json::to_value(card).unwrap()["labels"], json!({"visibility":["public"]}));
+        assert_eq!(card.labels.get("visibility"), Some(&vec!["public".to_owned()]));
         group.record_status = "provisioning".into();
         assert!(group_card(group.clone()).unwrap().is_none());
         group.record_status = "active".into();

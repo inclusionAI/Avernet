@@ -12,4 +12,5 @@ pub use core::{
 };
 
 pub use core::card_sync::{CardChangeQueue, FuseCardSyncLifecycle};
+pub use core::http_fuse_card_catalog_write::HttpFuseCardCatalogWritePort;
 pub use core::card_worker_profiles::FuseCardWorkerProfileService;
