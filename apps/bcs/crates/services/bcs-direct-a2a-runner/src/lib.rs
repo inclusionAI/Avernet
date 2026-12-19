@@ -85,7 +85,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
         spec: &SessionSpec,
         config: &Self::Config,
         tid: &Tid,
-        downstream_generation: u64,
+        _downstream_generation: u64,
         state: &Self::State,
         inputs: &[RunnerInput],
         _now: TimestampMillis,
@@ -108,10 +108,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         source: CorrelationKey("agent".into()),
                         attempt: 1,
                         agent: config.agent.clone(),
-                        downstream_context: Some(format!(
-                            "{}:{}",
-                            spec.sid.0, downstream_generation
-                        )),
+                        downstream_context: Some(spec.sid.0.clone()),
                         request: payload.clone(),
                         deadline,
                     }));
