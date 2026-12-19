@@ -3,6 +3,8 @@ mod append;
 mod final_body;
 use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
 mod follow;
+mod follow_budget;
+pub use follow_budget::{FollowBudget, FollowStats, MAX_FOLLOWERS};
 mod publish;
 mod reader;
 mod retention;
@@ -83,9 +85,13 @@ pub struct StoreTaskFeed {
     published_task: Arc<std::sync::Mutex<Option<(ShardOwner, Versioned<StoredTask>)>>>,
     layout: KeyLayout,
     config: TaskFeedConfig,
-    followers: Arc<tokio::sync::Semaphore>,
+    followers: FollowBudget,
+    follow_block: Option<Duration>,
+    append_observer: Option<Arc<AppendObserver>>,
     stream_tip: Arc<std::sync::Mutex<Option<StreamTip>>>,
 }
+type AppendObserver = dyn Fn(&Sid, EventId) + Send + Sync;
+
 impl StoreTaskFeed {
     pub fn new(
         stores: TaskFeedStores,
@@ -104,8 +110,6 @@ impl StoreTaskFeed {
             || config.io_timeout.is_zero()
             || config.io_timeout > Duration::from_secs(2)
             || config.poll_interval.is_zero()
-            || config.max_followers == 0
-            || config.max_followers > 128
         {
             return Err(invalid("task_feed_config"));
         }
@@ -124,9 +128,27 @@ impl StoreTaskFeed {
             stores,
             projection,
             layout,
-            followers: Arc::new(tokio::sync::Semaphore::new(config.max_followers)),
+            followers: FollowBudget::new(config.max_followers)?,
+            follow_block: None,
+            append_observer: None,
             config,
         })
+    }
+
+    pub fn with_follow_budget(mut self, budget: FollowBudget, block: Option<Duration>) -> Result<Self, StoreError> {
+        if budget.limit() > self.config.max_followers
+            || block.is_some_and(|wait| wait.is_zero() || wait > self.config.io_timeout / 2)
+        {
+            return Err(invalid("task_feed_config"));
+        }
+        self.followers = budget;
+        self.follow_block = block;
+        Ok(self)
+    }
+
+    pub fn with_append_observer(mut self, observe: impl Fn(&Sid, EventId) + Send + Sync + 'static) -> Self {
+        self.append_observer = Some(Arc::new(observe));
+        self
     }
 
     fn take_first_output_attempt(&self, source: &EffectSource) -> bool {

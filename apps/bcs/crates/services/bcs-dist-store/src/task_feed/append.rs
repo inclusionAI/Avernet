@@ -217,6 +217,9 @@ impl StoreTaskFeed {
             ("event".to_owned(), bytes),
             ("effect".to_owned(), bounded_bytes(&StreamSource { effect: effect.clone(), final_body: stamp.cloned() }, 1024)?),
         ]);
+        if let Some(observe) = &self.append_observer {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observe(&effect.sid, id)));
+        }
         let result = tokio::time::timeout(
             self.config.io_timeout,
             self.stores

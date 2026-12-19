@@ -31,6 +31,8 @@ pub struct Recorder {
     disabled: Option<StoreCapability>,
     calls: Mutex<Vec<String>>,
     inbox_append_ids: Mutex<Vec<AppendId>>,
+    pub output_reads: Mutex<Vec<(StreamRead, ReadOptions)>>,
+    pub output_reply: Mutex<Option<StoreResult<Vec<StreamBatch>>>>,
     lose_inbox_write_before_apply: std::sync::atomic::AtomicBool,
     writes: Mutex<usize>,
     lose_write: Mutex<Option<usize>>,
@@ -351,6 +353,16 @@ impl StreamStorePlugin for Recorder {
         result
     }
     async fn read(&self, streams: &[StreamRead], options: ReadOptions) -> StoreResult<Vec<StreamBatch>> {
+        if let [stream] = streams && stream.key.contains(":ev:") {
+            self.output_reads.lock().unwrap().push((stream.clone(), options));
+            if let Some(reply) = self.output_reply.lock().unwrap().take() {
+                return reply;
+            }
+            self.paused("before.stream.read", &stream.key).await;
+            let result = self.model.read(streams, options).await;
+            self.paused("stream.read", &stream.key).await;
+            return result;
+        }
         self.model.read(streams, options).await
     }
     async fn range(

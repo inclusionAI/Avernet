@@ -38,6 +38,12 @@ async fn mixed_page_events(stream: &mut TaskSubscription) -> Vec<FormattedOutput
 
 #[tokio::test]
 async fn a_mixed_page_times_only_live_rows_at_the_same_read_boundary() {
+    for block in [None, Some(Duration::from_secs(1))] {
+        mixed_page_timing(block).await;
+    }
+}
+
+async fn mixed_page_timing(block: Option<Duration>) {
     let ports = ports();
     let feed = StoreTaskFeed::new(TaskFeedStores {
         documents: ports.model.clone(),
@@ -45,6 +51,7 @@ async fn a_mixed_page_times_only_live_rows_at_the_same_read_boundary() {
         blobs: ports.blobs.clone(),
         results: ports.results.clone(),
     }, Arc::new(bcs_dist_projection::OutputProjectionService), common::layout(), Default::default()).unwrap();
+    let feed = feed.with_follow_budget(bcs_dist_store::task_feed::FollowBudget::new(2).unwrap(), block).unwrap();
     let core = DistGatewayCore::new(
         Arc::new(bcs_dist_worker::WorkerTaskAdmission::new(ports.inbox.clone(), Arc::new(|| TimestampMillis(common::NOW)))),
         Arc::new(bcs_dist_worker::WorkerOutputReader::new(

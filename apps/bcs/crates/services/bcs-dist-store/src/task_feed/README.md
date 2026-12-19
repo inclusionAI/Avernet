@@ -92,8 +92,33 @@ Individual I/O is bounded by 2 seconds; each EQ retry episode shares 500 ms,
 at most eight attempts and 5–200 ms backoff. These are reader/provider bounds,
 not measured deployment capacity or the maintenance profile from SPEC §8.2.
 
-Follow admits at most 128 subscriptions and retains at most 256 KiB of Task
-metadata per subscription. Native pages remain at most 1 MiB. Resolved delivery batches target 1 MiB
+## Live Follow
+
+`StoreTaskFeed::new` defaults to polling every 250 ms after an empty range
+read and admits 128 subscriptions. `TaskFeedConfig.max_followers` accepts
+1 through 8192. To share one limit across readers, pass clones of the same
+`FollowBudget` to `with_follow_budget`. The budget must fit each feed's
+configured limit. `None` keeps polling. `Some(duration)` selects blocking
+`StreamStorePlugin::read` for Follow only. The wait must be positive and
+at most half of `io_timeout`. Use it only with a provider that supports
+blocking and has enough independent read capacity. Restore and resume
+validation continue to use range reads.
+
+Each subscription reads one session stream, starting after its own cursor
+or at the oldest retained entry. The default native byte bound limits both
+read modes to seven entries per page. An idle iteration costs one retention
+lookup and one stream read. An empty blocking response starts the next
+iteration immediately. A retention change alone can therefore take a full
+block interval plus I/O to detect. A nonempty page adds another retention
+lookup at the original position before advancing, plus any Blob and terminal
+archive reads. Prompt wakeups can increase these lookups on busy streams
+by reducing the number of entries returned together. Read failures end the
+subscription without switching modes. `FollowBudget::take_stats` samples
+active subscriptions and resets page, entry, error, cancellation, rejection
+and Gap counts for the shared budget.
+
+Each subscription retains at most 256 KiB of Task metadata. Native pages
+remain at most 1 MiB. Resolved delivery batches target 1 MiB
 plus 64 KiB for the event/cursor envelope; a single larger output is delivered
 alone. The provider emits each matching event with its own safe resume cursor from
 that buffered page, without another storage read per event. The last delivered
@@ -103,6 +128,12 @@ cap. Pagination never skips an event that did not fit. A Gap,
 terminal event, error or dropped stream releases the subscription. Task lookup
 uses the caller scope and Task ID. The feed requires no ZSet index.
 
+`with_append_observer` supplies the session and event ID immediately before
+each append attempt. An observer must return promptly. The same ID can
+appear on a retry. Only the normal receipt checks establish publication.
+
+[Blocking tests](../../tests/task_feed/blocking.rs) cover independent readers,
+backpressure, cursor handoff, retention races, invalid batches and cancellation.
 `tests/task_feed.rs` exercises actual store-provider logic with the public memory
 adapter and SQLite archive: per-event visibility during partial appends, lost replies, late replay,
 Ref digest and large-output delivery, archive/terminal ordering, trim races
