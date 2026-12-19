@@ -336,6 +336,13 @@ async def download_file(
             publish_id=publish_id, device_uuid=device_uuid, enforce_download_limit=True, checked=True,
         )
     except (DeviceOfflineError, DeviceConnectionUnavailableError) as e:
+        # Both classes share the same client-facing 503 text; record which one
+        # actually fired so an online sample can be attributed to the retryable
+        # transport class vs a real offline condition.
+        logger.warning(
+            "[download_files] device unavailable: class=%s bot_id=%s path=%s",
+            type(e).__name__, ebid, path,
+        )
         raise HTTPException(status_code=503, detail="Device temporarily unavailable") from e
     except FileTooLargeError as e:
         raise HTTPException(status_code=413, detail=str(e))
@@ -396,6 +403,12 @@ async def preview_file(
             publish_id=publish_id, device_uuid=device_uuid, checked=True,
         )
     except (DeviceOfflineError, DeviceConnectionUnavailableError) as e:
+        # Same classification evidence as the download endpoint: the 503 text
+        # is shared, the exception class is the observable distinction.
+        logger.warning(
+            "[preview_files] device unavailable: class=%s bot_id=%s path=%s",
+            type(e).__name__, ebid, path,
+        )
         raise HTTPException(status_code=503, detail="Device temporarily unavailable") from e
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))

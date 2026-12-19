@@ -478,20 +478,46 @@ class ResourceFileService(ResourceFilePort):
 
         ``device_uuid`` (optional) locks a specific instance for multi-instance
         service bots; omitted → provider auto-selects an active instance.
+
+        ``DeviceConnectionUnavailableError`` on a checked read is a transient
+        transport-class failure — a per-request active-instance selection
+        landing on an instance that is mid-restart, or a gateway blip between
+        resolution and read — unlike ``DeviceOfflineError`` /
+        ``DeviceNotBoundError``, which mean offline or unbound and are never
+        retried. A checked read that owns its context (caller passed no
+        ``runtime_context``) therefore makes one bounded recovery attempt:
+        discard the failed transport, re-resolve the device (a fresh
+        active-instance selection through the same authorization path) and
+        read once more. A caller-supplied ``runtime_context`` pins the context,
+        and unchecked reads keep single-shot behaviour.
         """
-        ctx = runtime_context or self._resolve_ctx(
-            bot_id=bot_id, entity_id=entity_id, publish_id=publish_id,
-            device_uuid=device_uuid, checked=checked,
-        )
-        device_fs = self._device_fs(
-            ctx, entity_type=entity_type, entity_id=entity_id,
-            bot_id=bot_id, engine_type=engine_type,
-        )
-        if checked:
-            return await checked_read_file(device_fs, self._logical(path), enforce_download_limit=enforce_download_limit)
-        return await device_fs.read_file(
-            self._logical(path), enforce_download_limit=enforce_download_limit
-        )
+
+        async def _attempt_once() -> bytes | None:
+            ctx = runtime_context or self._resolve_ctx(
+                bot_id=bot_id, entity_id=entity_id, publish_id=publish_id,
+                device_uuid=device_uuid, checked=checked,
+            )
+            device_fs = self._device_fs(
+                ctx, entity_type=entity_type, entity_id=entity_id,
+                bot_id=bot_id, engine_type=engine_type,
+            )
+            if checked:
+                return await checked_read_file(device_fs, self._logical(path), enforce_download_limit=enforce_download_limit)
+            return await device_fs.read_file(
+                self._logical(path), enforce_download_limit=enforce_download_limit
+            )
+
+        if runtime_context is None and checked:
+            try:
+                return await _attempt_once()
+            except DeviceConnectionUnavailableError:
+                logger.info(
+                    "[ResourceFileService.read_file] transient connection "
+                    "failure; re-resolving device once: bot_id=%s path=%s",
+                    bot_id, path,
+                )
+                return await _attempt_once()
+        return await _attempt_once()
 
     async def iter_directory_files(
         self,
