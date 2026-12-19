@@ -256,3 +256,55 @@ def test_build_client_resolves_secret_and_scrubs_it(monkeypatch) -> None:
     assert captured["password"] == "s3cr3t-pw"
     assert captured["host"] == "proxy.internal"
     assert limiter._scrub_values == ("s3cr3t-pw",)
+
+
+def test_secret_name_placeholder_is_rejected() -> None:
+    with pytest.raises(ValueError, match="placeholder"):
+        _make_limiter(secret_name="${TBASE_SECRET}")
+
+
+def test_shared_mode_username_with_nul_is_rejected() -> None:
+    with pytest.raises(ValueError, match="username"):
+        _make_limiter(mode="shared", tenant="t1", username="user\x00")
+
+
+@pytest.mark.asyncio
+async def test_empty_secret_is_unavailable() -> None:
+    limiter = _make_limiter(secret_resolver=_SecretResolver(""))
+
+    with pytest.raises(MessageRateLimiterUnavailableError, match="empty"):
+        await limiter.try_acquire(bot_id="bot-1", policy=_POLICY)
+
+
+@pytest.mark.asyncio
+async def test_shared_mode_named_user_is_used() -> None:
+    limiter = _make_limiter(mode="shared", tenant="t1", username="svc")
+    assert limiter._build_credentials("pw") == ("t1:svc", "pw")
+
+
+@pytest.mark.asyncio
+async def test_close_is_idempotent_and_swallows_driver_errors() -> None:
+    limiter = _make_limiter()
+    client = _FakeClient()
+    client.aclose = AsyncMock(side_effect=RuntimeError("socket gone"))
+    _attach_client(limiter, client)
+    limiter._redis = client
+
+    await limiter.close()
+    await limiter.close()
+
+    assert limiter._redis is None
+
+
+@pytest.mark.asyncio
+async def test_auth_eviction_swallows_close_errors() -> None:
+    limiter = _make_limiter()
+    client = _FakeClient(error=AuthenticationError("bad password"))
+    client.aclose = AsyncMock(side_effect=RuntimeError("socket gone"))
+    _attach_client(limiter, client)
+    limiter._redis = client
+
+    with pytest.raises(MessageRateLimiterUnavailableError):
+        await limiter.try_acquire(bot_id="bot-1", policy=_POLICY)
+
+    assert limiter._redis is None
