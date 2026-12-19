@@ -12,7 +12,9 @@ import { createInternalRunsRouter } from '../runs.js';
 // (SELECT * FROM flow_runs WHERE flow_id = ?) returns it. All other queries —
 // association lookups, repair releases — stay unavailable, which is this
 // file's subject. `readBackUnavailable` simulates a transient read-back
-// failure for one flow id.
+// failure for one flow id. This Map overwrites duplicate flow IDs, so a
+// repeated INSERT still returns 201. engine-launch-reconcile.test.ts covers
+// replay against the real SQLite primary key.
 const flowRunRows = new Map<string, Record<string, unknown>>();
 const readBackUnavailable = new Set<string>();
 const exec = vi.fn(async (sql: string, params: unknown[] = []) => {
@@ -109,6 +111,23 @@ describe('unavailable ordinary request association fails closed', () => {
       expect(exec).toHaveBeenCalled();
     } finally {
       readBackUnavailable.delete('child');
+    }
+  });
+  it('logs the storage cause but returns a generic 503 when created-run readback throws', async () => {
+    const failure = new Error('storage read interrupted');
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const readBack = vi.spyOn(FlowRunRepository.prototype, 'findFullByFlowIdForResponse').mockRejectedValueOnce(failure);
+    try {
+      const response = await post({ ...run, flow_id: 'readback-error' });
+      expect(flowRunRows.has('readback-error')).toBe(true);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        success: false, error: 'Service Unavailable', message: 'Registered flow run could not be read back',
+      });
+      expect(log).toHaveBeenCalledWith('[internal-runs] registered run readback failed:', failure.stack);
+    } finally {
+      readBack.mockRestore();
+      log.mockRestore();
     }
   });
   it.each([false, true])('rejects nested ordinary identity on the legacy route (auth configured: %s)', async (configured) => {
