@@ -358,3 +358,225 @@ async def test_ingest_otlp_traces_does_not_promote_child_span_to_trace(monkeypat
     assert calls["logs"][0]["trace_count"] == 0
     assert calls["logs"][0]["observation_count"] == 1
     assert calls["logs"][0]["trace_ids"] == ["trace-child-only"]
+
+
+# ── Per-item persistence isolation (unhandled-exception defect fix) ─────────
+# Production defect (CDO OnlineError): one span whose persisted content trips
+# the persistence layer surfaced as `[Unhandled exception] <ErrorClass> on POST
+# /api/bot-chat/otel/traces` — a 500 for the whole batch with no accounting.
+# The cases below pin the isolation contract: persistence-family failures are
+# rejected per item, contract bugs still propagate, and the settlement log
+# status distinguishes write failures from the client-side no_spans rejection.
+
+
+def _ingest_payload(trace_id: str = "trace-isolated"):
+    return {
+        "resourceSpans": [
+            {
+                "resource": {
+                    "attributes": [
+                        _attr("identity.owner_id", "197444"),
+                        _attr("identity.bot_id", "default"),
+                        _attr("agentic.runtime.name", "openclaw"),
+                    ]
+                },
+                "scopeSpans": [
+                    {
+                        "spans": [
+                            {
+                                "traceId": trace_id,
+                                "spanId": "llm-1",
+                                "name": "LLM",
+                                "attributes": [
+                                    _attr("gen_ai.span.kind", "LLM"),
+                                    _attr("gen_ai.usage.input_tokens", 1),
+                                    _attr("gen_ai.usage.output_tokens", 2),
+                                ],
+                            },
+                            {
+                                "traceId": trace_id,
+                                "spanId": "chat-1",
+                                "name": "Turn 1",
+                                "attributes": [
+                                    _attr("gen_ai.span.kind", "CHAT"),
+                                    _attr("gen_ai.session.id", "session-isolated"),
+                                    _attr("gen_ai.conversation.id", "session-key"),
+                                ],
+                            },
+                        ]
+                    }
+                ],
+            }
+        ]
+    }
+
+
+def _make_programming_error() -> Exception:
+    from sqlalchemy.exc import ProgrammingError
+
+    return ProgrammingError("INSERT INTO ac_otel_log_observation ...", {}, RuntimeError("1064 syntax error"))
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_failed_observation_and_persists_rest(monkeypatch):
+    """A DB parse failure on one span must not fail the batch."""
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class SelectiveRepo:
+        def upsert_ocb_observation(self, observation):
+            if observation.get("observation_id") == "llm-1":
+                raise _make_programming_error()
+            return "updated"
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_ingest_payload(), repo=SelectiveRepo())
+
+    assert result.success is False
+    assert "rejected 1 of 3 items" in result.message
+    assert result.error_code == 5999
+    assert result.data.trace_count == 1
+    assert result.data.observation_count == 1
+    assert logged[0]["status"] == "partial_write"
+    assert logged[0]["trace_ids"] == ["trace-isolated"]
+    assert "ProgrammingError x1" in logged[0]["error"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_returns_500_envelope_when_all_writes_rejected(monkeypatch):
+    from fastapi.responses import JSONResponse
+
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class FailingRepo:
+        def upsert_ocb_observation(self, observation):
+            raise _make_programming_error()
+
+        def upsert_ocb_trace(self, trace, source):
+            raise _make_programming_error()
+
+    response = await ingest_otlp_traces(payload=_ingest_payload(), repo=FailingRepo())
+
+    assert isinstance(response, JSONResponse)
+    assert response.status_code == 500
+    body = json.loads(response.body)
+    assert body["success"] is False
+    assert body["data"] == {"trace_count": 0, "observation_count": 0}
+    assert "rejected 3 of 3 items" in body["message"]
+    assert logged[0]["status"] == "write_failed"
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_failed_trace_root(monkeypatch):
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class TraceFailingRepo:
+        def upsert_ocb_observation(self, observation):
+            return "inserted"
+
+        def upsert_ocb_trace(self, trace, source):
+            raise _make_programming_error()
+
+    result = await ingest_otlp_traces(payload=_ingest_payload(), repo=TraceFailingRepo())
+
+    assert result.success is False
+    assert result.data.trace_count == 0
+    assert result.data.observation_count == 2
+    assert logged[0]["status"] == "partial_write"
+    assert logged[0]["trace_count"] == 0
+    assert logged[0]["observation_count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_unicode_decode_errors_not_contract_ones(monkeypatch):
+    """UnicodeDecodeError subclasses ValueError but is content-triggered — isolate it."""
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class DecodeFailingRepo:
+        def upsert_ocb_observation(self, observation):
+            if observation.get("observation_id") == "llm-1":
+                raise UnicodeDecodeError("utf-8", b"\xe2", 0, 1, "unexpected end of data")
+            return "inserted"
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_ingest_payload(), repo=DecodeFailingRepo())
+
+    assert result.success is False
+    assert result.data.observation_count == 1
+    assert "UnicodeDecodeError x1" in logged[0]["error"]
+    assert logged[0]["status"] == "partial_write"
+
+
+@pytest.mark.asyncio
+async def test_ingest_isolates_data_errors(monkeypatch):
+    from sqlalchemy.exc import DataError
+
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class DataFailingRepo:
+        def upsert_ocb_observation(self, observation):
+            raise DataError("INSERT ...", {}, RuntimeError("Out of range value"))
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_ingest_payload(), repo=DataFailingRepo())
+
+    assert result.success is False
+    assert result.data.observation_count == 0
+    assert result.data.trace_count == 1
+    assert logged[0]["status"] == "partial_write"
+
+
+@pytest.mark.asyncio
+async def test_ingest_propagates_contract_errors(monkeypatch):
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: None)
+
+    class ContractBreakingRepo:
+        def upsert_ocb_observation(self, observation):
+            raise ValueError("observation_id is required")
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    with pytest.raises(ValueError, match="observation_id is required"):
+        await ingest_otlp_traces(payload=_ingest_payload(), repo=ContractBreakingRepo())
+
+
+@pytest.mark.asyncio
+async def test_ingest_rejection_log_is_structured_and_content_free(monkeypatch, caplog):
+    """Rejection logs carry ids/class/digest with the stack, never payload text."""
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class SelectiveRepo:
+        def upsert_ocb_observation(self, observation):
+            if observation.get("observation_id") == "llm-1":
+                raise _make_programming_error()
+            return "inserted"
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    with caplog.at_level(logging.ERROR):
+        result = await ingest_otlp_traces(payload=_ingest_payload(), repo=SelectiveRepo())
+
+    assert result.success is False
+    rejection_logs = [r for r in caplog.records if "otlp persist rejected" in r.getMessage()]
+    assert len(rejection_logs) == 1
+    message = rejection_logs[0].getMessage()
+    assert "error_type=ProgrammingError" in message
+    assert "item_id=llm-1" in message
+    assert "trace_id=trace-isolated" in message
+    assert "payload_digest=sha256:" in message
+    assert "gen_ai.session.id" not in message
+    assert rejection_logs[0].exc_info is not None, "the stack must be preserved for diagnosis"
+    assert logged[0]["status"] == "partial_write"
