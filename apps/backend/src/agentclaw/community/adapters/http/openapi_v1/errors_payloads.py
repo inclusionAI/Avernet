@@ -32,6 +32,9 @@ from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabTaskValidationError,
     ContextCollabTaskConflict,
 )
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabVersionConflict,
+)
 from agentclaw.community.core.task.todos.errors import (
     TodoSourceAlreadyImportedError,
 )
@@ -56,6 +59,11 @@ def error_data(exc: Exception) -> object | None:
         return data or None
     if isinstance(exc, TodoSourceAlreadyImportedError):
         return {"existing_todo_id": exc.existing_todo_id}
+    if isinstance(exc, ContextCollabVersionConflict):
+        # reason is a small closed set (errors.py), not raise-site text: the
+        # stage handoff tells executors to branch on this field when a report
+        # comes back 409, so the discriminant must ride in the public body.
+        return {"reason": exc.reason}
     if isinstance(exc, LocalSkillInvalidPackageError):
         reasons = {
             "invalid_package",

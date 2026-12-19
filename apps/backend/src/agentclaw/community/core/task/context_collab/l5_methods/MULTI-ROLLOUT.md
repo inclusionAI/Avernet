@@ -175,6 +175,12 @@ event and server-resolved attempt, not that server-owned revision:
 3. Do not submit new facts for terminal, revoked, expired or old-generation
    allocations. Existing receipt replay remains distinct from a new state write.
 
+HTTP callers see the same classification as `data.reason` in the 409 error
+envelope: `revision_conflict` (case 2, retry unchanged), `terminal_stage`,
+`terminal_controller`, `historical_candidate` (case 3, do not report again) and
+`allocation_missing` (a `RUN_FAILED` with no running allocation; notify
+scheduling). The closed set is defined in `context_collab/errors.py`.
+
 HTTP/library callers must remove both server-owned execution fields. Existing
 revision-free receipts keep their event/stored-attempt identity and replay without
 a caller attempt. The older revision-bearing request/receipt contract is not

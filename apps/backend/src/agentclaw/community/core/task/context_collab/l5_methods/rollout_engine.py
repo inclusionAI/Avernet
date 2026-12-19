@@ -703,10 +703,11 @@ class RolloutEngine:
             )
             return replay
         if snapshot.stopped:
-            raise Conflict("stopped execution")
+            raise Conflict("stopped execution", reason="terminal_stage")
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
-                "controller deadline expired; review cannot revive execution"
+                "controller deadline expired; review cannot revive execution",
+                reason="terminal_controller",
             )
         rollout = stage_rollout(snapshot, stage_rollout_id)
         stage = next(
@@ -723,7 +724,12 @@ class RolloutEngine:
         if spec is None or not spec.review_required:
             raise Invalid("stage does not require Product review")
         if stage.status is not S.REVIEWING:
-            raise Conflict("stage is not waiting for Product review")
+            # An approval for a stage outside its review window is a settled /
+            # not-yet-reviewing product fact (the 409 contract's terminal
+            # branch): retrying it can never open the window again.
+            raise Conflict(
+                "stage is not waiting for Product review", reason="terminal_stage"
+            )
         clarification_reader = getattr(self.repository, "get_open_clarification", None)
         if (
             clarification_reader is not None
@@ -828,10 +834,11 @@ class RolloutEngine:
                 )
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
-                "controller deadline expired; progress cannot revive execution"
+                "controller deadline expired; progress cannot revive execution",
+                reason="terminal_controller",
             )
         if snapshot.stopped:
-            raise Conflict("stopped execution")
+            raise Conflict("stopped execution", reason="terminal_stage")
         revision = snapshot.revision
         logger.info(
             "CONTEXT_COLLAB， rollout.report.loaded collet_id=%d stage_id=%d request_id=%r revision=%d",
@@ -865,7 +872,10 @@ class RolloutEngine:
             or record.dispatch_state != "delivered"
             or record.route is None
         ):
-            raise Conflict("historical, revoked, unbound or expired allocation")
+            raise Conflict(
+                "historical, revoked, unbound or expired allocation",
+                reason="historical_candidate",
+            )
         text(record.attempt, maximum=128)
         spec = next(s for s in snapshot.specs if s.name == stage.name)
         if event.type in {E.RUN_FAILED, E.RUN_FINISHED}:

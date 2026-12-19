@@ -609,6 +609,10 @@ def test_service_failures_are_not_reported_as_success(delivery, kind, error, sta
     assert response.status_code == status, response.text
     if isinstance(error, Forbidden):
         assert response.json() == {"detail": "not authorized"}
+    elif isinstance(error, ContextCollabVersionConflict):
+        # The 409 envelope deliberately carries the closed-set reason
+        # discriminant (errors.py / errors_payloads.py) executors branch on.
+        assert response.json()["data"] == {"reason": "revision_conflict"}
     else:
         assert response.json()["data"] is None
     method.assert_awaited_once()

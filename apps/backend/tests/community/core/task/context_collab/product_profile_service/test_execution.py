@@ -116,7 +116,7 @@ async def test_full_journey_failure_successor_old_report_and_real_messages(creat
     )
     assert all(s.session_id == "" for s in current.current().stages)
     assert "fix the missing requirement" in current.current().content
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as late_unseen:
         await h.engine.report(
             failed,
             replace(
@@ -124,6 +124,9 @@ async def test_full_journey_failure_successor_old_report_and_real_messages(creat
                 request_id="late-unseen",
             ),
         )
+    # An allocation superseded by a successor rollout is permanently
+    # historical (executor must stop), never a retryable revision conflict.
+    assert late_unseen.value.reason == "historical_candidate"
     assert await h.engine.report(failed, failure_context) == accepted
     await run_finished(h)
     passed = stage_event(h)
@@ -298,8 +301,14 @@ async def test_direct_success_commits_evidence_replays_and_advances(created, sta
     assert len(h.calls) == 2
     assert "verified content" in h.calls[1]["message"]
     assert await h.engine.report(event, context) == result
-    with pytest.raises(Conflict, match="already terminal"):
+    with pytest.raises(Conflict, match="already terminal") as terminal_report:
         await h.engine.report(event, report_context(h, "new-terminal-report"))
+    # The original online-error scenario: an executor re-reports an already
+    # settled stage with a self-constructed fresh request_id through the full
+    # report() path. The 409 contract publishes data.reason=terminal_stage so
+    # executors stop instead of retrying (and never see a misleading
+    # retryable revision_conflict).
+    assert terminal_report.value.reason == "terminal_stage"
 
 
 @pytest.mark.parametrize("provider_state", ["running", "final", "error"])
@@ -522,10 +531,13 @@ async def test_revision_cas_has_one_winner_and_persists_no_partial_successor(cre
     h = created
     one, two = snapshot(h), snapshot(h)
     h.repository.save(one, 1)
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as cas:
         h.repository.save(
             two, 1, successor=("new context", {"analysis", "implementation"})
         )
+    # A genuine revision CAS race stays classified retryable: the losing
+    # writer re-reads fresh state and retries unchanged (MULTI-ROLLOUT case 2).
+    assert cas.value.reason == "revision_conflict"
     assert snapshot(h).revision == 2 and len(snapshot(h).rollouts) == 1
     with h.repository.db.orm_session() as session:
         assert session.query(ProductIdentityRow).count() == 4
@@ -703,8 +715,11 @@ async def test_revision_free_report_cannot_revive_stopped_execution(created):
     await h.service.interactive(snapshot(h).current_rollout_id, "shutdown", "stop")
     revision = snapshot(h).revision
 
-    with pytest.raises(Conflict, match="stopped execution"):
+    with pytest.raises(Conflict, match="stopped execution") as stopped:
         await h.engine.report(event, context)
+    # The executor handoff branches on data.reason; a stopped execution must
+    # publish the terminal class, never the retryable revision class.
+    assert stopped.value.reason == "terminal_stage"
 
     assert snapshot(h).revision == revision
     assert snapshot(h).current().stages[0].status is S.RUN_FINISHED

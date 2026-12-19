@@ -167,7 +167,10 @@ def candidate_for(snapshot, rollout_id, *, active=False):
             or candidate.incomplete
         )
     ):
-        raise Conflict("candidate is historical, revoked or outside this generation")
+        raise Conflict(
+            "candidate is historical, revoked or outside this generation",
+            reason="historical_candidate",
+        )
     return candidate
 
 
@@ -181,11 +184,21 @@ def stage_rollout(snapshot, stage_id):
         None,
     )
     if rollout is None:
-        raise Conflict("stage is not a member of this runtime")
+        # Membership/permanence mismatch, not a concurrency race: retrying the
+        # same request can never make a foreign stage belong to this runtime.
+        raise Conflict(
+            "stage is not a member of this runtime", reason="historical_candidate"
+        )
     if snapshot.multi:
         candidate_for(snapshot, rollout.rollout_id, active=True)
     elif rollout.rollout_id != snapshot.current_rollout_id:
-        raise Conflict("stage does not belong to the current rollout")
+        # Historical single-rollout allocation superseded by a successor
+        # rollout (e.g. RE_DO): retrying an invalidated allocation only
+        # multiplies server noise (MULTI-ROLLOUT.md:170-182, case 3).
+        raise Conflict(
+            "stage does not belong to the current rollout",
+            reason="historical_candidate",
+        )
     return rollout
 
 

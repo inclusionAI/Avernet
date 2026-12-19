@@ -145,7 +145,21 @@ review flag and tells the reporting skill to pass `report --need-manual-review
 true|false`. `true` reports normal completion as `RUN_FINISHED` with artifacts and
 empty acceptance results, awaiting human review; `false` retains Bot-owned
 `ACCEPTANCE_SUCCEED`/`ACCEPTANCE_FAILED` reporting. Actual execution failures still
-report `RUN_FAILED` in either mode. Only declared direct predecessors
+report `RUN_FAILED` in either mode. Five report-discipline lines follow, before the
+completion reminder. Retrying an uncommitted report reuses the same `request_id` and
+payload — the ID is a locator, not a counter, so the Bot never mints a new ordinal for
+the same fact. The next line tells the Bot that a rejected (`HTTP 409`) report is
+classified by reading the response body's `data.reason` field, never message text,
+and the three branch lines after it map the values:
+`revision_conflict` lost a concurrent CAS race on an active allocation and is retried
+unchanged; `terminal_stage`, `terminal_controller` and `historical_candidate` mean
+the Stage/controller/candidate really is stopped, historical, terminal or revoked,
+so the Bot records the unaccepted report and stops; `allocation_missing` means a
+`RUN_FAILED` arrived with no running allocation, so the Bot notifies the scheduling
+side instead of retrying. That closed `reason` set lives in
+[`../errors.py`](../errors.py) and is published in the public 409 error envelope
+(`openapi_v1` error payloads), which is the only contract an executor can observe.
+Only declared direct predecessors
 are included, in dependency order; their artifact names and complete text,
 link/description or file metadata/content are rendered without fetching locators.
 The handoff's artifact types are exactly `text`, `link` and `file`, determined by

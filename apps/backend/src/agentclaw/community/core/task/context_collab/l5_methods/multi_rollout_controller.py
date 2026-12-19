@@ -170,7 +170,7 @@ class MultiRolloutController:
             snapshot.owner,
         )
         if c.phase in FINAL_PHASES:
-            raise Conflict("controller is terminal")
+            raise Conflict("controller is terminal", reason="terminal_controller")
         if now >= c.deadline or (c.waiting_until and now >= c.waiting_until):
             await self.tick(snapshot.collet.id)
             raise Conflict("controller/feedback deadline expired")
