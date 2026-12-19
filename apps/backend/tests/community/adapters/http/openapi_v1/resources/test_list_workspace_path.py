@@ -92,3 +92,45 @@ async def test_list_classifies_file_only_after_a_bad_directory_response(
         )
     else:
         file_svc.lookup_path_is_dir.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_list_uses_classified_non_directory_verdict_without_second_probe():
+    """A classified "path is a file" verdict answers the same 400, no probe.
+
+    The device layer already identified the failure (the path exists but is a
+    file), so the route must not spend a second ``lookup_path_is_dir`` round
+    trip to say what the error already says — while the httpx-400 probe path
+    above keeps backing providers that still raise the raw status.
+    """
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathIsNotDirectoryError,
+    )
+
+    file_svc = SimpleNamespace(
+        list_dir=AsyncMock(
+            side_effect=DevicePathIsNotDirectoryError(
+                "Path is not a directory: notes/data.json"
+            )
+        ),
+        lookup_path_is_dir=AsyncMock(),
+    )
+    bot_repo = Mock(get_by_id_and_owner=Mock(return_value={"active_engine": "aicoding"}))
+
+    response = await list_resources(
+        page=PageParams(),
+        user_id="u1",
+        owner_id="u1",
+        bot_id="bot-1",
+        path="notes/data.json",
+        type=None,
+        request=Request({"type": "http", "headers": [], "query_string": b""}),
+        target={"runtime_context": object()},
+        bot_repo=bot_repo,
+        file_svc=file_svc,
+    )
+
+    assert response.status_code == 400
+    assert json.loads(response.body)["message"] == "path must refer to a directory"
+    file_svc.list_dir.assert_awaited_once()
+    file_svc.lookup_path_is_dir.assert_not_awaited()
