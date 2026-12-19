@@ -15,6 +15,7 @@ use bcs_service_api::{
     types::dist_runtime::RuntimeError,
 };
 use futures::{StreamExt, stream::FuturesUnordered};
+use std::sync::atomic::AtomicU64;
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 
@@ -161,6 +162,9 @@ pub(super) struct ProcessorState {
     shard_cursor: usize,
 }
 pub struct WorkerProcessor {
+    pub(super) contexts_bound: AtomicU64,
+    pub(super) context_conflicts: AtomicU64,
+    pub(super) cancel_grace_expirations: AtomicU64,
     pub(super) runtime: Arc<WorkerRuntime>,
     pub(super) ports: ProcessorPorts,
     pub(super) config: ProcessorConfig,
@@ -219,6 +223,9 @@ impl WorkerProcessor {
             dispatch: ports.dispatch.clone(),
         };
         Ok(Self {
+            contexts_bound: AtomicU64::new(0),
+            context_conflicts: AtomicU64::new(0),
+            cancel_grace_expirations: AtomicU64::new(0),
             thinking_budget: std::sync::Mutex::new(super::thinking::ThinkingBudget::new(
                 config.thinking_events_per_second,
             )),

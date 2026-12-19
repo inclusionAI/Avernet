@@ -41,6 +41,9 @@ impl StoreInboxProducer {
                 return Err(invalid("dispatch_task_mismatch"));
             }
             if connector.is_none() {
+                if matches!(event.kind, AgentEventKind::ContextBound { .. }) {
+                    return Err(invalid("context_requires_connector_admission"));
+                }
                 let remote = event
                     .remote_event_id
                     .as_ref()
@@ -80,7 +83,7 @@ impl StoreInboxProducer {
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
             })?;
-        if spec.scope != r.scope {
+        if spec.scope != r.scope || !spec.valid_binding() {
             return Err(invalid("frozen_spec_conflict"));
         }
         if spec.expires_at_ms.0 != 0 {
@@ -96,7 +99,7 @@ impl StoreInboxProducer {
         }
         let expires_at_ms = spec.expires_at_ms;
         if let (Some(stored), Some(proposed)) = (&stored, &r.create_session)
-            && stored.target != proposed.target
+            && !stored.same_binding(proposed)
         {
             return Err(invalid("frozen_spec_conflict"));
         }
@@ -168,6 +171,7 @@ pub(super) fn critical(kind: &AgentEventKind) -> bool {
     matches!(
         kind,
         AgentEventKind::InputRequired { .. }
+            | AgentEventKind::ContextBound { .. }
             | AgentEventKind::AuthRequired { .. }
             | AgentEventKind::Final
             | AgentEventKind::Error
@@ -184,6 +188,16 @@ pub(super) fn request_digest(
             return Err(invalid("connector_input_body"));
         };
         let key = match (&event.kind, id.round) {
+            (AgentEventKind::ContextBound { context_id }, None)
+                if valid_context_id(context_id)
+                    && id.state.is_empty()
+                    && event.remote_event_id.is_none()
+                    && event.holder_epoch.0 > 0
+                    && event.seq.0 > 0
+                    && matches!(event.payload, Payload::Inline(serde_json::Value::Null)) =>
+            {
+                KeyEvent::ContextBound
+            }
             (AgentEventKind::Final, None) => KeyEvent::Final,
             (AgentEventKind::Error, None) => KeyEvent::Error,
             (AgentEventKind::InputRequired { interaction }, Some(n))
@@ -210,7 +224,11 @@ pub(super) fn request_digest(
         {
             return Err(invalid("connector_event_state"));
         }
-        return Ok(connector::key_digest(&event.did, key, &id.state));
+        let value = match &event.kind {
+            AgentEventKind::ContextBound { context_id } => context_id,
+            _ => &id.state,
+        };
+        return Ok(connector::key_digest(&event.did, key, value));
     }
     let mut identity = encode_json(r)?;
     // Derived exclusively from the frozen receipt and immutable Session limits.

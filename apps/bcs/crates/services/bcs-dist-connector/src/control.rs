@@ -90,20 +90,19 @@ impl Call {
         crate::observer::calling();
         match self.ports.agent.send_input(&target, &remote, send).await {
             SendOutcome::Accepted { remote, events } => {
+                if let Some(code) = self.remote_error(&remote) {
+                    return self.fail_identity(code).await;
+                }
                 self.confirm(input.seq, operation, remote).await?;
+                self.report_context().await?;
                 match events {
                     Some(stream) => self.events = Some(stream),
                     None => self.reattach_due = true,
                 }
                 Ok(())
             }
-            SendOutcome::Completed { result } => {
-                self.confirm(input.seq, operation, remote).await?;
-                if self.report(AgentEventKind::Final, None, result).await? == Admitted::Yes {
-                    self.finish(FinalDispatchOutcome::Completed, "sync_result").await?;
-                }
-                Ok(())
-            }
+            SendOutcome::Completed { context_id, result } =>
+                self.complete_message(operation, context_id, result).await,
             // The agent definitely did not take it: not confirmed.
             SendOutcome::Rejected { code } => self.block_input(UnresolvedKind::NotSent, &code).await,
             SendOutcome::NotSent { code } => {
@@ -208,30 +207,41 @@ impl Call {
         held_write!(self, "cancel intent", self.held.record_cancel(CancelObservation::Sending));
         crate::observer::calling();
         let outcome = self.ports.agent.cancel(&target, &remote, intent.request_id.clone()).await;
-        let observed = match &outcome {
-            CancelOutcome::RequestAccepted => CancelObservation::RequestAccepted,
-            CancelOutcome::ConfirmedCanceled => CancelObservation::ConfirmedCanceled,
-            CancelOutcome::AlreadyFinished(outcome) => CancelObservation::AlreadyFinished { outcome: *outcome },
-            CancelOutcome::Rejected { code } => CancelObservation::Rejected { code: code.clone() },
-            CancelOutcome::OutcomeUnknown { .. } => CancelObservation::OutcomeUnknown,
+        let (observed, returned) = match outcome {
+            CancelOutcome::RequestAccepted { remote } => (CancelObservation::RequestAccepted, Some(remote)),
+            CancelOutcome::ConfirmedCanceled { remote } => (CancelObservation::ConfirmedCanceled, Some(remote)),
+            CancelOutcome::AlreadyFinished { remote, outcome } =>
+                (CancelObservation::AlreadyFinished { outcome }, Some(remote)),
+            CancelOutcome::Rejected { code, remote } => (CancelObservation::Rejected { code }, remote),
+            CancelOutcome::OutcomeUnknown { .. } => (CancelObservation::OutcomeUnknown, None),
         };
-        held_write!(self, "cancel observation", self.held.record_cancel(observed.clone()));
-        if matches!(outcome, CancelOutcome::OutcomeUnknown { .. }) {
+        if let Some(task) = &returned {
+            let error = if task.task_id.is_empty() {
+                Some("downstream_task_mismatch")
+            } else {
+                self.remote_error(task)
+            };
+            if let Some(code) = error {
+                held_write!(self, "cancel observation", self.held.record_cancel(CancelObservation::OutcomeUnknown));
+                return self.fail_identity(code).await;
+            }
+        }
+        held_write!(self, "cancel observation", self.held.record_cancel_response(observed.clone(), returned.clone()));
+        self.report_context().await?;
+        if observed == CancelObservation::OutcomeUnknown {
             self.back_off();
         } else {
             self.reset_backoff();
         }
-        match outcome {
-            CancelOutcome::ConfirmedCanceled => {
+        match observed {
+            CancelObservation::ConfirmedCanceled => {
                 self.end_with_error("canceled", "agent_canceled", FinalDispatchOutcome::Canceled, "cancel_confirmed")
                     .await
             }
-            CancelOutcome::AlreadyFinished(finished) => self.end_already_finished(finished).await,
+            CancelObservation::AlreadyFinished { outcome } => self.end_already_finished(outcome).await,
             // Accepted is not canceled: keep following until the agent ends.
             // Unknown is tried again on a later tick; a refusal is final.
-            CancelOutcome::RequestAccepted | CancelOutcome::Rejected { .. } | CancelOutcome::OutcomeUnknown { .. } => {
-                Ok(())
-            }
+            _ => Ok(()),
         }
     }
 

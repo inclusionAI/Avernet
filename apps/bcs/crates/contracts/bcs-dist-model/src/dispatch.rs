@@ -68,6 +68,28 @@ pub struct RemoteTaskRef {
     pub context_id: Option<String>,
 }
 
+/// A definitive reply with no Task to query on takeover.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DirectMessage {
+    pub context_id: Option<String>,
+    /// Replace the result atomically. JSON Merge Patch would delete nested nulls.
+    #[serde(with = "atomic_payload")]
+    pub result: Payload,
+}
+
+mod atomic_payload {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(value: &Payload, serializer: S) -> Result<S::Ok, S::Error> {
+        [value].serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Payload, D::Error> {
+        let [value] = <[Payload; 1]>::deserialize(deserializer)?;
+        Ok(value)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DispatchPhase {
@@ -133,6 +155,9 @@ pub struct DispatchExecution {
     pub holder: Option<Holder>,
     pub phase: DispatchPhase,
     pub remote: Option<RemoteTaskRef>,
+    /// When present, replay this result before any attempt to contact the agent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_message: Option<DirectMessage>,
     /// Survives removing pending_input; no acknowledgement may skip an unknown input.
     pub confirmed_input_through: Option<InputSeq>,
     pub cancellation: CancelObservation,

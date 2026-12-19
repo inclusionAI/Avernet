@@ -3,7 +3,7 @@
 //!
 //! At most two events per send, never one per stream chunk:
 //! - `A2A send started`, when the request is handed to the transport: the
-//!   logical agent, request (message) id, downstream context id, the resolved
+//!   logical agent, request (message) id, presence of a context, the resolved
 //!   binding, the RPC method actually used and a safe destination;
 //! - `A2A send first result`, the first thing observed, with `elapsed_ms`
 //!   measured from the outbound call (see `First`).
@@ -102,7 +102,8 @@ impl<'a> SendLog<'a> {
     ) -> Self {
         let method = if unary { "SendMessage" } else { "SendStreamingMessage" };
         tracing::info!(
-            agent = %agent.0, request_id = %request_id.0, context_id, task_id,
+            agent = %agent.0, request_id = %request_id.0,
+            context_present = context_id.is_some(), task_present = task_id.is_some(),
             binding = %route.binding, method, destination = route.destination.as_deref(),
             "A2A send started"
         );
@@ -117,12 +118,12 @@ impl<'a> SendLog<'a> {
         if code.is_none() {
             tracing::info!(
                 agent = %self.agent.0, request_id = %self.request_id.0, method = self.method,
-                first, event, remote_task_id, outcome, elapsed_ms, "A2A send first result"
+                first, event, remote_task_present = remote_task_id.is_some(), outcome, elapsed_ms, "A2A send first result"
             );
         } else {
             tracing::warn!(
                 agent = %self.agent.0, request_id = %self.request_id.0, method = self.method,
-                first, event, remote_task_id, outcome, code, elapsed_ms, "A2A send first result"
+                first, event, remote_task_present = remote_task_id.is_some(), outcome, code, elapsed_ms, "A2A send first result"
             );
         }
     }

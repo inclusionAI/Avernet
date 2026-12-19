@@ -45,7 +45,7 @@ fn initial() -> Checkpoint {
             finalization: None,
         }]
         .into(),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: Some(TaskRunnerState {
             tid: Tid("s0042.session.task".into()),

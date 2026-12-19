@@ -260,6 +260,16 @@ pub trait HeldDispatchPort: Send {
         &mut self,
         evidence: AcceptanceEvidence,
     ) -> Result<Option<CancelIntent>, HolderError>;
+    /// Fill an accepted Task's missing context once. Fence the exact Task and
+    /// reject replacement of a caller-supplied or previously observed context.
+    async fn bind_context(&mut self, remote: RemoteTaskRef) -> Result<(), HolderError>;
+    /// Persist a direct Message before reporting its binding or final result.
+    /// A reply also confirms the next pending input in this same fenced write.
+    async fn record_direct_message(
+        &mut self,
+        operation: SendOperation,
+        message: DirectMessage,
+    ) -> Result<(), HolderError>;
     /// Acknowledges a continuous prefix of definitively accepted inputs only.
     async fn confirm_input(
         &mut self,
@@ -269,6 +279,15 @@ pub trait HeldDispatchPort: Send {
     async fn record_cancel(
         &mut self,
         observation: CancelObservation,
+    ) -> Result<IdempotentWrite, HolderError> {
+        self.record_cancel_response(observation, None).await
+    }
+    /// Validate the Task and store any newly learned context atomically with
+    /// the cancellation observation. A takeover must see both or neither.
+    async fn record_cancel_response(
+        &mut self,
+        observation: CancelObservation,
+        remote: Option<RemoteTaskRef>,
     ) -> Result<IdempotentWrite, HolderError>;
     /// Unknown cannot be automatically promoted to an ended dispatch.
     async fn finish(

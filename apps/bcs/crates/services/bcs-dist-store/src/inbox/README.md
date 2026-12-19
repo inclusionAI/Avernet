@@ -27,6 +27,7 @@ the primary runtime paths, including helper writes during recovery.
 
 | Key family | Roles and operations | Lifetime |
 | --- | --- | --- |
+| [`external-session`](#external-session-directory) | Gateway reserves a caller-provided context before Cell routing. | Session |
 | `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
 | `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
 | `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
@@ -62,6 +63,32 @@ Upgrade Gateway, Worker, Connector and providers together in a clean namespace.
 This layout has no old-record reader or migration, even with expiry disabled.
 The [Direct chain tests](../../../bcs-dist-worker/tests/direct_a2a_chain.rs)
 exercise admission, streaming, continuation, cancellation, expiry and index cleanup.
+
+### External session directory
+
+Gateways supporting caller-provided contexts share one authoritative
+[`ExternalSessionDirectoryPort`](../../../../service-api/bcs-service-api/src/port/external_session.rs)
+across all Cells in a deployment. Configure the [provider](../external_session.rs)
+with the deployment namespace and a common `DocumentCas` store. Independent
+replicas accepting writes without a common create-if-absent decision can fork
+the binding. The [router](../../../../application/bcs-app-dist-gateway/src/external.rs)
+authorizes the target before lookup or claim.
+
+The key is `bcn:v1:directory:<namespace>:external-session:<digest>`. The digest
+uses length-prefixed target kind, target ID and the exact external context ID.
+The value binds these fields to the tenant, principal, internal SID, creation
+time and fixed expiry. A different caller cannot read or replace it. The
+first creation fixes the SID and lifetime even if admission is interrupted.
+Configure the router with the same Direct A2A TTL as admission. A positive
+deadline uses `FixedExpiryStorePlugin::create_until`. Zero keeps the reservation permanently.
+
+A lookup reads one document. A claim attempts one conditional create, followed
+by one read if the key exists or the write outcome is uncertain. Each operation
+has a 500 ms timeout. An inconclusive read fails the request. A retry uses
+the same target and external context. No scan or SQL query is involved.
+`StoreExternalSessionDirectory::stats()` counts successful lookups and rejected
+conditional creates across clones. The [provider tests](../../tests/external_session.rs)
+cover these counts, races, timeout recovery, scope isolation and expiry.
 
 ## Admission state machine
 
@@ -165,8 +192,13 @@ Connector key reports use the same admission record and activation path. The Sto
 gets scope from the existing SessionSpec and checks the stable event identity
 (dispatch, event kind and question round). The first accepted payload wins: a
 new holder can observe different bytes for the same remote outcome. A different
-terminal state for that identity conflicts. Gateway requests retain their normal
-content digest.
+terminal state for that identity conflicts. A `ContextBound` event is a
+Connector-only key input with no round, no remote event ID and a null payload.
+Its ID depends on the dispatch and kind. The digest additionally includes
+the validated context, so a different assignment conflicts. An initial binding
+costs one key admission. A new holder repeats it from the
+[durable dispatch](../dispatch/README.md) before forwarding results.
+Gateway requests retain their normal content digest.
 
 ## Scheduling and consumption
 

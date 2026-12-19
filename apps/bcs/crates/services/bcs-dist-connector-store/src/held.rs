@@ -91,16 +91,45 @@ fn invalid<T>(code: &str) -> Result<T, HolderError> {
 }
 
 /// Rejects a remote task reference that is empty or too large to store
-/// (task id and context id at most 1024 bytes, whole JSON at most 4096).
+/// (task id at most 1024 bytes, bounded opaque context, JSON at most 4096).
 fn validate_remote(remote: &RemoteTaskRef) -> Result<(), HolderError> {
     if remote.task_id.is_empty()
         || remote.task_id.len() > 1024
-        || remote.context_id.as_ref().is_some_and(|s| s.len() > 1024)
+        || remote.context_id.as_deref().is_some_and(|id| !valid_context_id(id))
         || serde_json::to_vec(remote).map_or(true, |b| b.len() > 4096)
     {
         return invalid("remote_identity");
     }
     Ok(())
+}
+
+fn validate_context(view: &DispatchView, observed: Option<&str>) -> Result<(), HolderError> {
+    let expected = view.execution.remote.as_ref().and_then(|task| task.context_id.as_deref())
+        .or(view.spec.downstream_context.as_deref());
+    if observed.is_some_and(|id| !valid_context_id(id) || expected.is_some_and(|old| old != id)) {
+        return invalid("remote_context_mismatch");
+    }
+    Ok(())
+}
+
+fn confirm_next(doc: &DispatchDoc, seq: InputSeq) -> Result<DispatchExecution, HolderError> {
+    let execution = &doc.view.execution;
+    let confirmed = execution.confirmed_input_through.map_or(0, |s| s.0);
+    if confirmed.checked_add(1) != Some(seq.0) {
+        return invalid("input_gap");
+    }
+    if execution.phase != DispatchPhase::Accepted || execution.direct_message.is_some() {
+        return invalid("confirm_not_allowed_in_phase");
+    }
+    if !doc.view.control.pending_input.iter().any(|p| p.seq == seq) {
+        return invalid("input_not_pending");
+    }
+    if doc.connector.input_sending.is_none_or(|sent| sent < seq) {
+        return invalid("send_intent_missing");
+    }
+    let mut next = execution.clone();
+    next.confirmed_input_through = Some(seq);
+    Ok(next)
 }
 
 impl StoreHeldDispatch {
@@ -288,7 +317,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
                     _ => invalid("start_not_allowed_in_phase"),
                 },
                 SendOperation::Input { seq, .. } => {
-                    if execution.phase != DispatchPhase::Accepted {
+                    if execution.phase != DispatchPhase::Accepted || execution.direct_message.is_some() {
                         return invalid("input_not_allowed_in_phase");
                     }
                     let confirmed = execution.confirmed_input_through.map_or(0, |s| s.0);
@@ -333,17 +362,20 @@ impl HeldDispatchPort for StoreHeldDispatch {
         }
         self.transition(None, |doc| {
             let execution = &doc.view.execution;
+            validate_context(&doc.view, evidence.remote.context_id.as_deref())?;
             // The cancel intent comes from the same read the write is based on.
             let cancel = doc.view.control.cancel.clone();
             match execution.phase {
                 DispatchPhase::Sending => {
                     let mut next = execution.clone();
                     next.phase = DispatchPhase::Accepted;
-                    next.remote = Some(evidence.remote.clone());
+                    let mut remote = evidence.remote.clone();
+                    remote.context_id = remote.context_id.or_else(|| doc.view.spec.downstream_context.clone());
+                    next.remote = Some(remote);
                     Ok(Step::Write(Box::new(next), doc.connector.clone(), cancel))
                 }
                 DispatchPhase::Accepted
-                    if execution.remote.as_ref().map(|r| &r.task_id)
+                    if execution.direct_message.is_none() && execution.remote.as_ref().map(|r| &r.task_id)
                         == Some(&evidence.remote.task_id) =>
                 {
                     Ok(Step::Keep(cancel))
@@ -353,6 +385,64 @@ impl HeldDispatchPort for StoreHeldDispatch {
             }
         })
         .await
+    }
+
+    async fn bind_context(&mut self, remote: RemoteTaskRef) -> Result<(), HolderError> {
+        validate_remote(&remote)?;
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            if execution.phase != DispatchPhase::Accepted || execution.direct_message.is_some()
+                || remote.context_id.is_none()
+                || execution.remote.as_ref().map(|r| &r.task_id) != Some(&remote.task_id)
+            {
+                return invalid("context_binding_not_allowed");
+            }
+            validate_context(&doc.view, remote.context_id.as_deref())?;
+            if execution.remote.as_ref() == Some(&remote) {
+                return Ok(Step::Keep(()));
+            }
+            let mut next = execution.clone();
+            next.remote = Some(remote.clone());
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), ()))
+        }).await
+    }
+
+    async fn record_direct_message(
+        &mut self,
+        operation: SendOperation,
+        message: DirectMessage,
+    ) -> Result<(), HolderError> {
+        // One direct reply per dispatch. Allow the full inline payload plus
+        // bounded context and serialization overhead for inline-only deployments.
+        let limit = PHASE_ONE_OUTPUT_LIMITS.inline_threshold_bytes as usize + 1024;
+        if serde_json::to_vec(&message).map_or(true, |bytes| bytes.len() > limit) {
+            return invalid("direct_message_size");
+        }
+        self.transition(None, |doc| {
+            let execution = &doc.view.execution;
+            validate_context(&doc.view, message.context_id.as_deref())?;
+            if let Some(stored) = &execution.direct_message {
+                let same_send = match &operation {
+                    SendOperation::Start { .. } => execution.remote.is_none(),
+                    SendOperation::Input { seq, .. } => execution.confirmed_input_through == Some(*seq),
+                };
+                if same_send && stored == &message {
+                    return Ok(Step::Keep(()));
+                }
+                return invalid("direct_message_conflict");
+            }
+            let mut next = match &operation {
+                SendOperation::Start { .. } if execution.phase == DispatchPhase::Sending => execution.clone(),
+                SendOperation::Start { .. } => return invalid("direct_message_not_allowed_in_phase"),
+                SendOperation::Input { seq, .. } => confirm_next(doc, *seq)?,
+            };
+            next.phase = DispatchPhase::Accepted;
+            if let Some(remote) = &mut next.remote && remote.context_id.is_none() {
+                remote.context_id = message.context_id.clone();
+            }
+            next.direct_message = Some(message.clone());
+            Ok(Step::Write(Box::new(next), doc.connector.clone(), ()))
+        }).await
     }
 
     /// Records that the agent definitely accepted reply `seq`: sets
@@ -378,21 +468,13 @@ impl HeldDispatchPort for StoreHeldDispatch {
             if seq.0 <= confirmed {
                 return Ok(Step::Keep(IdempotentWrite::AlreadyApplied));
             }
-            // Only a gap-free prefix: an unknown earlier input is never skipped.
-            if seq.0 != confirmed.saturating_add(1) {
-                return invalid("input_gap");
+            let mut next = confirm_next(doc, seq)?;
+            let Some(remote) = &mut next.remote else { return invalid("remote_task_mismatch") };
+            if remote.task_id != evidence.remote.task_id { return invalid("remote_task_mismatch"); }
+            validate_context(&doc.view, evidence.remote.context_id.as_deref())?;
+            if remote.context_id.is_none() {
+                remote.context_id = evidence.remote.context_id.clone();
             }
-            if execution.phase != DispatchPhase::Accepted {
-                return invalid("confirm_not_allowed_in_phase");
-            }
-            // Confirming an input the Worker never queued would hide it later.
-            if !doc.view.control.pending_input.iter().any(|p| p.seq == seq) {
-                return invalid("input_not_pending");
-            }
-            if doc.connector.input_sending.is_none_or(|sent| sent < seq) { return invalid("send_intent_missing"); }
-            if execution.remote.as_ref() != Some(&evidence.remote) { return invalid("remote_task_mismatch"); }
-            let mut next = execution.clone();
-            next.confirmed_input_through = Some(seq);
             Ok(Step::Write(Box::new(next), doc.connector.clone(), IdempotentWrite::Applied))
         })
         .await
@@ -404,14 +486,34 @@ impl HeldDispatchPort for StoreHeldDispatch {
     /// stay distinct. A definite result is never replaced and nothing goes
     /// back to `not_sent` (`cancel_observation_backward`); the same value
     /// again answers `AlreadyApplied`.
-    async fn record_cancel(
+    async fn record_cancel_response(
         &mut self,
         observation: CancelObservation,
+        remote: Option<RemoteTaskRef>,
     ) -> Result<IdempotentWrite, HolderError> {
+        if let Some(task) = &remote {
+            validate_remote(task)?;
+        }
         self.transition(Some(IdempotentWrite::Applied), |doc| {
             let execution = &doc.view.execution;
             let current = &execution.cancellation;
+            let mut next = execution.clone();
+            if let Some(task) = &remote {
+                let Some(known) = &mut next.remote else { return invalid("remote_task_mismatch") };
+                if execution.phase != DispatchPhase::Accepted || execution.direct_message.is_some()
+                    || task.task_id != known.task_id
+                {
+                    return invalid("remote_task_mismatch");
+                }
+                validate_context(&doc.view, task.context_id.as_deref())?;
+                if known.context_id.is_none() {
+                    known.context_id = task.context_id.clone();
+                }
+            }
             if *current == observation {
+                if next.remote != execution.remote {
+                    return Ok(Step::Write(Box::new(next), doc.connector.clone(), IdempotentWrite::Applied));
+                }
                 return Ok(Step::Keep(IdempotentWrite::AlreadyApplied));
             }
             // A definite result is never replaced, and nothing goes back to
@@ -428,7 +530,6 @@ impl HeldDispatchPort for StoreHeldDispatch {
             if settled || observation == CancelObservation::NotSent {
                 return invalid("cancel_observation_backward");
             }
-            let mut next = execution.clone();
             next.cancellation = observation.clone();
             Ok(Step::Write(Box::new(next), doc.connector.clone(), IdempotentWrite::Applied))
         })

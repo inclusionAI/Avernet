@@ -41,6 +41,7 @@ impl DistSessionDirectoryPort for DirectSessionDirectory {
         let agent = self.agent(scope, target)?;
         let config = serde_json::json!({ "agent": agent });
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: ModeConfigEnvelope {
                 mode: CollaborationMode::DirectA2a,

@@ -27,6 +27,7 @@ fn command() -> TaskAdmissionCommand {
         input: r.input,
         start_task: true,
         create_session: Some(FrozenSessionProposal {
+            external_session: None,
             target: s.target,
             mode_envelope: s.mode_envelope,
             authorized_agents: s.authorized_agents,

@@ -240,6 +240,25 @@ async fn list_tasks_checks_auth_and_version_without_dispatch_or_forwarding() {
 }
 
 #[tokio::test]
+async fn unconfigured_context_mode_is_refused_before_parsing_a_cell_hint() {
+    let policy = RoutingPolicy::new(["cell-a"]).unwrap();
+    let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));
+    let app = gateway_over(
+        dispatcher("cell-a", BTreeMap::new(), read, refuse_builds),
+        GatewayHttpConfig::new("http://localhost"),
+    );
+    let mut message = new_task();
+    message["params"]["message"]["contextId"] = json!("opaque");
+    message["params"]["metadata"] = json!({"contextMode": "caller_provided"});
+    let response = app.oneshot(request().body(Body::from(message.to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["error"]["code"], -32602);
+}
+
+#[tokio::test]
 async fn accepts_the_configured_body_limit_and_rejects_one_byte_more() {
     let policy = RoutingPolicy::new(["cell-a"]).unwrap();
     let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));

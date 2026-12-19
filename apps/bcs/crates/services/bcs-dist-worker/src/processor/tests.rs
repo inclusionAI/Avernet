@@ -25,6 +25,8 @@ pub(super) fn task() -> TaskProgress {
 }
 pub(super) fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
         expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),
@@ -156,7 +158,7 @@ fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
@@ -246,7 +248,7 @@ fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: std::collections::VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),

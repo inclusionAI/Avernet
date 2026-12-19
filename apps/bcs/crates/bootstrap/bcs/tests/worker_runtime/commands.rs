@@ -97,6 +97,7 @@ impl Host {
                             },
                         },
                         create_session: Some(FrozenSessionProposal {
+                            external_session: None,
                             target: spec.target,
                             mode_envelope: spec.mode_envelope,
                             authorized_agents: spec.authorized_agents,

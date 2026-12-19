@@ -50,6 +50,41 @@ emits a Thinking event, but does not call Runner, charge durable-output usage or
 modify display/snapshot progress. The default local rate is 32 events/second with
 an equal token burst; excess temporary events are consumed without publication.
 
+## Downstream context
+
+For `DownstreamAssigned`, [ContextBound handling](context.rs) verifies the
+reliable input identity, running or canceling dispatch, sequence, authorized
+Agent and persisted Task or Message context. A fresh report takes one Dispatch
+document read for acceptance and holder evidence. A takeover can leave the
+original entry queued because admission deduplicates across holders. The
+Worker accepts it only if the assignment still matches, the report epoch
+does not exceed the recorded holder and its cursor advances the checkpoint.
+Stale or contradictory reports cannot replace a binding.
+
+The [checkpoint](../../../../service-api/bcs-service-api/src/port/repo/distributed/session.rs)
+commits the first binding per Agent with the consumed Inbox position and an
+empty outbox. This control input skips Runner evaluation and output. The
+session retains up to 64 bindings, bounded by the authorized Agent set.
+The [capacity proof](capacity.rs) includes encoded 256-byte keys and values.
+For `CallerProvided`, only the frozen external context is used.
+Recovery validates the mode, authorized Agent set and encoded identities before
+replaying the checkpoint. An invalid binding defers the Session with
+`checkpoint_context_invalid`.
+
+On an unconfirmed cancel, the next task waits until a matching terminal event
+or the end of `cancel_grace` (15 seconds by default). Only the pending
+dispatch retains its sequence after the canceled task is archived. This
+allows an in-flight first send to bind its context during grace. An eligible
+binding already delivered when the timer fires is handled first if it was
+enqueued by the deadline. The original timer remains in force. Confirmation
+or expiry retires that sequence and closes the binding window. Expiry emits a warning
+with SID and DID, releases the queue and keeps the assignment. The old remote
+call may overlap with the new one. Dispatch supervision remains independent.
+Processor observations count locally confirmed assignments (`contexts_bound`),
+conflicting assignment attempts (`context_conflicts`) and confirmed grace
+expirations (`cancel_grace_expirations`). These counters reset on restart.
+See the [takeover and stale report tests](../../tests/direct_a2a_chain/context.rs).
+
 ## Isolation and control
 
 Ordinary pure evaluation and receipt-verified replay have no standalone

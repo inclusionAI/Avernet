@@ -131,7 +131,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),

@@ -30,7 +30,7 @@
 //! Glossary:
 //! - **Phase** (`/execution/phase`): `created` (Worker made it) -> `claimed`
 //!   (first claim) -> `sending` (the first message may be on its way) ->
-//!   `accepted` (the agent's task id is stored) -> `ended`.
+//!   `accepted` (the agent's task or direct Message is stored) -> `ended`.
 //! - **Pending input** (`/control/pending_input`): human replies in the
 //!   Worker's queue. "Pending" means "queued by the Worker", not
 //!   "unconfirmed": only the Worker removes entries, so an entry stays after

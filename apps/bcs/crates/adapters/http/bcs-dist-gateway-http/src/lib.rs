@@ -14,6 +14,9 @@
 //! | `CancelTask` | `cancel`, then `wait_task(Final)` |
 //! | `ListTasks` | `UnsupportedOperation` |
 //!
+//! Successful task responses and subscriptions resolve `public_context_id`
+//! once. Task IDs and replay cursors keep their original internal identity.
+//!
 //! Push notifications are not supported (agent card and `-32003`).
 //!
 //! SSE clients can return an opaque event ID through `Last-Event-ID`. The

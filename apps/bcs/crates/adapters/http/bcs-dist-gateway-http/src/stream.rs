@@ -64,11 +64,16 @@ fn frame(
     Some((event, observer.enabled().then(|| reply(result))))
 }
 
-fn frames(id: &JsonRpcId, item: Item, observer: &GatewayObserver) -> Result<Vec<(Event, Option<bool>)>, GatewayError> {
+fn frames(
+    id: &JsonRpcId,
+    context_id: &str,
+    item: Item,
+    observer: &GatewayObserver,
+) -> Result<Vec<(Event, Option<bool>)>, GatewayError> {
     match item? {
         TaskStreamItem::Snapshot { view, cursor } => {
             observer.identity(Some(&view.sid.0), Some(&view.tid.0));
-            let task = StreamResponse::Task(mapping::task(&view, TaskShape::FULL));
+            let task = StreamResponse::Task(mapping::task(&view, context_id, TaskShape::FULL));
             Ok(frame(id, cursor.as_ref(), &task, observer).into_iter().collect())
         }
         TaskStreamItem::ResumeAccepted { .. } => Ok(Vec::new()),
@@ -83,7 +88,7 @@ fn frames(id: &JsonRpcId, item: Item, observer: &GatewayObserver) -> Result<Vec<
                 .enumerate()
                 .map(|(index, event)| {
                     observer.output(event);
-                    let result = mapping::event(&cursor.sid, event)?;
+                    let result = mapping::event(context_id, event)?;
                     frame(id, (index == last).then_some(&cursor), &result, observer)
                         .ok_or_else(|| GatewayError::Unavailable { code: "output_frame_encoding".into() })
                 })
@@ -96,6 +101,7 @@ fn frames(id: &JsonRpcId, item: Item, observer: &GatewayObserver) -> Result<Vec<
 /// `rest` (to inspect them before answering).
 pub(crate) fn response(
     id: JsonRpcId,
+    context_id: String,
     first: Vec<Item>,
     rest: TaskSubscription,
     config: &GatewayHttpConfig,
@@ -104,11 +110,11 @@ pub(crate) fn response(
     observer.emit(GatewayEvent::StreamOpened);
     let output = observer.clone();
     let items = futures::stream::iter(first).chain(rest);
-    let events = futures::stream::unfold(Some((items, id, observer)), |state| async move {
-            let (mut items, id, observer) = state?;
+    let events = futures::stream::unfold(Some((items, id, context_id, observer)), |state| async move {
+            let (mut items, id, context_id, observer) = state?;
             let item = items.next().await?;
-            match frames(&id, item, &observer) {
-                Ok(batch) => Some((batch, Some((items, id, observer)))),
+            match frames(&id, &context_id, item, &observer) {
+                Ok(batch) => Some((batch, Some((items, id, context_id, observer)))),
                 Err(error) => {
                     observer.emit(GatewayEvent::ServiceError(&error));
                     let body = JsonRpcResponse::error(id, rpc_error(&error));
@@ -155,7 +161,7 @@ mod tests {
                     body: FormattedOutputBody::Artifact { content },
                 }],
             };
-            let stream = response(JsonRpcId::Null, vec![Ok(item), Err(GatewayError::NotFound)],
+            let stream = response(JsonRpcId::Null, "public".into(), vec![Ok(item), Err(GatewayError::NotFound)],
                 futures::stream::empty().boxed(), &GatewayHttpConfig::new("http://localhost"), GatewayObserver::default());
             let bytes = axum::body::to_bytes(stream.into_body(), 4096).await.unwrap();
             let body = std::str::from_utf8(&bytes).unwrap();
@@ -178,6 +184,7 @@ mod tests {
         });
         let response = response(
             JsonRpcId::Null,
+            "public".into(),
             vec![Err(GatewayError::Quarantined)],
             futures::stream::empty().boxed(),
             &GatewayHttpConfig::new("http://localhost"),

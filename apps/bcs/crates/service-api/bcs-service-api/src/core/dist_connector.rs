@@ -5,7 +5,8 @@
 //!
 //! ```text
 //! receive → claim → ack
-//!   → begin_send(Start) → start → record_acceptance
+//!   → begin_send(Start) → start → record_acceptance or record_direct_message
+//!   → admit an assigned context before its associated reports
 //!   → report events (append_stream | admit)
 //!   → on poll: begin_send(Input) → send_input → confirm_input
 //!              cancel intent → record_cancel(Sending) → cancel → record_cancel(observed)
@@ -15,11 +16,12 @@
 //! Reporting rules:
 //! - every reported event carries `(did, holder_epoch, seq)`; `seq` starts at 1
 //!   after each claim and rises by one per reported event;
-//! - key events (input required, auth required, final, error) get an input id
+//! - key events (context bound, input required, auth required, final, error) get an input id
 //!   that excludes the holder epoch and needs no remote event id: one final and
-//!   one error per call; input/auth required once per question round, where the
+//!   one error and one binding per call, input/auth required once per question round, where the
 //!   round is `confirmed_input_through + 1`;
-//! - the business digest of a key event covers its identity and terminal state,
+//! - a binding digest includes the validated context. For other key events
+//!   the business digest covers identity and terminal state,
 //!   not its payload: a later holder re-reads the remote task, whose bytes
 //!   differ from the streamed event, and the first admitted report wins;
 //! - a remote `canceled` or `rejected` state is an `Error` event with the state
@@ -29,7 +31,7 @@
 //! ("generation") that claimed the dispatch; *start* is the call's first
 //! message to the agent; an *input* is a later human reply (B12), numbered
 //! `seq` in `/control/pending_input`; a *key event* is one the session must
-//! see exactly once (final, error, input/auth required), an *intermediate
+//! see exactly once (context bound, final, error, input/auth required), an *intermediate
 //! event* is everything else (deltas, thinking, tools, snapshots).
 //! The Connector resolves `DownstreamCapabilities` for the dispatch’s logical agent
 //! and decides how an unknown send is resolved and how a task is followed.
@@ -84,8 +86,8 @@ pub enum ResumeStep {
     /// The actor resolves it by `uncertain_start` (resend, ask the agent, or
     /// leave the call unresolved); it never resends blindly.
     ResolveStart,
-    /// Accepted: the remote task is known.
-    /// The actor follows the stored remote task again as `reattach` decides.
+    /// Accepted: replay any assigned context and direct response, otherwise
+    /// follow the stored remote task again as `reattach` decides.
     Reattach,
     /// Ended.
     /// The actor has nothing to do and stops.

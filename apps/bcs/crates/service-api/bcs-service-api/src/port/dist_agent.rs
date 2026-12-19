@@ -7,12 +7,15 @@ use futures::stream::BoxStream;
 #[derive(Debug, Clone, PartialEq)]
 pub struct StableSendRequest {
     pub request_id: RequestId,
+    /// Omit the wire context on an unbound Start. A continuation uses the held Task's context.
     pub context_id: Option<String>,
     pub payload: Payload,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RemoteEvent {
+    /// Carries a newly observed context even on a content-free status update.
+    /// The Connector persists it and derives the reliable binding input.
     pub remote: RemoteTaskRef,
     pub event_id: Option<String>,
     pub cursor: Option<ReplayToken>,
@@ -52,6 +55,8 @@ pub enum SendOutcome {
         events: Option<RemoteEventStream>,
     },
     Completed {
+        /// Opaque context returned with a direct Message, if any.
+        context_id: Option<String>,
         result: Payload,
     },
     Rejected {
@@ -88,10 +93,11 @@ pub enum QueryOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CancelOutcome {
-    RequestAccepted,
-    ConfirmedCanceled,
-    AlreadyFinished(FinalDispatchOutcome),
-    Rejected { code: String },
+    RequestAccepted { remote: RemoteTaskRef },
+    ConfirmedCanceled { remote: RemoteTaskRef },
+    AlreadyFinished { remote: RemoteTaskRef, outcome: FinalDispatchOutcome },
+    /// A refusal may include a Task read to resolve an ambiguous cancel response.
+    Rejected { code: String, remote: Option<RemoteTaskRef> },
     OutcomeUnknown { code: String },
 }
 
@@ -115,7 +121,8 @@ pub trait DistAgentClientPort: Send + Sync {
         remote: &RemoteTaskRef,
         after: Option<ReplayToken>,
     ) -> Result<RemoteEventStream, AgentReadError>;
-    /// RequestAccepted is not ConfirmedCanceled. Unknown remains supervised.
+    /// Preserve the Task identity returned by the agent, including a fallback
+    /// query. Only a matching canceled Task confirms cancellation. Unknown remains supervised.
     async fn cancel(
         &self,
         target: &AgentId,
@@ -126,6 +133,7 @@ pub trait DistAgentClientPort: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct FrozenSessionProposal {
+    pub external_session: Option<super::external_session::ExternalSession>,
     pub target: SessionTarget,
     pub mode_envelope: ModeConfigEnvelope,
     pub authorized_agents: Vec<AuthorizedAgent>,

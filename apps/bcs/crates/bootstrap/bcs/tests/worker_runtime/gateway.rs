@@ -23,6 +23,7 @@ impl DistSessionDirectoryPort for Groups {
     ) -> Result<FrozenSessionProposal, DirectoryError> {
         let s = workload::specification(Sid("s0001.template".into()));
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: s.mode_envelope,
             authorized_agents: s.authorized_agents,

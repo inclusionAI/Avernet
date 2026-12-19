@@ -40,11 +40,25 @@ impl WorkerTaskAdmission {
                     .sid
                     .shard()
                     .map_err(|_| invalid("session_id_format"))?;
+                let (context_mode, external_context_id, created_at) = match &definition.external_session {
+                    Some(binding) if binding.sid == input.sid && binding.scope == *scope
+                        && binding.target == definition.target
+                        && definition.mode_envelope.mode == CollaborationMode::DirectA2a
+                        && matches!(binding.target, SessionTarget::DirectAgent { .. })
+                        && valid_context_id(&binding.external_context_id) => (
+                            ContextMode::CallerProvided, Some(binding.external_context_id.clone()), binding.created_at,
+                        ),
+                    Some(_) => return Err(invalid("external_session_mismatch")),
+                    None => (ContextMode::DownstreamAssigned, None, now),
+                };
                 let digest = bcs_dist_encoding::digest_json(&serde_json::json!({
+                    "context_mode": context_mode, "external_context_id": external_context_id,
                     "target": definition.target, "mode": definition.mode_envelope,
                     "authorized_agents": definition.authorized_agents, "limits": definition.limits,
                 }));
-                let expires_at_ms = if self.direct_a2a_session_ttl_secs > 0
+                let expires_at_ms = if let Some(binding) = &definition.external_session {
+                    binding.expires_at_ms
+                } else if self.direct_a2a_session_ttl_secs > 0
                     && definition.mode_envelope.mode == CollaborationMode::DirectA2a
                 {
                     TimestampMillis(now.0.checked_add(i64::from(self.direct_a2a_session_ttl_secs) * 1000)
@@ -53,6 +67,8 @@ impl WorkerTaskAdmission {
                     TimestampMillis(0)
                 };
                 Ok(SessionSpec {
+                    context_mode,
+                    external_context_id,
                     expires_at_ms,
                     schema_version: SESSION_SCHEMA_VERSION,
                     sid: input.sid.clone(),
@@ -63,7 +79,7 @@ impl WorkerTaskAdmission {
                     authorized_agents: definition.authorized_agents.clone(),
                     limits: definition.limits.clone(),
                     digest,
-                    created_at: now,
+                    created_at,
                 })
             })
             .transpose()?;
@@ -115,7 +131,16 @@ impl WorkerTaskAdmission {
                 original
                     .create_session
                     .as_ref()
-                    .is_some_and(|frozen| frozen.target == proposed.target)
+                    .is_some_and(|frozen| frozen.target == proposed.target
+                        && match &proposed.external_session {
+                            Some(binding) => frozen.context_mode == ContextMode::CallerProvided
+                                && binding.scope == frozen.scope && binding.sid == frozen.sid
+                                && binding.target == frozen.target
+                                && frozen.external_context_id.as_ref() == Some(&binding.external_context_id)
+                                && frozen.created_at == binding.created_at
+                                && frozen.expires_at_ms == binding.expires_at_ms,
+                            None => frozen.context_mode == ContextMode::DownstreamAssigned,
+                        })
             });
         if !same {
             return Ok(AdmitOutcome::ContentConflict);

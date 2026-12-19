@@ -405,6 +405,7 @@ pub fn ports() -> Ports {
 
 pub fn session_spec(sid: &str, scope: TaskScope) -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned, external_context_id: None,
         expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(sid.into()),

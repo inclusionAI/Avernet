@@ -8,7 +8,7 @@
 //! Glossary:
 //! - **resume step**: what a holder does first with a call it just claimed,
 //!   chosen by the stored phase (B15).
-//! - **key event**: final, error, input-required, auth-required. Admitted to
+//! - **key event**: context-bound, final, error, input-required, auth-required. Admitted to
 //!   the inbox under a stable identity without holder epoch or seq (B8), so a
 //!   later holder re-reporting it is deduplicated.
 //! - **intermediate event**: delta, thinking, tool, snapshot. Appended with
@@ -145,6 +145,7 @@ impl DistConnectorCoreService for DistConnectorRules {
         let hop = HopMetadata::new(cursor.enqueued_at_ms, view.spec.hop.trace_id.clone());
         let did = &view.spec.did;
         let key = match &kind {
+            AgentEventKind::ContextBound { .. } => Some(KeyEvent::ContextBound),
             AgentEventKind::Final => Some(KeyEvent::Final),
             AgentEventKind::Error => Some(KeyEvent::Error),
             AgentEventKind::InputRequired { .. } => Some(KeyEvent::InputRequired(Self::round(view))),
@@ -165,8 +166,17 @@ impl DistConnectorCoreService for DistConnectorRules {
             },
             (kind, _) => kind,
         };
-        let state = state_of(&payload).to_owned();
-        let digest = key.map(|key| identity::key_digest(did, key, &state));
+        let state = match (&kind, &payload) {
+            (AgentEventKind::Final, Payload::Ref(_)) if view.execution.direct_message.is_some() => "completed",
+            _ => state_of(&payload),
+        }.to_owned();
+        let digest = key.map(|key| {
+            let value = match &kind {
+                AgentEventKind::ContextBound { context_id } => context_id,
+                _ => &state,
+            };
+            identity::key_digest(did, key, value)
+        });
         let event = AgentEvent {
             did: did.clone(),
             holder_epoch: cursor.holder_epoch,
