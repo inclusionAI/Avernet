@@ -683,7 +683,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             env=self._env,
         )
         if not publish_record:
-            raise BotPublishServiceError(
+            raise PublishNotFoundError(
                 f"No {target_status} publish found for service bot: bot_id={bot_id}, owner_id={owner_id}"
             )
         return publish_record

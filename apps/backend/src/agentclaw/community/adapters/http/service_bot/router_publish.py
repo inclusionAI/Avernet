@@ -303,6 +303,10 @@ async def get_bot_stage_binding_info(
         logger.warning(f"[get_bot_stage_binding_info] Bot not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
+    except PublishNotFoundError as e:
+        logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=404, data=None)
+
     except BotPublishServiceError as e:
         logger.error(f"[get_bot_stage_binding_info] Service error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500, data=None)
