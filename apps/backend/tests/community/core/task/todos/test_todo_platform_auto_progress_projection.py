@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -35,7 +36,10 @@ from agentclaw.community.core.task.todos.progress_projection_models import (
     TodoProgressProjectionStepRecord,
     TodoProgressPhase,
 )
-from agentclaw.community.core.task.todos.progress_summary import TodoProgressIncrement
+from agentclaw.community.core.task.todos.progress_summary import (
+    TodoProgressIncrement,
+    TodoProgressLLMUnavailableError,
+)
 
 NOW = datetime(2026, 12, 12, 8, 0, tzinfo=timezone.utc)
 
@@ -275,6 +279,26 @@ class _LLM:
         )
 
 
+class _UnavailableLLM:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def summarize_progress(
+        self,
+        *,
+        stage_name: str,
+        stage_status: str,
+        previous_phase: TodoProgressPhase | None,
+        previous_summary: str,
+        previous_ongoing: str,
+        milestones: tuple[str, ...],
+        messages: list[Any],
+        now: datetime,
+    ) -> TodoProgressIncrement:
+        self.calls += 1
+        raise TodoProgressLLMUnavailableError("progress summarizer is unavailable")
+
+
 def _service(
     products: _Products,
     projection: _Projection,
@@ -380,3 +404,35 @@ def test_repeated_stage_names_reuse_identity_but_keep_rollout_progress() -> None
     assert len(todos.upserted) == 1
     assert len(todos.upserted[0][1]) == 1
     assert [step.stage_rollout_id for step in projection.steps] == [101, 201]
+
+
+def test_platform_auto_projection_skips_todo_and_does_not_alert_when_llm_disabled(
+    caplog,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="start")
+    products = _Products(_runtime(_stage(101)))
+    projection = _Projection()
+    todos = _Todos(_todo(), [])
+    llm = _UnavailableLLM()
+
+    summary, failures = asyncio.run(
+        _service(products, projection, todos, llm).execute_once(
+            now=NOW, batch_size=10, message_limit=20
+        )
+    )
+
+    assert summary == {"inspected": 1, "updated": 0, "failed": 0}
+    assert failures == ()
+    assert llm.calls == 1
+    assert projection.cursors == {}
+    assert projection.touches == 0
+    assert projection.steps == []
+    messages = [record.getMessage() for record in caplog.records]
+    assert any(
+        message.startswith(
+            "[todo][platform-auto-projection] skip summarize todo_id=todo_1 "
+            "stage_rollout_id=101 reason=llm_disabled"
+        )
+        for message in messages
+    )
+    assert all(record.levelno < logging.ERROR for record in caplog.records)

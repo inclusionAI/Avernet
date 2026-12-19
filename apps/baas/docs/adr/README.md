@@ -58,4 +58,8 @@ a maintainer resolves the numbering.
    `## Consequences` (**Positive:** / **Negative:** / **Risks:**),
    `## Evidence`. Body ≤ 120 lines.
 3. `## Status` uses the repo lifecycle vocabulary (`docs/agents/domain.md`):
-   `proposed`, `accepted`, `superseded`, or `rejected`.
+   `proposed`, `accepted`, `superseded`, or `rejected`. New ADRs usually
+   start `accepted` (or `proposed` if the decision is not yet in force); an
+   ADR is never renumbered or deleted — a replacement gets a new number and
+   links back ("supersedes ADR-NNNN"), and the superseded one keeps its text
+   with status updated.
