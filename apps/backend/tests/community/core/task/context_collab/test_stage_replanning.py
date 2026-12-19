@@ -969,6 +969,8 @@ async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
     [
         ("RATE_LIMIT", "error_code=RATE_LIMIT"),
         ("DEFAULT", "error_code=DEFAULT"),
+        ("007", "error_code=007"),
+        ("rate.limit-x2", "error_code=rate.limit-x2"),
         ("engine 说私有正文", "error_code=-"),
         (None, "error_code=-"),
     ],
@@ -1000,6 +1002,62 @@ async def test_failed_run_result_logs_bounded_machine_code_only(
         assert all(
             error_code not in record.getMessage() for record in caplog.records
         )
+
+
+@pytest.mark.asyncio
+async def test_failed_run_logs_machine_code_but_never_provider_prose(
+    replanning, caplog
+):
+    import logging
+
+    h = replanning
+    h.bot.get_run.return_value = {
+        "status": "FAILED",
+        "result": None,
+        "error": "private provider prose about the failure",
+        "error_code": "RATE_LIMIT",
+    }
+    with (
+        caplog.at_level(logging.INFO, logger="start"),
+        pytest.raises(ContextCollabValidationError),
+    ):
+        await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "请补齐边界场景", h.context
+        )
+    results = [
+        record.getMessage()
+        for record in caplog.records
+        if "replanning.bot.result" in record.getMessage()
+    ]
+    assert results and all("error_code=RATE_LIMIT" in m for m in results)
+    assert all(
+        "private provider prose" not in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_completed_success_path_logs_absent_machine_code(replanning, caplog):
+    import logging
+
+    h = replanning
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": decision()},
+    }
+    with caplog.at_level(logging.INFO, logger="start"):
+        proposal = await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "请补齐边界场景", h.context
+        )
+    assert proposal.type is A.OPTIMIZE
+    results = [
+        record.getMessage()
+        for record in caplog.records
+        if "replanning.bot.result" in record.getMessage()
+    ]
+    assert results and all(
+        "status=COMPLETED" in m and "error_code=-" in m for m in results
+    )
 
 
 def test_parse_classifies_completed_run_without_result_content(replanning):

@@ -271,14 +271,18 @@ class AdaptiveStageImprovementStrategy:
         # then only validated action enums/counts, never its prose or credentials.
         status = run["status"].upper()
         # Classify failed runs by the provider's bounded machine code only
-        # (for example "RATE_LIMIT"); free-form provider ``error`` prose is
-        # never logged, and anything that does not look like a machine code
-        # is reduced to "-" so classification cannot leak payloads.
+        # (for example "RATE_LIMIT" or "007"); free-form provider ``error``
+        # prose is never logged, and anything outside the bounded machine
+        # token alphabet is reduced to "-" so classification cannot leak
+        # payloads. The BaaS contract stores error_code as free text, so
+        # accept a bounded alphanumeric token (digits, lowercase and
+        # ".", "_", "-" after an alphanumeric head; whitespace and any
+        # other character stay non-attributable).
         error_code = run.get("error_code")
         machine_code = (
             error_code
             if type(error_code) is str
-            and re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", error_code)
+            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", error_code)
             else "-"
         )
         log = logger.info if status == "COMPLETED" else logger.error
