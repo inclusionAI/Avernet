@@ -57,7 +57,7 @@
 ### 参考
 
 - [A2A 1.0.1 JSON-RPC 绑定](https://a2a-protocol.org/v1.0.1/specification/#9-json-rpc-protocol-binding)
-- [当前 A2A 下行适配器边界](../../../apps/bcs/crates/external-clients/bcs-a2a-http/CONTEXT.md)
+- [当前 A2A 下行适配器边界](../../../apps/bcs/crates/plugin-api/bcs-a2a-binding-api/CONTEXT.md)
 
 ## A2A-002：AgentCard 支持 Data-only Extension
 
