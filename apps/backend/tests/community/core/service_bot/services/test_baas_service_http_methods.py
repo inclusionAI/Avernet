@@ -257,6 +257,104 @@ class TestBaasServiceHttpMethods:
         assert call.args[0] == "/api/v1/paas/devices/PAAS-1/outbound-rule"
         assert call.kwargs["json"] == {"header_operation_rules": []}
 
+    @staticmethod
+    def _baas_http_error(status_code: int, body: str, detail: dict | None = None):
+        """Build a BaaS gateway error response carrying a JSON ``detail`` body."""
+        import httpx
+
+        request = httpx.Request("PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule")
+        response = MagicMock()
+        response.status_code = status_code
+        response.text = body
+        response.json.return_value = (
+            {"detail": detail} if detail is not None else {"code": status_code, "data": None}
+        )
+        response.raise_for_status.side_effect = httpx.HTTPStatusError(
+            f"{status_code} error", request=request, response=response
+        )
+        return response
+
+    def test_update_device_outbound_rule_502_logs_warning_with_baas_error_code(self, monkeypatch):
+        """BaaS 502(DEVICE_CONNECTION_FAILED)按受控失败分类:WARNING 且保留 error_code。
+
+        线上 CDO(``baas_outbound_update_failed``, 3 天 1.8 万条)全部折叠在同一
+        ERROR 签名且丢失原因;上层已按 WARNING 收集并保持可重试响应,缝内 ERROR 只产生
+        噪音。降级后必须携带 BaaS ``detail.error_code`` 供 CDO 分诊;COSEC:响应体可能
+        回显规则值,日志只允许结构化 error_code,不允许原始 body。
+        """
+        from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_service_module, "logger", test_logger)
+        service, http = _make_service()
+
+        baas_body = (
+            '{"detail":{"error_code":"DEVICE_CONNECTION_FAILED",'
+            '"message":"Physical provider not connected"}}'
+        )
+        http.set_response(
+            "put",
+            self._baas_http_error(
+                502,
+                baas_body,
+                detail={
+                    "error_code": "DEVICE_CONNECTION_FAILED",
+                    "message": "Physical provider not connected",
+                },
+            ),
+        )
+        rule = MagicMock()
+        rule.header_operation_rules = []
+
+        with pytest.raises(BaasServiceError) as excinfo:
+            service.update_device_outbound_rule("ARCA-DEV-1@0", rule)
+        # 异常契约保持:消息仍携带状态码与原始响应体(上层按此聚合、响应用它重试)。
+        assert str(excinfo.value) == f"BaaS API error: 502 - {baas_body}"
+
+        test_logger.error.assert_not_called()
+        failure_calls = [
+            call for call in test_logger.warning.call_args_list
+            if call.args and "baas_outbound_update_failed" in str(call.args[0])
+        ]
+        assert len(failure_calls) == 1
+        logged = " ".join(str(arg) for arg in failure_calls[0].args)
+        assert "ARCA-DEV-1@0" in logged
+        assert "DEVICE_CONNECTION_FAILED" in logged
+        assert "502" in logged
+        # COSEC: 原始响应体(含 message 文本)不允许进日志。
+        assert "Physical provider not connected" not in logged
+        assert baas_body not in logged
+
+    def test_update_device_outbound_rule_transport_error_logs_warning_with_type(self, monkeypatch):
+        """非 HTTP 异常(传输断开等)同样按 WARNING 分类;COSEC 下不落异常文本。"""
+        import httpx
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_service_module, "logger", test_logger)
+        service, http = _make_service()
+
+        def _refuse(*args, **kwargs):
+            raise httpx.ConnectError("connection refused by baas gateway")
+
+        http.set_override("put", _refuse)
+        rule = MagicMock()
+        rule.header_operation_rules = []
+
+        with pytest.raises(httpx.ConnectError):
+            service.update_device_outbound_rule("ARCA-DEV-2@0", rule)
+
+        test_logger.error.assert_not_called()
+        failure_calls = [
+            call for call in test_logger.warning.call_args_list
+            if call.args and "baas_outbound_update_failed" in str(call.args[0])
+        ]
+        assert len(failure_calls) == 1
+        logged = " ".join(str(arg) for arg in failure_calls[0].args)
+        assert "ARCA-DEV-2@0" in logged
+        assert "ConnectError" in logged
+        # COSEC: 异常文本可能携带上游回显,不进日志。
+        assert "connection refused by baas gateway" not in logged
+
     def test_append_token_uses_exact_append_path_and_jit_header(self, monkeypatch):
         service, http = _make_service()
         test_logger = MagicMock()

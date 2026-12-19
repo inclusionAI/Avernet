@@ -1711,7 +1711,12 @@ async def refresh_bot_passport_token(
             data=None,
         )
     except BotServiceError as e:
-        logger.error(f"[bot_router.refresh_bot_passport_token] Bot service error: {e}")
+        # Controlled per-bot push failure (dead devices, binding data debt): the
+        # response below keeps the retryable-500 contract the provider relies
+        # on, and each binding failure is already collected as a warning
+        # upstream. Classify as WARNING like ClientDisconnect above so this
+        # hot-update seam stops feeding the ONLINE_ERROR cascade (CDO 20261220).
+        logger.warning(f"[bot_router.refresh_bot_passport_token] Bot service error: {e}")
         return ApiResponse(
             success=False,
             message=str(e),
