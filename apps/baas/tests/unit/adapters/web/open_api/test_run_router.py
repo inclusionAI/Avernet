@@ -29,7 +29,9 @@ from secbaas.community.core.repository.bot_run import BotRunRecord
 # ── helpers ──────────────────────────────────────────────────
 
 
-def _make_api_key_record(app_id="bot-1:entity-1", api_key_prefix="kp-001"):
+def _make_api_key_record(
+    app_id="bot-1:entity-1", api_key_prefix="kp-001", app_type="system"
+):
     return APIKeyRecord(
         id=1,
         gmt_create=datetime.now(),
@@ -38,7 +40,7 @@ def _make_api_key_record(app_id="bot-1:entity-1", api_key_prefix="kp-001"):
         api_key_prefix=api_key_prefix,
         key_name="k",
         app_id=app_id,
-        app_type="system",
+        app_type=app_type,
         description=None,
         rate_limit_rpm=None,
         rate_limit_rpd=None,
@@ -52,12 +54,12 @@ def _make_api_key_record(app_id="bot-1:entity-1", api_key_prefix="kp-001"):
     )
 
 
-def _make_context():
+def _make_context(app_type="system", iam_token=None):
     return BotChatContext(
         api_key_prefix="kp-001",
         app_id="bot-1:entity-1",
-        app_type="system",
-        iam_token=None,
+        app_type=app_type,
+        iam_token=iam_token,
         tenant="t1",
     )
 
@@ -257,6 +259,90 @@ class TestRunChat:
 
         assert exc.value.status_code == status.HTTP_500_INTERNAL_SERVER_ERROR
         assert "Internal server error" in exc.value.detail["message"]
+
+
+# ── run_chat: caller identity gate ───────────────────────────
+
+
+class TestRunChatCallerIdentity:
+    """The /runs entry must gate acting-user identity with 4xx, never 500."""
+
+    @pytest.mark.asyncio
+    async def test_app_user_id_without_credential_returns_403_not_500(self):
+        api_key = _make_api_key_record(app_type="app")
+        ctx = _make_context(app_type="app")
+        req = _make_run_request(metadata={"user_id": "518491"})
+        mock_runner = AsyncMock()
+
+        with pytest.raises(HTTPException) as exc:
+            await run_chat(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+            )
+
+        assert exc.value.status_code == status.HTTP_403_FORBIDDEN
+        assert exc.value.detail["code"] == 40303
+        mock_runner.chat.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_too_long_user_id_returns_400_not_500(self):
+        api_key = _make_api_key_record()
+        ctx = _make_context()
+        req = _make_run_request(metadata={"user_id": "u" * 129})
+        mock_runner = AsyncMock()
+
+        with pytest.raises(HTTPException) as exc:
+            await run_chat(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+            )
+
+        assert exc.value.status_code == status.HTTP_400_BAD_REQUEST
+        assert exc.value.detail["code"] == 40004
+
+    @pytest.mark.asyncio
+    async def test_system_user_id_is_forwarded_to_runner(self):
+        api_key = _make_api_key_record()
+        ctx = _make_context()
+        req = _make_run_request(metadata={"user_id": "518491"})
+        mock_runner = AsyncMock()
+        mock_runner.chat = AsyncMock(return_value="run-ci")
+
+        result = await run_chat(
+            request=req,
+            api_key_record=api_key,
+            context=ctx,
+            bot_runner=mock_runner,
+        )
+
+        assert result.data.run_id == "run-ci"
+        passed = mock_runner.chat.await_args.kwargs["metadata"]
+        assert passed["user_id"] == "518491"
+
+    @pytest.mark.asyncio
+    async def test_runner_http_exception_is_not_downgraded_to_500(self):
+        api_key = _make_api_key_record()
+        ctx = _make_context()
+        req = _make_run_request()
+        mock_runner = AsyncMock()
+        mock_runner.chat = AsyncMock(
+            side_effect=HTTPException(status_code=409, detail={"code": 40901})
+        )
+
+        with pytest.raises(HTTPException) as exc:
+            await run_chat(
+                request=req,
+                api_key_record=api_key,
+                context=ctx,
+                bot_runner=mock_runner,
+            )
+
+        assert exc.value.status_code == status.HTTP_409_CONFLICT
+        assert exc.value.detail["code"] == 40901
 
 
 # ── get_run_result ───────────────────────────────────────────
