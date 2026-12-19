@@ -376,7 +376,7 @@ async fn follow_rechecks_logical_boundary_after_native_read() {
     append_and_publish(&f).await;
     let pause = f
         .storage
-        .pause_after("stream.range", &f.layout.ev(&Sid(SID.into())).unwrap(), 1);
+        .pause_after("stream.read", &f.layout.ev(&Sid(SID.into())).unwrap(), 1);
     let mut follow = f.feed.follow(scope(), cursor);
     let delivery = tokio::spawn(async move { follow.next().await.unwrap().unwrap() });
     pause.reached().await;
@@ -723,6 +723,7 @@ async fn checkpoint_evidence_read_obeys_the_configured_io_timeout() {
     );
     let reader = f.with_config(TaskFeedConfig {
         io_timeout: Duration::from_millis(30),
+        follow_block: Duration::from_millis(15),
         ..TaskFeedConfig::default()
     });
     let started = Instant::now();

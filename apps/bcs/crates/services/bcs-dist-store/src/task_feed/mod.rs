@@ -55,7 +55,7 @@ pub struct TaskFeedConfig {
     pub scan_pages: u32,
     pub scan_duration: Duration,
     pub io_timeout: Duration,
-    pub poll_interval: Duration,
+    pub follow_block: Duration,
     pub max_followers: usize,
 }
 impl Default for TaskFeedConfig {
@@ -66,7 +66,7 @@ impl Default for TaskFeedConfig {
             scan_pages: 32,
             scan_duration: Duration::from_secs(2),
             io_timeout: Duration::from_secs(2),
-            poll_interval: Duration::from_millis(250),
+            follow_block: Duration::from_secs(1),
             max_followers: 128,
         }
     }
@@ -86,7 +86,6 @@ pub struct StoreTaskFeed {
     layout: KeyLayout,
     config: TaskFeedConfig,
     followers: FollowBudget,
-    follow_block: Option<Duration>,
     append_observer: Option<Arc<AppendObserver>>,
     stream_tip: Arc<std::sync::Mutex<Option<StreamTip>>>,
 }
@@ -109,7 +108,8 @@ impl StoreTaskFeed {
             || config.scan_duration > Duration::from_secs(2)
             || config.io_timeout.is_zero()
             || config.io_timeout > Duration::from_secs(2)
-            || config.poll_interval.is_zero()
+            || config.follow_block.is_zero()
+            || config.follow_block > config.io_timeout / 2
         {
             return Err(invalid("task_feed_config"));
         }
@@ -129,20 +129,16 @@ impl StoreTaskFeed {
             projection,
             layout,
             followers: FollowBudget::new(config.max_followers)?,
-            follow_block: None,
             append_observer: None,
             config,
         })
     }
 
-    pub fn with_follow_budget(mut self, budget: FollowBudget, block: Option<Duration>) -> Result<Self, StoreError> {
-        if budget.limit() > self.config.max_followers
-            || block.is_some_and(|wait| wait.is_zero() || wait > self.config.io_timeout / 2)
-        {
+    pub fn with_follow_budget(mut self, budget: FollowBudget) -> Result<Self, StoreError> {
+        if budget.limit() > self.config.max_followers {
             return Err(invalid("task_feed_config"));
         }
         self.followers = budget;
-        self.follow_block = block;
         Ok(self)
     }
 

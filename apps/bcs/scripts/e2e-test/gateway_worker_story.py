@@ -6,18 +6,33 @@ import time
 import urllib.request
 
 
+def sse_frames(response):
+    cursor = None
+    frame = None
+    for line in response:
+        if line.startswith(b'id:'):
+            cursor = line[3:].strip().decode()
+        elif line.startswith(b'data:'):
+            frame = json.loads(line[5:])
+        elif not line.strip() and frame is not None:
+            yield cursor, frame
+            cursor = frame = None
+
+
 def run(h, checks):
     url = h.call('gateway_listen')
 
-    def rpc(method, params):
+    def rpc(method, params, endpoint=url, cursor=None):
         request = urllib.request.Request(
-            url, data=json.dumps({'jsonrpc': '2.0', 'id': 'gateway-rpc',
-                                  'method': method, 'params': params}).encode(),
+            endpoint, data=json.dumps({'jsonrpc': '2.0', 'id': 'gateway-rpc',
+                                       'method': method, 'params': params}).encode(),
             headers={'Content-Type': 'application/json', 'A2A-Version': '1.0'})
+        if cursor:
+            request.add_header('Last-Event-ID', cursor)
         return urllib.request.urlopen(request, timeout=10)
 
-    def result(method, params):
-        with rpc(method, params) as response:
+    def result(method, params, endpoint=url):
+        with rpc(method, params, endpoint) as response:
             return json.load(response)
 
     # Select one of this companion's explicitly configured shards without
@@ -80,12 +95,8 @@ def run(h, checks):
     stream_request.pop('configuration')
 
     def read_stream():
-        frames = []
         with rpc('SendStreamingMessage', stream_request) as response:
-            for line in response:
-                if line.startswith(b'data:'):
-                    frames.append(json.loads(line[5:].strip()))
-        return frames
+            return [frame for _, frame in sse_frames(response)]
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         reading = pool.submit(read_stream)
@@ -106,3 +117,53 @@ def run(h, checks):
     assert task['artifacts'][0]['parts'] == artifact['parts']
     assert h.call('tick')['runner_calls'] == before + 3
     checks.append('gateway_http_sse_get_task_consistency')
+
+    def wait_for_follow(active):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            stats = h.call('gateway_follow_stats')
+            assert stats['failures'] == stats['gaps'] == stats['rejected'] == 0, stats
+            if stats['active'] == active and (not active or stats['empty'] > 0):
+                return
+            time.sleep(0.01)
+        raise AssertionError(f'expected {active} active blocking followers, last stats {stats}')
+
+    second = h.call('gateway_listen')
+    assert h.call('gateway_follow_stats')['active'] == 0
+    task = result('SendMessage', params(message_id('blocking')))['result']['task']
+    target = {'id': task['id']}
+    h.call('trace_gateway_reads', sid=task['contextId'], start=True)
+    with rpc('SubscribeToTask', target) as original:
+        cursor, snapshot = next(sse_frames(original))
+        assert cursor and snapshot['result']['task']['id'] == task['id']
+        wait_for_follow(1)
+        assert h.call('trace_gateway_reads', sid=task['contextId']) > 0
+        with rpc('SubscribeToTask', target, second, cursor) as refused:
+            ((_, error_frame),) = list(sse_frames(refused))
+        error = error_frame['error']
+        assert error['code'] == -32603, error
+        assert any(detail.get('code') == 'follow_capacity' and detail.get('retryable') is True
+                   for detail in error['data']), error
+        stats = h.call('gateway_follow_stats')
+        assert stats['active'] == stats['rejected'] == 1, stats
+        assert result('GetTask', target, second)['result']['id'] == task['id']
+    wait_for_follow(0)
+    with rpc('SubscribeToTask', target, second, cursor) as resumed:
+        wait_for_follow(1)
+        h.until(lambda: current(task['id'])['status']['state'] == 'TASK_STATE_COMPLETED',
+                'resumed Gateway task failed to finish')
+        events = list(sse_frames(resumed))
+    cursors = [position for position, _ in events]
+    assert all(cursors) and cursor not in cursors and len(cursors) == len(set(cursors))
+    results = [frame['result'] for _, frame in events]
+    assert all('task' not in item for item in results)
+    assert results[-1]['statusUpdate']['status']['state'] == 'TASK_STATE_COMPLETED'
+    updates = [item['artifactUpdate'] for item in results if 'artifactUpdate' in item]
+    assert len(updates) == 1 and updates[0]['taskId'] == task['id']
+    artifact = updates[0]['artifact']
+    assert artifact['parts'] == [{'text': 'x' * 70000}]
+    assert artifact == result('GetTask', target, second)['result']['artifacts'][0]
+    stats = h.call('gateway_follow_stats')
+    assert stats['active'] == stats['failures'] == stats['gaps'] == stats['rejected'] == 0, stats
+    assert 0 < stats['pages'] <= stats['entries'] == len(events), stats
+    checks.append('gateway_blocking_follow_shared_capacity')

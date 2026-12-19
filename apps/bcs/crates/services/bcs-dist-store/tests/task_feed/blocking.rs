@@ -9,9 +9,9 @@ const BLOCK: Duration = Duration::from_millis(25);
 
 pub(super) fn reader(fixture: &Fixture, budget: &FollowBudget) -> StoreTaskFeed {
     fixture.with_config(TaskFeedConfig {
-        poll_interval: Duration::from_secs(60),
+        follow_block: BLOCK,
         ..Default::default()
-    }).with_follow_budget(budget.clone(), Some(BLOCK)).unwrap()
+    }).with_follow_budget(budget.clone()).unwrap()
 }
 
 pub(super) async fn start(fixture: &Fixture) -> TaskCursor {
@@ -63,7 +63,7 @@ async fn empty_timeout_rechecks_retention_and_multiple_readers_resume_independen
 }
 
 #[tokio::test]
-async fn backlog_is_demand_driven_and_can_resume_in_polling_mode() {
+async fn backlog_is_demand_driven_and_can_resume_with_the_default_block() {
     let fixture = Fixture::new().await;
     let cursor = start(&fixture).await;
     let budget = FollowBudget::new(1).unwrap();
@@ -84,18 +84,22 @@ async fn backlog_is_demand_driven_and_can_resume_in_polling_mode() {
         let FollowItem::Events { items, next, .. } =
             timeout(Duration::from_secs(1), follow.next()).await.unwrap().unwrap().unwrap() else { panic!() };
         assert_eq!(items.as_slice(), std::slice::from_ref(expected));
-        assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), index / 7 + 1);
+        let expected_reads = index / 7 + 1 + usize::from(index > 0);
+        assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), expected_reads);
         if index == 0 {
             tokio::time::sleep(BLOCK * 2).await;
             assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 1);
-            let mut polling = fixture.feed.follow(scope(), next);
-            let FollowItem::Events { items, .. } = polling.next().await.unwrap().unwrap() else { panic!() };
+            let mut resumed = fixture.feed.follow(scope(), next);
+            let FollowItem::Events { items, .. } = resumed.next().await.unwrap().unwrap() else { panic!() };
             assert_eq!(items, events[1..2]);
         }
     }
     drop(follow);
     let stats = budget.take_stats();
     assert_eq!((stats.active, stats.pages, stats.entries), (0, 3, 16));
+    let reads = fixture.storage.output_reads.lock().unwrap();
+    assert_eq!(reads.len(), 4);
+    assert_eq!(reads[1].1.block, Some(Duration::from_secs(1)));
 }
 
 #[tokio::test]
@@ -167,7 +171,7 @@ async fn cancellation_failure_and_malformed_batches_release_capacity_without_con
     let mut restored = fixture.feed.follow(scope(), cursor);
     let FollowItem::Events { items, .. } = restored.next().await.unwrap().unwrap() else { panic!() };
     assert_eq!(items, text_events(1)[..1]);
-    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 4);
+    assert_eq!(fixture.storage.output_reads.lock().unwrap().len(), 5);
 }
 
 #[tokio::test]
@@ -175,15 +179,15 @@ async fn budgets_and_stalled_reads_are_bounded() {
     let fixture = Fixture::new().await;
     assert!(FollowBudget::new(0).is_err());
     assert!(FollowBudget::new(MAX_FOLLOWERS + 1).is_err());
-    assert!(fixture.reopen().with_follow_budget(FollowBudget::new(129).unwrap(), None).is_err());
+    assert!(fixture.reopen().with_follow_budget(FollowBudget::new(129).unwrap()).is_err());
     let budget = FollowBudget::new(1500).unwrap();
-    let feed = fixture.with_config(TaskFeedConfig {
-        max_followers: 1500, io_timeout: Duration::from_millis(60), ..Default::default()
-    });
-    for duration in [Duration::ZERO, Duration::from_millis(31)] {
-        assert!(feed.clone().with_follow_budget(budget.clone(), Some(duration)).is_err());
+    let config = TaskFeedConfig {
+        max_followers: 1500, io_timeout: Duration::from_millis(60), follow_block: BLOCK, ..Default::default()
+    };
+    for follow_block in [Duration::ZERO, Duration::from_millis(31)] {
+        assert!(fixture.try_with_config(TaskFeedConfig { follow_block, ..config.clone() }).is_err());
     }
-    let feed = feed.with_follow_budget(budget.clone(), Some(BLOCK)).unwrap();
+    let feed = fixture.with_config(config).with_follow_budget(budget.clone()).unwrap();
     let _pause = fixture.storage.pause_after("before.stream.read", ":ev:", 1);
     let mut stalled = feed.follow(scope(), start(&fixture).await);
     assert!(matches!(stalled.next().await, Some(Err(StoreError::NotApplied { code })) if code == "task_feed_read_timeout"));

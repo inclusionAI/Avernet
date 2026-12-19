@@ -94,26 +94,26 @@ not measured deployment capacity or the maintenance profile from SPEC §8.2.
 
 ## Live Follow
 
-`StoreTaskFeed::new` defaults to polling every 250 ms after an empty range
-read and admits 128 subscriptions. `TaskFeedConfig.max_followers` accepts
-1 through 8192. To share one limit across readers, pass clones of the same
-`FollowBudget` to `with_follow_budget`. The budget must fit each feed's
-configured limit. `None` keeps polling. `Some(duration)` selects blocking
-`StreamStorePlugin::read` for Follow only. The wait must be positive and
-at most half of `io_timeout`. Use it only with a provider that supports
-blocking and has enough independent read capacity. Restore and resume
-validation continue to use range reads.
+Live subscriptions use blocking `StreamStorePlugin::read`. The default
+`TaskFeedConfig.follow_block` is one second. Set it to a positive duration
+at most half of `io_timeout`. The provider must support blocking reads and
+have enough independent read capacity. Restore and resume validation
+continue to use range reads.
+
+`TaskFeedConfig.max_followers` defaults to 128 and accepts 1 through 8192.
+To share one limit across readers, pass clones of the same `FollowBudget`
+to `with_follow_budget`. The budget must fit each feed's configured limit.
 
 Each subscription reads one session stream, starting after its own cursor
-or at the oldest retained entry. The default native byte bound limits both
-read modes to seven entries per page. An idle iteration costs one retention
+or at the oldest retained entry. The default native byte bound limits each
+page to seven entries. An idle iteration costs one retention
 lookup and one stream read. An empty blocking response starts the next
 iteration immediately. A retention change alone can therefore take a full
 block interval plus I/O to detect. A nonempty page adds another retention
 lookup at the original position before advancing, plus any Blob and terminal
 archive reads. Prompt wakeups can increase these lookups on busy streams
 by reducing the number of entries returned together. Read failures end the
-subscription without switching modes. `FollowBudget::take_stats` samples
+subscription without advancing its cursor. `FollowBudget::take_stats` samples
 active subscriptions and resets page, entry, error, cancellation, rejection
 and Gap counts for the shared budget.
 

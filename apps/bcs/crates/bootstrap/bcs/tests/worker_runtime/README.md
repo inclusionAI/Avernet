@@ -21,6 +21,15 @@ An isolated Inbox scenario forces an explicit ID collision and drops the reply
 to the replacement append. It checks the returned positions against the two
 physical rows in order.
 
+The [Gateway story](../../../../../scripts/e2e-test/gateway_worker_story.py)
+starts two HTTP listeners with
+independent blocking readers sharing one Follow permit. It verifies a Store
+stream read and an idle timeout before advancing the Worker. While one reader
+holds the permit, the other returns a retryable capacity error and still serves
+`GetTask`. Disconnecting frees the permit. The second listener then resumes
+from the original SSE cursor, delivers the artifact and terminal status, and
+releases the permit. The memory Store exercises the read contract only.
+
 The Store mock traces the Processor's checkpoint and Inbox operations for one
 Session. On takeover the new Worker reads the durable checkpoint before consuming
 the queued Cancel. For a fresh Start on that Worker and on the Direct Worker,

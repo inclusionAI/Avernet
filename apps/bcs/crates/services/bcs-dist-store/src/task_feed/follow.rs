@@ -121,9 +121,6 @@ impl StoreTaskFeed {
             }
             let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
-                if self.follow_block.is_none() {
-                    tokio::time::sleep(self.config.poll_interval).await;
-                }
                 continue;
             }
             let read_at_ms = Some(SystemClock.now().0);
