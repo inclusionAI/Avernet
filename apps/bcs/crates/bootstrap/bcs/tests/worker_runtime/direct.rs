@@ -90,6 +90,65 @@ impl DistAgentResolver for StoryResolver {
     }
 }
 
+fn caller() -> GatewayCaller {
+    GatewayCaller {
+        tenant: TenantId("singlebox".into()),
+        caller: CallerContext::Bot(BotActor { bot_uuid: "gateway-story".into() }),
+    }
+}
+
+fn limits() -> SessionLimits {
+    SessionLimits {
+        max_queued_tasks: 32,
+        task_timeout_millis: 60_000,
+        max_inline_bytes: 65_536,
+    }
+}
+
+/// A configured host submits through the application port. The ordinary HTTP
+/// listener reads these tasks back from the same store using only the task ID.
+pub async fn submit_external(
+    host: &Host, agent: &str, context: &str, text: &str,
+) -> anyhow::Result<serde_json::Value> {
+    use bcs_app_dist_gateway::{DirectSessionDirectory, DistGateway, external::ExternalSessionRouter};
+    use bcs_dist_store::{external_session::StoreExternalSessionDirectory, inbox::{Clock, SystemClock}};
+    use bcs_service_api::application::dist_gateway::{DistGatewayService, SubmitInput};
+    use serde_json::json;
+
+    let caller = caller();
+    let target = SessionTarget::DirectAgent { agent: AgentId(agent.into()) };
+    let targets = Arc::new(DirectSessionDirectory::new(
+        Arc::new(StoryAuthorizer { agents: vec![AgentId("analyst".into()), AgentId(YAML_AGENT.into())] }),
+        caller.tenant.clone(), limits(),
+    ));
+    let directory = Arc::new(StoreExternalSessionDirectory::new("worker-mock", host.model.clone())?);
+    let sessions = ExternalSessionRouter::new(directory, targets.clone(), 1, 0);
+    let binding = match sessions.lookup(&caller, &target, context).await? {
+        Some(existing) => existing,
+        None => {
+            // Two home cells observed the miss before either wrote the reservation.
+            let now = SystemClock.now();
+            let (a, b) = tokio::try_join!(
+                sessions.claim(&caller, &target, context, "east", now),
+                sessions.claim(&caller, &target, context, "west", now),
+            )?;
+            anyhow::ensure!(a == b, "competing reservations diverged");
+            a
+        }
+    };
+    let gateway = DistGateway::new(Arc::new(host.gateway_core()?), targets, DistGatewayConfig::new(1))?;
+    let receipt = gateway.submit(&caller, SubmitInput {
+        target,
+        session: Some(binding.sid.clone()),
+        external_session: Some(binding),
+        task: None,
+        interaction: None,
+        message_id: RequestId(text.into()),
+        content: Payload::Inline(json!({"role": "ROLE_USER", "parts": [{"text": text}]})),
+    }).await?;
+    Ok(json!({"tid": receipt.tid, "sid": receipt.sid}))
+}
+
 pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow::Result<String> {
     let guard = OutboundUrlGuard::new(true, true);
     let configured = YamlAgentResolver::from_yaml(registry_yaml, &guard, |name| {
@@ -128,19 +187,11 @@ pub async fn listen(host: &Host, agent_url: &str, registry_yaml: &str) -> anyhow
     let base = format!("http://{}", listener.local_addr()?);
     let stores = host.direct_stores();
     let pool = PoolId("direct-pool".into());
-    let tenant = TenantId("singlebox".into());
-    let caller = GatewayCaller {
-        tenant: tenant.clone(),
-        caller: CallerContext::Bot(BotActor { bot_uuid: "gateway-story".into() }),
-    };
+    let caller = caller();
     let router = stores.gateway(
         Arc::new(StoryAuthorizer { agents: authorized }),
-        tenant,
-        SessionLimits {
-            max_queued_tasks: 32,
-            task_timeout_millis: 60_000,
-            max_inline_bytes: 65_536,
-        },
+        caller.tenant.clone(),
+        limits(),
         DistGatewayConfig::new(1),
         GatewayHttpConfig::new(&base),
     )?.layer(axum::extract::Extension(caller))
