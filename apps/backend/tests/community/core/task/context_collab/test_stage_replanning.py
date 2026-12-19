@@ -960,3 +960,135 @@ async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
         assert any("replanning.bot.result" in r.getMessage() for r in caplog.records)
     assert not any("private" in r.getMessage() for r in caplog.records)
     assert not any("improvement.parsed" in r.getMessage() for r in caplog.records)
+
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_code", "expected_token"),
+    [
+        ("RATE_LIMIT", "error_code=RATE_LIMIT"),
+        ("DEFAULT", "error_code=DEFAULT"),
+        ("007", "error_code=007"),
+        ("rate.limit-x2", "error_code=rate.limit-x2"),
+        ("engine 说私有正文", "error_code=-"),
+        (None, "error_code=-"),
+    ],
+)
+async def test_failed_run_result_logs_bounded_machine_code_only(
+    replanning, caplog, error_code, expected_token
+):
+    import logging
+
+    h = replanning
+    run_record = {"status": "FAILED", "result": None}
+    if error_code is not None:
+        run_record["error_code"] = error_code
+    h.bot.get_run.return_value = run_record
+    with (
+        caplog.at_level(logging.INFO, logger="start"),
+        pytest.raises(ContextCollabValidationError),
+    ):
+        await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "请补齐边界场景", h.context
+        )
+    results = [
+        record.getMessage()
+        for record in caplog.records
+        if "replanning.bot.result" in record.getMessage()
+    ]
+    assert results and all(expected_token in m for m in results)
+    if error_code is not None and error_code != expected_token.removeprefix("error_code="):
+        assert all(
+            error_code not in record.getMessage() for record in caplog.records
+        )
+
+
+@pytest.mark.asyncio
+async def test_failed_run_logs_machine_code_but_never_provider_prose(
+    replanning, caplog
+):
+    import logging
+
+    h = replanning
+    h.bot.get_run.return_value = {
+        "status": "FAILED",
+        "result": None,
+        "error": "private provider prose about the failure",
+        "error_code": "RATE_LIMIT",
+    }
+    with (
+        caplog.at_level(logging.INFO, logger="start"),
+        pytest.raises(ContextCollabValidationError),
+    ):
+        await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "请补齐边界场景", h.context
+        )
+    results = [
+        record.getMessage()
+        for record in caplog.records
+        if "replanning.bot.result" in record.getMessage()
+    ]
+    assert results and all("error_code=RATE_LIMIT" in m for m in results)
+    assert all(
+        "private provider prose" not in record.getMessage()
+        for record in caplog.records
+    )
+
+
+@pytest.mark.asyncio
+async def test_completed_success_path_logs_absent_machine_code(replanning, caplog):
+    import logging
+
+    h = replanning
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {"content": decision()},
+    }
+    with caplog.at_level(logging.INFO, logger="start"):
+        proposal = await h.strategy.propose_adjustment(
+            "stage-improvement-agent@1", h.snapshot, "请补齐边界场景", h.context
+        )
+    assert proposal.type is A.OPTIMIZE
+    results = [
+        record.getMessage()
+        for record in caplog.records
+        if "replanning.bot.result" in record.getMessage()
+    ]
+    assert results and all(
+        "status=COMPLETED" in m and "error_code=-" in m for m in results
+    )
+
+
+def test_parse_classifies_completed_run_without_result_content(replanning):
+    h = replanning
+    with pytest.raises(ContextCollabValidationError) as caught:
+        parse_replanning_result(
+            {"status": "COMPLETED", "result": None},
+            h.snapshot,
+            feedback="请补齐边界场景",
+        )
+    assert "completed without result content" in str(caught.value)
+
+
+def test_parse_classifies_empty_result_content_as_missing(replanning):
+    h = replanning
+    with pytest.raises(ContextCollabValidationError) as caught:
+        parse_replanning_result(
+            {"status": "COMPLETED", "result": {"content": "  "}},
+            h.snapshot,
+            feedback="请补齐边界场景",
+        )
+    assert "completed without result content" in str(caught.value)
+
+
+def test_parse_classifies_nonconforming_decision_content(replanning):
+    h = replanning
+    with pytest.raises(ContextCollabValidationError) as caught:
+        parse_replanning_result(
+            {"status": "COMPLETED", "result": {"content": "我无法解析这条反馈"}},
+            h.snapshot,
+            feedback="请补齐边界场景",
+        )
+    assert "did not match the todo-replan@1 schema" in str(caught.value)
+    assert "completed without result content" not in str(caught.value)
