@@ -1,5 +1,5 @@
 import { Segmented } from '@/components/ui/Segmented';
-import type { BotCapabilitySet, BotEditorSkill } from '@/domain/botEditor';
+import type { BotCapabilitySet, BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import type { useBotWorkshopClis } from '@/hooks/useBotWorkshopClis';
 import { CapabilityPickerModal } from './CapabilityPickerModal';
 import type { CapabilityPicker, CapabilitySetManagerProps } from './capabilitySetManagerTypes';
@@ -14,6 +14,7 @@ interface CapabilitySetPickerProps {
   onChangeKind: (set: BotCapabilitySet, kind: CapabilityPicker['kind']) => void;
   onClose: () => void;
   onViewSkill: (skill: BotEditorSkill) => void;
+  onViewMcp: (mcp: BotEditorMcp) => void;
 }
 
 export function CapabilitySetPicker({
@@ -26,6 +27,7 @@ export function CapabilitySetPicker({
   onChangeKind,
   onClose,
   onViewSkill,
+  onViewMcp,
 }: CapabilitySetPickerProps) {
   const {
     sets,
@@ -42,30 +44,28 @@ export function CapabilitySetPicker({
     onUploadSkillFolder,
   } = manager;
   const selectedSet = sets.find((set) => set.id === picker.set.id);
-  const pickerKindSelector =
-    selectedSet && !selectedSet.isDefault && manager.cliOptions ? (
-      <Segmented
-        aria-label="能力类型"
-        value={picker.kind}
-        options={[
-          { value: 'skill', label: 'Skill' },
-          ...(canAddMcp ? [{ value: 'mcp' as const, label: 'MCP' }] : []),
-          { value: 'cli', label: 'CLI' },
-        ]}
-        className="w-fit"
-        onChange={(kind) => {
-          if (!cli.busy && kind !== picker.kind) onChangeKind(selectedSet, kind);
-        }}
-      />
-    ) : undefined;
-  if (!selectedSet) return null;
+  if (!selectedSet || selectedSet.isDefault) return null;
+  const pickerKindSelector = manager.cliOptions ? (
+    <Segmented
+      aria-label="能力类型"
+      value={picker.kind}
+      options={[
+        { value: 'skill', label: 'Skill' },
+        ...(canAddMcp ? [{ value: 'mcp' as const, label: 'MCP' }] : []),
+        { value: 'cli', label: 'CLI' },
+      ]}
+      className="w-fit"
+      onChange={(kind) => {
+        if (!cli.busy && kind !== picker.kind) onChangeKind(selectedSet, kind);
+      }}
+    />
+  ) : undefined;
   return picker.kind === 'cli' ? (
     <CapabilityPickerModal
       kind="cli"
       open
       editable={cliEditable}
       kindSelector={pickerKindSelector}
-      restoreDefault={selectedSet.isDefault}
       existingIds={(cli.members[selectedSet.id] ?? selectedSet.clis).map((item) => item.code)}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -88,11 +88,13 @@ export function CapabilitySetPicker({
           : selectedSet.mcps.map((item) => item.serverCode)
       }
       loading={manager.candidatesLoading}
-      onSearchMcp={(source, keyword) => onLoadCandidates('mcp', { source, keyword })}
+      mcpHasMore={manager.mcpCandidatesHasMore === true}
+      onSearchMcp={(source, keyword, page) => onLoadCandidates('mcp', { source, keyword, page })}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
       onViewSkill={onViewSkill}
+      onViewMcp={onViewMcp}
       onConfirm={async (ids, source) => {
         if (picker.kind === 'skill' && source === 'skillcenter-market') {
           await onSkillCenterReferences(selectedSet.id, ids);

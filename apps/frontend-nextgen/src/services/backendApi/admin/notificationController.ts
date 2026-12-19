@@ -14,6 +14,7 @@ export const NOTIFICATION_ENDPOINTS = {
   readOne: (notification_id: number | string) => `/openapi/v1/bots/work-order-notifications/${notification_id}/read`,
   detail: (notification_id: number | string) => `/openapi/v1/bots/work-order-notifications/${notification_id}`,
   unreadCount: '/openapi/v1/bots/work-order-notifications/unread-count',
+  open: (notification_id: number | string) => `/openapi/v1/bots/work-order-notifications/${notification_id}/open`,
 };
 
 export interface NotificationListParams {
@@ -77,6 +78,33 @@ export function fetchUnreadCount(params: { user_id: string }) {
     }>
   >(NOTIFICATION_ENDPOINTS.unreadCount, {
     method: 'GET',
+    params,
+  });
+}
+
+/** 打开通知响应（POST /bots/work-order-notifications/{id}/open）。 */
+export interface NotificationOpenResult {
+  notification_id: number;
+  source: string;
+  target_id: string;
+  first_opened_at: string;
+  last_opened_at: string;
+  open_count: number;
+  is_read: boolean;
+  read_at?: string;
+}
+
+export type NotificationOpenSource = 'inbox' | 'dingtalk_card';
+
+/** 记录通知打开事实，并顺带把原通知标记为已读。 */
+export function openNotification(
+  notification_id: number | string,
+  body: { source: NotificationOpenSource; target_id: string },
+  params: { user_id: string },
+) {
+  return backendRequest<BackendApiEnvelope<NotificationOpenResult>>(NOTIFICATION_ENDPOINTS.open(notification_id), {
+    method: 'POST',
+    data: body,
     params,
   });
 }

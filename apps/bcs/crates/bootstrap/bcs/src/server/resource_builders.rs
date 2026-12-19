@@ -112,7 +112,7 @@ pub(super) fn build_organization_services(
 }
 
 pub(super) fn build_provider_services_with_webhook_url_guard_and_organization(
-    a2a_allow_anonymous:bool,
+    config: &BcsConfig,
     repos: &ProviderRepoBundle,
     registry: Arc<dyn BotRegistryCoreService>,
     relation: Arc<dyn bcs_service_api::RelationCoreService>,
@@ -122,18 +122,28 @@ pub(super) fn build_provider_services_with_webhook_url_guard_and_organization(
     channel_binding_cleanup: Arc<dyn ChannelBindingCleanupPort>,
     bot_catalog_cleanup: Arc<dyn BotCatalogCleanupPort>,
     organization_repo: Option<Arc<dyn OrganizationRepoPort>>,
-) -> (
+    catalog_changes: Option<Arc<dyn bcs_service_api::port::CatalogChangePort>>,
+) -> crate::Result<(
     Arc<dyn ProviderCoreService>,
     Arc<dyn ProviderBotCoreService>,
     Arc<dyn ProviderManagementService>,
-) {
+)> {
     let provider_core_impl = ProviderCore::new_with_webhook_url_guard(
         repos.provider_repo.clone(),
         repos.provider_credentials.clone(),
         repos.provider_bindings.clone(),
         registry.clone(),
         webhook_url_guard,
-    ).with_bot_provider_repo(repos.bot_providers.clone()).with_a2a_anonymous(a2a_allow_anonymous);
+    ).with_bot_provider_repo(repos.bot_providers.clone()).with_a2a_anonymous(config.a2a_allow_anonymous);
+    let provider_core_impl = match config.agent_card_template.clone() {
+        Some(template) => provider_core_impl.with_agent_card_template(
+            template, config.a2a_card_bcs_interfaces.policy().map_err(crate::BcsError::InvalidConfig)?),
+        None => provider_core_impl,
+    };
+    let provider_core_impl = match catalog_changes {
+        Some(queue) => provider_core_impl.with_catalog_changes(queue),
+        None => provider_core_impl,
+    };
     let provider_core_impl = match organization_repo {
         Some(repo) => provider_core_impl.with_organization_repo(repo),
         None => provider_core_impl,
@@ -154,7 +164,7 @@ pub(super) fn build_provider_services_with_webhook_url_guard_and_organization(
     }
     provider_management = provider_management.with_control_plane(control_plane);
     let provider_management: Arc<dyn ProviderManagementService> = Arc::new(provider_management);
-    (provider_core, provider_bot_core, provider_management)
+    Ok((provider_core, provider_bot_core, provider_management))
 }
 
 pub(super) fn create_user_directory_plugin(
@@ -409,9 +419,8 @@ pub(super) fn build_candidate_search_bindings(
     control_plane: Option<Arc<dyn BotControlPlaneCoreService>>,
 ) -> CandidateSearchBindings {
     let worker_profiles: Arc<dyn WorkerProfileCoreService> = match fuse_client {
-        Some(client) if config.bcsfuse.api_version == bcs_fuse_client::BcsFuseApiVersion::V2 =>
+        Some(client) =>
             Arc::new(bcs_fusion::FuseCardWorkerProfileService::new(client, config.bcsfuse.profile_id.clone())),
-        Some(client) => Arc::new(FuseWorkerProfileService::new(client)),
         None => Arc::new(EmptyWorkerProfileCoreService),
     };
     let mut candidate_search = BotCandidateSearchCore::new(

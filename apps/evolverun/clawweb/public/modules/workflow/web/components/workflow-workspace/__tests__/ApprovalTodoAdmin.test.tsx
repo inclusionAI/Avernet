@@ -146,3 +146,137 @@ it('consumes a failed apply attempt, re-reads the page and does not record uncon
   await screen.findByLabelText('选择卡 3'); expect(calls('apply')).toHaveLength(1)
   click(/本次会话操作记录/); expect(screen.getByRole('dialog')).toHaveTextContent('还没有操作记录')
 })
+
+const policyTab = '审批结果查询方式'
+function openPolicy() {
+  click(policyTab)
+  return screen.getByRole('region', { name: policyTab })
+}
+
+// Inspect every fetch, including attempts outside todo-admin that the route mock rejects.
+function expectOnlyPolicyReads(since: number, count: number) {
+  const requests = vi.mocked(fetch).mock.calls.slice(since)
+  expect(requests).toHaveLength(count)
+  for (const [url, init] of requests) {
+    expect(url).toBe(prefix + 'poll-policy')
+    expect(init).toMatchObject({ method: 'POST', body: '{}', cache: 'no-store' })
+    expect(new Headers(init?.headers).get('content-type')).toBe('application/json')
+  }
+}
+
+it.each([
+  { enabled: true, state: '开启', method: '待办清单', configUrl: 'https://workflow.example/app-config' },
+  { enabled: false, state: '关闭', method: '原查询', configUrl: 'http://workflow.example:8080/app-config' },
+])('reads the saved $state policy only on its tab and links to the service rather than the embedding origin', async ({ enabled, state, method, configUrl }) => {
+  vi.stubGlobal('parent', { get location() { throw new DOMException('Cross-origin frame', 'SecurityError') } })
+  const calls = setup((op, body) => op === 'poll-policy' ? json({ enabled, configUrl }) : page(body.mode === 'orphan' ? [7] : [8]))
+  await screen.findByLabelText('选择卡 7')
+  click('待办补偿'); await screen.findByLabelText('选择卡 8')
+  expect(calls('search')).toEqual([{ mode: 'orphan' }, { mode: 'compensate' }])
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(screen.queryByRole('region', { name: policyTab })).not.toBeInTheDocument()
+
+  const region = openPolicy()
+  await waitFor(() => expect(region).toHaveTextContent(`全局已保存：${state}`))
+  expect(region).toBeVisible()
+  expect(region).not.toHaveTextContent(`全局已保存：${enabled ? '关闭' : '开启'}`)
+  expect(region).toHaveTextContent(method)
+  expect(region).toHaveTextContent('不代表所有实例都已生效')
+  const controls = within(region)
+  for (const role of ['switch', 'checkbox', 'radio', 'combobox', 'textbox', 'spinbutton']) {
+    expect(controls.queryByRole(role)).not.toBeInTheDocument()
+  }
+  expect(controls.queryByRole('button', { name: /保存|编辑|切换|启用|停用|开启|关闭|修改|提交/ })).not.toBeInTheDocument()
+  const link = controls.getByRole('link') as HTMLAnchorElement
+  expect(new URL(configUrl).origin).not.toBe(window.location.origin)
+  expect(link).toBeVisible()
+  expect(link).toHaveAttribute('href', configUrl)
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link.relList.contains('noopener')).toBe(true)
+  expect(link.relList.contains('noreferrer')).toBe(true)
+  expectOnlyPolicyReads(2, 1)
+})
+
+it.each([
+  { reason: 'relative path', fields: { configUrl: '/app-config' } },
+  { reason: 'malformed absolute URL', fields: { configUrl: 'https:///workflow.example/app-config' } },
+  { reason: 'scheme-relative URL', fields: { configUrl: '//workflow.example/app-config' } },
+  { reason: 'legacy relative configPath', fields: { configPath: '/app-config' } },
+  { reason: 'canonical URL in legacy configPath', fields: { configPath: 'https://workflow.example/app-config' } },
+  { reason: 'credentials', fields: { configUrl: 'https://user:pass@workflow.example/app-config' } },
+  { reason: 'query', fields: { configUrl: 'https://workflow.example/app-config?edit=true' } },
+  { reason: 'fragment', fields: { configUrl: 'https://workflow.example/app-config#edit' } },
+  { reason: 'another path', fields: { configUrl: 'https://workflow.example/admin/app-config' } },
+  { reason: 'trailing slash', fields: { configUrl: 'https://workflow.example/app-config/' } },
+  { reason: 'non-HTTP scheme', fields: { configUrl: 'ftp://workflow.example/app-config' } },
+  { reason: 'no editor', fields: { configUrl: null } },
+])('shows the saved policy without a configuration link for $reason', async ({ fields }) => {
+  setup(op => op === 'search' ? page([7]) : json({ enabled: true, ...fields }))
+  await screen.findByLabelText('选择卡 7')
+  const region = openPolicy()
+  await waitFor(() => expect(region).toHaveTextContent('全局已保存：开启'))
+  expect(within(region).queryByRole('link')).not.toBeInTheDocument()
+  expectOnlyPolicyReads(1, 1)
+})
+
+it.each([
+  { reason: 'HTTP failure', failure: () => json({ code: 'UNAVAILABLE' }, 503) },
+  { reason: 'missing enabled', failure: () => json({ configUrl: null }) },
+  { reason: 'string enabled', failure: () => json({ enabled: 'false', configUrl: null }) },
+  { reason: 'null enabled', failure: () => json({ enabled: null, configUrl: null }) },
+])('reports unknown, not off, on $reason; retry only rereads the policy', async ({ failure }) => {
+  let attempts = 0
+  setup(op => op === 'search' ? page([7]) : ++attempts === 1 ? failure() : json({ enabled: false, configUrl: null }))
+  await screen.findByLabelText('选择卡 7')
+  const region = openPolicy()
+  const retry = await within(region).findByRole('button', { name: '重试' })
+  expect(region).toHaveTextContent('状态未知')
+  expect(region).not.toHaveTextContent(/全局已保存：[开关]/)
+  expectOnlyPolicyReads(1, 1)
+  fireEvent.click(retry)
+  await waitFor(() => expect(region).toHaveTextContent('全局已保存：关闭'))
+  expect(region).not.toHaveTextContent('状态未知')
+  expectOnlyPolicyReads(1, 2)
+})
+
+it('keeps a policy failure out of both candidate queues', async () => {
+  const calls = setup((op, body) => op === 'poll-policy' ? json({}, 503) : page(body.mode === 'orphan' ? [7] : [8]))
+  await screen.findByLabelText('选择卡 7')
+  const region = openPolicy()
+  await waitFor(() => expect(region).toHaveTextContent('状态未知'))
+  for (const [tab, id, action] of [['待办补偿', 8, '预览补入'], ['缺流程清理', 7, '预览删除']] as const) {
+    click(tab)
+    const row = (await screen.findByRole('button', { name: `#${id}` })).closest('tr')!
+    expect(within(row).getByRole('button', { name: action })).toBeEnabled()
+    expect(screen.queryByText(/状态未知/)).not.toBeInTheDocument()
+  }
+  expect(calls('search')).toEqual([{ mode: 'orphan' }, { mode: 'compensate' }, { mode: 'orphan' }])
+  expect(calls('poll-policy')).toEqual([{}])
+  expect(fetch).toHaveBeenCalledTimes(4)
+})
+
+it('refreshes a saved off policy on demand and replaces it with the newly saved on policy', async () => {
+  const refreshed = deferred<Response>()
+  let reads = 0
+  setup(op => op === 'search' ? page([7]) : ++reads === 1
+    ? json({ enabled: false, configUrl: 'https://workflow.example/app-config' }) : refreshed.promise)
+  await screen.findByLabelText('选择卡 7')
+  vi.useFakeTimers()
+  try {
+    const panel = within(openPolicy())
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(panel.getByText('全局已保存：关闭')).toBeVisible()
+    await act(async () => { await vi.advanceTimersByTimeAsync(10 * 60_000) })
+    expectOnlyPolicyReads(1, 1)
+
+    const refresh = panel.getByRole('button', { name: '刷新状态' })
+    fireEvent.click(refresh)
+    expect(refresh).toBeDisabled()
+    expect(panel.queryByText('全局已保存：关闭')).not.toBeInTheDocument()
+    await act(async () => refreshed.resolve(json({ enabled: true, configUrl: null })))
+    expect(panel.getByText('全局已保存：开启')).toBeVisible()
+    expect(panel.queryByRole('link')).not.toBeInTheDocument()
+    expect(refresh).toBeEnabled()
+    expectOnlyPolicyReads(1, 2)
+  } finally { vi.useRealTimers() }
+})

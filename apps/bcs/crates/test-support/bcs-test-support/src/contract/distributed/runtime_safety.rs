@@ -108,6 +108,7 @@ pub fn output_projection_core_service_contract_tests(port: &dyn OutputProjection
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::InProgress,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(serde_json::json!("hello")),
         },

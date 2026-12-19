@@ -41,9 +41,8 @@ pub(super) enum Phase {
     #[serde(alias = "Selected", alias = "Released")]
     Created,
     Registered,
+    #[serde(alias = "ScopeIndexed", alias = "SessionIndexed")]
     SpecReady,
-    ScopeIndexed,
-    SessionIndexed,
     TaskReady,
 }
 

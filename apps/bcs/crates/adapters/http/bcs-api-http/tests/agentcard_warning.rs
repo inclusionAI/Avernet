@@ -129,7 +129,7 @@ async fn diagnostics_do_not_read_oversized_bodies_before_protocol_or_credential_
 async fn invalid_card_response_preserves_safe_validation_location_and_reason() {
     for (field, value, expected) in [
         ("name", json!(" "), "agent_card.name: name must contain 2 to 64 characters"),
-        ("description", json!(""), "agent_card.description: a non-empty string is required"),
+        ("description", json!(null), "agent_card.description: a string is required"),
         ("supportedInterfaces", json!([]), "agent_card.supportedInterfaces: a non-empty array is required"),
     ] {
         let mut invalid = card("Agent");

@@ -24,7 +24,6 @@ pub enum GatewayOperation {
     Get,
     Wait,
     Cancel,
-    List,
 }
 
 pub enum GatewayEvent<'a> {

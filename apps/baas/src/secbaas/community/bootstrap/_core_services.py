@@ -6,6 +6,15 @@ from secbaas.community.api.device_manage import (
     PaasServiceFacade as PaasServiceFacadeProtocol,
 )
 from secbaas.community.api.health_check.bot import BotHealthCheckerConfig
+from secbaas.community.core.service.a2a import (
+    A2aEventStore,
+    A2aGatewayService,
+    A2aRunDispatcher,
+    A2aRunExecutor,
+    A2aTaskEngine,
+    BotHttpA2aTargetResolver,
+    RequestExecutorRouter,
+)
 from secbaas.community.core.service.api_gateway import (
     DefaultAPIKeyService,
     DefaultAPIKeyValidator,
@@ -243,6 +252,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
     # Provided by ApplicationContainer (cross-container wiring)
     secret_plugin = providers.Dependency()
     changeflow_plugin = providers.Dependency()
+    a2a_gateway_plugin = providers.Dependency()
     bot_repo = providers.Dependency()
     device_repo = providers.Dependency()
     auth_plugin = providers.Dependency()
@@ -776,6 +786,59 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         inner=serializing_executor,
         run_repository=bot_run_repository,
     )
+    # ── Generic A2A gateway providers ──────────────────────────────────────
+
+    a2a_target_resolver = providers.Singleton(
+        BotHttpA2aTargetResolver,
+        binding_resolver=bot_binding_resolver,
+        http_resolver=bot_http_conn_info_dispatcher,
+        config=baas_bot_service_config,
+    )
+
+    a2a_gateway_service = providers.Singleton(
+        A2aGatewayService,
+        plugin=a2a_gateway_plugin,
+        target_resolver=a2a_target_resolver,
+    )
+    a2a_event_store = providers.Singleton(
+        A2aEventStore,
+        chunk_repository=bot_run_queue_chunk_repository,
+        cache_plugin=cache_plugin,
+    )
+    a2a_run_dispatcher = providers.Singleton(
+        A2aRunDispatcher,
+        run_repository=bot_run_repository,
+        queue_repository=bot_run_queue_repository,
+        event_store=a2a_event_store,
+    )
+    a2a_task_engine = providers.Singleton(
+        A2aTaskEngine,
+        run_repository=bot_run_repository,
+        queue_repository=bot_run_queue_repository,
+        event_store=a2a_event_store,
+    )
+
+    a2a_run_executor = providers.Singleton(
+        A2aRunExecutor,
+        run_repository=bot_run_repository,
+        gateway_service=a2a_gateway_service,
+        event_store=a2a_event_store,
+    )
+    a2a_serializing_executor = providers.Singleton(
+        SerializingExecutor,
+        inner=a2a_run_executor,
+        lock_service=distributed_lock_service,
+    )
+    a2a_result_guard_executor = providers.Singleton(
+        ResultGuardExecutor,
+        inner=a2a_serializing_executor,
+        run_repository=bot_run_repository,
+    )
+    request_executor_router = providers.Singleton(
+        RequestExecutorRouter,
+        message_executor=result_guard_executor,
+        a2a_executor=a2a_result_guard_executor,
+    )
 
     bot_request_worker_config = providers.Singleton(
         BotRequestWorkerConfig,
@@ -796,7 +859,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         BotRequestWorker,
         queue_repository=bot_run_queue_repository,
         qpm_manager=bot_qpm_manager,
-        executor=result_guard_executor,
+        executor=request_executor_router,
         run_repository=bot_run_repository,
         post_run_callback_factories=providers.Dict(
             {

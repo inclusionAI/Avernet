@@ -1,6 +1,7 @@
 //! V1 A2A registration and Card management. BCS validates Provider-admin credentials;
 //! the remote Agent's A2A protocol is not served by this adapter.
 mod management;
+mod backfill;
 mod transport;
 
 use super::common::ApiState;
@@ -12,6 +13,8 @@ use axum::{
 };
 use bcs_service_api::application::v1::{ApplicationError, a2a::A2aService};
 use std::sync::Arc;
+
+pub(super) fn provider_bot_router() -> Router<ApiState> { backfill::router() }
 
 pub fn router() -> Router<ApiState> {
     Router::new()

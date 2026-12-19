@@ -188,6 +188,9 @@ class TaskDispatcher:
                 "allowed_run_modes": list(
                     TaskRuntimeProfile.run_modes_from_graph(node.node_run_graph)
                 ),
+                "task_loop_candidate_paths": node.run_info.extend_props.get(
+                    "task_loop_candidate_paths"
+                ),
             }
         )
         if not formation.extend_props["relay_token"]:

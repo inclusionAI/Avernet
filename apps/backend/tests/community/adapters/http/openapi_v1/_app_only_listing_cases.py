@@ -289,4 +289,11 @@ _UNGRANTED_APP_CASES = {
         ),
         "assert_starved": lambda response: response.status_code == 404,
     },
+    ("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/open"): {
+        "request": lambda client: client.post(
+            "/openapi/v1/bots/work-order-notifications/1/open",
+            json={"source": "inbox", "target_id": "missing-todo"},
+        ),
+        "assert_starved": lambda response: response.status_code == 404,
+    },
 }

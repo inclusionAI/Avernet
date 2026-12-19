@@ -23,6 +23,12 @@ beforeEach(async () => {
   await db.exec('CREATE TABLE insight_monitoring_diagnose(event_id TEXT PRIMARY KEY, self_healing_results TEXT)');
 });
 afterEach(async () => { vi.restoreAllMocks(); await db.close(); });
+it('keeps the original recovery summary when a newer repair shares the Bot and event', async () => {
+  await task('original', { judgment: { effect: 'recovered' }, artifactStorage: 1 });
+  await task('other', { judgment: { effect: 'not_recovered' }, artifactStorage: 1 });
+  await db.exec("UPDATE ce_tasks SET task_type = 'runtime_repair' WHERE task_id = 'other'");
+  expect(await read()).toMatchObject({ taskId: 'original', effect: 'recovered' });
+});
 it('requires both storage and task visibility; matches the OC runtime owner, environment and original event', async () => {
   const oc = { ...event, engine: 'OC', schemaVersion: DIAGNOSIS_V4_VERSION, runtimeIdentity: { BOT_ID: event.botId, OWNER_ID: 'runtime-owner' } } as DiagnosisEvent;
   const r = { ...request, target: { ...target, engine: 'OC', entity_id: 'runtime-owner' } };

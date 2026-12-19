@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bcs_fuse_client::{CardResourceType, CardWriteRequest, FuseClient};
 use bcs_service_api::lifecycle::{LifecycleError, ServiceLifecycle};
-use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::A2aBotRepoPort};
+use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::{A2aCatalogRepoPort, CatalogCardSnapshot}};
 use bcs_service_api::{ActorKind, BotControlPlaneRecord, BotControlPlaneRepoPort, GroupCoreService, GroupKind, GroupStrategy, UserVisibility};
 use bcs_service_api::types::{GroupCardSnapshot, a2a_card_projection::{project_agent_card_capabilities, ProjectedAgentCardCapabilities}};
 use serde_json::{Value, json};
@@ -128,6 +128,16 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     }))
 }
 
+fn agent_catalog_card(bot: &BotControlPlaneRecord, snapshot: Option<&CatalogCardSnapshot>) -> Result<Option<CardWriteRequest>, String> {
+    let mut published = agent_card(bot, snapshot.and_then(|snapshot| snapshot.agent_card.as_ref()))?;
+    if let (Some(payload), Some(snapshot)) = (&mut published, snapshot) {
+        let mut labels = snapshot.catalog_labels.as_map().clone();
+        labels.extend(payload.labels.clone()); // Current control-plane system labels win.
+        payload.labels = labels;
+    }
+    Ok(published)
+}
+
 pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, String> {
     if group.group_kind != GroupKind::Normal || group.visibility != "public"
         || group.record_status != "active"
@@ -148,7 +158,7 @@ pub struct FuseCardSyncLifecycle {
     queue: Arc<CardChangeQueue>,
     client: Arc<FuseClient>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
-    cards: Option<Arc<dyn A2aBotRepoPort>>,
+    cards: Option<Arc<dyn A2aCatalogRepoPort>>,
     groups: Arc<dyn GroupCoreService>,
     env: String,
     retry_delay: Duration,
@@ -158,7 +168,7 @@ pub struct FuseCardSyncLifecycle {
 impl FuseCardSyncLifecycle {
     pub fn new(
         queue: Arc<CardChangeQueue>, client: Arc<FuseClient>,
-        bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aBotRepoPort>>,
+        bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aCatalogRepoPort>>,
         groups: Arc<dyn GroupCoreService>, env: String, retry_base_ms: u64,
     ) -> Self {
         Self { queue, client, bots, cards, groups, env,
@@ -169,22 +179,29 @@ impl FuseCardSyncLifecycle {
 
 async fn publish(
     client: &FuseClient, bots: &dyn BotControlPlaneRepoPort,
-    cards: Option<&dyn A2aBotRepoPort>, groups: &dyn GroupCoreService,
+    cards: Option<&dyn A2aCatalogRepoPort>, groups: &dyn GroupCoreService,
     env: &str, resource: &Resource,
 ) -> Result<(), String> {
     let (id, card) = match resource {
         Resource::Agent(id) => {
             let bot = bots.get_control_plane(id, env).await.map_err(|e| e.to_string())?;
-            let card = match (bot.as_ref(), cards) {
-                (Some(_), Some(cards)) => cards.get(id).await.map_err(|e| e.to_string())?,
-                (Some(_), None) | (None, _) => None,
+            // Human and absent (including soft-deleted) Bots must be removed
+            // without reading stale or malformed Card/label columns.
+            let published = match bot.as_ref() {
+                None | Some(BotControlPlaneRecord { kind: ActorKind::Human, .. }) => None,
+                Some(bot) => {
+                    let snapshot = match cards {
+                        Some(cards) => cards.catalog_snapshot(id).await.map_err(|e| e.to_string())?,
+                        None => None,
+                    };
+                    match (cards, snapshot.as_ref()) {
+                        // A control-plane read can race a soft delete. A missing
+                        // live Card row then means DELETE, not an unlabelled PUT.
+                        (Some(_), None) => None,
+                        _ => agent_catalog_card(bot, snapshot.as_ref())?,
+                    }
+                }
             };
-            let mut published = bot.as_ref().map_or(Ok(None), |bot| agent_card(bot, card.as_ref().map(|record|&record.agent_card)))?;
-            if let (Some(payload),Some(record))=(&mut published,&card) {
-                let mut labels=record.catalog_labels.as_map().clone();
-                labels.extend(payload.labels.clone());
-                payload.labels=labels;
-            }
             (id, published)
         }
         Resource::Group(id) => (id, groups.read_card_snapshot(id).await.map_err(|e| e.to_string())?
@@ -265,13 +282,16 @@ mod tests {
         assert_eq!(fuse_card.card["domains"], json!(["invoicing"]));
         for visibility in ["public", "protected", "private"] {
             for user_visibility in [UserVisibility::Public, UserVisibility::Protected, UserVisibility::Private] {
-                bot.visibility = visibility.into();
-                bot.user_visibility = user_visibility;
-                let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
-                assert_eq!(card["labels"]["visibility"], json!([visibility]));
-                assert_eq!(card["labels"]["status"], json!(["hidden"]));
-                assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
-                assert_eq!(card["labels"].as_object().unwrap().len(), 3);
+                for (status, status_label) in [(ActorStatus::Online, "online"), (ActorStatus::Hidden, "hidden")] {
+                    bot.visibility = visibility.into();
+                    bot.user_visibility = user_visibility;
+                    bot.status = status;
+                    let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
+                    assert_eq!(card["labels"]["visibility"], json!([visibility]));
+                    assert_eq!(card["labels"]["status"], json!([status_label]));
+                    assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
+                    assert_eq!(card["labels"].as_object().unwrap().len(), 3);
+                }
             }
         }
         bot.kind = ActorKind::Human;
@@ -325,7 +345,7 @@ mod tests {
             "capabilities": {"streaming": true},
             "defaultInputModes": ["text/plain"],
             "defaultOutputModes": ["text/plain"],
-            "supportedInterfaces": [{"url": "https://example.org/agent", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"}],
+            "supportedInterfaces": [{"url": "https://example.org/agent", "protocolBinding": "JSONRPC", "protocolVersion": "1.0", "tenant": "default:39464"}],
             "skills": [{"id": "orders", "name": "Orders", "description": "Order queries", "tags": ["orders", "billing"]}],
             "domains": ["billing"],
             "scopes": ["orders:read"],
@@ -354,6 +374,68 @@ mod tests {
     }
 
     #[test]
+    fn catalog_snapshot_preserves_labels_for_plain_and_complete_cards() {
+        use bcs_service_api::types::catalog_labels::CatalogLabels;
+        let bot = BotControlPlaneRecord {
+            bot_id: "plain".into(), name: "Catalog Bot".into(), visibility: "protected".into(),
+            descriptor: BotControlPlaneDescriptor {
+                summary: "Legacy summary".into(), domains: vec![], skills: vec![], scopes: vec![],
+            }, env: "local".into(), created_by: None, kind: ActorKind::Bot, status: ActorStatus::Hidden,
+            agent_code: None, task_claim_mode: false, task_dream_mode: false,
+            created_at: 0, updated_at: 0, user_visibility: UserVisibility::Private,
+            friend_ext: Default::default(), friend_check_in_strategy: Default::default(),
+        };
+        let labels = CatalogLabels::from_storage(Some(r#"{"stage":["trial"],"audience":["staff"]}"#)).unwrap();
+        let snapshot = CatalogCardSnapshot { agent_card: None, catalog_labels: labels };
+        let plain = agent_catalog_card(&bot, Some(&snapshot)).unwrap().unwrap();
+        assert_eq!(plain.card["description"], "Legacy summary");
+        assert_eq!(plain.labels.get("stage"), Some(&vec!["trial".into()]));
+        assert_eq!(plain.labels.get("audience"), Some(&vec!["staff".into()]));
+        assert_eq!(plain.labels.get("status"), Some(&vec!["hidden".into()]));
+        assert_eq!(plain.labels.get("visibility"), Some(&vec!["protected".into()]));
+        assert_eq!(plain.labels.get("user_visibility"), Some(&vec!["private".into()]));
+        assert_eq!(plain.labels.len(), 5);
+
+        let complete = json!({"name":"original", "description":"from Card", "version":"1.0.0",
+            "supportedInterfaces":[{"protocolBinding":"JSONRPC", "tenant":"plain"}],
+            "capabilities":{"streaming":true}});
+        let snapshot = CatalogCardSnapshot { agent_card: Some(complete.clone()), ..snapshot };
+        let published = agent_catalog_card(&bot, Some(&snapshot)).unwrap().unwrap();
+        let mut expected = complete;
+        expected["name"] = json!("Catalog Bot");
+        assert_eq!(published.card, expected);
+        assert_eq!(published.labels, plain.labels);
+    }
+
+    #[test]
+    fn control_plane_labels_remain_authoritative() {
+        use bcs_service_api::types::catalog_labels::CatalogLabels;
+        let bot = BotControlPlaneRecord {
+            bot_id: "plain".into(), name: "Catalog Bot".into(), visibility: "public".into(),
+            descriptor: BotControlPlaneDescriptor { summary: String::new(), domains: vec![], skills: vec![], scopes: vec![] },
+            env: "local".into(), created_by: None,
+            kind: ActorKind::Bot, status: ActorStatus::Online, agent_code: None,
+            task_claim_mode: false, task_dream_mode: false, created_at: 0, updated_at: 0,
+            user_visibility: UserVisibility::Protected, friend_ext: Default::default(),
+            friend_check_in_strategy: Default::default(),
+        };
+        // Normalized persisted labels prohibit reserved keys; exercise merge
+        // precedence directly to protect against a future storage-policy change.
+        let mut merged = [
+            ("status".to_string(), vec!["stale".to_string()]),
+            ("visibility".to_string(), vec!["stale".to_string()]),
+            ("user_visibility".to_string(), vec!["stale".to_string()]),
+        ].into_iter().collect::<std::collections::BTreeMap<_, _>>();
+        let current = agent_catalog_card(&bot, Some(&CatalogCardSnapshot {
+            agent_card: None, catalog_labels: CatalogLabels::default(),
+        })).unwrap().unwrap();
+        merged.extend(current.labels);
+        assert_eq!(merged.get("status"), Some(&vec!["online".into()]));
+        assert_eq!(merged.get("visibility"), Some(&vec!["public".into()]));
+        assert_eq!(merged.get("user_visibility"), Some(&vec!["protected".into()]));
+    }
+
+    #[test]
     fn changes_coalesce_and_failed_batches_do_not_starve_later_ids() {
         let queue = CardChangeQueue::default();
         for id in 0..105 { queue.agent_changed(&format!("bot-{id}")); }
@@ -377,3 +459,7 @@ mod tests {
         assert_eq!(queue.take_batch(), vec![(Resource::Agent("agent".into()), 0)]);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/card_sync_worker.rs"]
+mod worker_tests;

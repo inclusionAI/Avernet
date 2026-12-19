@@ -52,6 +52,9 @@ Spec: `apps/backend/specs/2026-10-21-acli-cli-operations/spec.md` (builds on
   to a JSON array of catalog entries, or use the existing
   `user_config.acli_market.search_url` search when no file is configured.
   `AcliMarketSearch` also serves the internal ACLI list and install metadata.
+- **Legacy clients.** The deprecated `.../clis/availability` route always returns
+  `visible: true` to authenticated callers. Clients display CLI entries directly.
+  Bot and SkillSet authorization and Passport scopes still apply.
 
 ## Context Boundary
 

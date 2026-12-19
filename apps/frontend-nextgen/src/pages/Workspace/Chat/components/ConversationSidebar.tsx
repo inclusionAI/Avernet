@@ -114,7 +114,7 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto bg-muted/20">
+      <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto [--conversation-list-bg:color-mix(in_srgb,hsl(var(--muted))_36%,hsl(var(--background)))] bg-[var(--conversation-list-bg)]">
         <div className="sticky top-0 z-20 bg-muted/20 pt-2 backdrop-blur-sm">
           {/* 搜索框（dmore DOM 实测）：h32 rx8 白底 + 1px #E4E4E7 边框 + #A1A1AA 放大镜 + #B9BEC5 占位/文字 12px。
               pt-2 / pb-2 呼吸（2026-10-22 体验精修）：行间铅线拆除改为留白分组后，

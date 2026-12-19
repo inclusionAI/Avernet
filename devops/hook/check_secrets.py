@@ -88,6 +88,7 @@ NON_SECRET_VALUE_RE = re.compile(
 
 # These values name entries in the existing secret resolver, not credentials.
 SECRET_REFERENCE_RE = re.compile(r"^other_manual_agentclaw_[a-z0-9_]+$")
+SECRET_REFERENCE_NAMES = frozenset({"other_manual_secbaas_bcn_to_provider_token"})
 # The adapter maps this public protocol label to senderId=agentswarm and
 # msgType=tcApp2a; it is not a certified token. Keep this exact, not prefix-wide.
 PUBLIC_PROTOCOL_LABELS = frozenset({"OPEN_API:app:agentswarm"})
@@ -115,7 +116,8 @@ def _looks_like_plaintext_value(value: str) -> bool:
     if any(char.isspace() for char in value):
         return False
     if (value in PUBLIC_PROTOCOL_LABELS or len(value) < 12 or PLACEHOLDER_RE.fullmatch(value)
-            or NON_SECRET_VALUE_RE.fullmatch(value) or SECRET_REFERENCE_RE.fullmatch(value)):
+            or NON_SECRET_VALUE_RE.fullmatch(value) or SECRET_REFERENCE_RE.fullmatch(value)
+            or value in SECRET_REFERENCE_NAMES):
         return False
     # A high-entropy value is a strong signal. Password/secret assignments are
     # also suspicious at a lower threshold because human-generated secrets can
@@ -331,6 +333,8 @@ def _python_reference_is_safe(
             return safe(value.left) and safe(value.right)
         if isinstance(value, ast.BoolOp):
             return all(safe(item) for item in value.values)
+        if isinstance(value, ast.Compare):
+            return safe(value.left) and all(safe(item) for item in value.comparators)
         if isinstance(value, ast.IfExp):
             return safe(value.test) and safe(value.body) and safe(value.orelse)
         if isinstance(value, ast.JoinedStr):
@@ -390,8 +394,11 @@ def _python_reference_is_safe(
             if not isinstance(item, ast.Dict):
                 continue
             for key, value in zip(item.keys, item.values):
-                if (isinstance(key, ast.Constant) and isinstance(key.value, str)
-                        and PYTHON_FIELD_NAME_RE.fullmatch(key.value)
+                field_reference = isinstance(key, ast.Name) or (
+                    isinstance(key, ast.Constant) and isinstance(key.value, str)
+                    and PYTHON_FIELD_NAME_RE.fullmatch(key.value)
+                )
+                if (field_reference
                         and key.lineno == key.end_lineno == 1
                         and key.col_offset <= column <= key.end_col_offset
                         and safe(value)):

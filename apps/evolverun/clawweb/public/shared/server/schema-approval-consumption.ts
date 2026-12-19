@@ -31,3 +31,17 @@ export const approvalConsumptionMigrations: readonly Migration[] = [{
     }
   },
 }];
+
+/** Only the self-managed SQLite bootstrap provisions this projection. External
+ * schemas (including managed MySQL) supply their own table and indexes. */
+export const sqliteApprovalReadyDdl = `
+  CREATE TABLE IF NOT EXISTS approval_ready_index (
+    card_id INTEGER PRIMARY KEY,
+    origin_bot_id TEXT,
+    resolved_at INTEGER,
+    gmt_create INTEGER NOT NULL DEFAULT (unixepoch()),
+    gmt_modify INTEGER NOT NULL DEFAULT (unixepoch())
+  ) STRICT;
+  CREATE INDEX IF NOT EXISTS idx_approval_ready_bot ON approval_ready_index (origin_bot_id, resolved_at, card_id);
+  CREATE INDEX IF NOT EXISTS idx_approval_ready_order ON approval_ready_index (resolved_at, card_id);
+`;

@@ -78,9 +78,6 @@ impl DistGatewayCoreService for AlwaysGap {
         self.follows.fetch_add(1, Ordering::SeqCst);
         futures::stream::iter([Ok(CoreFollowItem::Gap)]).boxed()
     }
-    async fn list_tasks(&self, _: &TaskScope, _: CoreTaskQuery) -> Result<CoreTaskPage, DistGatewayCoreError> {
-        Err(DistGatewayCoreError::NotFound)
-    }
 }
 
 struct NoGroups;

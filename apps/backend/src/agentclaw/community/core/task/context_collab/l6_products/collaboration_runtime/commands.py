@@ -7,9 +7,66 @@ from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
+from .task_validation import validate_task_transition, validate_finish_evidence
 from .program import digest
 from .proposals import validate_stage_proposal
-from .interpreter import tick, new_task, reserve_dispatch, FINAL
+from .interpreter import tick, new_task, reserve_dispatch, relay_budget, FINAL
+
+_ROUTELESS_SETTLEMENT_FIELDS = {
+    "attempt_id",
+    "bot",
+    "operation_id",
+}
+_ROUTELESS_SETTLEMENT_LIMIT = 100
+
+
+def _routeless_settlements(instruction):
+    value = instruction["settle_routeless"]
+    if type(value) is not list or not 1 <= len(value) <= _ROUTELESS_SETTLEMENT_LIMIT:
+        raise Invalid("routeless stop settlement list is empty or too large")
+    for settlement in value:
+        if (
+            type(settlement) is not dict
+            or set(settlement) != _ROUTELESS_SETTLEMENT_FIELDS
+        ):
+            raise Invalid("invalid routeless stop settlement fields")
+        if any(
+            type(settlement[field]) is not str or not settlement[field].strip()
+            for field in _ROUTELESS_SETTLEMENT_FIELDS
+        ):
+            raise Invalid("routeless stop settlement requires exact identifiers")
+
+
+def _settle_routeless_stops(state, settlements):
+    for settlement in settlements:
+        dispatch = state.dispatches.get(settlement["attempt_id"])
+        if dispatch is None or dispatch["status"] != "CANCEL_PENDING":
+            raise Invalid(
+                "routeless stop settlement requires a cancellation-pending Task"
+            )
+        if settlement["bot"] not in dispatch["members"]:
+            raise Invalid("routeless stop settlement names an unassigned member")
+        member = dispatch["members"][settlement["bot"]]
+        if member.get("route") is not None or member["status"] != "UNKNOWN":
+            raise Invalid(
+                "routeless stop settlement requires an unresolved routeless delivery"
+            )
+        if member["operation_id"] != settlement["operation_id"]:
+            raise Invalid("routeless stop settlement operation does not match")
+        member["status"] = "CANCELLED"
+        member["stop_settlement"] = "HUMAN_SETTLED"
+        state.journal.append(
+            {
+                "kind": "routeless_stop_settled",
+                "attempt_id": dispatch["dispatch_id"],
+                "bot": settlement["bot"],
+                "operation_id": settlement["operation_id"],
+            }
+        )
+        if all(
+            value["status"] == "CANCELLED" for value in dispatch["members"].values()
+        ):
+            dispatch["status"] = "CANCELLED"
 
 
 def _active(state, task_id, attempt_id, actor):
@@ -30,8 +87,27 @@ def _active(state, task_id, attempt_id, actor):
     return task, dispatch, stage, current
 
 
+def _accepted(task):
+    return [
+        {
+            "condition": condition,
+            "passed": True,
+            "reason": "deterministic artifact evidence accepted",
+        }
+        for condition in task["spec"]["acceptance"]
+    ]
+
+
 def command(
-    state, actor, request_id, task_id, attempt_id, event, payload, *, verified=False
+    state,
+    actor,
+    request_id,
+    task_id,
+    attempt_id,
+    event,
+    payload,
+    *,
+    evidence_valid=False,
 ):
     if type(request_id) is not str or not 0 < len(request_id) <= 128:
         raise Invalid("task command requires bounded request_id")
@@ -43,6 +119,10 @@ def command(
         if receipt["fingerprint"] != fingerprint:
             raise Conflict("task command receipt conflict")
         return receipt["result"]
+    if current:
+        validate_task_transition(state, task, stage, event)
+        if event == "propose_finish":
+            validate_finish_evidence(payload)
     if not current:
         result = {"accepted": False, "late": True}
         state.journal.append(
@@ -63,10 +143,17 @@ def command(
         proposal = deepcopy(payload)
         proposal["kind"] = "finish" if event == "propose_finish" else "next"
         if proposal["kind"] == "finish" and (
-            not verified or not proposal.get("evidence_refs")
+            not evidence_valid or not proposal.get("evidence_refs")
         ):
-            raise Invalid("finish requires trusted overall evidence validation")
+            raise Invalid("finish requires recorded overall artifact evidence")
         if proposal["kind"] == "next":
+            stage, maximum = relay_budget(state, task["spec"]) or (None, None)
+            if stage is None:
+                raise Invalid("relay task has no resolvable stage budget")
+            if stage >= maximum:
+                raise Invalid(
+                    "relay stage budget exhausted; submit propose_finish with recorded evidence"
+                )
             validate_stage_proposal(proposal, {"single", "open"})
         task["proposal"] = proposal
         result = {"accepted": True}
@@ -74,10 +161,10 @@ def command(
         if (
             dispatch["status"] != "RUNNING"
             or task["status"] != "RUNNING"
-            or not verified
+            or not evidence_valid
         ):
             raise Conflict(
-                "completion requires active delivery and trusted verification"
+                "completion requires active delivery and recorded artifact evidence"
             )
         artifacts = payload.get("artifacts")
         if (
@@ -100,6 +187,33 @@ def command(
         task["status"] = dispatch["status"] = stage["status"] = (
             "AWAITING_REVIEW" if task["spec"]["need_manual_review"] else "SUCCEEDED"
         )
+        stage["artifacts"] = deepcopy(task["artifacts"])
+        if task["status"] == "SUCCEEDED":
+            stage["acceptances"] = _accepted(task)
+        result = {"accepted": True, "status": task["status"]}
+    elif event == "report_blocked":
+        reason = payload.get("reason")
+        if (
+            set(payload) != {"reason"}
+            or type(reason) is not str
+            or not reason.strip()
+            or len(reason) > 4096
+            or task["status"] != "RUNNING"
+            or dispatch["status"] not in {"RUNNING", "SENDING"}
+        ):
+            raise Invalid(
+                "blocked report requires an active execution and bounded reason"
+            )
+        if (
+            task["spec"]["stage_mode"] == "group"
+            and actor.actor.principal_id != task["spec"]["roster"][0]
+        ):
+            raise Forbidden(
+                "only frozen group coordinator may report blocked execution"
+            )
+        task["revision"] += 1
+        task["status"] = stage["status"] = "RUN_BLOCKED"
+        stage["error_msg"] = reason
         result = {"accepted": True, "status": task["status"]}
     elif event == "report_error":
         if (
@@ -166,6 +280,8 @@ def approve(state, stage_id, review_id, actor):
     }:
         raise Conflict("review does not target an active review gate")
     task["status"] = stage["status"] = "SUCCEEDED"
+    stage["artifacts"] = deepcopy(task["artifacts"])
+    stage["acceptances"] = _accepted(task)
     state.dispatches[task["accepted_dispatch_id"]]["status"] = "SUCCEEDED"
     task["revision"] += 1
     result = {"stage_rollout_id": stage_id, "revision": state.collet["revision"] + 1}
@@ -192,17 +308,35 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         if kind == "stage"
         else {"kind", "objective"}
         if kind == "rollout"
+        else {"kind", "settle_routeless"}
+        if kind == "stop"
         else {"kind"}
     )
     if set(instruction) - fields:
         raise Invalid("unknown interaction command fields")
     if kind not in {"rollout", "stage", "stop", "noop"}:
         raise Invalid("invalid typed interaction command")
+    if "task_recruitment" in state.snapshot:
+        if kind == "rollout":
+            raise Invalid("scoped recruitment does not support whole rollout replacement")
+        # Trusted ingress cannot distinguish automatic from manual revisions.
+        # Count accepted revisions only, after the idempotent replay check.
+        if kind == "stage" and (
+            state.collet["stopped"]
+            or any(
+                isinstance(receipt.get("result"), dict)
+                and receipt["result"].get("type") == "RE_DO"
+                for receipt in state.receipts.values()
+            )
+        ):
+            raise Invalid("task revision is unavailable or exhausted")
     if kind in {"rollout", "stage"} and (
         type(instruction.get("objective")) is not str
         or not instruction["objective"].strip()
     ):
         raise Invalid("intervention requires a nonempty objective")
+    if kind == "stop" and "settle_routeless" in instruction:
+        _routeless_settlements(instruction)
     if kind == "rollout":
         if (
             len(state.rollouts)
@@ -349,6 +483,9 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         for name, record in state.invocations.items():
             if name.startswith(prefixes):
                 record["status"] = "SUPERSEDED"
+    if kind == "stop" and "settle_routeless" in instruction:
+        _settle_routeless_stops(state, instruction["settle_routeless"])
+
     result = {
         "type": "SHUTDOWN"
         if kind == "stop"

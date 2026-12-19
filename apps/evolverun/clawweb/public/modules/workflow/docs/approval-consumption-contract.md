@@ -65,27 +65,52 @@ This patch does not change that middleware or verify production configuration.
 ## Resolved query
 
 `GET /approval-cards/resolved` retains the existing response envelope and optional
-`botId`/`limit` parameters. With or without `botId`, a card is eligible only when:
+`botId`/`limit` parameters. Omit `limit` for 50 cards; for clients compatible
+with both switch settings, send one decimal integer from 1 through 200.
 
-- its decision is `approved` or `rejected`;
-- its original delivery mode is `card-web`;
-- `processed_at` is null; and
-- its associated run is not in a confirmed terminal state: `succeeded`, `failed`,
-  `cancelled`, `canceled`, or `completed`.
+- **OFF** preserves the legacy query and limit parsing. It uses the legacy left
+  join and its terminal-status filter, does not require a matching run or an
+  empty `completed_at`, and orders by descending `resolved_at`.
+- **ON** selects the ready index for both Bot-scoped and unscoped polls. It
+  rejects invalid or repeated limits with HTTP 400 without reading either
+  source. It requires a matching run with `completed_at` null and a nonterminal
+  status (`succeeded`, `failed`, `cancelled`, `canceled`, and `completed` are
+  terminal, after trimming and case normalization). It orders by descending
+  `resolved_at`, breaking ties by descending card ID. The application switch directly selects
+  this reader without checking a migration marker or inspecting database objects.
+  An empty index is a successful empty response. A failed index read returns
+  retryable HTTP 503, never the legacy query or an invented empty list.
 
-Missing run metadata, a null run status, and unknown or active statuses (including
-`waiting`, `running`, and `blocked`) remain eligible. With `botId`, match the exact
-Bot ID or its literal `<botId>:` prefix; `%`, `_`, and `!` in a Bot ID are escaped,
-not interpreted as SQL wildcards. Null or empty origin metadata retains historical
-compatibility. Omitting `botId` preserves cross-Bot polling, not terminal-history
-or already-consumed delivery. A missing local owner, a temporary readiness
-failure, or a failed callback is **not** evidence of consumption and must not
-set `processed_at`.
+Both readers select unconsumed (`processed_at` null) `card-web` approvals whose
+status is `approved` or `rejected`. With `botId`, both match the exact Bot ID or
+its literal `<botId>:` prefix; `%`, `_`, and `!` are escaped. Null or empty origin
+metadata remains compatible. Omitting `botId` preserves cross-Bot polling.
+Terminal filtering does not change card state; when an unconsumed run is
+explicitly reopened and meets its reader's eligibility rules, the card can be
+delivered again. A missing local owner, readiness failure, or failed callback
+is not evidence of consumption and must not set `processed_at`.
 
-Terminal filtering is non-destructive: it does not delete cards, change their
-decisions or delivery modes, or mark them consumed. If an unconsumed run is
-explicitly reopened and returns to an active state, its card becomes eligible
-again. Already-consumed card IDs stay consumed; a new approval uses a new card.
+The sole switch is the canonical `approvalReadyPolling` row in `cm_app_config`.
+Only an enabled row containing the direct YAML boolean `true` selects ON.
+A missing, disabled, invalid, or false row is OFF once successfully read.
+Until its first successful config read, the instance returns retryable 503
+without using either reader. Later failures preserve the last confirmed
+setting. See [configuration, reconciliation, pre-production verification and
+rollback](approval-ready-rollout.md).
+
+## Application-maintained ready index
+
+The switch selects a **reader**, not a writer. Both settings require the same
+transactional `approval_ready_index` table for ClawWeb writes. The final vote
+and index update share a transaction. A run registration, settlement, removal,
+reopening or owner transfer reconciles eligible outstanding cards for that run.
+The vote API rejects IDs that are not positive safe integers before writing;
+offline reconciliation uses exact decimal strings for signed BIGINT keys.
+Only the card key, parent owner and resolution time are projected. Polling never
+repairs history. The read path checks candidate details and active parents by
+key; it cannot detect an eligible card missing from the index. Retire old or
+bypassing writers, repair history and compare with the ON eligibility rules
+before switching. An independent direct-DB deployment is outside this contract.
 
 ## Acknowledgement
 
@@ -138,7 +163,10 @@ failure/retry limit (including three failed callbacks), a missing owner, a
 readiness failure, or an unverified continuation. The server trusts this explicit
 assertion; it cannot prove those client-side conditions from the ACK alone.
 
-The first successful explicit ACK persists `processed_at` as Unix seconds.
+A Bot can receive a card before the run disappears and acknowledge it afterwards. ACK eligibility is checked against the existing card, not the current parent: a late `{}` does not write, and a late authenticated `{ "consumed": true }` records the already completed work. Neither response recreates the run or makes an orphan eligible for another poll.
+
+The first successful explicit ACK persists `processed_at` as Unix seconds and
+removes the indexed card in the same transaction. Failure rolls back both.
 Repeated explicit ACKs succeed without changing that first timestamp, including
 when a MySQL update reports zero changed rows. Approval status, reviewers,
 comment, resolution timestamp, and delivery mode remain available for audit and
@@ -154,6 +182,11 @@ redelivery; this change does not add a distributed callback claim or an
 exactly-once side effect guarantee.
 
 ## Schema and rollout
+
+For self-managed SQLite, ClawWeb provisions the index during initialization,
+without a version marker. External schemas must supply the table and write
+permissions **before deployment**, even when polling is OFF. See the
+[rollout procedure](approval-ready-rollout.md) for prerequisites and rollback.
 
 Migration **159** adds nullable `approval_cards.processed_at` and a polling index.
 Existing cards default to null. Do not backfill consumption from `gmt_modified`,

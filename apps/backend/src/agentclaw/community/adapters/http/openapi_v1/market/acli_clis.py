@@ -25,7 +25,6 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.api.cli_market_service import CliMarketServiceProtocol
 from agentclaw.community.di import Injected
-from agentclaw.community.di.managed_cli_config import ManagedCliConfig
 from agentclaw.community.utils.cli_catalog import CLI_CODE_MAX_LENGTH, CLI_CODE_PATTERN
 
 router = APIRouter(
@@ -85,15 +84,15 @@ class ManagedCliAvailability(BaseModel):
 
 @router.get(
     "/clis/availability",
+    deprecated=True,
     response_model=Envelope[ManagedCliAvailability],
     dependencies=[Depends(require_market_cli_caller)],
 )
 async def get_managed_cli_availability(
     request: Request,
-    config: Annotated[ManagedCliConfig, Injected(ManagedCliConfig)],
 ) -> Envelope[ManagedCliAvailability]:
-    """Report whether clients should display the Market CLI UI."""
-    return envelope(ManagedCliAvailability(visible=config.enabled), request)
+    """Always return visible=true for authenticated legacy clients."""
+    return envelope(ManagedCliAvailability(visible=True), request)
 
 
 @router.get(

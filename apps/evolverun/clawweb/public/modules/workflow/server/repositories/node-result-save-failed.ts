@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 import { exactRecoveryColumn } from './run-recovery-retry-admission.js';
 import { hasNoNodeCompletion, isMissingFenceColumn, readDispatchContext, readDispatchEpoch, readResultSaveTarget,
@@ -121,6 +122,7 @@ export async function failNodeResultSave(db: IDatabase, input: ResultSaveFailedI
       [...values, input.flowId, input.flowId, parent.workflow_id, parent.status, input.retryEpoch]);
       if (result.affectedRows === 0) throw new FailureCasConflict();
       if (result.affectedRows !== 1) throw new Error('Invalid result-save failed parent affectedRows');
+      await syncReadyForFlow(tx, input.flowId);
       return 'applied';
     });
   } catch (error) {

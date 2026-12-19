@@ -1,5 +1,5 @@
 use crate::ids::*;
-use crate::{ArtifactUpdate, OutputLimits, OutputUsage};
+use crate::{ArtifactCompletion, ArtifactUpdate, OutputLimits, OutputUsage};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +109,7 @@ pub enum OutputBody {
         source: CorrelationKey,
         artifact_id: ArtifactId,
         class: OutputClass,
+        completion: ArtifactCompletion,
         update: ArtifactUpdate,
     },
     Terminal {

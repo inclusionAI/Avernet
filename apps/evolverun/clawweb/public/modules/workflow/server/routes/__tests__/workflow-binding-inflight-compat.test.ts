@@ -5,7 +5,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db';
-import * as bindingSchema from '@avernet/clawweb-shared/server/schema-workflow-binding';
+import * as migrations from '@avernet/clawweb-shared/server/db/migrations-registry';
 import { BotWorkflowPermissionRepository } from '@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository';
 import { WorkflowSnapshotRepository, workflowConfigurationDigest } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import { FlowRunRepository } from '../../repositories/flow-run-repository.js';
@@ -19,7 +19,8 @@ vi.mock('../internal-logger.js', async importOriginal => ({
 
 async function installLegacySchema(db: SqliteDatabase) {
   // Bootstrap with the pre-binding catalog. Restore it before registration and the actual upgrade.
-  const registry = vi.spyOn(bindingSchema, 'workflowBindingMigrations', 'get').mockReturnValue([]);
+  const legacy = migrations.collectMigrations().filter(migration => migration.version < 171);
+  const registry = vi.spyOn(migrations, 'collectMigrations').mockReturnValue(legacy);
   try { await runMigrations(db, 'sqlite'); } finally { registry.mockRestore(); }
   expect(await db.query('SELECT version FROM schema_version WHERE version = 171')).toEqual([]);
   expect(await db.query(`SELECT name FROM pragma_table_info('bot_workflow_permissions')

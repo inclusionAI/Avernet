@@ -179,8 +179,10 @@ describe('PermissionPanel', () => {
     render(<BindingManagementPanel workflowId="wf-1" onBack={vi.fn()} />)
     await userEvent.click(await screen.findByRole('button', { name: '配置' }))
     const dialog = within(screen.getByRole('dialog'))
+    const strategy = dialog.getByLabelText('策略')
+    expect(within(strategy).getByRole('option', { name: '跟随最新版本' })).toHaveValue('follow')
     await userEvent.click(dialog.getByLabelText('执行'))
-    await userEvent.selectOptions(dialog.getByLabelText('策略'), 'lock')
+    await userEvent.selectOptions(strategy, 'lock')
     await userEvent.selectOptions(dialog.getByLabelText('发布版本'), lockId)
     await userEvent.click(dialog.getByRole('button', { name: '仅保存版本策略' }))
 

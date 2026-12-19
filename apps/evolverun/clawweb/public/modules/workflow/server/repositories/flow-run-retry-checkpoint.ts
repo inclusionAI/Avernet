@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { approvalReadyFlowSql } from './approval-ready-sql.js';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { hasResultSaveFailure } from './result-save-failure-marker.js';
 import { hasAuditedRetryOwner, isMissingLegacyTable } from './legacy-retry-write-fence.js';
 import { hasOpenWebRetry, hasWebRetryPrefix, readWebRetryAdmission, validWebRetryRequestId, webRetryFreshSql, type WebRetryClaim } from './run-id-retry-mailbox.js';
@@ -13,6 +15,7 @@ export type SavedRetryRun = {
   status: string; retry_epoch: number | null; workflow_id: string;
   state_json: string | null; params_json: string | null; completed_at: number | null;
 };
+type LockedRetryRun = SavedRetryRun & { was_ready: number | string };
 
 function objectJson(value: unknown): State {
   if (typeof value !== 'string') throw new Error('Expected JSON object string');
@@ -75,15 +78,15 @@ function prepareCheckpoint(row: SavedRetryRun, next: State, stateJson: string, p
 const exact = exactRecoveryColumn;
 
 /** Lock the parent before touching its retry ledger. Call only inside a transaction. */
-export async function lockRetryRun(tx: IDatabase, flowId: string): Promise<SavedRetryRun | undefined> {
-  const [row] = await tx.query<SavedRetryRun>(
-    `SELECT status, retry_epoch, workflow_id, state_json, params_json, completed_at FROM flow_runs
+export async function lockRetryRun(tx: IDatabase, flowId: string): Promise<LockedRetryRun | undefined> {
+  const [row] = await tx.query<LockedRetryRun>(
+    `SELECT status, retry_epoch, workflow_id, state_json, params_json, completed_at, ${approvalReadyFlowSql('flow_runs')} AS was_ready FROM flow_runs
      WHERE flow_id = ? AND ${exact(tx, 'flow_id')}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId, flowId]);
   return row;
 }
 
 /** Update a locked run and its checkpoint, without treating a same-epoch write as a replay. */
-export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: SavedRetryRun,
+export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: LockedRetryRun,
   nextEpoch: number, stateJson: string, recovery?: RecoveryRetryAdmission, webRequestRowId?: number): Promise<boolean> {
   const next = validateRetryCheckpoint(stateJson, nextEpoch);
   if (next.workflowId !== undefined && next.workflowId !== row.workflow_id) {
@@ -97,7 +100,9 @@ export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: 
   catch (error) { if (error instanceof SavedCheckpointConflict) return false; throw error; }
   const conditions = ['flow_id = ?', exact(tx, 'flow_id'), 'COALESCE(retry_epoch, 0) = ?'];
   const params: unknown[] = [flowId, flowId, nextEpoch - 1];
-  for (const [column, value] of Object.entries(row) as [keyof SavedRetryRun, SavedRetryRun[keyof SavedRetryRun]][]) {
+  // The computed eligibility flag is not a stored column in the CAS snapshot.
+  const { was_ready, ...snapshot } = row;
+  for (const [column, value] of Object.entries(snapshot)) {
     if (value === null) conditions.push(`${column} IS NULL`);
     else { conditions.push(typeof value === 'string' ? exact(tx, column) : `${column} = ?`); params.push(value); }
   }
@@ -117,6 +122,7 @@ export async function updateRetryCheckpoint(tx: IDatabase, flowId: string, row: 
     `UPDATE flow_runs SET status = 'running', retry_epoch = ?, state_json = ?, params_json = ?, completed_at = NULL, gmt_modified = ?
      WHERE ${conditions.join(' AND ')}`, [nextEpoch, checkpoint.stateJson, checkpoint.paramsJson, tx.dialect.now(), ...params]);
   if (!Number.isSafeInteger(result.affectedRows) || result.affectedRows < 0 || result.affectedRows > 1) throw new Error('Invalid retry checkpoint affectedRows');
+  if (result.affectedRows === 1 && Number(was_ready) === 0) await syncReadyForFlow(tx, flowId);
   return result.affectedRows === 1;
 }
 
@@ -134,7 +140,8 @@ async function legacyResumeBlockedByWeb(tx: IDatabase, flowId: string): Promise<
 /** Compatibility path for engines that do not send state_json. Never edit a checkpoint here. */
 export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nextEpoch: number): Promise<ResumeOutcome> {
   return db.transaction(async tx => {
-    const [row] = await tx.query<{ flow_id: string; status: string; retry_epoch: number | null }>(`SELECT flow_id, status, retry_epoch
+    const [row] = await tx.query<{ flow_id: string; status: string; retry_epoch: number | null; was_ready: number | string }>(
+      `SELECT flow_id, status, retry_epoch, ${approvalReadyFlowSql('flow_runs')} AS was_ready
       FROM flow_runs WHERE flow_id = ?${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, [flowId]);
     if (!row) return 'not_found';
     if (await hasResultSaveFailure(tx, row.flow_id) || await hasAuditedRetryOwner(tx, row.flow_id)) return 'conflict';
@@ -146,6 +153,7 @@ export async function resumeWithoutCheckpoint(db: IDatabase, flowId: string, nex
     const result = await tx.exec(`UPDATE flow_runs SET status = 'running', retry_epoch = ?, completed_at = NULL, gmt_modified = ?
       WHERE flow_id = ? AND LOWER(TRIM(status)) NOT IN ('cancelled', 'canceled') AND COALESCE(retry_epoch, 0) = ?`,
     [nextEpoch, tx.dialect.now(), row.flow_id, nextEpoch - 1]);
+    if (result.affectedRows > 0 && Number(row.was_ready) === 0) await syncReadyForFlow(tx, row.flow_id);
     return result.affectedRows > 0 ? 'resumed' : 'conflict';
   });
 }

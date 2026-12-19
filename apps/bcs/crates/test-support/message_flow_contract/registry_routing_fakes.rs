@@ -597,7 +597,7 @@ impl BotRegistryCoreService for FakeRegistryService {
                 BotDeliveryTarget::A2a { .. } => Ok(BotDeliveryTarget::WebSocket { bot_id: bot_id.into() }),
                 target => Ok(target),
             },
-            ChatRoute::Gateway { url } => (A2aInterface {
+            ChatRoute::Gateway { url } | ChatRoute::GatewayCancel { url } => (A2aInterface {
                 url: url.clone(), binding: A2aBinding::JsonRpc, protocol_version: "1.0".into(),
                 tenant: None, update_mode: A2aUpdateMode::Stream,
             }, 1),

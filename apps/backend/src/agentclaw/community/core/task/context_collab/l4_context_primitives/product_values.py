@@ -5,6 +5,12 @@ from agentclaw.community.core.task.context_collab.errors import (
 )
 
 MAX_CONTENT_BYTES = 256 * 1024
+MAX_STAGE_MESSAGES = 200
+
+
+def stage_message_limit(limit: int) -> None:
+    if type(limit) is not int or not 1 <= limit <= MAX_STAGE_MESSAGES:
+        raise Invalid(f"message limit must be an integer in 1..{MAX_STAGE_MESSAGES}")
 
 
 def positive_id(value: int) -> None:

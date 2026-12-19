@@ -1,7 +1,7 @@
 """Hermes sandbox build adapter.
 
-Center corpus paths are deliberately absent here: they arrive as frozen,
-versioned Engine Runtime evidence and are translated by ``BotBuildService``.
+The transfer excludes reserve live mount points even on historical restore.
+Center delivery still requires frozen Engine Runtime evidence.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from agentclaw.community.core.workspace.engine_sandbox import (
     EngineBuildPlan,
     ReadOnlyRule,
 )
+from agentclaw.community.core.workspace.skill_sync import FILESYSTEM_SKILL_SYNC
 from agentclaw.community.di import config as cfg
 from agentclaw.community.log import get_logger
 
@@ -26,9 +27,7 @@ _HERMES_RSYNC_EXCLUDES = [
     "workspace/config/mcporter.json",
     "workspace/.git/",
     "workspace/*/.git/",
-    "workspace/skills/skills-repo",
-    "workspace/skills-pool/skills-repo",
-    "workspace/skills-pool/.skills-repo*",
+    *FILESYSTEM_SKILL_SYNC.runtime_excludes,
     "skills/*/.git/",
     "logs/",
     "sessions/",

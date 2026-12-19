@@ -1,4 +1,5 @@
 import { GenomeBaselinePanel } from '@/components/rsi/GenomeBaselinePanel';
+import { RsiParamsForm } from '@/components/rsi/RsiParamsForm';
 import { RsiRunList } from '@/components/rsi/RsiRunNavigation';
 import { RsiRunDetails } from '@/components/rsi/RsiRunDetails';
 import { Button } from '@/components/ui/Button';
@@ -29,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm';
 // Radix reserves the empty string, and whitespace alone is not a valid binding ID or catalog reference.
 const EMPTY_SELECTION = ' ';
+const nativeStrategies = new Set(['clawevolve/bot-evolution@2.1.1', 'clawevolve/bot-evolution@2.1.2']);
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 function RsiPanelBody({ scope }: { scope: RsiScope }) {
@@ -41,9 +43,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [chosenStrategy, setChosenStrategy] = useState('');
   const [chosenEvaluator, setChosenEvaluator] = useState('');
   const [meetingBudget, setMeetingBudget] = useState('');
-  const meeting = chosenEvaluator.startsWith('examples/meeting-ifeval@');
+  const [goal, setGoal] = useState('');
+  const native = nativeStrategies.has(chosenStrategy);
+  const meeting = !native && chosenEvaluator.startsWith('examples/meeting-ifeval@');
   const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
   const [bindingId, setBindingId] = useState('');
+  const [runParams, setRunParams] = useState<Record<string, unknown>>({});
   const [runs, setRuns] = useState<RsiRun[]>([]);
   const [total, setTotal] = useState(0);
   const [runId, setRunId] = useState('');
@@ -166,7 +171,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     // 幂等键在重试间保持不变：建基线前后是同一次提交。
     await withBaselineRetry(async () => {
       try {
-        const result = await submitRsiRun(scope, attempt.bindingId, attempt.key);
+        const result =
+          Object.keys(runParams).length > 0
+            ? await submitRsiRun(scope, attempt.bindingId, attempt.key, runParams)
+            : await submitRsiRun(scope, attempt.bindingId, attempt.key);
         useRsiPanelStore.getState().confirmAttempt(scope, attempt.key);
         if (!alive.current) return;
         setRunId(result.run);
@@ -180,6 +188,10 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
     });
   }
   const selected = runs.find((item) => item.id === runId);
+  const activeBinding = document?.bindings.find((item) => item.id === bindingId);
+  const activeStrategy = strategies.find(
+    (item) => `${item.id}@${item.version}` === activeBinding?.strategy,
+  );
   return (
     <aside
       aria-label="RSI任务副屏"
@@ -222,6 +234,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
                 ))}
               </SelectContent>
             </Select>
+            {native ? <>
+              <p className="text-sm">评测版本：ClawEvolve 原生 Bench（固定）</p>
+              <label htmlFor="rsi-goal">进化目标</label>
+              <Textarea id="rsi-goal" value={goal} onChange={(event) => setGoal(event.target.value)} />
+              <p className="text-xs text-muted-foreground">仅用于专用测试 Bot。执行一轮，直接修改目标 Bot，通过后保留改动，无需 RSI 审批。原生任务不使用 RSI 费用上限。</p>
+            </> : <>
             <label htmlFor="rsi-eval-release">评测版本</label>
             <Select value={chosenEvaluator || EMPTY_SELECTION} onValueChange={(value) => setChosenEvaluator(value === EMPTY_SELECTION ? '' : value)}>
               <SelectTrigger id="rsi-eval-release"><SelectValue /></SelectTrigger>
@@ -236,6 +254,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
               <p className="text-xs text-muted-foreground">请选择 meeting-llm 策略；父版和候选各评 8 题，加上策略最多调用模型 17 次。预算须覆盖 17 次部署侧单次费用上限。</p>
             </>}
             <p className="text-xs text-muted-foreground">登记不代表可执行。仅允许已批准的镜像组合；会议 Skill 的 IFEval 是指令遵循检查，不会应用候选。</p>
+            </>}
           </>}
           <label className="block text-sm" htmlFor="rsi-bindings">
             绑定配置（完整 JSON 数组）
@@ -256,10 +275,15 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
             <Button
               variant="outline"
-              disabled={!loaded || busy || dirty || Boolean(pending) || !chosenStrategy || !chosenEvaluator || (meeting && !validMeeting)}
+              disabled={!loaded || busy || dirty || Boolean(pending) || !chosenStrategy || (native ? !goal.trim() : !chosenEvaluator || (meeting && !validMeeting))}
               onClick={() => {
                 if (!document) return;
-                setDraft(pretty([...document.bindings, {
+                setDraft(pretty([...document.bindings, native ? {
+                  id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: 'clawevolve/native-bench@1.0.0',
+                  allowed_genes: ['persona/SOUL.md'], verification_profile: 'clawevolve-delegate@1',
+                  params: { goal: goal.trim(), max_rounds: 1 },
+                  budget: { max_wall_clock_s: 10800, max_usd: 0 },
+                } : {
                   id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: chosenEvaluator,
                   allowed_genes: [meeting ? 'skills/meeting-actions-local/SKILL.md' : 'persona/SOUL.md'],
                   verification_profile: meeting ? 'eval-only/meeting-ifeval-mini@1' : 'persona-heading-smoke@1',
@@ -268,7 +292,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
                 }]));
               }}
             >
-              新增手动绑定示例
+              {native ? '新增 ClawEvolve 手动绑定' : '新增手动绑定示例'}
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -292,6 +316,15 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
               ))}
             </SelectContent>
           </Select>
+          <RsiParamsForm
+            schema={activeStrategy?.params_schema}
+            value={runParams}
+            onChange={setRunParams}
+            disabled={busy || Boolean(pending)}
+          />
+          {document?.bindings.some((item) => item.id === bindingId && nativeStrategies.has(item.strategy)) && (
+            <p className="text-sm">此绑定会直接修改目标测试 Bot，原生评测通过后立即保留。</p>
+          )}
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>
             {pending ? '重试同一次提交' : '启动RSI任务'}
           </Button>

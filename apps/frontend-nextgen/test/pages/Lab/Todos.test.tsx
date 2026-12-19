@@ -181,6 +181,7 @@ const createdBotTeamDetail = {
           approvalRequired: false,
           completionGate: '',
           gateFailureAction: 'human_intervention' as const,
+          stageInstruction: '',
         },
       ],
       definitionHash: 'hash-new',
@@ -291,6 +292,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       page: 1,
       pageSize: 10,
     }));
@@ -312,6 +314,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 11,
+      ownerId: 'u-1',
       page: 1,
       pageSize: 10,
     }));
@@ -333,7 +336,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(within(table).getAllByText('手动创建')).toHaveLength(2);
     expect(screen.getByRole('combobox', { name: '待办状态' })).toHaveTextContent('全部状态 (2)');
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('全部执行方');
-    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('全部负责人');
+    expect(screen.getByRole('combobox', { name: '负责人' })).toHaveTextContent('测试用户');
     expect(screen.getByRole('button', { name: '周期导入' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Bot 小队' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '从 Dima 导入' })).toBeInTheDocument();
@@ -505,6 +508,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await chooseSelect('待办状态', '进行中');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       status: 'in_progress',
       page: 1,
       pageSize: 10,
@@ -513,6 +517,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '搜索待办' }), { target: { value: '会议' } });
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       keyword: '会议',
       status: 'in_progress',
       page: 1,
@@ -523,6 +528,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     expect(screen.getByRole('combobox', { name: '执行方' })).toHaveTextContent('Coding 小队');
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       keyword: '会议',
       status: 'in_progress',
       templateId: 'todo_tpl_1',
@@ -597,13 +603,14 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       status: 'in_progress',
       page: 1,
       pageSize: 20,
     }));
     expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('20 条/页');
     await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith(
-      '/lab/todos?status=in_progress&page_size=20',
+      '/lab/todos?status=in_progress&owner_id=u-1&page_size=20',
     ));
   });
 
@@ -614,11 +621,12 @@ describe('LabTodosPage（产品待办工作台）', () => {
 
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenLastCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       page: 1,
       pageSize: 10,
     }));
     expect(screen.getByRole('combobox', { name: '每页条数' })).toHaveTextContent('10 条/页');
-    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith('/lab/todos'));
+    await waitFor(() => expect(mockedHistory.replace).toHaveBeenLastCalledWith('/lab/todos?owner_id=u-1'));
   });
 
   it('创建待办提交执行方和人工负责人，不在前端自动 Run', async () => {
@@ -782,6 +790,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(mockedService.loadTodos).toHaveBeenCalledWith({
       spaceId: 10,
+      ownerId: 'u-1',
       page: 1,
       pageSize: 10,
     }));
@@ -931,16 +940,18 @@ describe('LabTodosPage（产品待办工作台）', () => {
     ]);
 
     const view = render(<LabTodosPage />);
-    await screen.findByText('编写实施方案');
-    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
-    const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('请选择负责人');
+    expect(screen.queryByText('编写实施方案')).not.toBeInTheDocument();
+    expect(mockedService.loadTodos).not.toHaveBeenCalled();
 
     mockedUseHumanIdentity.mockReturnValue({
       identity: { userId: 'u-1', displayName: '测试用户', online: true },
       status: 'ready',
     });
     view.rerender(<LabTodosPage />);
+
+    await screen.findByText('编写实施方案');
+    fireEvent.click(screen.getByRole('button', { name: '从 Dima 导入' }));
+    const dialog = await screen.findByRole('dialog');
 
     await waitFor(() =>
       expect(within(dialog).getByRole('combobox', { name: '选择导入待办负责人' })).toHaveTextContent('测试用户'),
@@ -1042,7 +1053,7 @@ describe('LabTodosPage（产品待办工作台）', () => {
     render(<LabTodosPage />);
     const row = await screen.findByRole('row', { name: /编写实施方案/ });
     fireEvent.click(row);
-    expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos/todo-1');
+    expect(mockedHistory.push).toHaveBeenCalledWith('/lab/todos/todo-1?owner_id=u-1');
   });
 
   it('创建 Bot 小队成功后自动返回列表并刷新，使新小队可见', async () => {

@@ -141,6 +141,25 @@ class Story:
         ).rstrip(b"=")
         return (message + b"." + signature).decode()
 
+    def check_parent_rejection(self, bot_token: str) -> None:
+        # The same Bot token must never authenticate as its parent Agent.
+        verifier = os.environ.get("BCS_E2E_AGENT_VERIFIER", "absent")
+        status, code = {
+            "absent": (502, "agent_identity_unavailable"),
+            "present": (401, "unauthenticated"),
+        }[verifier]
+        rejected, _ = self.request(
+            f"parent discovery rejects Bot token (verifier {verifier})",
+            "GET",
+            "/api/v1/collaboration/agents/me",
+            status,
+            token=bot_token,
+        )
+        self.check(
+            rejected["data"]["error_code"] == code,
+            f"expected {code} when verifier is {verifier}",
+        )
+
     def run(self):
         suffix = uuid.uuid4().hex[:12]
         parent = f"poolab:e2e:{suffix}"
@@ -345,17 +364,7 @@ class Story:
                 400,
                 token=a["token"],
             )
-        unavailable, _ = self.request(
-            "public build fails closed without AgentPass verifier",
-            "GET",
-            "/api/v1/collaboration/agents/me",
-            502,
-            token=a["token"],
-        )
-        self.check(
-            unavailable["data"]["error_code"] == "agent_identity_unavailable",
-            "missing verifier cannot authenticate a parent",
-        )
+        self.check_parent_rejection(a["token"])
 
         event = {
             "run_id": f"missing-subbots-run-{suffix}",

@@ -1,4 +1,4 @@
-import type { BotEditorSkill } from '@/domain/botEditor';
+import type { BotEditorCli, BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import type {
   CodingBotRestoredSessionItem,
   CodingBotSessionArchiveAvailability,
@@ -571,6 +571,16 @@ export interface CodingBotSessionStatusHost {
 }
 
 export interface CodingBotSessionArchiveHost {
+  /** Read-only discovery for an expanded Bot without an active conversation runtime. */
+  summary?(input: {
+    botId: string;
+    userId: string;
+    ownerId?: string;
+    engineOwnerId?: string;
+    stage: 'verify' | 'online';
+    deviceUuid?: string;
+    signal: AbortSignal;
+  }): Promise<{ counts: Record<CodingBotSessionArchiveSource, number>; hasMore: boolean } | null>;
   list(input: CodingBotSessionArchiveListInput): Promise<CodingBotSessionArchiveListResult>;
   restore(input: CodingBotSessionArchiveRestoreInput): Promise<CodingBotSessionArchiveRestoreResult>;
   preview(input: CodingBotSessionArchivePreviewInput): Promise<CodingBotSessionArchivePreviewResult>;
@@ -802,6 +812,10 @@ export interface AppCapabilities {
   getBotSkillPickerSources: () => CapabilityResult<BotSkillPickerSource[]>;
   /** 内部市场与工坊 Skill 的详情链接；Open Core 默认不提供。 */
   getBotSkillPickerDetailUrl: (skill: BotEditorSkill) => CapabilityResult<string | null>;
+  /** Bot 编辑页「添加 MCP」弹窗卡片的外部详情链接；Open Core 默认不提供。 */
+  getBotMcpPickerDetailUrl: (mcp: BotEditorMcp) => CapabilityResult<string | null>;
+  /** Bot 编辑页「添加 CLI」弹窗卡片的外部详情链接；Open Core 默认不提供。 */
+  getBotCliPickerDetailUrl: (cli: BotEditorCli) => CapabilityResult<string | null>;
   /** Deployment-owned editor panels; empty by default, no business-specific imports. */
   getBotEditorPanels: () => CapabilityResult<BotEditorPanelExtension[]>;
   /** Optional single-Bot composer decorator; public default is absent. */

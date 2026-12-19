@@ -109,6 +109,21 @@ Authenticated Provider information also adds nullable `slug` and
 Apply MySQL migration 032 before upgrading BCS; SQLite startup applies migration
 033. Historical rows retain null slug. See the [Provider slug spec](../specs/2026-10-09-provider-slug/spec.md).
 
+## Generate AgentCards from existing Bot profiles
+
+Call `POST /providers/{provider_id}/bots:backfill` with a Provider Admin Bearer
+and `{"bot_ids":["default:39464"]}`. The path Provider must match the token's
+Provider; a mismatch returns 403 before reading or writing any Bot.
+
+This operation generates Cards from stored Bot profiles and the deployment
+template, not a supplied `agent_card` or `agent_card_url`. Each batch accepts
+1–1000 complete BCS Bot IDs, processes them sequentially and pauses 500 ms after
+every ten inputs. Only `agent_card` is replaced (revision increments and automatic
+timestamps are allowed); affiliation checks support legacy Provider bindings.
+The V1 envelope's `data.items` reports per-item DB outcomes; Fuse sync is asynchronous.
+See the [historical backfill contract](bcsfuse-catalog.md#provider-scoped-historical-backfill)
+for field preservation, affiliation checks and failure semantics.
+
 ## Per-Bot webhook addresses
 
 The Provider integration program registers Bots directly with BCS. A platform

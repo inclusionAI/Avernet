@@ -354,6 +354,7 @@ def test_expert_caller_guards(resource_registry, legacy_signed_api, e2e_recorder
     summary="Publish an isolated expert Bot, prove multi-session ownership and remove sessions, chat and runtimes",
 )
 def test_live_expert_sessions(
+    governed_catalog,
     http_publication,  # noqa: F811
     sim_api,
     legacy_api,

@@ -75,12 +75,14 @@ export function useBotSessionCommands({
       }
       if (!canUseSkills || (kind !== 'skill' && kind !== 'mcp' && kind !== 'cli')) return;
       setSubmenu({ kind, loading: true, items: [] });
-      const resources = kind === 'skill'
-        ? (await loadSkills()).map((s) => ({ key: s.skillId, name: s.name, description: s.description }))
+      const resources: { key: string; name: string; description?: string; disabled?: boolean }[] = kind === 'skill'
+        ? (await loadSkills({ forceRefresh: true })).map((s) => ({
+            key: s.skillId, name: s.name, description: s.active ? s.description : '未激活', disabled: !s.active,
+          }))
         : await loadResources(kind);
       if (generation.current !== request) return;
-      const items = resources.map(({ key, name, description }) => ({
-        id: `__${kind}__${key}`, name, description, preventInsert: true,
+      const items = resources.map(({ key, name, description, disabled }) => ({
+        id: `__${kind}__${key}`, name, description, disabled, preventInsert: true,
       }));
       setSubmenu({ kind, items, loading: false });
     } catch (error) {

@@ -140,3 +140,27 @@ it('命令资源加载失败时展示错误提示而非暂无已激活空态', a
     expect(entry(result.current, 'mcp').subConfig!.categories[0].emptyText).toBe('服务不可用，请重新打开重试');
   });
 });
+
+it('主动展开 skill 子菜单刷新状态，停用技能保留展示但不可选择', async () => {
+  const loadSkills = jest.fn(async () => [
+    { skillId: 'active', name: '可用技能', active: true, description: '', category: 'general' },
+    { skillId: 'inactive', name: '停用技能', active: false, description: '', category: 'general' },
+  ]);
+  const { result } = renderHook(() => useCommands({
+    skillsState: { skills: [], isLoading: false, loadSkills },
+  }));
+
+  await act(async () => {
+    result.current.onSelect?.(entry(result.current, 'skill'));
+  });
+
+  expect(loadSkills).toHaveBeenCalledWith({ forceRefresh: true });
+  const category = entry(result.current, 'skill').subConfig!.categories[0];
+  expect(category.items).toEqual([
+    expect.objectContaining({ name: '可用技能', disabled: false }),
+    expect.objectContaining({ name: '停用技能', description: '未激活', disabled: true }),
+  ]);
+  category.items?.forEach((item) => entry(result.current, 'skill').subConfig!.onSelect?.(item));
+  expect(select).toHaveBeenCalledTimes(1);
+  expect(select).toHaveBeenCalledWith({ kind: 'skill', id: '__skill__active', name: '可用技能' });
+});

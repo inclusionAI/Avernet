@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { RecoverySessionReader } from "../session-reader.js";
+import { RecoverySessionReader } from "../../common/session-reader.js";
 
 it.each(["openclaw", "claude_code"] as const)("keeps an unread user message at the byte boundary for %s", async activeEngine => {
   const root = await mkdtemp(join(tmpdir(), "recovery-pagination-"));

@@ -17,8 +17,15 @@ from agentclaw.community.core.bot_management.errors import (
     BotLookupAmbiguousError,
 )
 from agentclaw.community.core.skills_pool.models import (
+    SkillMappingSourceLayout,
     MappingVerificationResult,
     MappingProjectionStatus,
+)
+from agentclaw.community.core.skills_pool.types import (
+    BotSkillLayoutScope,
+    BotSkillLayoutState,
+    SkillLayout,
+    SkillLayoutPhase,
 )
 from agentclaw.community.core.task.context_collab.collaboration import (
     CandidateScope,
@@ -70,6 +77,54 @@ async def admit(h, selection=None):
     )
 
 
+@pytest.mark.parametrize(
+    "phase,expected",
+    [
+        (None, SkillMappingSourceLayout.LEGACY),
+        (SkillLayoutPhase.LEGACY_ACTIVE, SkillMappingSourceLayout.LEGACY),
+        (SkillLayoutPhase.POOL_PREPARING, SkillMappingSourceLayout.LEGACY),
+        (SkillLayoutPhase.POOL_ACTIVE, SkillMappingSourceLayout.POOL),
+    ],
+)
+def test_verify_candidate_uses_own_layout(production, phase, expected):
+    h = production
+    scope = BotSkillLayoutScope("pre", "entity-bot-a", "bot-a")
+    if phase is not None:
+        h.pool_layouts.get.side_effect = None
+        h.pool_layouts.get.return_value = replace(
+            BotSkillLayoutState.legacy_default(scope), persisted=True, phase=phase,
+            active_layout=SkillLayout.POOL if phase is SkillLayoutPhase.POOL_ACTIVE else SkillLayout.LEGACY,
+        )
+    h.candidates.check_skills("bot-a", h.settings.skills.for_task(False))
+    h.pool_layouts.get.assert_called_once_with(scope)
+    h.mappings.verify_mappings.assert_awaited_once()
+    assert h.mappings.verify_mappings.await_args.kwargs["source_layout"] is expected
+
+
+def test_layout_cutover_and_read_errors_do_not_guess_paths(production):
+    h = production
+    h.pool_layouts.get.side_effect = lambda scope: replace(
+        BotSkillLayoutState.legacy_default(scope),
+        phase=SkillLayoutPhase.POOL_ACTIVATING_PRE_CUTOVER,
+    )
+    with pytest.raises(Invalid, match="transition"):
+        h.candidates.check_skills("bot-a", h.settings.skills.for_task(False))
+    h.pool_layouts.get.side_effect = RuntimeError("layout unavailable")
+    with pytest.raises(RuntimeError, match="layout unavailable"):
+        h.candidates.check_skills("bot-a", h.settings.skills.for_task(False))
+    h.mappings.verify_mappings.assert_not_awaited()
+
+
+def test_missing_sources_are_not_retried_against_another_layout(production):
+    h = production
+    h.mappings.verify_mappings.return_value = MappingVerificationResult(
+        False, MappingProjectionStatus.CONVERGED
+    )
+    with pytest.raises(Invalid, match="not verified"):
+        h.candidates.check_skills("bot-a", h.settings.skills.for_task(False))
+    h.mappings.verify_mappings.assert_awaited_once()
+
+
 def test_candidate_address_rejections_are_not_silently_skipped(production, caplog):
     h = production
     addresses = Mock(spec=BotAddressResolverProtocol)
@@ -78,7 +133,9 @@ def test_candidate_address_rejections_are_not_silently_skipped(production, caplo
         BotLookupAmbiguousError("private provider reply"),
         h.candidates.addresses.resolve(bot_id="bot-c", allow_unique_bot_id=True),
     ]
-    candidates = HostCandidates(addresses, h.discovery, h.reader, h.mappings)
+    candidates = HostCandidates(
+        addresses, h.discovery, h.reader, h.mappings, h.pool_layouts
+    )
     with caplog.at_level(logging.INFO, logger="start"):
         with runtime_span("test.drive", collet_id=7501, operation_id="op-a"):
             assert candidates.eligible(
@@ -321,7 +378,7 @@ async def test_unknown_send_keeps_original_operation_and_redacts_provider_except
 
 
 @pytest.mark.asyncio
-async def test_successful_plan_dispatch_report_and_review_have_entry_and_return_spans(
+async def test_successful_plan_dispatch_report_and_evidence_have_entry_and_return_spans(
     production, caplog
 ):
     h = production
@@ -375,7 +432,7 @@ async def test_handled_decision_failures_log_no_raw_reply(
     collet = await admit(h, inline('single(candidates=["bot-a"])'))
     delivery = Mock(spec=OpenApiBotDeliveryPort)
     delivery.send_message = AsyncMock(
-        return_value=NS(run_id="run-review", session_id="session-review")
+        return_value=NS(run_id="run-plan", session_id="session-plan")
     )
     delivery.get_run = AsyncMock(
         return_value={"status": status, "result": "private malformed model output"}
@@ -385,9 +442,15 @@ async def test_handled_decision_failures_log_no_raw_reply(
     with caplog.at_level(logging.INFO, logger="start"):
         result = await decisions.decide(
             operation,
-            "review",
-            {"objective": "private goal", "acceptance": [], "artifacts": []},
-            ["reviewer"],
+            "plan",
+            {
+                "objective": "private goal",
+                "previous_results": [],
+                "artifacts": [],
+                "allowed_modes": ["single"],
+                "allowed_bots": ["bot-a"],
+            },
+            ["bot-a"],
             collet_id=collet.id,
         )
     assert result == {"status": "FAILED", "confirmed": True}
@@ -399,26 +462,30 @@ async def test_handled_decision_failures_log_no_raw_reply(
 
 
 @pytest.mark.asyncio
-async def test_independent_reviewer_preparation_failure_is_explicit(production, caplog):
+async def test_missing_planning_decision_pool_fails_closed(production, caplog):
     h = production
     collet = await admit(h, inline('single(candidates=["bot-a"])'))
     with caplog.at_level(logging.INFO, logger="start"):
         with pytest.raises(CollaborationHostNotReady):
             await h.host.decisions.decide(
                 "d" * 32,
-                "review",
-                {"objective": "private goal"},
-                ["bot-a"],
+                "plan",
+                {
+                    "objective": "private goal",
+                    "previous_results": [],
+                    "artifacts": [],
+                    "allowed_modes": ["single"],
+                    "allowed_bots": ["bot-a"],
+                },
+                [],
                 collet_id=collet.id,
-                exclude=["bot-a"],
             )
     fields = entries(caplog, "dsl.decision.unavailable")[0][1]
-    assert fields["reason"] == "no_independent_decision_bot"
-    assert fields["candidate_count"] == fields["excluded_count"] == 1
+    assert fields["reason"] == "no_planning_decision_bot"
+    assert fields["candidate_count"] == 0
     assert fields["phase"] == "decision_preparation"
     assert not h.providers.sent
     assert "private" not in caplog.text
-
 
 def test_candidate_summary_counts_aliases_without_duplicating_workers(
     production, caplog

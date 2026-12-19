@@ -1274,3 +1274,78 @@ class TestRestoreBotRecordById:
             mock_session.query.return_value.filter.return_value.update.call_args_list
         )
         assert all(c.args[0]["modifier"] == "op.bob" for c in update_calls)
+
+
+# ==================== reclaim_pending_clone ====================
+
+
+class TestReclaimPendingClone:
+    """A recovered UPDATE puts its released clone back on the live slot."""
+
+    @staticmethod
+    def _clone(*, is_deleted=7, status="PENDING", bot_uuid="bot-uuid-001"):
+        model, _ = _make_mock_bot_model(
+            id_val=7,
+            bot_uuid=bot_uuid,
+            status=status,
+            is_deleted=is_deleted,
+        )
+        # _make_mock_bot_model only wires to_record(); the column reads the
+        # repository performs go through the model attributes.
+        model.status = status
+        model.is_deleted = is_deleted
+        model.bot_uuid = bot_uuid
+        return model
+
+    def test_released_clone_is_restored(self, repo, mock_session):
+        chain = mock_session.query.return_value.filter.return_value
+        chain.first.side_effect = [self._clone(), None]
+
+        assert (
+            repo.reclaim_pending_clone(bot_id=7, tenant="t1", env="dev", modifier="op")
+            is True
+        )
+
+        values = chain.update.call_args.args[0]
+        assert values["is_deleted"] == 0
+        assert values["modifier"] == "op"
+
+    def test_live_clone_is_already_claimed(self, repo, mock_session):
+        chain = mock_session.query.return_value.filter.return_value
+        chain.first.side_effect = [self._clone(is_deleted=0)]
+
+        assert (
+            repo.reclaim_pending_clone(bot_id=7, tenant="t1", env="dev", modifier="op")
+            is True
+        )
+        assert chain.update.called is False
+
+    def test_competing_generation_blocks_reclaim(self, repo, mock_session):
+        chain = mock_session.query.return_value.filter.return_value
+        chain.first.side_effect = [self._clone(), (99,)]
+
+        assert (
+            repo.reclaim_pending_clone(bot_id=7, tenant="t1", env="dev", modifier="op")
+            is False
+        )
+        assert chain.update.called is False
+
+    def test_missing_clone_is_not_reclaimed(self, repo, mock_session):
+        chain = mock_session.query.return_value.filter.return_value
+        chain.first.side_effect = [None]
+
+        assert (
+            repo.reclaim_pending_clone(bot_id=7, tenant="t1", env="dev", modifier="op")
+            is False
+        )
+
+    def test_non_pending_row_is_never_reclaimed(self, repo, mock_session):
+        target = self._clone(status="ACTIVE")
+        target_query = MagicMock()
+        target_query.filter.return_value.first.return_value = target
+        mock_session.query.side_effect = [target_query]
+
+        assert (
+            repo.reclaim_pending_clone(bot_id=7, tenant="t1", env="dev", modifier="op")
+            is False
+        )

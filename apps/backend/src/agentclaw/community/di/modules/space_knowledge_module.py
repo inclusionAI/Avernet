@@ -307,13 +307,9 @@ class SpaceKnowledgeModule(Module):
         self,
         repository: KnowledgeAutomationRepository,
         management: KnowledgeManagementServiceProtocol,
-        spaces: SpaceKnowledgeServiceProtocol,
-        identities: KnowledgeIdentityResolver,
         config: AutomationConfig,
     ) -> KnowledgeAutoAuthorizationServiceProtocol:
-        return KnowledgeAutoAuthorizationService(
-            repository, management, spaces, identities, config=config
-        )
+        return KnowledgeAutoAuthorizationService(repository, management, config=config)
 
     @singleton
     @provider

@@ -2,6 +2,8 @@
 
 An authorized Bot editor selects two independently published `id@version` refs. Resolve both before writing: an absent release or an invalid draft leaves the previous revision intact. Store the refs and both image digests together; never accept a client-selected image. Only refs and editable settings are returned to the caller, not image coordinates. Saving a draft neither dispatches a sandbox nor loads author code.
 
+For an explicitly delegated pair, the deployment defines the permitted refs, engine, genes and time limit. The external executor owns evaluation, so the evaluator pin has an empty image. Both save and submit check the registered strategy digest and parameter schema. Keeping an unchanged draft preserves its pins.
+
 ## Context Boundary
 
 ```yaml
@@ -10,8 +12,10 @@ provides:
   - EvolutionBindingServiceProtocol
   - EvolutionBindingService
   - EvolutionBindingModel
+  - Delegation
 consumes:
   - "EvolutionCatalogServiceProtocol — resolve exact strategy and evaluator versions"
+  - "EvolutionReleaseRepositoryProtocol — check delegated strategy releases"
   - "EvolutionBindingRepositoryProtocol — conditional writes in shared storage"
 consumed_by:
   - "Backend Bot HTTP binding GET/PUT"

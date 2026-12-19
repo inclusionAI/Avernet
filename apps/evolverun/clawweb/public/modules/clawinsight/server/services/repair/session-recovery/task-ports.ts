@@ -17,6 +17,6 @@ export interface RecoveryTaskNotifier {
   notifyOwnerRequestExpired?(taskId: string): Promise<boolean>;
   /** False means notification is disabled; do not record a delivery attempt. */
   notify(input: { ownerId: string; botId: string; targetEnvironment: RecoveryRequest["target"]["env"];
-    taskId: string; sessionKey: string; repairTicket?: boolean; kind: "plan" | "result"; summary: string; handoff?: RecoveryOwnerHandoffContent; effect?: RecoveryJudgment["effect"] }): Promise<boolean>;
+    taskId: string; sessionKey: string; kind: "plan" | "result"; summary: string; handoff?: RecoveryOwnerHandoffContent; effect?: RecoveryJudgment["effect"] }): Promise<boolean>;
 }
 export interface RecoveryTaskReporter { report(result: RecoveryTaskResult): Promise<void> }

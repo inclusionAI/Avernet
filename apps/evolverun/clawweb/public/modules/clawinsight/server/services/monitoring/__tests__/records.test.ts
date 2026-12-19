@@ -335,3 +335,13 @@ it('keeps distinct facets for standalone and simulated tasks using diagnosis-tim
   expect(await repo.list([target], 'owner', query({ start: '1000', end: '3000', status: 'not_created' })))
     .toMatchObject({ total: 2 });
 });
+
+it('excludes repair tasks sharing the same event from monitoring totals, filters, and detail lookup', async () => {
+  await diagnosis('mixed', { latestEffect: 'recovered' });
+  await task('original', 'mixed', 'owner', 'recovered');
+  await task('other', 'mixed', 'owner', 'not_recovered');
+  await db.exec("UPDATE ce_tasks SET task_type = 'runtime_repair' WHERE task_id = 'other'");
+  expect(await repo.list([target], 'owner', query())).toMatchObject({ total: 1, items: [{ taskId: 'original' }] });
+  expect(await repo.list([target], 'owner', query({ succeeded: 'true' }))).toMatchObject({ total: 1 });
+  expect(await repo.detail([target], 'owner', 'task:other')).toBeNull();
+});

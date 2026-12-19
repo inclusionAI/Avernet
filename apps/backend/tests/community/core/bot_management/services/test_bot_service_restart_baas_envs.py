@@ -327,6 +327,7 @@ class TestRestartBaasEnvInjection:
             connection_mode="plugin",
             avatar_url="",
             provider_bot_ref="bot001:staff_user001",
+            a2a_supported=True,
         )
 
     def test_restart_records_current_publish_id_and_clears_stale_baas_failure(self):
@@ -757,6 +758,7 @@ def test_restart_registers_without_legacy_gates(coding_prepare, engine, bot_type
         name="TestBot",
         summary="",
         avatar_url="",
+        a2a_supported=engine == "openclaw",
     )
     if bot_type in {"personal", "service"}:
         expected["provider_bot_ref"] = "bot001:staff_user001"

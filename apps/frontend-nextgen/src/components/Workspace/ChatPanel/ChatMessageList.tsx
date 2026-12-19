@@ -2,6 +2,7 @@ import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
+import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
 import {
   MessageCopyAction,
   MessageInteractionToolbar,
@@ -195,7 +196,7 @@ export function ChatMessageList({
                         renderers={workflowRunRenderers}
                         preset="openclaw"
                         renderText={userText}
-                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin] }}
+                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
                         tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
                         isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
                         actions={

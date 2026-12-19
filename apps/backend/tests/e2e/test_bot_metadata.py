@@ -1,4 +1,10 @@
 from avernet_e2e.marker import e2e_case
+from avernet_e2e.recorder import AssertionRecord
+
+# DataInitService allows three attempts. Two 60s no-content waits, 10s + 20s
+# backoff and one 300s WS/LLM attempt take 450s. Allow 30s for overhead,
+# leaving 420s of the 900s case budget for provisioning and cleanup.
+DATA_INIT_WAIT_TIMEOUT_SECONDS = 480.0
 
 
 @e2e_case(
@@ -95,6 +101,7 @@ def test_inventory_identity(bot_path, api, sim_api, e2e_recorder):
     e2e_recorder.expect(
         "metadata locator", [{k: r[k] for k in identity} for r in rows], [identity]
     )
+    e2e_recorder.expect("metadata call type", [r["call_type"] for r in rows], ["owner"])
     classification = api("GET", bot_path + "/classification")
     e2e_recorder.expect(
         "same classification", classification["bot_type"], bot["bot_type"]
@@ -180,7 +187,8 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
         destination = (bot["bot_id"], bot["bot_name"], bot["status"])
         if state is not None:
             assert (state["source_bot_id"], state["operation_id"]) == (
-                source, result["operation_id"]
+                source,
+                result["operation_id"],
             )
             return state["status"] == "FAILED", (*destination, state["status"])
         # The public projection drops copy_state after convergence.
@@ -200,6 +208,28 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
     )
 
 
+def _runtime_snapshot(api, bot_path):
+    # Never copy device identifiers, response bodies or transport errors to evidence.
+    try:
+        snapshot = api("GET", bot_path + "/status")
+        status = snapshot["status"]
+        ready = snapshot["is_ready"]
+    except Exception:
+        return "unavailable"
+    known = (
+        "PENDING",
+        "ACTIVE",
+        "FAILED",
+        "OFFLINE",
+        "RELEASING",
+        "RELEASED",
+        "RECYCLED",
+        "REACTIVATING",
+    )
+    lifecycle = status if status in known else "unknown"
+    return f"{lifecycle}, is_ready={ready if isinstance(ready, bool) else 'unknown'}"
+
+
 @e2e_case(
     id="BACKEND-INIT-001",
     suite="backend-data-init",
@@ -211,16 +241,49 @@ def test_copy_convergence(bot_path, api, sim_api, resource_registry, e2e_recorde
     ],
     summary="Dispatch personal bot initialization and poll the persisted terminal state",
 )
-def test_bot_initialization(bot_path, api, sim_api, e2e_recorder):
+def test_bot_initialization(initialization_skill, bot_path, api, sim_api, e2e_recorder):
     path = bot_path + "/data-init"
     started = api("POST", path, body={"force": True})
     e2e_recorder.expect("dispatch acknowledged", started["status"], "in_progress")
 
+    states = ["in_progress"]
+
     def initialized():
         row = api("GET", path)
-        return row["status"] in ("completed", "failed"), row
+        status = row["status"]
+        if status in ("completed", "failed"):
+            return True, row
+        state = (
+            status
+            if status in ("not_started", "pending_init", "in_progress")
+            else "unknown"
+        )
+        if state != states[-1]:
+            states.append(state)
+        return False, state
 
-    final = sim_api.wait_until(initialized, desc="data initialization")
+    try:
+        final = sim_api.wait_until(
+            initialized,
+            timeout=DATA_INIT_WAIT_TIMEOUT_SECONDS,
+            interval=3.0,
+            desc="data initialization",
+        )
+    except TimeoutError:
+        runtime = _runtime_snapshot(api, bot_path)
+        detail = (
+            f"budget={DATA_INIT_WAIT_TIMEOUT_SECONDS}s, "
+            f"data-init={' -> '.join(states)}, runtime={runtime}"
+        )
+        e2e_recorder.assertions.append(
+            AssertionRecord(
+                id="data initialization timeout",
+                passed=False,
+                expected="completed",
+                actual=detail,
+            )
+        )
+        raise TimeoutError(f"Data initialization timed out ({detail})") from None
     e2e_recorder.expect(
         "completed initialization",
         (final["bot_id"], final["status"]),

@@ -7,6 +7,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+from agentclaw.community.adapters.http.dependencies import RequestContext, get_request_context
+from agentclaw.community.api.skill_set_management_service import SkillSetManagementServiceProtocol
 from agentclaw.community.adapters.http.mcp.schemas import (
     MCPApplyPermissionRequest,
     MCPApplyPermissionResponse,
@@ -44,6 +46,8 @@ from agentclaw.community.core.mcp.errors import (
     McpMarketUnavailableError,
 )
 from agentclaw.community.core.skill_center.errors import (
+    SkillSetAccessDeniedError,
+    SkillSetControlPlaneNotFoundError,
     SkillRuntimeNameConflictError,
     SkillSetControlPlaneConflictError,
     SkillSetControlPlaneLockUnavailableError,
@@ -171,11 +175,29 @@ async def get_mcp_detail(
 async def check_mcp_permission(
     server_code: str = Query(..., description="MCP server code"),
     user_id: str = Query(..., description="User ID"),
+    bot_id: Optional[str] = Query(None, min_length=1, description="Target Bot ID"),
+    entity_id: Optional[str] = Query(None, min_length=1, description="Stable Bot entity ID"),
+    ctx: RequestContext = Depends(get_request_context),
     auth_service: MCPAuthServiceProtocol = Injected(MCPAuthServiceProtocol),
+    control: SkillSetManagementServiceProtocol = Injected(SkillSetManagementServiceProtocol),
 ) -> MCPPermissionResponse:
-    """Check user permission for MCP server and tools."""
-    result = auth_service.check_mcp_permission_detail(user_id, server_code)
+    """Check personal access or the current owner's access for a managed Bot."""
+    owner_id = None
+    if bot_id is not None:
+        try:
+            owner_id = control.mcp_install_owner(
+                bot_id=bot_id, entity_id=entity_id, actor_id=ctx.user_id,
+            )
+        except SkillSetAccessDeniedError as exc:
+            raise HTTPException(status_code=403, detail="Bot access denied") from exc
+        except SkillSetControlPlaneNotFoundError as exc:
+            raise HTTPException(status_code=404, detail="Bot not found") from exc
+    elif ctx.user_id and user_id != ctx.user_id:
+        raise HTTPException(status_code=403, detail="User access denied")
+    principal = owner_id if owner_id is not None else ctx.user_id or user_id
+    result = auth_service.check_mcp_permission_detail(principal, server_code)
     return MCPPermissionResponse(
+        owner_id=owner_id,
         success=True,
         has_permission=result["has_permission"],
         access_level=result.get("access_level"),

@@ -4,24 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 
 const POLL_DELAY = 2_000;
 
-export function useBotWorkshopCliAvailability(enabled: boolean, userId?: string): boolean {
-  const [availability, setAvailability] = useState<{ userId?: string; visible: boolean }>();
-  useEffect(() => {
-    if (!enabled) {
-      setAvailability(undefined);
-      return;
-    }
-    let cancelled = false;
-    void service.getAvailability(userId).then((visible) => {
-      if (!cancelled) setAvailability({ userId, visible });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, userId]);
-  return enabled && availability?.userId === userId && availability?.visible === true;
-}
-
 export function useBotWorkshopClis(
   botId: string | undefined,
   ownerId: string | undefined,
@@ -34,6 +16,7 @@ export function useBotWorkshopClis(
   const [stateError, setStateError] = useState(false);
   const [memberRevision, setMemberRevision] = useState(0);
   const [stateRevision, setStateRevision] = useState(0);
+  const [pendingCliCodes, setPendingCliCodes] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
 
@@ -53,6 +36,7 @@ export function useBotWorkshopClis(
         ),
       );
       setMemberError(results.some((result) => result.status === 'rejected'));
+      setPendingCliCodes(new Set());
     });
     return () => {
       cancelled = true;
@@ -104,6 +88,7 @@ export function useBotWorkshopClis(
     stateError,
     memberError,
     busy,
+    pendingCliCodes,
     reload: () => {
       refreshMembers();
       refreshStates();
@@ -111,6 +96,12 @@ export function useBotWorkshopClis(
     setMembership: (setId: string, code: string, present: boolean) =>
       write(async (id) => {
         await service.setMembership(id, setId, code, present, ownerId);
+        // 成员列表可能先于交付状态返回，避免把旧的安装记录显示成未分组 CLI。
+        if (!present) setStates((current) => current.filter((item) => item.code !== code));
+        // 写入成功到成员回读完成之间存在暂态窗口：新加的 CLI 已出现在交付状态里、
+        // 却尚未进入任何能力集成员，直接推导未分组交付会把它短暂渲染进
+        // 「其他 CLI 交付」再消失（视觉闪烁）。先登记该 code，成员回读完成后清除。
+        if (present) setPendingCliCodes((current) => new Set(current).add(code));
         refreshMembers();
       }),
     retry: (code: string) => write((id) => service.retry(id, code, serviceBot, ownerId)),

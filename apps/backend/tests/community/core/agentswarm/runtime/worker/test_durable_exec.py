@@ -86,6 +86,26 @@ def _tight_config(**orch_overrides) -> AgentSwarmConfig:
     return AgentSwarmConfig(orchestration=orch, message_retention_tail=50)
 
 
+
+def _tick_and_settle(worker) -> int:
+    """One poll tick, then wait for the slices it handed off.
+
+    run_once returns as soon as it has claimed (the poll loop keeps ticking),
+    so a test that wants "this tick's work is done" has to await the background
+    tasks on the SAME loop — a fresh asyncio.run per tick would tear the loop
+    down and drop them.
+    """
+    async def _run():
+        processed = await worker.run_once()
+        pending = set(worker._dispatch_tasks)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        return processed
+
+    return asyncio.run(_run())
+
+
+
 class TestClaimIdempotency:
     def test_claim_batch_never_double_claims(self, db):
         factory = FakeFactory()
@@ -185,7 +205,7 @@ class TestReclaimCircuitBreaker:
                 env.dispatch_repo.renew_lease(
                     run.run_id, TENANT, "victim", -1, victim[0]["claim_epoch"],
                 )
-            asyncio.run(worker.run_once())
+            _tick_and_settle(worker)
 
         stored = env.run_repo.get(run.run_id, TENANT)
         dispatch = _dispatch_state(db, run.run_id)
@@ -327,7 +347,7 @@ class TestRollingRestartWithProgressSurvivesBreaker:
             # Growth lands BETWEEN claim and reclaim (mid-flight crash
             # after routing) — the reclaimer-visible window.
             _routed_result(env, run, cycle)
-            asyncio.run(worker.run_once())
+            _tick_and_settle(worker)
             assert env.run_repo.get(run.run_id, TENANT).status \
                 is dm.RunStatus.RUNNING
         assert _dispatch_state(db, run.run_id)["reclaims"] == 0
@@ -340,7 +360,7 @@ class TestRollingRestartWithProgressSurvivesBreaker:
             env.dispatch_repo.renew_lease(
                 run.run_id, TENANT, "victim", -1, victim[0]["claim_epoch"],
             )
-        asyncio.run(worker.run_once())
+        _tick_and_settle(worker)
         stored = env.run_repo.get(run.run_id, TENANT)
         stored_dispatch = _dispatch_state(db, run.run_id)
         assert stored.status is dm.RunStatus.RUNNING

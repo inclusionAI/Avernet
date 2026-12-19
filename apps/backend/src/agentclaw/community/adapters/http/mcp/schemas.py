@@ -27,6 +27,7 @@ class MCPDetailResponse(BaseModel):
 
 
 class MCPPermissionResponse(BaseModel):
+    owner_id: Optional[str] = None
     success: bool
     has_permission: bool
     access_level: Optional[str] = None

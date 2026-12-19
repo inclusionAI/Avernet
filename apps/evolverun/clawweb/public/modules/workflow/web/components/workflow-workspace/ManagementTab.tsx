@@ -3,6 +3,7 @@ import type { WorkflowVersionSource } from '../../../server/contracts/workflow-v
 import { useState } from 'react'
 import { useClientUser } from '@avernet/clawweb-shared/web/hooks/useClientUser'
 import { useWorkflowHistory, useDeleteWorkflow, useRestoreWorkflowVersion, useFacadeBindings, useWorkflowAccess } from '../../api/hooks'
+import { deleteWorkflowErrorMessage } from '../../api/useDeleteWorkflow'
 import { formatTimeShort } from '../../utils/time'
 import PermissionPanel from '../PermissionPanel'
 import FacadePanel from '../FacadePanel'
@@ -36,6 +37,18 @@ const SETTINGS_TABS: { key: SettingsTab; label: string }[] = [
 ]
 
 const DEFAULT_VISIBLE_HISTORY_COUNT = 5
+const DELETE_NOTICE = '仅删除未发布的草稿和相关配置，保留 Git Pack。删除后无法恢复，可能无法使用相同 ID 重建工作流。'
+
+function deleteBlockedReason(workflowId: string, query: ReturnType<typeof useWorkflowHistory>) {
+  if (query.isLoading || query.isFetching) return '正在核对版本历史，暂不能删除。'
+  const { data } = query
+  if (query.isError || query.isPaused || query.isPlaceholderData || data?.workflowId !== workflowId
+    || !Array.isArray(data.history) || data.active === undefined) {
+    return '无法确认版本历史，请重新加载后再删除。'
+  }
+  if (data.history.length > 0 || data.active !== null) return '已有版本记录或生效版本，不能直接删除。'
+  return null
+}
 
 interface ManagementTabProps {
   workflowId: string
@@ -48,13 +61,18 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
   const [expandedHistoryWorkflowId, setExpandedHistoryWorkflowId] = useState<string | null>(null)
 
   const { user } = useClientUser()
-  const { data: access, isLoading: accessLoading } = useWorkflowAccess(workflowId)
-  const { data, isLoading, isError, error, refetch } = useWorkflowHistory(workflowId)
-  const { data: allFacades, refetch: refetchFacades } = useFacadeBindings()
   const deleteMutation = useDeleteWorkflow()
+  // onDeleted may still be loading the next workflow when the deleted draft leaves the cache.
+  const queryId = deleteMutation.isSuccess && deleteMutation.variables === workflowId ? null : workflowId
+  const { data: access, isLoading: accessLoading } = useWorkflowAccess(queryId)
+  const historyQuery = useWorkflowHistory(queryId)
+  const { data, isLoading, isError, error, refetch } = historyQuery
+  const { data: allFacades, refetch: refetchFacades } = useFacadeBindings()
   const restoreMutation = useRestoreWorkflowVersion()
 
-  const history = data?.history ?? []
+  if (queryId === null) return null
+
+  const history = Array.isArray(data?.history) ? data.history : []
   const showAllHistory = expandedHistoryWorkflowId === workflowId
   const visibleHistory = showAllHistory
     ? history
@@ -63,13 +81,16 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
   const facades = (allFacades ?? []).filter((f) => f.workflowId === workflowId)
   const canEdit = access?.canEdit === true
   const canManageSettings = user?.isAdmin === true || canEdit
+  const deleteReason = deleteBlockedReason(workflowId, historyQuery)
+  const deleteDisabled = !canEdit || deleteMutation.isPending || !!deleteReason
 
   const handleDelete = () => {
-    const name = workflowTitle || workflowId
-    if (!window.confirm(`确定删除工作流 "${name}" 吗？删除后无法恢复。`)) return
+    if (deleteDisabled) return
+    const name = workflowTitle ? `${workflowTitle}（${workflowId}）` : workflowId
+    if (!window.confirm(`确定删除工作流「${name}」吗？\n${DELETE_NOTICE}`)) return
     deleteMutation.mutate(workflowId, {
       onSuccess: () => onDeleted(),
-      onError: (err) => alert(`删除失败：${err instanceof Error ? err.message : String(err)}`),
+      onError: (err) => alert(deleteWorkflowErrorMessage(err)),
     })
   }
 
@@ -210,11 +231,11 @@ export default function ManagementTab({ workflowId, workflowTitle, onDeleted }: 
           <div className="flex items-center justify-between border-t border-slate-100 px-4 py-4">
             <div>
               <p className="text-sm font-medium text-slate-900">删除工作流</p>
-              <p className="mt-0.5 text-xs text-slate-500">删除后无法恢复，请确认已不再需要该工作流。</p>
+              <p className="mt-0.5 text-xs text-slate-500">{deleteReason ?? DELETE_NOTICE}</p>
             </div>
             <button
               onClick={handleDelete}
-              disabled={deleteMutation.isPending}
+              disabled={deleteDisabled}
               className="inline-flex items-center rounded-md border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {deleteMutation.isPending ? '删除中…' : '删除工作流'}

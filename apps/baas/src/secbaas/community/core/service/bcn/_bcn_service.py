@@ -42,6 +42,7 @@ from secbaas.community.core.service.bcn.uplink import BcnUplinkCallback, UplinkC
 from secbaas.community.core.service.bot_run import (
     BotRunAbortSurface,
     build_caller_identity_metadata,
+    extract_lifecycle_stage_from_tags,
     record_deliver_failure,
 )
 from secbaas.community.logger import get_logger
@@ -584,15 +585,9 @@ class DefaultBcnDownlinkService(BcnDownlinkService):
         Raises:
             ValueError: caller 身份扩展结构不完整或类型不受支持。
         """
-        # 从 tags 中提取 lifecycle_stage（仅接受 online / verify / draft）
-        valid_stages = {"online", "verify", "draft"}
-        # bcn特殊逻辑，设定lifecycle_stage=all，会按照 online -> verify -> draft 的顺序找bot
-        lifecycle_stage = "all"
-        if tags:
-            for tag in tags:
-                if tag in valid_stages:
-                    lifecycle_stage = tag
-                    break
+        # 从 tags 中提取 lifecycle_stage（仅接受 online / verify / draft）；
+        # 未命中时为 all，按 online -> verify -> draft 的顺序找 bot
+        lifecycle_stage = extract_lifecycle_stage_from_tags(tags)
         ignore_result = bool(
             extensions and extensions.get("caller_wait_mode") == "detached"
         )

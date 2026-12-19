@@ -16,6 +16,8 @@ import { prepareDeployCandidate, pushPreparedDeployment, type PreparedDeployment
 import { gitOidPattern, readPreparedPackMetadata, readPreparedRemoteRefs, preparedGitRunner, validPackGitId } from './pack-git-prepared.js';
 import { candidateProjection, legacyWorkflowDocument, PackOperationError, requestIdentity } from './pack-operation-service.js';
 import { assertNoUnresolvedLegacyPackOperation } from './legacy-pack-operation-guard.js';
+import { recordWorkflowPublication } from './workflow-publication-evidence.js';
+import { pinFirstPublicationBindings } from './first-publication-bindings.js';
 import { assertDeploymentTreePreserved } from './deploy-tree-guard.js';
 import { resolveActiveDeploymentGit, type ActiveDeploymentGitRecord } from './active-deployment-git.js';
 import { editorDraftToken } from './editor-draft-token.js';
@@ -313,6 +315,13 @@ export class AutoHealDeployService {
           const binding = await tx.exec('INSERT INTO facade_bindings (command,workflow_id,pack_id,remark,gmt_create,gmt_modified) VALUES (?,?,?,NULL,?,?)', [command, row.workflow_id, release.packId, tx.dialect.now(), tx.dialect.now()]);
           if (binding.affectedRows !== 1) throw new Error('Facade write failed');
         }
+      }
+      await recordWorkflowPublication(tx, { workflowId: row.workflow_id, packId: release.packId,
+        deployNumber: release.deployNumber, version: release.version, tagName: release.tagName,
+        specJson: projection.specJson, commit: release.releaseCommit });
+      const targets = this.botPermRepo?.bindingTargets;
+      if (targets && !nowActive.length) {
+        await pinFirstPublicationBindings(tx, targets, row.workflow_id, release.deployNumber);
       }
     });
   }

@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.models impor
     TodoSourceBindingModel,
     TodoStageInstanceModel,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_platform_auto_stage_mixin import (
+    TodoPlatformAutoStageMixin,
+)
 from agentclaw.community.core.repository.implementations.task.todos.todo_source_binding_mixin import (
     TodoSourceBindingMixin,
 )
@@ -55,7 +58,11 @@ from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
 
-class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
+class TodoRepository(
+    TodoPlatformAutoStageMixin,
+    TodoSourceBindingMixin,
+    TodoRepositoryProtocol,
+):
     """Persist Todo rows within the current tenant and environment."""
 
     @inject
@@ -393,9 +400,7 @@ class TodoRepository(TodoSourceBindingMixin, TodoRepositoryProtocol):
         with self._db.orm_session() as db:
             return self._scoped_query(db).filter(
                 TodoModel.template_id == template_id,
-                TodoModel.status.in_(
-                    (TodoStatus.IN_PROGRESS.value, TodoStatus.PENDING_ACTION.value)
-                ),
+                TodoModel.status == TodoStatus.IN_PROGRESS.value,
             ).count()
 
     def list_product_todos_by_statuses(

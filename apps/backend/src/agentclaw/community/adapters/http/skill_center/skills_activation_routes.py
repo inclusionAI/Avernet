@@ -1,5 +1,7 @@
 """Legacy skills activation routes."""
 
+import httpx
+
 from agentclaw.community.adapters.http.dependencies import (
     RequestContext,
     get_request_context,
@@ -26,15 +28,34 @@ from agentclaw.community.core.bot_collaborator.interceptor import (
     CollaboratorPermissionInterceptor,
     with_interceptors,
 )
+from agentclaw.community.core.devices.services.device_context import (
+    BotNotFoundError,
+    ConnInfoBuildError,
+    DeviceNotBoundError,
+)
+from agentclaw.community.core.devices.services.device_context_resolver import (
+    DeviceContextResolver,
+)
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasNoActiveDevicesError,
+    BaasTransientServiceError,
+)
 from agentclaw.community.core.workspace.path_factory import WorkspacePathFactory
 from agentclaw.community.di import Injected
+from agentclaw.community.plugin_api.sandbox_runtime import (
+    SandboxFileReadError,
+    SandboxRuntimeUnavailableError,
+)
 from fastapi import (
+    APIRouter,
     Depends,
+    HTTPException,
     Query,
 )
 
 from .skills_common import (
+    BOT_RUNTIME_UNAVAILABLE_MESSAGE,
     _FILESYSTEM_LAYOUT_ENGINES,
     _desktop_active_root_from_probe,
     _get_path_params,
@@ -43,17 +64,29 @@ from .skills_common import (
     logger,
 )
 
-
-from fastapi import APIRouter
 router = APIRouter(prefix="/api/skills", tags=["skills"])
 
+
+def _active_list_bot_id(
+    bot_id: str | None = Query(None, description="Bot ID (default: default)"),
+    ctx: RequestContext = Depends(get_request_context),
+) -> str:
+    # Authorize the same Bot that legacy path resolution will use.
+    return bot_id or ctx.bot_id or "default"
+
+
 @router.get("/active/list", response_model=ActiveSkillsResponse)
+@with_interceptors(
+    CollaboratorPermissionInterceptor(
+        bot_id="$bot_id", owner_id="$entity_id", persist_audit_log=False
+    )
+)
 async def get_active_skills(
     entity_id: str | None = Query(None, description="Entity ID (纯ID，不需要前缀)"),
     entity_type: str | None = Query(
         None, description="Entity type (staff/proj/team, default: staff)"
     ),
-    bot_id: str | None = Query(None, description="Bot ID (default: default)"),
+    bot_id: str = Depends(_active_list_bot_id),
     engine_type: str | None = Query(
         None, description="Engine type override; defaults to bot's active_engine"
     ),
@@ -63,6 +96,7 @@ async def get_active_skills(
     skill_service_factory: SkillServiceFactoryProtocol = Injected(
         SkillServiceFactoryProtocol
     ),
+    resolver: DeviceContextResolver = Injected(DeviceContextResolver),
     runtime_layout_probe: RuntimeLayoutProbeServiceProtocol = Injected(
         RuntimeLayoutProbeServiceProtocol
     ),
@@ -88,7 +122,7 @@ async def get_active_skills(
     skills_dir = path_factory.get_bot_skills_dir(
         effective_entity_id, effective_bot_id, runtime_engine, effective_entity_type
     )
-    runtime_skills_dir = skills_dir
+    runtime_skills_dir = skills_dir if is_desktop else None
     if is_desktop and runtime_engine in _FILESYSTEM_LAYOUT_ENGINES:
         probe = await runtime_layout_probe.probe_bot(
             bot_id=effective_bot_id,
@@ -120,7 +154,7 @@ async def get_active_skills(
     )
 
     # Create per-request service instance with user-specific paths.  The service
-    # keeps the management active_dir for compatibility; desktop reads use the
+    # keeps the management active_dir for compatibility; device reads use the
     # authoritative runtime_skills_dir computed above.
     service = skill_service_factory.create(
         active_dir=skills_dir,
@@ -131,14 +165,30 @@ async def get_active_skills(
         engine_type=effective_engine,
     )
 
-    if is_desktop:
-        active_skills = await service.get_active_skills_from_device(
+    try:
+        active_skills = await service.list_active_skills_for_workspace(
             bot_id=effective_bot_id,
             owner_id=effective_entity_id,
-            active_dir=runtime_skills_dir,
+            runtime_engine=runtime_engine,
+            desktop_active_root=runtime_skills_dir,
+            resolver=resolver,
         )
-    else:
-        active_skills = service.get_active_skills()
+    except BotNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Bot not found") from exc
+    except (
+        BaasNoActiveDevicesError,
+        BaasTransientServiceError,
+        httpx.HTTPError,
+        ConnInfoBuildError,
+        DeviceNotBoundError,
+        SandboxRuntimeUnavailableError,
+        SandboxFileReadError,
+        ConnectionError,
+        TimeoutError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503, detail=BOT_RUNTIME_UNAVAILABLE_MESSAGE
+        ) from exc
     logger.info(f"[skills.get_active_skills] Found {len(active_skills)} active skills")
     return ActiveSkillsResponse(
         success=True,

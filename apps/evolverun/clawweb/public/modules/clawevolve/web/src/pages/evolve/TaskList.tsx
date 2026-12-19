@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 /* eslint-disable react-hooks/exhaustive-deps */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api, type EvolveTask } from '../../api/client'
 import { useEvolveAdminScope } from '../../features/evolve/admin-scope'
@@ -78,7 +78,7 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
   const [filter, setFilter] = useState<'all' | 'running' | 'success' | 'failed'>(
     requestedStatus === 'running' || requestedStatus === 'success' || requestedStatus === 'failed' ? requestedStatus : 'all',
   )
-  const [category, setCategory] = useState<TaskCategory>('all')
+  const [category, setCategory] = useState<TaskCategory>(searchParams.get('category') === 'repair' ? 'repair' : 'all')
   const [query, setQuery] = useState('')
   const [debouncedQuery, setDebouncedQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -92,7 +92,11 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
   const [loadError, setLoadError] = useState('')
   const [localVisibility, setLocalVisibility] = useState(false)
 
+  const requestSequence = useRef(0)
   const loadTasks = async () => {
+    const sequence = ++requestSequence.current
+    setTasks([])
+    setTotal(0)
     setLoading(true)
     setLoadError('')
     try {
@@ -105,6 +109,7 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
         status: filter,
         query: debouncedQuery,
       })
+      if (sequence !== requestSequence.current) return
       setLocalVisibility(evolve.spaceExpansion === 'disabled-in-dev')
       setTasks(evolve.tasks)
       setTotal(evolve.total)
@@ -117,9 +122,10 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
         return next
       })
     } catch (error) {
+      if (sequence !== requestSequence.current) return
       setLoadError(error instanceof Error ? error.message : '任务加载失败')
     } finally {
-      setLoading(false)
+      if (sequence === requestSequence.current) setLoading(false)
     }
   }
 
@@ -133,9 +139,8 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
   }, [category, filter, debouncedQuery, adminMode, ownerUserId, pageSize])
 
   useEffect(() => {
-    queueMicrotask(() => {
-      void loadTasks()
-    })
+    void loadTasks()
+    return () => { requestSequence.current++ }
   }, [page, pageSize, category, filter, debouncedQuery, adminMode, ownerUserId])
 
   useEffect(() => {
@@ -174,19 +179,15 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
                       <p className="text-base font-semibold text-gray-950">选择进化方式</p>
                       <p className="mt-1 text-xs text-gray-400">按诊断、修复、优化、部署和全流程最佳实践查看全部可用能力</p>
                     </div>
-                    <div className="grid gap-y-6 md:grid-cols-2 xl:grid-cols-5">
+                    <div className="grid gap-y-6 md:grid-cols-2 xl:grid-cols-4">
                       <CreateMenuGroup title="诊断">
                         <CreateMenuItem icon="target" title="Bot诊断" description="生成 Goal、Spec v0 和 Bench Case" onClick={() => navigate('/evolve/new?type=diagnose')} />
                         {!openVersion && <CreateMenuItem icon="file" title="会话诊断" description="诊断单个 Session，或导出多个 Session" onClick={() => navigate('/evolve/new?type=session_analysis')} />}
                         <CreateMenuItem icon="chart" title="Bench诊断" description="单独运行一次 Bench，查看指标和评测报告" onClick={() => navigate('/evolve/new?type=bench')} />
                       </CreateMenuGroup>
-                      {!openVersion && <CreateMenuGroup title="修复">
-                        <CreateMenuItem icon="code" title="Bot修复" badge="Beta" description="深度诊断、方案生成、多轮交互和执行修复" onClick={() => navigate('/evolve/new?type=repair')} />
-                      </CreateMenuGroup>}
                       <CreateMenuGroup title="优化">
                         <CreateMenuItem icon="spark" title="诊断后优化" description="复用已完成的诊断和规划，继续执行优化 Loop" onClick={() => navigate('/evolve/new?type=optimize')} />
                         <CreateMenuItem icon="chart" title="Bench优化" description="使用训练和测试 Domain 驱动优化" onClick={() => navigate('/evolve/new?type=bench_optimize')} />
-                        {!openVersion && <CreateMenuItem icon="target" title="治理优化" description="选择治理项，生成 Spec 并执行优化" onClick={() => navigate('/evolve/new?type=full&source=improvement')} />}
                       </CreateMenuGroup>
                       <CreateMenuGroup title="应用部署">
                         <CreateMenuItem icon="package" title="创建Pack" description="为当前 Bot 环境创建可恢复快照" onClick={() => navigate('/evolve/new?type=pack')} />
@@ -235,7 +236,7 @@ export function TaskList({ version = 'internalversion' }: { version?: 'openversi
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex rounded-lg bg-gray-100 p-1 text-xs">
-              {([['all', '全部'], ['running', '进行中'], ['success', '成功'], ['failed', '失败']] as const).map(([value, label]) => (
+              {([['all', '全部'], ['running', '进行中'], ['success', category === 'repair' || category === 'all' ? '已完成' : '成功'], ['failed', '失败']] as const).map(([value, label]) => (
                 <button
                   key={value}
                   onClick={() => setFilter(value)}

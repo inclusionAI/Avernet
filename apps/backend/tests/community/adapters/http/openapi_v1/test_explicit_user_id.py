@@ -475,11 +475,19 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # File count adds one Bot-addressed operation: path 264 -> 265.
 # Failed-device retry addresses its exact Bot in the path: 265 -> 266.
 # Build-ignore adds one Bot-addressed operation: path 266 -> 267.
-_BOT_ID_PLACEMENT = {"path": 267, "query": 2, "none": 205}
+# Service-Bot lifecycle scale adds one Bot-addressed operation: path 267 -> 268.
+# The legacy CLI availability probe stays mounted but is deprecated: none 206 -> 205.
+_BOT_ID_PLACEMENT = {"path": 268, "query": 2, "none": 205}
 
 
 def _schema() -> dict:
     return public_document()
+
+
+def test_legacy_cli_availability_is_deprecated():
+    route = _schema()["paths"][f"{PUBLIC_API_PREFIX}/bots/market/clis/availability"]["get"]
+    assert route["deprecated"] is True
+    assert "401" in route["responses"]
 
 
 def _current_operations(schema: dict):

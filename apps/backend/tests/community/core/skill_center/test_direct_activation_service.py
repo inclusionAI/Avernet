@@ -283,6 +283,7 @@ class _PlatformDefaultMcpPolicy:
 
 def _service(
     *,
+    bots=None,
     repository=None,
     runtime=None,
     authorization=None,
@@ -294,7 +295,7 @@ def _service(
 ) -> DirectActivationService:
     return DirectActivationService(
         repository if repository is not None else _Repository(),
-        _Bots(),
+        bots if bots is not None else _Bots(),
         _Skills(),
         runtime if runtime is not None else _SuccessfulRuntime(),
         authorization if authorization is not None else _Authorization(),
@@ -1056,3 +1057,21 @@ async def test_non_manifest_unchanged_direct_claim_does_not_reproject():
         apply_id="genome",
     )
     assert runtime.scopes == []
+
+
+@pytest.mark.asyncio
+async def test_transferred_direct_mcp_checks_current_owner_and_audits_actor():
+    class Transferred(_Bots):
+        def get_by_id_and_owner(self, bot_id, owner_id):
+            return {**super().get_by_id_and_owner(bot_id, owner_id), "entity_id": "original-creator"}
+
+    repo, audit, center = _Repository(), MagicMock(), _McpCenter(True)
+    repo.set_mcp_override = repo.install_mcp
+    svc = _service(bots=Transferred(), repository=repo, audit=audit, mcp_center=center)
+    args = dict(bot_id="bot-1", owner_id="true-owner", actor_id="collaborator", server_code="weather")
+    await svc.activate_mcp(**args)
+    await svc.set_mcp_override(**args, config=None)
+    await svc.claim_apply_mcp(**args, config=None, apply_id="apply-1")
+    assert center.calls == [("true-owner", "weather")] * 3
+    assert [row.args[0]["operator_id"] for row in audit.insert.call_args_list] == ["collaborator"] * 3
+    assert repo.manifest_mcp_claim_calls[0]["owner_id"] == "original-creator"

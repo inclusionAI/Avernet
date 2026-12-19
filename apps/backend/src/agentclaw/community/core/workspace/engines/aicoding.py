@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from agentclaw.community.core.bot_management.utils import extract_code_repo_urls
 from agentclaw.community.core.workspace.engine_sandbox import DirectoryItem, EngineBuildPlan, ReadOnlyRule
+from agentclaw.community.core.workspace.skill_sync import FILESYSTEM_SKILL_SYNC
 from agentclaw.community.di import config as cfg
 from agentclaw.community.log import get_logger
 
@@ -219,7 +220,9 @@ class AICodingSandboxProvider:
         bot: dict[str, Any] | None = None,
     ) -> EngineBuildPlan:
         # 合并模式：默认值 + 自定义项（去重）
-        excludes = list(_AICODING_RSYNC_EXCLUDES)
+        # Schema 6 freezes the container defaults. Send layout isolation
+        # through the existing additional_excludes channel on both transfers.
+        excludes = FILESYSTEM_SKILL_SYNC.transfer_excludes(_AICODING_RSYNC_EXCLUDES)
         if build_rsync_excludes_append:
             # 合并并去重，保持顺序：默认值在前，自定义项追加
             for item in build_rsync_excludes_append:

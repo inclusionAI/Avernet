@@ -23,6 +23,12 @@ pub trait A2aProviderRegistrationCoreService: Send + Sync {
 
 #[async_trait]
 pub trait A2aBotCoreService: Send + Sync {
+    /// Regenerate a Provider-owned live Bot's document from a protected profile
+    /// snapshot. No old Card parsing, mode changes or profile projection writes.
+    async fn generate_card(&self, _provider_id: &str, _bot_uuid: &str,
+        _template: &crate::types::generated_agent_card::AgentCardTemplate) -> ServiceResult<()> {
+        Err(crate::ServiceError::InternalError("AgentCard generation unavailable".into()))
+    }
     async fn cards_for_bots(&self, bot_uuids: &[String]) -> ServiceResult<std::collections::BTreeMap<String, serde_json::Value>>;
     async fn discovery_cards(&self, bot_uuids: &[String], query: Option<&str>, skills: &[String])
         -> ServiceResult<std::collections::BTreeMap<String, Option<serde_json::Value>>>;

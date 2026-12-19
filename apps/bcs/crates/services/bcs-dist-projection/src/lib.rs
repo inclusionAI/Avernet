@@ -187,6 +187,15 @@ fn apply(
     });
     if let Some(index) = index {
         let unit = &mut snapshot.units[index];
+        if unit.completion == ArtifactCompletion::Completed {
+            if change.completion == ArtifactCompletion::Completed
+                && matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
+                && unit.content_format == format && &unit.content == value
+            {
+                return Ok(());
+            }
+            return Err(invalid_artifact("artifact_already_completed"));
+        }
         // A file/data append after streamed plain text promotes that text to a
         // part without dropping it. Arbitrary application JSON is never merged.
         if matches!(change.update, ArtifactUpdate::AppendParts { .. })
@@ -209,6 +218,7 @@ fn apply(
             _ => return Err(invalid_artifact("append_requires_text")),
         }
         unit.content_format = format;
+        unit.completion = change.completion;
     } else {
         if snapshot.units.len() == limits.max_artifacts as usize {
             return Err(quota(OutputBudget::Artifacts));
@@ -217,6 +227,7 @@ fn apply(
             source: change.source.clone(),
             artifact_id: change.artifact_id.clone(),
             class: change.class,
+            completion: change.completion,
             content_format: format,
             content: value.clone(),
         };

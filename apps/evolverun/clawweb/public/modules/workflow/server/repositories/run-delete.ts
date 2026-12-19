@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { isMissingLegacyTable, legacyFlowScope, withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 
 export type RunDeleteOptions = { flowControl: boolean; metrics: boolean; alerts: boolean };
@@ -30,6 +31,7 @@ export function deleteRunWithRelatedData(db: IDatabase, flowId: string, options:
     };
     const result = await tx.exec('DELETE FROM flow_runs WHERE flow_id = ?', [parentFlowId]);
     if (result.affectedRows !== 1) throw new Error('Expected to delete exactly one locked flow run');
+    await syncReadyForFlow(tx, parentFlowId);
     return { status: 'deleted', details };
   });
 }

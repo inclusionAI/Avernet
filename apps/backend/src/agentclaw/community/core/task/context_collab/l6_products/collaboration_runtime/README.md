@@ -17,8 +17,8 @@ this collaboration-owned contract, and DI binds those same Protocol identities.
 No compatibility re-export remains in `plugin_api`.
 The [production Host](../collaboration_host/README.md) now bridges real L1/BCS
 execution, independent planning/review and trusted-network task commands. DI installs it
-only with actual required ports; missing configuration, schema, active runtime
-skills, reachable bridge or running scheduler still denies new work. It never
+only with actual required ports; missing configuration, schema, reachable bridge
+or running scheduler still denies new work. It never
 pretends to activate skills or grant provider access.
 
 ## Persistence and rollout reads
@@ -33,14 +33,23 @@ prove target-database DDL or locking.
 
 `ac_context_collab_task` is extended, not recreated. New
 `ac_context_collab_task_dispatch` rows retain immutable handoffs/instructions and
-member routes; `ac_context_collab_collaboration_template` separates `system`
-(owner `""`) and `product_custom` (nonempty owner). Template namespace keys are
-non-NULL and scoped. Management is an internal repository operation using the existing runtime authorization hook;
-no new template CRUD routes are installed. The explicit `install_system` operation is
-atomic/idempotent, never overwrites a custom row, never resurrects OFFLINE rows,
-and rejects same-version digest conflicts. Custom templates register DRAFT and
-require compiler validation plus revision CAS to publish. Changes require a new
-exact version; template content has no in-place published edit operation.
+member routes. `ac_context_collab_collaboration_template` remains the internal
+storage table behind the four standard modes (`workflow`, `relay_central`,
+`relay_distributed`, `open_discuss`) and separates `system` (owner `""`) from
+`product_custom` (nonempty owner). The table name is persistence detail, not a
+public selection concept. Standard runtime operations use the existing runtime
+authorization hook; ordinary callers cannot select a template row. The explicit
+`install_system` operation is atomic/idempotent, never overwrites a custom row,
+never resurrects OFFLINE rows, and rejects same-version digest conflicts.
+The internal template record can be created and repaired through
+`CollaborationTemplateAdminProtocol` with SQL revision CAS and no caller
+authorization. The maintenance create operation accepts only a complete
+`product_custom` definition, validates its schema and representative DSL
+expansion before SQL, and inserts it as `DRAFT`; exact definition replay is
+idempotent while a same-version digest mismatch conflicts. Publication of a new
+custom definition still uses the existing register/publish operations and compiler
+validation. Frozen Profiles and Collets retain their resolved DSL and are not
+rewritten by a row edit or maintenance create replay.
 
 The dispatch table is named `ac_context_collab_task_dispatch`; columns, index
 names and Task/attempt identities are unchanged by this rename. Fresh installs
@@ -56,21 +65,55 @@ Then deploy readers/workers using the new name. Do not rerun the baseline
 migration or create a second empty dispatch table. No request/startup path
 performs this rename; target-database execution must be verified separately.
 
+`ac_context_collab_stage_rollout` persists the actual execution facts as they
+become known. `assignee_type`/`assignee_uuid` record the frozen task coordinator
+(the first Bot of a group roster and the selected Bot of a single Stage); a group
+Stage records its already-created shared session in `session_id`, while a direct
+single-Bot Stage records the returned provider route session. `input` records the
+active Task objective as soon as that Task exists. A final report records the
+verified immutable artifact references in `artifacts`; `acceptances` records
+deterministic `AcceptanceResult` values only after the Stage is accepted—after a
+no-manual final report, or after a manual review approval. An awaiting-review
+Stage therefore retains empty acceptance results even though its submitted
+artifact references are visible. Empty means the fact is not yet known—the engine
+never invents a session, assignee, or acceptance result. Complete member/delivery
+routes remain in the dispatch table.
+
 SQL reads/writes carry tenant/environment, validate engine and complete parent
 chains, lock/CAS the Collet, and reject broken/forked/root-mismatched lineage,
 orphan tasks/dispatches, inconsistent handoffs and over-budget aggregates. A read
 transaction uses a consistent snapshot. Query `all_rollout=False` returns **each
 root's** latest head, including running/failed heads; `True` remains the default
-and returns all history. `current_rollout_id` is null only in the DSL response
-branch. Responses are complete and bounded; oversized output fails instead of
-silently truncating. Reads never schedule or repair execution. The existing
+and returns all history. The adapter maps those persisted facts to Product's
+`ColletRollout`/`StageRollout` objects, not a parallel DSL rollout view. DSL results
+carry the first root's latest head as the presentation `current_rollout_id` and the
+`collaboration_dsl_v1` list metadata, while HTTP can stamp that transport engine onto
+wire rollouts. This pointer selects a display/interaction focus for multi-root lists
+and does not name a sole winner. A pending platform_auto Collet has no rollout yet and
+retains a null pointer. Responses are complete and
+bounded; oversized output fails instead of silently truncating. Reads never schedule
+or repair execution. The existing
 config@1/@2 config-only maintenance writer rejects non-legacy engine rows; it
 cannot overwrite a DSL Profile with legacy YAML.
 
+Explicit standard modes can be admitted with no Profile (`profile_id=None`),
+without creating an internal Profile row. Their config@3 definition and resolved
+mode/skill/budget snapshots live on the Collet. Snapshot base-Profile fields and
+`product_profile_id` are null; `selection_source` is `collet`. Existing nullable
+storage columns already support this shape; no DDL or startup migration is added.
+Namespace defaults to `agent_collaboration`, bindings to `{}`. Explicit standard
+modes with multi-rollout default to one root at admission; supplied widths win.
+Inherited Profiles, inline DSL and deferred prediction/fallback keep their prior
+semantics.
+
 A supplied `collaboration.request_id` is scoped by trusted actor/Profile and
-retained as a durable creation receipt. Identical replay returns the original
-Collet before reloading mutable platform settings or templates; changed content
-conflicts. Without it, separate create calls intentionally create separate
+retained as a durable creation receipt. For profile-free creation the Profile
+axis is null, so changing mode, namespace, bindings, budget or content with the
+same actor/request ID conflicts rather than selecting a different Profile. The
+scoped deterministic context key and transactional receipt deduplicate concurrent
+profile-free calls; unexpected integrity failures propagate. Identical replay
+returns the original Collet before reloading mutable platform settings or templates;
+changed content conflicts. Without it, separate create calls intentionally create separate
 Collets. Template/definition/skill/budget snapshots are immutable for the Collet,
 including future attempts and successor roots.
 
@@ -91,18 +134,23 @@ require this configuration. Scope comes from the trusted environment, not JSON.
   },
   "timeout_seconds": 3600,
   "host": {
-    "command_base_url":"http://backend.example:8080/api/v1/collaboration/task/dsl",
     "planner_bots":["planner-bot"],
-    "reviewer_bots":["independent-reviewer"],
     "group_sender_bot":"platform-sender"
   }
 }
 ```
 
+`timeout_seconds` is an integer from 1 through 604800 seconds (7 days); the
+example uses the 3600-second default.
+
 These names are examples, not proof of installed/active assets. Three base
-operations are mandatory; relay additionally needs `plan_next`. Each config slot
+operations are mandatory; relay additionally needs `plan_next`. The configured
+`report_error` operation also carries the additive `report_blocked` command used to
+report `RUN_BLOCKED` with a bounded reason. Each config slot
 accepts exactly `skill_name`: versions and sources are not platform configuration.
-Names and the fixed operation protocol are frozen at admission. The Host requires
+Names and the fixed operation protocol are frozen at admission. Except for the
+[restricted task worker lookup](../collaboration_host/README.md#execution-and-authority)
+frozen by new task admissions for standard name-only bindings, the Host requires
 one unambiguous active installation with that name and verifies the Bot's runtime
 mappings again for dynamic recipients. New handoffs omit source/version fields;
 historical exact bindings remain readable and enforced without rewriting snapshots.
@@ -115,16 +163,22 @@ config values when coordinating the Backend/config rollout; unknown fields are
 rejected. Old Backend versions must not consume new name-only snapshots. The
 existing `ProductRuntimeAuthorization` hook, trusted actors, tenant/environment
 isolation, assigned-member task/attempt checks and business candidate-scope hook remain.
-`product_key` is still a definition/template namespace, never a permission grant.
+`product_key` is still a definition/mode namespace, never a permission grant.
 `install_system` remains an explicit internal operation, not automatic seeding.
 
 `limits`, when supplied, is a complete bounded mapping with the keys/defaults in
 `settings.py`, including `stage_max_attempt=3`, `swarm_method_max_attempt=30`.
 Neither DSL nor request bindings can override platform limits or skill names.
+Host TaskConfig contains no command URL: operation skills use deployment-provided
+task-command/artifact capabilities whose routing is owned outside the Worker prompt.
 
 The current explicit installer adds workflow@2, relay_central@2 and
-relay_distributed@2 without overwriting their historical @1 rows; open_discuss@1
-is unchanged. Existing Profile/Collet snapshots are not migrated. New definitions
+relay_distributed@3 without overwriting historical rows; open_discuss@1 is
+unchanged. Distributed relay@3 exposes `max_stages` (default 8, 1..100):
+`relay_grant` carries `relay_stage`/`max_relay_stages`, the final hop rejects
+`propose_next`, and the final hop must submit evidence-backed `propose_finish`.
+Historical @2 instances retain their frozen 100-hop compiler limit and do not
+gain the new grant fields. Existing Profile/Collet snapshots are not migrated. New definitions
 must use the current argument names and exact versions from the
 [definition contract](../collaboration_dsl/README.md#static-stages-and-candidate-count).
 
@@ -146,6 +200,12 @@ provides:
   - CollaborationStorage
   - CollaborationSettings
   - TemplateRepository
+  - CollaborationTemplateAdminProtocol
+  - CollaborationTemplateAdmin
+  - CollaborationTemplateCreate
+  - CollaborationTemplateCreateResult
+  - CollaborationTemplatePatch
+  - CollaborationTemplateUpdateResult
 consumes:
   - DatabasePlugin
   - ProductRuntimeAuthorization
@@ -171,14 +231,29 @@ operators must separately validate target databases and real provider capabiliti
 
 ## Todo platform-auto delegation
 
-`ProductProfileService.create_product_collet(..., mode="platform_auto", candidate_scope_binding=...)` accepts
-an ONLINE config@3 Profile in the `todo` namespace. It commits a
-`collaboration_pending_v1` Collet before scheduling Bot I/O; it returns
-`PENDING_MODE`, not proof of execution. The caller may supply only a stable
-`CollaborationOptions(request_id=...)`, not a selected template or bindings.
-An empty rollout query means the decision/admission is still pending. The Todo
-facade creates a name-idempotent namespace Profile; its base inline definition
-is never run before the assistant decision.
+With **no explicit standard mode**,
+`ProductProfileService.create_product_collet(None, content, mode="platform_auto", candidate_scope_binding=...)`
+creates a delegated Collet directly, without preparing a Profile. It commits a
+`collaboration_pending_v1` Collet with `product_profile_id=null` before scheduling
+Bot I/O; it returns `PENDING_MODE`, not proof of execution. The caller may supply only a stable
+`CollaborationOptions(request_id=...)`, not a selected mode, DSL or bindings.
+An explicit standard mode takes precedence and bypasses this pending/prediction
+service entirely, including when `mode="platform_auto"`; its trusted candidate
+hook is still required and revalidated at admission. It may omit the Profile and
+does not require an installed predictor. An empty rollout query in the deferred
+path means the decision/admission is still pending. The Todo facade likewise
+creates only the Collet, using the original creator and the Todo ID as its stable
+request identity. Prediction freezes the chosen config@3 definition in the `todo`
+namespace directly on that same Collet; no Profile is inserted at either phase.
+A supplied historical Profile remains valid if it is ONLINE config@3 in the `todo`
+namespace. Existing Profile-backed pending Collets remain recoverable without
+rewriting their Profile association. New profile-free request identities are scoped
+by actor, tenant/environment and a null Profile axis; concurrent identical calls
+share the scoped context key, while changed content or candidate binding conflicts.
+Write failures without a matching committed invocation propagate. During rollout,
+reconcile any unknown legacy create/bind outcomes before switching writers: changing
+from a Profile-backed request identity to a null Profile axis is not a replay of
+that historical request.
 
 The environment-scoped `task_config` row `context_collab_assistants` must have type `set`
 and contain Bot identifiers (optionally `bot_id:owner_id`) as a JSON array.
@@ -194,30 +269,31 @@ the returned output is logged in the platform_auto diagnostic chain.
 The exact JSON response is:
 
 ```json
-{"schema":"context-collab/mode-prediction@1","template_id":"relay_central","parameters":{}}
+{"schema":"context-collab/mode-prediction@2","mode":"CollabModeReact","parameters":{}}
 ```
 
-Only `relay_central@2`, `relay_distributed@2` and `open_discuss@1` are accepted.
-Parameters use the existing system-template schema; public discussion requires
-explicit mode and participant bounds. Unknown keys, arbitrary DSL and malformed
-parameters are rejected. Invalid/failed/timed-out replies or absent/invalid
-assistant configuration select `relay_central@2` with default parameters. Only
-error **types**, the validated selection, claim fences and recovery trigger are
+Only the standard mode objects `CollabModeReact`, `CollabModeHandOff` and
+`CollabModeOpen` are accepted. Parameters use the backing mode-definition
+schema; public discussion requires explicit mode and participant bounds. Unknown
+keys, arbitrary DSL and malformed parameters are rejected. Pending historical
+`mode-prediction@1` replies with `template_id` remain readable and normalize to
+these modes. Invalid/failed/timed-out replies or absent/invalid assistant
+configuration select `CollabModeReact` with default parameters. Only error
+**types**, the validated selection, claim fences and recovery trigger are
 persisted. The proxy-mode diagnostic logger emits the actual assistant reply as
 bounded `mode_decision.assistant_result` content (at most 16 KiB) with the
 resolved Bot ID; provider exception text is still neither persisted nor logged.
 
 Mode selection and execution admission are separate. A selected mode is retained
-when ONLINE templates, authorization, platform skills or the host are unavailable;
-no legacy execution fallback or implicit template installation occurs. Once
-available, the **same** Collet is admitted and its roots/intents are atomically
-materialized by the DSL runtime. Exact template snapshots and budgets then follow
-the normal immutable DSL contract.
+when its ONLINE backing mode definition, authorization, platform skills or the
+host are unavailable; no legacy execution fallback or implicit installation occurs.
+Once available, the **same** Collet is admitted and its roots/intents are atomically
+materialized by the DSL runtime. Exact resolved definition snapshots and budgets
+then follow the normal immutable DSL contract.
 
 The Todo facade checks the initiating caller's Space access, then uses the
-persisted creator's explicit `platform_auto` delegation for both Profile and
-Collet creation. Scheduler/manual calls by different members therefore share
-one creation receipt; ordinary runtime authorization and the Todo candidate hook
+persisted creator's explicit `platform_auto` delegation for Collet creation.
+Scheduler/manual calls by different members therefore share one creation receipt; ordinary runtime authorization and the Todo candidate hook
 still validate the delegated actor and business access. Pending snapshots retain the original trusted actor as an explicit continuation
 of the user's platform delegation (not request-supplied actor data). Background
 and harness recovery bind source `todo_platform_auto`, revalidate the existing
@@ -243,6 +319,10 @@ provides `CandidateScopeBinding(hook, reference)`, `CandidateScope` and
 opaque to context_collab; a business hook validates it against its own persistence
 and authorizations. The initiator fields identify the trusted original Collet initiator,
 including when the current caller is a worker system principal or an assigned Bot.
+The deployment-trusted Collet route uses `InitiatorBotSpaceCandidateScopeHook`
+with a Bot UUID reference: a live Space-owned initiator returns all live
+Bot-degree candidates in that Space, and a live initiator with no Space returns
+the public pool. Unknown/inactive initiators and incomplete listings fail closed.
 
 The existing library method accepts the keyword-only
 `candidate_scope_binding=None`; HTTP schemas and DSL/template parameters do not
@@ -256,6 +336,19 @@ Product definitions, prompts or assistant replies. Product-only installations
 without Todo infrastructure retain the public policy and no Todo hook; a Todo
 binding then fails closed. Errors resolving explicitly installed providers
 propagate rather than being treated as an absent hook.
+
+For ordinary Product Collets, `ProductProfileService.create_product_collet`
+also accepts one trusted direct
+`CandidateScope("allowlist", ...)` when the server-side caller has selected
+participants. A create with that input never widens to public discovery. The
+runtime persists the exact allowlist in `explicit_candidate_scope`, binds it to
+the product-owned `product_collet_candidates` hook, and resolves that snapshot
+after restart. The hook rechecks the row owner, snapshot digest and hook
+ownership; it never rewrites the allowlist. Empty lists are invalid for this
+create path and remain deny-all for historical snapshots. The public default is
+delegated through the task-module catalog search adapter and therefore returns
+the bounded externally dispatchable public Bot pool without applying a second,
+over-restrictive visibility read.
 
 A hook returns exactly one of:
 
@@ -303,7 +396,7 @@ Admission, deferred mode decisions, worker phases and reconciliation share the
 separate empty candidate scopes, rejected Bots/skills, preparation failures and
 uncertain provider effects. `dsl.pump_failed` preserves per-Collet isolation and
 WARNING severity while adding the root cause class/site; prediction fallback is
-explicitly logged before the persisted template selection. The auto chain uses
+explicitly logged before the persisted mode selection. The auto chain uses
 `CONTEXT_COLLAB_NEW， ` / `CONTEXT_COLLAB_NEW_ERROR, ` prefixes, including
 background recovery of a platform_auto snapshot; ordinary collaboration keeps
 the legacy `CONTEXT_COLLAB` prefixes. Logs never serialize DSL/task content,

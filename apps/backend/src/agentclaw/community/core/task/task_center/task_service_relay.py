@@ -21,6 +21,7 @@ from agentclaw.community.core.task.domain.models import (
     TaskRuntimeProfile,
     task_spec_instruction,
 )
+from agentclaw.community.core.task.task_center.duty_candidate_catalog import duty_candidates
 from agentclaw.community.core.task.task_runner.client.relay_prompt import (
     format_relay_execution_instruction,
 )
@@ -28,69 +29,10 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 logger = logging.getLogger("task.relay")
 
-# Temporary duty-domain fallback. Search quality work is still in progress;
-# once the normal catalog consistently returns duty bots, remove this table
-# pair and the private fallback helper below with it. Bot catalogs are
-# environment-isolated, so each environment only receives its own identities.
-_TEMPORARY_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
-    BotCandidate(
-        bot_id="20260407_025zmn4f:378611",
-        name="RiskProfilePlus BOT",
-        description="RP+ platform diagnostics",
-    ),
-    BotCandidate(
-        bot_id="20260403_wb2jcaof:328947",
-        name="UCT2.0 值班助手",
-        description="Strategy and dispatch diagnostics",
-    ),
-    BotCandidate(
-        bot_id="20260525_civbnttp:453718",
-        name="aliuct 值班助手",
-        description="UCT/aliuct strategy diagnostics",
-    ),
-    BotCandidate(
-        bot_id="20260407_jmg31orw:152819",
-        name="FeaturePro",
-        description="Feature creation and verification diagnostics",
-    ),
-    BotCandidate(
-        bot_id="20260415_w7wokfyw:323749",
-        name="处罚中心官方答疑助手",
-        description="Penalty and appeal guidance",
-    ),
-    BotCandidate(
-        bot_id="20260724_tilcdwii:272477",
-        name="yofa-agent",
-        description="Natural-language data and feature generation",
-    ),
-)
-_TEMPORARY_PRE_DUTY_CANDIDATES: tuple[BotCandidate, ...] = (
-    BotCandidate(
-        bot_id="20261020_xa4pi64f:146836",
-        name="RiskProfilePlus-任务分身",
-        description="RP+平台：securitydataservice 取数、ODPS 回流、View 构建、traceId 诊断",
-    ),
-    BotCandidate(
-        bot_id="20261014_dpv2dfuk:35983",
-        name="UCT20值班助手",
-        description="策略配置 / 切流评估 / Trace 耗时 / 策略下发链路 / 下发链路监控",
-    ),
-    BotCandidate(
-        bot_id="20261014_im6mcv40:35983",
-        name="aliuct值班助手",
-        description="UCT1.0 / aliuct：策略拦截 / 超时 / 未命中 / 引擎答疑 / 策略仿真",
-    ),
-    BotCandidate(
-        bot_id="20261014_fnr8p3xe:35983",
-        name="FeaturePro",
-        description="FeaturePro 平台：特征创建/迁移/验证/报错诊断",
-    ),
-)
-
 
 class TaskServiceRelayMixin:
-    _temporary_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_DUTY_CANDIDATES
-    _temporary_pre_duty_candidates: tuple[BotCandidate, ...] = _TEMPORARY_PRE_DUTY_CANDIDATES
+    _temporary_duty_candidates = duty_candidates("prod")
+    _temporary_pre_duty_candidates = duty_candidates("pre")
 
     def _relay_root_execution(self, task_id: str) -> tuple[str, dict[str, str]]:
         """Build the thin baton and structured identity from one root snapshot."""

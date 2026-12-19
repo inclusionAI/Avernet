@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 
 import { DetailHeader } from '@/pages/BotWorkshop/Detail/DetailHeader';
-import type { BotDomain } from '@/domain/botWorkshop';
+import type { BotDomain, BotRuntimeStage } from '@/domain/botWorkshop';
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 
@@ -27,10 +27,11 @@ const makeBot = (overrides: Partial<BotDomain>): BotDomain =>
     ...overrides,
   }) as BotDomain;
 
-const renderHeader = (bot: BotDomain) =>
+const renderHeader = (bot: BotDomain, runtimeStage?: BotRuntimeStage) =>
   render(
     <DetailHeader
       bot={bot}
+      runtimeStage={runtimeStage}
       editable={false}
       isOwner={false}
       debugOpen={false}
@@ -55,6 +56,19 @@ test('正式运行 Bot 展示「正式运行」状态徽标', () => {
 });
 
 test('服务 Bot 试运行阶段展示「试运行」状态徽标', () => {
-  renderHeader(makeBot({ serviceMode: 'service', lifecycle: 'prestable' }));
+  renderHeader(makeBot({ serviceMode: 'service', lifecycle: 'draft' }), 'verify');
   expect(screen.getByText('试运行')).toBeInTheDocument();
+  expect(screen.queryByText('草稿')).not.toBeInTheDocument();
+});
+
+test('服务 Bot 正式运行阶段优先于详情接口的草稿生命周期展示', () => {
+  renderHeader(makeBot({ serviceMode: 'service', lifecycle: 'draft' }), 'online');
+  expect(screen.getByText('正式运行')).toBeInTheDocument();
+  expect(screen.queryByText('草稿')).not.toBeInTheDocument();
+});
+
+test('非服务 Bot 不受路由运行阶段影响，继续展示自身生命周期', () => {
+  renderHeader(makeBot({ serviceMode: 'non-service', lifecycle: 'draft' }), 'online');
+  expect(screen.getByText('草稿')).toBeInTheDocument();
+  expect(screen.queryByText('正式运行')).not.toBeInTheDocument();
 });

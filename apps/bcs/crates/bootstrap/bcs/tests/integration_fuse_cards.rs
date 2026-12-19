@@ -111,7 +111,7 @@ async fn v2_wiring_syncs_agents_and_public_groups_and_preserves_search_response(
     // Onboarding publishes through the existing-only profile write.
     let from = count(&catalog_state);
     let result = registry.update_profile_existing("card-agent",
-        bcs_service_api::types::bot_profile::ExistingProfileUpdate {
+        bcs_service_api::types::bot_profile::ExistingProfileUpdate { agent_card: None,
             capabilities: BotCapabilities {
                 name: Some("Billing".into()), summary: Some("Updated profile".into()),
                 visibility: "protected".into(), ..Default::default()
@@ -300,6 +300,73 @@ async fn v2_sync_has_bounded_retries_and_no_startup_scan() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(count(&catalog_state), from);
     state.lifecycle.lock().await.shutdown_all().await.unwrap();
+    server_task.abort();
+    mock_task.abort();
+}
+
+#[tokio::test]
+async fn memory_provider_generated_card_reaches_fuse_v2_complete_and_generic_bot_remains_generic() {
+    let catalog_state = Catalog::default();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mock_url = format!("http://{}",listener.local_addr().unwrap());
+    let mock_router = Router::new().fallback(catalog).with_state(catalog_state.clone());
+    let mock_task = tokio::spawn(async move { axum::serve(listener,mock_router).await.unwrap() });
+    let directory = tempfile::tempdir().unwrap();
+    // Exercise the real config-loading -> bootstrap -> generation -> Fuse path.
+    let config_path = directory.path().join("bcs-config.json");
+    std::fs::write(&config_path, serde_json::to_vec(&json!({
+        "bots_base_dir": directory.path()
+    })).unwrap()).unwrap();
+    std::fs::write(directory.path().join("catalog-labels.toml"), "[labels]\n").unwrap();
+    for environment in ["local", "dev", "pre", "prod", "gray"] {
+        std::fs::write(directory.path().join(format!("agent-card-template-{environment}.toml")),
+            "bcn_url='https://runtime.example.org/custom/dispatch/{bot_id}'\nbaas_url='https://selected.example.org/a2a/rpc'\n").unwrap();
+    }
+    let mut config = BcsConfig::from_file(&config_path).unwrap();
+    config.api.auth = Some(bcs::api_auth_wiring::test_gateway_api_auth());
+    config.bcsfuse.enabled = true;
+    config.bcsfuse.api_version = BcsFuseApiVersion::V2;
+    config.bcsfuse.url = mock_url;
+    config.bcsfuse.sync_timeout_ms = 500;
+    let (_,server_task,state) = BcsServer::new_allowing_private_outbound_for_tests(config)
+        .run_on_random_port_with_state().await.unwrap();
+    let provider = state.services.provider_management.register_provider(bcs_service_api::RegisterProviderCommand {
+        name:"Memory Catalog".into(),slug:Some("memory-catalog".into()),
+        webhook_url:None,admin_callback_url:None,
+        auth_mode:bcs_service_api::ProviderAuthMode::StaticBearer,created_by:"11111111".into(),
+        protocol_version:None,coordination:None,collaboration_scope:None,
+        caller_capabilities:None,a2a:None,
+    }).await.unwrap();
+    for (reference, supports_a2a) in [("card",true),("generic",false)] {
+        let bot = state.services.provider_management.register_provider_bot(bcs_service_api::RegisterProviderBotCommand {
+            provider_id:provider.provider_id.clone(),provider_admin_token:provider.provider_admin_token.clone(),
+            name:format!("Memory {reference}"),summary:Some(format!("Summary {reference}")),
+            owners:vec!["11111111".into()],provider_bot_ref:reference.into(),webhook_url:None,
+            domains:vec![],skills:vec![],scopes:vec![],bot_uuid:None,reject_existing_bot_uuid:false,
+            connection_mode:bcs_service_api::ProviderBotConnectionMode::Plugin,
+            avatar:bcs_service_api::types::bot_profile::AvatarChange::Keep,
+            a2a_supported:supports_a2a,
+        }).await.unwrap();
+        let published = wait_call(&catalog_state,0,Method::PUT,&bot.bot_uuid).await;
+        assert_eq!(published["resource_type"],"agent");
+        assert_eq!(published["card"]["name"],format!("Memory {reference}"));
+        assert_eq!(published["card"]["description"],format!("Summary {reference}"));
+        assert_eq!(published["labels"]["visibility"],json!(["protected"]));
+        if supports_a2a {
+            assert_eq!(published["card"]["supportedInterfaces"], json!([{
+                "url":format!("https://runtime.example.org/custom/dispatch/{}",bot.bot_uuid.replace(':', "%3A")),
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }, {
+                "url":"https://selected.example.org/a2a/rpc", "tenant":bot.bot_uuid,
+                "protocolBinding":"JSONRPC", "protocolVersion":"1.0"
+            }]));
+            assert_eq!(published["card"]["version"],"1.0.0");
+            assert_eq!(published["card"]["capabilities"]["streaming"],true);
+        } else {
+            assert!(published["card"].get("supportedInterfaces").is_none());
+            assert!(published["card"].get("version").is_none());
+        }
+    }
     server_task.abort();
     mock_task.abort();
 }

@@ -69,8 +69,9 @@ def run(h, checks):
     assert view['control']['cancel'] is not None
     assert view['execution']['cancellation']['kind'] == 'outcome_unknown'
     supervised_unknown(sid, tid, did, 'accepted', 'outcome_unknown')
-    archived = call('list', sid=sid)['items']
-    assert len(archived) == 1 and archived[0]['content']['status'] == 'canceled'
+    archived = h.call('restore', tid=tid)
+    assert archived['kind'] == 'final' and archived['view']['tid'] == tid
+    assert archived['view']['content']['status'] == 'canceled'
     checks.append('holder_input_acceptance_and_cancel_unknown')
 
     sid, tid = 's0001.stream', 's0001.stream.task'
@@ -100,6 +101,7 @@ def run(h, checks):
         matching = [event for event in delivered['items']
                     if event['body'].get('update', {}).get('delta') == {'kind': 'inline', 'value': delta}]
         assert len(matching) == 1, delivered
+        assert matching[0]['body']['completion'] == 'in_progress'
         deltas.append((cursor, matching[0]))
         cursor = delivered['next']
     h.until(lambda: h.call('snapshot', tid=tid)['snapshot_event_id'] == checkpoint(sid)['last_event_id'],
@@ -108,7 +110,7 @@ def run(h, checks):
     assert snapshot['content']['snapshot']['kind'] == 'ref'
     expected = {'format_version': 1, 'units': [
         {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
-         'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
+         'completion': 'in_progress', 'content_format': 'json', 'content': 'seed' + 'a' * 33_000 + 'b' * 33_000}]}
     assert h.call('restore', tid=tid)['view']['content']['snapshot'] == {'kind': 'inline', 'value': expected}
     # The Start batch (Working + seed) has a separate durable receipt.
     _, first_delta = deltas[0]

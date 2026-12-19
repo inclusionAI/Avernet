@@ -88,6 +88,7 @@ def test_metadata_projection_has_stage_information_but_no_runtime_internals(cata
     catalog_client.service.list_bots_by_owner_bot_pairs.return_value = {"total": 1, "items": [{
         "bot_id": "b1", "owner_id": "other", "entity_id": "stable", "bot_type": "service", "status": "ACTIVE",
         "online_available": True, "live_version": 3, "conversation_stage": "online",
+        "call_type": "caller",
         "binding_id": 71, "ext": {"binding": {"online": 71}},
     }]}
     response = catalog_client.client.post("/openapi/v1/bots/metadata/queries", json={
@@ -98,4 +99,5 @@ def test_metadata_projection_has_stage_information_but_no_runtime_internals(cata
     assert row["online_available"] is True
     assert row["live_version"] == 3
     assert row["conversation_stage"] == "online"
+    assert row["call_type"] == "caller"
     assert "binding_id" not in row and "ext" not in row

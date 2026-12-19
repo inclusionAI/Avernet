@@ -4,7 +4,7 @@
     dead_code,
     reason = "provider test fixtures"
 )]
-use crate::common::{Recorder, SID, TID, scope, task};
+use crate::common::{Recorder, SID, TID, task};
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
@@ -15,7 +15,7 @@ use bcs_dist_store::{
     task_feed::{StoreTaskFeed, TaskFeedConfig, TaskFeedStores},
 };
 use bcs_service_api::port::repo::distributed::{common::*, session::*, task_feed::*};
-use bcs_store_api::{document::DocumentStorePlugin, zset::*};
+use bcs_store_api::document::DocumentStorePlugin;
 use std::{
     collections::{BTreeMap, VecDeque},
     num::NonZeroU32,
@@ -48,28 +48,6 @@ impl Fixture {
             .unwrap(),
         );
         storage
-            .add(
-                &layout.tasks(&scope()).unwrap(),
-                &[ZSetEntry {
-                    member: TID.into(),
-                    score: 0.0,
-                }],
-                ZAddMode::InsertOnly,
-            )
-            .await
-            .unwrap();
-        storage
-            .add(
-                &layout.session_tasks(&Sid(SID.into())).unwrap(),
-                &[ZSetEntry {
-                    member: TID.into(),
-                    score: 0.0,
-                }],
-                ZAddMode::InsertOnly,
-            )
-            .await
-            .unwrap();
-        storage
             .create_document(
                 &layout.task(&Tid(TID.into())).unwrap(),
                 &serde_json::to_value(initial).unwrap(),
@@ -93,7 +71,6 @@ impl Fixture {
             TaskFeedStores {
                 documents: self.storage.clone(),
                 streams: self.storage.clone(),
-                index: self.storage.clone(),
                 blobs: self.archive.clone(),
                 results: self.archive.clone(),
             },
@@ -219,6 +196,7 @@ pub fn hello_snapshot(sequence: u64, covered: EventId) -> TaskSnapshot {
                 source: CorrelationKey("source".into()),
                 artifact_id: ArtifactId("answer".into()),
                 class: OutputClass::Output,
+                completion: ArtifactCompletion::InProgress,
                 content: serde_json::json!("hello"),
             }],
         })
@@ -235,7 +213,6 @@ fn build(
         TaskFeedStores {
             documents: storage.clone(),
             streams: storage.clone(),
-            index: storage.clone(),
             blobs: archive.clone(),
             results: archive.clone(),
         },
@@ -273,6 +250,7 @@ pub fn text_events(commit: u64) -> Vec<OutputEvent> {
             source: CorrelationKey("source".into()),
             artifact_id: ArtifactId("answer".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update,
         },
     })

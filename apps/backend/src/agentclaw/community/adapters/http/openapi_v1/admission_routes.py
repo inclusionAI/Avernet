@@ -648,20 +648,12 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/{bot_id}/lifecycle/restart",
     ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/offline",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/cancel-staging"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/offline"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/scale"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
-    (
-        "POST",
-        "/openapi/v1/bots/{bot_id}/lifecycle/retry",
-    ): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): AdmissionMode.GRANT_CHECKED_ADDRESSED_BOT,
     (
         "GET",
         "/openapi/v1/bots/{bot_id}/edit-lock",
@@ -990,6 +982,7 @@ ADMISSION: dict[tuple[str, str], AdmissionMode] = {
         "POST",
         "/openapi/v1/bots/work-order-notifications/{notification_id}/read",
     ): AdmissionMode.USER_GATED,
+    (("POST", "/openapi/v1/bots/work-order-notifications/{notification_id}/open")): AdmissionMode.USER_GATED,
     (
         "POST",
         "/openapi/v1/bots/work-order-notifications/read-all",

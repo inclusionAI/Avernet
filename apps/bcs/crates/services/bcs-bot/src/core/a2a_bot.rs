@@ -43,6 +43,23 @@ impl A2aBotCore {
 
 #[async_trait]
 impl A2aBotCoreService for A2aBotCore {
+    async fn generate_card(&self, provider_id: &str, bot_uuid: &str,
+        template: &bcs_service_api::types::generated_agent_card::AgentCardTemplate) -> ServiceResult<()> {
+        use bcs_service_api::types::generated_agent_card::summary_from_bot_info;
+        let source = self.cards.generated_card_source(provider_id, bot_uuid).await?
+            .ok_or_else(|| ServiceError::BotNotFound(bot_uuid.into()))?;
+        let summary = summary_from_bot_info(source.bot_info.as_deref())?;
+        let card = template.build(&source.bot_uuid, &source.name, summary.as_deref())?;
+        let card = self.bcs_interfaces.normalize(&source.bot_uuid, &card)?;
+        bcs_service_api::types::a2a_bot::a2a_management::validate_management_card(&card)?;
+        if !self.cards.write_generated_card(&source, &card).await? {
+            return Err(ServiceError::Conflict("AgentCard generation target changed".into()));
+        }
+        if let Some(port) = &self.catalog_changes {
+            port.agent_changed(&source.bot_uuid);
+        }
+        Ok(())
+    }
     async fn discovery_cards(&self, bot_uuids: &[String], query: Option<&str>, skills: &[String])
         -> ServiceResult<std::collections::BTreeMap<String, Option<serde_json::Value>>> {
         let mut cards = std::collections::BTreeMap::new();

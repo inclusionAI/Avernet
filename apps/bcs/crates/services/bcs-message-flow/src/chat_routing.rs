@@ -12,7 +12,6 @@ use std::sync::Arc;
 pub(crate) struct ChatRouting {
     pub policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>,
     pub gateway: ChatGatewayConfig,
-    pub runs: Arc<dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -50,20 +49,29 @@ impl BcsMessageFlow {
         }
     }
 
-    async fn restore_chat_target(&self, bot_id: &str, frozen: FrozenChatRoute) -> ServiceResult<BotDeliveryTarget> {
+    async fn restore_chat_target(&self, bot_id: &str, frozen: FrozenChatRoute, abort: bool) -> ServiceResult<BotDeliveryTarget> {
         let conflict = || ServiceError::Conflict("original chat route unavailable".into());
         let config = self.chat_gateway().ok_or_else(conflict)?;
+        let gateway_expected = frozen.gateway.is_some();
         let route = match frozen.gateway {
             Some(gateway) => {
-                if config.validate().is_err() || gateway.interface.url != config.endpoint(bot_id) {
+                if !config.accepts_interface(bot_id, &gateway.interface) {
                     return Err(conflict());
                 }
-                ChatRoute::FrozenGateway(gateway)
+                if abort {
+                    ChatRoute::GatewayCancel { url: config.endpoint(bot_id) }
+                } else {
+                    ChatRoute::FrozenGateway(gateway)
+                }
             }
             None => ChatRoute::Legacy,
         };
         let target = self.registry.resolve_chat_target(bot_id, &route, "").await?;
-        if BotRunTransportOwner::from_target(&target) != frozen.owner {
+        if BotRunTransportOwner::from_target(&target) != frozen.owner
+            || matches!(&target, BotDeliveryTarget::A2a { credential_kind, interface, bot_id: selected, .. }
+                if !gateway_expected || credential_kind != CHAT_GATEWAY || selected != bot_id
+                    || !config.accepts_interface(bot_id, interface))
+        {
             return Err(conflict());
         }
         Ok(target)
@@ -81,27 +89,32 @@ impl BcsMessageFlow {
         if let Some(value) = row.semantic_projection_json.get("chat_route") {
             let route: FrozenChatRoute = serde_json::from_value(value.clone())?;
             if !matches!(row.flow_kind, DeliveryFlowKind::DirectA2a | DeliveryFlowKind::Group)
-                || (row.flow_kind == DeliveryFlowKind::Group && route.gateway.is_some())
+                || (route.gateway.is_some() && (row.flow_kind != DeliveryFlowKind::DirectA2a || !row.group_id.is_empty()))
             {
                 return Err(ServiceError::Conflict("invalid chat route scope".into()));
             }
-            return self.restore_chat_target(bot_id, route).await;
+            return self.restore_chat_target(bot_id, route, abort).await;
         }
-        if abort {
-            self.registry.resolve_abort_target(bot_id).await
+        let target = if abort {
+            self.registry.resolve_abort_target(bot_id).await?
         } else {
-            self.registry.resolve_delivery_target(bot_id).await
+            self.registry.resolve_delivery_target(bot_id).await?
+        };
+        if matches!(target, BotDeliveryTarget::A2a { .. }) {
+            return Err(ServiceError::Conflict("missing original chat gateway route".into()));
         }
+        Ok(target)
     }
 
     pub(crate) async fn resolve_prepared_target(
         &self, bot_id: &str, target: &BotDeliveryTarget,
     ) -> ServiceResult<BotDeliveryTarget> {
-        if self.chat_gateway().is_none()
-            || matches!(target, BotDeliveryTarget::A2a { credential_kind, .. } if credential_kind != CHAT_GATEWAY)
-        {
+        if matches!(target, BotDeliveryTarget::A2a { credential_kind, .. } if credential_kind != CHAT_GATEWAY) {
+            return Err(ServiceError::Conflict("unsupported A2A delivery target".into()));
+        }
+        if self.chat_gateway().is_none() && !matches!(target, BotDeliveryTarget::A2a { .. }) {
             return self.registry.resolve_delivery_target(bot_id).await;
         }
-        self.restore_chat_target(bot_id, FrozenChatRoute::capture(target)).await
+        self.restore_chat_target(bot_id, FrozenChatRoute::capture(target), false).await
     }
 }

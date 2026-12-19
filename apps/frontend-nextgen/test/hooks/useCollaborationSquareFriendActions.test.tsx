@@ -85,7 +85,7 @@ describe('useCollaborationSquareFriendActions 好友申请重试链', () => {
     });
     await waitFor(() => expect(updateBotRelationship).toHaveBeenCalledTimes(1));
     expect(mockedCancelFriendRequest).toHaveBeenCalledTimes(1);
-    expect(mockedCancelFriendRequest).toHaveBeenCalledWith('req-old');
+    expect(mockedCancelFriendRequest).toHaveBeenCalledWith('req-old', '900003');
     expect(updateBotRelationship).toHaveBeenCalledWith('bot-uuid-1', 'applying', 'req-new-1');
     expect(mockedNotifySuccess).toHaveBeenCalledWith('已重新提交申请，可联系该 Bot Owner 及时处理');
 
@@ -97,7 +97,7 @@ describe('useCollaborationSquareFriendActions 好友申请重试链', () => {
     await waitFor(() => expect(updateBotRelationship).toHaveBeenCalledTimes(2));
     expect(mockedRequestFriendship).toHaveBeenCalledTimes(2);
     expect(mockedCancelFriendRequest).toHaveBeenCalledTimes(2);
-    expect(mockedCancelFriendRequest).toHaveBeenLastCalledWith('req-new-1');
+    expect(mockedCancelFriendRequest).toHaveBeenLastCalledWith('req-new-1', '900003');
     expect(updateBotRelationship).toHaveBeenLastCalledWith('bot-uuid-1', 'applying', 'req-new-2');
   });
 });

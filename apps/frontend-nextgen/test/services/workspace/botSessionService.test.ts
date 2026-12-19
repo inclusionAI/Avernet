@@ -406,6 +406,16 @@ describe('botSessionService', () => {
     expect(mocked.createBotSession).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['draft', 'verify', 'online'] as const)('调试删除保留协作者身份及 %s 阶段，不注入好友身份', async (stage) => {
+    mocked.deleteBotSession.mockResolvedValue({ data: { deleted: true } });
+    const target = { ...bot, botType: 'service', runtimeStage: stage };
+    const result = await botSessionService.deleteSession(target, 'human_collaborator', 'a/b', false);
+    expect(result.ok).toBe(true);
+    expect(mocked.deleteBotSession).toHaveBeenLastCalledWith('20260402_ab', 'a/b', {
+      user_id: 'collaborator', owner_id: '2088', stage,
+    });
+  });
+
   it('deleteSession 调用 controller', async () => {
     mocked.deleteBotSession.mockResolvedValue({
       code: 200000,

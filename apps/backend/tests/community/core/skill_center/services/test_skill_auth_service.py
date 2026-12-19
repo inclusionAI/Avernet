@@ -15,6 +15,7 @@ def _make_svc(
     mcp_auth_service=None,
 ):
     return SkillAuthService(
+        bot_repo=MagicMock(), authorization=MagicMock(),
         skill_repo=skill_repo or MagicMock(),
         skill_set_repo=skill_set_repo or MagicMock(),
         skill_version_repo=skill_version_repo or MagicMock(),

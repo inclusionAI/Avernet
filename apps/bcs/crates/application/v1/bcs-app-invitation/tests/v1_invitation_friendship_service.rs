@@ -171,7 +171,7 @@ impl Fixture {
     }
 
     /// Helper for Vcj6P: store a group whose `status` is set to a non-active
-    /// value so the V1 mint paths reject with `conflict`.
+    /// value so the V1 group mint path rejects with `conflict`.
     async fn store_group_with_status(
         &self,
         group_id: &str,
@@ -604,32 +604,36 @@ async fn create_session_invitation_dm_parent_group_rejected() {
 }
 
 #[tokio::test]
-async fn create_session_invitation_inactive_parent_group_rejected() {
-    // Vcj6P: the session invitation path's parent group shares the same
-    // lifecycle as the group, so mirror the inactive guard on the parent
-    // here too. The session itself is still `Active`; only the parent group
-    // transitions to `Completed`.
+async fn create_session_invitation_allows_non_active_parent_group() {
+    // Vcj6P: legacy `create_session_invite_token` never checks the parent
+    // Group's lifecycle status. V1 follows the same precedent so terminal or
+    // paused Groups can still share their Sessions.
     let fx = Fixture::new().await;
     fx.add_bot("bot-a").await;
     fx.store_group("grp-1", "bot-a").await;
     let session_id = fx.create_session("grp-1", "bot-a").await;
-    fx.set_group_status("grp-1", GroupStatus::Completed).await;
 
-    let error = fx
-        .service
-        .create_session_invitation(CreateSessionInvitation {
-            caller: Fixture::bot_principal("bot-a"),
-            session_id,
-            expires_in_seconds: None,
-        })
-        .await
-        .expect_err("inactive parent group rejects session invitation mint");
+    for status in [
+        GroupStatus::Inactive,
+        GroupStatus::Completed,
+        GroupStatus::Closed,
+        GroupStatus::Error,
+    ] {
+        fx.set_group_status("grp-1", status).await;
 
-    assert!(
-        matches!(error, ApplicationError::Conflict { .. }),
-        "expected Conflict, got {error:?}",
-    );
-    assert_eq!(error.code(), "conflict");
+        let invitation = fx
+            .service
+            .create_session_invitation(CreateSessionInvitation {
+                caller: Fixture::bot_principal("bot-a"),
+                session_id: session_id.clone(),
+                expires_in_seconds: None,
+            })
+            .await
+            .expect("non-active parent group still allows session invitation mint");
+
+        assert_eq!(invitation.target_type, InvitationTargetType::Session);
+        assert_eq!(invitation.target_id, session_id);
+    }
 }
 
 #[tokio::test]

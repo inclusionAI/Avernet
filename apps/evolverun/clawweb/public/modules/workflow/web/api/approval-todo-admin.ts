@@ -1,5 +1,5 @@
 import { fetchJson } from '@avernet/clawweb-shared/web/api/client'
-import type { TodoChange, TodoId, TodoItem, TodoMode, TodoPage, TodoSearch } from '../../shared/approval-todo-admin.js'
+import type { TodoChange, TodoId, TodoItem, TodoMode, TodoPage, TodoPollPolicy, TodoSearch } from '../../shared/approval-todo-admin.js'
 
 const base = '/api/approval/todo-admin'
 function post<T>(path: string, body: unknown, signal?: AbortSignal) {
@@ -7,6 +7,11 @@ function post<T>(path: string, body: unknown, signal?: AbortSignal) {
 }
 
 export const todoAdmin = {
+  async pollPolicy(signal: AbortSignal): Promise<TodoPollPolicy> {
+    const policy = await post<TodoPollPolicy>('poll-policy', {}, signal)
+    if (typeof policy?.enabled !== 'boolean') throw new Error('审批结果查询方式响应缺少布尔状态')
+    return policy
+  },
   search: (query: TodoSearch, signal: AbortSignal) => post<TodoPage>('search', query, signal),
   preview: (mode: TodoMode, cardIds: TodoId[], signal: AbortSignal) => post<{ items: TodoItem[] }>('preview', { mode, cardIds }, signal),
   apply: (mode: TodoMode, cardIds: TodoId[], confirmation: '删除' | '补入') => post<{ results: TodoChange[] }>('apply', { mode, cardIds, confirmation }),

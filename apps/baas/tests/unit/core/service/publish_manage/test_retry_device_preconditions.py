@@ -260,12 +260,41 @@ class TestStageFailuresRecovered:
         )
         assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
 
-    def test_cleanup_only_failures_count_as_recovered(self, env):
+    def test_all_pending_batches_are_not_recovery(self, env):
         svc = self._svc(
-            batches=[MagicMock(status="COMPLETED")],
+            batches=[MagicMock(id=5, status="PENDING")],
+            records=[_record(status="FAILED", result_message=STAGE_CLEANUP_MESSAGE)],
+        )
+        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
+
+    def test_running_batch_blocks(self, env):
+        svc = self._svc(
+            batches=[
+                MagicMock(id=5, status="COMPLETED"),
+                MagicMock(id=6, status="RUNNING"),
+            ],
+            records=[_record(status="SUCCESS")],
+        )
+        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
+
+    def test_cleanup_record_in_pending_batch_counts_as_recovered(self, env):
+        svc = self._svc(
+            batches=[
+                MagicMock(id=4, status="COMPLETED"),
+                MagicMock(id=5, status="PENDING"),
+            ],
             records=[_record(status="FAILED", result_message=STAGE_CLEANUP_MESSAGE)],
         )
         assert svc._stage_failures_recovered(tenant="t", publish_id=9) is True
+
+    def test_cleanup_record_in_completed_batch_blocks(self, env):
+        # A cleanup record sitting in a COMPLETED batch never re-ran: the
+        # stage is genuinely still one device short, so it must not reconcile.
+        svc = self._svc(
+            batches=[MagicMock(id=5, status="COMPLETED")],
+            records=[_record(status="FAILED", result_message=STAGE_CLEANUP_MESSAGE)],
+        )
+        assert svc._stage_failures_recovered(tenant="t", publish_id=9) is False
 
     def test_real_failure_blocks(self, env):
         svc = self._svc(

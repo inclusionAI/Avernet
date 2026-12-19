@@ -1,6 +1,7 @@
 //! Direct A2A contracts run against memory and real SQLite transaction stores.
 use std::{sync::Arc, time::Duration};
 use bcs_service_api::*;
+use bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort;
 use bcs_service_api::port::repo::{SessionRepoPort, NewSessionParams, MessageRepoPort};
 use bcs_service_api::port::repo::message_delivery::{MessageDeliveryRepoPort, DeliveryLookup};
 use bcs_message_flow::{BcsMessageFlow, MemoryBotRunContextStore, a2a_chat::{A2aChat, ChatRunStore}};
@@ -20,6 +21,7 @@ mod empty_input;
 
 struct Harness {
     db: Option<Arc<ObservedDb>>,
+    gateway: Arc<dyn ChatGatewayRepoPort>,
     admission_events: Arc<empty_input::AdmissionEvents>,
     contexts: Arc<MemoryBotRunContextStore>,
     flow: Arc<BcsMessageFlow>,
@@ -48,7 +50,7 @@ impl Harness {
         let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
         support.registry.set_visibility("bot-observer", "public").await;
         let mut observed_db = None;
-        let (sessions, messages, deliveries, runs): (Arc<dyn SessionRepoPort>, Arc<dyn MessageRepoPort>, Arc<dyn MessageDeliveryRepoPort>, Arc<dyn ChatRunRepoPort>) = if sql {
+        let (sessions, messages, deliveries, runs, gateway): (Arc<dyn SessionRepoPort>, Arc<dyn MessageRepoPort>, Arc<dyn MessageDeliveryRepoPort>, Arc<dyn ChatRunRepoPort>, Arc<dyn ChatGatewayRepoPort>) = if sql {
             let db = shared.unwrap_or_else(|| Arc::new(ObservedDb::new()));
             observed_db = Some(db.clone());
             migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
@@ -56,11 +58,12 @@ impl Harness {
             let messages = Arc::new(bcs_message_store::MySqlMessageStore::sqlite(db.clone(), "dev".into()));
             let runs = Arc::new(bcs_chat_run_store::SqlChatRunRepo::new(db, bcs_db_api::DbSqlFlavor::Sqlite,
                 Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "direct-test:".into(), 60_000, "dev".into()));
-            (sessions, messages.clone(), messages, runs)
+            (sessions, messages.clone(), messages, runs.clone(), runs)
         } else {
             let sessions = Arc::new(bcs_session_store::MemorySessionRepo::new());
             let messages = Arc::new(bcs_message_store::MemoryMessageRepo::new().with_environment("dev".into()).with_session_registry(sessions.session_registry()));
-            (sessions, messages.clone(), messages, Arc::new(bcs_chat_run_store::MemoryChatRunRepo::new()))
+            let runs = Arc::new(bcs_chat_run_store::MemoryChatRunRepo::new());
+            (sessions, messages.clone(), messages, runs.clone(), runs)
         };
         let session_service = Arc::new(bcs_session::SessionManagementServiceImpl::new(sessions.clone(), Arc::new(bcs_group_store::MemoryGroupRepo::new())));
         let policy = Arc::new(LiveDeliveryPolicy::new(deliveries.clone(), Default::default()));
@@ -80,11 +83,9 @@ impl Harness {
             admission_events.clone(), admission_events.clone())
             .with_bot_run_context(contexts.clone()).with_session_management(session_service.clone());
         if let Some(policy) = routing {
-            let bindings = Arc::new(bcs_chat_run_store::a2a::DbA2aRunStore::new(
-                observed_db.clone().unwrap(), "dev".into(), bcs_db_api::DbSqlFlavor::Sqlite));
             direct = direct.with_chat_routing(policy, Some(bcs_domain::a2a::ChatGatewayConfig {
                 base_url: "https://gateway.example.org".into(), token_secret: "gateway".into(),
-            }), bindings);
+            }), gateway.clone());
         }
         let direct = Arc::new(direct);
         let mut flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(), support.bot_delivery.clone(), support.frontend_delivery.clone())
@@ -94,7 +95,7 @@ impl Harness {
         flow.delivery_policy = Some(policy.clone());
         let flow = Arc::new(flow);
         flow.retain_terminal_events();
-        Self { db: observed_db, admission_events, contexts, flow, direct, service, policy, sessions, messages, support }
+        Self { db: observed_db, gateway, admission_events, contexts, flow, direct, service, policy, sessions, messages, support }
     }
 
     async fn submit(&self, id: &str, session: &str) -> ServiceResult<AsyncA2aChatAccepted> {
@@ -176,6 +177,17 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
     let mut invalid = included.clone();
     invalid.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://other.example.org");
     assert!(runtime.preparation.prepare(&invalid).await.is_err());
+    let mut rpc = included.clone();
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://gateway.example.org/rpc");
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare(&rpc).await.is_err());
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("bot-observer");
+    let rpc_prepared = runtime.preparation.prepare(&rpc).await.unwrap();
+    assert!(runtime.preparation.still_valid(&rpc_prepared).await);
+    rpc.transport_context_json = Some(rpc_prepared.transport_context_json);
+    assert_eq!(runtime.preparation.prepare_abort(&rpc).await.unwrap().target, prepared.command.target);
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare_abort(&rpc).await.is_err());
     let mut changed = included.clone();
     changed.semantic_projection_json["chat_route"]["owner"]["provider_id"] = json!("changed");
     assert!(runtime.preparation.prepare(&changed).await.is_err());
@@ -197,13 +209,13 @@ async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
 
 #[tokio::test]
 async fn chat_gateway_inline_cancel_uses_the_persisted_task_after_rollout_stops() {
-    check_gateway_cancel(false).await;
-    check_gateway_cancel(true).await;
+    check_gateway_cancel(false, false).await;
+    check_gateway_cancel(true, false).await;
+    check_gateway_cancel(false, true).await;
 }
 
-async fn check_gateway_cancel(stream_wins: bool) {
+async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
     use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
-    use bcs_service_api::port::repo::a2a_run::A2aRunRepoPort;
     let policy = Arc::new(bcs_message_flow::CacheChatA2aGrayPolicy::new(
         &bcs_config_api::ChatA2aGrayConfig { mode: bcs_config_api::ChatA2aGrayMode::Gray,
             bot_uuids: vec!["bot-observer".into()], ..Default::default() },
@@ -217,27 +229,30 @@ async fn check_gateway_cancel(stream_wins: bool) {
         session_key: "direct:cancel".into(), timeout_ms: 60_000, client: None, tags: vec![],
         response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
     }).await.unwrap();
-    let BotDeliveryTarget::A2a { interface, credential_kind, provider_id, provider_bot_ref, bot_id, .. } =
+    let BotDeliveryTarget::A2a { mut interface, provider_id, provider_bot_ref, bot_id, .. } =
         harness.support.bot_delivery.targets().await.remove(0) else { panic!("expected A2A"); };
-    let runs = bcs_chat_run_store::a2a::DbA2aRunStore::new(harness.db.clone().unwrap(), "dev".into(), bcs_db_api::DbSqlFlavor::Sqlite);
+    let canonical = interface.clone();
+    if rpc {
+        interface.url = "https://gateway.example.org/rpc".into();
+        interface.tenant = Some(bot_id.clone());
+    }
+    let runs = &harness.gateway;
     let mut record = A2aRunRecord {
         run_id: run.into(), scope: A2aContextScope { bot_id, provider_id, provider_bot_ref, session_id: "direct:cancel".into(),
-            interface_url: interface.url.clone(), tenant: None, route_fingerprint: None },
-        group_id: String::new(), interface: interface.clone(), credential_kind, extensions: vec![],
-        message_id: run.into(), request_digest: "digest".into(), remote_task_id: None, context_id: None,
-        task_version: None, state: A2aRunState::Submitting, deadline_ms: 60_000, budget: None, pending_input: None, updated_at_ms: 1, version: 1,
+            interface_url: interface.url.clone(), tenant: interface.tenant.clone() },
+        interface: interface.clone(), extensions: vec![], remote_task_id: None, context_id: None,
+        state: A2aRunState::Submitting, deadline_ms: 60_000,
     };
-    assert!(runs.create(&record).await.unwrap());
     record.remote_task_id = Some("task".into());
     record.context_id = Some("context".into());
     record.state = A2aRunState::Running;
-    record.version += 1;
-    let mut running = runs.compare_and_set(&record, 1).await.unwrap().unwrap();
+    runs.bind_gateway(&record, true).await.unwrap();
     policy.replace_gray_bots(A2aGrayScene::DirectA2a, vec![], "tester".into()).await.unwrap();
+    let unconfigured = harness.direct.as_ref().clone().with_chat_routing(policy.clone(), None, runs.clone());
+    let error = A2aChatService::cancel_run(&unconfigured, caller(), run).await.unwrap_err();
+    assert!(error.to_string().contains("requires a configured gateway"));
+    assert!(harness.support.bot_delivery.aborts().await.is_empty());
     if stream_wins {
-        running.state = A2aRunState::Canceled;
-        running.version += 1;
-        assert!(runs.compare_and_set(&running, 2).await.unwrap().is_some());
         let event = json!({"type":"event","event":"chat.event","payload":{"state":"aborted"}});
         assert!(harness.direct.record_run_event(run, &event.to_string()).await.unwrap());
         assert_eq!(harness.status(run).await["state"], "cancelled");
@@ -248,7 +263,7 @@ async fn check_gateway_cancel(stream_wins: bool) {
     assert_eq!(aborts.len(), 1);
     assert_eq!(aborts[0].run_id.as_deref(), Some(run));
     assert!(matches!(&aborts[0].target, BotDeliveryTarget::A2a { credential_kind, interface: selected, .. }
-        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY && selected == &interface));
+        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY && selected == &canonical));
 }
 
 #[tokio::test]

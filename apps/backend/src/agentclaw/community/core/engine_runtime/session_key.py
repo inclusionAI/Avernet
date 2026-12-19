@@ -1,8 +1,9 @@
 """Session-key wire forms — how one engine wants a session id in a URL path.
 
-The public surface takes a session id **verbatim** (``SessionIdPath``) and most
-engines take it back the same way: a colon is legal in a path segment
-(RFC 3986), so ``agent:default:default:c_01M2F9…:user:272471`` routes as-is and
+The public surface accepts raw IDs or explicitly marked URL-safe Base64
+(``session_id_encoding=base64url``). It decodes the path transport before
+authorization. Most engines receive ordinary IDs verbatim: a colon is legal
+in a path segment (RFC 3986), so ``agent:default:default:c_01M2F9…:user:272471`` routes as-is and
 the engine's own routes read it unchanged.
 
 ``teclaw`` does not. Its runtime is reached through the agentclaw proxy, which
@@ -72,15 +73,16 @@ class SessionKeyCodec(Protocol):
 
 
 class PassThroughSessionKeyCodec(SessionKeyCodec):
-    """The engine takes the session id verbatim — every engine but teclaw.
+    """Keep ordinary IDs verbatim; encode path-breaking IDs for the adapter.
 
-    Deliberately identity rather than percent-encoding: the ids these engines
-    answer with are already routed as-is today, and re-encoding them here would
-    change the bytes on the wire for every bot on the surface to fix one
-    engine's problem.
+    Bundled engine adapters decode URL-safe Base64 on session routes. Special
+    IDs must never become extra path segments, query strings or fragments in
+    the relay URL. Teclaw still uses its registered codec for *all* IDs.
     """
 
     def encode(self, session_key: str) -> str:
+        if any(character in session_key for character in "/?#%\\") or session_key in {".", ".."}:
+            return Base64SessionKeyCodec().encode(session_key)
         return session_key
 
 

@@ -267,6 +267,9 @@ export const defaultCapabilities: AppCapabilities = {
   // Open Core / 阿里云不具备内部 SkillCenter 与能力工坊产品入口，只展示用户自己的 Skill。
   getBotSkillPickerSources: () => ({ status: 'available', value: ['mine'] }),
   getBotSkillPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
+  // Open Core 无内部 MCP/CLI 市场门户，弹窗卡片不渲染外部详情链接（internal overlay 注入）。
+  getBotMcpPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
+  getBotCliPickerDetailUrl: () => ({ status: 'unsupported', value: null }),
   getBotEditorPanels: () => ({ status: 'available', value: [] }),
   getConversationComposer: () => ({ status: 'available', value: null }),
   getUserMessagePresentation: () => ({ status: 'available', value: null }),

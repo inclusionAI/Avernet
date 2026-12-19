@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { compareTraceUrlArguments, redactSessionReadEvidence } from "../session-argument-evidence.js";
+import { compareTraceUrlArguments, redactSessionReadEvidence } from "../../common/session-argument-evidence.js";
 
 const original = new URL("https://example.invalid/report");
 original.searchParams.set("signature", "Alpha");

@@ -32,6 +32,10 @@ pub enum FuseClientError {
     #[error("invalid bcsfuse authentication token")]
     InvalidAuthToken,
 
+    /// Integration configuration is invalid in the enabled runtime path.
+    #[error("invalid bcsfuse configuration: {0}")]
+    InvalidConfig(String),
+
     /// Worker not found.
     #[error("Worker not found: {0}")]
     WorkerNotFound(String),

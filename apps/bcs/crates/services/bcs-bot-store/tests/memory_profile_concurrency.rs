@@ -23,7 +23,7 @@ async fn profile_keep_and_avatar_set_preserve_both_concurrent_changes() {
         let name = format!("Name {round}");
         let url = format!("https://example.test/{round}.png");
         let (profile, avatar) = tokio::join!(
-            repo.update_profile_existing("bot", ExistingProfileUpdate {
+            repo.update_profile_existing("bot", ExistingProfileUpdate { agent_card: None,
                 capabilities: BotCapabilities { name: Some(name.clone()), ..Default::default() },
                 avatar: AvatarChange::Keep,
             }),
@@ -129,7 +129,7 @@ async fn failed_replacement_keeps_the_durable_and_live_profile() {
     let before = std::fs::read(&path).unwrap();
     let permissions = std::fs::metadata(&record_dir).unwrap().permissions();
     std::fs::set_permissions(&record_dir, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let result = repo.update_profile_existing("bot", ExistingProfileUpdate {
+    let result = repo.update_profile_existing("bot", ExistingProfileUpdate { agent_card: None,
         capabilities: BotCapabilities { name: Some("Must not publish".into()), ..Default::default() },
         avatar: AvatarChange::Set("https://example.test/failed.png".into()),
     }).await;

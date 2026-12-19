@@ -459,10 +459,17 @@ async def test_bot_dispatch_logs_api_duration_and_safe_correlation(caplog, monke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "failure", ["http", "transport", "business", "invalid_json", "missing_run"]
+    "failure,expected_reason",
+    [
+        ("http", "error_reason=BaaS Open-API server error: 503"),
+        ("transport", "error_reason=BaaS Open-API transport failed: ReadTimeout"),
+        ("business", "error_reason=send_message was rejected by BaaS (code=1)"),
+        ("invalid_json", "error_reason=BaaS Open-API response is not valid JSON"),
+        ("missing_run", "error_reason=Bot delivery returned no run/message id"),
+    ],
 )
-async def test_bot_dispatch_failure_logs_use_prefix_and_duration_without_payload(
-    caplog, failure, monkeypatch
+async def test_bot_dispatch_failure_logs_reason_prefix_and_duration_without_payload(
+    caplog, failure, expected_reason, monkeypatch
 ):
     import logging
     from unittest.mock import AsyncMock
@@ -496,12 +503,14 @@ async def test_bot_dispatch_failure_logs_use_prefix_and_duration_without_payload
         )
         assert f"attempt={index} max_attempts=4" in message
         assert f"retrying={index < 4}" in message
+        assert expected_reason in message
     assert (
         errors[-1]
         .getMessage()
         .startswith("CONTEXT_COLLAB_ERROR, L1OpenApiBotDelivery.send_message")
     )
     assert "state=failed" in errors[-1].getMessage()
+    assert expected_reason in errors[-1].getMessage()
     for record in errors:
         message = record.getMessage()
         assert "elapsed_ms=" in message

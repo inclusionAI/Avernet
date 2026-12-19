@@ -599,15 +599,15 @@ export const botSessionService = {
       return { ok: false, error: toDomainError(e) };
     }
   },
-  async deleteSession(bot: ChatBotView, userId: string, sessionId: string): Promise<DomainResult<null>> {
+  async deleteSession(bot: ChatBotView, userId: string, sessionId: string, subjectScoped = true): Promise<DomainResult<null>> {
     try {
       await deleteBotSession(
         bot.realBotId,
         sessionId,
-        withConversationSubjectParams(bot, userId, {
+        withBotSessionScope(bot, userId, {
           user_id: resolveUserId(userId),
           owner_id: bot.ownerId,
-        }),
+        }, subjectScoped),
       );
       return { ok: true, data: null };
     } catch (e) {

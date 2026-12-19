@@ -87,3 +87,19 @@ test('运行态释放锁后刷新列表，不跳转编辑页', async () => {
   expect(load).toHaveBeenCalledWith({ silent: true });
   expect(history.push).not.toHaveBeenCalled();
 });
+
+test('团队空间运行中的普通个人 Bot 获取锁后进入 draft 编辑，Coding/桌面不新增跳转', async () => {
+  (botEditLockService.claim as jest.Mock).mockResolvedValue(undefined);
+  const load = jest.fn().mockResolvedValue(undefined);
+  const target = mapBotDto({ bot_id: 'personal', owner_entity_id: 'owner-1', bot_type: 'personal',
+    display_state: 'running', engine: 'openclaw', space: { space_id: '22', kind: 'team' }, actions: ['edit'] }).item;
+  const { result } = renderHook(() => useBotWorkshopLocks(load));
+  await act(async () => result.current.claimLock(target));
+  expect(history.push).toHaveBeenCalledWith('/bot-workshop/detail?type=edit&id=personal&runtime_stage=draft&owner_id=owner-1');
+  jest.mocked(history.push).mockClear();
+  for (const excluded of [
+    { ...target, deployment: 'local' as const },
+    { ...target, runtime: { ...target.runtime, engine: 'claude_code', isAgentCodingBot: true } },
+  ]) await act(async () => result.current.claimLock(excluded));
+  expect(history.push).not.toHaveBeenCalled();
+});

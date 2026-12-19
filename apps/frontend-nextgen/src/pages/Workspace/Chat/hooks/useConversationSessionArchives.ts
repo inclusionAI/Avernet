@@ -25,14 +25,15 @@ import {
   baseInput,
   emptySessions,
   refreshNormalSessions,
+  restoredSessionsOf,
   validateTarget,
 } from './conversationSessionArchiveRequests';
 import { useConversationSessionArchivePolling } from './useConversationSessionArchivePolling';
-
-const ARCHIVE_PAGE_SIZE = 50;
+import { ARCHIVE_PAGE_SIZE, useExpandedArchiveSummary, type ArchiveShortcut } from './useExpandedArchiveSummary';
 
 export interface ConversationSessionArchivesModel {
   host: CodingBotSessionArchiveHost | null;
+  shortcut?: ArchiveShortcut;
   load(view: ConversationBotView, more?: boolean): Promise<void>;
   retry(view: ConversationBotView): Promise<void>;
   restore(input: {
@@ -50,12 +51,13 @@ export function useConversationSessionArchives(options: {
   onRestoredSessionFocus(input: { view: ConversationBotView; origin: ConversationOrigin; sessionId: string }): void;
 }): ConversationSessionArchivesModel {
   const { userId, managedBots, onRestoredSessionFocus } = options;
-  const host = archiveHost();
+  const host = useMemo(archiveHost, []);
   const botByBotId = useMemo(() => {
     const map = new Map<string, ConversationBotView>();
     for (const view of managedBots) map.set(view.bot.botId, view);
     return map;
   }, [managedBots]);
+  const { shortcut, takePage } = useExpandedArchiveSummary(host, userId, botByBotId);
   const inFlight = useRef(new Set<string>());
   const focusByOperation = useRef(new Map<string, boolean>());
   const userIdRef = useRef(userId);
@@ -64,7 +66,7 @@ export function useConversationSessionArchives(options: {
   onRestoredSessionFocusRef.current = onRestoredSessionFocus;
 
   const load = useCallback(
-    async (view: ConversationBotView, more = false): Promise<void> => {
+    async (view: ConversationBotView, more = false, retry = false): Promise<void> => {
       const currentUserId = userIdRef.current;
       if (!currentUserId || !host || !view.bot.isAgentCodingBot) return;
       const botId = view.bot.botId;
@@ -75,10 +77,11 @@ export function useConversationSessionArchives(options: {
       const revision = store.sessionFilterRevisionByBotId[botId] ?? 0;
       const current = store.sessionsByBotId[botId]?.sessionArchives ?? emptySessionArchives();
       const cursor = more ? current.nextCursor : null;
-      const requestKey = JSON.stringify([botId, origin, 'archived', revision, more ? cursor : 'first']);
+      const requestKey = JSON.stringify([currentUserId, botId, origin, 'archived', revision, more ? cursor : 'first']);
       if (inFlight.current.has(requestKey)) return;
       if (more && (!cursor || current.loading || current.isLoadingMore)) return;
-      if (!more && !current.error && !current.loading && (current.availability !== 'unknown' || current.items.length > 0)) {
+      const firstPage = !more && !current.operationIds.length ? takePage(botId) : undefined;
+      if (!more && !retry && !firstPage && !current.loading && (current.error || current.availability !== 'unknown')) {
         return;
       }
       inFlight.current.add(requestKey);
@@ -87,13 +90,18 @@ export function useConversationSessionArchives(options: {
           ? { isLoadingMore: true, loadMoreError: null }
           : { loading: true, error: null, availability: 'unknown' }),
       });
-      const result: CodingBotSessionArchiveListResult = await host.list({
-        ...baseInput(view.bot, currentUserId),
-        ...(cursor ? { cursor } : {}),
-        limit: ARCHIVE_PAGE_SIZE,
-      });
+      const result: CodingBotSessionArchiveListResult = firstPage ?? await host
+        .list({ ...baseInput(view.bot, currentUserId), ...(cursor ? { cursor } : {}), limit: ARCHIVE_PAGE_SIZE })
+        .catch(() => ({ ok: false as const, message: '归档列表加载失败，请重试。' }));
+      const valid = () => userIdRef.current === currentUserId && validateTarget(botId, origin, revision);
+      const restoredKeys = result.ok
+        ? result.items.filter((item) => item.restoreStatus === 'succeeded').map((item) => item.sessionKey)
+        : [];
+      const restored = restoredKeys.length && valid()
+        ? await restoredSessionsOf(host, view, currentUserId, restoredKeys)
+        : [];
       inFlight.current.delete(requestKey);
-      if (!validateTarget(botId, origin, revision)) return;
+      if (!valid()) return;
       if (!result.ok) {
         patchSessionArchives(
           botId,
@@ -102,8 +110,8 @@ export function useConversationSessionArchives(options: {
             : {
                 loading: false,
                 error: result.message,
-                availability: 'unsupported',
-                restoreAvailability: 'unsupported',
+                availability: 'unknown',
+                restoreAvailability: 'unknown',
               },
         );
         return;
@@ -111,6 +119,7 @@ export function useConversationSessionArchives(options: {
       const previous = more ? current.items : [];
       patchSessionArchives(botId, {
         items: mergeSessionArchiveList(previous, result.items),
+        restoredItems: more ? [...current.restoredItems, ...restored] : restored,
         nextCursor: result.nextCursor,
         catalogRevision: result.catalogRevision,
         loading: false,
@@ -121,7 +130,7 @@ export function useConversationSessionArchives(options: {
         restoreAvailability: result.restoreAvailability,
       });
     },
-    [host],
+    [host, takePage],
   );
 
   const restore = useCallback(
@@ -197,7 +206,7 @@ export function useConversationSessionArchives(options: {
     onRestoredSessionFocusRef,
   });
 
-  // Archive is lazy: only current selected Coding Bot + archived scope triggers the first fetch.
+  // Only the active archive panel can write a full list to the store.
   const effectKey = useConversationStore((state) =>
     JSON.stringify(
       Object.keys(state.expandedBotIds)
@@ -229,8 +238,9 @@ export function useConversationSessionArchives(options: {
 
   return {
     host,
+    shortcut,
     load,
-    retry: (view: ConversationBotView) => load(view, false),
+    retry: (view: ConversationBotView) => load(view, false, true),
     restore,
     preview,
   };

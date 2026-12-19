@@ -79,9 +79,8 @@ class Provenance:
     ``recorded_as`` the audit identity when the two differ; what is stored,
     and what every read (``created_by``, ``moved_by``, a promotion's actor)
     shows as ``actor``, is the audit identity (01-genome.md §12). The
-    apply-time permission checks are made against a user, so a strategy's
-    record also carries the ``principal`` the run acts for; a user's record
-    checks as the user.
+    strategy record also carries the ``principal`` the run acts for. MCP
+    usage checks always follow the current owner of the addressed Bot.
     """
 
     kind: ProvenanceKind
@@ -95,7 +94,7 @@ class Provenance:
     #: ``created_by.actor`` / ``moved_by.actor``, as the Manifest's audit columns do. ``None`` for a
     #: user acting directly and for a strategy run: the audit then records ``actor``.
     recorded_as: str | None = None
-    #: ``strategy_run`` only: the user the run acts for, which the MCP permission check is made against.
+    #: ``strategy_run`` only: the user the run acts for.
     principal: str | None = None
 
     def __post_init__(self) -> None:
@@ -123,7 +122,7 @@ class Provenance:
 
     @property
     def checked_as(self) -> str:
-        """The user the apply-time permission checks are made against."""
+        """The acting user for Bot authorization."""
         return self.principal or self.actor
 
     def as_dict(self) -> dict[str, Any]:

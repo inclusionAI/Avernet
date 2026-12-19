@@ -332,31 +332,33 @@ impl A2aChat {
     }
 
     pub(super) async fn cancel_gateway_chat(&self, chat: &ChatRunRecord, from_stream: bool) -> ServiceResult<bool> {
-        use bcs_domain::{a2a::{ChatRoute, FrozenGateway}, a2a_auth::CHAT_GATEWAY};
-        let Some(routing) = &self.routing else { return Ok(false); };
-        let Some(record) = routing.runs.get(&chat.run_id).await? else { return Ok(false); };
-        if record.credential_kind != CHAT_GATEWAY {
-            return Ok(false);
-        }
-        if record.scope.bot_id != chat.bot_uuid || record.scope.session_id != chat.session_key
-            || !record.group_id.is_empty() || record.interface.url != routing.gateway.endpoint(&chat.bot_uuid)
-        {
+        use bcs_domain::{a2a::ChatRoute, a2a_auth::CHAT_GATEWAY};
+        let Some(runs) = &self.gateway_runs else { return Ok(false); };
+        let record = runs.gateway_run(&chat.run_id).await?
+            .ok_or_else(|| ServiceError::Conflict("chat gateway Run missing".into()))?;
+        if record.bot_id != chat.bot_uuid || record.session_id != chat.session_key {
             return Err(ServiceError::Conflict("chat gateway cancellation scope changed".into()));
         }
-        if record.state == bcs_service_api::types::a2a_delivery::A2aRunState::Canceled {
+        if record.remote_task_id.is_none() {
+            if let Some(contexts) = &self.bot_run_context {
+                if matches!(contexts.get_provider_transport(&chat.run_id).await, Some(bcs_service_api::ProviderRunTransport::A2a { .. })) {
+                    return Err(ServiceError::Conflict("chat gateway Task not yet known".into()));
+                }
+            }
+            return Ok(false);
+        }
+        if from_stream || record.state == bcs_service_api::types::a2a_delivery::A2aRunState::Canceled {
             return Ok(true);
         }
-        if from_stream {
-            return Err(ServiceError::Conflict("chat gateway cancellation unconfirmed".into()));
-        }
-        let route = ChatRoute::FrozenGateway(FrozenGateway {
-            interface: record.interface, card_revision: 0, extensions: record.extensions,
-        });
+        let routing = self.routing.as_ref()
+            .filter(|routing| routing.gateway.validate().is_ok())
+            .ok_or_else(|| ServiceError::Conflict("chat gateway cancellation requires a configured gateway".into()))?;
+        let route = ChatRoute::GatewayCancel { url: routing.gateway.endpoint(&chat.bot_uuid) };
         let target = self.registry.resolve_chat_target(&chat.bot_uuid, &route, &chat.run_id).await?;
-        if !matches!(&target, BotDeliveryTarget::A2a { credential_kind, provider_id, provider_bot_ref, .. }
-            if credential_kind == CHAT_GATEWAY && provider_id == &record.scope.provider_id && provider_bot_ref == &record.scope.provider_bot_ref)
+        if !matches!(&target, BotDeliveryTarget::A2a { credential_kind, bot_id, interface, .. }
+            if credential_kind == CHAT_GATEWAY && bot_id == &chat.bot_uuid && routing.gateway.accepts_interface(bot_id, interface))
         {
-            return Err(ServiceError::Conflict("chat gateway binding changed".into()));
+            return Err(ServiceError::Conflict("chat gateway cancellation target unavailable".into()));
         }
         let result = self.bot_delivery.abort(bcs_service_api::BotAbortDeliveryCommand {
             target, command_id: String::new(), group_id: String::new(), session_id: chat.session_key.clone(),
@@ -370,19 +372,15 @@ impl A2aChat {
 
     pub(super) async fn finish_cancellation(&self, record: &ChatRunRecord, confirmed: bool) -> ServiceResult<bool> {
         for _ in 0..3 {
-            if self.run_store.mark_cancelled(&record.run_id).await {
-                self.emit_run_lifecycle(DirectChatRunEvent::Cancelled, MetricsResult::Success,
-                    direct_chat_client_kind(record.client.as_deref()), DirectChatRunReason::None).await;
-                return Ok(true);
+            if !self.run_store.mark_cancelled(&record.run_id).await {
+                if !confirmed { return Ok(false); }
+                let Some(current) = self.run_store.try_get(&record.run_id).await? else { continue; };
+                if !current.state.is_terminal() { continue; }
+                if current.state != ChatRunState::Cancelled { return Ok(false); }
             }
-            if !confirmed {
-                return Ok(false);
-            }
-            if let Some(current) = self.run_store.try_get(&record.run_id).await? {
-                if current.state.is_terminal() {
-                    return Ok(current.state == ChatRunState::Cancelled);
-                }
-            }
+            self.emit_run_lifecycle(DirectChatRunEvent::Cancelled, MetricsResult::Success,
+                direct_chat_client_kind(record.client.as_deref()), DirectChatRunReason::None).await;
+            return Ok(true);
         }
         Err(ServiceError::Conflict("chat cancellation checkpoint failed".into()))
     }

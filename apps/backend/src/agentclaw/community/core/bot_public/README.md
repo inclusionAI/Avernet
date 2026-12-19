@@ -73,6 +73,14 @@ closed. Friend approval and BCS friend-auth synchronization use the same
 compatibility locator, then send the resolved current Owner as the AgentPass
 operator. The strict repository `get_by_id_and_owner` contract is unchanged.
 
+The [owner-handoff contract](../../../../../specs/2026-10-18-owner-handoff-addressing/spec.md)
+and [address resolver](../bot_management/addressing.py) distinguish a
+unique legacy match from a verified entity. After a transfer, an old Owner
+value may match only another entity with the same Bot ID. Ambiguity checks
+cannot detect that case. Review this risk with product and security owners
+before relying on legacy locators for authorization. Check each caller
+separately, including `bot_app_grant`, `bot_public_risk` and `expert_chat`.
+
 ### BCSFuse publication synchronization
 
 - Legacy `POST /api/bots/{bot_id}/public` syncs user publication through

@@ -70,9 +70,9 @@ export function submitWorkOrderApproval(
 }
 
 /** BCN 撤回成功后，幂等终结 Backend 中同一申请对应的旧待审批工单。 */
-export function withdrawFriendRequestWorkOrder(requestId: string) {
+export function withdrawFriendRequestWorkOrder(requestId: string, userId: string) {
   return backendRequest<BackendApiEnvelope<{ withdrawn: boolean }>>(
     WORK_ORDER_ENDPOINTS.cancelFriendRequest(requestId),
-    { method: 'POST' },
+    { method: 'POST', params: { user_id: userId }, injectUserId: false },
   );
 }

@@ -10,7 +10,7 @@ orientation.
 
 - `docs/adr/` is the authority for BaaS architecture **decisions** and their
   consequences. Start at its [`README.md`](docs/adr/README.md) index; the
-  current set is ADR-0001 … ADR-0019.
+  current set is ADR-0001 … ADR-0021.
 - Orientation set: ADR-0001 (layering and where code belongs), ADR-0003
   (the spi ↔ plugins seam for any new backend), ADR-0007 (how the two
   editions relate). ADR-0005/0004 before touching publish or lifecycle code;
@@ -31,8 +31,14 @@ orientation.
 Any hard-to-reverse BaaS decision — a new layering rule, protocol or state
 machine change, a new external seam, a change to the packaging split — gets
 an ADR **before** implementation, following the README recipe: next number is
-0020, use the seven required sections, and cite verified `## Evidence` paths
+0022, use the seven required sections, and cite verified `## Evidence` paths
 (code wins over prose).
+
+## Review instructions
+
+Read [REVIEW.md](REVIEW.md) for app-specific review checks; it adds to the
+repository-level [review instructions](../../REVIEW.md) and must not relax
+them.
 
 ## Two-edition rules
 

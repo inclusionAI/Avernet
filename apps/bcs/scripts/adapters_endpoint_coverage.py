@@ -37,6 +37,10 @@ DEFAULT_ROUTER_SOURCES = (
     HTTP_ADAPTERS / "bcs-http/src/router.rs",
     HTTP_ADAPTERS / "bcs-api-http/src/v1/openapi/routes/message_deliveries.rs",
     HTTP_ADAPTERS / "bcs-api-http/src/v1/directed_edges.rs",
+    # Track both explicit Card registration and the separately mounted
+    # Provider Bot template-backfill operation.
+    HTTP_ADAPTERS / "bcs-api-http/src/v1/a2a/mod.rs",
+    HTTP_ADAPTERS / "bcs-api-http/src/v1/a2a/backfill.rs",
 )
 
 # method helpers allowed in axum routing::get/post/put/patch/delete. `any` is

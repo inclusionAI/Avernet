@@ -2,6 +2,11 @@ import type { ConversationRef, ConversationTarget, HistoryMessage, OpenSource, R
 import { parseTaskPanelDeclarations } from '../history/parseTaskPanelDeclarations';
 import { createTaskClient, mainSessionId, recordTitle, type TaskListRecord } from '../data/taskClient';
 import type { TaskNavRecord } from '../panel/v2/taskPanelNav';
+import {
+  collectHistoryWindowStats,
+  filterTaskIdsByRetainedHistory,
+  isTaskWithinRetainedWindow,
+} from './retainedHistoryFilter';
 export interface TaskPanelSnapshot {
   conversation: ConversationRef | null; activeTaskId: string | null; associatedTaskIds: readonly string[]; orderedTaskIds: readonly string[];
   navByTask: Record<string, TaskNavRecord>; recovery: RecoveryState;
@@ -53,7 +58,7 @@ export function createTaskPanelController(host: TaskPanelHost) {
     signal = recoveryAbort.signal,
     taskIds?: readonly string[],
   ) => {
-    const owner = snapshot.conversation?.sessionId.match(/:user:([^:]+)$/)?.[1] || viewerId;
+    const owner = snapshot.conversation?.sessionId.match(/:(?:user|direct):([^:]+)$/)?.[1] || viewerId;
     if (!owner) return [];
     try {
       const records = await client.list(owner, signal, taskIds);
@@ -68,11 +73,13 @@ export function createTaskPanelController(host: TaskPanelHost) {
     if (scanning || disposed || !snapshot.conversation || snapshot.activeTaskId || !viewerId) return;
     const generation = epoch; const revision = focus; const conversation = snapshot.conversation;
     const signal = recoveryAbort.signal; recoveryPhase = 'history'; scanning = true; update({ recovery: { status: 'searching' } });
+    const historyStats = { hasMessages: false, oldestTimestampMs: Number.NaN, declaredTaskIds: new Set<string>() };
     try {
       for (let count = 0; count < 20 && !historyDone; count++) {
         const page = await host.history.readPage(conversation, cursor, signal);
         if (!valid(generation, revision) || signal.aborted) return;
         pagesRead++;
+        collectHistoryWindowStats(page.messages, historyStats);
         const found = [...page.messages]
           .sort((a, b) => a.timestamp - b.timestamp)
           .flatMap(message => parseTaskPanelDeclarations(message.content));
@@ -90,7 +97,8 @@ export function createTaskPanelController(host: TaskPanelHost) {
       if (!historyDone && cursor !== null) { update({ recovery: { status: 'incomplete', pagesRead, resumeCursor: cursor } }); return; }
       const records = await loadRecords(generation);
       if (!valid(generation, revision) || signal.aborted) return;
-      const latest = records.filter(r => mainSessionId(r) === conversation.sessionId)
+      const latest = records
+        .filter(r => mainSessionId(r) === conversation.sessionId && isTaskWithinRetainedWindow(r, historyStats))
         .sort((a, b) => Date.parse((b.gmt_modified || b.gmt_create || '').replace(' ', 'T')) - Date.parse((a.gmt_modified || a.gmt_create || '').replace(' ', 'T')))[0];
       if (latest) openTask(declaration(latest.task_id, recordTitle(latest)), 'recovery');
       else update({ recovery: { status: 'not-found' } });
@@ -138,21 +146,46 @@ export function createTaskPanelController(host: TaskPanelHost) {
       const isCurrent = () => !disposed && generation === epoch && !signal.aborted && host.getViewer()?.userId === viewerId;
       const ids = await client.bySession(conversation.sessionId, signal);
       if (!isCurrent()) return;
-      update({ associatedTaskIds: [...new Set([...ids, ...snapshot.associatedTaskIds])] });
       if (ids.length) {
         let records: TaskListRecord[] = [];
         try { records = await loadRecords(generation, signal, ids); } catch { /* task id is already authoritative; metadata is supplemental */ }
         if (!isCurrent()) return;
+        const botId = conversation.botId?.trim() || null;
+        const scopedIds = botId
+          ? ids.filter(id => {
+            const record = records.find(r => r.task_id === id);
+            if (!record?.owner_bot_id) return true;
+            return record.owner_bot_id.trim() === botId;
+          })
+          : ids;
+        update({ associatedTaskIds: [...new Set([...scopedIds, ...snapshot.associatedTaskIds])] });
         const created = new Map(records.map(record => [record.task_id, Date.parse((record.gmt_create ?? '').replace(' ', 'T'))]));
         // by_session is newest-first by association update, not task creation.
         // Creation time wins; absent metadata retains the reverse index order.
-        const ordered = [...new Set(ids)].reverse().sort((a, b) => {
+        const ordered = [...new Set(scopedIds)].reverse().sort((a, b) => {
           const left = created.get(a); const right = created.get(b);
           return Number.isFinite(left) && Number.isFinite(right) ? left! - right! : 0;
         });
-        update({ orderedTaskIds: [...ordered, ...snapshot.orderedTaskIds.filter(id => !ordered.includes(id))],
-          activeTaskId: snapshot.activeTaskId ?? ordered[ordered.length - 1] });
-        for (const id of ordered) {
+        const retainedOrdered = await filterTaskIdsByRetainedHistory(
+          host.history,
+          conversation,
+          ordered,
+          records,
+          signal,
+        );
+        if (!isCurrent()) return;
+        if (!retainedOrdered.length) {
+          update({
+            associatedTaskIds: snapshot.associatedTaskIds.filter(id => !ids.includes(id)),
+            orderedTaskIds: [...snapshot.orderedTaskIds.filter(id => !ids.includes(id))],
+            activeTaskId: snapshot.activeTaskId,
+            recovery: snapshot.activeTaskId ? snapshot.recovery : { status: 'not-found' },
+          });
+          return;
+        }
+        update({ orderedTaskIds: [...retainedOrdered, ...snapshot.orderedTaskIds.filter(id => !retainedOrdered.includes(id))],
+          activeTaskId: snapshot.activeTaskId ?? retainedOrdered[retainedOrdered.length - 1] });
+        for (const id of retainedOrdered) {
           const record = records.find(r => r.task_id === id);
           openTask(declaration(id, record ? recordTitle(record) : '任务'), 'recovery');
         }

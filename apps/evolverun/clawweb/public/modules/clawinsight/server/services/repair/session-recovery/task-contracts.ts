@@ -33,25 +33,9 @@ export type RecoveryNoRecoveryClassification = {
   selfRecoveryTiming: RecoverySelfRecoveryTiming | null;
 };
 
-/** Owner-facing business handoff, separate from the full investigation report. */
-export type RecoveryOwnerHandoffContent = { summary: string; instructions: string; reason?: "owner_material_needed" };
-/** Owner processing receipt; neither environment approval nor proof of recovery. */
-export type RecoveryOwnerRequestInput = {
-  reason: "permission";
-  summary: string;
-  instructions: string;
-  evidence_ids: string[];
-};
-export type RecoveryOwnerRequest = RecoveryOwnerRequestInput & {
-  requestId: string;
-  revision: number;
-  status: "pending" | "confirmed" | "expired";
-  resumePhase: RecoveryPhase;
-  createdAtMs: number;
-  feedback?: { userId: string; text: string; atMs: number };
-};
+import type { RecoveryOwnerRequest, RecoveryPlan, RecoveryTimelineEvent, RecoveryEvidence } from "../common/execution-contracts.js";
+export type { RecoveryOwnerRequestInput, RecoveryOwnerRequest, RecoveryOwnerHandoffContent, RecoveryPlan, RecoveryPlanAction, RecoveryTimelineEvent, RecoveryEvidence } from "../common/execution-contracts.js";
 export type RecoveryAssessment = {
-  goals?: import("../repair-v2/outcomes.js").RepairGoals;
   assessment_review_id?: string;
   decision: "message" | "environment" | "observe" | "wait_cron" | "no_recovery_needed";
   summary: string;
@@ -59,15 +43,7 @@ export type RecoveryAssessment = {
   no_recovery_reason?: RecoveryNoRecoveryReason;
   self_recovery_timing?: RecoverySelfRecoveryTiming | null;
 };
-export type RecoveryEvidence = {
-  evidence_id: string;
-  tool_call_id: string;
-  source: string;
-  location: string;
-  excerpt: string;
-};
 export type RecoveryJudgment = {
-  goals?: import("../repair-v2/outcomes.js").RepairGoals;
   delivery: "confirmed" | "unconfirmed";
   response: "acted" | "replied" | "none" | "unknown";
   effect: RecoveryEffect;
@@ -75,24 +51,6 @@ export type RecoveryJudgment = {
   evidence_ids: string[];
   no_recovery_reason?: RecoveryNoRecoveryReason;
   self_recovery_timing?: RecoverySelfRecoveryTiming | null;
-};
-/** Approved business action; concrete transport details are optional execution references. */
-export type RecoveryPlanAction = Omit<AgentPlanAction, "type"> & { type?: AgentPlanAction["type"]; operationScope?: import("./action-scope.js").RecoveryActionScope };
-export type RecoveryPlan = {
-  summary: string;
-  basis: string;
-  scope: string;
-  verification: string;
-  actions: RecoveryPlanAction[];
-  owner_cooperation: Array<{ request: string; basis: string }>;
-};
-export type RecoveryTimelineEvent = {
-  event_id: string;
-  at_ms: number;
-  kind: "created" | "handbook" | "assessment" | "message" | "observation" | "plan" | "owner_decision" | "operation" | "waiting" | "resumed" | "execution" | "notification" | "result" | "annotation" | "termination";
-  actor: "service" | "agent" | "owner";
-  summary: string;
-  payload: Record<string, unknown>;
 };
 export type RecoveryEffectWait = { firstAt: number; sinceAt: number; resumes: number };
 export type RecoveryEffectResumeSlot = { firstExecutionNo: number; lastExecutionNo?: number };
@@ -190,10 +148,12 @@ export type RecoveryTaskResult = {
 export type RecoveryStoredTask = RecoveryTaskState & {
   /** Frozen credential reference; historical tasks use the Base deployment default. Never stores a secret value. */
   modelApiKeyRef?: string | null;
+  /** Exact gray package ID captured at creation, including for resume and effect checks. */
+  recoveryRelease?: string;
   /** Opt-in bootstrap-only audit references; absent from maintenance and mutation reads. */
   trajectoryIndexReads?: import("./bootstrap-evidence.js").TrajectoryIndexRead[];
   /** Transient facts from the existing read audit; never a claim of full session coverage. */
-  sessionReadCoverage?: import("./session-read-coverage.js").SessionReadCoverage[];
+  sessionReadCoverage?: import("../common/session-read-coverage.js").SessionReadCoverage[];
   /** Transient bounds from controlled reads; excluded from config, artifacts and public projections. */
   noRecoveryReadFacts?: import("./no-recovery-evidence.js").NoRecoveryReadFact[];
   /** Transient projection of the complete tool ledger; never persisted or supplied by the Agent. */

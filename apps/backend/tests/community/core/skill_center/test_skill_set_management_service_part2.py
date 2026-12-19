@@ -547,7 +547,7 @@ def test_default_mcp_permissions_remain_scoped_to_persisted_membership():
             "access_level": "LOCAL",
         }
     ]
-    assert mcp_center.calls == [("collaborator", "visible-default-mcp")]
+    assert mcp_center.calls == [("true-owner", "visible-default-mcp")]
     assert legacy.calls == []
 
 
@@ -570,10 +570,18 @@ def test_default_mcp_permission_request_does_not_expand_platform_defaults():
         recovery=MagicMock(),
     )
 
+    from agentclaw.community.core.skill_center.errors import McpOwnerRequiredError
+
+    with pytest.raises(McpOwnerRequiredError, match="需由 Bot 所有者本人申请 MCP 权限"):
+        service.request_mcp_permissions(
+            bot_id="bot-1", owner_id="true-owner", user_id="collaborator",
+            set_id="global-default", reason="needed",
+        )
+    assert mcp_auth.apply_calls == []
     result = service.request_mcp_permissions(
         bot_id="bot-1",
         owner_id="true-owner",
-        user_id="collaborator",
+        user_id="true-owner",
         set_id="global-default",
         reason="needed",
     )
@@ -588,7 +596,7 @@ def test_default_mcp_permission_request_does_not_expand_platform_defaults():
     ]
     assert mcp_auth.apply_calls == [
         {
-            "staff_no": "collaborator",
+            "staff_no": "true-owner",
             "service_code": "visible-default-mcp",
             "tool_list": [],
             "is_public": True,

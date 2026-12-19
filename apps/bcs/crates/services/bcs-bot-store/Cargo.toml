@@ -23,6 +23,7 @@ tracing = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+bcs-cache-local = { workspace = true }
 bcs-db-migrations = { workspace = true }
 bcs-chat-run-store = { workspace = true }
 hex = { workspace = true }

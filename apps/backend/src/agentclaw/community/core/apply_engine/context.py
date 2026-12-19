@@ -27,11 +27,12 @@ from agentclaw.community.core.skill_center.capability_projection_reconcile impor
 
 @dataclass
 class CapabilityApplyState:
-    """The one cross-category fact Skills hands to the later MCP wave."""
+    """Cross-category facts handed down within one apply wave."""
 
     final_skill_dependency_codes: frozenset[str] | None = None
     manifest_mcp_candidates: dict[str, frozenset[str]] = field(default_factory=dict)
     delivered_mcp_codes: set[str] = field(default_factory=set)
+    failed_bot_file_syncs: set[tuple[str, str]] = field(default_factory=set)
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ class ApplyContext:
             "bot_type": "arca",
         }
 
-    No shipped materialiser reads ``bot``, and the one that runs in that phase
+    The materialiser that runs in that phase
     (``script``) reads only ``engine_type``, ``env`` and ``tenant``, so the
     stand-in is sufficient there.
 
@@ -84,7 +85,7 @@ class ApplyContext:
     #: Participating artifact categories for the closing delivery; None outside apply.
 
     bot_id: str
-    #: The bot's owner. What the addressed-bot coordinates resolve against.
+    #: Stable owner coordinate for identity files and workspace resources.
     owner_id: str
     #: Who is applying. On a shared bot this is a collaborator, not the owner —
     #: the distinction an audit field must not lose.
@@ -108,7 +109,7 @@ class ApplyContext:
     #: The bot record, carried rather than re-fetched so a materialiser needing
     #: engine or template facts has them. On the creation job's pre-container
     #: phase this is the four-key stand-in described in the class docstring,
-    #: because the row does not exist yet. No shipped materialiser reads it.
+    #: because the row does not exist yet.
     bot: dict[str, Any]
     #: Which constructs this bot can actually take, resolved from
     #: ``engine_type`` and ``bot_type``. A materialiser asks it two things:
@@ -132,6 +133,14 @@ class ApplyContext:
     capability_write_scope: CapabilityWriteScope | None = None
     #: Verified subject whose personal MCP permission may be queried, if any.
     permission_subject: str | None = None
+
+    #: Bot owner at execution time, independent of the storage coordinate.
+    current_owner_id: str | None = field(default=None, kw_only=True)
+
+    @property
+    def mcp_owner_id(self) -> str:
+        """Principal for MCP permissions and personal configuration."""
+        return self.current_owner_id or str(self.bot.get("owner_id") or self.owner_id)
 
     @property
     def defer_capability_projection(self) -> bool:

@@ -13,7 +13,7 @@ from agentclaw.community.core.task.task_config.repository_protocol import (
 )
 from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 
-DEFAULT_MAX_RUN_NUMS = 10
+DEFAULT_MAX_RUN_NUMS = 50
 
 
 class TodoResourceControl:

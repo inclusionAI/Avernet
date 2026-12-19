@@ -4212,8 +4212,10 @@ class TestCheckStageAdvancement:
             extra_config={"auto_complete": True},
         )
         svc._publish_repo.get_by_id.return_value = pub
-        # All batches COMPLETED
-        batch = _make_batch_record(id=1, status="COMPLETED")
+        # All batches COMPLETED for the stage under evaluation. The stage label
+        # must match the batch: an empty stage set is deliberately not an
+        # advance signal (see test_empty_stage_does_not_advance).
+        batch = _make_batch_record(id=1, status="COMPLETED", stage="PREPUB")
         svc._publish_batch_repo.list_by_publish_id.return_value = [batch]
         # _get_pending_batches returns (SUCCESS, [])
         svc._publish_batch_repo.list_by_publish_id.return_value = [batch]
@@ -4234,6 +4236,40 @@ class TestCheckStageAdvancement:
                 "t", publish_id=1, current_stage="PREPUB", stage_failed=False
             )
             mock_complete.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_empty_stage_does_not_advance(self):
+        """A stage with no batches must not count as complete.
+
+        A retry reopens batches, so the stage being evaluated can momentarily
+        have no batches of its own. `all()` over the empty set is True, which
+        used to advance the publish and skip a stage that never dispatched.
+        """
+        svc = _make_service()
+        pub = _make_publish_record(
+            status="ACTIVE",
+            publish_type="UPDATE",
+            extra_config={"auto_complete": True},
+        )
+        svc._publish_repo.get_by_id.return_value = pub
+        other_stage = _make_batch_record(
+            id=2, status="FAILED", stage="PROD_OTHER_BATCH"
+        )
+        svc._publish_batch_repo.list_by_publish_id.return_value = [other_stage]
+
+        with (
+            patch(
+                "secbaas.community.core.service.publish_manage._publish_service.get_current_env",
+                return_value="test",
+            ),
+            patch.object(
+                svc, "_advance_after_stage", new_callable=AsyncMock
+            ) as mock_advance,
+        ):
+            await svc._check_stage_advancement(
+                "t", publish_id=1, current_stage="PROD_FIRST_BATCH", stage_failed=False
+            )
+        mock_advance.assert_not_awaited()
 
     @pytest.mark.asyncio
     async def test_all_complete_no_more_stages_no_auto_complete(self):
@@ -4527,9 +4563,15 @@ class TestCompletePublish:
             return_value="test",
         ):
             result = await svc.complete_publish("t", 1, "op")
-            # Should mark target bot as FAILED and destroy old bot
-            svc._bot_repo.update_status.assert_called()
-            svc._bot_repo.complete_destroy.assert_called_once()
+            # An empty source still completes: the target is promoted and the
+            # source retired, instead of being destroyed with the publish left
+            # on ACTIVE.
+            svc._bot_repo.complete_update_transfer.assert_called_once()
+            assert (
+                svc._bot_repo.complete_update_transfer.call_args.kwargs["device_uuids"]
+                == []
+            )
+            svc._bot_repo.complete_destroy.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_complete_update_transfer_exception(self):

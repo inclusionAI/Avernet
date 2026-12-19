@@ -28,7 +28,6 @@ provides:
   - SubagentRuntime
   - LLMProvider
   - Subagent / SubagentFactory
-  - BotPlatform        # in-process provision seam (BotCreateSpec)
   - ArtifactStore
   - DecisionParser
   - RunEvents / AgentEvent / RoundEvent / GuardEventSummary
@@ -36,12 +35,14 @@ consumes:
   - DatabasePlugin
   - CachePlugin       # reaper sweep lock
   - LifecycleBase
+  - BotPlatform (plugin_api.agentswarm; in-process provision seam, BotCreateSpec)
 internal_dependencies:
   - agentclaw.community.core.base
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.agentswarm  # swarm SPI protocols + seam vocabulary (BotId/IdempotencyKey/BotCreateSpec)
   - agentclaw.community.plugin_api.passport  # the passport SPI the identity-source rule resolves through
   - agentclaw.community.plugin_api.cache  # reaper sweep lock (CachePlugin.acquire_lock_strict)
+  - agentclaw.community.plugin_api.agentswarm.bridges  # RunBridgeProtocol: per-run chat/platform pools the worker opens around a slice
   - agentclaw.community.log
   - agentclaw.community.kernel
   - agentclaw.community.utils
@@ -524,8 +525,7 @@ DEPLOY_PROFILE=test PYTHONPATH=src:. .venv/bin/python -m pytest tests/community/
   -q --cov=agentclaw.community.core.agentswarm --cov-branch --cov-fail-under=90
 ```
 
-Current: 1389 tests, 96.83% branch coverage (gate ≥90%). Architecture
-isolation + conformance gates live in `tests/community/architecture/`
+Architecture isolation + conformance gates live in `tests/community/architecture/`
 (incl. `test_agentswarm_isolation.py`); the single-process E2E is
 `tests/community/core/agentswarm/test_e2e.py`.
 

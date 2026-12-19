@@ -11,6 +11,7 @@ let raw: Database.Database | undefined;
 afterEach(() => {
   raw?.close();
   raw = undefined;
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -22,7 +23,7 @@ function fixture(collation = false) {
     bot_id TEXT${suffix},
     bot_owner_id TEXT NOT NULL${suffix},
     workflow_id TEXT${suffix},
-    env TEXT,
+    env TEXT${suffix},
     can_view INTEGER DEFAULT 0,
     can_execute INTEGER DEFAULT 0,
     can_edit INTEGER DEFAULT 0,
@@ -63,7 +64,7 @@ describe("ExecutableWorkflowPermissionRepository", () => {
     accessibleBots: [{ botId: "Collab", ownerId: "CollabOwner" }, { botId: "Bot", ownerId: "Owner" }],
   };
 
-  it("computes independent user and target execute sets while preserving identity differences", async () => {
+  it("computes independent, exact execute sets on pre-v171 databases", async () => {
     const db = fixture(true);
     const repo = new ExecutableWorkflowPermissionRepository(db);
     await insertPermission(db, { ownerId: "user", workflowId: "case-collision" });
@@ -84,6 +85,55 @@ describe("ExecutableWorkflowPermissionRepository", () => {
     expect(new Set(sets.targetWorkflowIds)).toEqual(new Set([
       "global", "target-owner-all-bots", "target-exact",
     ]));
+    expect(sets.disabledTargetWorkflowIds).toEqual([]);
+  });
+
+  it("collects only exact current-environment disables, independently of additive execute grants", async () => {
+    vi.stubEnv("SERVER_ENV", "prepub");
+    const db = fixture(true);
+    await db.exec("ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER DEFAULT NULL");
+    await db.exec(`INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled) VALUES
+      ('Bot', 'Owner', 'disabled', 'pre', 1, 0),
+      ('Bot', 'Owner', 'disabled', 'prod', 1, 1),
+      ('Bot', 'Owner', 'no-execute', 'pre', 0, 0),
+      ('Bot', 'Owner', 'enabled', 'pre', 1, 1),
+      ('Bot', 'Owner', 'legacy', 'pre', 1, NULL),
+      ('Bot', 'Owner', 'other-env', 'prod', 1, 0),
+      ('Bot', 'Owner', 'env-case', 'PRE', 0, 0),
+      ('bot', 'Owner', 'other-bot', 'pre', 0, 0),
+      ('Bot', 'owner', 'other-owner', 'pre', 0, 0),
+      ('Collab', 'CollabOwner', 'inherited', 'pre', 1, 0),
+      ('*', 'Owner', 'owner-all', 'pre', 1, 0),
+      ('Bot', '*', 'owner-star', 'pre', 1, 0),
+      (NULL, '*', 'global', 'pre', 1, 0)`);
+
+    const sets = await new ExecutableWorkflowPermissionRepository(db).listExecutableSets(input);
+    expect(new Set(sets.disabledTargetWorkflowIds)).toEqual(new Set(["disabled", "no-execute"]));
+    expect(new Set(sets.targetWorkflowIds)).toEqual(new Set([
+      "disabled", "enabled", "legacy", "other-env", "owner-all", "global",
+    ]));
+    expect(sets.userWorkflowIds).toContain("inherited");
+    expect(sets.userWorkflowIds).not.toContain("no-execute");
+  });
+
+  it("does not retry a failed binding read as an unconfigured database", async () => {
+    const db = fixture();
+    await insertPermission(db, { ownerId: "*", workflowId: "global" });
+    const error = new Error("permission table unavailable");
+    const query = vi.spyOn(db, "query").mockRejectedValueOnce(error);
+    await expect(new ExecutableWorkflowPermissionRepository(db).listExecutableSets(input)).rejects.toBe(error);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not treat an unreadable exact binding flag as a legacy null", async () => {
+    vi.stubEnv("SERVER_ENV", "dev");
+    const db = fixture();
+    await db.exec("ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER DEFAULT NULL");
+    await insertPermission(db, { botId: "Bot", ownerId: "Owner", workflowId: "invalid" });
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 2");
+    await expect(new ExecutableWorkflowPermissionRepository(db).listExecutableSets(input))
+      .rejects.toThrow("Invalid workflow binding flag");
   });
 
   it("batches inherited identities instead of issuing one query per workflow", async () => {

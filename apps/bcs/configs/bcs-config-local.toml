@@ -260,8 +260,8 @@ tenant = "teamclaw"
 actions = ["managers:sync", "ownership:sync"]
 
 [bcsfuse]
-# Switch registration and discovery together: v1 workers / v2 Cards.
-api_version = "v1"
+# Deployment-wide v2 Card publication and discovery; enabled v1 is rejected.
+api_version = "v2"
 enabled = true
 url = "http://127.0.0.1:8765"
 fusion_timeout_ms = 120000
@@ -336,8 +336,3 @@ schema_version = 1
 name = "bcsPanel"
 type = "file"
 file = "assets/panel/dist/index.umd.js"
-
-[a2a_input]
-# Human approval wait is separate from the existing execution timeout.
-wait_timeout_ms = 600000
-total_timeout_ms = 1800000

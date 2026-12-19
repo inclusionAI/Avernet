@@ -114,11 +114,18 @@ def _inherit_admission_modes() -> None:
 
 _inherit_admission_modes()
 
+# The CLI probe retires without a replacement. Keep it out of the migration
+# map: it has its own admission rule and no successor to check for parity.
+RETIRING_ROUTES = set(LEGACY_ROUTES) | {
+    ("GET", "/openapi/v1/bots/market/clis/availability"),
+}
+
 __all__ = [
     "ADDRESSED_GROUPS",
     "ENGINE_RUNTIME_GROUPS",
     "GRANT_CHECKED_GROUPS",
     "LEGACY_ROUTES",
+    "RETIRING_ROUTES",
     "SELF_CHECKED_GROUPS",
     "SELF_CHECKED_ROUTES",
 ]

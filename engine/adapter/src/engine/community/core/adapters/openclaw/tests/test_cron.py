@@ -259,6 +259,26 @@ async def test_get_status_builds_cron_status():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"enabled": False, "jobs": 1, "nextWakeAtMs": None}, 1),
+        ({"jobs": 0, "jobCount": 3}, 0),
+        ({"jobs": None, "jobCount": 3}, 3),
+        ({"jobs": [], "total": 2}, 2),
+        ({"jobs": True}, 0),
+        ({"jobs": True, "jobCount": False, "total": 4}, 4),
+        ({}, 0),
+    ],
+)
+async def test_get_status_uses_first_integer_job_count(payload, expected):
+    port = _FakeCronPort(status_result=payload)
+    status = await OpenClawCronAdapter(port).get_status()
+    assert status.job_count == expected
+    assert status.enabled_count == 0
+
+
+@pytest.mark.asyncio
 async def test_get_status_empty_payload_returns_defaults():
     port = _FakeCronPort(status_result={})
     adapter = OpenClawCronAdapter(port)

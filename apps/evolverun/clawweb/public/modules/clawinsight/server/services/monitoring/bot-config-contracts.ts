@@ -55,6 +55,11 @@ function decodeBotNotifications(raw: string): BotNotificationConfig | null {
   catch { return null; }
 }
 
+// Only an administrator-supplied Bot setting can select a session recovery build.
+export function isRecoveryRelease(value: unknown): value is string {
+  return typeof value === 'string' && /^clawevolve-session-recovery-gray-[0-9]{14}$/.test(value);
+}
+
 export function validBotConfiguration(raw: string): boolean {
   return decodeBotNotifications(raw) !== null;
 }

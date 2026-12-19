@@ -119,7 +119,7 @@ from .schemas import (
 )
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 
-from .converter_bot import _require_service_capable_engine, _to_bot
+from .converter_bot import _require_service_capable_engine, _to_bot, _to_public_space
 from .router_listings import router as listings_router
 from .router_listings import list_bots as list_bots, query_bot_metadata as query_bot_metadata
 from .router_runtime import router as runtime_router
@@ -256,6 +256,21 @@ def _reject_unowned_lifecycle(bot: dict[str, Any], *, deleting: bool = False) ->
         raise BotOperationNotAllowedError(
             "service bots are deleted through their publish lifecycle"
         )
+
+
+def _memoryos_cookie(request: Request) -> str:
+    """The one credential the downstream memoryos init call needs.
+
+    This surface authenticates through the gateway's verified principal, not
+    through cookies. The browser session is forwarded for exactly one purpose:
+    to let ``/api/memoryos/init/full`` act as the user when it reaches AntCode
+    and Yuque. Only ``IAM_TOKEN`` is relevant there — forwarding the whole jar
+    would hand unrelated session credentials (``bcs_session`` and friends) to
+    aixcore for no reason. Machine callers have no such cookie and get ``""``,
+    which leaves their behaviour unchanged.
+    """
+    token = request.cookies.get("IAM_TOKEN", "").strip()
+    return f"IAM_TOKEN={token}" if token else ""
 
 
 def _bcn_auth_headers(request: Request) -> dict[str, str]:
@@ -425,6 +440,9 @@ async def create_bot(
     # poll that completes it is bot-scoped, so the grant has to exist by then.
     # A no-op for a human caller. See ``creation_grant.py``.
     grant_the_creating_app(caller, bot_id=bot_id)
+    # Browser only, and only for the downstream memoryos init: this surface's
+    # own auth is the verified principal. Empty for machine callers.
+    cookie = _memoryos_cookie(request)
     try:
         outcome = create_bot_with_authorization(
             user_id=owner_id,
@@ -445,6 +463,7 @@ async def create_bot(
                 space_kind=current_space.kind,
                 space_quota=True,
             ),
+            cookie=cookie,
             bot_service=bot_service,
             passport_plugin=passport_plugin,
             auth_rel_plugin=auth_rel_plugin,
@@ -489,6 +508,7 @@ async def get_bot(
     user_id: UserIdDep,
     owner_id: OwnerIdDep,
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
+    space_context: BusinessSpaceContextProtocol = Injected(BusinessSpaceContextProtocol),
     bot_copy_repo: BotCopyRepositoryProtocol = Injected(BotCopyRepositoryProtocol),
     apply_repo: BotConfigManifestApplyRepositoryProtocol = Injected(
         BotConfigManifestApplyRepositoryProtocol
@@ -498,7 +518,10 @@ async def get_bot(
     bot = bot_service.get_bot(bot_id, owner_id)
     # A collaborator reading a shared bot gets the record without the owner's
     # template snapshot — see `_to_bot` for why the passthrough ends here.
-    bot_record = _to_bot(bot, include_template=(user_id == owner_id))
+    bot_record = _to_bot(
+        bot, include_template=(user_id == owner_id),
+        space=_to_public_space(space_context.bot_space(bot=bot, owner_id=user_id)),
+    )
     # Derive-on-read copy_state: legacy bots (no ac_bot_copy row) → null, so the
     # additive field does not change their response. entity_id is the dst's apply
     # key; fall back to owner_id for personal bots whose entity_id equals it.
@@ -790,6 +813,10 @@ def _complete_auth_status(
                 space_kind=current_space.kind,
                 space_quota=True,
             ),
+            # On the 202 flow this poll is where the bot is actually created,
+            # so the browser credential must survive it as well — otherwise
+            # the downstream memoryos init has no user credential.
+            cookie=_memoryos_cookie(request),
             bot_service=bot_service,
             passport_plugin=passport_plugin,
             auth_rel_plugin=auth_rel_plugin,

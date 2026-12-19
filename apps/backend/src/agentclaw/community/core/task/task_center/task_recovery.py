@@ -164,7 +164,10 @@ class RelayRecoveryStrategy:
             return
 
         retries = int(node.run_info.extend_props.get("harness_retries", 0) or 0)
-        if retries >= self._max_retries(task_id):
+        # Attempts opened by a user reply to waiting_for_user_input are not
+        # harness retries and do not spend the harness retry budget.
+        user_resumes = int(node.run_info.extend_props.get("user_resume_count", 0) or 0)
+        if retries - user_resumes >= self._max_retries(task_id):
             self._hung(task_id, node_id, "relay_execution_retries_exhausted")
             return
         is_bbs = node.run_info.run_mode == "bbs"

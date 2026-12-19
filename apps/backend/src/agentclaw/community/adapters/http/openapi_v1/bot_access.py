@@ -66,6 +66,10 @@ from agentclaw.community.api.collaborator_lock_service import (
 from agentclaw.community.api.member_management_capability import (
     MemberManagementCapabilityProtocol,
 )
+from agentclaw.community.core.bot_collaborator.collaboration_scope import (
+    is_personal_cloud_collaboration_candidate, is_team_personal_collaboration,
+)
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
@@ -135,6 +139,43 @@ def require_check(rule: Check, *, bot_dependency: Callable = resolve_legacy_bot)
     return gate
 
 
+async def require_owned_team_personal_edit_lock(
+    request: Request, bot_id: BotIdPath, caller_id: UserIdDep,
+) -> None:
+    """Owner-scoped handlers address (bot_id, actor), ignoring query locators.
+
+    Do not let a supplied entity_id check another Bot's lock while the handler
+    updates the caller's Bot with the same legacy bot_id.
+    """
+    bots = _service(request, BotRepository)
+    if bots is None:
+        raise BotEditLockCheckError("Bot repository is unavailable")
+    try:
+        bot = await asyncio.to_thread(
+            BotAddressResolver(bots).resolve, bot_id=bot_id, legacy_owner_id=caller_id
+        )
+    except Exception as exc:
+        raise BotAccessRefusedError("Bot access unavailable") from exc
+    await require_team_personal_edit_lock(request, caller_id=caller_id, bot=bot)
+
+
+async def require_team_personal_edit_lock(
+    request: Request,
+    caller_id: UserIdDep,
+    bot: ResolvedBotContext = Depends(resolve_legacy_bot),
+) -> None:
+    """Add lock discipline without changing the operation's existing role bar."""
+    if not is_personal_cloud_collaboration_candidate(bot.bot) or not bot.bot.get("space_id"):
+        return
+    access = _service(request, SpaceAccessServiceProtocol)
+    if access is None:
+        raise BotEditLockCheckError("business-space service is unavailable")
+    if await asyncio.to_thread(is_team_personal_collaboration, bot.bot, access):
+        await _require_edit_lock(
+            request, bot_id=bot.bot_id, owner_id=bot.entity_id, caller_id=caller_id
+        )
+
+
 async def _require_edit_lock(
     request: Request, *, bot_id: str, owner_id: str, caller_id: str
 ) -> None:
@@ -169,7 +210,10 @@ async def _require_edit_lock(
     if not info.has_collaborators:
         return
     if info.lock is None or info.lock.holder_user_id != caller_id:
-        raise BotEditLockRequiredError("edit lock is not held by the caller")
+        raise BotEditLockRequiredError(
+            "edit lock is not held by the caller",
+            holder_name=info.holder_name if info.lock is not None else None,
+        )
 
 
 async def _uses_member_management_semantics(

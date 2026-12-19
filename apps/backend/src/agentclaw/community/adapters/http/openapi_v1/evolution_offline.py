@@ -43,7 +43,7 @@ def view(row):
         strategy=p["strategy"]["ref"],
         evaluator=p["evaluator"]["ref"],
         status={"committing": "running", "expired": "failed"}.get(state, state),
-        stage=p["stage"],
+        stage=p.get("native_task", {}).get("stage", p["stage"]),
         parent_revision=p["parent"],
         mutation_scope=p["scope"],
         candidate_count=int("candidate" in p),
@@ -53,7 +53,7 @@ def view(row):
         end_reason="deadline_exceeded" if state == "expired" else p.get("reason"),
         created_at=datetime.fromtimestamp(row["created"], UTC).isoformat(),
         attempt=1,
-        summary=p.get("verdict"),
+        summary=p.get("native_task", p.get("verdict")),
         budget_used={
             "rollouts": sum(e["details"]["stage"] != "strategy" for e in p["events"])
         },
@@ -69,12 +69,18 @@ def refusal(request, status, domain_code):
 
 async def admitted_scope(request, bot, operator, caller, config):
     env, tenant = get_current_env(), get_current_avernet_tenant()
-    if not config.smoke_env or (env, tenant, bot.entity_id, bot.bot_id) != (
-        config.smoke_env,
-        config.builtin_data_tenant,
-        config.smoke_entity,
-        config.smoke_bot,
-    ):
+    bot_admitted = (
+        (env, tenant) == (config.smoke_env, config.builtin_data_tenant)
+        if getattr(config, "allow_all_bots_in_smoke_env", False)
+        else (env, tenant, bot.entity_id, bot.bot_id)
+        == (
+            config.smoke_env,
+            config.builtin_data_tenant,
+            config.smoke_entity,
+            config.smoke_bot,
+        )
+    )
+    if not config.smoke_env or not bot_admitted:
         raise HTTPException(503, "Backend evolution execution is not enabled")
     scope = key(env, tenant, bot.entity_id, bot.bot_id)
     write = request.method == "POST"
@@ -124,6 +130,9 @@ async def dispatch(request, bot, operator, caller, config, provider):
                 keys[0],
                 await request.json(),
                 config.approved_profiles(),
+                delegation=config.delegation,
+                delegated_space=bot.bot.get("space_id")
+                if config.native_allowed(env, tenant, bot, operator) else None,
             )
             return JSONResponse(
                 accepted({"run": rid}, request).model_dump(mode="json"), status_code=202
@@ -173,7 +182,7 @@ async def dispatch(request, bot, operator, caller, config, provider):
             elif suffix.endswith("/candidates"):
                 data = {"candidates": [p["candidate"]] if "candidate" in p else []}
             elif suffix.endswith("/strategy-output"):
-                data = {"output": None}
+                data = {"output": p.get("strategy_output")}
             else:
                 data = {"run": view(row)}
     except RunConflict:

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from "express";
 import {
   EXECUTABLE_WORKFLOWS_SCHEMA_VERSION,
   ExecutableWorkflowError,
-  type ExecutableWorkflowBot,
+  parseWorkflowBotRef,
   type ExecutableWorkflowListInput,
   type ExecutableWorkflowPrincipal,
   type ExecutableWorkflowService,
@@ -11,12 +11,7 @@ import {
 export type ExecutableWorkflowPrincipalResolver = (request: Request) =>
   Promise<ExecutableWorkflowPrincipal | null>;
 
-type ExecutableWorkflowHttpQuery = {
-  target: ExecutableWorkflowBot;
-  page: number;
-  pageSize: number;
-  q?: string;
-};
+type ExecutableWorkflowHttpQuery = Omit<ExecutableWorkflowListInput, "principal">;
 
 export function createExecutableWorkflowsRouter(deps: {
   service: ExecutableWorkflowService | null;
@@ -49,15 +44,8 @@ export function createExecutableWorkflowsRouter(deps: {
       return failure(response, 400, "INVALID_ARGUMENT", "Invalid executable workflow parameters");
     }
 
-    const input: ExecutableWorkflowListInput = {
-      principal,
-      target: query.target,
-      page: query.page,
-      pageSize: query.pageSize,
-      ...(query.q === undefined ? {} : { q: query.q }),
-    };
     try {
-      const result = await deps.service.list(input);
+      const result = await deps.service.list({ ...query, principal });
       return response.json({
         schemaVersion: EXECUTABLE_WORKFLOWS_SCHEMA_VERSION,
         data: result.data,
@@ -80,20 +68,15 @@ function parseQuery(originalUrl: string): ExecutableWorkflowHttpQuery {
   // of silently accepting a subset of rewritten query parameters.
   if (originalUrl.includes("#")) throw new Error("fragment");
   const params = new URLSearchParams(new URL(originalUrl, "http://localhost").search);
-  const allowed = new Set(["botRef", "page", "pageSize", "q"]);
+  const allowed = new Set(["botRef", "page", "pageSize", "q", "purpose"]);
   const seen = new Set<string>();
   for (const key of params.keys()) {
     if (!allowed.has(key) || seen.has(key)) throw new Error("invalid parameter");
     seen.add(key);
   }
 
-  const botRef = params.get("botRef");
-  if (botRef === null) throw new Error("missing botRef");
-  const separator = botRef.indexOf(":");
-  if (separator <= 0 || separator !== botRef.lastIndexOf(":")) throw new Error("invalid botRef");
-  const botId = botRef.slice(0, separator);
-  const ownerId = botRef.slice(separator + 1);
-  if (!isValidIdentity(botId) || !isValidIdentity(ownerId)) throw new Error("invalid botRef identity");
+  const target = parseWorkflowBotRef(params.get("botRef"));
+  if (!target) throw new Error("invalid botRef");
 
   const page = positiveInteger(params.get("page"), 1, 10000);
   if (page === null) throw new Error("invalid page");
@@ -104,17 +87,18 @@ function parseQuery(originalUrl: string): ExecutableWorkflowHttpQuery {
   const q = rawSearch === null ? undefined : rawSearch.trim() === "" ? "" : rawSearch;
   if (q !== undefined && [...q].length > 200) throw new Error("invalid search");
 
-  return {
-    target: { botId, ownerId },
+  const query: ExecutableWorkflowHttpQuery = {
+    target,
     page,
     pageSize,
     ...(q === undefined || q === "" ? {} : { q }),
   };
-}
-
-function isValidIdentity(value: string): boolean {
-  return value.length > 0 && value.length <= 255 &&
-    !/[\u0000-\u001f\u007f-\u009f\s*]/u.test(value);
+  const purpose = params.get("purpose");
+  if (purpose !== null) {
+    if (purpose !== "configuration") throw new Error("invalid purpose");
+    query.purpose = purpose;
+  }
+  return query;
 }
 
 function positiveInteger(raw: string | null, fallback: number, max: number): number | null {

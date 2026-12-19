@@ -84,6 +84,7 @@ class BotGenomeModule(Module):
     @inject
     def genome_state_reader_factory(
         self,
+        bots: BotRepository,
         injector: Injector,
         identity: Callable[[], IdentityFilePort],
         capabilities: Callable[[], BotCapabilityStateReaderProtocol],
@@ -99,6 +100,7 @@ class BotGenomeModule(Module):
             from agentclaw.community.core.services.resource_file_service import ResourceFileService
 
             return PlatformBotStateReader(
+                bots=bots,
                 identity=identity(),
                 capabilities=capabilities(),
                 skill_factory=injector.get(SkillServiceFactoryProtocol),
@@ -118,6 +120,7 @@ class BotGenomeModule(Module):
     @inject
     def genome_registry(
         self,
+        bots: BotRepository,
         revisions: GenomeRevisionRepositoryProtocol,
         refs: GenomeRefRepositoryProtocol,
         patches: GenomePatchRepositoryProtocol,
@@ -130,6 +133,7 @@ class BotGenomeModule(Module):
     ) -> GenomeRegistryProtocol:
         package_validator = validator()
         return GenomeRegistryService(
+            bots=bots,
             revisions=revisions,
             refs=refs,
             patches=patches,
@@ -179,12 +183,15 @@ class BotGenomeModule(Module):
     @inject
     def genome_promotion(
         self,
+        bots: BotRepository,
         registry: GenomeRegistryProtocol,
         refs: GenomeRefRepositoryProtocol,
         promotions: GenomePromotionRepositoryProtocol,
         applier: RevisionApplier,
     ) -> GenomePromotionServiceProtocol:
-        return GenomePromotionService(registry=registry, refs=refs, promotions=promotions, applier=applier)
+        return GenomePromotionService(
+            bots=bots, registry=registry, refs=refs, promotions=promotions, applier=applier
+        )
 
 
 class _Lazy:

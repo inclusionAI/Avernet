@@ -18,7 +18,7 @@ flexible whitespace), so a genuine platform fault whose 500 message merely
 arrangement can never be swallowed as a binding miss.
 
 If the upstream wording ever drifts, the contract-locked unit tests in
-``test_bot_service_plugin.py`` fail and this module must be re-anchored
+``test_eval_binding_errors.py`` fail and this module must be re-anchored
 against the new upstream message — do not revert to loose substring
 matching.
 """
@@ -28,6 +28,7 @@ from __future__ import annotations
 import re
 
 from secbaas.community.api.device_manage import ErrorCode, PaasError
+from secbaas.community.spi.bot_service import BotBindingData, Result
 
 # Exact upstream template: ``未找到 bot_id={bot_id} 的评测环境绑定信息（…）``.
 # Anchored on both ends (``未找到`` opener, ``的评测环境绑定`` closer) with the
@@ -72,3 +73,27 @@ def binding_envelope_error(error_code: int | None, message: str) -> PaasError:
         ErrorCode.PLATFORM_ERROR,
         f"AgentClaw binding API error (code={error_code}): {message}",
     )
+
+
+def check_binding_envelope(result: Result[BotBindingData]) -> BotBindingData:
+    """Validate the GET binding response envelope (typed).
+
+    Business failure heuristics (see ``_binding_errors`` for the exact
+    upstream contract): error_code 404, or 500 with a
+    "no (success|validating) publish found" message, or 500 with the
+    anchored missing-eval-binding template, map to NOT_FOUND; anything
+    else to PLATFORM_ERROR.
+
+    Returns the typed ``data`` on success.
+    """
+    if not result.success:
+        error_code = result.error_code
+        message = result.message or "API returned failure without message"
+        raise binding_envelope_error(error_code, message)
+
+    if result.data is None:
+        raise PaasError(
+            ErrorCode.PLATFORM_ERROR,
+            "AgentClaw binding API response missing data payload",
+        )
+    return result.data

@@ -393,17 +393,17 @@ class SpecChecks:
         self._mcp_config = mcp_config
 
     def mcp_context_reasons(self, spec: GenomeSpec, ctx: SpecCheckContext) -> list[Reason]:
-        """``McpMaterialiser.resolve``'s two questions: may the actor enable it, and is the override valid."""
+        """``McpMaterialiser.resolve``'s two questions: may the current Bot owner enable it, and is the override valid."""
         reasons = []
         for index, entry in enumerate(spec.tools.mcp):
             location, code = f"spec.tools.mcp[{index}]", entry.server_code
             try:
-                verdict = self._mcp_auth.check_mcp_permission_detail(ctx.actor_id, code)
+                verdict = self._mcp_auth.check_mcp_permission_detail(ctx.owner_id, code)
                 permitted = bool(verdict.get("has_permission")) and bool(verdict.get("access_level"))
             except Exception:  # noqa: BLE001 - an unreachable check is not a yes (materialisers/mcp.py)
                 permitted = False
             if not permitted:
-                reasons.append(Reason("mcp_not_permitted", location, f"{ctx.actor_id!r} may not enable {code!r}"))
+                reasons.append(Reason("mcp_not_permitted", location, f"{ctx.owner_id!r} may not enable {code!r}"))
                 continue
             config = entry.config.to_json() if entry.config is not None else None
             result = self._mcp_config.validate_bot_override(

@@ -1,7 +1,7 @@
 import { SessionRecoveryError } from './errors.js';
 
 export const SESSION_RECOVERY_QUOTA_KEY = 'session_recovery_quota';
-export type RecoveryQuotaPool = 'high' | 'normal' | 'repair';
+export type RecoveryQuotaPool = 'high' | 'normal';
 export type RecoveryQuotaLimits = { bot: number; total: number };
 export type RecoveryAdmissionConfiguration = { max_waiting: number; wait_timeout_ms: number };
 export type RecoveryQuotaConfiguration = Record<'normal' | 'high', RecoveryQuotaLimits> & { admission: RecoveryAdmissionConfiguration };
@@ -33,12 +33,10 @@ export function parseRecoveryQuota(raw: string): RecoveryQuotaConfiguration {
 export function recoveryQuotaUsage(rows: RecoveryQuotaCounts[], pool: RecoveryQuotaPool) {
   let botUsed = 0, poolUsed = 0;
   for (const row of rows) {
-    if (!['high', 'normal', 'repair'].includes(row.pool ?? ''))
+    if (!['high', 'normal'].includes(row.pool ?? ''))
       throw new SessionRecoveryError(503, 'recovery_quota_pool_unclassified', '未结束任务的分池归属无效，暂不接收新任务');
     const bots = Number(row.bot_used), total = Number(row.pool_used);
     if (![bots, total].every(value => Number.isSafeInteger(value) && value >= 0)) return invalidQuotaConfiguration();
-    // Normal/high still share their per-Bot counter. Repair has an independent budget.
-    if ((pool === 'repair') !== (row.pool === 'repair')) continue;
     botUsed += bots;
     if (row.pool === pool) poolUsed += total;
   }

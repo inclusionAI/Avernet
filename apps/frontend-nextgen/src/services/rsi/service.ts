@@ -98,11 +98,16 @@ export const listRsiEvaluators = (scope: RsiScope) =>
   request<{ evaluators: { id: string; version: string; gene: string }[] }>(scope, `${base(scope)}/evaluators`);
 export const listRsiRuns = (scope: RsiScope) =>
   request<{ runs: RsiRun[]; total: number }>(scope, `${base(scope)}/runs`);
-export const submitRsiRun = (scope: RsiScope, bindingId: string, key: string) =>
+export const submitRsiRun = (
+  scope: RsiScope,
+  bindingId: string,
+  key: string,
+  params?: Record<string, unknown>,
+) =>
   request<{ run: string }>(scope, `${base(scope)}/runs`, {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
-    data: { binding_id: bindingId },
+    data: params && Object.keys(params).length > 0 ? { binding_id: bindingId, params } : { binding_id: bindingId },
   });
 export const cancelRsiRun = (scope: RsiScope, runId: string) =>
   request<{ run: RsiRun }>(scope, `${base(scope)}/runs/${encodeURIComponent(runId)}:cancel`, {
@@ -117,6 +122,39 @@ export const getRsiEvidence = (scope: RsiScope, runId: string) =>
   request<RsiEvidence>(scope, `${base(scope)}/runs/${encodeURIComponent(runId)}/evidence`);
 export const getRsiCandidates = (scope: RsiScope, runId: string) =>
   request<{ candidates: RsiCandidate[] }>(scope, `${base(scope)}/runs/${encodeURIComponent(runId)}/candidates`);
+
+export interface RsiRepoPatch {
+  repo: string;
+  base_sha: string;
+  files_changed: string[];
+  diff_sha256: string;
+  unified_diff?: string;
+  bundle_sha256?: string | null;
+}
+export interface RsiGateSummary {
+  verdict: string;
+  reasons: string[];
+  used_stage2?: boolean;
+}
+export interface RsiStrategyOutput {
+  summary?: { summary?: string; metrics?: Record<string, unknown> } | null;
+  report_markdown?: string | null;
+  repo_patches?: RsiRepoPatch[];
+  gate?: RsiGateSummary | null;
+}
+export const getRsiStrategyOutput = async (
+  scope: RsiScope,
+  runId: string,
+): Promise<RsiStrategyOutput | null> => {
+  try {
+    return await request<RsiStrategyOutput>(
+      scope,
+      `${base(scope)}/runs/${encodeURIComponent(runId)}/strategy-output`,
+    );
+  } catch {
+    return null;
+  }
+};
 
 export interface RsiCandidate {
   candidate_id: string;

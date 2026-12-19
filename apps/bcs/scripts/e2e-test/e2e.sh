@@ -21,6 +21,11 @@
 
 set -euo pipefail
 
+# Explicit deployment contracts. Never infer expectations from a response.
+case "${BCS_E2E_SECRET_ORIGIN:-loopback}" in loopback|remote) ;; *) echo "Invalid BCS_E2E_SECRET_ORIGIN" >&2; exit 2 ;; esac
+case "${BCS_E2E_AGENT_VERIFIER:-absent}" in absent|present) ;; *) echo "Invalid BCS_E2E_AGENT_VERIFIER" >&2; exit 2 ;; esac
+case "${BCS_E2E_CHAT_ENGINE:-mock}" in mock|live) ;; *) echo "Invalid BCS_E2E_CHAT_ENGINE" >&2; exit 2 ;; esac
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Source shared library
@@ -112,6 +117,7 @@ source "$SCRIPT_DIR/task_handle_story.sh"
 source "$SCRIPT_DIR/service_policy_story.sh"
 source "$SCRIPT_DIR/group_card_story.sh"
 source "$SCRIPT_DIR/fuse_cards_story.sh"
+source "$SCRIPT_DIR/agentcard_generation_story.sh"
 source "$SCRIPT_DIR/delivery_fault_isolation_story.sh"
 source "$SCRIPT_DIR/log_rotation_story.sh"
 source "$SCRIPT_DIR/caller_config_storage_story.sh"

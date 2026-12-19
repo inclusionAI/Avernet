@@ -490,8 +490,8 @@ client_secret_secret = "bcs-api-github-client-secret"
 # protocol_version = "1.0"
 
 [bcsfuse]
-# Switch registration and discovery together: v1 workers / v2 Cards.
-api_version = "v1"
+# Deployment-wide v2 Card publication and discovery; enabled v1 is rejected.
+api_version = "v2"
 enabled = false
 url = "https://bcsfuse.example.com"
 # Secret-provider key containing the same value as BCSFuse's BCSFUSE_AUTH_TOKEN.
@@ -617,3 +617,10 @@ schema_version = 1
 name = "bcsPanel"
 type = "url"
 url = "https://cdn.jsdelivr.net/npm/@avernet-assets/bcs-panel@1.3.0/dist/index.umd.js"
+
+# Optional profile AgentCard generation and Provider-scoped backfill.
+# In a separate agent-card-template-<env>.toml beside this config, supply:
+#   bcn_url = "https://runtime.example.com/a2a/agents/{bot_id}"
+#   baas_url = "https://business.example.com/a2a/rpc"
+# Omit the file or leave both strings empty to disable generation.
+# There is no fallback to another environment or to the main config.

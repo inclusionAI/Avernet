@@ -1083,6 +1083,7 @@ name = "bcs-bot-store"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
+ "bcs-cache-local",
  "bcs-chat-run-store",
  "bcs-config",
  "bcs-config-api",
@@ -1345,10 +1346,8 @@ dependencies = [
  "bcs-db-local",
  "bcs-service-api",
  "bcs-test-support",
- "hex",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "tokio",
 ]
@@ -1719,7 +1718,6 @@ name = "bcs-dist-gateway-store"
 version = "0.1.4-beta.3"
 dependencies = [
  "async-trait",
- "base64 0.22.1",
  "bcs-dist-model",
  "bcs-dist-projection",
  "bcs-dist-store",
@@ -2112,7 +2110,6 @@ dependencies = [
  "bcs-observability",
  "bcs-protocol",
  "bcs-provider-http",
- "bcs-route-security",
  "bcs-service-api",
  "bcs-services-container",
  "bcs-session",
@@ -2633,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "11.1.0"
+version = "14.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

@@ -20,7 +20,9 @@ pub enum ConnectorAuthMode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatRoute {
     Legacy,
+    /// Canonical per-Bot URL generated from the trusted gateway configuration.
     Gateway { url: String },
+    GatewayCancel { url: String },
     FrozenGateway(FrozenGateway),
 }
 
@@ -42,19 +44,53 @@ pub struct ChatGatewayConfig {
 impl ChatGatewayConfig {
     pub fn validate(&self) -> Result<(), &'static str> {
         let origin = url::Url::parse(&self.base_url).map_err(|_| "invalid chat gateway URL")?;
-        if origin.scheme() != "https" || origin.host_str().is_none()
+        if !matches!(origin.scheme(), "http" | "https") || origin.host_str().is_none()
             || self.base_url.trim_end_matches('/') != origin.origin().ascii_serialization()
             || self.token_secret.trim().is_empty()
         {
-            return Err("chat gateway requires an HTTPS origin and a secret reference");
+            return Err("chat gateway requires an HTTP or HTTPS origin and a secret reference");
         }
         Ok(())
     }
 
     pub fn endpoint(&self, bot_id: &str) -> String {
-        let path = crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id);
+        let path = gateway_agent_path(bot_id);
         format!("{}{path}", self.base_url.trim_end_matches('/'))
     }
+
+    /// Frozen destinations must already use the canonical URL selected at admission.
+    pub fn accepts_interface(&self, bot_id: &str, interface: &A2aInterface) -> bool {
+        self.validate().is_ok()
+            && interface.binding == A2aBinding::JsonRpc
+            && interface.protocol_version == "1.0"
+            && chat_gateway_card_url(&self.endpoint(bot_id), bot_id, &interface.url, interface.tenant.as_deref())
+                == Some(interface.url.as_str())
+    }
+}
+
+fn gateway_agent_path(bot_id: &str) -> String {
+    crate::a2a_card_bcs_interfaces::expand_url("/a2a/agents/{bot_id}", bot_id)
+}
+
+/// Match a Card against the trusted per-Bot route. Only the final path segment
+/// permits colon aliases. The shared RPC path carries the raw Bot ID as tenant.
+pub fn chat_gateway_card_url<'a>(
+    agent_url: &'a str, bot_id: &str, offered: &'a str, tenant: Option<&str>,
+) -> Option<&'a str> {
+    if matches!(bot_id.trim(), "" | "." | "..") {
+        return None;
+    }
+    if offered == agent_url {
+        return Some(agent_url);
+    }
+    if let Some(origin) = offered.strip_suffix("/rpc") {
+        return (tenant == Some(bot_id) && agent_url.strip_suffix(&gateway_agent_path(bot_id)) == Some(origin))
+            .then_some(offered);
+    }
+    let (prefix, expected) = agent_url.rsplit_once('/')?;
+    let (actual_prefix, segment) = offered.rsplit_once('/')?;
+    (prefix == actual_prefix && segment.replace("%3a", "%3A").replace(':', "%3A") == expected)
+        .then_some(agent_url)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
