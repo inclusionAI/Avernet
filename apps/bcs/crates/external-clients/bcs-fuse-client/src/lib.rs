@@ -52,3 +52,24 @@ pub enum FuseClientError {
     #[error("Invalid response: {0}")]
     InvalidResponse(String),
 }
+
+impl FuseClientError {
+    /// Whether an identical retry of the same request cannot succeed.
+    ///
+    /// Only a status-bearing 4xx verdict (except 408/429, which are retryable
+    /// by design) is deterministic; 5xx statuses, timeouts, connect and decode
+    /// failures stay retryable. Variants without a structured status —
+    /// notably `HttpError`, which carries 5xx text from worker operations —
+    /// are deliberately kept retryable.
+    pub fn is_permanent_rejection(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => match error.status() {
+                Some(status) => {
+                    status.is_client_error() && status.as_u16() != 408 && status.as_u16() != 429
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+}
