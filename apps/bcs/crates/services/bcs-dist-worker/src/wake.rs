@@ -18,20 +18,25 @@ use tokio::{
 
 #[derive(Default)]
 pub(crate) struct Signals {
-    queue: VecDeque<(ShardId, Sid)>,
+    queue: VecDeque<(ShardId, Sid, Instant)>,
     pending: BTreeSet<Sid>,
 }
 impl Signals {
     fn insert(&mut self, shard: ShardId, sid: Sid, limit: usize) -> bool {
-        if self.queue.len() == limit || !self.pending.insert(sid.clone()) {
+        if self.queue.len() == limit {
+            tracing::debug!(reason="mailbox_full", "Worker wake deferred to discovery");
             return false;
         }
-        self.queue.push_back((shard, sid));
+        if !self.pending.insert(sid.clone()) {
+            tracing::debug!(reason="mailbox", "Worker wake merged");
+            return false;
+        }
+        self.queue.push_back((shard, sid, Instant::now()));
         true
     }
-    fn take(&mut self, limit: usize) -> Vec<(ShardId, Sid)> {
+    fn take(&mut self, limit: usize) -> Vec<(ShardId, Sid, Instant)> {
         let rows: Vec<_> = self.queue.drain(..limit.min(self.queue.len())).collect();
-        for (_, sid) in &rows {
+        for (_, sid, _) in &rows {
             self.pending.remove(sid);
         }
         rows
@@ -55,7 +60,7 @@ impl WorkerRuntime {
         }
         Ok(())
     }
-    pub(crate) fn take_signals(&self, limit: usize) -> Result<Vec<(ShardId, Sid)>, RuntimeError> {
+    pub(crate) fn take_signals(&self, limit: usize) -> Result<Vec<(ShardId, Sid, Instant)>, RuntimeError> {
         let mut queue = self
             .signals
             .lock()

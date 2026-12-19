@@ -253,14 +253,17 @@ impl WorkerProcessor {
     /// At most one round per Session, bounded concurrent Sessions, rotating every
     /// visit (including failures). Unknown requests remain in their original slot.
     pub async fn tick(&self) -> Result<(), RuntimeError> {
-        if self.runtime.inbox.supports_sid_wakes() { return self.tick_events().await; }
+        if self.runtime.inbox.supports_sid_wakes() {
+            self.tick_events().await?;
+            return self.runtime.drive_cold_batch().await;
+        }
         let started = tokio::time::Instant::now();
-        let mut state = self.state.lock().await;
-        self.refresh_slots(&mut state)?;
         let acquisition_started = tokio::time::Instant::now();
         let mut failure = self.diagnose_acquisition().await.err();
         let acquisition_ms = acquisition_started.elapsed().as_millis() as u64;
         let acquisition_code = failure.as_ref().map(|e| e.code.clone()).unwrap_or_default();
+        let mut state = self.state.lock().await;
+        self.refresh_slots(&mut state)?;
         let read_started = tokio::time::Instant::now();
         let read_result = self.read_one(&mut state).await;
         let read_ms = read_started.elapsed().as_millis() as u64;

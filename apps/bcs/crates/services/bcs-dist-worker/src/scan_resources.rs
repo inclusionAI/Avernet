@@ -67,6 +67,7 @@ impl WorkerRuntime {
             return Ok(Some(ScanVisit { _permit: None }));
         };
         let Some(permit) = budget.try_io() else {
+            tracing::debug!(reason="io_slots", "Worker Session visit deferred");
             self.observe(crate::observer::WorkerEvent::ScanPermit { granted: false });
             return Ok(None);
         };
@@ -75,6 +76,7 @@ impl WorkerRuntime {
             .map_err(store_error)?;
         self.observe(crate::observer::WorkerEvent::ScanPermit { granted });
         if !granted {
+            tracing::debug!(reason="rate_limit", "Worker Session visit deferred");
             return Ok(None);
         }
         Ok(Some(ScanVisit {

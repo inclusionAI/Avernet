@@ -10,6 +10,141 @@ use processor_support::Fixture;
 use std::{sync::atomic::Ordering, time::Duration};
 
 #[tokio::test(start_paused = true)]
+async fn live_wake_dispatches_while_a_scan_and_a_second_tick_are_blocked() {
+    let runner = Runner::new(Mode::Wait);
+    let fixture = Fixture::new(runner.clone()).await;
+    fixture.consumer.event_driven.store(true, Ordering::SeqCst);
+    fixture.warm().await;
+    let slow = session();
+    let blocked = fixture.admit_for(slow.clone(), "scanned").await;
+    *fixture.consumer.pause_probe.sid.lock().unwrap() = Some(slow.sid);
+    tokio::time::advance(Duration::from_millis(500)).await;
+    let mut scan = Box::pin(fixture.runtime.tick());
+    assert!(futures::poll!(&mut scan).is_pending());
+    assert!(fixture.consumer.pause_probe.sid.lock().unwrap().is_none());
+    let mut fast = session();
+    fast.sid = Sid("s0001.live".into());
+    let live = fixture.admit_for(fast, "wake").await;
+    let (stop, receiver) = tokio::sync::watch::channel(false);
+    let exercise = async {
+        tokio::time::timeout(Duration::from_millis(450), async {
+            while fixture
+                .dispatch
+                .get(&dispatch_id(&live))
+                .await
+                .unwrap()
+                .is_none()
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            fixture
+                .dispatch
+                .get(&dispatch_id(&blocked))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(runner.calls(), 1);
+        stop.send(true).unwrap();
+    };
+    let (result, ()) = tokio::join!(fixture.processor.run(receiver), exercise);
+    result.unwrap();
+    fixture.consumer.pause_probe.resume.notify_one();
+    scan.await.unwrap();
+    assert_eq!(fixture.runtime.acquired_sessions().unwrap().len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn blocked_cold_probe_does_not_delay_hot_input_or_another_cold_sid() {
+    let runner = Runner::new(Mode::Wait);
+    let fixture = Fixture::new(runner.clone()).await;
+    fixture.consumer.event_driven.store(true, Ordering::SeqCst);
+    let first = fixture.admit_for(session(), "resident").await;
+    fixture.warm().await;
+    for _ in 0..40 {
+        fixture.processor.tick().await.unwrap();
+    }
+    assert!(
+        fixture
+            .dispatch
+            .get(&dispatch_id(&first))
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let mut slow = session();
+    slow.sid = Sid("s0001.slow".into());
+    let mut fast = session();
+    fast.sid = Sid("s0001.fast".into());
+    *fixture.consumer.pause_probe.sid.lock().unwrap() = Some(slow.sid.clone());
+    let blocked = fixture.admit_for(slow, "cold-blocked").await;
+    let (stop, receiver) = tokio::sync::watch::channel(false);
+    let exercise = async {
+        tokio::time::timeout(
+            Duration::from_secs(2),
+            fixture.consumer.pause_probe.entered.notified(),
+        )
+        .await
+        .unwrap();
+        let queued = fixture.admit_for(session(), "hot-again").await;
+        let sibling = fixture.admit_for(fast, "cold-sibling").await;
+        tokio::time::timeout(Duration::from_millis(450), async {
+            loop {
+                let hot = fixture
+                    .checkpoint()
+                    .await
+                    .tasks
+                    .iter()
+                    .any(|task| task.tid == queued && task.phase == TaskPhase::Queued);
+                if hot
+                    && fixture
+                        .dispatch
+                        .get(&dispatch_id(&sibling))
+                        .await
+                        .unwrap()
+                        .is_some()
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(
+            fixture
+                .dispatch
+                .get(&dispatch_id(&blocked))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        fixture.consumer.pause_probe.resume.notify_one();
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while fixture
+                .dispatch
+                .get(&dispatch_id(&blocked))
+                .await
+                .unwrap()
+                .is_none()
+            {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(runner.calls(), 3);
+        stop.send(true).unwrap();
+    };
+    let (result, ()) = tokio::join!(fixture.processor.run(receiver), exercise);
+    result.unwrap();
+}
+
+#[tokio::test(start_paused = true)]
 async fn delayed_input_wakes_a_resident_session_without_revisiting_its_sibling() {
     let runner = Runner::new(Mode::Wait);
     let f = Fixture::new(runner.clone()).await;
