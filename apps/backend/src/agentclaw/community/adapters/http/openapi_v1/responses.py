@@ -43,6 +43,7 @@ from agentclaw.community.adapters.http.openapi_v1.response_envelopes import (
     page,
 )
 from agentclaw.community.adapters.http.openapi_v1.response_envelope import (
+    db_pool_exhaustion_response,
     error_response,
     error_response_for,
     is_public_api,
@@ -309,6 +310,9 @@ from agentclaw.community.core.skill_center.errors import (
     LocalSkillTooLargeError,
 )
 from agentclaw.community.adapters.http.openapi_v1 import errors_skill_center
+from agentclaw.community.adapters.http.openapi_v1.errors_skill_center import (
+    SkillCenterMarketplaceUnavailableError,
+)
 from agentclaw.community.core.services.identity import (
     InvalidIdentityEntityTypeError,
     InvalidIdentityFileTypeError,
@@ -381,11 +385,6 @@ __all__ = [
 # namespace; existing importers (e.g. the task-callback orchestration tests)
 # keep importing them from here, so the split must not drop the re-export.
 __all__ += ["CODE_ACCEPTED", "CODE_CREATED", "CODE_OK", "Deleted", "Page"]
-
-
-
-class SkillCenterMarketplaceUnavailableError(RuntimeError):
-    """A public Skill Center marketplace read could not be served."""
 
 
 # Domain error → (HTTP status, fixed public message). Only the specific leaf
@@ -985,6 +984,8 @@ def mapped_error_response(exc: Exception, request: Request) -> JSONResponse | No
         # These are domain rejections (including a non-ACTIVE device), not
         # engine outages. Use the fixed HTTP phrase, never internal error text.
         return unmapped_error_response(exc.error_code, request)
+    if mapped := db_pool_exhaustion_response(exc, request):
+        return mapped
     for error_type, (http_status, message) in ENVELOPE_ERRORS.items():
         if isinstance(exc, error_type):
             return error_response_for(

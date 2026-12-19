@@ -13,6 +13,10 @@ from agentclaw.community.core.skill_center.skill_center_sync_contract import (
 )
 
 
+class SkillCenterMarketplaceUnavailableError(RuntimeError):
+    """A public Skill Center marketplace read could not be served."""
+
+
 SKILL_CENTER_ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ReferenceBatchSizeError: (
         422,
@@ -68,4 +72,5 @@ __all__ = [
     "SKILL_SET_CONFLICT_CODES",
     "SKILL_CENTER_ENVELOPE_ERROR_CODES",
     "SKILL_CENTER_ENVELOPE_ERRORS",
+    "SkillCenterMarketplaceUnavailableError",
 ]
