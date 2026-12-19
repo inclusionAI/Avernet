@@ -119,3 +119,16 @@ src/engine/community/    # api → core → plugin_api → kernel + community im
   ├── plugins/           # transport leaves
   └── claude_code_gateway/  # vendored Node gateway for claude_code
 ```
+
+## OpenClaw MCP configuration recovery
+
+An interrupted write can leave MCP servers unavailable. OpenClaw atomically
+replaces `mcporter.json` and keeps the previous valid object in
+`mcporter.json.bak`. A malformed file is repaired from that snapshot on read.
+Recovery can undo the latest change, including restoring a deleted server.
+If neither file is valid, loading fails and leaves both files untouched.
+A missing primary file still means a new configuration.
+
+Protect both files as credentials. Serialize writers across processes because
+atomic replacement prevents partial files but concurrent edits can still
+overwrite each other.
