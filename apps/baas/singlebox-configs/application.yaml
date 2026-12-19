@@ -37,6 +37,9 @@ user_config:
     bot:
       teclaw: stub # real or stub
 
+    # OpenAPI 消息入口按 bot_id 的源头限流 provider（noop | tbase）
+    message_rate_limiter: "noop"
+
   # A2A Gateway 配置
   a2a:
     enabled: false
@@ -175,6 +178,24 @@ user_config:
     candidates_per_bot: 5
     max_concurrent: 50
     heartbeat_interval_seconds: 30.0
+
+  # OpenAPI 消息入口的按 bot_id 源头限流（与 bot_qpm 独立，二者并存）
+  message_rate_limit:
+    enabled: false
+    namespace: "default"
+
+  # plugins.message_rate_limiter = tbase 时的 TBaseProxy 连接参数
+  message_rate_limit_tbase:
+    mode: "exclusive"
+    tenant: ""
+    username: ""
+    host: ""
+    port: 6379
+    secret_name: ""
+    socket_timeout: 0.25
+    socket_connect_timeout: 0.25
+    max_connections: 32
+    key_prefix: "ratelimit"
 
   # BCN 下行协议配置
   bcn:

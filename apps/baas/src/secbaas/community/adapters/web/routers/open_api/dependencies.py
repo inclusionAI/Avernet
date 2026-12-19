@@ -1,17 +1,28 @@
 """Open API dependency injection"""
 
+import math
+from typing import cast
+
 from dependency_injector.wiring import Provide, inject
 from fastapi import Depends, Header, HTTPException, Request, status
 
+from secbaas.community.adapters.web.rate_limit import (
+    build_rate_limit_http_exception,
+)
 from secbaas.community.api.api_gateway import (
     APIKeyPolicy,
     APIKeyRecord,
     APIKeyValidator,
     parse_policy,
 )
-from secbaas.community.api.bot_runtime import BotChatContext
+from secbaas.community.api.bot_runtime import BotChatContext, BotRateLimitError
+from secbaas.community.api.message_rate_limit import BotMessageRateLimitAdmission
 from secbaas.community.api.open_api import OpenAPICode
 from secbaas.community.bootstrap import ApplicationContainer
+
+_MESSAGE_RATE_LIMIT_PATHS = frozenset(
+    {"/openapi/v1/messages", "/openapi/v1/messages/stream"}
+)
 
 
 def get_api_key_from_header(authorization: str | None = Header(None)) -> str:
@@ -106,6 +117,64 @@ def get_bot_chat_context(
         app_type=api_key_record.app_type or "UNKNOWN",
         iam_token=iam_token,
         tenant=api_key_record.tenant or "",
+    )
+
+
+@inject
+def get_bot_message_rate_limit_service(
+    service: BotMessageRateLimitAdmission = Depends(
+        Provide[ApplicationContainer.services.bot_message_rate_limit_service]
+    ),
+) -> BotMessageRateLimitAdmission:
+    """Resolve the bot-message admission service for request-level guarding."""
+    return service
+
+
+async def enforce_message_rate_limit(
+    request: Request,
+    api_key_record: APIKeyRecord = Depends(validate_api_key),
+    admission: BotMessageRateLimitAdmission = Depends(
+        get_bot_message_rate_limit_service
+    ),
+) -> None:
+    """Admit or reject an OpenAPI message request by its target bot's budget.
+
+    Runs only for ``POST /openapi/v1/messages`` and its streaming twin, after
+    the API key is verified and the caller's bot policy is authorized (so an
+    unauthorized caller can never drain a bot's budget). A confirmed rejection
+    becomes the standard 429 + ``Retry-After`` HTTPException; a storage failure
+    is handled inside the service as fail-open and reaches the handler unchanged.
+    """
+    if request.method != "POST" or request.url.path not in _MESSAGE_RATE_LIMIT_PATHS:
+        return
+    try:
+        payload: object = await request.json()
+    except Exception:  # noqa: BLE001 - malformed body is the handler's 422
+        return
+    if not isinstance(payload, dict):
+        return
+    raw_bot_id = cast(dict[str, object], payload).get("bot_id")
+    if not isinstance(raw_bot_id, str) or not raw_bot_id.strip():
+        return
+
+    bot_id = normalize_bot_id(raw_bot_id)
+    # Authorization precedes budget consumption on purpose: a caller without a
+    # grant for this bot must not be able to exhaust it. The canonical bot_id
+    # returned by validate_policy is the actual delivery target used by the
+    # handler; keying the bucket on anything else lets a whitelisted caller
+    # split one bot's budget by varying an unauthorized entity_id or suffix.
+    canonical_bot_id = validate_policy(api_key_record, bot_id)
+
+    outcome = await admission.admit(bot_id=canonical_bot_id)
+    if not outcome.should_reject:
+        return
+    raise build_rate_limit_http_exception(
+        BotRateLimitError(
+            f"Too many requests for bot {canonical_bot_id}",
+            error_code="MESSAGE_RATE_LIMITED",
+            details={"bot_id": canonical_bot_id},
+            retry_after_seconds=max(1, math.ceil(outcome.retry_after_seconds)),
+        )
     )
 
 

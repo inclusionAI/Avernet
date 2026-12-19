@@ -1,7 +1,4 @@
-"""Open API Message Router
-
-Provides Open API endpoints for message delivery.
-"""
+"""Open API Message Router — message delivery endpoints."""
 
 import json
 import time
@@ -14,6 +11,7 @@ from secbaas.community.adapters.web.rate_limit import (
     build_rate_limit_http_exception,
 )
 from secbaas.community.adapters.web.routers.open_api.dependencies import (
+    enforce_message_rate_limit,
     get_bot_chat_context,
     normalize_bot_id,
     validate_api_key,
@@ -85,6 +83,7 @@ router = APIRouter(prefix="/openapi/v1", tags=["messages"])
         409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
+    dependencies=[Depends(enforce_message_rate_limit)],
 )
 @inject
 async def deliver_message(
@@ -222,6 +221,7 @@ async def deliver_message(
         409: {"description": "Bot unavailable"},
         500: {"description": "Internal server error"},
     },
+    dependencies=[Depends(enforce_message_rate_limit)],
 )
 @inject
 async def deliver_message_stream(
