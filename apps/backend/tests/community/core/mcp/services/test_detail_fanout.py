@@ -138,17 +138,24 @@ async def test_typed_conflict_waits_for_siblings_and_keeps_cancellation_priority
 
 
 class TestErrorDigestInLogs:
-    """The aggregation ERROR/WARN lines must carry the raised reason.
+    """The aggregation ERROR lines must expose bounded safe reasons without leaking secrets.
 
-    CDO aggregates online incidents by the ``error=...`` tail of these lines;
-    logging only the class name folds device 500s, network errors and missing
-    endpoints into one untriageable ``error=Exception`` signature.
+    Error aggregation groups incidents by the ``error=...`` tail of these lines:
+    typed ``McpDeliveryReasonError`` failures include their fixed ``safe_reason``
+    code, while all other exceptions log only their class name.
     """
 
     @pytest.mark.asyncio
-    async def test_delivery_error_log_includes_reason_message(self, caplog):
+    async def test_typed_delivery_error_log_includes_safe_reason_code(self, caplog):
+        from agentclaw.community.core.devices.services.mcp_device_payload import (
+            McpDeliveryReasonError,
+        )
+
         async def push(mcp):
-            raise Exception("Create MCP failed after 4 attempts: reason=HTTP_500")
+            raise McpDeliveryReasonError(
+                "HTTP_500",
+                "Create MCP failed after 4 attempts: HTTP_500",
+            )
 
         with caplog.at_level("ERROR"):
             successes, failures = await fan_out_mcp_details(
@@ -158,19 +165,17 @@ class TestErrorDigestInLogs:
         assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
         assert any(
             "[MCPSyncService] 同步 mcp.s0 异常, bot_id=desktop_bot_x, "
-            "error=Exception: Create MCP failed after 4 attempts: reason=HTTP_500"
+            "error=McpDeliveryReasonError (HTTP_500)"
             in rec.getMessage()
             for rec in caplog.records
-        ), "the digested error must expose the raised reason, not only the class name"
+        ), "typed delivery errors must expose their bounded safe_reason code"
 
     @pytest.mark.asyncio
-    async def test_dispatch_failure_log_includes_reason_message(self, caplog):
-        from agentclaw.community.core.mcp.services.detail_delivery import (
-            McpDetailNotDispatchedError,
-        )
-
+    async def test_untyped_delivery_error_redacts_sensitive_url_and_token(self, caplog):
         async def push(mcp):
-            raise McpDetailNotDispatchedError("payload build failed before dispatch")
+            raise RuntimeError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            )
 
         with caplog.at_level("ERROR"):
             successes, failures = await fan_out_mcp_details(
@@ -178,9 +183,40 @@ class TestErrorDigestInLogs:
             )
 
         assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[MCPSyncService] 同步 mcp.s0 异常, bot_id=desktop_bot_x, error=RuntimeError"
+            in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
+
+    @pytest.mark.asyncio
+    async def test_dispatch_failure_log_redacts_raw_message(self, caplog):
+        from agentclaw.community.core.mcp.services.detail_delivery import (
+            McpDetailNotDispatchedError,
+        )
+
+        async def push(mcp):
+            raise McpDetailNotDispatchedError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            )
+
+        with caplog.at_level("ERROR"):
+            successes, failures = await fan_out_mcp_details(
+                mcps=_mcps(1), push_one=push, concurrency=10, bot_id="desktop_bot_x",
+            )
+
+        assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        messages = [rec.getMessage() for rec in caplog.records]
         assert any(
             "[MCPSyncService] 任务异常 mcp.s0, bot_id=desktop_bot_x, "
-            "error=McpDetailNotDispatchedError: payload build failed before dispatch"
-            in rec.getMessage()
-            for rec in caplog.records
-        ), "gathered dispatch failures must be diagnosable from the log line alone"
+            "error=McpDetailNotDispatchedError"
+            in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined

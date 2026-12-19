@@ -12,6 +12,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from agentclaw.community.core.devices.services.mcp_device_payload import (
+    format_safe_mcp_error_digest,
+)
 from agentclaw.community.core.mcp.services.detail_delivery import McpDetailNotDispatchedError
 from agentclaw.community.log import get_logger
 from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
@@ -77,12 +80,12 @@ async def deliver_mcp_detail_batch(
             except (McpDetailNotDispatchedError, SkillSetControlPlaneConflictError):
                 raise
             except Exception as e:
-                # Keep ``type: message`` in the digest: CDO triages this line,
-                # and a bare class name folds every device failure into one
-                # opaque ``error=Exception`` signature.
+                # Emit only the bounded safe reason for typed delivery errors
+                # and class-name-only for everything else, keeping error
+                # aggregation actionable without leaking URLs or credentials.
                 logger.error(
                     "[MCPSyncService] 同步 %s 异常, bot_id=%s, error=%s",
-                    server_code, bot_id, f"{type(e).__name__}: {e}",
+                    server_code, bot_id, format_safe_mcp_error_digest(e),
                 )
                 return False
 
@@ -108,7 +111,7 @@ async def deliver_mcp_detail_batch(
         if isinstance(result, Exception):
             logger.error(
                 "[MCPSyncService] 任务异常 %s, bot_id=%s, error=%s",
-                server_code_of(mcp), bot_id, f"{type(result).__name__}: {result}",
+                server_code_of(mcp), bot_id, format_safe_mcp_error_digest(result),
             )
             failures.append(mcp)
             if not isinstance(result, McpDetailNotDispatchedError):

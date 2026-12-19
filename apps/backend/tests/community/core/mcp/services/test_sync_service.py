@@ -1738,21 +1738,23 @@ class TestSyncMcpDetailsForBot:
 
 
 class TestErrorDigestInLogs:
-    """Online incidents triage off these lines; keep ``type: message``.
+    """Error aggregation triages off these lines without leaking raw exception text.
 
-    CDO samples of this service's failures previously carried only the
-    exception class name, wrapping device 500s, network errors and endpoint
-    gaps into one opaque aggregate signature.
+    Typed ``McpDeliveryReasonError`` failures expose their bounded ``safe_reason``
+    code, while any untyped exception logs strictly ``type(e).__name__`` to
+    preserve credential and URL redaction.
     """
 
     @pytest.mark.asyncio
-    async def test_prepare_batch_failure_log_keeps_type_and_message(self, caplog):
+    async def test_prepare_batch_failure_log_redacts_sensitive_untyped_error(self, caplog):
         resolver, dispatcher, plugin = _make_resolver_and_dispatcher()
         service = _make_sync_service(resolver=resolver, dispatcher=dispatcher)
 
         with patch(
             "agentclaw.community.core.mcp.services.sync_service.resolve_detail_bot",
-            side_effect=RuntimeError("db pool exhausted during bot resolve"),
+            side_effect=RuntimeError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            ),
         ), caplog.at_level("WARNING"):
             result = await service.sync_mcp_details_for_bot(
                 user_id="u1", mcp_entries=[{"server_code": "mcp.x"}],
@@ -1762,17 +1764,28 @@ class TestErrorDigestInLogs:
 
         assert result["success"] is False
         assert result["error"] == "Bot or device could not be resolved before MCP projection"
+        messages = [rec.getMessage() for rec in caplog.records]
         assert any(
             "[MCPSyncService] failed to prepare MCP detail batch: bot_id=bot1, "
-            "error=RuntimeError: db pool exhausted during bot resolve" in rec.getMessage()
-            for rec in caplog.records
-        ), "prepare failures must stay diagnosable from the log line alone"
+            "error=RuntimeError" in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
         plugin.sync_single_mcp.assert_not_called()
 
     @pytest.mark.asyncio
-    async def test_per_bot_sync_failure_log_keeps_type_and_message(self, caplog):
+    async def test_per_bot_sync_typed_error_logs_safe_reason_code(self, caplog):
+        from agentclaw.community.core.devices.services.mcp_device_payload import (
+            McpDeliveryReasonError,
+        )
+
         plugin = _make_plugin(sync_single_mcp=MagicMock(
-            side_effect=Exception("Create MCP failed after 4 attempts: reason=HTTP_500")
+            side_effect=McpDeliveryReasonError(
+                "HTTP_500",
+                "Create MCP failed after 4 attempts: HTTP_500",
+            )
         ))
         resolver, dispatcher, _ = _make_resolver_and_dispatcher(plugin=plugin)
         bot_repo = MagicMock()
@@ -1790,9 +1803,39 @@ class TestErrorDigestInLogs:
         assert result["success"] is True  # multi-bot fan-out is best-effort
         item = result["sync_results"][0]
         assert item["synced"] is False
-        assert item["error"] == "Create MCP failed after 4 attempts: reason=HTTP_500"
+        assert item["error"] == "Create MCP failed after 4 attempts: HTTP_500"
         assert any(
-            "[MCPSyncService] 同步到 bot=bot1 异常: Exception: "
-            "Create MCP failed after 4 attempts: reason=HTTP_500" in rec.getMessage()
+            "[MCPSyncService] 同步到 bot=bot1 异常: McpDeliveryReasonError (HTTP_500)"
+            in rec.getMessage()
             for rec in caplog.records
-        ), "per-bot sync failures must keep the raised reason in the log"
+        ), "per-bot sync failures must expose the bounded safe_reason code"
+
+    @pytest.mark.asyncio
+    async def test_per_bot_sync_untyped_error_redacts_sensitive_url_and_token(self, caplog):
+        plugin = _make_plugin(sync_single_mcp=MagicMock(
+            side_effect=RuntimeError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            )
+        ))
+        resolver, dispatcher, _ = _make_resolver_and_dispatcher(plugin=plugin)
+        bot_repo = MagicMock()
+        bot_repo.list_by_entity.return_value = (1, [{"bot_id": "bot1"}])
+        service = _make_sync_service(
+            bot_repository=bot_repo, resolver=resolver, dispatcher=dispatcher,
+        )
+
+        with caplog.at_level("ERROR"):
+            result = await service.sync_mcp_detail_to_all_bots(
+                user_id="u1", server_code="mcp.x", mcp_data={"server_code": "mcp.x"},
+                entity_id="100", entity_type="staff",
+            )
+
+        assert result["success"] is True
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[MCPSyncService] 同步到 bot=bot1 异常: RuntimeError" in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined

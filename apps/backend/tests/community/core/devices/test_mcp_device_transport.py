@@ -268,34 +268,86 @@ class TestFilterServers:
 
 
 class TestPushSingleErrorLogs:
-    """The per-MCP failure log lines must identify the transport error.
+    """The per-MCP failure log lines must preserve credential redaction while
+    surfacing bounded reason codes for typed delivery errors.
 
-    These ERROR lines are the device-side counterpart the fan-out digest:
-    they must keep ``type: message`` so a CDO sample is actionable on its own.
+    These ERROR lines are the device-side counterpart to the fan-out digest:
+    typed ``McpDeliveryReasonError`` failures expose their fixed ``safe_reason``
+    for error aggregation, while arbitrary exceptions log only the class name.
     """
 
-    def test_request_error_log_keeps_type_and_message(self, caplog):
+    def test_request_error_log_redacts_raw_message_and_raises_typed_reason(self, caplog):
+        secret_msg = "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
         with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
-                patch.object(mcp_transport, "_create_mcp", side_effect=HttpClientRequestError("connection refusal digest")):
+                patch.object(mcp_transport, "_create_mcp", side_effect=HttpClientRequestError(secret_msg)):
             with caplog.at_level("ERROR"):
-                with pytest.raises(Exception, match="Network error syncing"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError, match="Network error syncing") as exc_info:
                     mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        assert exc_info.value.safe_reason == "NETWORK_ERROR"
+        messages = [rec.getMessage() for rec in caplog.records]
         assert any(
-            "[mcp_transport] Failed to sync single MCP: RequestError: connection refusal digest"
-            in rec.getMessage()
-            for rec in caplog.records
-        ), "the transport failure log must carry the raised error message"
+            "[mcp_transport] Failed to sync single MCP: RequestError" in msg
+            for msg in messages
+        ), "transport failure log must retain the exception class name"
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
 
-    def test_unexpected_error_log_keeps_type_and_message(self, caplog):
-        with patch.object(mcp_transport, "convert_to_device_format", side_effect=ValueError("bad payload shape")):
+    def test_typed_delivery_reason_error_logs_safe_reason_without_raw_message(self, caplog):
+        typed_err = mcp_transport.McpDeliveryReasonError(
+            "HTTP_500",
+            "Create MCP failed after 4 attempts: HTTP_500",
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "_create_mcp", side_effect=typed_err):
             with caplog.at_level("ERROR"):
-                with pytest.raises(ValueError):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError):
                     mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
         assert any(
-            "[mcp_transport] Unexpected error during sync single: ValueError: bad payload shape"
+            "[mcp_transport] Unexpected error during sync single: McpDeliveryReasonError (HTTP_500)"
             in rec.getMessage()
             for rec in caplog.records
-        ), "unexpected failures must remain diagnosable from the log line"
+        ), "typed delivery errors must surface their bounded safe_reason"
+
+    def test_untyped_unexpected_error_redacts_sensitive_url_and_token(self, caplog):
+        secret_msg = "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+        with patch.object(mcp_transport, "convert_to_device_format", side_effect=RuntimeError(secret_msg)):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(RuntimeError):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[mcp_transport] Unexpected error during sync single: RuntimeError" in msg
+            for msg in messages
+        ), "untyped failures must log only the exception class name"
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
+
+    def test_mcp_delivery_reason_error_rejects_unknown_reason_code(self):
+        with pytest.raises(ValueError, match="Unsupported MCP delivery reason code"):
+            mcp_transport.McpDeliveryReasonError("https://secret.invalid/token")
+
+    def test_http_status_safe_reason_mapping(self):
+        assert mcp_transport.http_status_safe_reason(500) == "HTTP_500"
+        assert mcp_transport.http_status_safe_reason(503) == "HTTP_503"
+        assert mcp_transport.http_status_safe_reason(400) == "HTTP_4XX"
+        assert mcp_transport.http_status_safe_reason(429) == "HTTP_4XX"
+        assert mcp_transport.http_status_safe_reason(599) == "HTTP_ERROR"
+
+    def test_retry_exhausted_request_error_raises_typed_network_reason(self):
+        with patch("time.sleep"):
+            with pytest.raises(
+                mcp_transport.McpDeliveryReasonError,
+                match="Create MCP failed after 4 attempts: RequestError",
+            ) as exc_info:
+                mcp_transport._create_mcp(FakeTransport(HttpClientRequestError("net")), _make_config())
+        assert exc_info.value.safe_reason == "NETWORK_ERROR"
+
+    def test_convert_to_device_format_missing_endpoint_raises_typed_reason(self):
+        with pytest.raises(mcp_transport.McpDeliveryReasonError) as exc_info:
+            mcp_transport.convert_to_device_format({"server_code": "mcp.x", "endpoints": []})
+        assert exc_info.value.safe_reason == "MISSING_ENDPOINT"
 
 class TestPushSingleRequestError:
     def test_request_error_wrapped_and_raised(self):
