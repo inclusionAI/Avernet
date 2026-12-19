@@ -232,11 +232,23 @@ impl MemoryBotRepo {
 
         let mut bots = self.bots.write().await;
 
-        // Check if bot is already connected
+        // A same-token reconnect recovers a STALE streaming slot instead of
+        // failing: once the occupying connection's heartbeat has expired
+        // (BOT_EXPIRY), that transport can no longer prove liveness — refusing
+        // the very Bot the token resolves to would wedge it offline until the
+        // half-open or revoked socket happened to notice it is dead. A LIVE
+        // connection (fresh heartbeat) is never displaced: duplicate
+        // same-token connects keep failing `already_connected`, and the
+        // displaced stale socket's late cleanup is ownership-guarded at the
+        // WS layer (see bcs-ws `BotConnectionRegistry::disconnect_owned`), so
+        // it cannot delete this newer connection either.
         if let Some(bot) = bots.get(&bot_id) {
-            if bot.ws_connection.is_some() {
-                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, "Bot already has an active connection");
-                return Err(());
+            if let Some(previous) = &bot.ws_connection {
+                if bot.last_heartbeat.elapsed() <= crate::BOT_EXPIRY {
+                    warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, "Bot already has an active live connection");
+                    return Err(());
+                }
+                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, connected_at_ms = previous.connected_at.elapsed().as_millis() as u64, "Same-token reconnect recovers the stale streaming slot of a dead connection");
             }
         }
 
