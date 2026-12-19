@@ -103,8 +103,8 @@ flowchart TD
 
 - Processor 优先处理热会话。冷 Wake 只提交 SID 给 Runtime 管理的后台循环，不在持有 `ProcessorState` 锁时等冷探测、接管或诊断。循环与 `run()` 的停止信号、异常传播及退出清理绑定，禁止为每次通知创建独立脱管任务。
 - 复用有界信号队列的去重与唤醒语义。冷候选按 SID 入队、先进先出，队列上限为 `max_active_sessions`。同 SID 重复提示保留最早入队时间。溢出仅允许丢弃可由持久化索引找回的提示，记录溢出，禁止覆盖在途操作。热会话通知继续走原事件循环。
-- 后台循环用受监督的并发 futures 执行访问。每批最多取 `max_acquires_per_tick` 个候选，执行中的访问受共享扫描 I/O 许可限制。每次实际访问先取得 [ScanVisit](../../crates/services/bcs-dist-worker/src/scan_resources.rs)，从探测到该次接管结束共享一个许可。扫描仍按原游标和轮次预算推进，冷队列不得抢占保留给其他类别的预算。
-- 无许可时保留原有预算退避与扫描续读位置。队列非空时每批后让出执行权，等待通知或下一到期时间，禁止忙轮询。已有真实退避不得被新提示提前、延长或覆盖。
+- 每个 Runtime 为定向冷 Wake 分配 **16 个并发名额**，由后台循环和手动驱动共用。每批最多取 `max_acquires_per_tick` 个候选，满 16 路时新提示留在队列，任意一路完成即可补位。名额覆盖探测、接管和调度确认，取消也会归还。无需等整批完成或等下一轮扫描。
+- [访问许可](../../crates/services/bcs-dist-worker/src/scan_resources.rs)区分并发与速率。已知 SID 的 Wake 不占扫描 I/O 名额；Scan、重试和诊断仍使用扫描 I/O 名额。两者共享 Discovery 会话速率配额，耗尽时保留退避。扫描保留续读位置，已有真实退避不得被新提示提前、延长或覆盖。
 - 外部手动驱动 `tick()` 时仍能推进有界工作，复用相同的访问逻辑，不要求额外启动 `run()` 才能消费队列。未启用 SID Wake 的宿主保留旧轮询入口，诊断和重试同样遵守单 SID 互斥。
 
 ### 4.2 乐观探测与原子占位
@@ -185,6 +185,7 @@ sequenceDiagram
 ### 批量与持续失败
 
 - 默认每轮最多选 32 个分片、分配 32 次接管访问预算。每个[发现页](../../crates/services/bcs-dist-store/src/inbox/maintenance.rs)按实际获批行数执行一次范围读，最多 128 条，过期成员清理另取 Repair 配额。Wake 不增加全分片枚举。[归属检查](../../crates/services/bcs-dist-worker/src/ownership_scan.rs)仍按两个分片的只读窗口执行，单独核算共享连接池占用。
+- 16 个独立首次输入同时接管，按上述无冲突示例合计约 192 读、32 写，单 SID 的读写次数不变。这是整组操作量，不是同时在用的连接数。定向接管可以与扫描重叠，瞬时存储压力可能上升；[Inbox 内部许可](../../crates/services/bcs-dist-store/src/inbox/producer.rs)、底层连接池和实际延迟仍限制吞吐。没有增加连接数、扫描并发、驻留容量或业务处理并发。
 - [共享预算实现](../../crates/services/bcs-dist-store/src/budget.rs)默认池大小 32、扫描 I/O 许可 8、每秒索引项 1,000、会话访问 200、突发量 128。以实际注入值为准，扫描 I/O 不得超过 8 或池容量的四分之一。Wake 与 Scan 共享 Discovery 配额，保留 Repair、Dispatch 的份额。即使某类负载持续饱和，也要验证持久化扫描游标仍有进展。
 - `acquire` 的存储条件写循环最多 8 次尝试，`observe` 的条件更新最多 8 次且受 500 ms 时间预算约束，外层仍受请求超时限制。冲突会重读，交接保护可能额外核验租约或清理交接记录。禁止在外层追加无界即时重试。负载验证需分别记录成功、冲突和持续超时下的插件调用数、行数、并发峰值与许可归还。
 
@@ -201,7 +202,8 @@ sequenceDiagram
 | 场景 | 必须观察到的结果 |
 |---|---|
 | 无争用与扫描阻塞 1 秒 | 两组都能推进。阻塞组在解除扫描屏障前已发起无关 SID 的 `acquire`，无锁忙退避 |
-| 同分片不同 SID | 阻塞 A 的探测，B 能独立安装。仅有一个 I/O 许可时正确报告预算等待 |
+| 同分片不同 SID | 阻塞 A 的探测，B 能独立安装；扫描 I/O 名额用尽仍可定向接管 |
+| 17 个不同冷 SID | 前 16 个可同时停在接管阶段，第 17 个排队；任意一个完成即补位，手动驱动不能超额 |
 | 同 SID 的 Scan、Wake、到期重试、诊断竞争 | 每个阶段同时至多一个推进者。无故障时只发起一次接管，不重复调度业务 |
 | 连续 100 次重复提示 | 占位和队列有界，原重试期限不漂移，无重复输入提交 |
 | 探测返回安静、接管中、释放中分别新增消息 | 复查或重新唤醒能够消费所有输入，不遗漏也不重复执行 |
@@ -235,5 +237,6 @@ sequenceDiagram
 - [访问凭据与退出协调](../../crates/services/bcs-dist-worker/src/recovery/flight.rs)将单次访问和跨重试保留的接管记录分离。[冷唤醒循环](../../crates/services/bcs-dist-worker/src/recovery/cold.rs)与扫描独立运行，[接管状态转换](../../crates/services/bcs-dist-worker/src/recovery/acquisition.rs)复用持久化端口。
 - 从 BCS 工作区运行 `cargo test --locked -p bcs-dist-worker --lib recovery::tests`。暂停时钟下验证了扫描与唤醒重叠、重复提示合并、安静探测后的复查、最后一个名额竞争、120 个驻留加 8 个未知写入、预算耗尽、取消、诊断、归属丢失与退出。
 - 运行 `cargo test --locked -p bcs-dist-worker --test processor_wake`。在存储屏障解除之前，另一 SID 已完成派发。单独阻塞冷探测时，热会话可以提交新输入，另一个冷会话也可以推进。
-- 本地运行 `cargo test --locked --offline -p bcs-dist-worker --no-fail-fast -- --include-ignored --test-threads=6`，243 项通过，0 失败，0 跳过。包含 1,024 分片发现与慢文档终态处理两个默认跳过的诊断用例。库及定向集成目标的 Clippy 通过。全测试目标的 Clippy 仍受既有诊断测试中 `expect_used` 错误阻塞。
+- 运行 `bash scripts/worker_e2e_coverage.sh`。独立的 [实时 Wake 场景](../../scripts/e2e-test/worker_runtime_story.py)启动 `WorkerProcessor::run`，占用全部扫描 I/O 名额，填满 8 个测试会话名额后验证新任务仍可完成，原会话仍可取消。使用内存存储模型与 SQLite 归档，不代表真实连接池压测。
+- 本地运行 `cargo test --locked --offline -p bcs-dist-worker --no-fail-fast -- --include-ignored --test-threads=6`，244 项通过，0 失败，0 跳过。包含 16 路同时接管与第 17 个补位，以及 1,024 分片发现与慢文档终态处理两个默认跳过的诊断用例。全测试目标的 Clippy 仍受既有诊断测试中 `expect_used` 错误阻塞。
 - 以上为本地受控实验。真实连接池下的持续饱和公平性、实际存储往返与尾延迟仍需负载验证。未确认合并、宿主集成或部署。

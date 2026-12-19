@@ -123,7 +123,7 @@ pub struct Host {
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
-    budget: Arc<SharedScanBudget>,
+    pub(super) budget: Arc<SharedScanBudget>,
     peers: Arc<Peers>,
 }
 impl Host {

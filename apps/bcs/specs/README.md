@@ -8,7 +8,7 @@ When a change yields verified reusable knowledge, update its owning documentatio
 
 ## Existing change records
 
-- [2026-12-19 BCN Worker 会话唤醒与后台扫描解耦](2026-12-19-worker-session-wake-decoupling/spec.md) — 已在本地实现按 SID 合并接管与有界冷唤醒调度，真实负载及部署待验证。
+- [2026-12-19 BCN Worker 会话唤醒与后台扫描解耦](2026-12-19-worker-session-wake-decoupling/spec.md) — 按 SID 合并接管，每个 Runtime 最多并发 16 个定向冷唤醒，真实负载及部署待验证。
 
 - [Direct A2A implementation amendment](2026-11-26-distributed-runner-spi/implementation.md) — SPEC #4469 delivery scope for PR #4509; production authorization remains deferred under #4544.
 

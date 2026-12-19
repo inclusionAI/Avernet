@@ -16,6 +16,8 @@ mod prefilter;
 mod tests;
 mod timers;
 
+pub(crate) const COLD_WAKE_CONCURRENCY: usize = 16;
+
 enum RecoveryVisit {
     Visited,
     Deferred,
