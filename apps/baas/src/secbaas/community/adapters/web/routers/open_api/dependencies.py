@@ -120,6 +120,7 @@ def get_bot_chat_context(
     )
 
 
+@inject
 def get_bot_message_rate_limit_service(
     service: BotMessageRateLimitAdmission = Depends(
         Provide[ApplicationContainer.services.bot_message_rate_limit_service]
