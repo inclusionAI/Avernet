@@ -128,7 +128,7 @@ impl Fixture {
                 commit_seq: CommitSeq(sequence),
                 consumed: None,
                 tasks: VecDeque::new(),
-                downstream_generation: 0,
+                downstream_contexts: Default::default(),
                 pending_cancel_did: None,
                 runner_state: None,
                 dispatch_seq: BTreeMap::new(),

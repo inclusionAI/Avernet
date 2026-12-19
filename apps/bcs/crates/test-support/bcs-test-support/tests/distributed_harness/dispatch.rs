@@ -27,6 +27,16 @@ impl HeldDispatchPort for Held {
     ) -> Result<Option<CancelIntent>, HolderError> {
         self.script.call("record_acceptance", (evidence,))
     }
+    async fn bind_context(&mut self, remote: RemoteTaskRef) -> Result<(), HolderError> {
+        self.script.call("bind_context", (remote,))
+    }
+    async fn record_direct_message(
+        &mut self,
+        operation: SendOperation,
+        message: DirectMessage,
+    ) -> Result<(), HolderError> {
+        self.script.call("record_direct_message", (operation, message))
+    }
     async fn confirm_input(
         &mut self,
         seq: InputSeq,
@@ -34,11 +44,15 @@ impl HeldDispatchPort for Held {
     ) -> Result<IdempotentWrite, HolderError> {
         self.script.call("confirm_input", (seq, evidence))
     }
-    async fn record_cancel(
+    async fn record_cancel_response(
         &mut self,
         observation: CancelObservation,
+        remote: Option<RemoteTaskRef>,
     ) -> Result<IdempotentWrite, HolderError> {
-        self.script.call("record_cancel", (observation,))
+        match remote {
+            Some(task) => self.script.call("record_cancel_response", (observation, task)),
+            None => self.script.call("record_cancel", (observation,)),
+        }
     }
     async fn finish(
         &mut self,

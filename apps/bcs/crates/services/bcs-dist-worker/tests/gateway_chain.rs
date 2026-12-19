@@ -47,6 +47,7 @@ impl DistSessionDirectoryPort for Groups {
             s.mode_envelope.revision = "updated".into();
         }
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: s.mode_envelope,
             authorized_agents: s.authorized_agents,

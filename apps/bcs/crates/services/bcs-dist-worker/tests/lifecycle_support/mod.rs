@@ -99,6 +99,9 @@ impl DistRunnerCoreService for Runner {
                         panic!()
                     };
                     second.did = Did(format!("{}.second", tid.0));
+                    if let Some(binding) = c.spec.authorized_agents.get(1) {
+                        second.agent = binding.agent.clone();
+                    }
                     actions.push(ActionIntent::StartDispatch(second));
                 }
                 match self.mode {

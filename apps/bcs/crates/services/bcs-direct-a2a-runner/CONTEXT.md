@@ -3,9 +3,12 @@
 The Worker installs `DirectA2aRunner` for `DirectA2a` version 1. Its
 [typed SPI](../../service-api/bcs-service-api/src/core/dist_runner.rs) consumes
 one authorized Agent and the immutable mode configuration `{"agent":"<id>"}`.
-Each task starts one dispatch with the current session's downstream context.
-The Worker supplies the context generation and owns deadlines, cancellation
-fencing, checkpoint persistence and ephemeral thinking events.
+Each task starts one dispatch. In `DownstreamAssigned` mode it omits the
+downstream context until the Agent assigns one. Subsequent tasks use the
+assignment for that Agent from the [Worker checkpoint](../bcs-dist-worker/src/processor/README.md#downstream-context).
+In `CallerProvided` mode it sends the exact external context from the frozen
+SessionSpec on every task. The Worker owns deadlines, cancellation fencing,
+checkpoint persistence and ephemeral thinking events.
 
 The Runner projects text chunks, authoritative replacements, tool records and
 snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).

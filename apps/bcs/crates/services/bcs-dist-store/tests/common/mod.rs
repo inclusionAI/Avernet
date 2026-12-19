@@ -431,6 +431,7 @@ pub fn scope() -> TaskScope {
 
 pub fn spec(group: &str) -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned, external_context_id: None,
         expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(SID.into()),

@@ -401,6 +401,7 @@ fn fresh_for_start(doc: &DispatchDoc) -> bool {
         && exec.phase == DispatchPhase::Created
         && exec.holder.is_none()
         && exec.remote.is_none()
+        && exec.direct_message.is_none()
         && exec.confirmed_input_through.is_none()
         && exec.outcome.is_none()
         && exec.cancellation == CancelObservation::NotSent

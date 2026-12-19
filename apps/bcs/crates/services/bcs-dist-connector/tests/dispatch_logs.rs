@@ -67,7 +67,9 @@ async fn a_call_is_traced_from_receipt_to_completion_by_dispatch_id_and_pool() {
     let _guard = tracing::subscriber::set_default(events.clone());
     let rig = Rig::new().await;
     let stream = rig.agent.start_stream();
-    rig.worker.create().await;
+    let mut spec = dispatch_spec(&did());
+    spec.downstream_context = None;
+    rig.worker.create_spec(spec).await;
     let entry = rig.worker.notify().await;
     let running = rig.start();
     until("the call starts", || async { rig.agent.count("start") == 1 }).await;
@@ -82,6 +84,9 @@ async fn a_call_is_traced_from_receipt_to_completion_by_dispatch_id_and_pool() {
     let pool = &rig.config.pool.0;
     let started = lines.iter().find(|l| l.contains("Connector dispatch started")).expect("receipt log");
     let accepted = lines.iter().find(|l| l.contains("Connector downstream acceptance recorded")).expect("acceptance log");
+    let bound = lines.iter().find(|l| l.contains("Connector downstream context reported")).expect("binding log");
+    has(bound, &["holder_epoch=1", "trace_id=trace-a", &format!("did={}", did().0)]);
+    assert!(lines.iter().all(|line| !line.contains("ctx-91")));
     let finished = lines.iter().find(|l| l.contains("Connector dispatch finished")).expect("completion log");
     for line in [started, accepted, finished] {
         assert!(line.starts_with("INFO"), "{line}");

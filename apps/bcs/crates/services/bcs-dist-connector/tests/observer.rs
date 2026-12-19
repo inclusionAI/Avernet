@@ -10,7 +10,9 @@ use std::sync::{Arc, Mutex};
 async fn repeated_hints_observe_one_attempt_through_terminal_callback() {
     let rig = Rig::new().await;
     let stream = rig.agent.start_stream();
-    rig.worker.create().await;
+    let mut initial = dispatch_spec(&did());
+    initial.downstream_context = None;
+    rig.worker.create_spec(initial).await;
     rig.worker.notify().await;
     let engine = rig.engine();
     let events = Arc::new(Mutex::new(Vec::new()));
@@ -43,8 +45,29 @@ async fn repeated_hints_observe_one_attempt_through_terminal_callback() {
     assert!(attempt.callback_max.is_some());
     assert!(attempt.callback_total >= attempt.callback_max);
     assert_eq!(attempt.chunks, 1);
+    assert_eq!((attempt.context_reports, attempt.identity_rejections), (1, 0));
     assert!(attempt.downstream.is_none());
     assert!(attempts.next().is_none());
+}
+
+#[tokio::test]
+async fn a_rejected_context_counts_once_and_does_not_report_a_binding() {
+    let rig = Rig::new().await;
+    rig.worker.create().await;
+    rig.agent.on_start(Reply::Message("changed".into(), bcs_dist_model::Payload::Inline(serde_json::Value::Null)));
+    rig.worker.notify().await;
+    let engine = rig.engine();
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(engine.install_observer(move |event| {
+        if let ConnectorEvent::Dispatch(attempt) = event {
+            sender.send((attempt.context_reports, attempt.identity_rejections, attempt.result)).unwrap();
+        }
+    }));
+    let running = engine.clone();
+    let task = tokio::spawn(async move { running.run().await });
+    until("failed", || async { rig.phase().await == "ended" && engine.capacity().active_calls == 0 }).await;
+    task.abort();
+    assert_eq!(events.try_recv().unwrap(), (0, 1, DispatchResult::Finished(FinalDispatchOutcome::Failed)));
 }
 
 #[tokio::test]

@@ -52,7 +52,7 @@ async fn report(f: &Fixture, tid: &Tid, seq: u64, kind: AgentEventKind, value: V
     report_from(f, tid, HolderEpoch(1), seq, kind, value).await;
 }
 
-async fn report_from(f: &Fixture, tid: &Tid, holder_epoch: HolderEpoch, seq: u64, kind: AgentEventKind, value: Value) {
+pub(super) async fn report_from(f: &Fixture, tid: &Tid, holder_epoch: HolderEpoch, seq: u64, kind: AgentEventKind, value: Value) {
     let dispatch = f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap();
     let mut report = DistConnectorRules.report(&dispatch.view,
         &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch, last_seq: InputSeq(seq - 1) },

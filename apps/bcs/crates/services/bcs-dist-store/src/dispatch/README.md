@@ -78,6 +78,17 @@ start another actor. A durable send intent and
 contiguous acceptance watermark protect pending input; a cancel observation alone
 never ends a call. See `bcs-dist-connector-store` for the authoritative rules.
 
+An accepted dispatch has either a remote Task reference or a durable
+`execution.direct_message`. A direct answer to pending input retains both
+and advances the confirmation watermark in the same fenced write. Its
+result uses a one-element array so JSON Merge Patch preserves nested nulls.
+A new holder replays the direct result without contacting the agent.
+An initial Task acceptance or an input confirmation stores a returned
+context in its existing write. A context first observed on a later frame
+or query requires one additional fenced dispatch read and merge in the
+uncontended case. The same known context requires no update.
+See [context handling](../../../bcs-dist-connector/README.md#downstream-contexts).
+
 Worker and Connector must configure the same `CommandStreams` partition count.
 Each physical hint has its own acknowledgement. Duplicate hints are harmless:
 the dispatch record decides who can act. A lost or trimmed hint does not remove
@@ -119,10 +130,18 @@ time window. A read failure alone does not show which entries were pending.
 | Conflict backoff | 5ms exponential, capped at 200ms |
 | Provider-local IO permits | 8, never more than configured pool size / 4 |
 
-The dispatch CAS accounts for receipts, queued copies and future bounded send
-evidence. Remote references and terminal evidence each admit at most 4 KiB of
-encoded JSON, including escape expansion. Each dispatch retains its receipts
-after terminal settlement.
+Each remote Task reference and terminal evidence string admits at most 4 KiB
+of encoded JSON, including escape expansion. The holder can save a first
+context together with the cancellation observation in one fenced write.
+Each dispatch also has space for one direct Message of at most 65 KiB, outside
+the 512 KiB receipt budget and within the physical document limit. This allows
+up to 64 KiB for the result and 1 KiB for the context and encoding. The
+separate Inbox input limit includes its envelope.
+
+A direct Message costs one fenced read and merge for Start or shares the input
+confirmation write. Results exceeding the configured inline threshold or
+64 KiB use immutable Blob storage before this write. Each dispatch retains
+its receipts after terminal settlement.
 
 The injected ScanBudget is shared with Worker/Inbox repair and discovery, while
 the local semaphore also bounds foreground provider IO. Assembly must measure

@@ -25,6 +25,14 @@ shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
+### Direct A2A conversation continuity
+
+The [processor](src/processor/README.md#downstream-context) checkpoints the first
+Agent-assigned context and supplies it to the [Runner](../bcs-direct-a2a-runner/CONTEXT.md)
+on subsequent tasks. Caller-provided contexts stay in the frozen session.
+The [chain tests](tests/direct_a2a_chain.rs) cover both confirmed cancellation
+and grace expiry, which preserve the conversation.
+
 ### Direct A2A terminal output
 
 The [Runner](../bcs-direct-a2a-runner/CONTEXT.md) specifies `completion` on

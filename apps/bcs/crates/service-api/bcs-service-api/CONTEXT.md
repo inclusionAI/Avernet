@@ -1,5 +1,24 @@
 # bcs-service-api Context
 
+## Version 15.0.0 — distributed A2A session identities
+
+The [Gateway](src/application/dist_gateway.rs) and [core](src/core/dist_gateway.rs)
+resolve a task's public context from the immutable session binding after scope
+and target checks. Cell, task and replay identities continue to use the SID.
+Hosts that support caller-provided contexts use the
+[shared directory](src/port/external_session.rs) and pass its winning reservation
+to admission. Both the session definition and the directory use its fixed deadline.
+
+[Runner input](src/core/dist_runner.rs) now includes the checkpoint's per-agent
+context map. The [Connector](src/port/dist_agent.rs) retains remote task and
+direct Message evidence and uses reliable Inbox admission for binding events.
+Cancellation outcomes carry the observed remote identity, including fallback
+task queries. Held dispatches persist cancellation observations with their identity.
+Upgrade the model, store providers, Gateway, Worker, Connector and hosts together
+in a fresh namespace. The previous checkpoint and dispatch formats require a
+separate namespace for rollback. See the [session contract](../../contracts/bcs-dist-model/CONTEXT.md)
+and [admission tests](../../application/bcs-app-dist-gateway/tests/gateway/external.rs).
+
 ## Version 14.0.0 — distributed Gateway task lookup
 
 The distributed Gateway no longer supports `ListTasks`. Callers must keep the

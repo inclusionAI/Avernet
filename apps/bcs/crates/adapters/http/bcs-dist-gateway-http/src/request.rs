@@ -43,11 +43,19 @@ pub(crate) enum Arguments<T> {
 /// map rejects positional arrays, even for one-field SDK request structs.
 #[derive(Deserialize)]
 pub(crate) struct Named<T> {
+    // Inspect request metadata uniformly, including methods whose SDK type
+    // would otherwise discard it. Keep message.metadata in the message body.
+    metadata: Option<std::collections::HashMap<String, IgnoredAny>>,
     #[serde(flatten)]
     value: T,
 }
 
 impl<T> Arguments<T> {
+    fn has_context_mode(&self) -> bool {
+        matches!(self, Self::Parsed { params } if params.metadata.as_ref()
+            .is_some_and(|metadata| metadata.contains_key("contextMode")))
+    }
+
     fn value(&self) -> Option<&T> {
         match self {
             Self::Parsed { params } => Some(&params.value),
@@ -66,6 +74,18 @@ impl<T> Arguments<T> {
 }
 
 impl Method {
+    /// This adapter has no pre-routing external session directory.
+    pub(crate) fn context_mode_error(&self) -> Option<A2AError> {
+        let supplied = match self {
+            Self::SendMessage(args) | Self::SendStreamingMessage(args) => args.has_context_mode(),
+            Self::GetTask(args) => args.has_context_mode(),
+            Self::SubscribeToTask(args) => args.has_context_mode(),
+            Self::CancelTask(args) => args.has_context_mode(),
+            Self::ListTasks(_) | Self::Other { .. } => false,
+        };
+        supplied.then(|| A2AError::invalid_params("contextMode is not configured"))
+    }
+
     pub(crate) fn observe(&self, observer: &GatewayObserver) {
         let method = match self {
             Self::SendMessage(_) => GatewayMethod::SendMessage,
@@ -94,7 +114,7 @@ impl Method {
 
 pub(crate) enum CellRequest {
     Route(CellHint, bool),
-    ListTasks { id: JsonRpcId, jsonrpc: String, args: Arguments<ListTasksRequest> },
+    Reject { id: JsonRpcId, jsonrpc: String, error: A2AError },
 }
 
 pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> Result<CellRequest, InvalidIdentity> {
@@ -103,6 +123,9 @@ pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> Resu
         return Ok(CellRequest::Route(home()?, false));
     };
     request.call.observe(observer);
+    if let Some(error) = request.call.context_mode_error() {
+        return Ok(CellRequest::Reject { id: request.id, jsonrpc: request.jsonrpc, error });
+    }
     let streaming = matches!(request.call, Method::SendStreamingMessage(_) | Method::SubscribeToTask(_));
     let hint = match request.call {
         Method::SendMessage(args) | Method::SendStreamingMessage(args) => match args.parse() {
@@ -115,8 +138,8 @@ pub(crate) fn classify_for_cell(body: &[u8], observer: &GatewayObserver) -> Resu
         Method::GetTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
         Method::CancelTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
         Method::SubscribeToTask(args) => args.parse().map_or_else(|_| home(), |request| CellHint::from_ids(None, Some(&request.id))),
-        Method::ListTasks(args) => return Ok(CellRequest::ListTasks {
-            id: request.id, jsonrpc: request.jsonrpc, args,
+        Method::ListTasks(args) => return Ok(CellRequest::Reject {
+            id: request.id, jsonrpc: request.jsonrpc, error: crate::rpc::list_tasks_error(args),
         }),
         Method::Other { .. } => home(),
     };

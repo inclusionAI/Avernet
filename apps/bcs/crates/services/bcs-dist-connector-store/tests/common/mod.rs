@@ -398,7 +398,7 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
         attempt: 1,
         agent: AgentId("agent-analyst".into()),
         pool: pool(),
-        downstream_context: None,
+        downstream_context: remote().context_id,
         request: Payload::Inline(serde_json::json!({"parts": [{"text": "compare"}]})),
         deadline: TimestampMillis(NOW + 300_000),
     }
@@ -596,6 +596,7 @@ impl WorkerFixture {
                 holder: None,
                 phase: DispatchPhase::Created,
                 remote: None,
+                direct_message: None,
                 confirmed_input_through: None,
                 cancellation: CancelObservation::NotSent,
                 outcome: None,

@@ -167,12 +167,8 @@ impl Call {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
                 }
-                SendOutcome::Completed { result } => {
-                    if self.report(AgentEventKind::Final, None, result).await? == Admitted::Yes {
-                        self.finish(FinalDispatchOutcome::Completed, "sync_result").await?;
-                    }
-                    return Ok(());
-                }
+                SendOutcome::Completed { context_id, result } =>
+                    return self.complete_message(operation, context_id, result).await,
                 // Only the resend was refused (an expired credential, say):
                 // that proves nothing about the earlier send, whose task may
                 // be running.
@@ -266,6 +262,9 @@ impl Call {
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
                 QueryOutcome::Found { remote, status, tool_observations, snapshot } => {
+                    if let Some(code) = self.remote_error(&remote) {
+                        return self.fail_identity(code).await;
+                    }
                     let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
                     self.report_task_state(status, snapshot, tool_observations).await?;
@@ -312,6 +311,9 @@ impl Call {
         remote: RemoteTaskRef,
         events: Option<RemoteEventStream>,
     ) -> Flow {
+        if let Some(code) = self.remote_error(&remote) {
+            return self.fail_identity(code).await;
+        }
         let cancel = self.record_start_acceptance(operation, remote, "send", events.is_some()).await?;
         self.start_cause = None;
         match events {
@@ -339,6 +341,7 @@ impl Call {
             holder_epoch = self.held.holder().epoch.0, via, has_stream,
             remote_task_sha256 = %hex::encode(Sha256::digest(evidence.remote.task_id.as_bytes())),
             "Connector downstream acceptance recorded");
+        self.report_context().await?;
         Ok(cancel)
     }
 
@@ -358,10 +361,10 @@ impl Call {
     pub async fn reattach(&mut self) -> Flow {
         self.reattach_due = false;
         let target = self.spec().agent.clone();
-        let Some(remote) = self.held.view().execution.remote.clone() else {
+        if self.held.view().execution.remote.is_none() {
             self.mark_unresolved(UnresolvedKind::Uncertain, "no_remote_task").await;
             return Ok(());
-        };
+        }
         let Some(capabilities) = self.capabilities().await else {
             self.reattach_due = true;
             return Ok(());
@@ -372,10 +375,11 @@ impl Call {
                     // The current state first: it covers what the former
                     // holder may not have reported, under the same identities.
                     self.poll_remote().await?;
-                    if self.ended || self.awaiting_input {
+                    if self.ended || self.conflicted || self.awaiting_input {
                         return Ok(());
                     }
                 }
+                let remote = self.held.view().execution.remote.clone().ok_or(crate::call::Stop::Invalid)?;
                 crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
                     Ok(stream) => self.events = Some(stream),
@@ -479,8 +483,10 @@ impl Call {
         };
         crate::observer::calling();
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
-            QueryOutcome::Found { status, snapshot, tool_observations, .. } => {
-                self.report_task_state(status, snapshot, tool_observations).await?;
+            QueryOutcome::Found { remote, status, snapshot, tool_observations } => {
+                if self.observe_remote(remote).await? {
+                    self.report_task_state(status, snapshot, tool_observations).await?;
+                }
                 Ok(RemoteRead::Found)
             }
             QueryOutcome::Unsupported if self.polling => {

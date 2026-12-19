@@ -4,6 +4,8 @@
 
 #[path = "../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "gateway/external.rs"]
+mod external;
 #[path = "gateway/hops.rs"]
 mod hops;
 
@@ -47,13 +49,17 @@ impl DistSessionDirectoryPort for Groups {
             return Err(DirectoryError::NotFound);
         }
         Ok(FrozenSessionProposal {
+            external_session: None,
             // A directory that answers an alias with its canonical id.
             target: match target {
                 SessionTarget::Group { group } => SessionTarget::Group { group: GroupId(group.0.to_lowercase()) },
                 direct => direct.clone(),
             },
             mode_envelope: ModeConfigEnvelope {
-                mode: CollaborationMode::StateMachine,
+                mode: match target {
+                    SessionTarget::DirectAgent { .. } => CollaborationMode::DirectA2a,
+                    SessionTarget::Group { .. } => CollaborationMode::StateMachine,
+                },
                 mode_version: 1,
                 payload: Payload::Inline(serde_json::json!({})),
                 revision: "7".into(),
@@ -114,6 +120,7 @@ fn grp() -> SessionTarget {
 
 fn message(id: &str, text: &str) -> SubmitInput {
     SubmitInput {
+        external_session: None,
         target: grp(),
         message_id: RequestId(id.into()),
         session: None,

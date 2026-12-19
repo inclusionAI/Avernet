@@ -24,9 +24,8 @@ and other-mode deployments must use separate namespaces. Shard assignment does
 not route by mode. Unsupported configurations are isolated, not silently handed
 to another Worker. Multi-mode routing is deferred to the StateMachine integration.
 
-CancelGrace measures terminal confirmation processed by the Worker. A matching
-terminal event in the currently delivered input wins over a due grace timer.
-An event still queued in Inbox may miss that window during backlog or slow
-archive publication; the Worker then starts a fresh downstream context. This is
-a conservative loss of conversation continuity, not data corruption. No Inbox
-scan or cross-store confirmation check is added at the timer boundary.
+The Worker owns [per-Agent context bindings](src/processor/README.md#downstream-context)
+across tasks and handoffs. CancelGrace measures terminal confirmation processed
+by the Worker. A matching terminal event in the currently delivered input wins
+over a due grace timer. Expiry releases queued work and preserves any binding.
+The previous remote call may still be running on the same context.

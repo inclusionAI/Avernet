@@ -69,7 +69,7 @@ impl<R: CollaborationModeRunner> DistRunnerCoreService for RunnerRegistry<R> {
                 ctx.spec,
                 self.config(ctx)?,
                 ctx.tid,
-                ctx.downstream_generation,
+                ctx.downstream_contexts,
                 ctx.now,
             )
             .await?;
@@ -97,7 +97,7 @@ impl<R: CollaborationModeRunner> DistRunnerCoreService for RunnerRegistry<R> {
                 ctx.spec,
                 self.config(ctx)?,
                 ctx.tid,
-                ctx.downstream_generation,
+                ctx.downstream_contexts,
                 &state,
                 inputs,
                 ctx.now,

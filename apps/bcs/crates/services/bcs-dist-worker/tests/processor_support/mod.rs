@@ -532,6 +532,8 @@ impl Fixture {
 }
 pub fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
         expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),

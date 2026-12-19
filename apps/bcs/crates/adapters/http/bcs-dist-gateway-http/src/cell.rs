@@ -193,10 +193,10 @@ async fn route_to_cell(State(app): State<Arc<CellGateway>>, request: Request) ->
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     let (hint, streaming) = match request::classify_for_cell(&body, &observer) {
-        Ok(CellRequest::ListTasks { id, jsonrpc, args }) => {
+        Ok(CellRequest::Reject { id, jsonrpc, error }) => {
             let error = rpc::validate_envelope(parts.extensions.get::<GatewayCaller>(), &jsonrpc, &parts.headers)
                 .err()
-                .unwrap_or_else(|| (StatusCode::OK, rpc::list_tasks_error(args)));
+                .unwrap_or((StatusCode::OK, error));
             return rpc::error_response(&observer, error.0, id, &error.1);
         }
         Ok(CellRequest::Route(CellHint::Home { .. }, streaming)) => (CellHint::Home {

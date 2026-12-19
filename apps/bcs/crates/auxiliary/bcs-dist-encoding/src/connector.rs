@@ -5,6 +5,7 @@ use bcs_dist_model::{Did, Digest, InputId, InputSeq, InteractionId, RequestId};
 /// The key events of one call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyEvent {
+    ContextBound,
     Final,
     Error,
     /// The n-th question round of the call (1-based).
@@ -15,17 +16,18 @@ pub enum KeyEvent {
 impl KeyEvent {
     fn name(self) -> &'static str {
         match self {
+            Self::ContextBound => "context_bound",
             Self::Final => "final",
             Self::Error => "error",
             Self::InputRequired(_) => "input_required",
             Self::AuthRequired(_) => "auth_required",
         }
     }
-    /// Question round, or `None` for a terminal event.
+    /// Question round, or `None` for a binding or terminal event.
     pub fn round(self) -> Option<u64> {
         match self {
             Self::InputRequired(n) | Self::AuthRequired(n) => Some(n),
-            Self::Final | Self::Error => None,
+            Self::ContextBound | Self::Final | Self::Error => None,
         }
     }
 }
@@ -58,8 +60,8 @@ pub fn interaction_id(did: &Did, key: KeyEvent) -> InteractionId {
     InteractionId(format!("ia:{}", key_hex(did, key)))
 }
 
-/// Business digest of a key event: its identity plus the terminal state. The
-/// payload is left out on purpose (two holders see different bytes).
+/// Business digest covers identity plus the bound context for ContextBound,
+/// or the state word for other reports. Response payload bytes can vary by holder.
 pub fn key_digest(did: &Did, key: KeyEvent, state: &str) -> Digest {
     let round = key.round().unwrap_or(0).to_be_bytes();
     digest_fields(&[

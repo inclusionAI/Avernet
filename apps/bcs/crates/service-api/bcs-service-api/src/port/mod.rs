@@ -15,6 +15,7 @@ pub mod delivery;
 pub mod event_delivery;
 pub mod event_metrics;
 pub mod event_recording;
+pub mod external_session;
 pub mod friend_connect_notification;
 pub mod friend_auth_sync;
 pub mod group_context;
@@ -71,6 +72,7 @@ pub use delivery::{
 pub use event_delivery::*;
 pub use event_metrics::*;
 pub use event_recording::*;
+pub use external_session::{ExternalSession, ExternalSessionDirectoryPort};
 pub use friend_connect_notification::{
     FriendConnectNotificationCommand, FriendConnectNotificationKind, FriendConnectNotificationPort,
     NoopFriendConnectNotificationPort,

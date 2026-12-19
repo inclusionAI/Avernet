@@ -77,5 +77,5 @@ async fn an_admission_is_found_by_task_id_with_its_session_and_shard() {
 
 fn group_definition() -> bcs_service_api::port::dist_agent::FrozenSessionProposal {
     let s = session_spec(SID, scope());
-    bcs_service_api::port::dist_agent::FrozenSessionProposal { target: s.target, mode_envelope: s.mode_envelope, authorized_agents: s.authorized_agents, limits: s.limits }
+    bcs_service_api::port::dist_agent::FrozenSessionProposal { external_session: None, target: s.target, mode_envelope: s.mode_envelope, authorized_agents: s.authorized_agents, limits: s.limits }
 }

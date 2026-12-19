@@ -53,6 +53,10 @@ pub struct DispatchAttempt {
     pub callback_total: Option<Duration>,
     pub callback_max: Option<Duration>,
     pub chunks: u64,
+    /// Confirmed binding admissions including deduplicated takeover reports.
+    pub context_reports: u64,
+    /// Invalid or mismatched downstream Task or context identities.
+    pub identity_rejections: u64,
     pub req_bytes: Option<u64>,
     pub resp_bytes: Option<u64>,
     pub offloaded: bool,
@@ -118,6 +122,8 @@ struct Measurements {
     callback_max: Option<Duration>,
     blob_read: Option<Duration>,
     chunks: u64,
+    context_reports: u64,
+    identity_rejections: u64,
     offloaded: bool,
     result: Option<DispatchResult>,
 }
@@ -204,6 +210,14 @@ pub(crate) fn blob_read(elapsed: Duration) {
 
 pub(crate) fn offloaded() {
     update(|values| values.offloaded = true);
+}
+
+pub(crate) fn context_reported() {
+    update(|values| values.context_reports = values.context_reports.saturating_add(1));
+}
+
+pub(crate) fn identity_rejected() {
+    update(|values| values.identity_rejections = values.identity_rejections.saturating_add(1));
 }
 
 pub(crate) fn result(result: DispatchResult) {
@@ -299,6 +313,7 @@ impl Drop for Attempt {
             downstream: values.downstream(self.context.start, end),
             req_bytes: values.req_bytes.filter(|_| complete),
             resp_bytes: values.resp_bytes.filter(|_| complete), chunks: values.chunks,
+            context_reports: values.context_reports, identity_rejections: values.identity_rejections,
             callback_total: values.callback_total, callback_max: values.callback_max,
             blob_read: values.blob_read, offloaded: self.offloaded || values.offloaded,
         };

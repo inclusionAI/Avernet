@@ -16,7 +16,9 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
     events.send(delta("Q3 ")).unwrap();
     events.send(delta("grew")).unwrap();
     events.send(final_event()).unwrap();
-    rig.worker.create().await;
+    let mut spec = dispatch_spec(&did());
+    spec.downstream_context = None;
+    rig.worker.create_spec(spec).await;
     rig.worker.notify().await;
     let running = rig.start();
     until("the call ends", || async { rig.phase().await == "ended" }).await;
@@ -47,7 +49,7 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
 
     // (did, holder_epoch, seq): seq starts at 1 and counts every reported event.
     let reported = rig.inbox_events().await;
-    assert_eq!(rig.kinds().await, vec!["delta", "delta", "final"]);
+    assert_eq!(rig.kinds().await, vec!["context_bound", "delta", "delta", "final"]);
     for (n, (envelope, event)) in reported.iter().enumerate() {
         assert_eq!(event.did.0, DID);
         assert_eq!(event.holder_epoch, HolderEpoch(1));
@@ -55,7 +57,7 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
         assert_eq!(envelope.tid.0, "s0042.7f3a9c.b21e");
     }
     // The key event was admitted under its stable identity; deltas were not.
-    let final_id = &reported[2].0.input_id;
+    let final_id = &reported[3].0.input_id;
     assert!(final_id.0.starts_with("ae:"));
     assert_eq!(
         rig.inbox()
@@ -64,15 +66,16 @@ async fn a_call_runs_from_hint_to_end_in_the_contract_order() {
             .unwrap()
             .unwrap()
             .input,
-        reported[2].0
+        reported[3].0
     );
-    assert!(reported[0].0.input_id.0.starts_with("as-"));
+    assert!(reported[0].0.input_id.0.starts_with("ae:"));
+    assert!(reported[1].0.input_id.0.starts_with("as-"));
 
     // The final event was admitted before the dispatch was finished.
     let calls = rig.store.calls();
     let admitted = calls
         .iter()
-        .position(|c| c.starts_with("document.create") && c.contains(":admission:"))
+        .rposition(|c| c.starts_with("document.create") && c.contains(":admission:"))
         .unwrap();
     let ended = calls.iter().rposition(|c| c.starts_with("json.mutate") && c.contains(":disp:")).unwrap();
     assert!(admitted < ended, "final before finish");
@@ -233,12 +236,12 @@ async fn large_payloads_go_to_blob_storage_and_requests_are_loaded_from_it() {
     rig.blobs.blobs.lock().unwrap().insert(reference.key.clone(), bytes);
     let mut spec = dispatch_spec(&did());
     spec.request = Payload::Ref(reference);
-    spec.downstream_context = Some("s0042.7f3a9c:0".into());
+    spec.downstream_context = Some("ctx-91".into());
     rig.worker.create_spec(spec).await;
     rig.worker.notify().await;
     let _running = rig.start();
     until("accepted", || async { rig.phase().await == "accepted" }).await;
-    assert!(rig.agent.calls()[0].contains("s0042.7f3a9c:0"));
+    assert!(rig.agent.calls()[0].contains("ctx-91"));
     assert!(rig.agent.calls()[0].contains("big request"), "{:?}", rig.agent.calls());
 
     let text = "x".repeat(200);

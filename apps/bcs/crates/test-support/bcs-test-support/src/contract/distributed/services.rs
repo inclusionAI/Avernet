@@ -22,7 +22,7 @@ pub async fn dist_runner_core_service_contract_tests(
     Ok(())
 }
 
-/// A replay from the same frozen config, generation and clock must produce
+/// A replay from the same frozen config, context bindings and clock must produce
 /// the same serializable state and effects.
 pub async fn collaboration_mode_runner_service_contract_tests<R: CollaborationModeRunnerService>(
     runner: &R,
@@ -38,8 +38,9 @@ pub async fn collaboration_mode_runner_service_contract_tests<R: CollaborationMo
     let config = runner.parse_and_validate_config(raw, &spec.authorized_agents, &spec.limits)?;
     let evaluate = || async {
         let now = spec.created_at;
-        let state = runner.init_task(spec, &config, tid, 0, now).await?;
-        runner.reduce_task(spec, &config, tid, 0, &state, inputs, now).await
+        let bindings = Default::default();
+        let state = runner.init_task(spec, &config, tid, &bindings, now).await?;
+        runner.reduce_task(spec, &config, tid, &bindings, &state, inputs, now).await
     };
     let first = evaluate().await?;
     let replay = evaluate().await?;

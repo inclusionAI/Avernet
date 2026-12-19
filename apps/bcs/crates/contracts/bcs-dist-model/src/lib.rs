@@ -5,7 +5,8 @@
 //! replacement. Validation belongs to the admitting service and repository port;
 //! the exceptions are the shared `s<digits>.` prefix read (`shard_of`/
 //! `Sid::shard`/`Sid::parts`) and its text form `ShardId::prefix`; the u32
-//! range they read and render is inherent in `ShardId`.
+//! range they read and render is inherent in `ShardId`. The opaque context
+//! bound is shared by admission and the serialized dispatch identity slot.
 
 pub mod dispatch;
 pub mod hop;

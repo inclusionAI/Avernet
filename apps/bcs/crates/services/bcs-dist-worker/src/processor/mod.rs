@@ -2,6 +2,7 @@
 mod cancel_fence;
 mod capacity;
 mod commit;
+mod context;
 mod decision;
 mod effects;
 mod encoding;

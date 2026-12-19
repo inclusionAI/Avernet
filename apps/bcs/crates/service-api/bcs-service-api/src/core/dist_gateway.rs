@@ -65,6 +65,13 @@ pub trait DistGatewayCoreService: Send + Sync {
         scope: &TaskScope,
         sid: &Sid,
     ) -> Result<SessionTarget, DistGatewayCoreError>;
+    async fn session_binding(
+        &self,
+        scope: &TaskScope,
+        sid: &Sid,
+    ) -> Result<(SessionTarget, Option<String>), DistGatewayCoreError> {
+        Ok((self.session_target(scope, sid).await?, None))
+    }
     async fn get_task(&self, scope: &TaskScope, tid: &Tid) -> Result<TaskView, DistGatewayCoreError> {
         Ok(self.restore_task(scope, tid).await?.view)
     }

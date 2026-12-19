@@ -4,6 +4,8 @@
 
 #[path = "../../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "a2a/external_session.rs"]
+mod external_session;
 #[path = "a2a/observation.rs"]
 mod observation;
 
@@ -40,9 +42,13 @@ impl DistSessionDirectoryPort for Groups {
 
     async fn resolve(&self, _scope: &TaskScope, target: &SessionTarget) -> Result<FrozenSessionProposal, DirectoryError> {
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: ModeConfigEnvelope {
-                mode: CollaborationMode::StateMachine,
+                mode: match target {
+                    SessionTarget::DirectAgent { .. } => CollaborationMode::DirectA2a,
+                    SessionTarget::Group { .. } => CollaborationMode::StateMachine,
+                },
                 mode_version: 1,
                 payload: Payload::Inline(serde_json::json!({})),
                 revision: "7".into(),
