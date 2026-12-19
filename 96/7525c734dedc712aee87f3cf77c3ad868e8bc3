@@ -1,0 +1,43 @@
+apps/backend/docs/arch/generated/dependents.md
+  s_faff2bf24ee06a::t_068b8b19e695c3 152,339
+apps/backend/specs/2026-12-16-handoff-task-scenario/plan.md
+  s_faff2bf24ee06a::t_c564a7ae637054 91,180,223
+apps/backend/specs/2026-12-16-handoff-task-scenario/spec.md
+  s_faff2bf24ee06a::t_5cc96a43bb1e8e 53,65
+apps/backend/specs/2026-12-16-handoff-task-scenario/tasks.md
+  s_faff2bf24ee06a::t_d887a632cbf1ff 91
+apps/backend/src/agentclaw/community/core/task/context_collab/collaboration.py
+  s_faff2bf24ee06a::t_71e140ccac5b37 137-140
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/README.md
+  s_faff2bf24ee06a::t_bc29a517b7a921 11-13,181-192,280
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/candidates.py
+  s_faff2bf24ee06a::t_8e95aa2ad8b5dd 5-11,87-88,90,242-282,340,410-411
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_host/service.py
+  s_faff2bf24ee06a::t_58783303e62190 174,177-194,218,229-231,244-250,298-299,451-465
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/EXECUTION.md
+  s_faff2bf24ee06a::t_be1afb5f3e876e 98
+apps/backend/src/agentclaw/community/core/task/context_collab/l6_products/collaboration_runtime/worker.py
+  s_faff2bf24ee06a::t_34584573a9e8f4 275,279-291,492-499
+apps/backend/src/agentclaw/community/di/modules/task/collaboration_host.py
+  s_faff2bf24ee06a::t_0b452539a22d8a 4,74,88-93
+apps/backend/tests/community/core/task/context_collab/collaboration_dsl/test_ranked_handoff.py
+  s_faff2bf24ee06a::t_196ba6a86b0f78 1-119
+apps/backend/tests/community/di/test_collaboration_host.py
+  s_faff2bf24ee06a::t_9491e2d74a8083 10,52-55,57-58,76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "967525c734dedc712aee87f3cf77c3ad868e8bc3",
+  "prompts": {},
+  "sessions": {
+    "s_faff2bf24ee06a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a286b5-94d2-7bb2-be84-1d4da631363d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "msjbear <shangjian.msj@antfin.com>"
+    }
+  }
+}
