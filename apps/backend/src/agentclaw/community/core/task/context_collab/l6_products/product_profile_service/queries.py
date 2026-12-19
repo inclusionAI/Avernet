@@ -12,6 +12,7 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
     positive_id,
+    stage_message_limit,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
     ColletRollout,
@@ -91,8 +92,7 @@ class ProductProfileQueryMixin:
             return await self._collaboration.stage_details(stage_rollout_id, limit)
         context = current_actor_context()
         positive_id(stage_rollout_id)
-        if type(limit) is not int or not 1 <= limit <= 200:
-            raise Invalid("message limit must be an integer in 1..200")
+        stage_message_limit(limit)
         snapshot = await asyncio.to_thread(
             self._repository.locate, stage_rollout_id, "stage"
         )

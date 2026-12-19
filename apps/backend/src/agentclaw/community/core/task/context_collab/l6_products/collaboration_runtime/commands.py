@@ -316,6 +316,20 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         raise Invalid("unknown interaction command fields")
     if kind not in {"rollout", "stage", "stop", "noop"}:
         raise Invalid("invalid typed interaction command")
+    if "task_recruitment" in state.snapshot:
+        if kind == "rollout":
+            raise Invalid("scoped recruitment does not support whole rollout replacement")
+        # Trusted ingress cannot distinguish automatic from manual revisions.
+        # Count accepted revisions only, after the idempotent replay check.
+        if kind == "stage" and (
+            state.collet["stopped"]
+            or any(
+                isinstance(receipt.get("result"), dict)
+                and receipt["result"].get("type") == "RE_DO"
+                for receipt in state.receipts.values()
+            )
+        ):
+            raise Invalid("task revision is unavailable or exhausted")
     if kind in {"rollout", "stage"} and (
         type(instruction.get("objective")) is not str
         or not instruction["objective"].strip()

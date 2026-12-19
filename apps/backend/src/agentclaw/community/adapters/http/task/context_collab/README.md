@@ -185,7 +185,10 @@ delivery capabilities are still checked by the runtime.
 The trusted deployment-network create route additionally accepts
 `initiator_bot_uuid: "<bot_id>:<entity_id>"`. Delivery validates the current
 actor as the fixed `product_create` ingress and maps the value to the
-server-side `initiator_bot_space_candidates` hook binding. A live initiator Bot
+server-side `initiator_bot_space_candidates` hook binding by default. An
+explicit `candidate_scope_hook` must be authorized by the server; see the
+[scoped HandOff contract](../../../../core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md).
+A live initiator Bot
 with a Space gets all candidates from that Space; a live initiator without a
 Space resolves to public discovery. The field is rejected on the authenticated
 human route and is mutually exclusive with `candidate_scope`; route restriction,

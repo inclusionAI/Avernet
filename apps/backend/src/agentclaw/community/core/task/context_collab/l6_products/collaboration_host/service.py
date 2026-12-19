@@ -3,9 +3,17 @@
 import asyncio
 from copy import deepcopy
 from ...collaboration import CandidateScope, CollaborationHostNotReady
-from ...l4_context_primitives.product_values import positive_id
+from ...l4_context_primitives.product_values import positive_id, stage_message_limit
 from ...errors import ContextCollabValidationError as Invalid
 from ...l6_products.collaboration_runtime.program import digest, canonical
+from ..collaboration_runtime.worker_skills import (
+    repository_allowed,
+    repository_instruction,
+)
+from agentclaw.community.core.workspace.skill_layout import (
+    OpenClawPoolPaths,
+    runtime_layout_engine_for_bot,
+)
 from .decisions import BotDecisions
 from .evidence import HostEvidence
 from .configuration import HostSettings
@@ -123,8 +131,7 @@ class ProductionCollaborationHost:
         if kind == "messages":
             route = payload["route"]
             limit = payload["limit"]
-            if type(limit) is not int or not 1 <= limit <= 100:
-                raise Invalid("invalid message read limit")
+            stage_message_limit(limit)
             if route["provider"] == "bcs":
                 if self.groups is None:
                     raise Invalid("BCS read capability is unavailable")
@@ -164,17 +171,27 @@ class ProductionCollaborationHost:
         scope = self.scope(payload)
         bindings = payload.get("handoff_skills", [])
         if kind in {"select", "recruit", "plan"}:
+            ranked = kind in {"select", "recruit"} and "delegator" in payload
             try:
                 with runtime_span("dsl.host.prepare", phase="candidate_preparation"):
-                    eligible = await asyncio.wait_for(
-                        asyncio.to_thread(
-                            self.candidates.eligible,
-                            scope,
-                            payload["objective"],
-                            bindings,
-                        ),
-                        timeout=30,
-                    )
+                    def prepare():
+                        selection = scope
+                        if kind == "recruit" and "target_bot" in payload:
+                            target = payload["target_bot"]
+                            self.candidates.ensure_scope(scope, [target])
+                            selection = CandidateScope("allowlist", (target,))
+                        elif ranked:
+                            selection = self.candidates.ranked_scope(scope, payload)
+                            if not selection.bot_ids:
+                                return []
+                            return self.candidates.eligible(
+                                selection, payload["objective"], bindings, allow_empty=True
+                            )
+                        return self.candidates.eligible(
+                            selection, payload["objective"], bindings
+                        )
+
+                    eligible = await asyncio.wait_for(asyncio.to_thread(prepare), timeout=30)
                     sender = await asyncio.to_thread(
                         self.candidates.resolve, self.settings().group_sender_bot
                     )
@@ -198,7 +215,7 @@ class ProductionCollaborationHost:
                         excluded_count=len(eligible) - len(workers),
                     )
                     eligible = workers
-                    if not eligible:
+                    if not eligible and not ranked:
                         runtime_failure(
                             "dsl.candidates.unavailable",
                             reason="no_worker_distinct_from_sender",
@@ -209,11 +226,32 @@ class ProductionCollaborationHost:
             except Exception as error:
                 # Only read-only preparation has run; no decision/send is reserved yet.
                 raise CollaborationHostNotReady(
-                    "candidate preparation is unavailable"
+                    "target Bot is not eligible for recruitment"
+                    if "target_bot" in payload
+                    else "candidate preparation is unavailable"
                 ) from error
-            # Deterministically rotate scoped candidates across independent roots.
-            offset = int(digest(operation_id)[:8], 16) % len(eligible)
-            eligible = eligible[offset:] + eligible[:offset]
+            if kind == "recruit" and "target_bot" in payload:
+                target = payload["target_bot"]
+                if (
+                    payload["min_participants"] != 1
+                    or payload["max_participants"] != 1
+                    or target not in eligible
+                ):
+                    raise CollaborationHostNotReady(
+                        "target Bot is not eligible for recruitment"
+                    )
+                eligible = [target]
+            elif ranked:
+                if len(eligible) < payload.get("min_participants", 1):
+                    runtime_event("dsl.candidates.no_match", eligible_count=len(eligible))
+                    return await self._selection_receipt(
+                        operation_id, kind, payload,
+                        {"status": "FAILED", "confirmed": True, "reason": "no_matching_candidate"},
+                    )
+            else:
+                # Deterministically rotate scoped candidates across independent roots.
+                offset = int(digest(operation_id)[:8], 16) % len(eligible)
+                eligible = eligible[offset:] + eligible[:offset]
             if kind == "plan":
                 modes = payload["stage_mode"]
                 data = {
@@ -257,20 +295,9 @@ class ProductionCollaborationHost:
                 )
                 raise CollaborationHostNotReady("no eligible Bot in frozen candidates")
             runtime_event("dsl.candidates.selected", participant_count=len(selected))
-            result = {"participants": selected}
-            await asyncio.to_thread(
-                self.journal.reserve,
-                operation_id,
-                kind,
-                payload,
-                collet_id=payload["collet_id"],
-                result=result,
+            return await self._selection_receipt(
+                operation_id, kind, payload, {"participants": selected}
             )
-            return (
-                await asyncio.to_thread(
-                    self.journal.get, operation_id, payload["collet_id"]
-                )
-            )["result"]
         if kind == "group":
             if self.groups is None:
                 raise Invalid("BCS shared group capability is unavailable")
@@ -295,14 +322,20 @@ class ProductionCollaborationHost:
                             handoff["operations"],
                         )
                 address = ""
+                repository = False
                 if not payload.get("group"):
                     identity = await asyncio.to_thread(
                         self.candidates.resolve, payload["bot"]
                     )
                     address = f"{identity.bot_id}:{identity.entity_id}"
+                    repository = (
+                        repository_allowed(handoff["operations"])
+                        and runtime_layout_engine_for_bot(identity.bot) == "openclaw"
+                    )
                 instruction = payload["instruction"] + self.bridge_instruction(
                     handoff,
                     payload.get("overall_objective", handoff["task"]["objective"]),
+                    repository=repository,
                 )
         except Exception as error:
             raise CollaborationHostNotReady(
@@ -415,6 +448,21 @@ class ProductionCollaborationHost:
             )
         return result
 
+    async def _selection_receipt(self, operation_id, kind, payload, result):
+        await asyncio.to_thread(
+            self.journal.reserve,
+            operation_id,
+            kind,
+            payload,
+            collet_id=payload["collet_id"],
+            result=result,
+        )
+        return (
+            await asyncio.to_thread(
+                self.journal.get, operation_id, payload["collet_id"]
+            )
+        )["result"]
+
     @runtime_logged
     async def reconcile(self, key, payload):
         record = await asyncio.to_thread(self.journal.get, key, payload["collet_id"])
@@ -497,7 +545,7 @@ class ProductionCollaborationHost:
         return {"resolved": True, "result": result, **result}
 
     @staticmethod
-    def bridge_instruction(handoff, overall_objective=""):
+    def bridge_instruction(handoff, overall_objective="", *, repository=False):
         grant = handoff.get("relay_grant")
         if (
             type(grant) is dict
@@ -524,9 +572,12 @@ class ProductionCollaborationHost:
                 "propose_finish.evidence_refs 只能使用本棒服务端返回的裸 artifact_id，"
                 "不得添加 artifact: 前缀、自由文本或前棒产物 ID。\n"
             )
+        skill_rule = "只按宿主激活的 operation/skill_name 调用技能。"
+        if repository and grant and repository_allowed(handoff["operations"]):
+            skill_rule = repository_instruction(OpenClawPoolPaths()) + "\n"
         return (
             f"\n任务总体背景信息：{canonical(overall_objective)}\n"
-            "只按宿主激活的 operation/skill_name 调用技能。任务命令和产物登记由技能协议"
+            f"{skill_rule}任务命令和产物登记由技能协议"
             "使用宿主受信能力完成；没有宿主能力回执时不得声称上报成功。\n"
             f"{relay_instruction}"
         )

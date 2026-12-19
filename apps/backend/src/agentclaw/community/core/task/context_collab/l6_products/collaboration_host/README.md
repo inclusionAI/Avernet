@@ -8,20 +8,39 @@ skills, seed templates, grant Bot access or convert legacy executions.
 
 ## Execution and authority
 
-- `select`/`recruit` discover within the supplied live `CandidateScope` only.
-  An allowlist never invokes public discovery; empty/revoked/error scopes never
-  widen. Bot aliases are resolved through the existing address contract, not a
+- `select`/`recruit` may choose only from the supplied live `CandidateScope`.
+  Only delegated HandOff auto-selection uses global ranking as described below;
+  empty/revoked/error scopes never widen. Bot aliases are resolved through the existing address contract, not a
   new Bot repository behavior. The Todo hook remains business-owned: no
   `space_id` enters the Host, interpreter or handoff.
 - Ordinary new tasks bind skills by name only. Every recipient must have exactly
   one active installation with each frozen name; the Host uses that Bot's actual
   installation metadata rather than platform-configured versions/sources. Engine
-  mapping verification must be valid and CONVERGED. Desired state, a name or a
-  source prefix alone is insufficient. Historical frozen handoffs with exact
+  mapping verification must be valid and CONVERGED. Resolve the source layout
+  for the candidate's environment, entity and Bot before verification. Missing
+  state rows use the repository's Legacy default; once Pool owns runtime paths,
+  wait for `POOL_ACTIVE`. Never retry against the other layout on failure.
+  Desired state, a name or a source prefix alone is insufficient. Historical frozen handoffs with exact
   name/source/version retain their original checks and are never rewritten.
   Todo platform_auto does not use this Host skill/runtime admission check;
   proxy-mode candidates still require unique address resolution, real candidate
   scope membership and sender/worker separation.
+- Only a newly admitted restricted task with the frozen `openclaw-repo@1`
+  lookup policy and the complete standard name-only operation map can defer a
+  missing OpenClaw worker package to dispatch. Keep the active reader, layout
+  fence and runtime probe. If every binding uses repository lookup, there are
+  no active dependencies to verify. Otherwise the strict Engine verifier still
+  requires the full snapshot (omitted shared links count as stale). Reader
+  denials, duplicate names, invalid required mappings, non-OpenClaw missing
+  packages, custom or historical bindings never
+  qualify. The Host cannot infer filesystem access or distinguish an unlisted
+  exclusion from absence using the active snapshot; the trusted worker runtime
+  must enforce its own denials before repository access.
+  [Worker lookup](../collaboration_runtime/worker_skills.py) gives each granted
+  operation ordered pool/legacy paths; the deployed Worker uses a valid active
+  binding first, otherwise reads only an allowed same-name repository package.
+  Missing/unreadable files are not receipts. Report a block when permitted;
+  without a reporting capability, surface the failure rather than claim success.
 - Central relay planning calls the configured planning Bot via the existing L1
   OpenAPI delivery. Replies must conform to the bounded stage/finish contract;
   participants must belong to the admitted pool, finish must reference accepted
@@ -159,7 +178,18 @@ collaboration admission), rather than re-implementing the narrow Task-viewer
 filters in the collaboration Host. The task adapter owns BCS catalog visibility
 and runtime readiness. The Host still validates item shape, unique `bot_uuid`
 values and later Bot identity/skill readiness. An explicit allowlist never calls
-this catalog.
+this empty-keyword catalog path.
+
+For automatic delegated HandOff `recruit` and `select`, the Worker supplies
+`delegator` from the trusted initiator or the last accepted proposing task.
+After journal replay and live scope checks, use the current objective for one
+BCSFuse Top 10 request (online, public or protected). Preserve recommendation
+order while intersecting full Bot UUIDs with the live allowlist and any proposed
+candidates. Exclude the delegator and platform sender, then enforce readiness.
+An assigned target bypasses ranking, not authorization. No match is journaled as
+`no_matching_candidate`; never rotate, widen, or retry a completed selection.
+Search transport failure releases the claim instead. Deploy the discovery port
+and matching Worker code on every consumer before enabling delegated work.
 
 ## Diagnostics and verification
 
@@ -238,6 +268,7 @@ consumes:
   - BotAddressResolverProtocol
   - PublicBotCandidateDiscovery
   - BotCapabilityStateReaderProtocol
+  - SkillsPoolLayoutRepositoryProtocol
   - SkillsPoolRuntimeProtocol
 internal_dependencies:
   - agentclaw.community.core.task.context_collab
@@ -246,6 +277,7 @@ internal_dependencies:
   - agentclaw.community.core.task.task_runner.client
   - agentclaw.community.core.bot_management
   - agentclaw.community.core.bot_public
+  - agentclaw.community.core.repository.protocols.skills_pool
   - agentclaw.community.core.skill_center
   - agentclaw.community.core.skills_pool
   - agentclaw.community.core.workspace

@@ -1,9 +1,13 @@
 """Production DSL Host assembly. No generic Bot repository behavior changes."""
 
 from injector import Injector, Module, provider, singleton
+from agentclaw.community.api.bot_discover_service import BotDiscoverServiceProtocol
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
+)
+from agentclaw.community.core.repository.protocols.skills_pool import (
+    SkillsPoolLayoutRepositoryProtocol,
 )
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
@@ -67,10 +71,12 @@ class CollaborationHostModule(Module):
     @provider
     def candidates(
         self,
+        injector: Injector,
         addresses: BotAddressResolverProtocol,
         bot_public: BotPublicServiceProtocol,
         skills: BotCapabilityStateReaderProtocol,
         runtime: SkillsPoolRuntimeProtocol,
+        pool_layouts: SkillsPoolLayoutRepositoryProtocol,
     ) -> HostCandidates:
         # Reuse the Task module's catalog candidate adapter rather than a second,
         # over-filtered public discovery policy.
@@ -79,7 +85,12 @@ class CollaborationHostModule(Module):
         )
 
         return HostCandidates(
-            addresses, CatalogKeywordBotDiscover(bot_public), skills, runtime
+            addresses, CatalogKeywordBotDiscover(bot_public), skills, runtime, pool_layouts,
+            semantic=(
+                injector.get(BotDiscoverServiceProtocol)
+                if injector.binder.has_explicit_binding_for(BotDiscoverServiceProtocol)
+                else None
+            ),
         )
 
     @singleton
@@ -98,6 +109,7 @@ class CollaborationHostModule(Module):
             BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
+            SkillsPoolLayoutRepositoryProtocol,
             DatabasePlugin,
         )
         missing = tuple(

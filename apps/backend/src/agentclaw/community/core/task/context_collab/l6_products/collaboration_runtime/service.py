@@ -34,7 +34,7 @@ from ...l4_context_primitives.acceptance_result import (
 from ...l4_context_primitives.artifact import Artifact, ArtifactContentText
 from ...l4_context_primitives.collaboration_collet import CollaborationCollet
 from ...l4_context_primitives.product_status import StatusEnum
-from ...l4_context_primitives.product_values import positive_id, text
+from ...l4_context_primitives.product_values import positive_id, stage_message_limit, text
 from ...l5_methods.collet_rollout import ColletRollout
 from ...l5_methods.stage_rollout import StageRollout
 from .program import (
@@ -77,6 +77,8 @@ from ..persistence.product_relational_models import (
 )
 from ..persistence.runtime_relational_codec import audit_identity
 from ..product_profile_service.profile_config_yaml import decode_config
+from .task_admission import freeze_task, task_creation
+from .worker_skills import worker_skill_scope
 from ..product_profile_service.stages_yaml import compile_stages
 from .settings import CollaborationSettings
 from .templates import TemplateRepository
@@ -401,8 +403,10 @@ class DslProductRuntime:
         )
         if type(binding) is not CandidateScopeBinding:
             raise Invalid("invalid candidate scope binding")
+        admission = task_creation(binding, options, profile_id, _pending)
         fingerprint = digest(
             [profile_id, content, asdict(options) if options else None]
+            + ([admission.caller, admission.selector] if admission else [])
             + (
                 [binding.to_dict(), candidate_scope.to_dict()]
                 if candidate_scope is not None
@@ -589,9 +593,20 @@ class DslProductRuntime:
         with runtime_span(
             "dsl.collet.preflight", collet_id=_pending[0] if _pending else None
         ):
-            await asyncio.to_thread(
-                scoped_host.require, program.capabilities, skills, [], actor
+            recruitment = (
+                await asyncio.to_thread(freeze_task, admission, scoped_host, skills)
+                if admission
+                else None
             )
+            target = recruitment.get("initial_target_uuid") if recruitment else None
+            with worker_skill_scope(recruitment):
+                await asyncio.to_thread(
+                    scoped_host.require,
+                    program.capabilities,
+                    skills,
+                    [target] if target else [],
+                    actor,
+                )
         body = program.node()
         width = rollout_width(body) if body["method"] == "multi_rollout" else 1
         if (
@@ -623,6 +638,8 @@ class DslProductRuntime:
             "limits": deepcopy(settings.limits),
             "deadline": int(time.time()) + settings.timeout_seconds,
         }
+        if recruitment:
+            snapshot["task_recruitment"] = recruitment
         snapshot["snapshot_digest"] = digest(snapshot)
 
         def create():
@@ -891,28 +908,20 @@ class DslProductRuntime:
     async def stage_details(self, stage_id, limit):
         actor = current_actor_context()
         positive_id(stage_id)
-        if type(limit) is not int or not 1 <= limit <= 200:
-            raise Invalid("invalid Stage message limit")
+        stage_message_limit(limit)
         identity = await asyncio.to_thread(self.storage.locate, "stage", stage_id)
         state = await asyncio.to_thread(self.storage.read, identity, actor)
         sessions = []
         for dispatch in state.dispatches.values():
             if dispatch["stage_id"] == stage_id:
                 for bot, member in dispatch["members"].items():
-                    if member["route"]:
-                        result = await self.host.execute(
-                            "messages",
-                            uuid4().hex,
-                            {"route": member["route"], "limit": limit},
-                            actor,
-                        )
-                        sessions.append(
-                            {
-                                "attempt_id": dispatch["dispatch_id"],
-                                "bot": bot,
-                                **result,
-                            }
-                        )
+                    if not member["route"]:
+                        continue
+                    payload = {"route": member["route"], "limit": limit}
+                    result = await self.host.execute("messages", uuid4().hex, payload, actor)
+                    sessions.append(
+                        {"attempt_id": dispatch["dispatch_id"], "bot": bot, **result}
+                    )
         return CollaborationStageDetails(stage_id, sessions)
 
     @runtime_logged

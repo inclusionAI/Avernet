@@ -111,7 +111,9 @@ class CollaborationHost(Protocol):
         `schedule` means a running pump; `task_commands` means an authenticated
         skill bridge to assigned-task commands, never owner-derived report ingress.
         Missing support rejects admission. A binding name must resolve to one active
-        installation with verified runtime mappings; names alone are not evidence.
+        installation with verified runtime mappings unless a trusted task freezes
+        repository lookup for missing standard Worker kits. Runtime permissions
+        still apply; names alone are not evidence of authorization or delivery.
         Exact source/version is checked only for historical frozen bindings.
 
         For new work, candidate_scope is explicit: search/plan/recruit/group and
@@ -132,7 +134,10 @@ class CollaborationHost(Protocol):
         are independently checked by Core. Unknown delivery never permits resend.
         All effect/verify/reconcile payloads include the trusted positive collet_id
         for same-scope journal/provenance lookup; never derive it from Bot text.
-        select/recruit return {participants:[Bot ID,...]}; plan returns
+        Delegated select/recruit may use global semantic ranking only to order
+        the intersection with a live allowlist, excluding the current delegator.
+        They return {participants:[Bot ID,...]} or a confirmed FAILED receipt
+        with reason no_matching_candidate for a definitive miss. plan returns
         {kind:stage,objective,acceptance,mode,participants} or
         {kind:finish,evidence_refs:[...]}. group returns an actual shared session
         and exact admitted worker roster (a separate non-executing provider observer
