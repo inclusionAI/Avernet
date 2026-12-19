@@ -235,3 +235,40 @@ def test_app_returns_429_before_dispatch() -> None:
 def test_delivery_handlers_exist() -> None:
     assert deliver_message is not None
     assert deliver_message_stream is not None
+
+
+def _raw_request(path: str, body: bytes, method: str = "POST") -> Request:
+    async def receive():
+        return {"type": "http.request", "body": body, "more_body": False}
+
+    scope = {
+        "type": "http",
+        "method": method,
+        "path": path,
+        "headers": [(b"content-type", b"application/json")],
+        "query_string": b"",
+    }
+    return Request(scope, receive)
+
+
+def test_resolver_passthrough_returns_the_injected_service() -> None:
+    sentinel = _RecordingAdmission(MessageRateLimitAdmissionOutcome(allowed=True))
+    assert get_bot_message_rate_limit_service(sentinel) is sentinel
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "body",
+    [b"not-json", b"[1, 2]", b'{"bot_id": "   "}', b'{"bot_id": 123}'],
+)
+async def test_malformed_or_botless_bodies_are_left_to_the_handler(body) -> None:
+    admission = _RecordingAdmission(
+        MessageRateLimitAdmissionOutcome(allowed=False, retry_after_seconds=1.0)
+    )
+    request = _raw_request("/openapi/v1/messages", body)
+
+    await enforce_message_rate_limit(
+        request=request, api_key_record=_api_key_record(), admission=admission
+    )
+
+    assert admission.calls == []

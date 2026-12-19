@@ -231,3 +231,32 @@ async def test_empty_bot_id_is_forwarded_without_a_shared_bucket() -> None:
 
     assert (await service.admit(bot_id="   ")).allowed is True
     assert limiter.calls == []
+
+
+def test_builder_rejects_malformed_section() -> None:
+    with pytest.raises(ConfigError, match="invalid"):
+        build_bot_message_rate_limit_service(
+            section={"enabled": "not-a-bool"},
+            limiter=NoopMessageRateLimiter(),
+            provider_name="tbase",
+        )
+
+
+def test_builder_rejects_non_mapping_overrides() -> None:
+    with pytest.raises(ValidationError, match="mapping"):
+        MessageRateLimitSettings.model_validate(
+            {"enabled": True, "default": {"rate": 1.0, "burst": 1}, "overrides": []}
+        )
+
+
+def test_pre_validator_ignores_non_mapping_input() -> None:
+    # Pydantic rejects the shape later with its own message; the pre-validator
+    # must not crash on it.
+    with pytest.raises(ValidationError):
+        MessageRateLimitSettings.model_validate(["not", "a", "mapping"])
+
+
+@pytest.mark.parametrize(("rate", "burst"), [(0.0, 1), (1.0, 0)])
+def test_policy_value_type_rejects_unusable_budget(rate, burst) -> None:
+    with pytest.raises(ValueError):
+        MessageRateLimitPolicy(rate=rate, burst=burst)
