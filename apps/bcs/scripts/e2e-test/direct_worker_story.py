@@ -55,6 +55,16 @@ class Agent(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def context_for(self, message, remote):
+        # Keep the wire identity separate from the context the agent assigns.
+        # A missing field is significant: an empty string or JSON null is invalid.
+        text = message['parts'][0]['text']
+        supplied = message.get('contextId')
+        if 'contextId' in message:
+            assert isinstance(supplied, str) and supplied, message
+        self.server.calls.append((text, supplied, remote))
+        return supplied or 'agent/' + remote
+
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
         method = request['method']
@@ -93,12 +103,11 @@ class Agent(BaseHTTPRequestHandler):
             return
         msg = request['params']['message']
         text = msg['parts'][0]['text']
-        context = msg['contextId']
         remote = msg.get('taskId', 'remote-' + text)
+        context = self.context_for(msg, remote)
         task = self.server.tasks.setdefault(remote, {'context': context, 'cancel': threading.Event()})
         self.server.headers_by_text[text] = (
             self.headers.get('Authorization'), self.headers.get('A2A-Extensions'))
-        self.server.calls.append((text, context, remote))
         if text == 'lost-start-reply':
             # The agent received the request, but no acceptance reaches the Connector.
             # Release the reply only after the story crosses the durable send deadline.
@@ -121,7 +130,12 @@ class Agent(BaseHTTPRequestHandler):
             self.wfile.write(b'data: ' + result(value) + b'\n\n')
             self.wfile.flush()
 
-        event({'task': {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        # The configured agent first reports its context in a status-only frame.
+        initial = '' if text == 'configured' else context
+        event({'task': {'id': remote, 'contextId': initial, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text == 'configured':
+            event({'statusUpdate': {'taskId': remote, 'contextId': context,
+                   'status': {'state': 'TASK_STATE_WORKING'}}})
         if text.startswith('lost-'):
             # The stream breaks, and the agent then forgets the task (`lost`).
             return
@@ -179,7 +193,8 @@ class Agent(BaseHTTPRequestHandler):
     def reconnect(self, method, params, result):
         remote = 'remote-reconnect'
         if method == 'SendStreamingMessage':
-            self.server.tasks[remote] = {'context': params['message']['contextId'], 'cancel': threading.Event()}
+            self.server.tasks[remote] = {'context': self.context_for(params['message'], remote),
+                                         'cancel': threading.Event()}
         context = self.server.tasks[remote]['context']
         self.server.reconnect_methods.append(method)
         answer = {'artifactId': 'answer', 'parts': [{'text': '你好'}]}
@@ -236,12 +251,16 @@ class Agent(BaseHTTPRequestHandler):
                      'artifacts': [{'artifactId': 'answer', 'parts': [{'text': remote + '!'}]}]}
         else:
             msg = params['message']
-            text, context = msg['parts'][0]['text'], msg['contextId']
-            self.server.calls.append((text, context, 'unary-' + text))
+            text = msg['parts'][0]['text']
+            context = self.context_for(msg, 'unary-' + text)
             assert params['configuration'].get('returnImmediately') is True, params
-            if text == 'unary-message':
+            if text in ('unary-message', 'unary-bind', 'unary-conflict'):
                 value = {'message': {'messageId': 'direct-reply', 'role': 'ROLE_AGENT',
                                      'parts': [{'text': 'unary-message!'}]}}
+                if text == 'unary-bind':
+                    value['message']['contextId'] = context
+                elif text == 'unary-conflict':
+                    value['message']['contextId'] = 'unrelated-context'
             else:
                 self.server.unary['unary-' + text] = context
                 value = {'task': {'id': 'unary-' + text, 'contextId': context,
@@ -325,7 +344,8 @@ def run(host, checks):
                 current = rpc('GetTask', {'id': tid}, target_url)
                 assert 'result' in current, current
                 current = current['result']
-                assert current['status']['state'] != 'TASK_STATE_FAILED', current
+                if state != 'TASK_STATE_FAILED':
+                    assert current['status']['state'] != 'TASK_STATE_FAILED', current
                 return current['status']['state'] == state
             current = None
             host.until(inspect, f'{tid} never reached {state}')
@@ -338,6 +358,9 @@ def run(host, checks):
         first = send('hello')['result']['task']
         sid = first['contextId']
         completed = wait(first['id'], 'TASK_STATE_COMPLETED')
+        assert agent.calls == [('hello', None, 'remote-hello')], agent.calls
+        assigned = agent.tasks['remote-hello']['context']
+        assert completed['contextId'] == sid != assigned, completed
         assert completed['artifacts'][0]['parts'] == [{'text': 'hello!'}], completed
         tid = send('question', sid)['result']['task']['id']
         waiting = wait(tid, 'TASK_STATE_INPUT_REQUIRED')
@@ -356,7 +379,7 @@ def run(host, checks):
         next_tid = send('again', sid)['result']['task']['id']
         assert wait(next_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == [{'text': 'again!'}]
         assert agent.tasks['remote-stop']['cancel'].is_set()
-        assert all(context == sid for _, context, _ in agent.calls), agent.calls
+        assert all(context == assigned for _, context, _ in agent.calls[1:]), agent.calls
         checks.append('direct_confirmed_cancel_preserves_context')
         mixed_tid = send('mixed', sid)['result']['task']['id']
         assert wait(mixed_tid, 'TASK_STATE_COMPLETED')['artifacts'][0]['parts'] == mixed_parts()
@@ -389,18 +412,50 @@ def run(host, checks):
         resumed = send('configured-after', configured_task['contextId'], target_url=configured)['result']['task']
         assert wait(resumed['id'], 'TASK_STATE_COMPLETED', configured)
         assert agent.headers_by_text['configured-after'] == agent.headers_by_text['configured']
+        contexts = {text: context for text, context, _ in agent.calls}
+        assert contexts['after'] == assigned and contexts['configured'] is None, contexts
+        assert contexts['configured-after'] == agent.tasks['remote-configured']['context'] != assigned
         checks.append('direct_yaml_registry_and_handoff_headers')
         checks.append('direct_connector_drain_hands_partitions_to_peer')
 
-        # Every first result the Connector can observe, across bindings and
-        # update modes. Each call opens its own session: an unresolved call
-        # keeps its session busy.
+        external = 'customer/会话-42'
+
+        def external_turn(target, text):
+            receipt = host.call('direct_external_submit', agent=target, context=external, text=text)
+            task = wait(receipt['tid'], 'TASK_STATE_COMPLETED', base + '/' + target)
+            assert task['contextId'] == external != receipt['sid'], task
+            assert receipt['tid'].startswith(receipt['sid'] + '.'), receipt
+            assert agent.calls[-1] == (text, external, 'remote-' + text), agent.calls
+            return receipt
+
+        initial = external_turn('analyst', 'caller-first')
+        follow_up = external_turn('analyst', 'caller-again')
+        other = external_turn('analyst-yaml', 'caller-other')
+        assert initial['tid'] != follow_up['tid']
+        assert initial['sid'] == follow_up['sid'] != other['sid']
+        checks.append('direct_external_context_reuse_and_target_isolation')
+
+        # A stateless reply leaves the next turn unbound. A subsequent direct
+        # message can supply a context, which must survive a conflicting reply.
         unary = base + '/analyst-unary'
         unary_task = send('unary-task', target_url=unary)['result']['task']['id']
         assert wait(unary_task, 'TASK_STATE_COMPLETED', unary)
         unary_message = send('unary-message', target_url=unary)['result']['task']['id']
         assert wait(unary_message, 'TASK_STATE_COMPLETED', unary)
         assert {'unary-task', 'unary-message'} <= {row[0] for row in agent.calls}, agent.calls
+        message = send('unary-message-bound', target_url=unary)['result']['task']
+        assert wait(message['id'], 'TASK_STATE_COMPLETED', unary)
+        for text in ('unary-bind', 'unary-conflict', 'unary-resume'):
+            task = send(text, message['contextId'], target_url=unary)['result']['task']
+            state = 'TASK_STATE_FAILED' if text == 'unary-conflict' else 'TASK_STATE_COMPLETED'
+            assert wait(task['id'], state, unary)['contextId'] == message['contextId']
+        assert [(text, context) for text, context, _ in agent.calls if text.startswith('unary-')] == [
+            ('unary-task', None), ('unary-message', None), ('unary-message-bound', None),
+            ('unary-bind', 'agent/unary-unary-message-bound'),
+            ('unary-conflict', 'agent/unary-unary-bind'),
+            ('unary-resume', 'agent/unary-unary-bind'),
+        ], agent.calls
+        checks.append('direct_message_binding_and_conflict_recovery')
         # A task the agent accepted and then lost ends failed, whichever call
         # says so, instead of being followed forever: the dispatch records
         # why, the Worker ends the task and nothing stays pending.
