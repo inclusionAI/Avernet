@@ -9,6 +9,9 @@ from agentclaw.community.core.bot_management.utils import (
 )
 from agentclaw.community.core.devices.models import DeviceBindingStatus
 from agentclaw.community.core.devices.repository.record import DeviceBindingRecord
+from agentclaw.community.core.devices.services.baas_publish_lifecycle import (
+    CREATE_INIT_BOT_UNRESOLVED_PREFIX,
+)
 from agentclaw.community.core.devices.services.baas_restart_support import (
     RESTART_IMAGE_POLICY_ON_SUCCESS_KEY,
     RESTART_REQUEST_ID_KEY,
@@ -45,6 +48,11 @@ _CREATE_PUBLISH_TIMEOUT_SECONDS = 600
 _RESTART_PUBLISH_TIMEOUT_SECONDS = 30 * 60
 _CREATE_INIT_DEADLINE_SECONDS = 86400
 _PUBLISH_PROGRESS_TRANSIENT_ERROR = "get_publish_progress transient error"
+# The bot↔binding association is written during the same create-publish
+# lifecycle that ``started_at_epoch_s`` marks; an init attempt that cannot see
+# the bot yet is a mid-flight visibility window, not a verdict, as long as the
+# create business window is still open.
+_CREATE_INIT_BOT_VISIBILITY_GRACE_SECONDS = 600.0
 
 logger = get_logger()
 
@@ -108,12 +116,14 @@ def build_create_init_payload(
     bot_id: str,
     owner_id: str,
     publish_id: int,
+    started_at_epoch_s: float,
 ) -> dict:
     return {
         "binding_id": binding_id,
         "bot_id": bot_id,
         "owner_id": owner_id,
         "publish_id": publish_id,
+        "started_at_epoch_s": started_at_epoch_s,
     }
 
 
@@ -298,6 +308,7 @@ class BaasCreatePublishPollHandler:
                     bot_id=bot_id,
                     owner_id=owner_id,
                     publish_id=publish_id,
+                    started_at_epoch_s=started_at_epoch_s,
                 ),
                 deadline_seconds=_CREATE_INIT_DEADLINE_SECONDS,
             )
@@ -306,9 +317,16 @@ class BaasCreatePublishPollHandler:
 
 
 class BaasCreateInitTaskHandler:
-    def __init__(self, *, binding_repository: Any, baas_device_service: Any) -> None:
+    def __init__(
+        self,
+        *,
+        binding_repository: Any,
+        baas_device_service: Any,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
         self._binding_repository = binding_repository
         self._baas_device_service = baas_device_service
+        self._clock = clock
 
     @property
     def task_type(self) -> str:
@@ -348,6 +366,25 @@ class BaasCreateInitTaskHandler:
             publish_id=publish_id,
         )
         if not success:
+            started_at_epoch_s = payload.get("started_at_epoch_s")
+            if (
+                isinstance(started_at_epoch_s, (int, float))
+                and not isinstance(started_at_epoch_s, bool)
+                and message.startswith(CREATE_INIT_BOT_UNRESOLVED_PREFIX)
+                and (
+                    self._clock() - started_at_epoch_s
+                    < _CREATE_INIT_BOT_VISIBILITY_GRACE_SECONDS
+                )
+            ):
+                # The create flow writes the bot↔binding association
+                # asynchronously; an unresolved bot inside the create business
+                # window is mid-flight state, not a failure verdict. Retry with
+                # zero state writes so the binding stays PENDING and a healthy
+                # publish is not converted into a terminal FAILED. Legacy
+                # in-flight payloads without the field keep the old path.
+                return Retry(
+                    "create-init bot association not yet visible: " + message
+                )
             self._baas_device_service._mark_service_start_failed(
                 binding_id=binding_id,
                 error=message,
