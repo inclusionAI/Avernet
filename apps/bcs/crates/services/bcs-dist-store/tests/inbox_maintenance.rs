@@ -150,7 +150,7 @@ async fn takeover_scan_shrinks_to_budget_and_resumes_at_its_cursor() {
     store
         .add(
             &layout().active(shard),
-            &sids.map(|sid| ZSetEntry { score: 1.0, member: serde_json::to_string(&(sid, 1_u64)).unwrap() }),
+            &sids.map(|sid| ZSetEntry { score: 1.0, member: serde_json::to_string(&(sid, 1_u64, 0)).unwrap() }),
             ZAddMode::Upsert,
         )
         .await

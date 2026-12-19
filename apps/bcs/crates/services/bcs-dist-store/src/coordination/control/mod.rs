@@ -142,7 +142,7 @@ impl CoordinationStore {
             None
         };
         if self
-            .write(&key, expected, attempt, &attempt.identity.id.0)
+            .write_session(sid, &key, expected, attempt, &attempt.identity.id.0)
             .await?
             .is_some()
         {

@@ -21,12 +21,16 @@ impl WorkerRuntime {
         permit: &ScanVisit,
         actionable: bool,
     ) -> Result<bool, RuntimeError> {
+        let loading = Instant::now();
         let initial = self
             .bounded(self.sessions.get_spec(&visit.sid))
             .await
             .and_then(|spec| spec.ok_or_else(|| err("pending_session_spec_missing")))
-            .and_then(|spec| (self.initialize)(&spec));
-        let initial = match initial {
+            .and_then(|spec| {
+                let spec_load = loading.elapsed();
+                (self.initialize)(&spec).map(|initial| (spec, spec_load, initial))
+            });
+        let (spec, spec_load, initial) = match initial {
             Ok(initial) => initial,
             Err(error) => {
                 self.retry_later(visit, RetryReason::Store, self.config.check_interval)?;
@@ -45,6 +49,8 @@ impl WorkerRuntime {
             state.acquisitions.insert(
                 visit.sid.clone(),
                 Acquisition {
+                    spec: spec.into(),
+                    spec_load,
                     claim: visit.claim.clone(),
                     stage: AcquisitionStage::Acquire {
                         initial: Box::new(initial),
@@ -85,6 +91,14 @@ impl WorkerRuntime {
             let ready = self.ready_locked(&state) && state.shards.get(&claim.shard) == Some(claim);
             let entry = visit.entry(&mut state)?;
             entry.retry_at = Instant::now() + self.config.check_interval;
+            let deadline = entry.spec.expires_at_ms;
+            if deadline.0 != 0 && deadline <= self.recovery_now() {
+                entry.stage = AcquisitionStage::Release(SessionOwnership {
+                    sid: sid.clone(),
+                    shard: claim.shard,
+                    owner: claim.owner.clone(),
+                });
+            }
             if let AcquisitionStage::Acquire { initial, uncertain } = &mut entry.stage {
                 if !*uncertain && !ready {
                     state.acquisitions.remove(sid);
@@ -208,6 +222,8 @@ impl WorkerRuntime {
                     return Ok(());
                 }
                 let Some(Acquisition {
+                    spec,
+                    spec_load,
                     stage: AcquisitionStage::Observe(acquired),
                     started,
                     ..
@@ -224,6 +240,8 @@ impl WorkerRuntime {
                 state.sessions.insert(
                     sid.clone(),
                     Session {
+                        spec,
+                        spec_load,
                         acquired: *acquired,
                         phase: Phase::Recovering,
                         pending_effects,

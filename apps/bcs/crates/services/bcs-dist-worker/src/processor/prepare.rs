@@ -35,10 +35,7 @@ impl WorkerProcessor {
         let base = business_base(&slot.acquired.envelope.checkpoint, slot.completed.as_ref())
             .map_err(store_error)?;
         let before = base.as_ref();
-        let spec = slot
-            .spec
-            .as_ref()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let now = (self.ports.now)();
         if let Some(task) = before
             .tasks
@@ -355,7 +352,7 @@ impl WorkerProcessor {
     async fn start_task(
         &self, slot: &mut Slot, mut base: Checkpoint, metadata: TaskSnapshot, now: TimestampMillis,
     ) -> Result<Option<(Checkpoint, bool)>, RuntimeError> {
-        let spec = slot.spec.as_ref().ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let deadline = admission_deadline(spec, &metadata)?;
         let timer = task_deadline(&metadata.tid, deadline);
         match base.deadlines.iter().find(|d| d.id == timer.id) {
@@ -429,10 +426,7 @@ impl WorkerProcessor {
         now: TimestampMillis,
         initialize: bool,
     ) -> Result<(), RuntimeError> {
-        let spec = slot
-            .spec
-            .clone()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.clone();
         let mut dispatches = BTreeMap::new();
         for (did, _) in base
             .dispatch_seq
@@ -579,10 +573,7 @@ impl WorkerProcessor {
         let validation = validate_decision(
             DecisionContext {
                 enqueued_at_ms: (self.ports.now)().0,
-                spec: slot
-                    .spec
-                    .as_ref()
-                    .ok_or_else(|| err("session_spec_missing"))?,
+                spec: &slot.spec,
                 task,
                 display: &frozen.display,
                 dispatches: &frozen.dispatches,

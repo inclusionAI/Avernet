@@ -206,6 +206,7 @@ pub fn target() -> AgentId {
 
 pub fn spec() -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: owner().sid,
         shard: owner().shard,

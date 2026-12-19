@@ -137,6 +137,7 @@ impl StoreTaskFeed {
         let Some(row) = page.entries.first() else {
             return Ok(None);
         };
+        self.ensure_output_expiry(sid, &key).await?;
         let (stored, _) = storage::StoredOutput::decode(row)?;
         if stored.effect.sid != *sid || stored.event.id != id {
             return Err(invalid("final_body_position"));

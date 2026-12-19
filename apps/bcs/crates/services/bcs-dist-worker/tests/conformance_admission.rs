@@ -36,6 +36,19 @@ fn command() -> TaskAdmissionCommand {
 }
 
 #[tokio::test]
+async fn direct_ttl_setting_leaves_other_modes_permanent() {
+    let store = Arc::new(Recorder::default());
+    let inbox = Arc::new(producer(&store));
+    let service = WorkerTaskAdmission::new(inbox.clone(), Arc::new(|| TimestampMillis(NOW)))
+        .with_direct_a2a_session_ttl(1);
+    let original = command();
+    assert!(matches!(service.admit(&scope(), original.clone()).await.unwrap(), AdmitOutcome::Accepted(_)));
+    let stored = inbox.lookup(&scope(), &original.input.input_id).await.unwrap().unwrap();
+    assert_eq!(stored.create_session.unwrap().expires_at_ms, TimestampMillis(0));
+    assert!(store.model.key_deadlines().values().all(Option::is_none));
+}
+
+#[tokio::test]
 async fn retry_reuses_initial_request_after_time_and_definition_change() {
     let store = Arc::new(Recorder::default());
     let inbox = Arc::new(producer(&store));

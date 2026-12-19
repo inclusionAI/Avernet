@@ -64,6 +64,7 @@ struct State {
 }
 #[derive(Default)]
 struct Log {
+    expires: Option<u64>,
     entries: BTreeMap<StreamId, StreamEntry>,
     last: Option<StreamId>,
     removed: Option<StreamId>,
@@ -78,6 +79,9 @@ struct Pending {
     delivered: Instant,
 }
 impl StorePlugin for Model {
+    fn fixed_expiry(&self) -> Option<&dyn FixedExpiryStorePlugin> {
+        Some(self)
+    }
     fn pool_observation(&self) -> Option<StorePoolObservation> {
         Some(StorePoolObservation::Unpooled)
     }
@@ -103,8 +107,17 @@ impl StorePlugin for Model {
     }
 }
 impl Model {
+    pub fn key_deadlines(&self) -> BTreeMap<String, Option<u64>> {
+        let state = self.state.lock().unwrap();
+        state.json.iter().map(|(key, row)| (key.clone(), row.expires))
+            .chain(state.streams.iter().map(|(key, log)| (key.clone(), log.expires)))
+            .collect()
+    }
+
     pub fn advance(&self, by: Duration) {
         self.now.fetch_add(by.as_millis() as u64, Ordering::SeqCst);
+        let now = self.time();
+        self.state.lock().unwrap().streams.retain(|_, log| log.expires.is_none_or(|at| at > now));
     }
     pub fn lose_next_response(&self) {
         self.lose_response.store(true, Ordering::SeqCst);

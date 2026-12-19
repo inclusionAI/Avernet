@@ -479,6 +479,7 @@ impl World {
     }
     pub async fn pending(&self, sid: &Sid) {
         let spec = SessionSpec {
+            expires_at_ms: TimestampMillis(0),
             schema_version: 1,
             sid: sid.clone(),
             shard: KeyLayout::shard_of(sid).unwrap(),

@@ -83,7 +83,9 @@ it trims the session stream. Resume compares the
 highest actually removed event, preserving valid cursors between sparse IDs.
 Reads recheck logical boundaries even while native data remains present. An
 interrupted trim resumes the original cut before considering a new request.
-No completion, boundary or archive evidence is expired or garbage-collected.
+The stream, snapshots, completions and trim boundaries share the
+[session deadline](../inbox/README.md#direct-a2a-session-lifetime).
+Archive retention is independent of that deadline.
 
 The default RPC profile allows 128 entries, 1 MiB native page bytes, 32 pages
 and a 2-second total restore/trim deadline. Restore's page count includes

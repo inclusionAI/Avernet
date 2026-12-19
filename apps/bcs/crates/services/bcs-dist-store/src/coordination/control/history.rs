@@ -60,7 +60,8 @@ impl CoordinationStore {
                 }
             }
             if self
-                .write(
+                .write_session(
+                    &header.snapshot.owner.sid,
                     &key,
                     prior.map(|p| p.version),
                     &value,
@@ -85,7 +86,7 @@ impl CoordinationStore {
             return Ok(prior.value == *authorization);
         }
         if self
-            .write(&key, None, authorization, &authorization.request_id.0)
+            .write_session(&authorization.guard.owner.sid, &key, None, authorization, &authorization.request_id.0)
             .await?
             .is_some()
         {

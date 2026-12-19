@@ -431,6 +431,7 @@ pub fn scope() -> TaskScope {
 
 pub fn spec(group: &str) -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(SID.into()),
         shard: ShardId(42),

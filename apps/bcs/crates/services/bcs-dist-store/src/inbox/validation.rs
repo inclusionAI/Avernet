@@ -9,7 +9,7 @@ impl StoreInboxProducer {
         &self,
         r: &mut AdmitRequest,
         connector: Option<&ConnectorEventIdentity>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<TimestampMillis, StoreError> {
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
         let i = &r.input;
@@ -83,6 +83,18 @@ impl StoreInboxProducer {
         if spec.scope != r.scope {
             return Err(invalid("frozen_spec_conflict"));
         }
+        if spec.expires_at_ms.0 != 0 {
+            if spec.mode_envelope.mode != CollaborationMode::DirectA2a || spec.expires_at_ms <= spec.created_at {
+                return Err(invalid("session_expiry"));
+            }
+            if crate::expiry::elapsed(spec.expires_at_ms, self.inner.clock.now()) {
+                return Err(StoreError::NotApplied { code: "session_not_found".into() });
+            }
+            if self.inner.documents.fixed_expiry().is_none() || self.inner.stream.fixed_expiry().is_none() {
+                return Err(invalid("fixed_expiry_required"));
+            }
+        }
+        let expires_at_ms = spec.expires_at_ms;
         if let (Some(stored), Some(proposed)) = (&stored, &r.create_session)
             && stored.target != proposed.target
         {
@@ -149,7 +161,7 @@ impl StoreInboxProducer {
         }
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
-        Ok(())
+        Ok(expires_at_ms)
     }
 }
 pub(super) fn critical(kind: &AgentEventKind) -> bool {

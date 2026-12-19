@@ -60,6 +60,7 @@ use std::sync::Arc;
 /// It makes no network call and no decision about the agent; it refuses a
 /// transition the stored state does not allow (`InvalidTransition`).
 pub struct StoreHeldDispatch {
+    expires_at_ms: TimestampMillis,
     shared: Arc<Shared>,
     /// The `{instance, epoch}` this handle claimed as.
     holder: Holder,
@@ -103,8 +104,9 @@ fn validate_remote(remote: &RemoteTaskRef) -> Result<(), HolderError> {
 }
 
 impl StoreHeldDispatch {
-    pub(crate) fn new(shared: Arc<Shared>, holder: Holder, view: DispatchView, version: Version) -> Self {
+    pub(crate) fn new(shared: Arc<Shared>, holder: Holder, view: DispatchView, version: Version, expires_at_ms: TimestampMillis) -> Self {
         Self {
+            expires_at_ms,
             shared,
             holder,
             view: holder_view(view),
@@ -473,7 +475,7 @@ impl HeldDispatchPort for StoreHeldDispatch {
         // Unlisted only after ENDED is durable. A failure leaves the index
         // listing a finished call, which is harmless.
         let did = self.view.spec.did.clone();
-        if let Err(error) = held_index::remove(&self.shared, &self.view.spec.pool, &did).await {
+        if let Err(error) = held_index::remove(&self.shared, &self.view.spec.pool, &did, self.expires_at_ms).await {
             tracing::warn!(?error, did = %did.0, "held index removal failed after finish");
         }
         Ok(written)

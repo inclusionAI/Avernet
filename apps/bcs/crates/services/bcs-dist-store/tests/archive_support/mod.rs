@@ -52,6 +52,10 @@ impl Fixture {
         DbArchiveStore::new(Arc::new(db), self.documents.clone(), layout("test")).unwrap()
     }
     pub async fn persist(&self, source: &EffectSource, record: &FinalTaskRecord) {
+        self.persist_until(source, record, 0).await;
+    }
+    pub async fn persist_until(&self, source: &EffectSource, record: &FinalTaskRecord, deadline: i64) {
+        use bcs_store_api::{FixedExpiryStorePlugin, JsonStorage};
         let batch = CommittedBatch {
             created_at: None,
             commit_id: source.commit.commit_id.clone(),
@@ -89,13 +93,13 @@ impl Fixture {
                 last_active_at: TimestampMillis(0),
             },
         };
-        self.documents
-            .create_document(
-                &layout("test").ckpt(&source.commit.sid).unwrap(),
-                &serde_json::to_value(envelope).unwrap(),
-            )
-            .await
-            .unwrap();
+        let key = layout("test").ckpt(&source.commit.sid).unwrap();
+        let value = serde_json::to_value(envelope).unwrap();
+        if deadline == 0 {
+            self.documents.create_document(&key, &value).await.unwrap();
+        } else {
+            self.documents.create_until(&key, &value, JsonStorage::Document, deadline).await.unwrap();
+        }
     }
     pub async fn advance_head(&self) {
         let key = layout("test").ckpt(&Sid("s0001.session".into())).unwrap();

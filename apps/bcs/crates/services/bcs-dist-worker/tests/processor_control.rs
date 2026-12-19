@@ -18,13 +18,22 @@ use std::{
 
 #[tokio::test(start_paused = true)]
 async fn existing_quarantine_closes_admission_and_finishes_accepted_tasks_without_running() {
+    quarantine_and_resume(spec()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn isolation_closure_and_recovery_share_the_session_deadline() {
+    quarantine_and_resume(expiring_spec()).await;
+}
+
+async fn quarantine_and_resume(definition: SessionSpec) {
     let runner = Arc::new(InvalidRunner {
         calls: AtomicUsize::new(0),
         corrupt: false,
     });
     let f = Fixture::new(runner.clone()).await;
-    let first = f.admit("bad").await;
-    let second = f.admit("unconsumed").await;
+    let first = f.admit_for(definition.clone(), "bad").await;
+    let second = f.admit_for(definition.clone(), "unconsumed").await;
     f.warm().await;
     quarantine(&f, "legacy-seeded").await;
     for _ in 0..120 {
@@ -88,6 +97,17 @@ async fn existing_quarantine_closes_admission_and_finishes_accepted_tasks_withou
     assert!(
         matches!(f.processor.resume(&spec().scope,request).await.unwrap(),ControlOutcome::AlreadyApplied(ref c) if matches!(c.control.mode,ControlMode::Normal))
     );
+    if definition.expires_at_ms.0 != 0 {
+        let deadlines = f.model.key_deadlines();
+        for suffix in [":isolation", ":recovery", ":certificate"] {
+            assert!(deadlines.keys().any(|key| key.ends_with(suffix)), "{suffix}");
+        }
+        for (key, deadline) in deadlines {
+            if key.contains(":control-attempt:") || key.contains(":closure:") {
+                assert_eq!(deadline, Some(definition.expires_at_ms.0 as u64), "{key}");
+            }
+        }
+    }
 }
 #[tokio::test(start_paused = true)]
 async fn unsupported_runner_state_yields_slot_without_closing_admission_or_consuming_input() {

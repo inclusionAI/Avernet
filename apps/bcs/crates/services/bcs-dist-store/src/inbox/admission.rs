@@ -91,6 +91,11 @@ impl StoreInboxProducer {
         loop {
             budget.attempt(key).await?;
             let (v, mut s) = budget.io(key, self.schedule(sid)).await?;
+            if v.is_none() {
+                s.expires_at_ms = c.expires_at_ms;
+            } else if s.expires_at_ms != c.expires_at_ms {
+                return Err(invalid("schedule_expiry_conflict"));
+            }
             if let Some(slot) = s.slots.get(key) {
                 if slot.generation != c.generation {
                     return Err(invalid("admission_slot_mismatch"));
@@ -131,7 +136,7 @@ impl StoreInboxProducer {
                 s.slots.remove(key); // The trial insertion was never persisted.
                 return self.occupied_slot(key, sid, &s, false);
             }
-            if budget.io(key, self.save(&sk, v, &s, key)).await? {
+            if budget.io(key, self.save_until(&sk, v, &s, key, s.expires_at_ms)).await?.is_some() {
                 return Ok(Registration::Ready(None));
             }
         }

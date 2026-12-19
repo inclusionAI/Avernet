@@ -86,11 +86,15 @@ impl DistSessionDirectoryPort for Directory {
 }
 
 fn gateway(f: &Fixture, directory: Arc<Directory>) -> Router {
+    gateway_with_ttl(f, directory, 0)
+}
+
+fn gateway_with_ttl(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> Router {
     let clock = f.clock.clone();
     let admission = WorkerTaskAdmission::new(
         f.inbox.clone(),
         Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref())),
-    );
+    ).with_direct_a2a_session_ttl(seconds);
     let output = WorkerOutputReader::new(
         f.feed.clone(),
         f.archive.clone(),
@@ -246,6 +250,90 @@ impl HttpDeliveryPeer for DownstreamPeer {
 
 #[tokio::test]
 async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
+    direct_rounds(0).await;
+}
+
+#[tokio::test]
+async fn direct_session_expires_as_one_unit_across_roles_and_rounds() {
+    direct_rounds(120).await;
+}
+
+#[tokio::test]
+async fn interrupted_first_admission_freezes_expiry_before_the_session_spec_exists() {
+    let fixture = Fixture::with_shards(
+        Arc::new(RunnerRegistry::new(DirectA2aRunner)), 64, 128, 256, vec![ShardId(0)],
+    ).await;
+    let directory = Arc::new(Directory(AtomicBool::new(true)));
+    let short = gateway_with_ttl(&fixture, directory.clone(), 59);
+    let rejected = send(&short, "budget", None, None).await;
+    assert!(rejected.get("error").is_some(), "{rejected}");
+    assert!(fixture.model.key_deadlines().is_empty());
+    let first = gateway_with_ttl(&fixture, directory.clone(), 60);
+    fixture.model.lose_next_response();
+    let interrupted = send(&first, "first", None, None).await;
+    assert!(interrupted.get("error").is_some(), "{interrupted}");
+    let deadlines = fixture.model.key_deadlines();
+    assert_eq!(deadlines.len(), 1);
+    assert!(deadlines.iter().all(|(key, at)| key.contains(":admission:") && *at == Some(61_000)));
+    fixture.clock.0.store(2000, Ordering::SeqCst);
+    fixture.model.advance(Duration::from_millis(2000));
+    let restarted = gateway_with_ttl(&fixture, directory, 0);
+    let retried = send(&restarted, "first", None, None).await;
+    assert!(retried["result"]["task"]["id"].is_string(), "{retried}");
+    for (key, deadline) in fixture.model.key_deadlines() {
+        if !key.ends_with(":wake") {
+            assert_eq!(deadline, Some(61_000), "{key}");
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn expired_work_is_removed_from_discovery_dispatch_and_held_indexes() {
+    use bcs_service_api::port::repo::distributed::{
+        common::PageRequest, dispatch::*, inbox::InboxConsumerPort,
+    };
+    use bcs_store_api::zset::{ZSetRange, ZSetStorePlugin};
+    use std::{num::NonZeroU32, ops::Bound};
+    let shard = ShardId(0);
+    let fixture = Fixture::with_shards(Arc::new(RunnerRegistry::new(DirectA2aRunner)), 64, 128, 256, vec![shard]).await;
+    let app = gateway_with_ttl(&fixture, Arc::new(Directory(AtomicBool::new(true))), 120);
+    let response = send(&app, "start", None, None).await;
+    let task = response["result"]["task"]["id"].as_str().unwrap();
+    fixture.warm().await;
+    wait_for(&app, &fixture, task, "TASK_STATE_WORKING").await;
+    let did = Did(format!("{task}.agent.1"));
+    let pool = PoolId("pool".into());
+    let request = DispatchClaimRequest {
+        did: did.clone(),
+        me: Instance { node: "connector".into(), incarnation: "one".into() },
+        request_id: RequestId("claim".into()),
+        partition: None,
+    };
+    assert!(matches!(fixture.queue.claim(request).await.unwrap(), ClaimOutcome::Acquired(_)));
+    let limit = NonZeroU32::new(128).unwrap();
+    let range = ZSetRange { min: Bound::Unbounded, max: Bound::Unbounded, after: None, limit };
+    let indexes = [
+        fixture.layout.active(shard), fixture.layout.sched(shard),
+        fixture.layout.partition_held(&pool, 0).unwrap(),
+    ];
+    for key in &indexes {
+        assert!(!fixture.model.range(key, &range).await.unwrap().is_empty(), "{key}");
+    }
+    let page = || PageRequest { after: None, limit };
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert_eq!(fixture.dispatch.scan_due(shard, TimestampMillis(i64::MAX), page()).await.unwrap().items, [did]);
+    fixture.clock.0.store(121_000, Ordering::SeqCst);
+    fixture.model.advance(Duration::from_millis(121_000));
+    tokio::time::advance(Duration::from_secs(1)).await;
+    assert!(fixture.inbox.enumerate_pending(shard, page()).await.unwrap().items.is_empty());
+    assert!(fixture.dispatch.scan_due(shard, TimestampMillis(121_000), page()).await.unwrap().items.is_empty());
+    assert!(fixture.queue.held_in(&pool, 0, limit).await.unwrap().is_empty());
+    for key in indexes {
+        assert!(fixture.model.range(&key, &range).await.unwrap().is_empty(), "{key}");
+    }
+}
+
+async fn direct_rounds(seconds: u32) {
     let f = Fixture::with_shards(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
         64,
@@ -255,7 +343,7 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     )
     .await;
     let directory = Arc::new(Directory(AtomicBool::new(true)));
-    let app = gateway(&f, directory.clone());
+    let app = gateway_with_ttl(&f, directory.clone(), seconds);
     let first = bcs_observability::with_trace_id(
         Some("trace-first".into()), send(&app, "first", None, None),
     ).await;
@@ -313,6 +401,58 @@ async fn direct_rounds_stream_and_resume_on_the_original_downstream_context() {
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "done");
     connector.drain(Duration::from_secs(3)).await.unwrap();
     process.await.unwrap().unwrap();
+    let deadlines = f.model.key_deadlines();
+    let expected = (seconds != 0).then_some(1000 + u64::from(seconds) * 1000);
+    for kind in ["spec", "schedule", "inbox", "admission", "task", "ckpt", "disp", "ev", "task-terminal-append"] {
+        assert!(deadlines.keys().any(|key| key.contains(&format!(":{kind}:"))), "{kind}");
+    }
+    for (key, deadline) in &deadlines {
+        if key.ends_with(":owner") || key.ends_with(":wake") || key.ends_with(":dispatch-scan")
+            || key.starts_with("bcn:v1:cmd:")
+        {
+            assert_eq!(*deadline, None, "{key}");
+        } else {
+            assert_eq!(*deadline, expected, "{key}");
+        }
+    }
+    if let Some(deadline) = expected {
+        let restarted = gateway_with_ttl(&f, directory.clone(), 0);
+        f.clock.0.store(deadline as i64 - 1, Ordering::SeqCst);
+        let retry = send(&restarted, "first", None, None).await;
+        assert_eq!(retry["result"]["task"]["id"], tid, "{retry}");
+        let rejected = send(&restarted, "too late", Some(sid), None).await;
+        assert!(rejected.get("error").is_some(), "{rejected}");
+        assert_eq!(f.model.key_deadlines(), deadlines);
+        use bcs_service_api::port::repo::distributed::task_feed::*;
+        f.model.advance(Duration::from_millis(deadline - 1));
+        let session = Sid(sid.into());
+        let events = f.model.range(&f.layout.ev(&session).unwrap(), std::ops::Bound::Unbounded,
+            std::ops::Bound::Unbounded, std::num::NonZeroU32::new(2).unwrap(), false).await.unwrap();
+        let second: OutputEvent = serde_json::from_slice(&events.entries[1].fields["event"]).unwrap();
+        let request = RetentionRequest { sid: session, keep_from: second.id };
+        assert_eq!(f.feed.trim(request).await.unwrap(), TrimOutcome::Trimmed);
+        let deadlines = f.model.key_deadlines();
+        for kind in ["task-retention", "output-trim"] {
+            assert!(deadlines.keys().any(|key| key.contains(&format!(":{kind}:"))), "{kind}");
+            assert!(deadlines.iter().filter(|(key, _)| key.contains(&format!(":{kind}:")))
+                .all(|(_, at)| *at == expected), "{kind}");
+        }
+        f.model.advance(Duration::from_millis(1));
+        f.clock.0.store(deadline as i64, Ordering::SeqCst);
+        assert!(rpc(&app, "GetTask", json!({"id":tid})).await.get("error").is_some());
+        assert!(send(&app, "expired", Some(sid), None).await.get("error").is_some());
+        use bcs_store_api::{document::DocumentStorePlugin, stream::StreamStorePlugin};
+        for (key, value) in deadlines {
+            if value.is_none() { continue; }
+            if key.contains(":inbox:") || key.contains(":ev:") {
+                let page = f.model.range(&key, std::ops::Bound::Unbounded, std::ops::Bound::Unbounded,
+                    std::num::NonZeroU32::MIN, false).await.unwrap();
+                assert!(page.entries.is_empty(), "{key}");
+            } else {
+                assert!(f.model.read_document(&key).await.unwrap().is_none(), "{key}");
+            }
+        }
+    }
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3);
     for call in calls.iter() {
@@ -345,7 +485,7 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
             vec![ShardId(0)],
         )
         .await;
-        let app = gateway(&f, Arc::new(Directory(AtomicBool::new(true))));
+        let app = gateway_with_ttl(&f, Arc::new(Directory(AtomicBool::new(true))), 120);
         let submitted = send(&app, "old", None, None).await;
         let sid = Sid(submitted["result"]["task"]["contextId"].as_str().unwrap().to_owned());
         let old_tid = submitted["result"]["task"]["id"].as_str().unwrap();
@@ -360,6 +500,8 @@ async fn a_confirmed_abort_keeps_the_context_and_an_unconfirmed_abort_rotates_it
             wait_for(&app, &f, old_tid, "TASK_STATE_CANCELED"),
         );
         assert_eq!(cancel["result"]["status"]["state"], "TASK_STATE_CANCELED", "{cancel}");
+        assert!(f.model.key_deadlines().iter().filter(|(key, _)| key.contains(":admission:"))
+            .all(|(_, deadline)| *deadline == Some(121_000)));
         for _ in 0..12 {
             f.step().await.unwrap();
         }

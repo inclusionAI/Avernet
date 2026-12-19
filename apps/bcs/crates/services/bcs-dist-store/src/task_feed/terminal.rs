@@ -129,7 +129,7 @@ impl StoreTaskFeed {
                 self.verify_marker(&existing.value).await?;
                 continue;
             }
-            match self.write(&key, None, &marker, &key).await {
+            match self.write(&source.commit.sid, &key, None, &marker, &key).await {
                 Ok(true) => {}
                 result => match self.read::<TerminalMarker>(&key).await {
                     Ok(Some(stored)) if marker.same_publication(&stored.value) => {

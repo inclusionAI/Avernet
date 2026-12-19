@@ -13,6 +13,13 @@ selection and recover its winner after a content conflict. Changed caller body
 or target remains a conflict; later directory revisions do not replace the frozen
 spec. Both Accepted and Duplicate carry the same successful Gateway receipt.
 
+The [Direct A2A lifetime](../bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime)
+starts at admission. The processor reuses the immutable spec loaded for acquisition,
+including during replay. A waiting session wakes by its fixed deadline, and the
+Worker releases expired local ownership even before the first processor visit.
+The [takeover tests](tests/processor_execution.rs) and [control tests](tests/processor_control.rs)
+cover replay, isolation and recovery with expiry enabled.
+
 The [admission conformance suite](tests/conformance_admission.rs) runs the
 shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)

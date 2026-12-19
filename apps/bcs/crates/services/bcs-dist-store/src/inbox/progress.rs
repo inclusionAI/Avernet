@@ -52,7 +52,7 @@ impl StoreInboxProducer {
             Phase::Registered => {
                 if let Some(spec) = &c.request.create_session {
                     let spec_key = self.inner.layout.spec(&spec.sid)?;
-                    if !self.save(&spec_key, None, spec, key).await? {
+                    if self.save_until(&spec_key, None, spec, key, c.expires_at_ms).await?.is_none() {
                         let (_, stored) = self
                             .load::<SessionSpec>(&spec_key)
                             .await?
@@ -75,7 +75,7 @@ impl StoreInboxProducer {
                     .as_ref()
                     .ok_or_else(|| invalid("initial_task_missing"))?;
                 let task_key = self.inner.layout.task(&task.tid)?;
-                if !self.save(&task_key, None, task, key).await? {
+                if self.save_until(&task_key, None, task, key, c.expires_at_ms).await?.is_none() {
                     let (_, stored) = self
                         .load::<TaskSnapshot>(&task_key)
                         .await?
@@ -143,7 +143,7 @@ impl StoreInboxProducer {
     pub(super) async fn apply_granted_append(&self, claimed: Version, mut c: AdmissionRecord, key: &str) -> Result<Progress, StoreError> {
         let mut fields = crate::codec::encode_inbox_entry(&c.request.input)?;
         fields.insert("admission".into(), key.as_bytes().to_vec());
-        let id = self.append(c.sid(), &fields, key).await?;
+        let id = self.append(c.sid(), &fields, key, c.expires_at_ms).await?;
         c.position = Some(self.position(c.sid(), id));
         // A racing claim/decision may win. Its position/decision is authoritative;
         // this append remains a physical duplicate with durable responsibility.

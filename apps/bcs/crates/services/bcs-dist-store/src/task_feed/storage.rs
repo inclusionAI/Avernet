@@ -29,6 +29,10 @@ impl StoredOutput {
 }
 
 impl StoreTaskFeed {
+    pub(super) async fn ensure_output_expiry(&self, sid: &Sid, key: &str) -> Result<(), StoreError> {
+        let deadline = self.deadlines.get(sid, &self.layout, self.stores.documents.as_ref()).await?;
+        crate::expiry::stream(self.stores.streams.as_ref(), key, deadline, bcs_store_api::StreamAccess::Read).await
+    }
     pub(super) async fn io<T>(
         &self,
         future: impl Future<Output = Result<T, StoreError>>,
@@ -59,15 +63,17 @@ impl StoreTaskFeed {
     }
     pub(super) async fn write<T: Serialize>(
         &self,
+        sid: &Sid,
         key: &str,
         expected: Option<Version>,
         value: &T,
         operation: &str,
     ) -> Result<bool, StoreError> {
-        Ok(self.write_version(key, expected, value, operation).await?.is_some())
+        Ok(self.write_version(sid, key, expected, value, operation).await?.is_some())
     }
     pub(super) async fn write_version<T: Serialize>(
         &self,
+        sid: &Sid,
         key: &str,
         expected: Option<Version>,
         value: &T,
@@ -75,6 +81,7 @@ impl StoreTaskFeed {
     ) -> Result<Option<Version>, StoreError> {
         bounded_bytes(value, 1024 * 1024)?;
         let value = encode_json(value)?;
+        let deadline = self.deadlines.get(sid, &self.layout, self.stores.documents.as_ref()).await?;
         let outcome = tokio::time::timeout(self.config.io_timeout, async {
             match expected {
                 Some(version) => {
@@ -83,7 +90,7 @@ impl StoreTaskFeed {
                         .replace_document(key, version, &value)
                         .await
                 }
-                None => self.stores.documents.create_document(key, &value).await,
+                None => crate::expiry::create(self.stores.documents.as_ref(), key, &value, deadline).await,
             }
         })
         .await
@@ -130,7 +137,7 @@ impl StoreTaskFeed {
     ) -> Result<(), StoreError> {
         let key = self.layout.effect_completion(effect)?;
         let receipt = StoredCompletion { proof: completion.clone(), terminal_batch_hops };
-        match self.write(&key, None, &receipt, &key).await {
+        match self.write(&effect.sid, &key, None, &receipt, &key).await {
             Ok(true) => Ok(()),
             outcome => match self.completion(effect).await {
                 Ok(Some(stored)) if stored == *completion => Ok(()),
@@ -219,7 +226,7 @@ impl StoreTaskFeed {
         if batch.key != key {
             return Err(invalid("output_stream_key"));
         }
-        Ok(self.decode_page(batch.page, count, after, None)?
+        Ok(self.decode_page(key, batch.page, count, after, None).await?
             .into_iter().map(|stored| stored.event).collect())
     }
     pub(super) async fn stored_page(
@@ -247,10 +254,11 @@ impl StoreTaskFeed {
                     .map_err(|e| crate::error::from_read(&e))
             })
             .await?;
-        self.decode_page(page, count, after, through)
+        self.decode_page(key, page, count, after, through).await
     }
-    fn decode_page(
+    async fn decode_page(
         &self,
+        key: &str,
         page: StreamPage,
         count: NonZeroU32,
         after: Option<EventId>,
@@ -261,7 +269,7 @@ impl StoreTaskFeed {
         }
         let mut bytes = 0usize;
         let mut previous = after;
-        page.entries
+        let rows = page.entries
             .into_iter()
             .map(|entry| {
                 let (stored, size) = StoredOutput::decode(&entry)?;
@@ -274,7 +282,13 @@ impl StoreTaskFeed {
                 previous = Some(id);
                 Ok(stored)
             })
-            .collect()
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        if let Some(row) = rows.first() {
+            let sid = &row.effect.sid;
+            if self.layout.ev(sid)? != key { return Err(invalid("output_stream_scope")); }
+            self.ensure_output_expiry(sid, key).await?;
+        }
+        Ok(rows)
     }
 }
 

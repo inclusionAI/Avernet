@@ -10,13 +10,19 @@ use std::sync::Arc;
 pub struct WorkerTaskAdmission {
     inbox: Arc<dyn InboxProducerPort>,
     now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
+    direct_a2a_session_ttl_secs: u32,
 }
 impl WorkerTaskAdmission {
     pub fn new(
         inbox: Arc<dyn InboxProducerPort>,
         now: Arc<dyn Fn() -> TimestampMillis + Send + Sync>,
     ) -> Self {
-        Self { inbox, now }
+        Self { inbox, now, direct_a2a_session_ttl_secs: 0 }
+    }
+
+    pub fn with_direct_a2a_session_ttl(mut self, seconds: u32) -> Self {
+        self.direct_a2a_session_ttl_secs = seconds;
+        self
     }
 
     fn initialize(
@@ -38,7 +44,16 @@ impl WorkerTaskAdmission {
                     "target": definition.target, "mode": definition.mode_envelope,
                     "authorized_agents": definition.authorized_agents, "limits": definition.limits,
                 }));
+                let expires_at_ms = if self.direct_a2a_session_ttl_secs > 0
+                    && definition.mode_envelope.mode == CollaborationMode::DirectA2a
+                {
+                    TimestampMillis(now.0.checked_add(i64::from(self.direct_a2a_session_ttl_secs) * 1000)
+                        .ok_or_else(|| invalid("session_deadline_range"))?)
+                } else {
+                    TimestampMillis(0)
+                };
                 Ok(SessionSpec {
+                    expires_at_ms,
                     schema_version: SESSION_SCHEMA_VERSION,
                     sid: input.sid.clone(),
                     shard,

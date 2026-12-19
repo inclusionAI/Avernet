@@ -14,6 +14,14 @@ use std::time::Duration;
 use bcs_test_support::store_model::Model;
 
 #[tokio::test]
+async fn fixed_deadlines_survive_mutation_and_stream_append() {
+    let model = Model::default();
+    contract::expiry::fixed_expiry_store_plugin_contract_tests(&model, "fixed", || async {
+        model.advance(Duration::from_secs(4));
+    }).await;
+}
+
+#[tokio::test]
 async fn conformance_kv() {
     let p = Model::default();
     contract::store_plugin_contract_tests(&p);

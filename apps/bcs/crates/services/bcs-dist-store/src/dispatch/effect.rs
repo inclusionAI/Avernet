@@ -9,7 +9,7 @@ impl StoreDispatch {
         let result = doc.value.receipt(intent);
         if result.is_some() && doc.value.due.is_some() {
             let shard = KeyLayout::shard_of(&doc.value.view.spec.sid)?;
-            self.register_generation(shard, did, doc.value.receipts.len()).await?;
+            self.register_generation(shard, did, doc.value.receipts.len(), doc.value.expires_at_ms).await?;
         }
         Ok(result)
     }
@@ -67,7 +67,7 @@ impl StoreDispatch {
         &self,
         intent: &Intent,
         mut fresh_create: bool,
-    ) -> Result<(ReceiptResult, bool, Option<usize>), StoreError> {
+    ) -> Result<(ReceiptResult, bool, Option<(usize, TimestampMillis)>), StoreError> {
         let did = intent.did()?;
         let key = self.layout.disp(did)?;
         let mut budget = Budget::new();
@@ -83,7 +83,7 @@ impl StoreDispatch {
             if let Some(d) = &current
                 && let Some(receipt) = d.value.receipt(intent)
             {
-                let due_generation = d.value.due.is_some().then_some(d.value.receipts.len());
+                let due_generation = d.value.due.is_some().then_some((d.value.receipts.len(), d.value.expires_at_ms));
                 return Ok((receipt, false, due_generation));
             }
             let (version, mut doc, result) = match current {
@@ -94,6 +94,7 @@ impl StoreDispatch {
                     (
                         None,
                         Document {
+                            expires_at_ms: self.deadlines.get(&spec.sid, &self.layout, self.stores.documents.as_ref()).await?,
                             view: DispatchView {
                                 spec: spec.clone(),
                                 control: DispatchControlState {
@@ -139,7 +140,7 @@ impl StoreDispatch {
                 .io(&key, self.mutate_disp(&key, version, &doc, patch))
                 .await?
             {
-                return Ok((result, true, Some(doc.receipts.len())));
+                return Ok((result, true, Some((doc.receipts.len(), doc.expires_at_ms))));
             }
         }
     }

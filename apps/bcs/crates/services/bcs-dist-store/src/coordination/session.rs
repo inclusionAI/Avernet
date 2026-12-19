@@ -108,7 +108,13 @@ impl SessionStorePort for CoordinationStore {
         Ok(())
     }
     async fn get_spec(&self, sid: &Sid) -> Result<Option<SessionSpec>, StoreError> {
-        Ok(self.read(&self.layout.spec(sid)?).await?.map(|x| x.value))
+        let Some(record) = self.read::<SessionSpec>(&self.layout.spec(sid)?).await? else {
+            return Ok(None);
+        };
+        if record.value.sid != *sid { return Err(invalid("session_spec_identity")); }
+        if crate::expiry::expired(self.documents.as_ref(), record.value.expires_at_ms)? { return Ok(None); }
+        self.deadlines.remember(&record.value);
+        Ok(Some(record.value))
     }
     async fn acquire(
         &self,
@@ -559,7 +565,7 @@ impl CoordinationStore {
                 definite: false,
             };
             let outcome = self
-                .write(&key, old.map(|x| x.version), &envelope, &sid.0)
+                .write_session(sid, &key, old.map(|x| x.version), &envelope, &sid.0)
                 .await;
             attempt.definite = !matches!(&outcome, Err(StoreError::OutcomeUnknown { .. }));
             drop(attempt);

@@ -245,7 +245,7 @@ impl StoreDispatchQueue {
             epoch,
         };
         // Listed right before the claim, so the index never misses a call.
-        held_index::add(&self.shared, &doc.view.spec.pool, did).await?;
+        held_index::add(&self.shared, &doc.view.spec.pool, did, doc.expires_at_ms).await?;
         let first_claim = doc.view.execution.phase == DispatchPhase::Created;
         let ready = ready.filter(|_| self.shared.clock.now() < doc.view.spec.deadline);
         let initial_phase = first_claim.then_some(if ready.is_some() {
@@ -269,7 +269,7 @@ impl StoreDispatchQueue {
                     let mut view = doc.view.clone();
                     view.execution.holder = Some(holder.clone());
                     view.execution.phase = DispatchPhase::Sending;
-                    let held = StoreHeldDispatch::new(self.shared.clone(), holder, view, version)
+                    let held = StoreHeldDispatch::new(self.shared.clone(), holder, view, version, doc.expires_at_ms)
                         .with_first_start(request_id);
                     Ok(Some(ClaimOutcome::Acquired(Box::new(held))))
                 }
@@ -294,7 +294,7 @@ impl StoreDispatchQueue {
         match claimed {
             // The former holder ended the call just before the claim landed.
             Some(now) if now.view.execution.phase == DispatchPhase::Ended => {
-                self.unlist(&now.view.spec.pool, did).await;
+                self.unlist(&now.view.spec.pool, did, now.expires_at_ms).await;
                 Ok(Some(ClaimOutcome::Ended))
             }
             Some(now) => Ok(Some(ClaimOutcome::Acquired(Box::new(StoreHeldDispatch::new(
@@ -302,6 +302,7 @@ impl StoreDispatchQueue {
                 holder,
                 now.view,
                 now.version,
+                now.expires_at_ms,
             ))))),
             // Lost a race: the call stays listed, it is not finished (and
             // an unknown write may still land and name this instance).
@@ -311,8 +312,8 @@ impl StoreDispatchQueue {
 
     /// Removes an ended call from its partition's held index. A failure only
     /// leaves the index listing too much.
-    async fn unlist(&self, pool: &PoolId, did: &Did) {
-        if let Err(error) = held_index::remove(&self.shared, pool, did).await {
+    async fn unlist(&self, pool: &PoolId, did: &Did, deadline: TimestampMillis) {
+        if let Err(error) = held_index::remove(&self.shared, pool, did, deadline).await {
             tracing::warn!(?error, did = %did.0, "held index cleanup failed");
         }
     }
@@ -351,7 +352,7 @@ impl StoreDispatchQueue {
             }
             if doc.view.execution.phase == DispatchPhase::Ended {
                 // A listing left behind (its removal failed) is cleaned here.
-                self.unlist(&doc.view.spec.pool, &request.did).await;
+                self.unlist(&doc.view.spec.pool, &request.did, doc.expires_at_ms).await;
                 return Ok(ClaimOutcome::Ended);
             }
             if let Some(holder) = &doc.view.execution.holder {

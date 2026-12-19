@@ -24,6 +24,7 @@ pub enum StoreCapability {
     /// Persistent top-level objects: get_json, create with Absent/Replace, and
     /// live Version/Newer Merge with Preserve. No delete, expiry or arbitrary Set.
     PersistentJsonMerge,
+    FixedExpiry,
     /// CAS-confirmed membership termination retained for 30 days; GC TTL is separate.
     RetainedLease,
     Kv,
@@ -55,12 +56,47 @@ pub enum StoreCapability {
 /// require Stream. Declarations are stable for the lifetime of this instance.
 pub trait StorePlugin: Send + Sync + 'static {
     fn supports(&self, capability: StoreCapability) -> bool;
+    fn fixed_expiry(&self) -> Option<&dyn FixedExpiryStorePlugin> {
+        None
+    }
     /// Current ordinary-pool facts, read synchronously without storage IO.
     /// None is unavailable evidence, never an idle-pool observation. Wrappers
     /// forward this metadata; blocking-read pools must be reported separately.
     fn pool_observation(&self) -> Option<StorePoolObservation> {
         None
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonStorage {
+    Document,
+    Object,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamAccess {
+    Append,
+    Read,
+}
+
+#[async_trait::async_trait]
+pub trait FixedExpiryStorePlugin: Send + Sync {
+    fn now_ms(&self) -> crate::StoreResult<i64>;
+
+    async fn create_until(
+        &self,
+        key: &str,
+        value: &serde_json::Value,
+        storage: JsonStorage,
+        expires_at_ms: i64,
+    ) -> crate::StoreResult<WriteOutcome>;
+
+    async fn ensure_stream_expiry(
+        &self,
+        key: &str,
+        expires_at_ms: i64,
+        access: StreamAccess,
+    ) -> crate::StoreResult<()>;
 }
 
 /// Resource facts only; consumers own admission thresholds and recovery policy.

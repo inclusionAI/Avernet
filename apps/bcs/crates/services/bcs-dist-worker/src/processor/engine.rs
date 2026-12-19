@@ -76,7 +76,7 @@ pub(super) struct Slot {
     pub control: Option<ControlSnapshot>,
     pub risk_outcome: Option<(AttemptIdentity, AttemptOutcome)>,
     pub risk_begin: Option<(AttemptIdentity, ReplayIdentity, u64)>,
-    pub spec: Option<SessionSpec>,
+    pub spec: Arc<SessionSpec>,
     pub mode_config: Option<Arc<dyn std::any::Any + Send + Sync>>,
     pub dispatch_specs: BTreeMap<Did, DispatchSpec>,
     pub recovering: bool,
@@ -102,17 +102,20 @@ pub(super) struct Slot {
     pub waiting: bool,
 }
 impl Slot {
-    fn new(acquired: AcquiredSession) -> Self {
+    fn new(session: &crate::runtime::Session) -> Self {
+        let acquired = session.acquired.clone();
         let ack_pending = acquired.last_commit.is_some();
+        let mut timing = super::timing::SlotTiming::default();
+        timing.session_load = Some(session.spec_load);
         Self {
-            timing: Default::default(),
+            timing,
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
             acquired,
             commits_since_yield: 0,
             control: None,
             risk_outcome: None,
             risk_begin: None,
-            spec: None,
+            spec: session.spec.clone(),
             mode_config: None,
             dispatch_specs: BTreeMap::new(),
             recovering: true,
@@ -135,6 +138,9 @@ impl Slot {
             ack_pending,
             waiting: false,
         }
+    }
+    pub fn expired(&self, now: TimestampMillis) -> bool {
+        self.spec.expires_at_ms.0 != 0 && self.spec.expires_at_ms <= now
     }
     pub fn idle(&self) -> bool {
         !self.recovering
@@ -311,28 +317,21 @@ impl WorkerProcessor {
         failure.map_or(Ok(()), Err)
     }
     pub(super) fn refresh_slots(&self, state: &mut ProcessorState) -> Result<(), RuntimeError> {
-        let active = {
-            self.runtime
-                .state()?
-                .sessions
-                .iter()
-                .map(|(sid, s)| (sid.clone(), s.acquired.ownership.clone()))
-                .collect::<BTreeMap<_, _>>()
-        };
-        state
-            .slots
-            .retain(|sid, slot| active.get(sid) == Some(&slot.acquired.ownership));
-        for acquired in self.runtime.acquired_sessions()? {
-            if let Some(slot) = state.slots.get_mut(&acquired.ownership.sid) {
+        let runtime = self.runtime.state()?;
+        state.slots.retain(|sid, slot| runtime.sessions.get(sid)
+            .is_some_and(|session| session.acquired.ownership == slot.acquired.ownership));
+        for (sid, session) in &runtime.sessions {
+            if session.phase != crate::runtime::Phase::Recovering {
+                continue;
+            }
+            if let Some(slot) = state.slots.get_mut(sid) {
                 // Reacquisition can use the same shard owner/epoch after a local
                 // idle release. Runtime Recovering is the new lifecycle signal.
                 if !slot.recovering {
-                    *slot = Slot::new(acquired);
+                    *slot = Slot::new(session);
                 }
             } else if state.slots.len() < self.config.max_sessions {
-                state
-                    .slots
-                    .insert(acquired.ownership.sid.clone(), Slot::new(acquired));
+                state.slots.insert(sid.clone(), Slot::new(session));
             }
         }
         Ok(())
