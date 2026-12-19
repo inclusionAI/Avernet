@@ -122,6 +122,15 @@ impl StoreDispatch {
         if bytes(doc)? > 960 * 1024 {
             return Err(invalid("dispatch_document_capacity"));
         }
+        if version.is_none() && doc.expires_at_ms.0 != 0 {
+            let provider = self.stores.documents.fixed_expiry().ok_or_else(|| invalid("fixed_expiry_required"))?;
+            let value = encode_json(doc)?;
+            return self.io(async {
+                provider.create_until(key, &value, bcs_store_api::JsonStorage::Object, doc.expires_at_ms.0).await
+                    .map(|outcome| matches!(outcome, WriteOutcome::Applied { .. }))
+                    .map_err(|err| crate::error::from_write(&err, key))
+            }, true, key).await;
+        }
         let (condition, mutation) = match version {
             Some(v) => {
                 crate::version::next(v)?;

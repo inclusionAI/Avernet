@@ -28,6 +28,8 @@ pub(crate) enum Phase {
     Releasing,
 }
 pub(crate) struct Session {
+    pub spec: Arc<SessionSpec>,
+    pub spec_load: std::time::Duration,
     pub acquired: AcquiredSession,
     pub phase: Phase,
     pub pending_effects: u64,
@@ -54,6 +56,8 @@ pub(crate) enum AcquisitionStage {
 }
 #[derive(Clone)]
 pub(crate) struct Acquisition {
+    pub spec: Arc<SessionSpec>,
+    pub spec_load: std::time::Duration,
     pub claim: ShardClaim,
     pub stage: AcquisitionStage,
     pub started: Instant,

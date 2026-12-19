@@ -64,7 +64,7 @@ impl AdmissionClosurePort for StoreAdmissionControl {
         progress.validate()?;
         if version.is_none() {
             self.store
-                .save(&key, None, &progress, &closure.operation_id.0)
+                .save_until(&key, None, &progress, &closure.operation_id.0, schedule.expires_at_ms)
                 .await?;
             return Ok(progress.work(None));
         }
@@ -163,15 +163,16 @@ impl AdmissionClosurePort for StoreAdmissionControl {
             terminal_tasks: progress.terminal_tasks,
             evidence_digest: progress.evidence_digest.clone(),
         };
-        if !self
+        if self
             .store
-            .save(
+            .save_until(
                 &certificate_key,
                 None,
                 &certificate,
                 &closure.operation_id.0,
+                schedule.expires_at_ms,
             )
-            .await?
+            .await?.is_none()
         {
             let stored = self
                 .store

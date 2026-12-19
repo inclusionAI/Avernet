@@ -80,13 +80,19 @@ impl StoreInboxProducer {
         if let Ok(specs) = cache.lock()
             && let Some(spec) = specs.iter().find(|s| &s.sid == sid)
         {
-            return Ok(Some(spec.clone()));
+            return Ok((!crate::expiry::elapsed(spec.expires_at_ms, self.inner.clock.now())).then(|| spec.clone()));
         }
         let Some((_, spec)) = self.load::<SessionSpec>(&self.inner.layout.spec(sid)?).await? else {
             return Ok(None);
         };
         if &spec.sid != sid {
             return Err(invalid("stored_spec_sid_mismatch"));
+        }
+        if crate::expiry::elapsed(spec.expires_at_ms, self.inner.clock.now()) {
+            return Ok(None);
+        }
+        if let Some(sessions) = &self.sessions {
+            sessions.deadlines.remember(&spec);
         }
         let spec = Arc::new(spec);
         if let Ok(mut specs) = cache.lock()

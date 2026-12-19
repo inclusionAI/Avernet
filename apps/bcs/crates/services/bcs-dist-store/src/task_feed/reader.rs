@@ -58,13 +58,14 @@ impl StoreTaskFeed {
         }
         Ok((value.after, value.replay_through))
     }
-    pub(super) async fn stream_tail(&self, key: &str) -> Result<Option<EventId>, StoreError> {
+    pub(super) async fn stream_tail(&self, sid: &Sid) -> Result<Option<EventId>, StoreError> {
+        let key = self.layout.ev(sid)?;
         let page = self
             .io(async {
                 self.stores
                     .streams
                     .range(
-                        key,
+                        &key,
                         Bound::Unbounded,
                         Bound::Unbounded,
                         NonZeroU32::MIN,
@@ -74,6 +75,9 @@ impl StoreTaskFeed {
                     .map_err(|error| crate::error::from_read(&error))
             })
             .await?;
+        if !page.entries.is_empty() {
+            self.ensure_output_expiry(sid, &key).await?;
+        }
         page.entries
             .first()
             .map(|entry| event_id(entry.id))
@@ -85,7 +89,7 @@ impl StoreTaskFeed {
         sid: &Sid,
         after: Option<EventId>,
     ) -> Result<(), StoreError> {
-        if after.is_some() && after > self.stream_tail(&self.layout.ev(sid)?).await? {
+        if after.is_some() && after > self.stream_tail(sid).await? {
             return Err(invalid("output_cursor_future"));
         }
         Ok(())
@@ -222,7 +226,7 @@ impl StoreTaskFeed {
             }
             let stream_key = self.layout.ev(&task.sid)?;
             let final_snapshot = terminal_status(content.status).is_some();
-            let stream_tail = if final_snapshot { None } else { self.stream_tail(&stream_key).await? };
+            let stream_tail = if final_snapshot { None } else { self.stream_tail(&task.sid).await? };
             let through = stream_tail.max(task.snapshot_event_id);
             if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;

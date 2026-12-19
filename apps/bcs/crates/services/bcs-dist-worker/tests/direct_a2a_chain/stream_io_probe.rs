@@ -293,7 +293,8 @@ async fn run_probe(count: usize, lose_append: bool) {
                 let start: Vec<_> = log.iter().filter(|op| op.starts_with("worker_start|"))
                     .skip_while(|op| !op.contains("|stream.range|") || !op.contains(":inbox:"))
                     .collect();
-                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 4, "{start:?}");
+                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 3, "{start:?}");
+                assert!(start.iter().all(|op| !op.contains(":spec:")), "{start:?}");
                 assert_eq!(start.iter().filter(|op| op.contains("|w|")).count(), 6, "{start:?}");
                 assert!(start.iter().all(|op| !op.contains(":effect-completion:")));
                 assert!(log.iter().all(|op| !op.contains(":task-display-ev:")));

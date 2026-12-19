@@ -532,6 +532,7 @@ impl Fixture {
 }
 pub fn spec() -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),
         shard: ShardId(1),
@@ -556,6 +557,13 @@ pub fn spec() -> SessionSpec {
         digest: Digest("spec".into()),
         created_at: TimestampMillis(0),
     }
+}
+pub fn expiring_spec() -> SessionSpec {
+    let mut definition = spec();
+    definition.target = SessionTarget::DirectAgent { agent: AgentId("analyst".into()) };
+    definition.mode_envelope.mode = CollaborationMode::DirectA2a;
+    definition.expires_at_ms = TimestampMillis(120_000);
+    definition
 }
 pub fn metadata() -> TaskSnapshot {
     TaskSnapshot {

@@ -143,7 +143,7 @@ impl DispatchControlPort for StoreDispatch {
             return Ok(RecheckOutcome::NeedsRecheck);
         }
         if ended {
-            self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len()).await?;
+            self.remove_generation(KeyLayout::shard_of(&doc.value.view.spec.sid)?, did, doc.value.receipts.len(), doc.value.expires_at_ms).await?;
         }
         Ok(if ended {
             RecheckOutcome::Ended

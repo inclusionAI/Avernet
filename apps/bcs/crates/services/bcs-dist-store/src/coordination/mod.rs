@@ -74,12 +74,13 @@ impl Default for CoordinationStoreConfig {
             max_cached_sessions: 10_000,
             max_handoff_timers: 4096,
             checkpoint_capacity: SessionCheckpointCapacity::default(),
-            storage_envelope_bytes: 64,
+            storage_envelope_bytes: 96,
         }
     }
 }
 
 pub struct CoordinationStore {
+    pub(crate) deadlines: crate::expiry::Deadlines,
     documents: Arc<dyn DocumentStorePlugin>,
     leases: Arc<dyn LeaseStorePlugin>,
     index: Arc<dyn ZSetStorePlugin>,
@@ -92,6 +93,11 @@ pub struct CoordinationStore {
     partitions: Option<PoolId>,
 }
 impl CoordinationStore {
+    pub fn require_session_spec(mut self) -> Self {
+        self.deadlines.require_spec = true;
+        self
+    }
+
     /// Makes `ShardLeasePort` manage the Connector partitions of `pool`
     /// instead of the Worker's shards: a `ShardId` is then a partition
     /// number and the owner record is `bcn:v1:<c>:<ns>:<pool>:p<nnnn>:owner`.
@@ -157,6 +163,7 @@ impl CoordinationStore {
             }
         }
         Ok(Self {
+            deadlines: Default::default(),
             documents,
             leases,
             index,
@@ -190,11 +197,22 @@ impl CoordinationStore {
         value: &T,
         operation: &str,
     ) -> Result<Option<Version>, StoreError> {
+        self.write_record(key, expected, value, operation, TimestampMillis(0)).await
+    }
+    async fn write_session<T: Serialize>(
+        &self, sid: &Sid, key: &str, expected: Option<Version>, value: &T, operation: &str,
+    ) -> Result<Option<Version>, StoreError> {
+        let deadline = self.deadlines.get(sid, &self.layout, self.documents.as_ref()).await?;
+        self.write_record(key, expected, value, operation, deadline).await
+    }
+    async fn write_record<T: Serialize>(
+        &self, key: &str, expected: Option<Version>, value: &T, operation: &str, deadline: TimestampMillis,
+    ) -> Result<Option<Version>, StoreError> {
         let data = encode_json(value)?;
         capacity::validate_row(&data, &self.config)?;
         let outcome = match expected {
             Some(v) => self.documents.replace_document(key, v, &data).await,
-            None => self.documents.create_document(key, &data).await,
+            None => crate::expiry::create(self.documents.as_ref(), key, &data, deadline).await,
         }
         .map_err(|e| error::from_write(&e, operation))?;
         Ok(match outcome {

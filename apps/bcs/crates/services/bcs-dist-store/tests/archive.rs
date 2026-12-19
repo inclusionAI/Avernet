@@ -245,6 +245,28 @@ async fn absent_row_after_unclassified_failure_is_not_definite_nonapplication() 
 }
 
 #[tokio::test]
+async fn checkpoint_expiry_preserves_archive_query_cost_and_saved_result() {
+    use bcs_store_api::document::DocumentStorePlugin;
+    for deadline in [0, 60_000] {
+        let fixture = Fixture::new().await;
+        let (source, record) = final_effect();
+        fixture.persist_until(&source, &record, deadline).await;
+        assert_eq!((fixture.db.reads(), fixture.db.writes()), (0, 0));
+        let saved = fixture.store.save_final(source.clone(), record.clone()).await.unwrap();
+        assert!(matches!(saved, SavedResult::Saved(_)));
+        assert_eq!((fixture.db.reads(), fixture.db.writes()), (1, 1));
+        fixture.documents.advance(std::time::Duration::from_secs(60));
+        let key = layout("test").ckpt(&source.commit.sid).unwrap();
+        assert_eq!(fixture.documents.read_document(&key).await.unwrap().is_none(), deadline != 0);
+        assert!(matches!(fixture.reopen().save_final(source, record.clone()).await.unwrap(),
+            SavedResult::AlreadySaved(_)));
+        assert_eq!((fixture.db.reads(), fixture.db.writes()), (2, 1));
+        assert_eq!(fixture.store.get_final(&record.scope, &record.tid).await.unwrap(), Some(record));
+        assert_eq!((fixture.db.reads(), fixture.db.writes()), (3, 1));
+    }
+}
+
+#[tokio::test]
 async fn large_blob_access_cost_is_constant_for_normal_read_and_retry_paths() {
     let f = Fixture::new().await;
     let bytes = vec![42; 9 * 1024 * 1024];

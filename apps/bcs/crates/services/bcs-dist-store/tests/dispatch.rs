@@ -13,7 +13,7 @@ async fn creation_retains_provenance_and_repairs_missing_schedule() {
     let request = f.create().await;
     f.base
         .storage
-        .remove(&f.base.layout.sched(ShardId(42)), &[format!("1/{}", spec().did.0)])
+        .remove(&f.base.layout.sched(ShardId(42)), &[format!("1/0/{}", spec().did.0)])
         .await
         .unwrap();
     f.base.commit(2, vec![]).await;

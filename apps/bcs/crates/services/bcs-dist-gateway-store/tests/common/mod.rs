@@ -405,6 +405,7 @@ pub fn ports() -> Ports {
 
 pub fn session_spec(sid: &str, scope: TaskScope) -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(sid.into()),
         shard: KeyLayout::shard_of(&Sid(sid.into())).unwrap(),

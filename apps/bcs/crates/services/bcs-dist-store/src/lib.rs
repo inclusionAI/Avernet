@@ -21,6 +21,7 @@ pub mod command;
 pub mod dispatch;
 pub mod error;
 pub mod evidence;
+mod expiry;
 pub mod identity;
 pub mod inbox;
 pub mod layout;

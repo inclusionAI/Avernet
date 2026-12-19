@@ -2,8 +2,8 @@
 
 `StoreDispatch` owns Worker create, control, receipts, notification and supervision.
 `bcs-dist-connector-store` owns command feeds, claims and holder writes. Both
-use the same persistent JSON object and storage revision at `disp(did)`.
-The root contains `spec`, `control`, `execution`, optional `connector`,
+use the same JSON object and storage revision at `disp(did)`.
+The root contains `expires_at_ms`, `spec`, `control`, `execution`, optional `connector`,
 `receipts` and `due`. The top-level fields share one revision. The owning contract is
 [`distributed/dispatch.rs`](../../../../service-api/bcs-service-api/src/port/repo/distributed/dispatch.rs),
 with [phase-one SPEC](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md)
@@ -24,7 +24,9 @@ byte budget and reserved cancel headroom. The immutable receipt also proves repl
 The Supervisor traverses the active schedule by a stable hashed score and
 member. It reads the authoritative due time from each dispatch so a Connector
 finish immediately makes even a backed-off dispatch eligible for the next scan.
-Each member contains its receipt generation; terminal settlement only removes
+The `sched` member includes its receipt generation and the frozen
+[session deadline](../inbox/README.md#direct-a2a-session-lifetime). Connector
+copies the deadline into `held` before claiming. Terminal settlement only removes
 the generation it observed. Old entries are removed after the latest due
 generation is registered. The durable cursor resumes after process restart.
 A page reads one cursor and one bounded index range, then at most eight dispatch

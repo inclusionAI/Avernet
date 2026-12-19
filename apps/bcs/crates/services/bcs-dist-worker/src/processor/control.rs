@@ -214,10 +214,7 @@ impl WorkerProcessor {
             return Ok(true);
         }
         let before = &slot.acquired.envelope.checkpoint;
-        let spec = slot
-            .spec
-            .as_ref()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let now = (self.ports.now)();
         let candidate = if let Some(task) = before
             .tasks

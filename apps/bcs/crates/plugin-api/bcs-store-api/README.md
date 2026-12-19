@@ -38,6 +38,7 @@ factory registry or business wrapper is required.
 | Capability | Trait and surface | Guarantee |
 | --- | --- | --- |
 | DocumentCas | `DocumentStorePlugin`: read_document, read_document_paths, create_document, replace_document, patch_document | Persistent whole-document version; atomic create and exact-version replacement/ordered patch; consistent projections |
+| FixedExpiry | `FixedExpiryStorePlugin` via `StorePlugin::fixed_expiry()` | Fixed deadline for explicitly enrolled JSON keys and streams |
 | RetainedLease | `LeaseStorePlugin`: register_lease, read_lease, update_lease, retire_lease | CAS-confirmed termination and 30-day retention; synchronized client time allowed |
 | Kv | `KvStorePlugin`: get, mget, set, put_if_absent, delete, expire, ttl | Byte values; atomic single-key writes/NX; explicit expiry |
 | VersionedKv | `VersionedKvStorePlugin`: create_versioned, get_versioned, delete, ttl | Atomic creation, consistent value/version read, unconditional deletion and TTL query; Persistent expiry is always supported |
@@ -59,6 +60,30 @@ and MonotonicKv each require ConditionalKv, not one another. VersionedZSet
 requires ZSet. StreamGroups and StreamRecovery independently require Stream. All methods for an unsupported capability return `Unsupported` before
 mutation. There are no best-effort conditional defaults. Consumers check their
 required capabilities at assembly/startup, not after accepting durable work.
+
+## Fixed expiry
+
+Providers advertising `FixedExpiry` expose a handle for the same storage
+namespace and clock. `now_ms()` reports Unix milliseconds. Callers use ordinary
+persistent operations for keys without a deadline. For a positive deadline,
+`create_until` creates a document or a top-level mergeable object at version 1
+only when absent. A failed condition preserves the stored value and deadline.
+Exact replacements, patches, merges and stream appends preserve the initial
+expiry. The provider rejects an elapsed deadline before creation.
+
+After a confirmed stream append, call `ensure_stream_expiry` with `StreamAccess::Append`.
+On re-reading existing rows use `StreamAccess::Read` with the same deadline.
+Providers may cache confirmation. A missing physical expiry is repaired using
+the remaining lifetime. An existing physical expiry is never extended.
+The provider may install expiry as a separate operation. An unconfirmed write
+returns `OutcomeUnknown`. A crash between creation and expiry can leave a
+persistent key if nobody accesses it again. After expiry callers must assume
+that content, version, deduplication and stream positions are lost.
+
+Run [the fixed expiry harness](../../test-support/bcs-test-support/src/contract/plugin/store/expiry.rs)
+with a fresh prefix and a clock advance or wait exceeding three seconds.
+It verifies create conflicts, replacements, object merges, repeated stream
+appends and eventual disappearance.
 
 ## Writes and versions
 
@@ -250,6 +275,7 @@ streams require keys within the provider's supported routing scope. Call:
 - `kv_unknown_outcome_contract_tests` for VersionedKv with provider/proxy response-loss injection;
 - `json_store_plugin_contract_tests`;
 - `document_store_contract_tests` for persistent create/read/replace, projection, patch and competing writes;
+- `fixed_expiry_store_plugin_contract_tests` for explicitly requested fixed deadlines.
 - `document_version_exhaustion_contract_tests` with a provider-seeded document at its final usable version;
 - `document_unknown_outcome_contract_tests` with provider/proxy response-loss injection for create, replace and patch;
 - `z_set_store_plugin_contract_tests` and `versioned_zset_contract_tests`;

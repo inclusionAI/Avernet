@@ -63,6 +63,7 @@ pub const SESSION_SCHEMA_VERSION: u32 = 1;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionSpec {
     pub schema_version: u32,
+    pub expires_at_ms: TimestampMillis,
     pub sid: Sid,
     pub shard: ShardId,
     pub scope: TaskScope,

@@ -146,13 +146,23 @@ impl StoreInboxProducer {
         value: &T,
         op: &str,
     ) -> Result<Option<Version>, StoreError> {
+        self.save_until(key, version, value, op, bcs_dist_model::TimestampMillis(0)).await
+    }
+    pub(super) async fn save_until<T: Serialize>(
+        &self,
+        key: &str,
+        version: Option<Version>,
+        value: &T,
+        op: &str,
+        deadline: bcs_dist_model::TimestampMillis,
+    ) -> Result<Option<Version>, StoreError> {
         let doc = encode_json(value)?;
         encoded_size(&doc, self.inner.config.max_document_bytes)?;
         let _permit = self.write_permit().await?;
         let write = async {
             match version {
                 Some(v) => self.inner.documents.replace_document(key, v, &doc).await,
-                None => self.inner.documents.create_document(key, &doc).await,
+                None => crate::expiry::create(self.inner.documents.as_ref(), key, &doc, deadline).await,
             }
         };
         let outcome = tokio::time::timeout(Duration::from_millis(500), write)

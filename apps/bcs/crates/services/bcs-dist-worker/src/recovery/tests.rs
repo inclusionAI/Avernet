@@ -286,10 +286,14 @@ async fn diagnosis_and_recovery_cannot_release_the_same_reservation_twice() {
     let worker = world.worker("diagnostic").await;
     warm(std::slice::from_ref(&worker)).await;
     let target = sid();
+    world.pending(&target).await;
+    let spec = worker.sessions.get_spec(&target).await.unwrap().unwrap();
     let claim = worker.state().unwrap().shards[&ShardId(42)].clone();
     worker.state().unwrap().acquisitions.insert(
         target.clone(),
         Acquisition {
+            spec: Arc::new(spec),
+            spec_load: Duration::ZERO,
             claim: claim.clone(),
             stage: AcquisitionStage::Diagnostic {
                 code: "store_invalid".into(),

@@ -114,7 +114,7 @@ impl StoreTaskFeed {
         if let Ok(mut cache) = self.published_task.lock() {
             cache.take_if(|(_, row)| row.value.snapshot.tid == task.snapshot.tid && row.version <= expected);
         }
-        let Some(version) = self.write_version(key, Some(expected), &task, key).await? else {
+        let Some(version) = self.write_version(&task.snapshot.sid, key, Some(expected), &task, key).await? else {
             return Ok(false);
         };
         if let Ok(mut cache) = self.published_task.lock()

@@ -25,6 +25,11 @@ to resolve the logical agent's current route and credentials. Gateway calls
 and to freeze the initial session proposal. Worker loads the immutable mode
 configuration and executes admitted inputs.
 
+`SessionSpec.expires_at_ms` is required. Zero keeps the session permanently.
+Positive values bound all session-local guarantees, including recovery and
+deduplication, to one Unix millisecond deadline. See the
+[Direct A2A lifetime and key inventory](../../../../../../services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime).
+
 Worker/Connector admin facades are application contracts. Their future engines
 implement `DistRuntimeControlPort`; service engines must not import application
 contracts just to expose health/drain. Delivery adapters call the application

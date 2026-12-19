@@ -53,6 +53,7 @@ impl WorkerProcessor {
                     .deadlines
                     .iter()
                     .map(|d| d.at.0)
+                    .chain(Some(slot.spec.expires_at_ms.0).filter(|at| *at != 0))
                     .min()?;
                 Duration::from_millis(due.saturating_sub(wall.0).max(0) as u64)
             } else {
@@ -105,13 +106,13 @@ impl WorkerProcessor {
         let wall = (self.ports.now)();
         for slot in state.slots.values_mut() {
             if slot.waiting
-                && slot
+                && (slot.expired(wall) || slot
                     .acquired
                     .envelope
                     .checkpoint
                     .deadlines
                     .iter()
-                    .any(|d| d.at <= wall)
+                    .any(|d| d.at <= wall))
             {
                 slot.waiting = false;
             }
@@ -142,7 +143,7 @@ impl WorkerProcessor {
             let Some(slot) = state.slots.get_mut(sid) else {
                 continue;
             };
-            if slot.idle() && slot.input.is_none() && !slot.reader_paused && !slot.round_started {
+            if !slot.expired(wall) && slot.idle() && slot.input.is_none() && !slot.reader_paused && !slot.round_started {
                 let owner = slot.acquired.ownership.clone();
                 match self.read_targeted(sid, slot).await {
                     Ok(()) => {}

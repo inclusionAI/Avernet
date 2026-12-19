@@ -199,6 +199,7 @@ pub fn scope() -> TaskScope {
 }
 pub fn specification(sid: Sid) -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid,
         shard: ShardId(1),

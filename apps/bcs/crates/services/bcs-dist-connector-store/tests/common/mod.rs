@@ -567,7 +567,7 @@ pub async fn held_members(store: &Recorder) -> Vec<String> {
         .await
         .unwrap()
         .into_iter()
-        .map(|e| e.member)
+        .map(|e| e.member.strip_prefix("0/").unwrap().to_owned())
         .collect()
 }
 
@@ -601,13 +601,15 @@ impl WorkerFixture {
                 outcome: None,
             },
         };
+        let mut document = serde_json::to_value(&view).unwrap();
+        document["expires_at_ms"] = serde_json::json!(0);
         let outcome = self
             .store
             .model
             .mutate_json(
                 &key,
                 WriteCondition::Newer(version::CREATE),
-                JsonMutation::Replace(serde_json::to_value(&view).unwrap()),
+                JsonMutation::Replace(document),
                 Expiry::Persistent,
             )
             .await

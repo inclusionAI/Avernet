@@ -76,6 +76,7 @@ struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
 
 #[derive(Clone)]
 pub struct StoreTaskFeed {
+    deadlines: crate::expiry::Deadlines,
     stores: TaskFeedStores,
     projection: Arc<dyn OutputProjectionCoreService>,
     verifier: EffectVerifier,
@@ -119,6 +120,7 @@ impl StoreTaskFeed {
             return Err(unavailable("task_feed_capabilities"));
         }
         Ok(Self {
+            deadlines: Default::default(),
             stream_tip: Arc::default(),
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
             working_commits: None,
@@ -158,6 +160,7 @@ impl StoreTaskFeed {
         if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
             return Err(invalid("task_feed_session_backend"));
         }
+        self.deadlines = sessions.deadlines.clone();
         self.working_commits = Some(sessions);
         Ok(self)
     }

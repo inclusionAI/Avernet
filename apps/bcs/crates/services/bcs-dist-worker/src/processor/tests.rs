@@ -25,6 +25,7 @@ pub(super) fn task() -> TaskProgress {
 }
 pub(super) fn spec() -> SessionSpec {
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),
         shard: ShardId(1),

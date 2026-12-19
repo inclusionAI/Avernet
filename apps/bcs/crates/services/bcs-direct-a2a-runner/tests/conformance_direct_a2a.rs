@@ -14,6 +14,7 @@ fn spec() -> SessionSpec {
     let agent = AgentId("bot".into());
     let config = json!({"agent": agent});
     SessionSpec {
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("session".into()),
         shard: ShardId(0),

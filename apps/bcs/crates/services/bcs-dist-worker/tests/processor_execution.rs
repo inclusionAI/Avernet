@@ -220,12 +220,37 @@ async fn canceling_the_processing_future_keeps_its_unknown_commit_for_resolution
 
 #[tokio::test(start_paused = true)]
 async fn takeover_after_archive_replays_the_frozen_result_without_running_the_reducer() {
+    takeover_after_archive(spec()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn takeover_after_archive_preserves_the_session_deadline() {
+    takeover_after_archive(expiring_spec()).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn expiry_before_first_processor_visit_releases_the_recovering_session() {
+    let runner = Arc::new(FinishingRunner::default());
+    let fixture = Fixture::new(runner.clone()).await;
+    fixture.admit_for(expiring_spec(), "cold").await;
+    fixture.warm().await;
+    assert_eq!(fixture.runtime.acquired_sessions().unwrap().len(), 1);
+    fixture.clock.0.store(120_000, Ordering::SeqCst);
+    fixture.model.advance(Duration::from_secs(120));
+    fixture.processor.tick().await.unwrap();
+    assert!(fixture.runtime.acquired_sessions().unwrap().is_empty());
+    assert_eq!(fixture.sessions.release_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(runner.calls.load(Ordering::SeqCst), 0);
+}
+
+async fn takeover_after_archive(definition: SessionSpec) {
     let runner = Arc::new(FinishingRunner {
         text: 70000,
         ..Default::default()
     });
     let f = Fixture::new(runner.clone()).await;
-    let tid = f.admit("takeover").await;
+    let deadline = definition.expires_at_ms;
+    let tid = f.admit_for(definition, "takeover").await;
     f.warm().await;
     for _ in 0..40 {
         f.step().await.unwrap();
@@ -279,6 +304,14 @@ async fn takeover_after_archive_replays_the_frozen_result_without_running_the_re
     }
     assert_eq!(runner.calls.load(Ordering::SeqCst), 1);
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Completed);
+    if deadline.0 != 0 {
+        let deadlines = f.model.key_deadlines();
+        for kind in ["ckpt", "task", "task-terminal-append", "ev", "schedule"] {
+            let mut matches = deadlines.iter().filter(|(key, _)| key.contains(&format!(":{kind}:"))).peekable();
+            assert!(matches.peek().is_some(), "{kind}");
+            assert!(matches.all(|(_, at)| *at == Some(deadline.0 as u64)), "{kind}");
+        }
+    }
     assert_eq!(
         f.archive
             .get_final(&spec().scope, &tid)

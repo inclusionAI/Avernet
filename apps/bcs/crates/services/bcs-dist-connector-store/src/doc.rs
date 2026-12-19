@@ -69,6 +69,7 @@ pub struct ConnectorState {
 /// A dispatch document as read, with the version it was read at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DispatchDoc {
+    pub expires_at_ms: bcs_dist_model::TimestampMillis,
     /// `spec`, `control` and `execution` exactly as stored (pending inputs the
     /// holder already confirmed are still in it; see [`holder_view`]).
     pub view: DispatchView,
@@ -86,6 +87,7 @@ pub struct DispatchDoc {
 /// Worker's `receipts`, `due`) are ignored.
 #[derive(Deserialize)]
 struct Stored {
+    expires_at_ms: bcs_dist_model::TimestampMillis,
     spec: DispatchSpec,
     control: DispatchControlState,
     execution: DispatchExecution,
@@ -110,6 +112,7 @@ pub fn decode(stored: Versioned<Value>) -> Result<DispatchDoc, StoreError> {
     }
     let doc: Stored = serde_json::from_value(stored.value).map_err(|_| invalid("disp_decode"))?;
     Ok(DispatchDoc {
+        expires_at_ms: doc.expires_at_ms,
         view: DispatchView {
             spec: doc.spec,
             control: doc.control,

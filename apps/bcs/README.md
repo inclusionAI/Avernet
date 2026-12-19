@@ -25,6 +25,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
 - [Monolithic A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md) — only ordinary Direct Chat can call a configured gateway. Other sends require WebSocket or a Provider webhook.
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
+- [Direct A2A session lifetime](crates/services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime) covers key ownership, fixed expiry, retry limits and shared index cleanup.
 - [Distributed Gateway configuration](crates/application/bcs-app-dist-gateway/src/lib.rs) — stable session IDs and optional future-cursor recovery
 - [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors

@@ -11,6 +11,58 @@ Intermediate callbacks freeze their own hop before the first append. Repeated
 attempts send the same fields. The Inbox major is a generation and the minor
 can advance on collision. Neither supplies the message creation time.
 
+## Direct A2A session lifetime
+
+The host can set `WorkerTaskAdmission::with_direct_a2a_session_ttl(seconds)`
+when building Gateway. Only new Direct A2A sessions use this setting.
+The required `SessionSpec.expires_at_ms` is `0` for permanent storage by
+default. Positive seconds freeze `created_at + seconds * 1000` in Unix
+milliseconds. The selected admission record carries this deadline even if
+the creator stops before publishing the spec. Matching retries use the
+original record. New tasks must have their entire frozen task timeout left.
+Reading, continuing, cancelling, settling and taking over never extend the deadline.
+
+The [key layout](../layout.rs) retains the `bcn:v1` prefix. The table covers
+the primary runtime paths, including helper writes during recovery.
+
+| Key family | Roles and operations | Lifetime |
+| --- | --- | --- |
+| `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
+| `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
+| `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
+| `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Worker publishes and replays. Connector validates callback tasks. | Session |
+| `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
+| `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
+| `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |
+| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30-day lease retention per instance, persistent index with member cleanup |
+| `active`, `sched`, `held` | Inbox writers publish discovery. Worker scans discovery and supervision. Connector maintains held calls. | Persistent indexes, expire individual members during scans |
+| `wake`, `cmd` | Inbox writers notify Workers. Worker notifies Connectors. | Existing length limits |
+
+`active` stores JSON `(sid, activation, expires_at_ms)`, `sched` uses
+`generation/expires_at_ms/did`, and `held` uses `expires_at_ms/did`.
+An existing bounded scan removes expired members by exact value. Cleanup
+can lag until the next visit. A future scan horizon never advances the
+expiry clock. Connector removes at most 128 expired members per write during
+partition recovery. A failed cleanup leaves the live results available.
+Immutable SQL Result and Blob storage keeps its own lifecycle. The
+[archive tests](../../tests/archive.rs) compare SQL counts with permanent
+and expiring checkpoints.
+
+Session keys use [fixed expiry](../../../../plugin-api/bcs-store-api/README.md#fixed-expiry).
+The Worker shares the acquired spec with the processor. Composed stores
+share a bounded deadline cache and can reload the spec on a cold access.
+Use `CoordinationStore::require_session_spec()` in a session-backed host.
+Connector uses the frozen dispatch deadline for `held` membership.
+No SQL lookup or background expiry scan is required.
+
+At expiry, execution, recovery, replay and deduplication may all become
+unavailable. Use a fresh `messageId` for a new session. Reusing the first
+message can yield the same identifiers and has no success guarantee.
+Upgrade Gateway, Worker, Connector and providers together in a clean namespace.
+This layout has no old-record reader or migration, even with expiry disabled.
+The [Direct chain tests](../../../bcs-dist-worker/tests/direct_a2a_chain.rs)
+exercise admission, streaming, continuation, cancellation, expiry and index cleanup.
+
 ## Admission state machine
 
 1. Validate the authenticated scope, session/task identity, request digest and
@@ -142,7 +194,7 @@ replace replay verification on actual acquisition. Older schedules without the
 optional witness take the conservative recovery path. No new index or write
 is required for the witness.
 
-Active members encode `(sid, activation)` as JSON, with the captured due time as
+Active members encode `(sid, activation, expires_at_ms)` as JSON, with the captured due time as
 score and insert-only publication. Late writes never update a newer revision's
 score. The schedule's monotonic `retire_before` watermark advances only after a
 replacement is confirmed, or atomically with a valid idle settlement. Deletion
