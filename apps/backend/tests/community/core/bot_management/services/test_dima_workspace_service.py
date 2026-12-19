@@ -2,6 +2,7 @@
 
 Covers:
 - WorkspaceHostingClient.query_staff_department: 正常查询、API 返回失败、网络异常、data 为字符串
+- WorkspaceHostingClient.query_staff_department 快速失败：专用短超时 + 无重试 session
 - WorkspaceHostingClient.__init__: 直接读部署 overlay 给定的 aixcore_base_url
 - WorkspaceHostingService.create_workspace_for_bot: 动态查询 department_id、查询失败兜底、
   已有 dima_space_id 跳过创建
@@ -10,8 +11,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
-from unittest.mock import MagicMock, PropertyMock
+from unittest.mock import MagicMock
 
+import requests
 from injector import Injector, InstanceProvider, singleton
 
 import pytest
@@ -63,6 +65,11 @@ def _make_dima_client(config: WorkspaceHostingConfig | None = None) -> Workspace
     construction the real ``requests.Session`` is swapped for a ``MagicMock``
     purely as offline isolation for client-side unit tests (this does not
     bypass DI — the constructor already executed via the injector).
+
+    Both the main ``session`` and the staff-info ``staff_info_session`` are
+    swapped for the SAME ``MagicMock``: production routes the staff-info call
+    through the separate no-retry session, so aliasing keeps every existing
+    ``client.session.request`` assertion meaningful for that call path.
     """
     cfg = config or _make_config()
     injector = Injector()
@@ -70,6 +77,7 @@ def _make_dima_client(config: WorkspaceHostingConfig | None = None) -> Workspace
     injector.binder.bind(WorkspaceHostingClient, to=WorkspaceHostingClient, scope=singleton)
     client = injector.get(WorkspaceHostingClient)
     client.session = MagicMock()
+    client.staff_info_session = client.session
     return client
 
 
@@ -226,6 +234,103 @@ class TestQueryStaffDepartment:
 
         call_kwargs = client.session.request.call_args[1]
         assert call_kwargs["url"] == "https://custom-aixcore.example.com/api/staffInfo/queryEmpInfo"
+
+
+# ── WorkspaceHostingClient.query_staff_department 快速失败 ─────────────────
+
+
+class TestQueryStaffDepartmentFastFail:
+    """query_staff_department 是有兜底的辅助调用，必须快速失败：
+    不复用主 API 的 30s 超时，也不走带重试的 session —— 锁定版 urllib3（2.7.0）
+    对 POST 只重放连接错误（连接被拒/连接超时），连接错误重试会把阻塞成倍放大；
+    read 超时则单次抛出，不再重放。
+    """
+
+    def _real_client(self, **config_overrides) -> WorkspaceHostingClient:
+        cfg = WorkspaceHostingConfig(
+            base_url="https://devapi.teamclaw.com",
+            access_key="test-ak-12345",
+            access_secret="0123456789ABCDEF",
+            tenant="test",
+            timeout=30,
+            aixcore_base_url="https://aixcore.teamclaw.com",
+            **config_overrides,
+        )
+        injector = Injector()
+        injector.binder.bind(WorkspaceHostingConfig, InstanceProvider(cfg), scope=singleton)
+        injector.binder.bind(WorkspaceHostingClient, to=WorkspaceHostingClient, scope=singleton)
+        return injector.get(WorkspaceHostingClient)
+
+    def test_config_default_staff_info_timeout_is_short(self):
+        assert WorkspaceHostingConfig().staff_info_timeout == 5.0
+
+    def test_staff_info_timeout_independent_of_main_timeout(self):
+        client = self._real_client()
+
+        assert client.timeout == 30
+        assert client.staff_info_timeout == 5.0
+
+    def test_staff_info_timeout_tunable_via_config(self):
+        client = self._real_client(staff_info_timeout=1.5)
+
+        assert client.staff_info_timeout == 1.5
+
+    def test_call_uses_dedicated_session_and_short_timeout(self):
+        """请求走专用 staff_info_session，携带显式 (connect, read) 短超时；主 API session 不参与。"""
+        client = self._real_client()
+        client.session = MagicMock()
+        client.staff_info_session = MagicMock()
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"success": True, "data": {"deptNo": "F4858"}}
+        client.staff_info_session.request.return_value = mock_response
+
+        result = client.query_staff_department("100000")
+
+        assert result == "F4858"
+        client.staff_info_session.request.assert_called_once()
+        call_kwargs = client.staff_info_session.request.call_args[1]
+        assert call_kwargs["timeout"] == (5.0, 5.0)
+        assert call_kwargs["method"] == "POST"
+        assert "/api/staffInfo/queryEmpInfo" in call_kwargs["url"]
+        assert call_kwargs["json"] == {"workNo": "100000"}
+        # 主 API（带重试）的 session 不得承载这一辅助调用。
+        client.session.request.assert_not_called()
+
+    def test_staff_info_timeout_tuple_tracks_overlay_tuning(self):
+        """(connect, read) 元组的两段都跟随 dima.staff_info_timeout overlay 调整。"""
+        client = self._real_client(staff_info_timeout=1.5)
+        client.session = MagicMock()
+        client.staff_info_session = MagicMock()
+        mock_response = MagicMock()
+        mock_response.json.return_value = {"success": True, "data": {"deptNo": "F4858"}}
+        client.staff_info_session.request.return_value = mock_response
+
+        assert client.query_staff_department("100000") == "F4858"
+        call_kwargs = client.staff_info_session.request.call_args[1]
+        assert call_kwargs["timeout"] == (1.5, 1.5)
+
+    def test_staff_info_session_has_no_retry_adapter(self):
+        """挂死的 aixcore 主机只失败一次、快速失败：专用 session 无重试；
+        主 API session 的重试行为保持不变（回归保护）。"""
+        client = self._real_client()
+        staff_adapter = client.staff_info_session.get_adapter("https://aixcore.teamclaw.com/x")
+        main_adapter = client.session.get_adapter("https://devapi.teamclaw.com/x")
+
+        assert staff_adapter.max_retries.total == 0
+        assert not staff_adapter.max_retries.read
+        assert main_adapter.max_retries.total == 3
+
+    def test_read_timeout_returns_none(self):
+        """read 超时（线上观测到的故障形态）走既有兜底：返回 None，不抛出。"""
+        client = self._real_client()
+        client.session = MagicMock()
+        client.staff_info_session = MagicMock()
+        client.staff_info_session.request.side_effect = requests.exceptions.ReadTimeout(
+            "HTTPSConnectionPool(host='aixcore.teamclaw.com', port=443): "
+            "Read timed out. (read timeout=5.0)"
+        )
+
+        assert client.query_staff_department("100000") is None
 
 
 # ── WorkspaceHostingService.create_workspace_for_bot ────────────────────────
@@ -618,3 +723,55 @@ class TestCreateWorkspaceThenAddAdmins:
         )
 
         client.add_admin_members.assert_not_called()
+
+    def test_read_timeout_chains_to_default_department_and_successful_create(self):
+        """端到端串联断言：staff-info 读超时 → query 返回 None → 回落默认部门
+        → 仍成功创建空间。真实 DI service + 真实 client 代码路径，仅替换
+        transport（staff-info session 抛 ReadTimeout，主 session 应答成功）；
+        fail-fast 时长经 staff-info 调用的显式 (connect, read) 短超时断言。"""
+        client = _make_dima_client()
+
+        # staff-info 专用 session：真实 query_staff_department 会在该调用上
+        # 观测到 read 超时（线上故障形态）并走兜底返回 None。
+        staff_session = MagicMock()
+        staff_session.request.side_effect = requests.exceptions.ReadTimeout(
+            "HTTPSConnectionPool(host='aixcore.teamclaw.com', port=443): "
+            "Read timed out. (read timeout=5.0)"
+        )
+        # 主 API session：create_workspace（以及后续 add_admin_members）应答成功。
+        create_session = MagicMock()
+        create_response = MagicMock()
+        create_response.status_code = 200
+        create_response.json.return_value = {
+            "success": True,
+            "data": {"workspaceId": "WS-CHAIN"},
+        }
+        create_session.request.return_value = create_response
+        client.staff_info_session = staff_session
+        client.session = create_session
+
+        svc = _make_workspace_service(client)
+
+        template_config = {}
+        result = svc.create_workspace_for_bot(
+            staff_id="100000",
+            bot_id="bot_chain",
+            bot_name="ChainBot",
+            template_config=template_config,
+        )
+
+        # 串联结果：建空间成功且空间号写入 template_config
+        assert result == "WS-CHAIN"
+        assert template_config["dima_space_id"] == "WS-CHAIN"
+
+        # 串联链第一段：真实 query 调用带显式 (connect, read) 短超时（fail-fast）
+        staff_session.request.assert_called_once()
+        staff_kwargs = staff_session.request.call_args[1]
+        assert staff_kwargs["timeout"] == (5.0, 5.0)
+        assert staff_kwargs["url"] == "https://aixcore.teamclaw.com/api/staffInfo/queryEmpInfo"
+
+        # 串联链第二段：create 请求体回落到默认部门 52146
+        create_kwargs = create_session.request.call_args_list[0][1]
+        create_payload = json.loads(create_kwargs["data"])
+        assert create_payload["departmentId"] == _DEFAULT_DEPARTMENT_ID
+        assert create_payload["name"] == "ChainBot_bot_chain"
