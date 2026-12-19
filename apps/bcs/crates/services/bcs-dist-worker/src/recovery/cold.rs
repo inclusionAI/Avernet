@@ -133,21 +133,14 @@ impl WorkerRuntime {
         let count = limit
             .min(state.cold.queue.len())
             .min(self.config.max_acquires_per_tick);
+        if count < limit && count < state.cold.queue.len() {
+            self.cold_ready.notify_one();
+        }
         Ok(state.cold.queue.drain(..count).collect())
     }
 
-    fn cold_limit(&self) -> Result<usize, RuntimeError> {
-        let budget = self
-            .scan_budget
-            .lock()
-            .map_err(|_| err("scan_budget_poisoned"))?;
-        Ok(budget
-            .as_ref()
-            .map_or(1, |budget| budget.profile().io_slots))
-    }
-
     pub(crate) async fn drive_cold_batch(&self) -> Result<(), RuntimeError> {
-        let batch = self.cold_batch(self.cold_limit()?)?;
+        let batch = self.cold_batch(self.cold_slots.available_permits())?;
         let mut jobs = batch
             .into_iter()
             .map(|hint| self.process_cold(hint))
@@ -165,16 +158,15 @@ impl WorkerRuntime {
         if !self.inbox.supports_sid_wakes() {
             return std::future::pending().await;
         }
-        let limit = self.cold_limit()?;
         let mut jobs = FuturesUnordered::new();
         let mut processed = 0;
         while !*stop.borrow() {
-            for hint in self.cold_batch(limit - jobs.len())? {
+            for hint in self.cold_batch(COLD_WAKE_CONCURRENCY - jobs.len())? {
                 jobs.push(self.process_cold(hint));
             }
             tokio::select! {
                 changed = stop.changed() => if changed.is_err() { break },
-                _ = self.cold_ready.notified(), if jobs.len() < limit => {},
+                _ = self.cold_ready.notified(), if jobs.len() < COLD_WAKE_CONCURRENCY => {},
                 Some(result) = jobs.next(), if !jobs.is_empty() => {
                     result?;
                     processed += 1;

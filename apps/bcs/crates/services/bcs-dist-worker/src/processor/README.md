@@ -87,8 +87,9 @@ The wake mailbox is bounded and deduplicated by SID; missed hints are repaired
 by the fair durable active scan, including already-resident Sessions. The
 [event loop](events.rs) submits cold hints to the Runtime's bounded
 [FIFO](../recovery/cold.rs) without holding the processor lock across their
-storage reads. The supervised loop admits new visits as IO slots become free.
-Manual `WorkerProcessor::tick` drives one bounded batch after the hot turn.
+storage reads. The supervised loop and manual `WorkerProcessor::tick` share
+16 cold-wake permits per Runtime, independent of hot-turn concurrency.
+Manual ticks drive one bounded batch after the hot turn.
 A cold name without work does not take a Slot. Under pressure the Processor
 rechecks capacity and the candidate claim before selecting at most one
 waiting Slot per turn. An actionable cold SID
@@ -112,7 +113,9 @@ Takeover enumeration, acquisition and Dispatch supervision must share one
 `ScanBudgetPort` profile/identity: default pool 32, scan IO at most 8 and at most
 one quarter of the pool, 1,000 log items/second, 200 Session checks/second, burst
 128. Each scan class retains a quarter; only the fourth quarter is shared.
-Acquisition cannot bypass this quota. These are limits, not measured production
+All acquisitions consume the Discovery Session rate quota. Scans, retries and
+diagnostics take scan IO permits; a targeted wake holds its own permit through
+probe, acquisition and observation. These are limits, not measured production
 capacity. Takeover discovers Sessions from the durable active index, not from
 an admission journal.
 

@@ -239,9 +239,12 @@ session limit against the store's advertised local capacity (if supplied).
 The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
 Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
 Quiet historical names neither acquire a Slot nor write a Session. The
-[cold-wake loop](src/recovery/cold.rs) can process a different SID while a scan
-is in flight. It shares Discovery IO and rate grants with recovery, so exhausted
-budgets can still defer a wake. A busy scan mutex no longer schedules a retry.
+[cold-wake loop](src/recovery/cold.rs) admits up to 16 targeted visits per
+Runtime, refilling when any visit finishes. These visits share the Discovery
+rate budget with recovery but use separate concurrency permits. Neither a busy
+scan mutex nor occupied scan permits schedule a wake retry. Rate exhaustion
+and actual store failures still back off. This limit does not enlarge the
+connection pool or the Inbox provider's per-operation IO limits.
 Pages advance even at capacity. Future cold
 deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
 for rechecking. Timer/retry overflow falls back to the existing paginated index.

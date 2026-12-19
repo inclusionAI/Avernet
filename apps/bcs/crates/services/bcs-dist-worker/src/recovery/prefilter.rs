@@ -35,10 +35,12 @@ impl WorkerRuntime {
         &self,
         hint: &flight::Hint,
     ) -> Result<bool, RuntimeError> {
+        let slot = self.cold_slots.clone().acquire_owned().await
+            .map_err(|_| err("cold_wake_closed"))?;
         let Some(visit) = self.begin_visit(&hint.sid, &hint.claim, VisitKind::Wake)? else {
             return Ok(false);
         };
-        let Some(permit) = self.begin_session_scan()? else {
+        let Some(permit) = self.begin_session_visit(Some(slot))? else {
             self.retry_later(&visit, RetryReason::Budget, self.config.check_interval)?;
             return Ok(false);
         };

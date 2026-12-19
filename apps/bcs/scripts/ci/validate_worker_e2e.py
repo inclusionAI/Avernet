@@ -5,6 +5,7 @@ import sys
 
 
 REQUIRED_CHECKS = {
+    'live_cold_wakes_under_scan_and_session_pressure',
     'direct_admission_stream_and_reply',
     'direct_confirmed_cancel_preserves_context',
     'direct_mixed_parts_survive_blob_and_final_status',

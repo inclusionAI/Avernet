@@ -344,7 +344,7 @@ async fn diagnosis_and_recovery_cannot_release_the_same_reservation_twice() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn exhausted_permit_defers_only_the_candidate_and_cancellation_returns_it() {
+async fn cold_wakes_share_the_discovery_rate_but_not_scan_slots() {
     let world = World::new();
     let worker = world.worker("budget").await;
     warm(std::slice::from_ref(&worker)).await;
@@ -356,6 +356,8 @@ async fn exhausted_permit_defers_only_the_candidate_and_cancellation_returns_it(
         .unwrap(),
     );
     *worker.scan_budget.lock().unwrap() = Some(budget.clone());
+    let scan = worker.begin_session_scan().unwrap().unwrap();
+    assert!(worker.begin_session_scan().unwrap().is_none());
     let first = sid();
     let other = Sid("s0042.budget".into());
     world.pending(&first).await;
@@ -364,6 +366,8 @@ async fn exhausted_permit_defers_only_the_candidate_and_cancellation_returns_it(
     let mut slow = Box::pin(worker.wake_for_test(ShardId(42), &first));
     assert!(futures::poll!(&mut slow).is_pending());
     assert_eq!(budget.io_in_use(), Some(1));
+    assert_eq!(worker.cold_slots.available_permits(), 15);
+    assert!(budget.claim(ScanClass::Discovery, 0, 62).unwrap());
     assert!(!worker.wake_for_test(ShardId(42), &other).await.unwrap());
     assert_eq!(
         worker.state().unwrap().retries[&other].reason,
@@ -371,9 +375,10 @@ async fn exhausted_permit_defers_only_the_candidate_and_cancellation_returns_it(
     );
     assert_eq!(world.data.probes.lock().unwrap().len(), 1);
     drop(slow);
-    assert_eq!(budget.io_in_use(), Some(0));
+    assert_eq!(worker.cold_slots.available_permits(), 16);
+    assert_eq!(budget.io_in_use(), Some(1));
+    drop(scan);
     assert_eq!(worker.state().unwrap().cold.in_progress(), 0);
-    assert!(budget.claim(ScanClass::Discovery, 0, 63).unwrap());
     assert!(!worker.wake_for_test(ShardId(42), &first).await.unwrap());
     assert_eq!(budget.io_in_use(), Some(0));
     assert_eq!(world.data.probes.lock().unwrap().len(), 1);
@@ -381,6 +386,62 @@ async fn exhausted_permit_defers_only_the_candidate_and_cancellation_returns_it(
     worker.resolve_acquisitions().await.unwrap();
     assert_eq!(worker.acquired_sessions().unwrap().len(), 2);
     assert_eq!(budget.io_in_use(), Some(0));
+}
+
+#[tokio::test(start_paused = true)]
+async fn sixteen_cold_acquisitions_share_a_runtime_and_refill_one_slot_at_a_time() {
+    let world = World::new();
+    world.data.sid_wakes.store(true, Ordering::SeqCst);
+    let worker = world.worker_with_capacity("burst", 32).await;
+    warm(std::slice::from_ref(&worker)).await;
+    let budget = Arc::new(
+        SharedScanBudget::new(ScanBudgetConfig {
+            pool_size: 8,
+            io_slots: 2,
+            ..Default::default()
+        })
+        .unwrap(),
+    );
+    *worker.scan_budget.lock().unwrap() = Some(budget.clone());
+    let _scans = [budget.try_io().unwrap(), budget.try_io().unwrap()];
+    let (stop, receiver) = tokio::sync::watch::channel(false);
+    let pause = &world.sessions.pause_acquire;
+    let exercise = async {
+        for index in 0..17 {
+            let target = Sid(format!("s0042.cold-{index}"));
+            world.pending(&target).await;
+            *pause.sid.lock().unwrap() = Some(target.clone());
+            worker
+                .enqueue_cold(ShardId(42), target, Instant::now())
+                .unwrap();
+            if index < 16 {
+                pause.entered.notified().await;
+            }
+        }
+        worker.drive_cold_batch().await.unwrap();
+        assert_eq!(worker.state().unwrap().cold.queue.len(), 1);
+        assert_eq!(world.sessions.acquire_calls.lock().unwrap().len(), 16);
+        assert_eq!(worker.cold_slots.available_permits(), 0);
+        pause.resume.notify_one();
+        pause.entered.notified().await;
+        assert_eq!(worker.acquired_sessions().unwrap().len(), 1);
+        assert_eq!(worker.state().unwrap().cold.in_progress(), 16);
+        assert!(worker.state().unwrap().retries.is_empty());
+        pause.resume.notify_waiters();
+        while worker.acquired_sessions().unwrap().len() < 17 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        stop.send(true).unwrap();
+    };
+    let (result, ()) = timeout(Duration::from_millis(100), async {
+        tokio::join!(worker.run_cold_wakes(receiver), exercise)
+    })
+    .await
+    .unwrap();
+    result.unwrap();
+    assert_eq!(worker.cold_slots.available_permits(), 16);
+    assert_eq!(world.data.probes.lock().unwrap().len(), 17);
+    assert_eq!(world.sessions.acquire_calls.lock().unwrap().len(), 17);
 }
 
 #[tokio::test(start_paused = true)]
