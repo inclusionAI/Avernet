@@ -10,6 +10,7 @@ import { CompletionPersistenceError, CompletionRejectedError, persistBeforePubli
 import { loadRunningSnapshot, withFlowScan } from "./recovery/scan.js";
 import { resolveFlowTimeoutPolicy, freezeFlowTimeoutMinutes } from "./recovery/flow-timeout.js";
 import { approvalCardWaitId, assertApprovalCardBinding, type ApprovalCallbackContext } from "./card/approval-card-binding.js";
+import { shouldPersistRunLog } from "./run-archive/run-log-policy.js";
 import { existsSync, readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { homedir } from "node:os";
@@ -1051,6 +1052,13 @@ export function setRunLogUploader(uploader: typeof _runLogUploader): void {
  * 同步操作，不阻塞，不抛异常。上报过程完全不影响工作流执行。
  */
 export function enqueueRunLog(entry: RunLogInsert): void {
+  // Sampling gate: high-frequency routine info logs (node start, HTTP callback
+  // dispatch, workflow start) are dropped before they reach the memory queue.
+  // warn/error and critical lifecycle/terminal messages always pass through;
+  // TASKGUARD_RUN_LOG_VERBOSE=1 restores the legacy full-volume behavior.
+  if (!shouldPersistRunLog(entry)) {
+    return;
+  }
   if (!_runLogUploader) {
     if (!_runLogUploaderWarningEmitted) {
       _runLogUploaderWarningEmitted = true;
