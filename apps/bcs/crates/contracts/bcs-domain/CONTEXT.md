@@ -10,7 +10,8 @@ Caller subject reference tags are runtime-only Rust types, not serialized wire o
 
 ## Chat gateway destinations
 
-[A2A routing policy](src/a2a.rs) maps a matching Card interface to a canonical
+[A2A routing policy](src/a2a.rs) accepts an explicit HTTP or HTTPS origin
+and maps a Card interface with the same scheme, host and port to a canonical
 per-Bot URL or a shared RPC URL with a Bot tenant. `ChatGatewayConfig::accepts_interface`
 checks frozen destinations against the current configuration. See
 [chat gateway routing](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)

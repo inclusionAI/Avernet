@@ -67,6 +67,6 @@ async fn progress_version_upgrade_preserves_existing_terminal_checkpoints() -> D
         ))
         .await?;
     assert_eq!(db_get_column::<i64>(&version[0], "progress_version")?, 0);
-    assert_eq!(current_sqlite_version(&db, true).await?, Some(49));
+    assert_eq!(current_sqlite_version(&db, true).await?, Some(sqlite_target_version()));
     Ok(())
 }

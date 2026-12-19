@@ -7,6 +7,7 @@ from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
+from .task_validation import validate_task_transition, validate_finish_evidence
 from .program import digest
 from .proposals import validate_stage_proposal
 from .interpreter import tick, new_task, reserve_dispatch, relay_budget, FINAL
@@ -118,6 +119,10 @@ def command(
         if receipt["fingerprint"] != fingerprint:
             raise Conflict("task command receipt conflict")
         return receipt["result"]
+    if current:
+        validate_task_transition(state, task, stage, event)
+        if event == "propose_finish":
+            validate_finish_evidence(payload)
     if not current:
         result = {"accepted": False, "late": True}
         state.journal.append(
@@ -196,12 +201,16 @@ def command(
             or task["status"] != "RUNNING"
             or dispatch["status"] not in {"RUNNING", "SENDING"}
         ):
-            raise Invalid("blocked report requires an active execution and bounded reason")
+            raise Invalid(
+                "blocked report requires an active execution and bounded reason"
+            )
         if (
             task["spec"]["stage_mode"] == "group"
             and actor.actor.principal_id != task["spec"]["roster"][0]
         ):
-            raise Forbidden("only frozen group coordinator may report blocked execution")
+            raise Forbidden(
+                "only frozen group coordinator may report blocked execution"
+            )
         task["revision"] += 1
         task["status"] = stage["status"] = "RUN_BLOCKED"
         stage["error_msg"] = reason
@@ -307,6 +316,20 @@ def intervene(state, rollout_id, request_id, instruction, actor):
         raise Invalid("unknown interaction command fields")
     if kind not in {"rollout", "stage", "stop", "noop"}:
         raise Invalid("invalid typed interaction command")
+    if "task_recruitment" in state.snapshot:
+        if kind == "rollout":
+            raise Invalid("scoped recruitment does not support whole rollout replacement")
+        # Trusted ingress cannot distinguish automatic from manual revisions.
+        # Count accepted revisions only, after the idempotent replay check.
+        if kind == "stage" and (
+            state.collet["stopped"]
+            or any(
+                isinstance(receipt.get("result"), dict)
+                and receipt["result"].get("type") == "RE_DO"
+                for receipt in state.receipts.values()
+            )
+        ):
+            raise Invalid("task revision is unavailable or exhausted")
     if kind in {"rollout", "stage"} and (
         type(instruction.get("objective")) is not str
         or not instruction["objective"].strip()

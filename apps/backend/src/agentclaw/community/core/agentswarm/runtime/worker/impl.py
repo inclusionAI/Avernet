@@ -10,13 +10,14 @@ import random
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from agentclaw.community.core.agentswarm.domain import models as dm
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 
 from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.runtime.handler import SwarmRunHandler
+from agentclaw.community.plugin_api.agentswarm.bridges import RunBridgeProtocol
 from agentclaw.community.core.agentswarm.runtime.offload import run_blocking
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.cache import (
@@ -33,6 +34,20 @@ _ABORT_JOIN_MAX_SECONDS = 5.0
 # 4.1 sweep page size: one maintenance pass pages RUNNING runs in
 # bounded chunks so a large fleet never holds one oversized session.
 _SWEEP_PAGE_SIZE = 100
+
+
+class _NoRunBridges:
+    """The seam for callers that have no transport: do nothing, loudly enough
+    to be swappable but quiet enough not to spam a test run."""
+
+    def open(self, run_id: str, max_workers: int) -> None:
+        return None
+
+    def close(self, run_id: str) -> None:
+        return None
+
+
+_NO_RUN_BRIDGES = _NoRunBridges()
 
 # 4.1/4.2: dispatch statuses the claim/reclaim predicates can never match —
 # a RUNNING run whose row sits here (or has no row at all) is a queue
@@ -104,7 +119,15 @@ class AgentSwarmWorker(LifecycleBase):
         guard_repo: Any = None,
         attempt_repo: Any = None,
         cache: CachePlugin | None = None,
+        handler_factory: Callable[[], SwarmRunHandler] | None = None,
+        run_bridges: RunBridgeProtocol | None = None,
     ) -> None:
+        # handler_factory builds a handler bound to a FRESH runtime, so each run
+        # gets its own work queue, upstream breaker and claim epoch. Without it
+        # every run shares one runtime: a burst inside one run trips the shared
+        # breaker and sheds another run's agents, and the pod is capped at one
+        # run's ``max_width`` no matter how many runs are waiting. ``handler``
+        # stays for embedded uses and tests that inject a single one.
         # run_repo/guard_repo host the maintenance reaper (async-run-and-
         # -resume 4.1). None keeps the pre-reaper constructor surface working
         # for embedded uses that opt out of the sweep — the DI composition
@@ -114,11 +137,32 @@ class AgentSwarmWorker(LifecycleBase):
         # through a distributed lock; None sweeps unlocked.
         self._config = config
         self._handler = handler
+        self._handler_factory = handler_factory
+        # Per-run handlers, each wrapped around its own runtime. Keyed by
+        # run_id and released when the run's slice ends, so the map only ever
+        # holds the runs this worker is executing right now.
+        self._run_handlers: dict[str, SwarmRunHandler] = {}
+        # Dispatch coroutines running in the background. run_once no longer
+        # awaits them (see run_once), so drain has to: these are the slices
+        # whose leases the pod still holds.
+        self._dispatch_tasks: set[asyncio.Task] = set()
+        # Dispatches this worker runs at once. Runs share no execution state —
+        # each has its own runtime — so overlapping them is safe; the bound
+        # only stops one poll tick from opening unbounded work on a pod.
+        # Distinct from ``tenant_limits.max_concurrent_runs``, which is
+        # admission control and counts runs, not dispatches.
+        orchestration = getattr(config, "orchestration", None)
+        self._max_concurrent_runs = max(
+            1, int(getattr(orchestration, "worker_concurrency", 8) or 8))
         self._dispatch_repo = dispatch_repo
         self._run_repo = run_repo
         self._guard_repo = guard_repo
         self._attempt_repo = attempt_repo
         self._cache = cache
+        #: Per-run chat/platform pools, opened around each slice. Defaults to
+        #: the no-op seam so an embedded worker (and every test that does not
+        #: care about pools) runs without one.
+        self._run_bridges = run_bridges or _NO_RUN_BRIDGES
         self._worker_id = uuid.uuid4().hex[:16]
         self._running = False
         self._task: asyncio.Task | None = None
@@ -217,7 +261,7 @@ class AgentSwarmWorker(LifecycleBase):
             )
             if pending:
                 for run_id in self._inflight_snapshot():
-                    self._handler.set_slice_lost(True, run_id)
+                    self._live_handler(run_id).set_slice_lost(True, run_id)
                 abort_join = min(grace, _ABORT_JOIN_MAX_SECONDS)
                 _, still_pending = await asyncio.wait(
                     {loop_task}, timeout=max(0.0, abort_join),
@@ -234,6 +278,11 @@ class AgentSwarmWorker(LifecycleBase):
                         pass
             if loop_task.done():
                 self._consume(loop_task)
+        # Background dispatch tasks hold the pod's leases: the poll loop no
+        # longer awaits them, so drain must. Same ladder as the loop task —
+        # grace to finish, cooperative slice_lost to unwind, then cancel.
+        await self._await_dispatch_tasks(
+            grace=self._config.drain.grace_seconds)
         if self._heartbeat_task is not None:
             self._heartbeat_task.cancel()
             try:
@@ -264,40 +313,77 @@ class AgentSwarmWorker(LifecycleBase):
             pass
 
     async def run_once(self) -> int:
+        """Claim what is due and hand it off; return without waiting.
+
+        Awaiting the claimed dispatches here serialised the pod ACROSS polls as
+        well as within one: the poll loop could not start its next tick until
+        every slice of the previous tick had finished, so a run that became
+        ready one second later waited for the whole previous batch — and two
+        runs never overlapped no matter how wide the executor was.
+
+        Now the claim hands each dispatch to a background task and returns. The
+        loop ticks again on schedule and picks up whatever became ready since,
+        so slices genuinely overlap. Each run keeps its own runtime (see
+        _handler_for), so overlapping runs share no execution state.
+
+        Concurrency stays bounded: a dispatch is only claimed while fewer than
+        ``worker_concurrency`` background slices are live, so the pod cannot
+        accumulate unbounded work however fast dispatches arrive.
+        """
         lease = self._config.orchestration.lease_seconds
-        batch = self._config.orchestration.batch_size
+        live = len(self._dispatch_tasks)
+        headroom = self._max_concurrent_runs - live
+        if headroom <= 0:
+            return 0
+        batch = min(self._config.orchestration.batch_size, headroom)
         reclaimed = await asyncio.to_thread(
             self._dispatch_repo.reclaim_batch, self._worker_id, batch * 2, lease
         )
-        processed = 0
-        for dispatch in reclaimed:
-            await self._run_dispatch(dispatch, reclaimed=True)
-            processed += 1
         claimed = await asyncio.to_thread(
             self._dispatch_repo.claim_batch, self._worker_id, None, batch, lease
         )
-        for dispatch in claimed:
-            await self._run_dispatch(dispatch, reclaimed=False)
-            processed += 1
-        return processed
+        queued = [
+            (d, True) for d in reclaimed
+        ] + [
+            (d, False) for d in claimed
+        ]
+        if not queued:
+            return 0
+        for dispatch, is_reclaim in queued:
+            task = asyncio.create_task(
+                self._run_dispatch(dispatch, reclaimed=is_reclaim))
+            self._dispatch_tasks.add(task)
+            task.add_done_callback(self._dispatch_tasks.discard)
+        return len(queued)
 
     async def _run_dispatch(self, dispatch: dict, *, reclaimed: bool) -> None:
         run_id = dispatch["run_id"]
         tenant = dispatch["tenant"]
         epoch = dispatch["claim_epoch"]
         cancel = dispatch.get("cancel_requested", False)
+        # One handler — and therefore one runtime — per run. The runtime owns
+        # the work queue, the upstream breaker and the claim epoch; sharing it
+        # across runs let one run's burst trip another run's agents.
+        handler = self._handler_for(run_id)
         if reclaimed and dispatch.get("reclaims", 0) > self._config.orchestration.reclaim_max:
             # D40 circuit breaker: reclaim_max no-progress reclaims -> STUCK.
             await asyncio.to_thread(
-                self._handler.force_stuck,
+                handler.force_stuck,
                 run_id, tenant, epoch,
                 f"reclaim circuit breaker: {dispatch['reclaims']} no-progress reclaims",
                 self._worker_id,
             )
+            self._release_handler(run_id)
             return
         self._mark_inflight(run_id, dispatch)
+        # Open this run's own chat/platform pools for the slice, and close them
+        # when it ends. Per run, because a chat leg can hold a thread for
+        # bot_chat_timeout_seconds: on a shared pool one run's chats occupy
+        # every thread and starve another run's creation.
+        self._run_bridges.open(
+            run_id, self._config.orchestration.max_width)
         try:
-            outcome = await self._handler.handle_slice(
+            outcome = await handler.handle_slice(
                     run_id, tenant, epoch, cancel, worker_id=self._worker_id,
                 )
             logger.info(
@@ -306,7 +392,7 @@ class AgentSwarmWorker(LifecycleBase):
         except Exception as exc:
             logger.exception("[agentswarm][worker] run=%s error=%s", run_id, exc)
             fenced = await asyncio.to_thread(
-                self._handler.force_fail,
+                handler.force_fail,
                 run_id, tenant, epoch, str(exc), self._worker_id,
             )
             if not fenced:
@@ -316,6 +402,65 @@ class AgentSwarmWorker(LifecycleBase):
                 )
         finally:
             self._clear_inflight(run_id)
+            # The slice is over: drop the handler so its runtime — and the
+            # consumers it started — go with it, and close the pools the
+            # subagents were using.
+            self._release_handler(run_id)
+            self._run_bridges.close(run_id)
+
+    def _live_handler(self, run_id: str) -> SwarmRunHandler:
+        """The handler driving ``run_id`` right now, or the injected fallback.
+
+        Used by the out-of-band paths (lease lost, drain abort) which must not
+        *create* a handler for a run the worker is not executing: creating one
+        would spin up a runtime and its consumers for nothing.
+        """
+        if self._handler_factory is None:
+            return self._handler
+        return self._run_handlers.get(run_id) or self._handler
+
+    async def _await_dispatch_tasks(self, grace: float) -> None:
+        """Drain the background dispatch tasks before the pod leaves."""
+        pending = set(self._dispatch_tasks)
+        if not pending:
+            return
+        _, still = await asyncio.wait(pending, timeout=max(0.0, grace))
+        if not still:
+            return
+        for run_id in self._inflight_snapshot():
+            self._live_handler(run_id).set_slice_lost(True, run_id)
+        _, still = await asyncio.wait(
+            still, timeout=min(grace, _ABORT_JOIN_MAX_SECONDS))
+        if still:
+            logger.warning(
+                "[agentswarm][worker] drain cancelling %d dispatch task(s)",
+                len(still))
+            for task in still:
+                task.cancel()
+            await asyncio.gather(*still, return_exceptions=True)
+
+    def _handler_for(self, run_id: str) -> SwarmRunHandler:
+        """The handler bound to this run's own runtime.
+
+        Falls back to the injected handler when no factory was supplied
+        (embedded uses and tests), which preserves the pre-isolation shape.
+        """
+        if self._handler_factory is None:
+            return self._handler
+        handler = self._run_handlers.get(run_id)
+        if handler is None:
+            handler = self._handler_factory()
+            self._run_handlers[run_id] = handler
+        return handler
+
+    def _release_handler(self, run_id: str) -> None:
+        """Drop the run's handler once its slice is over.
+
+        The handler owns the runtime that started this slice's consumers, so
+        releasing it here is what keeps the map bounded: a worker only holds
+        handlers for the runs it is executing.
+        """
+        self._run_handlers.pop(run_id, None)
 
     def _mark_inflight(self, run_id: str, dispatch: dict) -> None:
         with self._inflight_lock:
@@ -353,7 +498,7 @@ class AgentSwarmWorker(LifecycleBase):
             pass
 
     def _on_lease_lost(self, run_id: str) -> None:
-        self._handler.set_slice_lost(True, run_id)
+        self._live_handler(run_id).set_slice_lost(True, run_id)
         self._clear_inflight(run_id)
 
     def _lease_renewal_loop(self) -> None:
@@ -716,6 +861,8 @@ class AgentSwarmWorker(LifecycleBase):
         # The run is now terminal and will never be claimed again, so its
         # personas must be torn down HERE — the slice's terminal paths never
         # run for a run aged off by the reaper.
+        # Repo-only teardown: see the note in the terminal-sweep loop above —
+        # this must not build a per-run runtime for a run being reaped.
         await run_blocking(
             self._handler.ensure_run_cleanup, run.run_id, run.tenant,
         )

@@ -42,7 +42,6 @@ async fn a_mixed_page_times_only_live_rows_at_the_same_read_boundary() {
     let feed = StoreTaskFeed::new(TaskFeedStores {
         documents: ports.model.clone(),
         streams: ports.stream.clone(),
-        index: ports.model.clone(),
         blobs: ports.blobs.clone(),
         results: ports.results.clone(),
     }, Arc::new(bcs_dist_projection::OutputProjectionService), common::layout(), Default::default()).unwrap();

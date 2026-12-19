@@ -19,20 +19,6 @@ pub(crate) fn state(status: TaskStatus) -> TaskState {
     }
 }
 
-pub(crate) fn status_filter(state: &TaskState) -> Option<TaskStatus> {
-    Some(match state {
-        TaskState::Unspecified => return None,
-        TaskState::Submitted => TaskStatus::Submitted,
-        TaskState::Working => TaskStatus::Working,
-        TaskState::InputRequired => TaskStatus::InputRequired,
-        TaskState::AuthRequired => TaskStatus::AuthRequired,
-        TaskState::Completed => TaskStatus::Completed,
-        TaskState::Failed => TaskStatus::Failed,
-        TaskState::Canceled => TaskStatus::Canceled,
-        TaskState::Rejected => TaskStatus::Rejected,
-    })
-}
-
 fn terminal(status: TerminalStatus) -> TaskState {
     match status {
         TerminalStatus::Completed => TaskState::Completed,
@@ -47,19 +33,16 @@ fn terminal(status: TerminalStatus) -> TaskState {
 pub(crate) struct TaskShape {
     /// `Some(n)`: at most the last `n` messages of the history.
     pub history_length: Option<usize>,
-    pub artifacts: bool,
 }
 
 impl TaskShape {
     pub(crate) const FULL: Self = Self {
         history_length: None,
-        artifacts: true,
     };
 
     pub(crate) fn history(length: Option<i32>) -> Self {
         Self {
             history_length: length.map(|n| usize::try_from(n).unwrap_or(0)),
-            artifacts: true,
         }
     }
 }
@@ -81,7 +64,7 @@ pub(crate) fn task(view: &TaskView, shape: TaskShape) -> Task {
             message: interaction_prompt(&view.sid, &view.tid, &view.content.interactions).or(display.status_message),
             timestamp: None,
         },
-        artifacts: display.artifacts.filter(|_| shape.artifacts),
+        artifacts: display.artifacts,
         history,
         metadata: None,
     }

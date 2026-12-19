@@ -1,14 +1,18 @@
+import os
 from pathlib import Path
 
 import pytest
 
+from avernet_e2e.golden import marker_elf
 from avernet_e2e.marker import e2e_case
 
 
 @pytest.fixture
-def cli_tool_executable(sim_api, baseline, e2e_recorder):
-    # Check that this is a Simulator run before requiring its binary fixture.
-    path = Path(baseline("SIM_TEST_CLI_TOOL_ELF"))
+def cli_tool_executable(sim_api, e2e_recorder):
+    override = os.getenv("SIM_TEST_CLI_TOOL_ELF")
+    if not override:
+        return marker_elf("e2e-cli-" + sim_api.run_id)
+    path = Path(override)
     try:
         return path.read_bytes()
     except OSError as exc:

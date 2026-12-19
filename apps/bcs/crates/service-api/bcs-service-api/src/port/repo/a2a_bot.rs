@@ -63,9 +63,6 @@ pub trait A2aBotRepoPort: Send + Sync {
     async fn discovery_cards(&self, bot_uuids: &[String], query: Option<&str>, skills: &[String])
         -> ServiceResult<std::collections::BTreeMap<String, Option<serde_json::Value>>>;
     async fn get(&self, bot_uuid: &str) -> ServiceResult<Option<A2aBotRecord>>;
-    /// Up to 256 requested IDs. Absent rows are non-A2A; invalid A2A rows
-    /// remain present with ready=false so callers cannot fall back to webhook.
-    async fn availability_many(&self, bot_uuids: &[String]) -> ServiceResult<Vec<A2aBotAvailability>>;
     /// Replace all configuration atomically on an existing, active Provider Bot.
     /// revision must be expected_revision + 1. False means stale/absent binding.
     async fn compare_and_set_with_visibility(&self,record:&A2aBotRecord,expected:u64,visibility:Option<A2aRegistrationVisibility>)->ServiceResult<bool> {

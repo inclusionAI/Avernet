@@ -18,32 +18,12 @@ from sqlalchemy import case, func, or_, select
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.logger import get_logger
 
+from ._errors import is_lock_wait_timeout
 from ._orm_model import DistributedLockModel
 from ._protocol import DistributedLockRepository
 from ._record import LockRecord
 
 log = get_logger("orm")
-
-
-def _is_lock_wait_timeout(exc: Exception) -> bool:
-    """Return True for OceanBase/MySQL-compatible lock wait timeouts."""
-    from sqlalchemy.exc import DatabaseError as SADatabaseError
-
-    if not isinstance(exc, SADatabaseError):
-        return False
-
-    orig = getattr(exc, "orig", None)
-    errno = getattr(orig, "errno", None)
-    if errno == 1205:
-        return True
-
-    msg = str(orig or exc).lower()
-    args = getattr(orig, "args", ())
-    return (
-        "lock wait timeout" in msg
-        or "lock wait timeout" in " ".join(str(arg).lower() for arg in args)
-        or any(arg == 1205 or str(arg) == "1205" for arg in args)
-    )
 
 
 class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository):
@@ -75,8 +55,8 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
         lock_name: str,
         expire_time: datetime,
     ) -> int:
-        log.info("update_expire_time: lock_name=%s", lock_name)
         """Update lock expire time (for renewal)."""
+        log.info("update_expire_time: lock_name=%s", lock_name)
         from sqlalchemy import func
 
         result = (
@@ -95,12 +75,32 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
         return result
 
     @with_orm_session
-    def delete_lock(self, lock_name: str) -> bool:
-        log.info("delete_lock: lock_name=%s", lock_name)
-        """Delete a lock record."""
+    def delete_lock(
+        self,
+        lock_name: str,
+        *,
+        expected_holder: str | None = None,
+    ) -> bool:
+        """Delete a lock record, optionally guarded by the owning holder.
+
+        With ``expected_holder`` the DELETE only matches rows whose
+        ``lock_holder`` equals it: when the row has been taken over by another
+        holder (e.g. it expired and was re-acquired while the previous owner
+        was still running), the delete is a no-op and returns ``False``
+        instead of deleting the new holder's row. ``expected_holder=None``
+        keeps the holder-blind semantics used by admin ``force_unlock``.
+        """
+        log.info(
+            "delete_lock: lock_name=%s expected_holder=%s",
+            lock_name,
+            expected_holder,
+        )
+        conditions = [DistributedLockModel.lock_name == lock_name]
+        if expected_holder is not None:
+            conditions.append(DistributedLockModel.lock_holder == expected_holder)
         result = (
             self._session.query(DistributedLockModel)
-            .filter(DistributedLockModel.lock_name == lock_name)
+            .filter(*conditions)
             .delete(synchronize_session=False)
         )
         result = int(result) > 0
@@ -331,7 +331,7 @@ class OrmDistributedLockRepository(OrmConnectionMixin, DistributedLockRepository
             return False
 
         except SADatabaseError as exc:
-            if _is_lock_wait_timeout(exc):
+            if is_lock_wait_timeout(exc):
                 self._session.rollback()
                 log.warning(
                     "[distributed-lock:try_acquire_lock] lock wait timeout, treated as contention: lock_name=%s",

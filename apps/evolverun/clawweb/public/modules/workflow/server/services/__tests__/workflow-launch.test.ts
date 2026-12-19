@@ -3,8 +3,11 @@ import { createHash } from 'node:crypto';
 import Database from 'better-sqlite3';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db';
+import { mysqlDialect } from '@avernet/clawweb-shared/server/db/dialect';
 import { WorkflowLaunchError, type LaunchInput, type LaunchReceipt, type WorkflowLaunchHost } from '../../contracts/workflow-launch.js';
 import { WorkflowLaunchService } from '../workflow-launch.js';
+import { resolveWorkflowLaunchCommit } from '../workflow-launch-commit.js';
+import { recordWorkflowPublication } from '../workflow-publication-evidence.js';
 
 const input = { workflowId: 'invoice', launchKey: 'private-launch-key', requestHash: '1'.repeat(64) };
 const identity = { tenantId: 'tenant-a', botId: 'bot-a', ownerId: 'owner-a', env: 'prod' };
@@ -66,7 +69,7 @@ const stored = () => db.query<{ descriptor_json: string; flow_id: string | null;
 const grantUpdate = (set: string) => db.exec(`UPDATE bot_workflow_permissions SET ${set} WHERE id = 9007199254740993`);
 const historyUpdate = (set: string) => db.exec(`UPDATE workflow_deploy_history SET ${set} WHERE id = 9223372036854775807`);
 
-function mirrorState({ admissionId }: LaunchReceipt) {
+function mirrorState({ admissionId, bindingRevision }: LaunchReceipt) {
   return { workflowId: 'invoice', workflowVersion: 17, runRegistration: 'pending', workflowSnapshot: JSON.parse(specJson),
     workflowAdmission: { admissionId, releaseId, bindingRevision },
     workflowPin: { workflowId: 'invoice', publishedWorkflowId: 'invoice', releaseId, source: 'deploy-history',
@@ -373,6 +376,7 @@ describe('default workflow YAML policy', () => {
     const request = await prepared();
     await grantUpdate("version_mode = 'follow', primary_release_id = NULL, binding_revision = 8");
     expect(await service.prepare(host, input)).toEqual({ kind: 'follow', source: 'configured' });
+    expect(await service.prepare({ ...host, admitFollow: false }, input)).toEqual({ kind: 'follow', source: 'configured' });
     await expect(service.admit(host, request)).rejects.toMatchObject({ status: 409 });
     expect(await stored()).toEqual([]);
   });
@@ -381,5 +385,262 @@ describe('default workflow YAML policy', () => {
     await grantUpdate(unset);
     expect(await service.prepare(host, input)).toEqual({ ...accepted, created: false });
     expect(await service.prepare(host, { ...input, launchKey: 'fresh' })).toEqual({ kind: 'follow', source: 'unconfigured' });
+  });
+});
+
+describe('explicitly disabled follow', () => {
+  // Frozen v1 hashes for the original launch key and a disabled follow of deploy #5.
+  // The same candidate must fail without a receipt and replay with one.
+  const launchHash = '8b313d7be8b4696c57a769c16db8567a94b78091e696559618cbd18ee9a5723d';
+  const candidateHash = '58dca4e0cd57b918977fe94d84598fa9de3cd4ef3d5280532b2c69457ac1757f';
+  const request = { ...input, ...digests, candidateHash };
+
+  beforeEach(async () => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 0, binding_revision = ${bindingRevision}, primary_release_id = NULL`);
+    await db.exec('UPDATE workflow_deploy_history SET is_active = (deploy_number = 5)');
+  });
+
+  it.each([undefined, false, true])('rejects new prepare and admit even with a valid old candidate (admitFollow=%s)', async admitFollow => {
+    const caller = { ...host, admitFollow };
+    await expect(service.prepare(caller, input)).rejects.toMatchObject({ status: 409, code: 'STABLE_BINDING_REQUIRED' });
+    await expect(service.admit(caller, request)).rejects.toMatchObject({ status: 409, code: 'LAUNCH_CANDIDATE_CHANGED' });
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+    expect(await db.query('SELECT flow_id FROM flow_runs')).toEqual([]);
+  });
+
+  it('reads, replays and binds a previously admitted disabled-follow receipt without granting another execution', async () => {
+    const admissionId = '3'.repeat(64);
+    const { specJson, ...publication } = release;
+    const descriptor = { ...identity, ...authority, ...publication, bindingRevision, commit,
+      specHash: createHash('sha256').update(specJson).digest('hex'), candidateHash, ...digests,
+      follow: { bindingEnabled: 0, activeId: releaseId, activeAction: 'deploy', activeDeployNumber: 5, fromDeployNumber: null } };
+    await db.exec(`INSERT INTO workflow_launch_admissions (launch_hash, request_hash, admission_id, descriptor_json)
+      VALUES (?, ?, ?, ?)`, [launchHash, input.requestHash, admissionId, JSON.stringify(descriptor)]);
+    const pending: LaunchReceipt = { kind: 'admitted', created: false, admissionId, releaseId, bindingRevision, flowId: null };
+    expect(await service.prepare(host, input)).toEqual(pending);
+    expect(await service.admit(host, request)).toEqual(pending);
+    await mirror(pending);
+    const binding = { ...input, admissionId, flowId };
+    const bound = { ...pending, flowId };
+    expect(await service.bind(host, binding)).toEqual(bound);
+    expect(await service.bind(host, binding)).toEqual(bound);
+    expect(await service.prepare(host, input)).toEqual(bound);
+    expect(await service.admit(host, request)).toEqual(bound);
+    expect(host.authorizeNew).not.toHaveBeenCalled();
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([{ admission_id: admissionId, descriptor_json: JSON.stringify(descriptor), flow_id: flowId }]);
+  });
+});
+
+describe('durable follow admissions', () => {
+  const active = { ...release, releaseId: '9223372036854775806', deployNumber: 6, version: 18, tagName: 'deploy/invoice/#6' };
+  const rollbackId = '9007199254740998';
+  const stale = { status: 409, code: 'LAUNCH_CANDIDATE_CHANGED' };
+  const invalid = { status: 409, code: 'BOUND_RELEASE_INVALID' };
+  beforeEach(async () => {
+    host = { ...host, admitFollow: true };
+    await grantUpdate('binding_enabled = NULL, version_mode = NULL, binding_revision = NULL, primary_release_id = NULL');
+  });
+
+  async function rollback() {
+    await db.exec('UPDATE workflow_deploy_history SET is_active = 0');
+    // The audit number and the immediate rollback source need not identify the original deployment.
+    await db.exec(`INSERT INTO workflow_deploy_history
+      (id, workflow_id, action, pack_id, deploy_number, version, tag_name, from_deploy_number, spec_json, is_active)
+      VALUES (?, 'invoice', 'rollback', 'finance', 7, 17, 'deploy/invoice/#5', 6, ?, 1)`, [rollbackId, specJson]);
+  }
+
+  it.each(['binding_enabled = 0', 'binding_revision = 1', 'primary_release_id = 5', 'previous_release_id = 5',
+    "version_mode = 'follow', binding_enabled = 1", "version_mode = 'follow', binding_enabled = 1, binding_revision = 0",
+    "version_mode = 'lock', binding_enabled = 1, binding_revision = 3"])
+  ('never treats an incomplete grant as unconfigured: %s', async set => {
+    await grantUpdate(set);
+    await expect(service.prepare(host, input)).rejects.toMatchObject({ status: 409 });
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+  });
+
+  it('uses MySQL current reads for the grant, activation and original tag at admission, not at prepare', async () => {
+    await rollback();
+    const grants: string[] = [];
+    const history: string[] = [];
+    host.authorizeReceipt = async tx => {
+      // Capture the MySQL query shape; only the backing in-memory DB omits the lock clause.
+      Object.assign(tx, { dialect: mysqlDialect });
+      const query = tx.query.bind(tx);
+      vi.spyOn(tx, 'query').mockImplementation((sql, params) => {
+        if (sql.includes('FROM bot_workflow_permissions')) grants.push(sql);
+        if (sql.includes('FROM workflow_deploy_history')) history.push(sql);
+        return query(sql.replace(/ FOR UPDATE$/, ''), params);
+      });
+      return true;
+    };
+    const request = await prepared();
+    expect(grants).toEqual([expect.not.stringContaining('FOR UPDATE')]);
+    expect(history).toHaveLength(2);
+    expect(history.join(' ')).not.toContain('FOR UPDATE');
+    grants.length = 0;
+    history.length = 0;
+    expect(await service.admit(host, request)).toMatchObject({ created: true, releaseId });
+    expect(grants).toEqual([expect.stringMatching(/FOR UPDATE$/)]);
+    expect(history).toEqual([expect.stringMatching(/is_active = 1 .*FOR UPDATE$/), expect.stringMatching(/tag_name = \? .*FOR UPDATE$/)]);
+  });
+
+  it('selects the unique active publication per fresh key, never a higher draft or a synthetic grant revision', async () => {
+    await db.exec(`INSERT INTO workflow_specs (workflow_id, pack_id, version, spec_json) VALUES ('invoice', 'finance', 99, '{}')`);
+    await db.exec(`INSERT INTO workflow_deploy_history
+      (id, workflow_id, action, pack_id, deploy_number, version, spec_json, is_active)
+      VALUES (40, 'invoice', 'edit', 'finance', 50, 99, '{}', 0)`);
+    await db.exec(`CREATE TRIGGER forbid_update BEFORE UPDATE ON bot_workflow_permissions BEGIN SELECT RAISE(ABORT, 'no writes'); END`);
+    const candidate = await service.prepare(host, input);
+    expect(candidate).toEqual({ kind: 'candidate', bindingRevision: 'unconfigured', candidateHash: expect.any(String),
+      release: { ...active, commit } });
+    if (candidate.kind !== 'candidate') throw new Error('Expected active release');
+    expect(await stored()).toEqual([]);
+    const request = { ...input, ...digests, candidateHash: candidate.candidateHash };
+    const receipt = await service.admit(host, request);
+    expect(receipt).toMatchObject({ created: true, releaseId: active.releaseId, bindingRevision: 'unconfigured', flowId: null });
+    for (const [i, [tx, row]] of vi.mocked(host.resolveCommit).mock.calls.entries()) {
+      expect(tx).toBe(vi.mocked(host.authorizeNew).mock.calls[i][0]);
+      expect(row).toEqual(active);
+    }
+    expect(host.resolveCommit).toHaveBeenCalledTimes(2);
+    await db.exec('UPDATE workflow_deploy_history SET is_active = (deploy_number = 5)');
+    expect(await service.prepare(host, input)).toEqual({ ...receipt, created: false });
+    expect(await service.prepare(host, { ...input, launchKey: 'next-tick' })).toMatchObject({ kind: 'candidate',
+      bindingRevision: 'unconfigured', release: { ...release, commit } });
+    expect(await db.query(`SELECT binding_enabled, version_mode, binding_revision, primary_release_id
+      FROM bot_workflow_permissions WHERE env = 'prod'`)).toEqual([
+      { binding_enabled: null, version_mode: null, binding_revision: null, primary_release_id: null }]);
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it('attests the original deploy behind a rollback, admits once and binds the frozen receipt after a switch to lock', async () => {
+    await rollback();
+    host.resolveCommit = vi.fn(resolveWorkflowLaunchCommit);
+    await expect(service.prepare(host, input)).rejects.toMatchObject({ code: 'RELEASE_COMMIT_UNAVAILABLE' });
+    await db.transaction(tx => recordWorkflowPublication(tx, { ...release, commit }));
+    const request = await prepared();
+    expect(host.resolveCommit).toHaveBeenLastCalledWith(expect.anything(), release);
+    const results = await Promise.all([service.admit(host, request), new WorkflowLaunchService(db).admit(host, request)]);
+    expect(results.filter(r => r.created)).toHaveLength(1);
+    const winner = results.find(r => r.created)!;
+    expect(winner).toMatchObject({ releaseId, bindingRevision: 'unconfigured', flowId: null });
+    const pending = { ...winner, created: false };
+    expect(results.find(r => !r.created)).toEqual(pending);
+    const rows = await stored();
+    expect(rows).toHaveLength(1);
+    expect(JSON.parse(rows[0].descriptor_json)).toMatchObject({ releaseId, deployNumber: 5, bindingRevision: 'unconfigured',
+      follow: { activeId: rollbackId, activeAction: 'rollback', activeDeployNumber: 7, bindingEnabled: null } });
+    expect(rows[0].descriptor_json).not.toMatch(/private-launch-key|private snapshot|specJson/);
+    await grantUpdate(`binding_enabled = 1, version_mode = 'lock', binding_revision = 1, primary_release_id = ${active.releaseId}`);
+    await db.exec('DELETE FROM workflow_deploy_history');
+    host.resolveCommit = vi.fn(async () => null);
+    const restarted = new WorkflowLaunchService(db);
+    expect(await restarted.prepare(host, input)).toEqual(pending);
+    await mirror(winner);
+    const bound = { ...pending, flowId };
+    expect(await restarted.bind(host, { ...input, admissionId: winner.admissionId, flowId })).toEqual(bound);
+    expect(await restarted.prepare(host, input)).toEqual(bound);
+    expect(await restarted.admit(host, request)).toEqual(bound);
+    await expect(restarted.prepare(host, { ...input, requestHash: '2'.repeat(64) })).rejects.toMatchObject({ code: 'LAUNCH_INTENT_CONFLICT' });
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+  });
+
+  it.each([`version_mode = 'lock', binding_enabled = 1, primary_release_id = ${releaseId}, binding_revision = 42`,
+    'binding_enabled = 0'])('retains the admitted follow revision across a racing policy change: %s', async change => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 1, binding_revision = ${bindingRevision}`);
+    const request = await prepared();
+    const winner = await service.admit(host, request);
+    expect(winner).toMatchObject({ created: true, releaseId: active.releaseId, bindingRevision });
+    await grantUpdate(change);
+    // Miss the winner in a repeatable-read snapshot, then observe the changed grant under lock.
+    host.authorizeReceipt = async tx => { vi.spyOn(tx, 'query').mockResolvedValueOnce([]); return true; };
+    expect(await service.admit(host, request)).toEqual({ ...winner, created: false });
+    expect(await stored()).toHaveLength(1);
+  });
+
+  it('does not run a published release for a service follow skipped at first publication', async () => {
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 1, binding_revision = ${bindingRevision}`);
+    host.canFollowPublished = async () => true;
+    const request = await prepared();
+    host.canFollowPublished = async () => false;
+    await expect(service.prepare(host, input)).rejects.toMatchObject({ status: 409, code: 'STABLE_BINDING_REQUIRED' });
+    await expect(service.admit(host, request)).rejects.toMatchObject(stale);
+    expect(await stored()).toEqual([]);
+    host.canFollowPublished = async () => true;
+    const winner = await service.admit(host, request);
+    host.canFollowPublished = async () => false;
+    expect(await service.prepare(host, input)).toEqual({ ...winner, created: false });
+  });
+
+  it('fences follow vs lock and enabled vs disabled even with identical revision and release', async () => {
+    const unconfigured = await prepared();
+    await grantUpdate(`version_mode = 'follow', binding_enabled = 1, binding_revision = ${bindingRevision}`);
+    await expect(service.admit(host, unconfigured)).rejects.toMatchObject(stale);
+    const explicit = await prepared();
+    await grantUpdate('binding_enabled = 0');
+    vi.mocked(host.resolveCommit).mockClear();
+    await expect(service.admit(host, explicit)).rejects.toMatchObject(stale);
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
+    expect(await db.query('SELECT flow_id FROM flow_runs')).toEqual([]);
+    await grantUpdate(`binding_enabled = 1, version_mode = 'lock', primary_release_id = ${active.releaseId}`);
+    await expect(service.admit(host, explicit)).rejects.toMatchObject(stale);
+    const lock = await prepared();
+    await grantUpdate("version_mode = 'follow', primary_release_id = NULL");
+    await expect(service.admit(host, lock)).rejects.toMatchObject(stale);
+    await expect(service.admit({ ...host, admitFollow: false }, explicit)).rejects.toMatchObject({ status: 409 });
+    expect(await stored()).toEqual([]);
+  });
+
+  it('rechecks activation identity even when two rollbacks select the exact same original publication', async () => {
+    const request = await prepared();
+    await rollback();
+    await expect(service.admit(host, request)).rejects.toMatchObject(stale);
+    const restored = await prepared();
+    await db.exec('UPDATE workflow_deploy_history SET id = 9007199254740999 WHERE is_active = 1');
+    await expect(service.admit(host, restored)).rejects.toMatchObject(stale);
+    await db.exec('UPDATE workflow_deploy_history SET id = ?, deploy_number = 8 WHERE is_active = 1', [rollbackId]);
+    await expect(service.admit(host, restored)).rejects.toMatchObject(stale);
+    expect(await stored()).toEqual([]);
+  });
+
+  it('revalidates authorization, process, commit and provenance before durable admission', async () => {
+    const request = await prepared();
+    await expect(service.admit({ ...host, authorizeNew: async () => ({ ...authority, generation: 'new' }) }, request))
+      .rejects.toMatchObject(stale);
+    await expect(service.admit({ ...host, resolveCommit: async () => 'f'.repeat(40) }, request)).rejects.toMatchObject(stale);
+    await expect(service.admit({ ...host, resolveCommit: async () => null }, request)).rejects.toMatchObject({ status: 503 });
+    await grantUpdate('can_execute = 0');
+    await expect(service.admit(host, request)).rejects.toMatchObject({ status: 403 });
+    expect(await stored()).toEqual([]);
+  });
+
+  it.each(['is_active = 0', "action = 'edit'", "action = 'pull'", "tag_name = 'deploy/invoice/#05'", 'id = -1',
+    "pack_id = 'other'", 'version = 18', "spec_json = spec_json || ' '", "tag_name = 'deploy/invoice/#7'"])
+  ('never falls back on missing or mismatched rollback evidence: %s', async set => {
+    await rollback();
+    const request = await prepared();
+    await db.exec(`UPDATE workflow_deploy_history SET ${set} WHERE is_active = 1`);
+    await expect(service.admit(host, request)).rejects.toMatchObject(invalid);
+    await expect(service.prepare(host, input)).rejects.toMatchObject(invalid);
+    expect(await stored()).toEqual([]);
+  });
+
+  it('refuses multiple active rows, a duplicate original deploy tag, or a missing original', async () => {
+    await rollback();
+    await historyUpdate('is_active = 1');
+    await expect(service.prepare(host, input)).rejects.toMatchObject(invalid);
+    await historyUpdate('is_active = 0');
+    await db.exec(`INSERT INTO workflow_deploy_history
+      (id, workflow_id, action, pack_id, deploy_number, version, tag_name, spec_json, is_active)
+      VALUES (30, 'invoice', 'deploy', 'another', 5, 17, 'deploy/invoice/#5', ?, 0)`, [specJson]);
+    await expect(service.prepare(host, input)).rejects.toMatchObject(invalid);
+    await db.exec('DELETE FROM workflow_deploy_history WHERE deploy_number = 5');
+    await expect(service.prepare(host, input)).rejects.toMatchObject(invalid);
+    expect(host.resolveCommit).not.toHaveBeenCalled();
+    expect(await stored()).toEqual([]);
   });
 });

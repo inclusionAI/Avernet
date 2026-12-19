@@ -122,17 +122,19 @@ def test_legacy_session_roundtrip(bot_path, api, sim_api, track, e2e_recorder):
     ],
     summary="Resolve the same seeded trace across bot, group, business task and session indexes",
 )
-def test_trace_indexes(binary_api, baseline, e2e_recorder):
+def test_trace_indexes(binary_api, trace_id, gateway_app_key, e2e_recorder):
     from urllib.parse import quote
 
-    tid = baseline("SIM_TEST_TRACE_ID")
-    app_key = baseline("SIM_TEST_APP_API_KEY")
+    tid = trace_id
+    app_key = gateway_app_key
 
     def api(method, path, **query):
         response = binary_api.request(
             method, path, params=query, headers={"Authorization": "Bearer " + app_key}
         )
-        assert response.status_code == 200, f"{method} {path}: HTTP {response.status_code}"
+        assert response.status_code == 200, (
+            f"{method} {path}: HTTP {response.status_code}"
+        )
         return response.json()["data"]
 
     logs = "/openapi/v1/bots/logs"

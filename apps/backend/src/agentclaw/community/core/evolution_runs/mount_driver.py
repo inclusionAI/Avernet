@@ -97,6 +97,7 @@ class MountRunSpec:
     eval_timeout_s: int = 21600
     attempt: int = 1
     auto_bootstrap: bool = True
+    paired_bot_eval: bool = False
 
     def run_remote_dir(self) -> str:
         return f"{self.runs_remote_root.rstrip('/')}/{self.run_id}"
@@ -215,7 +216,7 @@ class MountRunDriver:
 
         ts = time.time() if now is None else now
         deadline_ts = ts + spec.max_wall_clock_s
-        frozen_repos = self._freeze_repos(spec)
+        frozen_repos = {} if spec.paired_bot_eval else self._freeze_repos(spec)
         run_remote = spec.run_remote_dir()
         run_prefix = spec.run_oss_prefix()
 
@@ -420,8 +421,28 @@ class MountRunDriver:
                 repo_scope=repo_scope,
                 requested_mode=spec.requested_mode,
                 current_conditions_sha256=spec.conditions_sha256,
-                artifact_prefix=f"{run_prefix}/output",
+                artifact_prefix=f"{run_prefix}/output/artifacts",
                 auto_bootstrap=spec.auto_bootstrap,
+            )
+
+        if spec.paired_bot_eval and settlement.candidate and not spec.params.get("analysis_only"):
+            if (
+                not spec.bot_experience
+                or settlement.candidate.get("kind") != "genome"
+                or settlement.repo_patches
+                or not settlement.candidate.get("patch_sha256")
+            ):
+                raise ValueError("paired Bot evaluation requires one verified Genome candidate")
+            # The host evaluates the candidate. Never enqueue it for the Poolab worker.
+            return (
+                MountRunState(
+                    run_id=state.run_id,
+                    phase="eval_queued",
+                    deadline_ts=state.deadline_ts,
+                    benchmark_mode=BenchmarkMode.PAIRED.value,
+                    eval_deadline_ts=ts + spec.eval_timeout_s,
+                ),
+                settlement,
             )
 
         if settlement.next_mode is None or spec.params.get("analysis_only"):
@@ -502,6 +523,10 @@ class MountRunDriver:
             eval_dir = Path(tmp) / "eval_output"
             eval_dir.mkdir(parents=True, exist_ok=True)
             self._store.download_prefix(f"{run_prefix}/eval/output", eval_dir)
+            if spec.paired_bot_eval:
+                marker = json.loads((eval_dir / "result.json").read_bytes())
+                if marker.get("evaluation_kind") != "comparison":
+                    raise ValueError("Bot evaluation cannot register a baseline")
             repo_shas = {
                 k: v["sha"] for k, v in state.frozen_repos.items() if "sha" in v
             }

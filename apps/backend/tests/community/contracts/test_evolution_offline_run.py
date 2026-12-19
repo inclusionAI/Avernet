@@ -61,7 +61,7 @@ from tests.community.factories.evolution_release import (
 
 
 @pytest.mark.parametrize(
-    "scenario", ["complete", "cancel", "expire", "handoff", "meeting", "remote_failure"]
+    "scenario", ["complete", "second_bot", "cancel", "expire", "handoff", "meeting", "remote_failure"]
 )
 def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scenario):
     monkeypatch.setenv("AIDESKTOP_ROOT", str(tmp_path))
@@ -109,6 +109,14 @@ def test_image_run(world, app_with_testing_modules, tmp_path, monkeypatch, scena
         else "",
         meeting_model="fixed" if meeting else "",
     )
+    if scenario == "second_bot":
+        config = replace(
+            config, smoke_entity="", smoke_bot="", allow_all_bots_in_smoke_env=True,
+            smoke_bots=[
+                {"smoke_entity": "other", "smoke_bot": "first"},
+                {"smoke_entity": ENTITY, "smoke_bot": BOT},
+            ],
+        )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     public = f"/openapi/v1/bots/{BOT}/evolution"
     params = {"user_id": OWNER, "entity_id": ENTITY}

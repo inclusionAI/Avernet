@@ -175,6 +175,7 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         version: 49,
         name: "collaboration_checkpoint_progress_version",
     },
+    SqliteMigration { version: 50, name: "chat_dist_sessions" },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -638,6 +639,12 @@ async fn apply_sqlite_migration_body(
             .await?;
             Ok(())
         }
+        50 => {
+            let steps = bcs_db_api::split_sql_statements(include_str!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"))
+                .into_iter().map(|sql| DbTransactionStep::Execute(DbStatement::new(sql))).collect();
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -752,6 +759,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     }
     if migration.version == 49 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/049_collaboration_checkpoint_progress_version.sql"));
+    }
+    if migration.version == 50 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"));
     }
     hex::encode(hasher.finalize())
 }

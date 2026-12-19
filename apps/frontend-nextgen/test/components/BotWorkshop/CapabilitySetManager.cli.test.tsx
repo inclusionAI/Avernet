@@ -32,7 +32,8 @@ function setup(
     defaults?: SetCliDto[];
     states?: BotCliStateDto[];
     conflict?: number;
-    deliveryReads?: BotCliStateDto[][];
+    deliveryReads?: Array<BotCliStateDto[] | Promise<BotCliStateDto[]>>;
+    memberReads?: Array<SetCliDto[] | Promise<SetCliDto[]>>;
     props?: Partial<CapabilitySetManagerProps>;
   } = {},
 ) {
@@ -40,6 +41,7 @@ function setup(
   let defaults = options.defaults ?? [];
   let states = options.states ?? [];
   const deliveryReads = [...(options.deliveryReads ?? [])];
+  const memberReads = [...(options.memberReads ?? [])];
   const requests: Array<{ url: URL; method: string; body?: BodyInit | null }> = [];
   globalThis.fetch = jest.fn(async (input, init) => {
     const url = new URL(String(input), window.location.origin);
@@ -48,10 +50,14 @@ function setup(
     if (url.pathname === marketPath && method === 'GET') {
       return response({ items: [member], total: 1, has_more: false });
     }
-    if (url.pathname === memberPath && method === 'GET') return response(members);
+    if (url.pathname === memberPath && method === 'GET') {
+      const read = memberReads.shift();
+      if (read) return response(await read);
+      return response(members);
+    }
     if (url.pathname === defaultPath && method === 'GET') return response(defaults);
     if (url.pathname === statusPath && method === 'GET') {
-      states = deliveryReads.shift() ?? states;
+      states = (await deliveryReads.shift()) ?? states;
       return response(states);
     }
     if (url.pathname === `${memberPath}/${member.cli_code}` && method === 'PUT') {
@@ -128,21 +134,12 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test('市场 CLI 不可见时隐藏已有成员和添加入口，并跳过 CLI 请求', async () => {
-  const requests = setup({
-    props: {
-      cliVisible: false,
-      sets: [{
-        id: 'tools', name: '工具能力集', active: true, isDefault: false, skills: [], mcps: [],
-        clis: [{ code: member.cli_code, name: 'Example CLI' }],
-      }],
-    },
-  });
-  expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '添加' }));
-  expect(within(screen.getByRole('dialog')).queryByRole('button', { name: 'CLI' })).not.toBeInTheDocument();
-  expect(requests).toHaveLength(0);
+test('直接读取已有 CLI 成员并展示添加入口，不探测可见性', async () => {
+  const requests = setup({ members: [member], states: [managedState()] });
+  expect(await screen.findByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole('button', { name: '添加' })[0]);
+  expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'CLI' })).toBeInTheDocument();
+  expect(requests.map(({ url }) => url.pathname)).not.toContain(`${marketPath}/availability`);
 });
 
 test('CLI Tab 搜索市场，添加和移除都使用当前能力集路径', async () => {
@@ -184,10 +181,14 @@ test.each([
   expect(within(dialog).getByRole('button', { name: '添加Example CLI' })).toBeEnabled();
 });
 
-test('默认能力集使用成员 DELETE 执行排除', async () => {
+test('默认能力集不提供添加 CLI 入口，但可通过 DELETE 排除已有成员', async () => {
   const requests = setup({ defaults: [member], states: [managedState({ default: true })] });
-  fireEvent.click(screen.getByRole('button', { name: /默认能力集/ }));
-  fireEvent.click(await screen.findByRole('button', { name: '排除Example CLI' }));
+  const toggle = screen.getByRole('button', { name: /默认能力集/ });
+  fireEvent.click(toggle);
+  const defaultSet = within(toggle.closest('section')!);
+  const remove = await defaultSet.findByRole('button', { name: '排除Example CLI' });
+  expect(defaultSet.queryByRole('button', { name: '添加 CLI' })).not.toBeInTheDocument();
+  fireEvent.click(remove);
   fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认排除' }));
   await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
   expect(requests.find(({ method }) => method === 'DELETE')?.url.pathname).toBe(`${defaultPath}/example-cli`);
@@ -225,6 +226,44 @@ test('面板轮询进行中的交付，直至读取到终态', async () => {
   expect(requests.filter(({ url }) => url.pathname === statusPath)).toHaveLength(3);
 });
 
+test('成员先刷新时不闪现旧安装状态，迟到的卸载失败仍可重试', async () => {
+  let finish!: (states: BotCliStateDto[]) => void;
+  const pending = new Promise<BotCliStateDto[]>((resolve) => { finish = resolve; });
+  setup({ members: [member], deliveryReads: [[managedState({ delivery_status: 'succeeded' })], pending] });
+  await screen.findByText('已安装');
+  fireEvent.click(screen.getByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认移除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+  finish([managedState({ desired: false, delivery_status: 'failed' })]);
+  expect(await screen.findByRole('button', { name: '重试Example CLI' })).toBeEnabled();
+});
+
+test.each(['pending', 'running', 'succeeded'] as const)('移除 CLI 后不为 %s 卸载显示其他交付卡片', async (status) => {
+  setup({
+    members: [member],
+    deliveryReads: [
+      [managedState({ delivery_status: 'succeeded' })],
+      [managedState({ desired: false, delivery_status: status })],
+    ],
+  });
+  fireEvent.click(await screen.findByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(screen.getByRole('button', { name: '确认移除' }));
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+});
+
+test.each([
+  ['failed', '卸载失败'],
+  ['cancelled', '卸载已取消'],
+] as const)('卸载 %s 可重试，重试后隐藏其他交付卡片', async (status, label) => {
+  const requests = setup({ states: [managedState({ desired: false, delivery_status: status })] });
+  expect(await screen.findByText(label)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: '重试Example CLI' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument());
+  expect(requests.find(({ method }) => method === 'POST')?.url.pathname).toBe(`${statusPath}/example-cli/retry`);
+});
+
 test('legacy_runtime 不显示在工坊或其他 CLI 交付中', async () => {
   const requests = setup({
     states: [
@@ -239,6 +278,25 @@ test('legacy_runtime 不显示在工坊或其他 CLI 交付中', async () => {
   expect(screen.queryByRole('region', { name: '未纳管的运行时 CLI' })).not.toBeInTheDocument();
   expect(screen.queryByText('Example CLI')).not.toBeInTheDocument();
   expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test.each(['members', 'defaults'] as const)('个人 Bot 的 %s CLI 无交付状态时也只显示固定 Owner 图标', async (source) => {
+  const requests = setup({ [source]: [member], props: { callerContextEditable: true } });
+  if (source === 'defaults') fireEvent.click(screen.getByRole('button', { name: /默认能力集/ }));
+  const icon = await screen.findByRole('button', { name: 'Example CLI访问方式不可切换' });
+  expect(icon).toBeDisabled();
+  expect(screen.queryByText('Owner')).not.toBeInTheDocument();
+  await userEvent.hover(screen.getByTestId('cli-identity-disabled-example-cli'));
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('个人 Bot 固定使用 Owner 模式，不支持切换 CLI 访问方式');
+  fireEvent.click(icon);
+  expect(screen.queryByText('Caller 模式')).not.toBeInTheDocument();
+  expect(requests.every(({ method }) => method === 'GET')).toBe(true);
+});
+
+test('服务 Bot 无交付状态的 CLI 不展示身份入口', async () => {
+  setup({ members: [member], props: { cliOptions: { serviceBot: true }, callerContextEditable: true } });
+  expect(await screen.findByText('Example CLI')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Example CLI(访问方式不可切换|调用身份)/ })).not.toBeInTheDocument();
 });
 
 test('服务 Bot 有效 CLI 可通过草稿接口切换身份，Owner 与 Caller 都可读回', async () => {
@@ -272,4 +330,56 @@ test.each([
     props: { ...permissions, cliOptions: { serviceBot: true } },
   });
   expect(await screen.findByRole('button', { name: 'Example CLI访问方式不可切换' })).toBeDisabled();
+});
+
+test('从市场添加 CLI 后、成员回读完成前不闪现「其他 CLI 交付」区块', async () => {
+  let releaseMembers!: (items: SetCliDto[]) => void;
+  const deferredMembers = new Promise<SetCliDto[]>((resolve) => {
+    releaseMembers = resolve;
+  });
+  const requests = setup({
+    memberReads: [Promise.resolve([] as SetCliDto[]), deferredMembers],
+    deliveryReads: [
+      [] as BotCliStateDto[],
+      [managedState({ installed: false, delivery_status: 'pending' })],
+    ],
+  });
+  fireEvent.click(screen.getByRole('button', { name: '添加 CLI' }));
+  const dialog = screen.getByRole('dialog');
+  fireEvent.click(await within(dialog).findByRole('button', { name: '添加Example CLI' }));
+
+  // 写入已成功且新的交付状态已读回（pending），但成员回读仍被挂起——
+  // 该窗口内不应把「待分组」的新 CLI 渲染成「其他 CLI 交付」。
+  await waitFor(() =>
+    expect(requests.filter(({ url, method }) => url.pathname === statusPath && method === 'GET')).toHaveLength(2),
+  );
+  await waitFor(() =>
+    expect(requests.some(({ url, method }) => url.pathname === `${memberPath}/${member.cli_code}` && method === 'PUT')).toBe(true),
+  );
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+
+  releaseMembers([member]);
+  expect(await screen.findByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+  expect(await screen.findByText('待安装')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: '其他 CLI 交付' })).not.toBeInTheDocument();
+});
+
+test('移除 CLI 必须经过二次确认弹框，未确认前不发 DELETE', async () => {
+  const requests = setup({ members: [member], states: [managedState()] });
+  fireEvent.click(await screen.findByRole('button', { name: '移除Example CLI' }));
+  const confirmDialog = await screen.findByRole('alertdialog');
+  expect(within(confirmDialog).getByRole('button', { name: '确认移除' })).toBeInTheDocument();
+  expect(requests.some(({ method }) => method === 'DELETE')).toBe(false);
+
+  fireEvent.click(within(confirmDialog).getByRole('button', { name: '取消' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+  expect(requests.some(({ method }) => method === 'DELETE')).toBe(false);
+  expect(screen.getByRole('button', { name: '移除Example CLI' })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole('button', { name: '移除Example CLI' }));
+  fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '确认移除' }));
+  await waitFor(() =>
+    expect(requests.some(({ method, url }) => method === 'DELETE' && url.pathname === `${memberPath}/${member.cli_code}`)).toBe(true),
+  );
+  await waitFor(() => expect(screen.queryByText('Example CLI')).not.toBeInTheDocument());
 });

@@ -37,7 +37,8 @@ function NavigationButton<T extends string>({
             variant="ghost"
             size="icon"
             className={cn(
-              'size-11 flex-col gap-1 rounded-lg text-[13px] font-normal text-muted-foreground',
+              // max-w-full:竖向滚动条短暂占用布局宽度时按钮收缩而不是溢出被裁(11-02 改版后 w-12 列仅剩 2px 余量)。
+              'size-11 max-w-full flex-col gap-1 rounded-lg text-[13px] font-normal text-muted-foreground',
               active && 'bg-muted text-foreground hover:bg-muted hover:text-foreground',
             )}
             aria-label={item.label}
@@ -66,7 +67,9 @@ export function DetailNavigation<T extends string, U extends string>({
     <nav
       aria-label="Bot 编辑模块"
       className={cn(
-        'bot-editor-nav app-scrollbar flex w-12 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-divider bg-card py-3',
+        // overlay-scrollbar 而非 app-scrollbar:w-12 列宽不够 scrollbar-gutter:stable 永久预留的 6px,
+        // 否则内容区仅 41px,size-11(44px) 按钮左右各溢出 1.5px,左侧被 overflow 裁掉(实测 11-02 改版引入)。
+        'bot-editor-nav overlay-scrollbar flex w-12 shrink-0 flex-col items-center gap-3 overflow-y-auto border-r border-divider bg-card py-3',
         hidden && 'hidden',
       )}
     >

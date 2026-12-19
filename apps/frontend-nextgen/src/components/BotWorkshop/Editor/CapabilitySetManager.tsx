@@ -5,7 +5,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Empty } from '@/components/ui/Empty';
 import { Switch } from '@/components/ui/Switch';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
-import type { BotCapabilitySet, BotEditorSkill } from '@/domain/botEditor';
+import type { BotCapabilitySet, BotEditorMcp, BotEditorSkill } from '@/domain/botEditor';
 import { useBotWorkshopClis } from '@/hooks/useBotWorkshopClis';
 import { useCapabilitySetExpansion } from '@/hooks/useCapabilitySetExpansion';
 import type { CapabilityDetailTarget } from '@/services/botWorkshop/botCapabilityDetailService';
@@ -21,8 +21,7 @@ export type { CapabilitySetManagerProps } from './capabilitySetManagerTypes';
 
 export function CapabilitySetManager(props: CapabilitySetManagerProps) {
   const { sets, editable, compact, onCreate, onDelete, onActive, onSkill, onMcp, onLoadCandidates } = props;
-  const cliVisible = props.cliVisible !== false;
-  const cliOptions = cliVisible ? props.cliOptions : undefined;
+  const { cliOptions } = props;
   const expansion = useCapabilitySetExpansion(sets, props.botId, props.authenticatedUserId, props.ownerId);
   const cli = useBotWorkshopClis(
     cliOptions ? props.botId : undefined,
@@ -33,7 +32,12 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
   const cliStates = useMemo(() => new Map(cli.states.map((item) => [item.code, item])), [cli.states]);
   const listedClis = new Set(sets.flatMap((set) => (cli.members[set.id] ?? set.clis).map((item) => item.code)));
   const ungroupedDeliveries = cli.states.filter(
-    (item) => !item.legacyRuntime && item.status && !listedClis.has(item.code),
+    (item) =>
+      !item.legacyRuntime &&
+      item.status &&
+      !listedClis.has(item.code) &&
+      !cli.pendingCliCodes.has(item.code) &&
+      (item.desired !== false || item.status === 'failed' || item.status === 'cancelled'),
   );
   const [updatingCliIdentity, setUpdatingCliIdentity] = useState<string>();
   const retryCli = (code: string) => void cli.retry(code).catch(safeReportError);
@@ -58,6 +62,9 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
     setPickerSuspendedForDetail(false);
     setPicker({ set, kind });
     if (kind === 'skill') void onLoadCandidates(kind);
+    // MCP 候选清缓存：候选常驻页面级 hook，防抖空窗里会闪上一会话的旧列表，
+    // 重开时同步清空并先行置 loading，弹窗挂载后必有新搜索接续。
+    else if (kind === 'mcp') props.onResetMcpCandidates?.();
   };
   const viewPickerSkill = (skill: BotEditorSkill) => {
     if (skill.source === 'local') {
@@ -68,6 +75,11 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
     const url = getCapabilities().getBotSkillPickerDetailUrl(skill).value;
     if (url) window.open(url, '_blank', 'noopener,noreferrer');
   };
+  // MCP 卡片外链与 Skill 同构：MCP 无本地详情抽屉形态，仅外部详情页一种去向。
+  const viewPickerMcp = (mcp: BotEditorMcp) => {
+    const url = getCapabilities().getBotMcpPickerDetailUrl(mcp).value;
+    if (url) window.open(url, '_blank', 'noopener,noreferrer');
+  };
 
   return (
     <div className="flex min-h-full flex-col bg-background">
@@ -75,7 +87,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         <div className="min-w-0">
           <h2 className="m-0 truncate text-sm font-semibold">能力集管理</h2>
           <p className="m-0 mt-0.5 truncate text-xs text-muted-foreground">
-            按能力集组织 Bot 引用的 Skill、MCP{cliVisible ? ' 与 CLI' : ''}。
+            按能力集组织 Bot 引用的 Skill、MCP 与 CLI。
           </p>
         </div>
         <Button
@@ -89,7 +101,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         </Button>
       </div>
       <div className="app-scrollbar flex-1 overflow-y-auto">
-        {cliVisible && (cli.memberError || cli.stateError) && (
+        {(cli.memberError || cli.stateError) && (
           <div className="flex items-center gap-2 px-8 pt-4 lg:px-10">
             <p role="alert" className="text-sm text-destructive">
               {cli.memberError && '部分能力集 CLI 加载失败。'}
@@ -131,7 +143,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         </span>
                         <span className="mt-1 block text-xs font-normal text-muted-foreground">
                           {set.skills.length} Skill · {set.mcps.length} MCP
-                          {cliVisible ? ` · ${members.length} CLI` : ''}
+                          {` · ${members.length} CLI`}
                         </span>
                       </span>
                     </Button>
@@ -207,19 +219,21 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
                         onAdd={set.isDefault || !canAddMcp ? undefined : () => openPicker(set, 'mcp')}
                         onRemove={(id) => onMcp(set.id, id, false)}
                       />
-                      {cliVisible && (cliOptions || members.length > 0) ? (
+                      {(cliOptions || members.length > 0) ? (
                         <CapabilityMembers
                           kind="cli"
                           items={members}
                           compact={compact}
                           editable={cliEditable}
                           cliStates={cliStates}
-                          showCliIdentity={set.active && cliOptions?.serviceBot}
+                          cliIdentity={
+                            cliOptions?.serviceBot === false ? 'fixed-owner' : set.active && cliOptions ? 'service' : undefined
+                          }
                           identityEditable={props.callerContextEditable && canUseCliState}
                           identityDisabledReason="需要当前草稿的编辑权限和编辑锁才能切换 CLI 调用身份"
                           updatingIdentityId={updatingCliIdentity}
                           onIdentity={updateCliIdentity}
-                          onAdd={cliOptions ? () => openPicker(set, 'cli') : undefined}
+                          onAdd={set.isDefault || !cliOptions ? undefined : () => openPicker(set, 'cli')}
                           onRemove={
                             cliOptions
                               ? (code) =>
@@ -242,7 +256,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         ) : (
           <Empty title="暂无能力集" description="新建能力集后，可从市场或能力工坊引用能力。" />
         )}
-        {cliVisible && ungroupedDeliveries.length > 0 && (
+        {ungroupedDeliveries.length > 0 && (
           <section aria-label="其他 CLI 交付" className="px-8 py-4 lg:px-10">
             <CapabilityMembers
               kind="cli"
@@ -267,9 +281,9 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
         }}
       />
       <CreateCapabilitySetModal open={createOpen} onOpenChange={setCreateOpen} onCreate={onCreate} />
-      {picker && (cliVisible || picker.kind !== 'cli') && (
+      {picker && (
         <CapabilitySetPicker
-          manager={{ ...props, cliOptions }}
+          manager={props}
           picker={picker}
           cli={cli}
           cliEditable={cliEditable}
@@ -277,6 +291,7 @@ export function CapabilitySetManager(props: CapabilitySetManagerProps) {
           suspended={pickerSuspendedForDetail}
           onChangeKind={openPicker}
           onViewSkill={viewPickerSkill}
+          onViewMcp={viewPickerMcp}
           onClose={() => {
             setPicker(undefined);
             setPickerSuspendedForDetail(false);

@@ -65,3 +65,14 @@ describe('extractFriendlyErrorMessage — 后端 message 优先', () => {
     expect(extractFriendlyErrorMessage({ message: 'Failed to fetch' })).toContain('网络');
   });
 });
+
+
+describe('编辑锁冲突提示', () => {
+  test.each([
+    [{ holder_name: '花名' }, '该 Bot 正由 花名 编辑中'],
+    [{ holder_name: '  ' }, '该 Bot 正由其他成员编辑中,需要编辑锁'],
+    [null, '该 Bot 正由其他成员编辑中,需要编辑锁'],
+  ])('按持锁人花名展示并兼容旧响应', (data, expected) => {
+    expect(extractFriendlyErrorMessage({ response: { status: 423, data: { message: 'Edit lock required', data } } })).toBe(expected);
+  });
+});

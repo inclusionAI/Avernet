@@ -29,6 +29,8 @@ Tasks 6.15, 6.17 and 6.18 live in ``test_publish_clone_faults.py``.
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from secbaas.community.api.bot_manage import BotStatus
 from secbaas.community.api.publish_manage import (
@@ -37,6 +39,7 @@ from secbaas.community.api.publish_manage import (
     PublishType,
 )
 from secbaas.community.bootstrap import get_container
+from secbaas.community.core.repository.bot_device_rel import BotDeviceRelModel
 
 from ._publish_clone_support import (
     TEST_ENV,
@@ -1164,3 +1167,249 @@ class TestRecoveredUpdateReclaimsClone:
         assert reclaimed is False
         _assert_tombstoned_clone(bot_repository, tenant_name, clone_id)
         _assert_live_pending(bot_repository, tenant_name, competitor_id)
+
+
+@pytest.mark.integration
+class TestUpdateWithEmptySource:
+    """An UPDATE whose source lost its relationships must still finish."""
+
+    async def test_empty_source_retires_source_and_completes(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        """No relationships left must not destroy the bot or strand the publish.
+
+        Completion used to mark the new generation FAILED and destroy the
+        source, then return without writing SUCCESS — so the publish sat on
+        ACTIVE with a live target nobody could reach, and the bot was gone.
+        """
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+        bot_uuid = bot_repository.get_by_id(source_id, tenant_name, TEST_ENV).bot_uuid
+
+        # Drop every relationship on the source, the way a stale or
+        # externally-cleaned generation looks at completion time.
+        rel_repository.soft_delete_by_bot_id(
+            bot_id=source_id,
+            tenant=tenant_name,
+            env=TEST_ENV,
+            modifier="test_user",
+        )
+        assert rel_repository.list_by_bot_id(source_id, tenant_name, TEST_ENV) == []
+
+        await _ps().complete_publish(
+            tenant=tenant_name, publish_id=publish.id, operator="test_user"
+        )
+
+        finished = _publish_repo().get_by_id(publish.id, tenant_name, TEST_ENV)
+        assert finished.status == PublishStatus.SUCCESS.value, (
+            f"an UPDATE with no relationships must complete, got {finished.status}"
+        )
+
+        # The new generation is the live one; the source is retired, not reused
+        # and not left ACTIVE alongside it.
+        promoted = bot_repository.get_by_id(clone_id, tenant_name, TEST_ENV)
+        assert promoted is not None and promoted.status == BotStatus.ACTIVE.value
+        retired = bot_repository.get_by_id_including_deleted(
+            source_id, tenant_name, TEST_ENV
+        )
+        assert retired is not None and retired.is_deleted == source_id
+        live = {
+            r.id
+            for r in bot_repository.list_by_bot_uuid(bot_uuid, tenant_name, TEST_ENV)
+        }
+        assert live == {clone_id}, f"exactly one live generation expected, got {live}"
+
+
+@pytest.mark.integration
+class TestUpdateCompletionIsAtomic:
+    """The generation switch and its SUCCESS must commit together."""
+
+    async def test_failed_commit_rolls_the_switch_back(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+        monkeypatch,
+    ):
+        """If the completion transaction cannot commit, nothing may survive.
+
+        The switch and the SUCCESS write now share one transaction, so the only
+        failure that can split them is the commit itself. When it fails, the
+        source must still own its devices and the clone must still be the
+        untouched PENDING reservation — not a fully switched bot whose publish
+        reads ACTIVE.
+        """
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        clone_id = _target_bot_id(publish)
+        created_bot_ids.append(clone_id)
+
+        # Make the SUCCESS write inside the completion transaction fail. It
+        # runs on the same session as the switch, so the failure must roll the
+        # switch back with it.
+        from sqlalchemy.orm import Session as OrmSession
+
+        real_execute = OrmSession.execute
+        state = {"armed": True}
+
+        def _execute(self, statement, *args, **kwargs):
+            text = str(getattr(statement, "text", statement))
+            if state["armed"] and "baas_publish" in text and "UPDATE" in text:
+                state["armed"] = False
+                raise OperationalError(
+                    "execute", {}, Exception("agi: SUCCESS write failed")
+                )
+            return real_execute(self, statement, *args, **kwargs)
+
+        monkeypatch.setattr(OrmSession, "execute", _execute, raising=True)
+        monkeypatch.setattr(OrmSession, "execute", _execute)
+
+        with pytest.raises(OperationalError):
+            await _ps().complete_publish(
+                tenant=tenant_name, publish_id=publish.id, operator="test_user"
+            )
+
+        monkeypatch.undo()
+
+        # Nothing moved: same source generation, same devices, same clone.
+        source = bot_repository.get_by_id(source_id, tenant_name, TEST_ENV)
+        assert source is not None and source.status == BotStatus.ACTIVE.value, (
+            "a failed completion must leave the source as the live generation"
+        )
+        assert rel_repository.list_by_bot_id(source_id, tenant_name, TEST_ENV), (
+            "the source must keep its device relationships"
+        )
+        clone = bot_repository.get_by_id(clone_id, tenant_name, TEST_ENV)
+        assert clone is not None and clone.status == BotStatus.PENDING.value
+
+        unfinished = _publish_repo().get_by_id(publish.id, tenant_name, TEST_ENV)
+        assert unfinished.status != PublishStatus.SUCCESS.value, (
+            "SUCCESS must not be recorded when its transaction rolled back"
+        )
+
+
+@pytest.mark.integration
+class TestUpdateCompletionCommitsOnce:
+    """The switch and SUCCESS must travel in a single commit."""
+
+    async def test_completion_uses_one_commit(
+        self,
+        bot_repository,
+        device_repository,
+        rel_repository,
+        created_bot_ids,
+        created_device_ids,
+        created_rel_ids,
+        created_publish_ids,
+        created_tenant_ids,
+        created_template_ids,
+    ):
+        tenant_name, source_id, _ = _seed_active_update_source(
+            bot_repository,
+            device_repository,
+            rel_repository,
+            created_bot_ids,
+            created_device_ids,
+            created_rel_ids,
+            created_tenant_ids,
+            created_template_ids,
+        )
+        publish = await _ps().create_publish(
+            tenant=tenant_name,
+            bot_id=source_id,
+            publish_type=PublishType.UPDATE,
+            operator="test_user",
+            request_id=uuid4().hex,
+        )
+        created_publish_ids.append(publish.id)
+        created_bot_ids.append(_target_bot_id(publish))
+
+        from sqlalchemy.orm import Session as OrmSession
+
+        # Count commits made once the transfer starts: the switch and the
+        # SUCCESS write must not be separable, so exactly one commit may carry
+        # both of them.
+        from secbaas.community.core.repository.bot import OrmBotRepository
+
+        commits = {"n": 0, "arming": False}
+        real_commit = OrmSession.commit
+        real_transfer = OrmBotRepository.complete_update_transfer
+
+        def _commit(self):
+            if commits["arming"]:
+                commits["n"] += 1
+            return real_commit(self)
+
+        def _transfer(self, **kwargs):
+            # Commit happens when the transfer's own session scope exits, so
+            # arm before delegating.
+            commits["arming"] = True
+            return real_transfer(self, **kwargs)
+
+        OrmSession.commit = _commit
+        OrmBotRepository.complete_update_transfer = _transfer
+        try:
+            await _ps().complete_publish(
+                tenant=tenant_name, publish_id=publish.id, operator="test_user"
+            )
+        finally:
+            OrmSession.commit = real_commit
+            OrmBotRepository.complete_update_transfer = real_transfer
+
+        assert commits["n"] == 1, (
+            "the completion must commit the switch and SUCCESS together, saw "
+            f"{commits['n']} commits after the transfer"
+        )
+        finished = _publish_repo().get_by_id(publish.id, tenant_name, TEST_ENV)
+        assert finished.status == PublishStatus.SUCCESS.value

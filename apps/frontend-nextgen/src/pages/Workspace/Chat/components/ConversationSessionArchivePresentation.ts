@@ -6,6 +6,8 @@ import { formatRelativeTime } from '@/utils/format';
 
 export const ARCHIVE_RESTORE_LIMIT = 100;
 
+export { archiveShortcutCount, visibleArchives } from '@/domain/conversation/sessionArchiveVisibility';
+
 const STATUS_TEXT: Record<CodingBotSessionArchiveRestoreStatus, string> = {
   archived: '可恢复',
   queued: '等待恢复',

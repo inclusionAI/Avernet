@@ -114,6 +114,11 @@ def verify_mounted_strategy_output(
 
     validated_patches: list[RepoPatch] = []
     candidate = result.get("candidate")
+    if candidate is not None and candidate.get("kind") == "genome":
+        digest = files.get("candidate/genome_patch.json")
+        if not digest:
+            raise ValueError("missing verified Genome patch")
+        candidate = {**candidate, "patch_sha256": digest}
     if candidate is not None and "candidate/repo_patches.json" in files:
         raw_patches = json.loads(
             (root / "candidate/repo_patches.json").read_text(encoding="utf-8")

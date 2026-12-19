@@ -6,13 +6,13 @@ import {
   type WorkflowInstanceRolloutScope,
 } from '../contracts/workflow-instance-rollout.js';
 
-type RolloutSide = Readonly<{
+export type RolloutSide = Readonly<{
   botPublicationId: string;
   baasOnlinePublishId: string;
   workflowReleaseId: string;
 }>;
 
-type InstanceRollout = Readonly<{
+export type InstanceRollout = Readonly<{
   scope: WorkflowInstanceRolloutScope;
   bindingRevision: string;
   previous: RolloutSide;

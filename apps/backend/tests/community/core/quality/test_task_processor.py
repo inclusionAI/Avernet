@@ -1420,9 +1420,24 @@ class TestTaskProcessor:
         call_args = mock_repo.update_status.call_args
         assert "destroy_publish_id" not in call_args[0][2]
 
-    def test_to_env_released_wrong_status_raises_error(self, processor, mock_repo):
-        """to_env_released() raises error if current status doesn't match source."""
+    def test_to_env_released_already_at_target_returns_unchanged(self, processor, mock_repo):
+        """to_env_released() converges when a concurrent driver already finished.
+
+        The previous expectation here (raise "Expected status 'task_executed'")
+        described the very race that falsely recorded completed tasks as
+        processing failures, so the late driver returns the already-terminal
+        task unchanged instead of raising.
+        """
         mock_repo.get_by_id.return_value = make_task(id=1, status="success")
+
+        result = processor.to_env_released(1, "task_executed", "success")
+
+        assert result.status == "success"
+        mock_repo.update_status.assert_not_called()
+
+    def test_to_env_released_unexpected_intermediate_status_raises(self, processor, mock_repo):
+        """to_env_released() still raises when status is neither source nor target."""
+        mock_repo.get_by_id.return_value = make_task(id=1, status="env_ready")
 
         with pytest.raises(ValueError) as exc_info:
             processor.to_env_released(1, "task_executed", "success")
@@ -2008,3 +2023,98 @@ class TestTaskProcessor:
                 "X-Agentclaw-Default-Tag": "eval",
             },
         )
+
+    # ── concurrent transition convergence tests ────────────────────────────────
+
+    @pytest.mark.asyncio
+    async def test_process_task_executed_concurrent_success_returns_unchanged(
+        self, processor, mock_repo, mock_publish_flow_service
+    ):
+        """A concurrent driver finishing first must not fail process().
+
+        The quality task is advanced both by an asyncio task driver and by
+        router requests. When this worker fetched 'task_executed' but a
+        concurrent driver already advanced the task to 'success', the late
+        worker used to raise "Expected status 'task_executed', but task ...
+        has status 'success'", recording a processing failure for a task
+        that actually completed.
+        """
+        task_executed = make_task(
+            id=3464, status="task_executed", ext={"bot_uuid": "bot-123"}
+        )
+        task_success = make_task(
+            id=3464, status="success", ext={"bot_uuid": "bot-123"}
+        )
+        # 1. process: get_by_id -> task_executed
+        # 2. to_env_released: get_by_id -> success (concurrent driver won)
+        mock_repo.get_by_id.side_effect = [task_executed, task_success]
+
+        result = await processor.process(3464)
+
+        assert result.status == "success"
+        mock_publish_flow_service.eval_teardown.assert_not_called()
+        mock_repo.update_status.assert_not_called()
+        mock_repo.update_ext.assert_not_called()
+
+    def test_env_released_skips_teardown_when_already_at_target(
+        self, processor, mock_repo, mock_publish_flow_service
+    ):
+        """to_env_released must not re-run teardown for an already-released task."""
+        task_success = make_task(
+            id=1, status="success", ext={"bot_uuid": "bot-123"}
+        )
+        mock_repo.get_by_id.return_value = task_success
+
+        result = processor.to_env_released(1, "task_executed", "success")
+
+        assert result.status == "success"
+        mock_publish_flow_service.eval_teardown.assert_not_called()
+        mock_repo.update_status.assert_not_called()
+
+    def test_env_released_prebuilt_env_already_at_target_returns_unchanged(
+        self, processor, mock_repo, mock_publish_flow_service
+    ):
+        """Prebuilt-env tasks converged by a concurrent driver also return unchanged."""
+        task_success = make_task(
+            id=1,
+            status="success",
+            ext={
+                "eval_env": {"build_status": "active"},
+            },
+        )
+        mock_repo.get_by_id.return_value = task_success
+
+        result = processor.to_env_released(1, "task_executed", "success")
+
+        assert result.status == "success"
+        mock_repo.update_status.assert_not_called()
+
+    def test_transition_to_idempotent_when_already_at_target(
+        self, processor, mock_repo
+    ):
+        """_transition_to treats an already-applied transition as done."""
+        task_success = make_task(id=1, status="success")
+        mock_repo.get_by_id.return_value = task_success
+
+        result = processor._transition_to(
+            1, "task_executed", "success", {"eval_progress": {"status": "completed"}}
+        )
+
+        assert result.status == "success"
+        mock_repo.update_status.assert_not_called()
+
+    def test_transition_to_other_unexpected_status_still_raises(
+        self, processor, mock_repo
+    ):
+        """Only the exact target status converges; other mismatches still fail."""
+        task_failed = make_task(id=1, status="failed")
+        mock_repo.get_by_id.return_value = task_failed
+
+        with pytest.raises(ValueError) as exc_info:
+            processor._transition_to(1, "task_executed", "success")
+
+        assert (
+            "Expected status 'task_executed', but task 1 has status 'failed'"
+            in str(exc_info.value)
+        )
+        mock_repo.update_status.assert_not_called()

@@ -18,6 +18,7 @@ from agentclaw.community.core.agentswarm.repository.run_dispatch.protocol import
 from agentclaw.community.core.agentswarm.repository.agent_result import model as om_result
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.core.agentswarm.utils.tx_retry import retry_repository
 
 DispatchStatus = dm.DispatchStatus
 
@@ -63,6 +64,7 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
+@retry_repository
 class RunDispatchRepository(RunDispatchRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:

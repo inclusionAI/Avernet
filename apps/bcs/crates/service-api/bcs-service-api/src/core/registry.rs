@@ -376,10 +376,8 @@ pub trait BotRegistryCoreService: Send + Sync {
         Err(ServiceError::InternalError("chat route unavailable".into()))
     }
 
-    /// Cancellation-only target resolution. May use a previously validated A2A
-    /// Card after refresh failure, but must retain current affiliation, enabled
-    /// Provider/binding/downlink and credential checks. It does not authorize a
-    /// send or infer remote task identity; the adapter cancels a frozen Run.
+    /// Resolve WebSocket or Provider webhook cancellation. Chat gateway
+    /// cancellation uses the frozen route attached to the original Run.
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
         self.resolve_delivery_target(bot_id).await
     }

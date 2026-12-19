@@ -292,7 +292,7 @@ does not change timeout/epoch implementations or deployment requirements; the
 existing [terminal admission and release gate](../../../../docs/workflow-timeout-write-policy.md)
 remain authoritative.
 
-## Fixed Bot workflow launch v1 (opt-in, stable locks only)
+## Bot workflow launch v1 (opt-in)
 
 The new POST routes under `/api/internal/workflow-launch` are independent of the
 existing permissions, deployment and Run APIs. They always require an engine
@@ -318,7 +318,7 @@ before enrollment.
 | POST operation | Additional fields | Success |
 | --- | --- | --- |
 | `prepare` | none | An existing receipt first, otherwise `{kind:'follow',source:'unconfigured'|'configured'}` or `{kind:'candidate',candidateHash,bindingRevision,release}`. The release contains `workflowId,releaseId,packId,deployNumber,version,tagName,specJson,commit`. This read grants no execution right. |
-| `admit` | `candidateHash`, `packDigest`, `workflowDigest` | Recheck the exact executable ACL, stable lock, revision, generation and deployment in a transaction. Persist the immutable descriptor and return the receipt. Only the inserting winner sees `created:true`. |
+| `admit` | `candidateHash`, `packDigest`, `workflowDigest` | Recheck the exact executable ACL, policy, revision, generation, rollout and deployment in a transaction. Persist the immutable descriptor and return the receipt. Only the inserting winner sees `created:true`. |
 | `bind` | `admissionId`, `flowId` | After native queue creation and ordinary pending Run registration, validate that Run, admission, pin, executable snapshot digest and release metadata and bind the real engine ID once. Exact replays are harmless. |
 
 Receipt: `{kind:'admitted',created,admissionId,releaseId,bindingRevision,flowId}`.
@@ -333,11 +333,25 @@ reconciliation, not another `createManaged` call.
 
 Reject extra/malformed fields (400), missing authority (401/403), changed binding,
 wrong release or conflicting intent/bind (409), and unavailable dependencies (503).
-Do not infer `follow` or fall back to active on error. Existing clients and
-`follow` use the original execution path. For an authorized grant with all version
-fields NULL, `prepare` explicitly signals `follow` without writing anything.
-Like configured follow, this resolves the currently effective workflow YAML for
-each new run. It never means the highest draft or automatic release of a broken lock.
-A stale fixed candidate cannot be submitted as follow. Do not enable it while unsupported
-entry points can start ordinary Runs for the same scope. Stop new admissions
-before rollback and preserve receipt routing, old Packs and checkpoints.
+An explicit `binding_enabled=0` prevents a new `prepare` or `admit` for either
+mode, including a candidate prepared before the change. This does not revoke
+access to an existing receipt or block its `bind` operation. A legacy all-NULL
+policy is unconfigured, not an explicit disablement. Process-backed callers
+must attest to `canFollowPublished` for an explicit follow at both prepare
+and admit: an unclassified or service Bot must not float to a later version
+after missing its first-publication pin. This proof is not a client field.
+
+Do not infer `follow` or fall back to active on error. Legacy hosts without
+`admitFollow` keep the explicit `follow` response for unconfigured or follow
+grants. An opted-in host with `admitFollow: true` instead returns a candidate
+for the currently active published YAML, not the highest draft. A rollback
+selects its original deploy record. For untouched permissions `bindingRevision`
+is the literal `unconfigured`; the release ID remains a decimal string. The
+activation record, published commit and serving process are checked again on
+admission. Existing receipts keep the original release across policy changes.
+
+Install v175 before enrolling processes or enabling durable follow. A v174
+host without either capability may continue to use single-version grants if
+the rollout table is positively absent. A present rollout requires evidence,
+even after cutover. Stop new admissions before rollback and preserve receipt
+routing, previous Packs and checkpoints. See [commit evidence](workflow-launch-commit.md).

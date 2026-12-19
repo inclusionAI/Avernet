@@ -1,9 +1,10 @@
+import { isDeepStrictEqual } from "node:util";
 import { captureApiError } from "../error-log-format.js";
 /**
  * Internal API routes for scheduled_triggers — full CRUD for ClawMind.
  */
 import { Router, type Request, type Response } from "express";
-import type { ScheduledTriggerRepository } from "../../repositories/scheduled-trigger-repository.js";
+import type { ScheduledTriggerRepository, UpdateScheduledTriggerInput } from "../../repositories/scheduled-trigger-repository.js";
 
 type RouterDeps = { scheduledTriggerRepo: ScheduledTriggerRepository | null };
 import { asyncHandler } from "@avernet/clawweb-shared/server/middleware/async-handler";
@@ -53,200 +54,152 @@ export function normalizeParamsJson(
   }
 }
 
+class InvalidTrigger extends Error {}
+
+function field(body: Record<string, unknown>, camel: string, snake: string): unknown {
+  if (!Object.hasOwn(body, camel)) return body[snake];
+  if (Object.hasOwn(body, snake) && !isDeepStrictEqual(body[camel], body[snake])) {
+    throw new InvalidTrigger(`Conflicting values for ${snake}`);
+  }
+  return body[camel];
+}
+
+function text(value: unknown, name: string): string {
+  if (typeof value !== "string" || !value.trim() || value.length > 255) throw new InvalidTrigger(`Invalid ${name}`);
+  return value;
+}
+
+function time(value: unknown): number | null {
+  if (value === null) return null;
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return value;
+  throw new InvalidTrigger("Invalid fire times");
+}
+
+function changes(body: Record<string, unknown>): UpdateScheduledTriggerInput {
+  const updates: UpdateScheduledTriggerInput = {};
+  const cron = field(body, "cronExpression", "cron_expression");
+  if (cron !== undefined) updates.cronExpression = text(cron, "cron_expression");
+  if (body.timezone !== undefined) updates.timezone = text(body.timezone, "timezone");
+  const params = field(body, "paramsJson", "params_json");
+  if (params !== undefined) {
+    const normalized = normalizeParamsJson(params);
+    if ("error" in normalized) throw new InvalidTrigger(normalized.error);
+    updates.paramsJson = normalized.value;
+  }
+  const max = field(body, "maxConcurrent", "max_concurrent");
+  if (max !== undefined) {
+    if (typeof max !== "number" || !Number.isSafeInteger(max) || max < 0) throw new InvalidTrigger("Invalid max_concurrent");
+    updates.maxConcurrent = max;
+  }
+  if (body.enabled !== undefined) {
+    if (typeof body.enabled !== "boolean" && body.enabled !== 0 && body.enabled !== 1) throw new InvalidTrigger("Invalid enabled flag");
+    updates.enabled = Boolean(body.enabled);
+  }
+  const last = field(body, "lastFireTime", "last_fire_time");
+  const next = field(body, "nextFireTime", "next_fire_time");
+  if (last !== undefined) updates.lastFireTime = time(last);
+  if (next !== undefined) updates.nextFireTime = time(next);
+  return updates;
+}
+
 export function createInternalScheduledTriggersRouter(repos: RouterDeps): Router {
   const router = Router();
-
-  /** POST / — create a scheduled trigger */
-  router.post("/", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const { trigger_id, workflow_id, pack_id, cron_expression, timezone, params_json, max_concurrent, enabled } = req.body as {
-        trigger_id?: string;
-        workflow_id?: string;
-        pack_id?: string;
-        cron_expression?: string;
-        timezone?: string;
-        params_json?: string;
-        max_concurrent?: number;
-        enabled?: number;
-      };
-
-      if (!trigger_id || !workflow_id || !pack_id || !cron_expression) {
-        res.status(400).json({ success: false, error: "Bad Request", message: "Missing required fields: trigger_id, workflow_id, pack_id, cron_expression" });
+  const route = (handler: (repo: ScheduledTriggerRepository, req: Request, res: Response) => Promise<void>) =>
+    asyncHandler(async (req, res) => {
+      res.set("Cache-Control", "private, no-store");
+      if (!repos.scheduledTriggerRepo) {
+        res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
         return;
       }
-
-      const normParams = normalizeParamsJson(params_json);
-      if ("error" in normParams) {
-        res.status(400).json({ success: false, error: "Bad Request", message: normParams.error });
-        return;
-      }
-
-      const row = await repos.scheduledTriggerRepo.insert({
-        trigger_id,
-        workflow_id,
-        pack_id,
-        cron_expression,
-        timezone,
-        params_json: normParams.value,
-        max_concurrent,
-        enabled,
-      });
-      res.status(201).json({ success: true, data: row });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  /** GET / — list scheduled triggers */
-  router.get("/", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const enabled = req.query.enabled !== undefined ? parseInt(req.query.enabled as string, 10) : undefined;
-      const limit = Math.min(parseInt(req.query.limit as string, 10) || 100, 500);
-      const offset = parseInt(req.query.offset as string, 10) || 0;
-
-      const rows = await repos.scheduledTriggerRepo.listAll({ enabled, limit, offset });
-      res.json({ success: true, data: rows, total: rows.length, limit, offset });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  /** GET /due — find triggers that are due to fire */
-  router.get("/due", asyncHandler(async (_req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const rows = await repos.scheduledTriggerRepo.findDue();
-      res.json({ success: true, data: rows });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  /** GET /:triggerId — get a scheduled trigger */
-  router.get("/:triggerId", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const row = await repos.scheduledTriggerRepo.findByTriggerId(String(req.params.triggerId));
-      if (!row) {
-        res.status(404).json({ success: false, error: "Not Found", message: `Scheduled trigger "${req.params.triggerId}" not found` });
-        return;
-      }
-      res.json({ success: true, data: row });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  /** GET /workflow/:workflowId — find by workflow id */
-  router.get("/workflow/:workflowId", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const rows = await repos.scheduledTriggerRepo.findByWorkflowId(String(req.params.workflowId));
-      res.json({ success: true, data: rows });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
-  }));
-
-  /** PUT /:triggerId — update a scheduled trigger */
-  router.put("/:triggerId", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
-      return;
-    }
-    try {
-      const { cron_expression, timezone, params_json, max_concurrent, enabled, last_fire_time, next_fire_time } = req.body as {
-        cron_expression?: string;
-        timezone?: string;
-        params_json?: string;
-        max_concurrent?: number;
-        enabled?: number;
-        last_fire_time?: number;
-        next_fire_time?: number;
-      };
-
-      // Normalize params_json defensively (front-end edit form may send an
-      // object or a malformed string; without this guard the update throws
-      // → 500). Treat invalid JSON as a 400.
-      let normParamsValue: string | null | undefined;
-      if (params_json !== undefined) {
-        const normParams = normalizeParamsJson(params_json);
-        if ("error" in normParams) {
-          res.status(400).json({ success: false, error: "Bad Request", message: normParams.error });
+      try {
+        await handler(repos.scheduledTriggerRepo, req, res);
+      } catch (error) {
+        if (error instanceof InvalidTrigger) {
+          res.status(400).json({ success: false, error: "Bad Request", message: error.message });
           return;
         }
-        normParamsValue = normParams.value;
+        captureApiError(res, error);
+        res.status(500).json({ success: false, error: "Internal Server Error", message: "Scheduled trigger operation failed" });
       }
+    });
+  const reply = (res: Response, triggerId: string, data: unknown) => {
+    if (!data) res.status(404).json({ success: false, error: "Not Found", message: `Scheduled trigger "${triggerId}" not found` });
+    else res.json({ success: true, data });
+  };
 
-      const row = await repos.scheduledTriggerRepo.update(String(req.params.triggerId), {
-        cronExpression: cron_expression,
-        timezone,
-        paramsJson: normParamsValue,
-        maxConcurrent: max_concurrent,
-        enabled: enabled !== undefined ? (enabled ? true : false) : undefined,
-      });
-      // Also update fire times if provided
-      if (row && (last_fire_time !== undefined || next_fire_time !== undefined)) {
-        await repos.scheduledTriggerRepo.updateFireTimes(String(req.params.triggerId), last_fire_time, next_fire_time);
-      }
-      if (!row) {
-        res.status(404).json({ success: false, error: "Not Found", message: `Scheduled trigger "${req.params.triggerId}" not found` });
-        return;
-      }
-      res.json({ success: true, data: row });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
+  router.post("/", route(async (repo, req, res) => {
+    const body = req.body ?? {};
+    const input = changes(body);
+    if (input.lastFireTime != null) throw new InvalidTrigger("New triggers have no previous occurrence");
+    const row = await repo.create({ ...input,
+      triggerId: text(field(body, "triggerId", "trigger_id"), "trigger_id"),
+      workflowId: text(field(body, "workflowId", "workflow_id"), "workflow_id"),
+      packId: text(field(body, "packId", "pack_id"), "pack_id"),
+      cronExpression: text(input.cronExpression, "cron_expression"),
+    });
+    res.status(201).json({ success: true, data: row });
   }));
 
-  /** DELETE /:triggerId — delete a scheduled trigger */
-  router.delete("/:triggerId", asyncHandler(async (req: Request, res: Response) => {
-    if (!repos.scheduledTriggerRepo) {
-      res.status(503).json({ success: false, error: "Service Unavailable", message: "Database not configured" });
+  router.get("/", route(async (repo, req, res) => {
+    const workflow = field(req.query, "workflowId", "workflow_id");
+    const { enabled } = req.query;
+    if (enabled !== undefined && (typeof enabled !== "string" || !["0", "1", "true", "false"].includes(enabled))) throw new InvalidTrigger("Invalid enabled filter");
+    const flag = enabled === undefined ? undefined : Number(enabled === "1" || enabled === "true");
+    // Startup recovery must see the entire enabled set, not just the first CRUD page.
+    if (workflow !== undefined || enabled === "true") {
+      const rows = workflow === undefined ? await repo.listEnabled() : await repo.findByWorkflowId(text(workflow, "workflow_id"));
+      const data = flag === undefined ? rows : rows.filter(row => row.enabled === flag);
+      res.json({ success: true, data, total: data.length });
       return;
     }
-    try {
-      const deleted = await repos.scheduledTriggerRepo.delete(String(req.params.triggerId));
-      if (!deleted) {
-        res.status(404).json({ success: false, error: "Not Found", message: `Scheduled trigger "${req.params.triggerId}" not found` });
-        return;
-      }
-      res.json({ success: true, data: { affected: true } });
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[internal/scheduled-triggers] request failed:", captureApiError(res, error));
-      res.status(500).json({ success: false, error: "Internal Server Error", message: msg });
-    }
+    const limit = Math.min(parseInt(req.query.limit as string, 10) || 100, 500);
+    const offset = parseInt(req.query.offset as string, 10) || 0;
+    const data = await repo.listAll({ enabled: flag, limit, offset });
+    res.json({ success: true, data, total: data.length, limit, offset });
   }));
 
+  router.get("/due", route(async (repo, req, res) => {
+    const raw = req.query.now;
+    const now = raw === undefined ? Date.now() : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+    if (!Number.isSafeInteger(now)) throw new InvalidTrigger("Invalid scheduler cutoff");
+    res.json({ success: true, data: await repo.findDueTriggers(now) });
+  }));
+  router.get("/workflow/:workflowId/running-count", route(async (repo, req, res) => {
+    const count = await repo.countRunningFlows(String(req.params.workflowId));
+    res.json({ success: true, data: { count } });
+  }));
+  router.get("/workflow/:workflowId", route(async (repo, req, res) => {
+    res.json({ success: true, data: await repo.findByWorkflowId(String(req.params.workflowId)) });
+  }));
+  router.get("/:triggerId", route(async (repo, req, res) => {
+    const id = String(req.params.triggerId);
+    reply(res, id, await repo.findByTriggerId(id));
+  }));
+  router.put("/:triggerId/fire-times", route(async (repo, req, res) => {
+    const id = String(req.params.triggerId);
+    const body = req.body ?? {};
+    const last = time(field(body, "lastFireTime", "last_fire_time"));
+    const next = time(field(body, "nextFireTime", "next_fire_time"));
+    const affected = await repo.updateFireTimes(id, last, next);
+    reply(res, id, affected && { affected });
+  }));
+  for (const action of ["enable", "disable"]) {
+    router.put(`/:triggerId/${action}`, route(async (repo, req, res) => {
+      const id = String(req.params.triggerId);
+      const next = field(req.body ?? {}, "nextFireTime", "next_fire_time");
+      reply(res, id, await repo.update(id, { enabled: action === "enable", nextFireTime: next === undefined ? undefined : time(next) }));
+    }));
+  }
+  router.put("/:triggerId", route(async (repo, req, res) => {
+    const id = String(req.params.triggerId);
+    if (!req.body || typeof req.body !== "object" || Array.isArray(req.body)) throw new InvalidTrigger("Invalid trigger update");
+    // One UPDATE: a failed slot write must not leave a changed cron or an enabled stale slot.
+    reply(res, id, await repo.update(id, changes(req.body)));
+  }));
+  router.delete("/:triggerId", route(async (repo, req, res) => {
+    const id = String(req.params.triggerId);
+    const affected = await repo.delete(id);
+    reply(res, id, affected && { affected });
+  }));
   return router;
 }

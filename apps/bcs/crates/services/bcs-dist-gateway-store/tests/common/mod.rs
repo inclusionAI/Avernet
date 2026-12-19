@@ -14,7 +14,6 @@ use bcs_service_api::port::repo::distributed::result::{BlobStorePort, ResultStor
 use bcs_store_api::document::DocumentStorePlugin;
 use bcs_store_api::json::{JsonMutation, JsonStorePlugin};
 use bcs_store_api::stream::*;
-use bcs_store_api::zset::{ZAddMode, ZSetEntry, ZSetStorePlugin};
 use bcs_store_api::*;
 use bcs_test_support::store_model::Model;
 use std::collections::{BTreeMap, HashMap};
@@ -114,20 +113,8 @@ impl FakeWorker {
         Self { model }
     }
 
-    /// What Gateway admission does for a new task: create it and list it.
     pub async fn create(&self, task: &TaskSnapshot) {
         self.publish(task).await;
-        ZSetStorePlugin::add(
-            self.model.as_ref(),
-            &layout().session_tasks(&task.sid).unwrap(),
-            &[ZSetEntry {
-                member: task.tid.0.clone(),
-                score: task.created_at.0 as f64,
-            }],
-            ZAddMode::InsertOnly,
-        )
-        .await
-        .unwrap();
     }
 
     pub async fn append(&self, event: &OutputEvent) {
@@ -352,7 +339,6 @@ pub fn fixture_with(tune: impl FnOnce(&mut GatewayStoreConfig)) -> Fixture {
     config.read_grace = Duration::from_millis(60);
     tune(&mut config);
     let reader = StoreTaskReader::new(
-        model.clone(),
         model.clone(),
         stream.clone(),
         results.clone(),

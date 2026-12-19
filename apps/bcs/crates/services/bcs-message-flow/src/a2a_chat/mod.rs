@@ -43,6 +43,7 @@ pub use run_store::{
 #[derive(Clone)]
 pub struct A2aChat {
     pub(crate) routing: Option<crate::chat_routing::ChatRouting>,
+    gateway_runs: Option<Arc<dyn bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort>>,
     bot_delivery: Arc<dyn BotDeliveryPort>,
     registry: Arc<dyn BotRegistryCoreService>,
     /// The ONLY friendship predicate for target reachability: a live
@@ -121,6 +122,7 @@ impl A2aChat {
             interceptors: Arc::new(bcs_service_api::interceptor::InterceptorChain::new()),
             organization: None,
             routing: None,
+            gateway_runs: None,
             bot_authority: None,
         }
     }
@@ -152,9 +154,10 @@ impl A2aChat {
         mut self,
         policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>,
         gateway: Option<bcs_domain::a2a::ChatGatewayConfig>,
-        runs: Arc<dyn bcs_service_api::port::repo::a2a_run::A2aRunRepoPort>,
+        runs: Arc<dyn bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort>,
     ) -> Self {
-        self.routing = gateway.map(|gateway| crate::chat_routing::ChatRouting { policy, gateway, runs });
+        self.gateway_runs = Some(runs);
+        self.routing = gateway.map(|gateway| crate::chat_routing::ChatRouting { policy, gateway });
         self
     }
 

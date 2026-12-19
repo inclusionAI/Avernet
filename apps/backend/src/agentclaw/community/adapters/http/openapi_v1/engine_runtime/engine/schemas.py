@@ -88,12 +88,12 @@ class EngineInfo(BaseModel):
 
 
 class EngineRestartRequest(BaseModel):
-    """Explicit opt-in to interrupt connections when restarting the engine."""
+    """Optional request body for restarting the bot's engine process."""
 
     force: bool = Field(
-        default=False,
-        description="Interrupt existing connections to restart. Defaults to false; "
-        "a non-forced restart may return 409 while connections exist.",
+        default=True,
+        description="Interrupt existing connections to restart. Defaults to true; "
+        "the public engine restart endpoint always forwards force=true to the daemon.",
     )
 
 

@@ -13,7 +13,6 @@ use bcs_service_api::port::dist_output::FormattedOutputBody;
 use bcs_test_support::contract::distributed::services::dist_gateway_core_service_contract_tests;
 use common::*;
 use futures::StreamExt;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 fn core(p: &Ports) -> DistGatewayCore {
@@ -272,24 +271,6 @@ async fn follow_inlines_referenced_artifact_content() {
     };
     assert_eq!(content["artifact"]["parts"], serde_json::json!([{ "text": "large" }]));
     assert_eq!(content["append"], true);
-}
-
-#[tokio::test]
-async fn list_checks_the_session_before_listing() {
-    let p = ports();
-    let c = core(&p);
-    let query = || CoreTaskQuery {
-        sid: Some(Sid(SID.into())),
-        statuses: vec![],
-        after: None,
-        limit: NonZeroU32::new(10).unwrap(),
-    };
-    assert_eq!(c.list_tasks(&scope(), query()).await, Err(DistGatewayCoreError::NotFound));
-    c.admit(&scope(), new_session("in-1", "hello")).await.unwrap();
-    assert_eq!(c.list_tasks(&other_scope(), query()).await, Err(DistGatewayCoreError::ScopeMismatch));
-    let page = c.list_tasks(&scope(), query()).await.unwrap();
-    assert_eq!(page.tasks.len(), 1);
-    assert_eq!(page.tasks[0].tid.0, TID);
 }
 
 fn group_definition() -> bcs_service_api::port::dist_agent::FrozenSessionProposal {

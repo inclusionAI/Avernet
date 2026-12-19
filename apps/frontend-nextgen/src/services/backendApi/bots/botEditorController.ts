@@ -38,6 +38,8 @@ export interface SkillCenterSkillDto extends BackendUnknownRecord {
   isRecommended?: boolean | null;
   /** 标签字符串数组（SkillCenter tagList；缺省空数组） */
   tagList?: string[];
+  /** 市场展示图标 URL（additive，卡片图标用；SkillCenter 接口已回传） */
+  iconUrl?: string | null;
 }
 export interface SkillCenterReferenceDto extends BackendUnknownRecord {
   reference_id: string;
@@ -125,6 +127,10 @@ export interface McpServerDto extends BackendUnknownRecord {
   server_code: string;
   name: string;
   description?: string;
+  /** 市场展示图标 URL（additive，卡片图标用） */
+  icon?: string | null;
+  /** 标签字符串数组（additive，卡片 chips 用） */
+  tags?: string[];
 }
 export interface McpPermissionDto extends BackendUnknownRecord {
   has_access: boolean;
@@ -298,17 +304,16 @@ export const botEditorController = {
     request<BotMcpDto[]>(path(botId, 'mcps'), 'GET', { owner_id: ownerId }),
   listMcpServers: () =>
     request<BackendApiPage<McpServerDto>>('/openapi/v1/bots/mcp/servers', 'GET', { page: 1, page_size: 100 }),
-  searchMarketMcpServers: (params: { keyword?: string; tenants?: string[] } = {}) =>
-    request<BackendApiPage<McpServerDto>>(
-      '/openapi/v1/bots/market/mcp-servers',
-      'POST',
-      {},
-      {
-        page_num: 1,
-        page_size: 100,
-        ...params,
-      },
-    ),
+  // 请求体 key 须与后端 McpMarketSearchRequest 严格一致（page_num/page_size，_STRICT 模型
+  // 多余字段直接 422）；这里收外层 page/pageSize 口径并归一，不把多余 key 透传进 body。
+  searchMarketMcpServers: (params: { keyword?: string; tenants?: string[]; page?: number; pageSize?: number } = {}) => {
+    const { page, pageSize, ...rest } = params;
+    return request<BackendApiPage<McpServerDto>>('/openapi/v1/bots/market/mcp-servers', 'POST', {}, {
+      page_num: page ?? 1,
+      page_size: pageSize ?? 20,
+      ...rest,
+    });
+  },
   getMcpPermission: (serverCode: string) =>
     request<McpPermissionDto>(`/openapi/v1/bots/mcp/servers/${encodeURIComponent(serverCode)}/permissions`),
   listRepositorySkills: () =>

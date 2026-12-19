@@ -195,36 +195,36 @@ test_e2e_mock_takes_precedence_over_env_config() {
 
 test_agent_card_template_is_configured() {
     reset_case "agent-card-template-default"
-    unset SINGLEBOX_AGENT_CARD_RPC_URL
+    unset SINGLEBOX_AGENT_CARD_BCN_URL SINGLEBOX_AGENT_CARD_RPC_URL
     prepare_bcs_runtime_config
 
-    local config_file
+    local config_file template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'bcn_url = "http://127.0.0.1:21000/a2a/agents/{bot_id}"'
+    assert_contains "$template_file" 'baas_url = "http://127.0.0.1:21000/a2a/rpc"'
+    # The main config denies unknown fields; the legacy section must not appear.
     for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
-        assert_contains "$config_file" '[agent_card_template]'
-        assert_contains "$config_file" 'pre_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
-        assert_contains "$config_file" 'production_rpc_url = "http://127.0.0.1:21000/a2a/rpc"'
-        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
-            fail "${config_file} must carry exactly one [agent_card_template]"
+        assert_not_contains "$config_file" '[agent_card_template]'
+        assert_not_contains "$config_file" 'pre_rpc_url'
     done
 
     reset_case "agent-card-template-override"
+    export SINGLEBOX_AGENT_CARD_BCN_URL="https://card.example.test/a2a/agents/{bot_id}"
     export SINGLEBOX_AGENT_CARD_RPC_URL="https://card.example.test/a2a/rpc"
     prepare_bcs_runtime_config
-    assert_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'production_rpc_url = "https://card.example.test/a2a/rpc"'
-    assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'pre_rpc_url = "https://card.example.test/a2a/rpc"'
-    unset SINGLEBOX_AGENT_CARD_RPC_URL
+    template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'bcn_url = "https://card.example.test/a2a/agents/{bot_id}"'
+    assert_contains "$template_file" 'baas_url = "https://card.example.test/a2a/rpc"'
+    unset SINGLEBOX_AGENT_CARD_BCN_URL SINGLEBOX_AGENT_CARD_RPC_URL
 
-    # A template that already configures the section keeps its own values.
+    # A developer-provided template file is copied unchanged.
     reset_case "agent-card-template-kept"
-    printf '\n[agent_card_template]\npre_rpc_url = "https://pre.example.test/rpc"\nproduction_rpc_url = "https://prod.example.test/rpc"\n' \
-        >> "${BCS_DIR}/configs/bcs-config-local.toml"
+    printf 'bcn_url = "https://bcn.example.test/a/{bot_id}"\nbaas_url = "https://baas.example.test/rpc"\n' \
+        > "${BCS_DIR}/configs/agent-card-template-local.toml"
     prepare_bcs_runtime_config
-    for config_file in "${BCS_CONFIG_DIR}/bcs-config.toml" "${BCS_CONFIG_DIR}/bcs-config-local.toml"; do
-        assert_contains "$config_file" 'production_rpc_url = "https://prod.example.test/rpc"'
-        assert_not_contains "$config_file" '/a2a/rpc'
-        [ "$(grep -c '^\[agent_card_template\]' "$config_file")" = "1" ] || \
-            fail "${config_file} must not duplicate [agent_card_template]"
-    done
+    template_file="${BCS_CONFIG_DIR}/agent-card-template-local.toml"
+    assert_contains "$template_file" 'baas_url = "https://baas.example.test/rpc"'
+    assert_not_contains "$template_file" '127.0.0.1'
+    rm -f "${BCS_DIR}/configs/agent-card-template-local.toml"
 }
 
 test_local_llm_stays_disabled_without_env_config
@@ -258,7 +258,6 @@ echo 'PASS: QwenWork authorization survives regeneration'
 # tracked template, and the initial start is allowed before provisioning.
 unset SINGLEBOX_QWENWORK_PROVIDER_STATE
 write_local_template
-export BCS_E2E_APP_IDENTITY=1
 prepare_bcs_runtime_config
 assert_not_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'e2e-loopback-identity'
 export SINGLEBOX_COVERAGE=1
@@ -271,9 +270,9 @@ assert_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'allowed_switch_provider_ids
 assert_contains "${BCS_CONFIG_DIR}/bcs-config-local.toml" 'allowed_switch_provider_ids = ["prv_repair_coverage"]'
 assert_not_contains "${BCS_DIR}/configs/bcs-config-local.toml" 'prv_repair_coverage'
 assert_not_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'test-token'
-assert_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'plugin = "e2e-loopback-identity"'
+assert_not_contains "${BCS_CONFIG_DIR}/bcs-config.toml" 'a2a_http_identity'
 assert_not_contains "${BCS_DIR}/configs/bcs-config-local.toml" 'e2e-loopback-identity'
-unset SINGLEBOX_COVERAGE BCS_E2E_APP_IDENTITY
+unset SINGLEBOX_COVERAGE
 if prepare_bcs_runtime_config >/dev/null 2>&1; then
     fail "Provider fixture must be rejected outside coverage mode"
 fi

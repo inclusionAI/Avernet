@@ -1779,7 +1779,9 @@ caller. Human and application callers are admitted through
 addressed `(owner_id, bot_id)` pair. Reads allow the owner or an operable
 collaborator; writes additionally require `ADMIN` collaborator permission. If the
 Bot has collaborators, the caller must also hold its Bot edit lock; otherwise
-the write returns the standard `423 Edit lock required` envelope.
+the write returns the standard `423 Edit lock required` envelope. Authorization
+lock refusals include `data.holder_name` when the existing lock lookup resolves
+the editor display name; otherwise `data` remains null. No extra lookup is added.
 
 Only `dingding` and the `draft` stage are public. `verify` and `online` remain
 publication outputs. Creates start `inactive`; status changes synchronize the
@@ -1987,14 +1989,11 @@ container observations together. [Phase 1 contract](../../../../docs/specs/2026-
 The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
 Market paths are relative to `/openapi/v1/bots`.
 
-Frontend clients can probe availability before displaying the market or the
-Bot CLI panel. When `managed_cli.enabled` is false, the probe returns HTTP
-`200` with `data.visible: false`. The CLI APIs continue to serve callers under
-their usual authentication and access rules.
+Display the CLI market and Bot CLI panel directly. Existing authentication and authorization rules apply.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/market/clis/availability` | Verified principal | Read the deployment switch as `data.visible`. |
+| GET | `/market/clis/availability` | Verified principal | Deprecated. Always returns `data.visible: true`. Stop probing without calling a replacement. The standard deprecation and sunset headers apply. |
 | GET | `/market/clis`, `/market/clis/{cli_code}` | Verified principal | List or read public, published CLI entries by bare package code. Lists accept `keyword`, `category`, `sort_by`, `page_no` and `page_size`. |
 | GET | `/skill-sets/{set_id}/clis` | MEMBER | Read the set's CLI members or the Bot's applicable Default supply. |
 | PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | Explicit MEMBER + edit lock | Add or remove an ordinary member, or restore or exclude Default supply. Changes to effective CLIs are delivered asynchronously. |

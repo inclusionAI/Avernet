@@ -53,6 +53,7 @@ class EvolutionControlConfig:
     smoke_entity: str = ""
     smoke_bot: str = ""
     allow_all_bots_in_smoke_env: bool = False
+    smoke_bots: list[dict[str, str]] | tuple[dict[str, str], ...] = ()
     smoke_strategy_image: str = ""
     smoke_evaluator_image: str = ""
 
@@ -67,14 +68,22 @@ class EvolutionControlConfig:
             self.delegation
             and user_id
             and user_id == bot.current_owner_id
-            and (env, tenant, bot.entity_id, bot.bot_id)
-            == (
-                self.smoke_env,
-                self.builtin_data_tenant,
-                self.smoke_entity,
-                self.smoke_bot,
-            )
+            and (env, tenant) == (self.smoke_env, self.builtin_data_tenant)
+            and (bot.entity_id, bot.bot_id) in self.smoke_targets()
         )
+
+    def smoke_targets(self) -> tuple[tuple[str, str], ...]:
+        if not self.smoke_bots:
+            return ((self.smoke_entity, self.smoke_bot),)
+        return tuple((b["smoke_entity"], b["smoke_bot"]) for b in self.smoke_bots)
+
+    def smoke_scopes(self) -> dict[str, tuple[str, str]]:
+        from agentclaw.community.api.evolution_run_service import key
+
+        return {
+            key(self.smoke_env, self.builtin_data_tenant, *pair): pair
+            for pair in self.smoke_targets()
+        }
 
     def approved_profiles(self) -> dict[str, tuple[str, str, str]]:
         from avernet_evolution.smoke_profiles import MEETING, PERSONA
@@ -127,6 +136,17 @@ class EvolutionControlConfig:
 
             if len(self.delegation.callback_key) != 32 or self.delegation.profile in (MEETING, PERSONA):
                 raise ValueError("invalid delegation scope")
+        if not isinstance(self.smoke_bots, (list, tuple)) or any(
+            not isinstance(bot, dict)
+            or bot.keys() != {"smoke_entity", "smoke_bot"}
+            or any(not isinstance(v, str) or not v or v != v.strip() for v in bot.values())
+            for bot in self.smoke_bots
+        ):
+            raise ValueError("invalid smoke Bot address")
+        if self.smoke_bots and (
+            self.smoke_entity or self.smoke_bot or not self.allow_all_bots_in_smoke_env
+        ):
+            raise ValueError("use smoke_bots alone with allow_all_bots_in_smoke_env")
         if self.allow_all_bots_in_smoke_env and self.smoke_env not in {"dev", "pre"}:
             raise ValueError(
                 "allow_all_bots_in_smoke_env is only allowed when smoke_env is dev or pre"
@@ -137,6 +157,7 @@ class EvolutionControlConfig:
                 self.smoke_env,
                 self.smoke_bot,
                 self.smoke_entity,
+                self.smoke_bots,
                 self.smoke_strategy_image,
                 self.smoke_evaluator_image,
                 self.meeting_strategy_image,
@@ -159,8 +180,7 @@ class EvolutionControlConfig:
                                      self.meeting_model))
                     )
                 )
-                and self.smoke_bot
-                and self.smoke_entity
+                and (self.smoke_bots or (self.smoke_bot and self.smoke_entity))
             ):
                 raise ValueError("incomplete or invalid offline RSI smoke lane")
             if self.delegation and not any(

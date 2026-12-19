@@ -8,6 +8,7 @@ outbound credential rules in the database.
 
 from __future__ import annotations
 
+import hashlib
 import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -29,6 +30,9 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
     MountRunSpec,
     MountRunState,
     ObjectStoreBridgeProtocol,
+)
+from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
+    EvaluationSettlement,
 )
 from agentclaw.community.core.evolution_runs.protocols import (
     RunConflict,
@@ -68,6 +72,7 @@ class MountRunSubmission:
     max_wall_clock_s: int = 3600
     eval_timeout_s: int = 21600
     auto_bootstrap: bool = True
+    bot_eval_cases: tuple[dict[str, Any], ...] = ()
     max_rounds: int = 1
     max_no_improve_rounds: int = 2
 
@@ -104,6 +109,7 @@ class MountRunSubmission:
             "max_wall_clock_s": self.max_wall_clock_s,
             "eval_timeout_s": self.eval_timeout_s,
             "auto_bootstrap": self.auto_bootstrap,
+            **({"bot_eval_cases": list(self.bot_eval_cases)} if self.bot_eval_cases else {}),
             "max_rounds": self.max_rounds,
             "max_no_improve_rounds": self.max_no_improve_rounds,
         }
@@ -151,10 +157,87 @@ def _spec_from_payload(
         runtime_overlay_sha256=spec_data.get("runtime_overlay_sha256"),
         env_vars=dict(spec_data.get("env_vars") or {}),
         bot_experience=bot_exp,
+        paired_bot_eval=bool(spec_data.get("bot_eval_cases")),
         max_wall_clock_s=int(spec_data.get("max_wall_clock_s") or 3600),
         eval_timeout_s=int(spec_data.get("eval_timeout_s") or 21600),
         auto_bootstrap=bool(spec_data.get("auto_bootstrap", True)),
     )
+
+
+def _bot_review(
+    spec: MountRunSpec,
+    payload: dict[str, Any],
+    settlement: EvaluationSettlement,
+    store: ObjectStoreBridgeProtocol | None,
+) -> dict[str, Any]:
+    """Require the host's journaled pair and evidence before offering human review."""
+    report, gate = settlement.comparison, settlement.gate
+    pair = payload.get("bot_eval_pair") or {}
+    count = len(payload["spec"]["bot_eval_cases"])
+    if (
+        not report
+        or not gate
+        or store is None
+        or payload.get("repo_patches")
+        or report.comparison_mode != "paired"
+        or report.comparison_id != f"baas-eval-{spec.run_id}"
+        or report.conditions_sha256 != spec.conditions_sha256
+        or report.scheduled != count
+        or not count
+        or report.model_dump(mode="json") != payload.get("comparison")
+        or not payload.get("evidence")
+    ):
+        raise ValueError("unverified Bot evaluation pair")
+    for path, digest in payload["evidence"].items():
+        raw = store.read_bytes(f"{spec.run_oss_prefix()}/eval/output/{path}")
+        if not raw or "sha256:" + hashlib.sha256(raw).hexdigest() != digest:
+            raise ValueError("Bot evaluation evidence changed")
+    parent, child = pair["parent"], pair["candidate"]
+    for attribute in ("tag", "binding_id", "device_sha256", "revision"):
+        if (
+            not parent.get(attribute)
+            or not child.get(attribute)
+            or parent[attribute] == child[attribute]
+        ):
+            raise ValueError("missing or shared Bot evaluation identity")
+    passed = gate.verdict.value == "PASS"
+    sessions = set()
+    for role, arm in (("parent", parent), ("candidate", child)):
+        if (
+            arm["revision"] != payload.get(f"{role}_revision")
+            or len(arm["cases"]) != count
+        ):
+            raise ValueError("Bot evaluation revision or case count mismatch")
+        for index, case in enumerate(arm["cases"]):
+            if case.get("case_id") != parent["cases"][index].get("case_id"):
+                raise ValueError("unpaired Bot evaluation cases")
+            session = case.get("session_sha256")
+            if passed and (
+                not session
+                or session in sessions
+                or type(case.get("passed")) is not bool
+            ):
+                raise ValueError("incomplete paired Bot evaluation")
+            sessions.add(session)
+    improved = (
+        passed
+        and report.in_scope_resolved_delta > 0
+        and all(c["passed"] for c in child["cases"])
+    )
+    return {
+        "phase": "await_human_approval" if passed else "evaluation_blocked",
+        "recommendation": "review_improvement" if improved else "hold",
+        "promotion": {
+            "action": (
+                PromotionAction.MANUAL_APPROVAL_REQUIRED
+                if passed
+                else PromotionAction.DO_NOT_PROMOTE
+            ).value,
+            "reasons": list(gate.reasons),
+            "auto_apply": False,
+            "auto_merge": False,
+        },
+    }
 
 
 def _read_optional_report_md(
@@ -243,6 +326,12 @@ class MountRunLoopService:
         row = self._journal.get(scope, run_id)
         if row is None or row["payload"].get("io_mode") != "mount_v1":
             raise KeyError(f"mount_v1 run not found: {scope}/{run_id}")
+        payload = row["payload"]
+        if (payload.get("spec") or {}).get("bot_eval_cases") and (
+            payload.get("phase") != "await_human_approval"
+            or (payload.get("gate") or {}).get("verdict") != "PASS"
+        ):
+            raise ValueError("Bot evaluation is not awaiting human approval")
         review_doc = {
             "operator": operator,
             "decision": decision,
@@ -280,6 +369,10 @@ class MountRunLoopService:
                 claimed = self._journal.claim(scope)
                 if claimed is None or claimed["payload"].get("io_mode") != "mount_v1":
                     return None
+                if claimed["payload"]["spec"].get("bot_experience"):
+                    # Never pass a different target's judgments to the strategy.
+                    parent = claimed["payload"].get("parent_run_id")
+                    prior_eval = self._latest_evaluation_feedback([r for r in rows if r["id"] == parent])
                 return self._start_claimed(
                     claimed,
                     driver=driver,
@@ -425,7 +518,11 @@ class MountRunLoopService:
                         ),
                         "used_stage2": eval_settlement.gate.used_stage2,
                     }
-                if eval_settlement.promotion is not None:
+                if spec.paired_bot_eval:
+                    updated.update(_bot_review(spec, payload, eval_settlement, store))
+                    if updated["phase"] == "await_human_approval":
+                        return self._journal.move(row, "completed", updated)
+                elif eval_settlement.promotion is not None:
                     updated["promotion"] = {
                         "action": eval_settlement.promotion.action.value,
                         "reasons": list(eval_settlement.promotion.reasons),
@@ -486,7 +583,8 @@ class MountRunLoopService:
                     else:
                         updated["loop_status"] = "stopped:max_rounds_reached"
 
-                updated["phase"] = "completed"
+                if not spec.paired_bot_eval:
+                    updated["phase"] = "completed"
                 return self._journal.move(row, "completed", updated)
 
             return row

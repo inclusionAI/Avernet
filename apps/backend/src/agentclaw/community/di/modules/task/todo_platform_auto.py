@@ -35,6 +35,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_runt
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.platform_auto import (
     PlatformAutoService,
 )
+from agentclaw.community.utils.env_utils import get_current_env
 
 
 class TodoPlatformAutoModule(Module):
@@ -53,12 +54,15 @@ class TodoPlatformAutoModule(Module):
         if injector.binder.has_explicit_binding_for(BotRepository):
             from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.candidate_scope import (
                 INITIATOR_BOT_SPACE_CANDIDATE_HOOK,
+                TASK_BUSINESS_CANDIDATE_HOOK,
                 InitiatorBotSpaceCandidateScopeHook,
+                TaskCandidateScopeHook,
             )
 
-            hooks[INITIATOR_BOT_SPACE_CANDIDATE_HOOK] = (
-                InitiatorBotSpaceCandidateScopeHook(injector.get(BotRepository))
-            )
+            bots = injector.get(BotRepository)
+            hooks[INITIATOR_BOT_SPACE_CANDIDATE_HOOK] = InitiatorBotSpaceCandidateScopeHook(bots)
+            # Keep the resolver installed for previously admitted instances.
+            hooks[TASK_BUSINESS_CANDIDATE_HOOK] = TaskCandidateScopeHook(bots, get_current_env())
         if all(
             injector.binder.has_explicit_binding_for(protocol)
             for protocol in todo_dependencies

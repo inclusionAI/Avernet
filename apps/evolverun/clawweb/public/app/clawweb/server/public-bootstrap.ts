@@ -16,6 +16,8 @@ import { createApprovalTodoAdminStore } from "@avernet/workflow/server/repositor
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
+import { createInternalScheduledTriggersRouter } from "@avernet/workflow/server/routes/internal/scheduled-triggers";
+import { ScheduledTriggerRepository } from "@avernet/workflow/server/repositories/scheduled-trigger-repository";
 import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } from "@avernet/workflow/server/routes/internal/workflow-launch";
 import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
@@ -32,6 +34,7 @@ import { createSubworkflowObservabilityRouter } from "@avernet/workflow/server/r
 import { createSubworkflowAuthorizer } from "@avernet/workflow/server/routes/subworkflow-authorization";
 import { createPackVersionRouter } from "@avernet/workflow/server/routes/pack-version";
 import { createWorkflowUnifiedSaveRouter, unifiedSaveHostGuard } from "@avernet/workflow/server/routes/workflow-unified-save";
+import { createWorkflowDraftDeleteHandler } from "@avernet/workflow/server/routes/workflow-management-delete";
 import { createWorkflowCloneRouter } from "@avernet/workflow/server/routes/workflow-clone";
 import { WorkflowCloneService } from "@avernet/workflow/server/services/workflow-clone-service";
 import { WorkflowUnifiedSaveService, type WorkflowPackWriteAuthorization } from "@avernet/workflow/server/services/workflow-unified-save-service";
@@ -124,6 +127,8 @@ export type UnifiedSaveHost = Readonly<{
 export function createClawWebBootstrap(options: {
   /** No enrollment or identity inference from the browser, dev defaults or unsigned request metadata. */
   resolveWorkflowLaunchHost?: ResolveWorkflowLaunchHost;
+  /** Dedicated single-tenant scheduler only. Never grant this via a browser request. */
+  enableSignedScheduler?: boolean;
   sessionRecovery?: SessionRecoveryRuntime;
   unifiedSave?: UnifiedSaveHost;
   /** Server-only ACL for Editor deployment; it does not supply identity or grant Pack writes. */
@@ -378,6 +383,10 @@ export function createClawWebBootstrap(options: {
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
+      if (options.enableSignedScheduler === true) {
+        app.use("/api/internal/scheduled-triggers", internalEngineRateLimit, requireSignature,
+          createInternalScheduledTriggersRouter({ scheduledTriggerRepo: new ScheduledTriggerRepository(db) }));
+      }
       app.use("/api/internal/workflow-launch", internalEngineRateLimit, requireSignature,
         createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
       app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
@@ -437,6 +446,14 @@ export function createClawWebBootstrap(options: {
       runRecovery.mountRoutes(app);
       // The public runner has no verified identity for binding management.
       app.use("/api/workflows", createWorkflowBindingManagementRouter(botPermRepo, deployHistoryRepo, null));
+      // Explicit draft discard must never fall through to the legacy catalog DELETE.
+      app.delete("/api/workflows/:workflowId", (req, res, next) => {
+        if (req.query.retainPack === undefined) return next("route");
+        return packWriteGuard(req, res, next);
+      }, createWorkflowDraftDeleteHandler(db, botPermRepo, async request => {
+        const principal = await resolvePackPrincipal(request);
+        return principal ? { ...principal, isAdmin: false } : null;
+      }));
       app.use("/api/workflows", createWorkflowsRouter(
         workflowSpecRepo,
         null,

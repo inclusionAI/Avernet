@@ -56,6 +56,10 @@ Draft history with a device UUID does not require an explicit operator ID:
 it uses the authenticated actor and validates the instance against the resolved
 runtime binding, matching immediate execution. Published UUID-only history
 keeps its existing aggregation behavior. Refreshing history never executes a task.
+Clients consume `runs` independently of the optional `input` display hint.
+The adapter caches the last observed job message per service. It can be stale
+after an external edit or null after a restart or eviction. A history timeout
+returns HTTP 504 at the adapter and must not be interpreted as an empty run list.
 Explicitly selected published instances permit complete edits and deletion.
 Legacy untargeted published management retains its existing broadcast restrictions.
 Creation/detail results expose runtime_stage, device_uuid and operator_id

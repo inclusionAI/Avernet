@@ -43,9 +43,6 @@ pub struct BcsConfig {
     /// closed; present = full validation at startup, fail closed.
     #[serde(default)]
     pub caller_identity: Option<bcs_config_api::CallerIdentityServiceConfig>,
-    /// Optional application credentials for built-in outbound A2A HTTP requests.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub a2a_http_identity: Option<bcs_app_identity_api::OutboundAppIdentityConfig>,
     /// Speaking-lease idle window (spec §10.13.9, §15.99): defaults to the
     /// frozen 60s constant; absent section changes nothing.
     #[serde(default)]
@@ -146,10 +143,6 @@ pub struct BcsConfig {
     /// anonymous Cards by contract; delivery of admitted Cards needs no opt-in.
     #[serde(default)]
     pub a2a_allow_anonymous:bool,
-    /// Human approval waits pause execution but remain bounded by these caps.
-    #[serde(default)]
-    pub a2a_input:super::a2a_input::A2aInputConfig,
-
     /// Validated once from the selected environment's standalone template file.
     #[serde(skip)]
     pub agent_card_template: Option<bcs_service_api::types::generated_agent_card::AgentCardTemplate>,
@@ -482,7 +475,6 @@ impl Default for BcsConfig {
             catalog_label_policy:std::sync::Arc::default(),
             collaboration_drafts: None,
             caller_identity: None,
-            a2a_http_identity: None,
             speaking_lease: Default::default(),
             state_machine_history: Default::default(),
             bind: default_bind(),
@@ -506,7 +498,6 @@ impl Default for BcsConfig {
             message_delivery: bcs_config_api::message_delivery::MessageDeliveryConfig::default(),
             provider_http: ProviderHttpConfig::default(),
             a2a_allow_anonymous:false,
-            a2a_input:super::a2a_input::A2aInputConfig::default(),
             a2a_card_bcs_interfaces: Default::default(),
             agent_card_template: None,
             collaboration: CollaborationConfig::default(),

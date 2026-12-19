@@ -170,7 +170,7 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
                   }}
                   className={primaryInputClass}
                 >
-                  <option value='follow'>跟随默认版本</option>
+                  <option value='follow'>跟随最新版本</option>
                   <option value='lock'>锁定发布版本</option>
                 </select>
               </div>

@@ -185,7 +185,10 @@ delivery capabilities are still checked by the runtime.
 The trusted deployment-network create route additionally accepts
 `initiator_bot_uuid: "<bot_id>:<entity_id>"`. Delivery validates the current
 actor as the fixed `product_create` ingress and maps the value to the
-server-side `initiator_bot_space_candidates` hook binding. A live initiator Bot
+server-side `initiator_bot_space_candidates` hook binding by default. An
+explicit `candidate_scope_hook` must be authorized by the server; see the
+[scoped HandOff contract](../../../../core/task/context_collab/l6_products/product_profile_service/TASK-HANDOFF.md).
+A live initiator Bot
 with a Space gets all candidates from that Space; a live initiator without a
 Space resolves to public discovery. The field is rejected on the authenticated
 human route and is mutually exclusive with `candidate_scope`; route restriction,
@@ -802,5 +805,34 @@ Commission A2A and other login/signed-principal endpoints retain authentication.
 The [native bridge tests](../../../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_production_bridge.py)
 and registered endpoint cases cover no-credential calls, per-member attribution,
 coordinator/attempt fencing, tenant/environment isolation, strict body limits and
-immutable artifact/idempotent command handling. They do not prove deployment
+immutable artifact/idempotent command handling. The relay completion contract is
+**register current-task artifacts → accepted next/finish → report_final**.
+Premature relay final reports return HTTP 409 with
+`data.reason="relay_decision_required"` and no Task/Stage transition or success
+receipt. Terminal execution chains reject new mutations with
+`execution_already_terminal` (old attempts retain late-audit behavior); successful
+original commands still replay their receipts before terminal checks. These
+checks run before evidence I/O and again at commit. No failed root is revived.
+
+`propose_finish` accepts exactly `{"evidence_refs":[...]}` with 1..100 distinct
+32-character lowercase hexadecimal artifact IDs. All must belong to the current
+Task/attempt and frozen roster. `artifact:` prefixes, prose and prior-task IDs are
+rejected. CLI shape validation is not evidence of existence, provenance or
+semantic goal completion. Register overall summary text as a current-task artifact
+before proposing finish; `report_final` keeps its own strict evidence checks.
+
+Task validation/conflict envelopes retain the existing 422000/409000 codes and
+fixed messages, adding only a code-owned `data.reason` token. Allowed tokens are
+`invalid_artifact_id`, `invalid_finish_evidence`, `artifact_not_found`,
+`artifact_not_in_finish_scope`, `artifact_not_in_task_scope`,
+`relay_decision_required` and `execution_already_terminal`. The same token is safe
+for payload-free runtime logs. Skills whitelist these values and do not echo
+server message/body, task content or exception text; their conservative
+`mutation_outcome=unknown` retry policy remains unchanged. Task-context rollout
+views additionally expose persisted root `error_msg` tokens for new failures;
+invocation and `collaboration_dsl.rollout_failed` events retain the diagnostic
+cause without new DDL. Deploy Backend and the corresponding skills together;
+historical snapshots/receipts are not rewritten or failed roots auto-repaired.
+
+These tests do not prove deployment
 network restrictions or live provider availability.

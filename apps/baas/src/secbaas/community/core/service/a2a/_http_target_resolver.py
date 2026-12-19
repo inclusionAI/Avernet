@@ -13,10 +13,14 @@ from secbaas.community.core.service.bot_run import (
     BAAS_DEVICE_PROVIDERS,
     BaasBotServiceConfig,
     BotBindingResolver,
+    extract_lifecycle_stage_from_tags,
     strip_agent_main_prefix,
 )
+from secbaas.community.logger import get_logger
 
 _AGENT_ROOT_PATH = "/"
+
+logger = get_logger("core-a2a")
 
 
 class BotHttpA2aTargetResolver:
@@ -45,35 +49,56 @@ class BotHttpA2aTargetResolver:
         session_id: str | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> A2aTarget:
+        metadata = metadata or {}
         binding = await self._binding_resolver.resolve_binding(
             bot_id=bot_id,
-            metadata=metadata or {},
+            metadata=metadata,
+            lifecycle_stage=extract_lifecycle_stage_from_tags(metadata.get("tags")),
         )
         if binding is None:
+            logger.warning(
+                "a2a target unavailable bot_id=%s session_id=%s metadata=%s reason=no_binding",
+                bot_id,
+                session_id,
+                metadata,
+            )
             raise BotNotAvailableError(bot_id)
 
-        metadata = metadata or {}
         conn_info = await self._http_resolver.dispatch_bot_http_conn_info(
             bot_uuid=self._own_bot_uuid(binding),
             port=self._config.adapter_port,
             path=_AGENT_ROOT_PATH,
-            tenant=self._tenant(binding, metadata),
+            tenant=self._tenant(metadata),
             device_affinity=strip_agent_main_prefix(session_id)
             if session_id is not None
             else None,
         )
 
-        base_url = _agent_base_url(conn_info.http_url)
+        base_url = conn_info.http_url
         if not base_url:
+            logger.warning(
+                "a2a target unavailable bot_id=%s session_id=%s reason=invalid_base_url "
+                "http_url=%s",
+                bot_id,
+                session_id,
+                conn_info.http_url,
+            )
             raise BotNotAvailableError(bot_id)
 
+        logger.info(
+            "a2a target probe bot_id=%s session_id=%s base_url=%s device_id=%s",
+            bot_id,
+            session_id,
+            base_url,
+            conn_info.device_id,
+        )
         return A2aTarget(
             bot_id=bot_id,
             base_url=base_url,
             metadata={
                 "device_id": conn_info.device_id,
                 "engine_type": binding.engine_type,
-                "target": conn_info.target,
+                "token": conn_info.token,
             },
         )
 
@@ -84,17 +109,10 @@ class BotHttpA2aTargetResolver:
 
     def _tenant(
         self,
-        binding: BotBindingInfo,
         metadata: dict[str, Any],
     ) -> str:
-        tenant = ""
-        if binding.device_props:
-            tenant = binding.device_props.get("tenant", "")
-        if not tenant:
-            tenant = metadata.get("tenant", "")
-        if not tenant:
-            tenant = binding.bot_id
-        return tenant
+        tenant = metadata.get("tenant", "")
+        return tenant if tenant else "team_claw"
 
 
 def _agent_base_url(http_url: str) -> str:

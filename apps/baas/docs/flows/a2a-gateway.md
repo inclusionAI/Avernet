@@ -7,8 +7,8 @@
 - Select the transport with `user_config.plugins.a2a`;
   `stub` is the community no-op and `sdk` is the internal enterprise option.
 - The community FastAPI app always mounts the router returned by the selected
-  plugin through `RouteRegistrar`. The community code owns mounting and Bearer
-  API-key validation; the plugin owns route names and protocol handling.
+  plugin through `RouteRegistrar`. The community code owns mounting and the
+  Bearer token guard; the plugin owns route names and protocol handling.
 
 ## Exposed routes (SDK plugin)
 
@@ -19,15 +19,19 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 
 ## Inbound flow
 
-1. A tenant calls the SDK JSON-RPC endpoint with an `Authorization: Bearer
-   <api-key>` header and metadata containing `tenant` or `bot_id`; BaaS
-   validates the token unconditionally for the mounted A2A routes and uses the
-   metadata value as the routing `bot_id`.
+1. A caller sends the SDK JSON-RPC request with an `Authorization: Bearer
+   <token>` header and metadata containing `tenant` or `bot_id`; BaaS compares
+   the token against the same static secret the BCN downlink guard uses
+   (`BCS_BAAS_DOWNLINK_TOKEN`, else the secret store's
+   `other_manual_secbaas_bcn_to_provider_token`; an unset secret accepts any
+   well-formed Bearer token in local stubs). The check runs unconditionally for
+   the mounted A2A routes and the metadata value becomes the routing `bot_id`.
 2. `A2aSdkAgentExecutor` decodes the message into `A2aGatewayRequest`.
-3. `A2aRunDispatcher` generates the BaaS-owned `bot_run.run_id`, stores the
-   transport `taskId` in `external_task_id` (and metadata), inserts the queue
-   item, and stores an `A2A_TASK` frame in `bot_run_queue_chunk`. The protocol
-   task ID never becomes the `bot_run` primary key.
+3. `A2aRunDispatcher` uses the server-assigned task ID or generates a UUID
+   if none was assigned. The receipt, `bot_run.run_id`, queue item and
+   `A2A_TASK` frame use [the same ID](../adr/0021-a2a-run-identity.md).
+   A new task in the same context gets a new ID. An existing task must not
+   be dispatched as a new run.
 4. `BotRequestWorker` discovers the queue item and passes it to
    `RequestExecutorRouter`.
 5. `request_type=a2a_task` selects the A2A executor chain.
@@ -38,16 +42,20 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 2. `BotHttpA2aTargetResolver` reuses the bot binding and
    `DefaultBotHttpConnInfoDispatcher` to derive the downstream A2A agent root.
 3. `A2aGatewayService` asks the selected `A2aGatewayPlugin` for an
-   `A2aRemoteClient`.
-4. The selected plugin sends the task and returns a text projection; the
-   gateway service closes client resources.
-5. `A2aRunExecutor` writes the terminal result to `bot_run` and emits
-   `A2A_TERM=COMPLETED` into `bot_run_queue_chunk`.
+   `A2aRemoteClient` and iterates `stream()`; the gateway service closes
+   client resources when the stream ends.
+4. `A2aRunExecutor` persists every text delta as an `A2A_DELTA` frame while the
+   downstream task is still running, so `SubscribeToTask` and the gateway's
+   own `SendStreamingMessage` can replay and forward incremental output.
+5. `A2aRunExecutor` writes the accumulated text to `bot_run` and emits
+   `A2A_TERM=COMPLETED`. A failed downstream stream emits
+   `A2A_TERM=FAILED` with a generic reason before the error propagates to the
+   worker safety net.
 
 ## Cancel
 
 `A2aSdkAgentExecutor.cancel()` delegates to `A2aTaskManager`. The community
-`A2aTaskEngine` maps `external_task_id` to the BaaS run, aborts the run,
+`A2aTaskEngine` looks up the run directly by task ID, aborts the run,
 requests queue abort, and emits an `A2A_TERM=CANCELED` frame. The SDK executor
 then emits the protocol cancel update through its task store. Event-sequence
 allocation retries after a concurrent `(run_id, seq)` insert loses the unique

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+from uuid import UUID
 
 import pytest
 
@@ -62,7 +64,6 @@ class FakeRunRepository:
         api_key_prefix: str,
         message_long: str,
         metadata: dict,
-        external_task_id: str | None = None,
     ) -> str:
         self.runs[run_id] = {
             "run_id": run_id,
@@ -70,20 +71,9 @@ class FakeRunRepository:
             "api_key_prefix": api_key_prefix,
             "message_long": message_long,
             "metadata": metadata,
-            "external_task_id": external_task_id,
             "status": "PENDING",
         }
         return run_id
-
-    def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
-        return next(
-            (
-                values["run_id"]
-                for values in self.runs.values()
-                if values.get("external_task_id") == external_task_id
-            ),
-            None,
-        )
 
     def get_by_run_id(self, run_id: str):
         return self.runs.get(run_id)
@@ -122,7 +112,8 @@ class FakeQueueRepository:
 
 
 @pytest.mark.asyncio
-async def test_a2a_run_dispatcher_creates_run_and_queue_item() -> None:
+@pytest.mark.parametrize("task_id", ["server-task-123", ""])
+async def test_a2a_run_dispatcher_uses_one_id_for_task_and_run(task_id: str) -> None:
     run_repo = FakeRunRepository()
     queue_repo = FakeQueueRepository()
     chunk_repo = FakeChunkRepository()
@@ -132,29 +123,85 @@ async def test_a2a_run_dispatcher_creates_run_and_queue_item() -> None:
     receipt = await dispatcher.dispatch(
         A2aGatewayRequest(
             tenant="bot-123",
-            task_id="client-task-123",
+            task_id=task_id,
+            context_id="session-123",
+            message="hello",
+            metadata={"task_id": "not-the-id", "external_task_id": "not-the-id"},
+        )
+    )
+
+    assert receipt.task_id == receipt.run_id
+    if task_id:
+        assert receipt.run_id == task_id
+    else:
+        assert UUID(receipt.run_id).version == 4
+    assert run_repo.runs[receipt.run_id]["status"] == "PENDING"
+    assert run_repo.runs[receipt.run_id]["metadata"]["request_type"] == "a2a_task"
+    assert run_repo.runs[receipt.run_id]["metadata"]["task_id"] == receipt.run_id
+    assert "external_task_id" not in run_repo.runs[receipt.run_id]["metadata"]
+    assert queue_repo.queued[0]["run_id"] == receipt.run_id
+    assert queue_repo.queued[0]["meta"]["task_id"] == receipt.task_id
+    assert queue_repo.queued[0]["bot_id"] == "bot-123"
+    assert chunk_repo.chunks[0].run_id == receipt.run_id
+    assert json.loads(chunk_repo.chunks[0].content)["task_id"] == receipt.task_id
+    assert chunk_repo.chunks[0].chunk_type == "A2A_TASK"
+
+
+@pytest.mark.asyncio
+async def test_a2a_run_dispatcher_stamps_traceparent_into_queue_meta() -> None:
+    run_repo = FakeRunRepository()
+    queue_repo = FakeQueueRepository()
+    chunk_repo = FakeChunkRepository()
+    event_store = A2aEventStore(chunk_repo)
+    dispatcher = A2aRunDispatcher(run_repo, queue_repo, event_store)
+    carrier = {"traceparent": "00-abc-def-03"}
+    mock_tracer = MagicMock()
+    mock_tracer.inject_context = MagicMock(side_effect=lambda c: c.update(carrier))
+
+    with patch(
+        "secbaas.community.core.service.a2a._dispatch.get_tracer_plugin",
+        return_value=mock_tracer,
+    ):
+        receipt = await dispatcher.dispatch(
+            A2aGatewayRequest(
+                tenant="bot-123",
+                task_id="run-trace",
+                context_id="session-123",
+                message="hello",
+                metadata={},
+            )
+        )
+
+    queue_meta = queue_repo.queued[0]["meta"]
+    assert queue_meta["traceparent"] == carrier
+    assert queue_meta["task_id"] == receipt.task_id
+    assert "traceparent" not in run_repo.runs[receipt.run_id]["metadata"]
+    event_payload = json.loads(chunk_repo.chunks[0].content)
+    assert "traceparent" not in event_payload
+
+
+@pytest.mark.asyncio
+async def test_a2a_run_dispatcher_omits_traceparent_without_active_span() -> None:
+    run_repo = FakeRunRepository()
+    queue_repo = FakeQueueRepository()
+    dispatcher = A2aRunDispatcher(
+        run_repo, queue_repo, A2aEventStore(FakeChunkRepository())
+    )
+
+    await dispatcher.dispatch(
+        A2aGatewayRequest(
+            tenant="bot-123",
+            task_id="run-no-trace",
             context_id="session-123",
             message="hello",
             metadata={},
         )
     )
 
-    assert receipt.task_id == "client-task-123"
-    assert receipt.run_id != "client-task-123"
-    assert run_repo.runs[receipt.run_id]["status"] == "PENDING"
-    assert run_repo.runs[receipt.run_id]["metadata"]["request_type"] == "a2a_task"
-    assert run_repo.runs[receipt.run_id]["metadata"]["task_id"] == receipt.run_id
-    assert (
-        run_repo.runs[receipt.run_id]["metadata"]["external_task_id"]
-        == "client-task-123"
-    )
-    assert queue_repo.queued[0]["run_id"] == receipt.run_id
-    assert queue_repo.queued[0]["bot_id"] == "bot-123"
-    assert chunk_repo.chunks[0].run_id == receipt.run_id
-    assert chunk_repo.chunks[0].chunk_type == "A2A_TASK"
+    assert "traceparent" not in queue_repo.queued[0]["meta"]
 
 
-def test_a2a_task_engine_maps_protocol_task_to_baas_run() -> None:
+def test_a2a_task_engine_looks_up_the_run_by_task_id() -> None:
     run = SimpleNamespace(
         run_id="baas-run-123",
         bot_id="bot-123",
@@ -162,22 +209,19 @@ def test_a2a_task_engine_maps_protocol_task_to_baas_run() -> None:
         completed_at=None,
     )
 
-    class MappingRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> str | None:
-            return run.run_id if external_task_id == "client-task-123" else None
-
+    class RunRepository:
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
     engine = A2aTaskEngine(
-        MappingRunRepository(),
+        RunRepository(),
         FakeQueueRepository(),
         A2aEventStore(FakeChunkRepository()),
     )
 
-    projected = engine.get("client-task-123")
+    projected = engine.get(run.run_id)
 
-    assert projected["task_id"] == "client-task-123"
+    assert projected["task_id"] == run.run_id
     assert projected["run_id"] == "baas-run-123"
     assert projected["status"] == "PENDING"
 
@@ -247,6 +291,51 @@ def test_a2a_event_store_appends_and_reads_protocol_frames() -> None:
     assert events[0].payload["state"] == "COMPLETED"
 
 
+class RecordingCache:
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self.values.get(key)
+
+    def set(self, key: str, value: str, ttl_seconds: int) -> None:
+        self.values[key] = value
+
+    def close(self) -> None:
+        pass
+
+
+def test_a2a_event_store_publishes_watermark_after_each_append() -> None:
+    cache = RecordingCache()
+    store = A2aEventStore(FakeChunkRepository(), cache)
+
+    store.append("run-123", chunk_type="A2A_STATUS", payload={"state": "WORKING"})
+    store.append("run-123", chunk_type="A2A_DELTA", payload={"text": "hi"})
+    engine = A2aTaskEngine(FakeRunRepository(), FakeQueueRepository(), store)
+
+    assert cache.values == {"run:run-123:seq": "2:A2A_DELTA"}
+    assert store.watermark("run-123") == "2:A2A_DELTA"
+    assert engine.get_watermark("run-123") == "2:A2A_DELTA"
+
+
+def test_a2a_event_store_watermark_is_best_effort() -> None:
+    class BrokenCache:
+        def get(self, key: str) -> str | None:
+            raise RuntimeError("kv down")
+
+        def set(self, key: str, value: str, ttl_seconds: int) -> None:
+            raise RuntimeError("kv down")
+
+    without_cache = A2aEventStore(FakeChunkRepository())
+    assert without_cache.watermark("run-123") is None
+
+    store = A2aEventStore(FakeChunkRepository(), BrokenCache())
+    store.append("run-123", chunk_type="A2A_TERM", payload={"state": "COMPLETED"})
+
+    assert store.watermark("run-123") is None
+    assert [event.chunk_type for event in store.read("run-123")] == ["A2A_TERM"]
+
+
 def test_a2a_event_store_decodes_empty_non_dict_and_invalid_content() -> None:
     class FakeChunk:
         def __init__(self, content: str | None) -> None:
@@ -286,9 +375,6 @@ def test_a2a_task_engine_get_and_events_use_persisted_records() -> None:
     )
 
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -340,9 +426,6 @@ async def test_a2a_task_engine_wait_result_is_bounded() -> None:
     )
 
     class TimeoutRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -396,9 +479,6 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
     )
 
     class RunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 
@@ -418,9 +498,6 @@ async def test_a2a_task_engine_waits_for_terminal_result() -> None:
 
 def test_a2a_task_engine_rejects_missing_task() -> None:
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return None
 
@@ -439,9 +516,6 @@ def test_a2a_task_engine_cancel_rejects_missing_and_terminal_tasks() -> None:
         run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status=status)
 
         class RunRepository:
-            def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-                return None
-
             def get_by_run_id(self, run_id: str):
                 return run if run_id == run.run_id else None
 
@@ -469,7 +543,15 @@ async def test_request_executor_router_selects_a2a_executor() -> None:
     a2a_executor = Router("a2a")
     router = RequestExecutorRouter(message_executor, a2a_executor)
 
-    record = type("Record", (), {"meta": {"request_type": "a2a_task"}})()
+    record = type(
+        "Record",
+        (),
+        {
+            "run_id": "run-123",
+            "bot_id": "bot-123",
+            "meta": {"request_type": "a2a_task"},
+        },
+    )()
     await router.execute(record)
 
     assert a2a_executor.executed is True
@@ -481,9 +563,6 @@ async def test_a2a_task_engine_cancels_persisted_run() -> None:
     run = SimpleNamespace(run_id="run-123", bot_id="bot-123", status="RUNNING")
 
     class FakeTaskRunRepository:
-        def get_run_id_by_external_task_id(self, external_task_id: str) -> None:
-            return None
-
         def get_by_run_id(self, run_id: str):
             return run if run_id == run.run_id else None
 

@@ -39,6 +39,7 @@ from tests.community.factories.evolution_release import (
     "scenario",
     [
         "complete",
+        "extra_bot",
         "cancel",
         "wrong_receipt",
         "other",
@@ -76,6 +77,14 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         smoke_bot=BOT,
         smoke_entity=ENTITY,
     )
+    if scenario == "extra_bot":
+        config = replace(
+            config, smoke_entity="", smoke_bot="", allow_all_bots_in_smoke_env=True,
+            smoke_bots=[
+                {"smoke_entity": "origin", "smoke_bot": "original"},
+                {"smoke_entity": ENTITY, "smoke_bot": BOT},
+            ],
+        )
     world.injector.binder.bind(EvolutionControlConfig, to=config)
     client = TestClient(app_with_testing_modules)
 
@@ -280,3 +289,38 @@ def test_production_scope_excludes_ordinary_profiles():
         )
     with pytest.raises(ValueError):
         EvolutionControlConfig(**(settings | {"delegation": None}))
+
+
+def test_extra_delegated_bot_scope():
+    from dataclasses import replace
+
+    config = EvolutionControlConfig(
+        builtin_data_tenant="team",
+        catalog_source="backend",
+        smoke_env="pre",
+        allow_all_bots_in_smoke_env=True,
+        smoke_bots=[
+            {"smoke_entity": "origin", "smoke_bot": "original"},
+            {"smoke_entity": "entity", "smoke_bot": "one"},
+            {"smoke_entity": "entity", "smoke_bot": "two"},
+        ],
+        delegation=delegated_policy(b"b" * 32),
+    )
+    original = SimpleNamespace(bot_id="original", entity_id="origin", current_owner_id="first")
+    assert config.native_allowed("pre", "team", original, "first")
+    for bot_id in ("one", "two"):
+        bot = SimpleNamespace(bot_id=bot_id, entity_id="entity", current_owner_id="extra")
+        assert config.native_allowed("pre", "team", bot, "extra")
+        assert not config.native_allowed("pre", "other", bot, "extra")
+        assert not config.native_allowed("prod", "team", bot, "extra")
+        bot.current_owner_id = "another"
+        assert not config.native_allowed("pre", "team", bot, "extra")
+    for entity, bot_id in (("entity", "third"), ("other", "one"), ("origin", "two")):
+        bot = SimpleNamespace(bot_id=bot_id, entity_id=entity, current_owner_id="extra")
+        assert not config.native_allowed("pre", "team", bot, "extra")
+    with pytest.raises(ValueError):
+        replace(config, smoke_env="prod", allow_all_bots_in_smoke_env=False)
+    with pytest.raises(ValueError):
+        replace(config, smoke_bots=[{"smoke_bot": "one"}])
+    with pytest.raises(ValueError):
+        replace(config, smoke_entity="origin", smoke_bot="original")

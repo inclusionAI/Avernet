@@ -219,6 +219,9 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       const debugFinished = value.level === "debug" && input.decision !== "environment";
       const observationPhase = value.ownerRequest?.status === "confirmed" && value.ownerRequest.resumePhase === "verify" ? "verify" as const : "observe" as const;
       return { ...value, version: value.version + 1, cronWait: undefined, phase: input.decision === "environment" ? "plan" : observationPhase,
+        // Direct planning after Owner feedback has no new observation. Keep the prior evidence in the timeline.
+        ...(input.decision === "environment" && value.judgment?.effect === "not_recovered"
+          ? { judgment: { ...value.judgment, effect: "unknown" as const, summary: input.summary, evidence_ids: input.evidence_ids } } : {}),
         ...(debugFinished ? { status: "completed" as const, judgment: { delivery: "unconfirmed" as const, response: "unknown" as const, effect: "not_intervened" as const, summary: input.summary, evidence_ids: input.evidence_ids } } : {}),
         observationDeadlineAt: input.decision === "environment" ? null : value.observationDeadlineAt ?? this.now() + this.deps.observationMs,
         timeline: [...value.timeline, this.event("assessment", "agent", input.summary, input)] };
@@ -641,7 +644,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       const failedExecutionId = executionId ?? value.execution?.executionId;
       const delay = retryable ? EXECUTION_RETRY_DELAYS_MS[failures - 1] : undefined;
       const summary = delay !== undefined ? `${reason}；已保存进度，${delay / 1000} 秒后重试 AIS 执行（第 ${failures} 次重试）`
-        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次），原任务效果未确认` : reason;
+        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次）` : reason;
       return { ...value, status: delay !== undefined ? "running" : "failed", version: value.version + 1,
         executionRetry: { failures, retryAt: delay !== undefined ? this.now() + delay : 0,
           ...(failedExecutionId ? { executionId: failedExecutionId } : {}) },
@@ -664,8 +667,11 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   }
 
   private failureJudgment(task: RecoveryStoredTask, summary: string): RecoveryJudgment {
+    // Planning has not applied a repair. Once application starts, the earlier observation can be stale.
+    const observed = task.judgment?.effect;
+    const effect = observed === "recovered" || (task.phase === "plan" && observed === "not_recovered") ? observed : "unknown";
     return { delivery: task.judgment?.delivery ?? "unconfirmed", response: task.judgment?.response ?? "unknown",
-      effect: task.judgment?.effect === "recovered" ? "recovered" : "unknown", summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
+      effect, summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
   }
 
   async maintenance(assertLease: () => void = () => {}): Promise<void> {

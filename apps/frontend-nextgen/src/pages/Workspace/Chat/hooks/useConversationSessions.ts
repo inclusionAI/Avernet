@@ -75,6 +75,7 @@ export function useConversationSessions(options: {
     ({ view, origin, sessionId }: { view: ConversationBotView; origin: ConversationOrigin; sessionId: string }) => {
       const botId = view.bot.botId;
       const storeNow = useConversationStore.getState();
+      storeNow.setCodingSessionKeyFilter(botId, '');
       storeNow.setManagedBotScope(botId, 'all');
       storeNow.selectConversation({
         botId,
@@ -184,6 +185,13 @@ export function useConversationSessions(options: {
       const store = useConversationStore.getState();
       if (store.expandedBotIds[botId]) store.setExpandedBot(botId, false);
       else {
+        // Browsing a different Bot cannot operate an archive panel owned by a detached runtime.
+        if (view.bot.isAgentCodingBot && isManagedConversationSection(section) &&
+            (store.selectedBotId !== botId || store.selectedSection !== section) &&
+            store.effectiveScopeByManagedBotId[botId] === 'archived') {
+          store.setCodingSessionKeyFilter(botId, '');
+          store.setManagedBotScope(botId, 'all');
+        }
         expandBot(view);
         ensureViewLoaded(view);
       }

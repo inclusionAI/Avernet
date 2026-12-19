@@ -1,13 +1,16 @@
 """BaaS ``eval_env`` evaluation runtime for Service Bot behavioral RSI (P1-1).
 
-Reuses BaaS standard evaluation environments with isolated ``default_tag="rsi-eval-<run_id>"``,
-long-run TTL renewal, ``GenomeCompiler`` (``compile_spec``) materialization from deduplicated
-ContentStore blobs, multi-turn ``Bot Session Open API`` rollouts, and per-case checkpointing.
+The single-environment API supports TTL renewal and per-case checkpoints.
+Mounted service Bot runs opt into two immutable environments. Each provisioner
+must return its own sandbox_id and binding_id. Both arms use fresh sessions.
 """
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import json
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
@@ -157,10 +160,21 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
         revision_id: str,
         ttl_minutes: int,
     ) -> list[CaseRolloutOutcome]:
+        await self._prepare(sandbox_id, revision_id)
+        return await self._rollout(request, sandbox_id, revision_id, ttl_minutes)
+
+    async def _prepare(self, sandbox_id: str, revision_id: str) -> None:
         spec, content = self._spec_loader.load_revision(revision_id)
         desired = compile_spec(spec, content)
         await self._provisioner.materialize_desired_state(sandbox_id, desired, content)
 
+    async def _rollout(
+        self,
+        request: EvalTargetRequest,
+        sandbox_id: str,
+        revision_id: str,
+        ttl_minutes: int,
+    ) -> list[CaseRolloutOutcome]:
         outcomes: list[CaseRolloutOutcome] = []
         executed_since_renew = 0
         for case in request.cases:
@@ -268,6 +282,85 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                 reason=f"rsi_eval_complete:{request.run_id}",
             )
 
+        return self._compare(request, parent_outcomes, candidate_outcomes)
+
+    async def evaluate_isolated_pair(
+        self, request: EvalTargetRequest, candidate: BaasEvalEnvRuntime
+    ) -> tuple[ComparisonReport, list[CaseRolloutOutcome], list[CaseRolloutOutcome]]:
+        """Provision serially, verify both immutable copies, then run fresh paired sessions."""
+        assert_bot_eval_env_supported(request.bot_type, request.engine_type)
+        if (
+            request.bot_type != "service"
+            or not request.cases
+            or len({c.case_id for c in request.cases}) != len(request.cases)
+            or request.parent_revision_id == request.candidate_revision_id
+            or request.checkpoint_dir is not None
+            or self._provisioner is candidate._provisioner
+        ):
+            raise ValueError(
+                "isolated evaluation requires two service Bot copies and fresh cases"
+            )
+        ttl = max(_MIN_TTL_MINUTES, min(_MAX_TTL_MINUTES, request.ttl_minutes))
+        suffix = hashlib.sha256(request.run_id.encode()).hexdigest()[:16]
+        devices: set[str] = set()
+        bindings: set[int] = set()
+        arms = []
+        async with AsyncExitStack() as stack:
+            for role, runtime, revision in (
+                ("p", self, request.parent_revision_id),
+                ("c", candidate, request.candidate_revision_id),
+            ):
+                tag = f"eval-{role}-{suffix}"
+                provisioner = runtime._provisioner
+                env = await provisioner.create_environment(
+                    request.bot_id,
+                    request.bot_version,
+                    actor_id=request.actor_id,
+                    owner_id=request.owner_id,
+                    default_tag=tag,
+                    ttl_minutes=ttl,
+                )
+                stack.push_async_callback(
+                    provisioner.destroy_environment,
+                    request.bot_id,
+                    request.bot_version,
+                    actor_id=request.actor_id,
+                    owner_id=request.owner_id,
+                    default_tag=tag,
+                    reason=f"rsi_eval_complete:{request.run_id}",
+                )
+                device = env["sandbox_id"]
+                binding = env["binding_id"]
+                if (
+                    not device
+                    or not binding
+                    or device in devices
+                    or binding in bindings
+                ):
+                    raise ValueError("missing or shared evaluation device or binding")
+                devices.add(device)
+                bindings.add(binding)
+                await runtime._prepare(device, revision)
+                arms.append((runtime, device, revision))
+
+            # A sibling must finish or be cancelled before either lease is released.
+            async with asyncio.TaskGroup() as group:
+                tasks = [
+                    group.create_task(runtime._rollout(request, device, revision, ttl))
+                    for runtime, device, revision in arms
+                ]
+            parent, child = (task.result() for task in tasks)
+            sessions = [o.session_id for o in parent + child if o.error is None]
+            if not all(sessions) or len(set(sessions)) != len(sessions):
+                raise ValueError("missing or reused paired evaluation session")
+        return self._compare(request, parent, child), parent, child
+
+    @staticmethod
+    def _compare(
+        request: EvalTargetRequest,
+        parent_outcomes: list[CaseRolloutOutcome],
+        candidate_outcomes: list[CaseRolloutOutcome],
+    ) -> ComparisonReport:
         parent_by_id = {o.case_id: o for o in parent_outcomes}
         cand_by_id = {o.case_id: o for o in candidate_outcomes}
 

@@ -83,6 +83,12 @@ class DecisionKind(StrEnum):
     FINISH = "finish"
 
 
+# Content kind persisted for a turn the parser could not decode. Deliberately
+# NOT a DecisionKind member: nothing ever constructs a Decision from it, it
+# only marks a persisted exchange whose raw reply is the payload that matters.
+INVALID_DECISION_KIND = "invalid_decision"
+
+
 class WaitMode(StrEnum):
     ALL = "all"
     ANY = "any"

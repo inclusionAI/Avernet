@@ -228,7 +228,7 @@ def test_legacy_release(http_publication, resource_registry, e2e_recorder):
 
 @e2e_case(
     id="BACKEND-LEGACY-PUBLISH-010", layer="simulator",
-    suite="backend-legacy-publication", state="draft",
+    suite="backend-legacy-publication", state="ready",
     covers=["POST /api/service-bot/build", "GET /api/service-bot/read-only/tree",
             "GET /api/service-bot/rsync-excludes", "GET /api/service-bot/publish/ops/build-ignore",
             "POST /api/service-bot/publish/ops/build-ignore", "GET /api/service-bot/publish/ops/publish-ignore",

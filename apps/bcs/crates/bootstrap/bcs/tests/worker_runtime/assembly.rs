@@ -166,7 +166,6 @@ impl Host {
                 TaskFeedStores {
                     documents: model.clone(),
                     streams: model.clone(),
-                    index: model.clone(),
                     blobs: archive.clone(),
                     results: archive.clone(),
                 },

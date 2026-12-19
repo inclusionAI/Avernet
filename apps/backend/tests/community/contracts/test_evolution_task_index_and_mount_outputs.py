@@ -178,6 +178,84 @@ def test_sql_task_index_repository_roundtrip_and_failure_preservation() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    "entry", ["bad", {"attempt": "bad"}, {"last_completed": "bad"}]
+)
+def test_reject_malformed_task_before_merge(entry) -> None:
+    repo = SqlEvolutionTaskIndexRepository(_SqliteDb())  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="invalid task index entry"):
+        repo.merge_analyses_index(
+            "scope", "run", {"schema_version": 1, "tasks": {"app/ns/id": entry}}
+        )
+
+
+def test_targeted_replay_updates_one_row_and_does_not_replay_old_failures() -> None:
+    from sqlalchemy import event
+
+    db = _SqliteDb()
+    repo = SqlEvolutionTaskIndexRepository(db)  # type: ignore[arg-type]
+    scope = "pilot"
+    tasks = {
+        f"app/ns/{i}": {
+            "attempt": {"run_id": "old", "status": "completed"},
+            "last_completed": {
+                "run_id": "old",
+                "artifact": f"judge/{i}.md",
+                "evidence_fingerprint": "a" * 64,
+            },
+        }
+        for i in range(16)
+    }
+    tasks["app/ns/16"] = {"attempt": {"run_id": "old", "status": "failed"}}
+    repo.merge_analyses_index(
+        scope,
+        "old",
+        {"schema_version": 1, "tasks": tasks},
+        artifact_prefix="old/artifacts",
+    )
+    snapshot = repo.export_analyses_index(scope)
+    assert snapshot["tasks"]["app/ns/16"]["attempt"]["run_id"] is None
+    assert repo.merge_analyses_index(scope, "new", snapshot) == 0
+    snapshot["tasks"]["app/ns/0"] = {
+        "attempt": {"run_id": "new", "status": "completed"},
+        "last_completed": {
+            "run_id": "new",
+            "artifact": "judge/0.md",
+            "evidence_fingerprint": "b" * 64,
+        },
+    }
+    updates = []
+
+    @event.listens_for(db._engine, "before_cursor_execute")
+    def capture_updates(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("UPDATE ac_evolution_task_index"):
+            updates.append(len(parameters) if executemany else 1)
+
+    for _ in range(2):
+        merged = repo.merge_analyses_index(
+            scope, "new", snapshot, artifact_prefix="new/artifacts"
+        )
+        assert merged == 1
+        assert updates == [1]
+    saved = repo.export_analyses_index(scope)["tasks"]
+    assert saved["app/ns/0"]["last_completed"]["artifact"] == "new/artifacts/judge/0.md"
+    for key in set(saved) - {"app/ns/0"}:
+        assert saved[key] == snapshot["tasks"][key]
+
+    # A failed retry carries the old successful artifact verbatim.
+    previous = saved["app/ns/0"]["last_completed"]
+    saved["app/ns/0"]["attempt"] = {"run_id": "retry", "status": "failed"}
+    repo.merge_analyses_index(
+        scope,
+        "retry",
+        {"schema_version": 1, "tasks": saved},
+        artifact_prefix="retry/artifacts",
+    )
+    retried = repo.export_analyses_index(scope)["tasks"]["app/ns/0"]
+    assert retried["last_completed"] == previous
+    assert retried["attempt"]["status"] == "failed"
+
+
 def test_merge_and_validate_params_enforces_schema() -> None:
     schema = {
         "type": "object",

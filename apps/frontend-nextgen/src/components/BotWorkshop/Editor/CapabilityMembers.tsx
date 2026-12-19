@@ -15,7 +15,7 @@ interface CapabilityMembersProps {
   editable: boolean;
   title?: string;
   cliStates?: ReadonlyMap<string, BotEditorCliState>;
-  showCliIdentity?: boolean;
+  cliIdentity?: 'fixed-owner' | 'service';
   onRetryCli?: (code: string) => void;
   excludeCli?: boolean;
   /** 调试对话同屏时为 true：成员卡片退回单列；调试区收起后恢复多列断点 */
@@ -60,7 +60,7 @@ export function CapabilityMembers({
   editable,
   title,
   cliStates,
-  showCliIdentity,
+  cliIdentity,
   onRetryCli,
   excludeCli,
   compact,
@@ -104,7 +104,7 @@ export function CapabilityMembers({
             const showIdentity =
               kind === 'mcp' ||
               (kind === 'cli' &&
-                showCliIdentity &&
+                cliIdentity === 'service' &&
                 !state?.legacyRuntime &&
                 Boolean(state?.desired ?? state?.isDefault));
             const retryable = !state?.legacyRuntime && (state?.status === 'failed' || state?.status === 'cancelled');
@@ -205,7 +205,7 @@ export function CapabilityMembers({
                       </Button>
                     </PopoverContent>
                   </Popover>
-                ) : showIdentity ? (
+                ) : showIdentity || cliIdentity === 'fixed-owner' ? (
                   <TooltipProvider delayDuration={0}>
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -221,7 +221,9 @@ export function CapabilityMembers({
                         </span>
                       </TooltipTrigger>
                       <TooltipContent>
-                        {identityDisabledReason || `当前 Bot 不支持切换 ${resourceLabel} 访问方式`}
+                        {cliIdentity === 'fixed-owner'
+                          ? '个人 Bot 固定使用 Owner 模式，不支持切换 CLI 访问方式'
+                          : identityDisabledReason || `当前 Bot 不支持切换 ${resourceLabel} 访问方式`}
                       </TooltipContent>
                     </Tooltip>
                   </TooltipProvider>

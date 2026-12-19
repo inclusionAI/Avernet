@@ -168,7 +168,7 @@ def test_admin_contracts(legacy_signed_api, e2e_recorder, resource_registry):
     id="BACKEND-LEGACY-SKILLSETS-006",
     suite="backend-legacy-skillsets",
     layer="simulator",
-    state="draft",
+    state="ready",
     covers=[
         "GET /api/skills/active/list",
         "GET /api/skills/skillset/current",

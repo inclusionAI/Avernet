@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from typing import Protocol, runtime_checkable
 
 from fastapi import APIRouter
 
 from secbaas.community.api.a2a import (
+    A2aGatewayChunk,
     A2aGatewayRequest,
-    A2aGatewayResult,
     A2aRunReceipt,
     A2aTarget,
     A2aTaskResult,
@@ -17,8 +18,8 @@ from secbaas.community.api.a2a import (
 class A2aRemoteClient(Protocol):
     """Outbound A2A client returned by a gateway transport plugin."""
 
-    async def send(self, request: A2aGatewayRequest) -> A2aGatewayResult:
-        """Invoke the remote agent and return its final projection."""
+    def stream(self, request: A2aGatewayRequest) -> AsyncIterator[A2aGatewayChunk]:
+        """Invoke the remote agent and yield its incremental projection."""
 
     async def close(self) -> None:
         """Release transport resources owned by this client."""
@@ -29,7 +30,7 @@ class A2aRunDispatcher(Protocol):
     """BaaS callback that accepts a decoded A2A task into the run queue."""
 
     async def dispatch(self, request: A2aGatewayRequest) -> A2aRunReceipt:
-        """Persist the task, enqueue it, and return its BaaS run receipt."""
+        """Enqueue a new task, not a continuation, with one task/run ID."""
 
 
 @runtime_checkable

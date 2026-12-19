@@ -15,7 +15,7 @@ ROOT = "/api/v1/device-templates"
     id="BAAS-GOLDEN-TEMPLATE-001",
     layer="simulator",
     suite="baas-template-golden",
-    state="draft",
+    state="ready",
     covers=[
         "POST /api/v1/tenants",
         "GET /api/v1/tenants/{name}",

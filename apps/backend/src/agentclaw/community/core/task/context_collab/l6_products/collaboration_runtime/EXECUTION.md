@@ -50,7 +50,11 @@ from business rows and append-only `collaboration_dsl.*` control events.
   worker must submit an evidence-backed `propose_finish`, or fail. A final-hop
   finish is consumed before the exhausted-stage check. Historical frozen @2
   snapshots retain their previous implicit limit and grant shape. Overall finish
-  always requires recorded artifact evidence.
+  always requires recorded artifact evidence. Every relay Task must first receive
+  an accepted next/finish decision before `report_final`: premature completion is
+  rejected with `relay_decision_required`, without changing Task/Stage/root state
+  or recording a success receipt. The decision alone does not complete the Task;
+  normal final-report evidence and manual-review gates still apply.
 - A `stop` interaction may carry a bounded `settle_routeless` list. Each entry must
   name the exact dispatch attempt, member and original operation and may settle
   only a `CANCEL_PENDING` member whose delivery is still `UNKNOWN` with no route.
@@ -69,9 +73,35 @@ not a new public product API. `report_blocked` records a bounded, nonempty reaso
 moves the active Task/Stage to `RUN_BLOCKED`, does not consume a retry and requires
 the existing exact Stage intervention to create a replacement Task and resume.
 
+New mutating commands are fenced against terminal Collet/rollout/ancestor
+invocations, superseded root generations and expired deadlines, both before
+verification I/O and again under the committing Collet lock. They cannot revive a
+failed execution. Existing successful receipts are checked first and remain
+replayable after termination; old attempts keep their late-audit semantics.
+`read_dependencies` remains a diagnostic read, subject to the existing identity
+fences. The same terminal guard protects new artifact writes.
+
+This tightens the command contract for all DSL relay handoffs, including frozen
+historical definitions: deploy the relay-next and task-report skills with the
+Backend so workers register artifacts, obtain next/finish acceptance, then report
+final. No Program/snapshot or receipt is rewritten, and previously failed roots
+are not automatically repaired. Workers needing an overall summary must register
+it as a current-task artifact before proposing finish.
+
+Failure causes are persisted as code-owned `error_msg` tokens on invocation
+journal records and propagated to the root. A transition to root failure also
+appends a `collaboration_dsl.rollout_failed` audit with rollout ID and reason.
+Task-context current/root rollout views expose the persisted token; no new SQL
+column is required and the legacy Product rollout schema is unchanged. Reasons
+include `relay_finish_missing_at_stage_limit`, `relay_stage_budget_exhausted`,
+`swarm_stage_budget_exhausted`, `task_execution_failed`,
+`host_operation_retry_exhausted`, `no_matching_candidate` and `deadline_exhausted`. Older failures without
+recorded causes are not retrospectively assigned an invented cause.
+
 `DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
-provide authenticated Bot ingress and verified active named skills (the
+provide authenticated Bot ingress and verified active named skills or the
+restricted task-only repository lookup for missing standard packages (the
 [production Host](../collaboration_host/README.md) supplies the
 bridge and real provider adapter); the legacy trusted
 owner-derived progress ingress is **not** such a bridge and is unchanged.

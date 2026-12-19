@@ -18,13 +18,24 @@ export type LaunchReceipt = {
   bindingRevision: string; flowId: string | null;
 };
 
+/** Authenticated serving identity. Only the host may supply this, under
+ * the same transactional fence as revocations. Not part of the HTTP body. */
+export type LaunchProcess = Readonly<{
+  requiresRollout?: boolean; deviceId: string; generation: string; stage: 'online'; eligibility: 'admitted';
+  botPublicationId: string; baasOnlinePublishId: string;
+}>;
+
 /** Supplied by the trusted host, never decoded from the launch payload. The
  * host isolates tenant data and checks enrollment and a stable, online process
  * against its authority in the same transaction as a new admission. */
 export type WorkflowLaunchHost = {
+  /** Enrolled hosts require the same durable receipt for active-YAML launches. */
+  admitFollow?: boolean;
+  /** Process-backed hosts must positively identify a personal Bot for an explicit published follow. */
+  canFollowPublished?(tx: IDatabase): Promise<boolean>;
   botId: string; ownerId: string; env: string; tenantId: string;
   authorizeReceipt(tx: IDatabase, workflowId: string): Promise<boolean>;
-  authorizeNew(tx: IDatabase, workflowId: string): Promise<{ permissionId: string; generation: string } | null>;
+  authorizeNew(tx: IDatabase, workflowId: string): Promise<{ permissionId: string; generation: string; process?: LaunchProcess } | null>;
   /** Read immutable deployment provenance, never the current target of a mutable tag. */
   resolveCommit(tx: IDatabase, release: Omit<BoundWorkflowRelease, 'commit'>): Promise<string | null>;
 };

@@ -254,7 +254,7 @@ def test_local_skill_package(
 )
 def test_mcp_membership(skill_set, api, baseline, sim_api, e2e_recorder):
     _, path, _ = skill_set
-    code = baseline("SIM_TEST_MCP_CODE")
+    code = baseline("SIM_TEST_MCP_CODE", default="simulator.mcp.allowed")
     members = path + "/mcps"
     api("PUT", members + "/" + code)
     e2e_recorder.expect(

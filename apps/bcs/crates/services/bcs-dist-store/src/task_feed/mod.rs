@@ -28,7 +28,6 @@ use bcs_service_api::{
 };
 use bcs_store_api::{
     StoreCapability, Version, Versioned, WriteOutcome, document::DocumentStorePlugin, stream::*,
-    zset::ZSetStorePlugin,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -43,7 +42,6 @@ use std::{
 pub struct TaskFeedStores {
     pub documents: Arc<dyn DocumentStorePlugin>,
     pub streams: Arc<dyn StreamStorePlugin>,
-    pub index: Arc<dyn ZSetStorePlugin>,
     pub blobs: Arc<dyn BlobStorePort>,
     pub results: Arc<dyn ResultStorePort>,
 }
@@ -113,7 +111,6 @@ impl StoreTaskFeed {
         }
         if !stores.documents.supports(StoreCapability::DocumentCas)
             || !stores.streams.supports(StoreCapability::Stream)
-            || !stores.index.supports(StoreCapability::ZSet)
         {
             return Err(unavailable("task_feed_capabilities"));
         }

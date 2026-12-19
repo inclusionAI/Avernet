@@ -20,6 +20,7 @@ from ...g2_keep_reliable_live.harness.policy import mode_decision_due
 from ...l2_agent_network.network_refs import PrincipalRef
 from .program import ENGINE, canonical, digest
 from ..collaboration_dsl.definition import decode_definition
+from ..product_profile_service.candidate_scope import PRODUCT_HOOK_GRANTS
 from ..persistence.product_relational_models import ColletRow, ProductProfileRow
 
 PENDING_ENGINE = "collaboration_pending_v1"
@@ -32,6 +33,8 @@ class PendingModeRepository:
     def create(self, profile_id, content, actor, request_id, candidate_scope_binding):
         if type(candidate_scope_binding) is not CandidateScopeBinding:
             raise Invalid("candidate scope binding is required")
+        if candidate_scope_binding.hook in PRODUCT_HOOK_GRANTS:
+            raise Invalid("scoped recruitment does not support deferred mode selection")
         key = "auto_" + (
             digest([profile_id, actor.actor.to_dict(), request_id])
             if request_id

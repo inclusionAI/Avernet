@@ -511,3 +511,46 @@ it('rejects arbitrary package names and paths before saving a Bot configuration'
   }
   expect(await configs.find(target)).toBeNull();
 });
+
+
+it('derives roster fields on every admin PUT without overriding legacy recovery ownership', async () => {
+  await bot();
+  const item = (await directory.get(target, scope))!;
+  const app = new AppConfigRepository(db);
+  await app.create({ config_key: 'session_recovery_handbooks', config_json: JSON.stringify({
+    bot_teams: { old: ['prod|default|001'] }, team_routes: { old: { 'TC.MCP': ['old/handbook.md'] } },
+  }) });
+  await app.create({ config_key: 'session_recovery_teams', config_json: JSON.stringify({ teams: {
+    old: { high_protection: true, llm: { api_key_mist_key: 'team-model' } }, default: {},
+  } }) });
+  const request = { ...recoveryRequest, tc_fault_label: 'TC.MCP.PERMISSION' };
+  const put = (version: number, config: object) => replaceBotConfiguration(configs, item, 'admin', {
+    version, diagnosisEnabled: true, recoveryEnabled: true, configJson: JSON.stringify(config),
+  }, app);
+  const before = await recoveryExecutionConfiguration(request, app, configs);
+  expect(before).toMatchObject({ handbook: { teamKey: 'old' }, quotaPool: 'high', modelApiKeyRef: null });
+  for (const version of [0, 1]) {
+    const result = await put(version, version ? { active_engine: 'teclaw', bot_type: 'desktop', high_protection: false, diagnosis_team_key: 'wrong' } : {});
+    expect(JSON.parse(result.configJson)).toEqual({ active_engine: 'openclaw', bot_type: 'personal', high_protection: true, diagnosis_team_key: 'old' });
+    expect(await recoveryExecutionConfiguration(request, app, configs)).toEqual(before);
+  }
+  await expect(put(2, { future: 'x'.repeat(8150) })).rejects.toMatchObject({ code: 'INVALID_EVENT' });
+  const explicit = await put(2, { team_key: 'default', diagnosis_team_key: 'old', high_protection: true });
+  expect(JSON.parse(explicit.configJson)).toEqual({ active_engine: 'openclaw', bot_type: 'personal', high_protection: false, team_key: 'default' });
+  expect(await recoveryExecutionConfiguration(request, app, configs)).toMatchObject({ teamKey: 'default', quotaPool: 'normal' });
+});
+
+it('validates a TeClaw input filter on admin writes and preserves recovery', async () => {
+  const item = { ...target, directoryId: 'row', activeEngine: 'teclaw', botType: 'service',
+    botName: 'test', ownerId: principal.staffId, ownerName: null };
+  const app = new AppConfigRepository(db);
+  await app.create({ config_key: 'session_recovery_teams', config_json: '{"teams":{"default":{}}}' });
+  const put = (phrase: unknown, activeEngine = 'teclaw') => replaceBotConfiguration(configs,
+    { ...item, activeEngine }, 'admin', { version: 0, diagnosisEnabled: true, recoveryEnabled: true,
+      configJson: JSON.stringify({ team_key: 'default', diagnosis_user_input_contains: phrase }) }, app);
+  for (const value of [null, 1, '', ' ', 'a'.repeat(1025)]) await expect(put(value)).rejects.toThrow(/输入过滤/);
+  await expect(put('run example', 'openclaw')).rejects.toThrow(/输入过滤/);
+  const saved = await put('run example');
+  expect(saved.recoveryEnabled).toBe(true);
+  expect(JSON.parse(saved.configJson)).toMatchObject({ diagnosis_user_input_contains: 'run example', bot_type: 'service' });
+});

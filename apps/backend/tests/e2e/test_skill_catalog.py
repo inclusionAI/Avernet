@@ -15,12 +15,24 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Locate a governed Git skill in the tree, detail, and marketplace and refuse anonymous global sync",
 )
-def test_repository_discovery(api, baseline, sim_api, e2e_recorder):
+def test_repository_discovery(governed_catalog, api, sim_api, e2e_recorder):
+    import os
+
     import httpx
 
     root = "/openapi/v1/bots"
     catalog = root + "/skills/repository"
-    skill_id = baseline("SIM_TEST_REPOSITORY_SKILL_ID")
+    skill_id = os.getenv("SIM_TEST_REPOSITORY_SKILL_ID")
+    if not skill_id:
+        seeds = api("GET", catalog, keyword="quality-check")["items"]
+        matches = [r for r in seeds if r["name"] == "quality-check"]
+        if not matches:
+            e2e_recorder.mark_blocked(
+                "Simulator repository requires the quality-check Git fixture"
+            )
+            raise RuntimeError("Missing governed Git fixture")
+        e2e_recorder.expect("unique governed fixture", len(matches), 1)
+        skill_id = str(matches[0]["id"])
     detail = api("GET", catalog + "/" + skill_id)
     name = detail["name"]
     hits = api("GET", catalog, keyword=name)["items"]
@@ -70,8 +82,8 @@ def test_published_marketplace_skill(api, baseline, sim_api, e2e_recorder):
 
     root = "/openapi/v1/bots"
     catalog = root + "/market/skill-center"
-    code = baseline("SIM_TEST_MARKET_SKILL_CODE")
-    tag = baseline("SIM_TEST_MARKET_SKILL_TAG")
+    code = baseline("SIM_TEST_MARKET_SKILL_CODE", default="yuque-doc-skill")
+    tag = baseline("SIM_TEST_MARKET_SKILL_TAG", default="docs")
 
     def names(nodes):
         for node in nodes:

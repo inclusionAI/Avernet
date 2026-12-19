@@ -4,7 +4,7 @@ import express from "express";
 import Database from "better-sqlite3";
 import { once } from "node:events";
 import { SqliteDatabase } from "@avernet/clawweb-shared/server/db/sqlite-database";
-import { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
+import { BotWorkflowPermissionRepository, type WorkflowBindingTargets } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { getCurrentEnv } from "@avernet/clawweb-shared/server/env";
 import { workflowBindingMigrations } from "@avernet/clawweb-shared/server/schema-workflow-binding";
 import { WorkflowSpecRepository } from "../../repositories/workflow-spec-repository.js";
@@ -61,7 +61,7 @@ const verifiedAdmin: WorkflowPermissionPrincipalResolver = async () => ({ actorI
 const legacyHeaders = { "X-Staff-Id": "editor-a" };
 const oldRelease = "9007199254740992";
 
-async function start(principal: WorkflowPermissionPrincipalResolver | null, options: { pre171?: boolean; legacyAdmin?: boolean } = {}) {
+async function start(principal: WorkflowPermissionPrincipalResolver | null, options: { pre171?: boolean; legacyAdmin?: boolean; targets?: WorkflowBindingTargets } = {}) {
   db = new SqliteDatabase(new Database(":memory:"));
   await db.exec(schema);
   // Create exactly the legacy table first, then (optionally) run the production ALTERs.
@@ -70,7 +70,7 @@ async function start(principal: WorkflowPermissionPrincipalResolver | null, opti
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => { req.isAdmin = options.legacyAdmin ?? false; next(); });
-  const perms = new BotWorkflowPermissionRepository(db);
+  const perms = new BotWorkflowPermissionRepository(db, undefined, undefined, options.targets);
   const history = new WorkflowDeployHistoryRepository(db);
   app.use("/api/workflows", createWorkflowsRouter(new WorkflowSpecRepository(db), null, perms, null, history, null, null));
   app.use("/api/workflows", createWorkflowBindingManagementRouter(perms, history, principal));
@@ -334,5 +334,102 @@ describe("legacy ACL / save remain independent", () => {
       expect(row).not.toHaveProperty('lockUnavailable');
       expect(row).toMatchObject({ bindingRevision: '2', primaryReleaseId: row.id === 1 ? null : '102' });
     }
+  });
+});
+
+describe('Bot-scoped binding management', () => {
+  const scope = '?botRef=bot-a%3Aeditor-a';
+  const member = async () => ({ actorId: 'collaborator', isAdmin: false });
+  const directory = (botType: 'service' | 'personal', canManage = true): WorkflowBindingTargets => ({
+    environment: getCurrentEnv(),
+    resolveTarget: async ({ actorId, botId, ownerId, env }) =>
+      actorId === 'collaborator' && botId === 'bot-a' && ownerId === 'editor-a' && env === getCurrentEnv()
+        ? { botType, canManage } : null,
+    serviceBots: async () => [],
+  });
+
+  it('does not silently enable a newly managed Bot grant or backfill a legacy row', async () => {
+    const { permissions, db } = await start(editor, { targets: directory('service') });
+    const created = await fetch(permissions, json({
+      botId: 'new-bot', botOwnerId: 'owner', canExecute: 1, canView: 1, canEdit: 0,
+    }, 'POST'));
+    expect(created.status).toBe(201);
+    const { permissionId } = await created.json();
+    expect(await db.query(`SELECT binding_enabled, version_mode, primary_release_id FROM bot_workflow_permissions
+      WHERE id IN (1, ?) ORDER BY id`, [permissionId])).toEqual([
+      { binding_enabled: null, version_mode: null, primary_release_id: null },
+      { binding_enabled: 0, version_mode: null, primary_release_id: null },
+    ]);
+  });
+
+  it('allows ordinary members to see just the granted target and its releases, never ACL administration', async () => {
+    const { permissions, base, db } = await start(member, { targets: directory('service', false) });
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute)
+      VALUES ('bot-a', 'editor-a', 'wf-a', 'foreign', 1)`);
+    expect(await read(permissions + scope)).toEqual([
+      expect.objectContaining({ id: 1, botType: 'service', canManageBinding: false, env: getCurrentEnv() }),
+    ]);
+    expect((await read(`${base}/releases${scope}&limit=1`)).versions).toHaveLength(1);
+    expect((await fetch(permissions)).status).toBe(403);
+    for (const [path, init] of ops.filter(([, init]) => init.method)) {
+      expect((await fetch(`${base}/${path}${scope}`, init)).status, path).toBe(403);
+    }
+    expect(await db.query('SELECT binding_revision FROM bot_workflow_permissions WHERE id = 1')).toEqual([{ binding_revision: null }]);
+  });
+
+  it('does not confer Bot control on workflow editors or platform admins, even without a query', async () => {
+    const { permissions } = await start(verifiedAdmin, { targets: directory('service') });
+    expect((await read(permissions)).length).toBe(3);
+    for (const query of ['', scope]) {
+      expect((await fetch(`${permissions}/1/version-config${query}`, json({ ...follow, botType: 'personal', isAdmin: true }))).status).toBe(403);
+    }
+  });
+
+  it('allows a Bot administrator to change its own binding but not other rows, aliases or revoked grants', async () => {
+    const { permissions, db, base } = await start(member, { targets: directory('personal') });
+    const url = `${permissions}/1/version-config${scope}`;
+    expect(await read(url, json(follow))).toMatchObject({ bindingRevision: '1', versionMode: 'follow' });
+    expect((await fetch(`${permissions}/2/version-config${scope}`, json(follow))).status).toBe(403);
+    expect((await fetch(`${permissions}/1/version-config?botRef=BOT-A:editor-a`, json(follow))).status).toBe(403);
+    expect((await fetch(permissions + scope + '&botRef=bot-a:editor-a')).status).toBe(400);
+    expect((await fetch(permissions + '?botRef=*%3Aeditor-a')).status).toBe(400);
+    await db.exec('UPDATE bot_workflow_permissions SET can_execute=0 WHERE id=1');
+    expect((await fetch(`${base}/releases${scope}`)).status).toBe(403);
+    expect((await fetch(url, json({ ...follow, expectedRevision: '1' }))).status).toBe(403);
+  });
+
+  it('requires trusted target lookup and does not silently return the unscoped editor view', async () => {
+    const { permissions } = await start(editor);
+    expect((await fetch(permissions + scope)).status).toBe(503);
+    expect((await fetch(`${permissions}/1/version-config${scope}`, json(follow))).status).toBe(503);
+  });
+
+  it('blocks follow for published service Bots, including a forged type or omitted botRef', async () => {
+    const { permissions } = await start(member, { targets: directory('service') });
+    const url = `${permissions}/1/version-config`;
+    for (const query of ['', scope]) {
+      const response = await fetch(url + query, json({ ...follow, botType: 'personal' }));
+      expect(response.status).toBe(400);
+    }
+    expect(await read(url + scope, json(pin(oldRelease)))).toMatchObject({ bindingRevision: '1', primaryReleaseId: oldRelease });
+    expect((await fetch(url + scope, json({ ...follow, expectedRevision: '1' }))).status).toBe(400);
+  });
+
+  it('allows temporary service follow only while no publication exists', async () => {
+    const { permissions, db } = await start(member, { targets: directory('service') });
+    await db.exec("DELETE FROM workflow_deploy_history WHERE action='deploy'");
+    const url = `${permissions}/1/version-config${scope}`;
+    expect(await read(url, json(follow))).toMatchObject({ bindingRevision: '1' });
+    await db.exec("INSERT INTO workflow_deploy_history (workflow_id, action, is_active) VALUES ('wf-a','deploy',0)");
+    expect((await fetch(url, json({ ...follow, expectedRevision: '1' }))).status).toBe(400);
+  });
+
+  it('rechecks target membership before writing and rejects a role lost during save', async () => {
+    const targets = directory('personal');
+    targets.resolveTarget = vi.fn().mockResolvedValueOnce({ botType: 'personal', canManage: true }).mockResolvedValue(null);
+    const { permissions, db } = await start(member, { targets });
+    const response = await fetch(`${permissions}/1/version-config${scope}`, json(follow));
+    expect(response.status).toBe(403);
+    expect(await db.query('SELECT binding_revision FROM bot_workflow_permissions WHERE id=1')).toEqual([{ binding_revision: null }]);
   });
 });

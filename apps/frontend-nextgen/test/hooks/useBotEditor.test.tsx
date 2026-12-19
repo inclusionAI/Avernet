@@ -1,11 +1,12 @@
 /** @jest-environment jsdom */
 import { useBotEditor } from '@/hooks/useBotEditor';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
+import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
-  botEditorService: { load: jest.fn(), loadCapabilityCandidates: jest.fn(), setSkillSetActive: jest.fn(), listResources: jest.fn() },
+  botEditorService: { load: jest.fn(), loadCapabilityCandidates: jest.fn(), setSkillSetActive: jest.fn(), setSkillSetMcp: jest.fn(), listResources: jest.fn() },
 }));
 jest.mock('sonner', () => ({
   toast: { error: jest.fn(), success: jest.fn(), warning: jest.fn() },
@@ -51,6 +52,7 @@ it('协作者打开 MCP 候选时使用 Bot Owner 寻址', async () => {
   mockedLoad.mockRejectedValue(new Error('test load stopped'));
   mockedLoadCapabilityCandidates.mockResolvedValue({
     availableMcps: [],
+    hasMore: false,
     marketSkills: [],
     skillCenterSkills: [],
     workshopSkills: [],
@@ -170,4 +172,22 @@ it('其他配置永久等待时资源离线仍立即显示', async () => {
   jest.mocked(botEditorService.listResources).mockRejectedValueOnce({ status: 503, data: { message: 'Bot device is offline' } });
   const { result } = renderHook(() => useBotEditor('bot-1'));
   await waitFor(() => expect(result.current.resourceErrors['']).toBe('Bot 暂时离线，请稍后重试'));
+});
+
+it.each([
+  [false, true, 403202, '请联系所有者', true],
+  [true, true, '403202', '请去 MCP 详情页', true],
+  [false, true, 403201, 'Forbidden', false],
+  [false, false, 403202, 'Forbidden', false],
+] as const)('MCP 权限提示 owner=%s active=%s code=%s', async (owner, active, code, message, cancelled) => {
+  const { result } = renderHook(() => useBotEditor('bot-1', false, undefined, false, 'owner-1', owner));
+  const queue = useErrorNotifyStore.getState();
+  queue.enqueue({ toastKey: 'mcp', message: 'Forbidden' });
+  jest.mocked(botEditorService.setSkillSetMcp).mockRejectedValueOnce(
+    Object.assign(new Error('Forbidden'), { data: { code }, toastKey: 'mcp', alreadyHandled: true }),
+  );
+  await expect(result.current.setSkillSetMcp('set-1', 'mcp.test', active)).rejects.toThrow(message);
+  const expectedCall = [expect.stringContaining(message), expect.anything()];
+  expect(jest.mocked(toast.error).mock.calls).toEqual(cancelled ? [expectedCall] : []);
+  expect(Boolean(queue.drain().find((item) => item.toastKey === 'mcp')?.cancelled)).toBe(cancelled);
 });

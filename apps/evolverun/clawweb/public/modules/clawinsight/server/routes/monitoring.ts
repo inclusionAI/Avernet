@@ -59,6 +59,10 @@ export function createMonitoringRouter(runtime: MonitoringRuntime = createMonito
       } else parseJson(req, res, next);
     } catch (error) { next(error); }
   });
+  router.get('/internal/monitoring/diagnosis-scope', async (req, res) => {
+    if (!runtime.diagnosisScope) throw new MonitoringError('NOT_READY', 'Diagnosis scope unavailable');
+    res.json(await runtime.diagnosisScope(req.query, req.get('Authorization')));
+  });
   router.post("/internal/monitoring/diagnosis-events", async (req, res) => {
     const ack = await withRequestCancellation(req, res, signal => runtime.service!.reportDiagnosis(req.body, req.get("Idempotency-Key"), signal));
     res.status(ack.duplicate ? 200 : 201).json(ack);

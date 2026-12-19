@@ -13,6 +13,7 @@ _IMAGE_NEEDS = {
     "experience.tasks@1",
     "state.kv@1",
     "repos.readonly@1",
+    "storage@1",
     "agents.isolated@1",
     "models@1",
     "candidates@1",

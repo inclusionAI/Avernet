@@ -632,6 +632,16 @@ Regression coverage: [sidebar filters](test/pages/Workspace/Chat/components/Conv
 [request lifecycle](test/pages/Workspace/Chat/hooks/useConversationSessionFilters.test.tsx)
 and [conversation service](test/services/workspace/conversationService.test.ts).
 
+## Coding Bot archive shortcut
+
+An expanded managed Coding Bot shows a sticky archive shortcut below its
+`all` list once archive support is confirmed. Expanding a Bot leaves the
+open conversation in place. The active Bot reuses the first archive page.
+Other Bots can use the host's optional read-only summary. Counts reflect
+the current origin and use a `+` suffix for a nonzero lower bound when more
+pages exist. The shortcut and return action reuse the existing scope selector.
+Regression coverage: [archive shortcuts](test/pages/Workspace/Chat/components/ConversationSidebarItems.collabCodingArchives.test.tsx).
+
 ## Conversation Bot type badges
 
 Conversation sidebar Bots identified by `isAgentCodingBot` always display
@@ -950,3 +960,10 @@ flows. Personal Spaces remain single-user. Owner-only actions keep their current
 permission bars. Deploy the compatible Backend first: the editor requires its
 additive `can_edit` lock response. Tests cover personal lock state, stale identity
 responses, lock navigation and existing service/Coding behaviors.
+
+## Edit-lock conflict messages
+
+The shared request error formatter translates `Edit lock required` using the
+optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
+(including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
+This adds no frontend request or polling.

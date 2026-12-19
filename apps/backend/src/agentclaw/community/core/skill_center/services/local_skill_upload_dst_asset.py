@@ -134,17 +134,16 @@ class LocalSkillUploadDstAssetMixin:
             )
             dst_git_path = f"local://{location.directory}"
             if matches:
-                # Preserve the existing locator the way ``_commit_runtime_replace``
-                # does: a replace never moves git_path, only refreshes the
-                # description on the row that file-sync already owns.
+                # File sync has already placed the package in the current store.
+                # Use the recorded address only as the compare-and-swap guard.
                 existing = matches[0]
                 old_locator = str(existing["git_path"])[len("local://"):]
-                replaced = self._skill_repo.replace_bot_local_skill(
+                replaced = self._skill_repo.reconcile_synced_local_skill(
                     skill_id=str(existing["id"]),
                     owner_id=stable_owner,
                     bot_id=bot_id,
                     old_locator=old_locator,
-                    new_locator=old_locator,
+                    new_locator=location.directory,
                     description=description,
                 )
                 if replaced is None:
@@ -154,7 +153,7 @@ class LocalSkillUploadDstAssetMixin:
                     "skill": {
                         **existing,
                         "description": description,
-                        "git_path": existing["git_path"],
+                        "git_path": dst_git_path,
                         "user_id": stable_owner,
                     },
                     "actor_id": actor_id,

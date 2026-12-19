@@ -475,6 +475,7 @@ def _resources_router_app(mock_ctx, tmp_path):
         "active_engine": "openclaw",
         "bot_type": "personal",
     }
+    bot_repo.get_by_id.return_value = bot_repo.get_by_id_and_owner.return_value
 
     resource_repo = MagicMock()
     # delete_resource needs a resource to exist
@@ -528,11 +529,8 @@ class TestResourcesRouterUsesResolver:
             resource_repo,
             fake_resource,
         ):
-            # Make the legacy_svc.get_resource return a real-ish thing via
-            # a get_legacy_resource_service patch is overkill; instead the
-            # test gives up reaching final status and just verifies the
-            # resolver call happened during the request lifecycle.
-            client.delete(
+            resource_repo.get_by_id.return_value = None
+            response = client.delete(
                 "/api/resources/some-resource-id",
                 params={
                     "entity_id": "user-1",
@@ -541,6 +539,9 @@ class TestResourcesRouterUsesResolver:
                     "engine_type": "openclaw",
                 },
             )
+            assert response.status_code == 404
+            assert response.json()["detail"] == "Resource not found"
+            resource_repo.get_by_id.assert_called_once_with("some-resource-id")
             # Resolver MUST be called once for ctx → dispatcher.dispatch(ctx).
             resolver.resolve_for_bot.assert_called_once_with("bot-1", "user-1")
             dispatcher.dispatch.assert_called_once()
