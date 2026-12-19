@@ -51,9 +51,23 @@ class ContextCollabVersionConflict(Conflict):
     ``reason`` 是公开 409 响应 ``data.reason`` 的取值来源,不是日志字符串。
     默认 ``revision_conflict``:未显式分类的既有 CAS/状态冲突一律按可重试
     对待——错类重试只会被同样的 409 幂等拒绝,错误弃报才会丢失已完成的上报。
+
+    子类可在 ``super().__init__`` 之前预置 ``self.reason``(如任务桥的
+    ``ContextCollabTaskConflict`` 预置 ``TaskRejectionReason`` 枚举并公开
+    ``.value``):未显式传 ``reason`` 时必须保留子类预置值,绝不能回退到
+    默认值覆盖。
     """
 
-    def __init__(self, message: str, *, reason: str = VERSION_CONFLICT_REASON) -> None:
+    def __init__(self, message: str, *, reason: str | None = None) -> None:
+        if reason is None and "reason" in self.__dict__:
+            # A subclass preset self.reason before super().__init__ (the dev
+            # enum-reason task conflicts publish ``.value`` in the 409 body);
+            # re-defaulting here would clobber that contract with a plain str
+            # and turn those 409s into AttributeErrors.
+            super().__init__(message)
+            return
+        if reason is None:
+            reason = VERSION_CONFLICT_REASON
         if reason not in VERSION_CONFLICT_REASONS:
             raise ValueError(f"unknown version conflict reason: {reason!r}")
         self.reason = reason

@@ -951,3 +951,34 @@ def test_context_collab_version_conflict_reason_is_a_closed_set():
     )
     with pytest.raises(ValueError, match="unknown version conflict reason"):
         ContextCollabVersionConflict("mislabeled conflict", reason="not-a-known-reason")
+
+
+def test_task_conflict_subclass_preset_reason_survives_base_constructor():
+    """A subclass-preset reason must survive the base constructor.
+
+    The dev task bridge subclasses (``ContextCollabTaskConflict``) preset an
+    enum ``self.reason`` before ``super().__init__`` and the public 409 body
+    publishes ``exc.reason.value``. Re-defaulting ``reason`` in the merged
+    base constructor used to replace the enum with a plain str, turning every
+    such 409 into an AttributeError 500 (the P1 class regression), so the
+    base must leave any subclass-preset reason untouched.
+    """
+    from agentclaw.community.adapters.http.openapi_v1.errors_payloads import (
+        error_data,
+    )
+    from agentclaw.community.core.task.context_collab.errors import (
+        ContextCollabTaskValidationError,
+        ContextCollabTaskConflict,
+        TaskRejectionReason,
+    )
+
+    conflict = ContextCollabTaskConflict(TaskRejectionReason.RELAY_DECISION_REQUIRED)
+    assert conflict.reason is TaskRejectionReason.RELAY_DECISION_REQUIRED
+    assert conflict.collab_reason == "relay_decision_required"
+    assert error_data(conflict) == {"reason": "relay_decision_required"}
+
+    invalid = ContextCollabTaskValidationError(
+        TaskRejectionReason.EXECUTION_ALREADY_TERMINAL
+    )
+    assert invalid.reason is TaskRejectionReason.EXECUTION_ALREADY_TERMINAL
+    assert error_data(invalid) == {"reason": "execution_already_terminal"}

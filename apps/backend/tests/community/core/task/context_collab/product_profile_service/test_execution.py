@@ -301,8 +301,14 @@ async def test_direct_success_commits_evidence_replays_and_advances(created, sta
     assert len(h.calls) == 2
     assert "verified content" in h.calls[1]["message"]
     assert await h.engine.report(event, context) == result
-    with pytest.raises(Conflict, match="already terminal"):
+    with pytest.raises(Conflict, match="already terminal") as terminal_report:
         await h.engine.report(event, report_context(h, "new-terminal-report"))
+    # The original online-error scenario: an executor re-reports an already
+    # settled stage with a self-constructed fresh request_id through the full
+    # report() path. The 409 contract publishes data.reason=terminal_stage so
+    # executors stop instead of retrying (and never see a misleading
+    # retryable revision_conflict).
+    assert terminal_report.value.reason == "terminal_stage"
 
 
 @pytest.mark.parametrize("provider_state", ["running", "final", "error"])

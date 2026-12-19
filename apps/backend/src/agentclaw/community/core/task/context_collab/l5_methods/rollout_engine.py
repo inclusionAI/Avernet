@@ -703,10 +703,11 @@ class RolloutEngine:
             )
             return replay
         if snapshot.stopped:
-            raise Conflict("stopped execution")
+            raise Conflict("stopped execution", reason="terminal_stage")
         if snapshot.multi and int(time()) >= snapshot.multi.deadline:
             raise Conflict(
-                "controller deadline expired; review cannot revive execution"
+                "controller deadline expired; review cannot revive execution",
+                reason="terminal_controller",
             )
         rollout = stage_rollout(snapshot, stage_rollout_id)
         stage = next(
@@ -723,7 +724,12 @@ class RolloutEngine:
         if spec is None or not spec.review_required:
             raise Invalid("stage does not require Product review")
         if stage.status is not S.REVIEWING:
-            raise Conflict("stage is not waiting for Product review")
+            # An approval for a stage outside its review window is a settled /
+            # not-yet-reviewing product fact (the 409 contract's terminal
+            # branch): retrying it can never open the window again.
+            raise Conflict(
+                "stage is not waiting for Product review", reason="terminal_stage"
+            )
         clarification_reader = getattr(self.repository, "get_open_clarification", None)
         if (
             clarification_reader is not None
