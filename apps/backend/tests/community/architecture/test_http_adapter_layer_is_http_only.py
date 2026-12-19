@@ -301,6 +301,10 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     # Errors raised by services that the router translates to HTTP:
     "UpgradeDraftRestartError",
     "FileTooLargeError",
+    # Same keystroke as FileTooLargeError, from the same device_filesystem
+    # surface: the routers catch it and map it to the precise 400
+    # "Path is not a directory" (list_dir on a file target).
+    "DevicePathIsNotDirectoryError",
     "InvalidIdentityEntityTypeError", "InvalidIdentityFileTypeError",
     "BotServiceError", "BotInvalidLifecycleStateError", "BotNotFoundError", "BotPermissionError",
     "BotLimitExceededError", "BotNameExistsError", "BotNameInvalidError",
@@ -593,4 +597,27 @@ def test_core_service_import_check_covers_flat_core_services(monkeypatch) -> Non
     offenders = _core_service_import_offenders()
     assert any("core.services.resource_file_service" in o for o in offenders), (
         "imports from core/services/ are still invisible to the layering guard"
+    )
+
+
+@pytest.mark.unit
+def test_allowlisted_errors_are_translated_to_http_statuses() -> None:
+    """Allowlist ``Errors`` entries must actually reach an HTTP status.
+
+    The Errors category of ``_CORE_SERVICE_NAMES_OK`` exists because the
+    routers catch those exceptions and translate them through the
+    openapi_v1 envelope table. ``DevicePathIsNotDirectoryError`` was
+    registered alongside ``FileTooLargeError``; pin that both sides of
+    that registration hold — the openapi adapters import it, and the
+    envelope table maps it to its precise 400 — so the allowlist entry
+    cannot go stale silently.
+    """
+    from agentclaw.community.adapters.http.openapi_v1 import responses as openapi_responses
+
+    status_pair = openapi_responses.ENVELOPE_ERRORS[
+        openapi_responses.DevicePathIsNotDirectoryError
+    ]
+    assert status_pair == (400, "Path is not a directory")
+    assert (
+        openapi_responses.ENVELOPE_ERRORS[openapi_responses.FileTooLargeError][0] == 413
     )
