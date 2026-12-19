@@ -41,6 +41,7 @@ Scope rules:
 | [0019](0019-accepted-device-failure-skip.md) | Accepted device failure (`SKIPPED`) and `SUCCESS` ≠ full capacity | accepted | all | Operator may accept a device failure so a publish continues; record becomes `SKIPPED`, device stays `FAILED`, capacity gap exposed via `replica_shortfall` |
 | [0020](0020-a2a-gateway-http-server.md) | A2A gateway transport plugin | accepted | community | Public Plugin API plus stub; internal SDK transport registered only from the enterprise overlay |
 | [0021](0021-a2a-run-identity.md) | A2A task and run identity | accepted | community | One server-assigned ID per task and run; supersedes only the identity decision in ADR-0020 |
+| [0022](0022-openapi-message-rate-limiting.md) | OpenAPI message admission by target bot | accepted | community | TBase `RATELIMITER` per-`bot_id` admission at the message entry; independent of `bot_qpm`; fail-open |
 
 **Number collision:** two ADR files use number 0016 —
 `0016-chat-transport-state-ownership.md` (accepted, dated 2026-11-03) and
