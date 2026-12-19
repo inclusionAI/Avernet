@@ -3349,6 +3349,22 @@ class BaasService:  # pragma: no cover
             return items
 
         except httpx.HTTPStatusError as e:
+            if _is_bot_not_found_response(e.response):
+                # The BaaS structured "bot record is gone" 404 is an expected
+                # business state, not a service fault — mirror the contract
+                # already used by get_ws_info_by_bot_uuid so hot-update
+                # callers can treat it as a non-retryable skip.
+                logger.info(
+                    "[BaasService.list_devices_by_bot_uuid] bot not found "
+                    "(released/expired/unpublished): status=%s bot_uuid=%s "
+                    "tenant=%s",
+                    e.response.status_code,
+                    bot_uuid,
+                    effective_tenant,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {bot_uuid}"
+                ) from e
             logger.error(
                 f"[BaasService.list_devices_by_bot_uuid] HTTP error: "
                 f"{e.response.status_code} - {e.response.text}"

@@ -15,6 +15,10 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     BotServiceError,
 )
 from agentclaw.community.core.devices.errors import DeviceServiceError
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+    BaasServiceError,
+)
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 
 
@@ -307,6 +311,192 @@ class TestServiceBotPassportRefresh(TestBotServicePassportIntegration):
                 "devices": [{"device_uuid": "draft"}],
             }
         ]
+
+    def test_caller_baas_bot_deleted_is_skipped_not_fatal(self, bot_service):
+        """A caller binding whose BaaS logical Bot is gone is skipped; other
+        callers still refresh and the overall hot-update succeeds."""
+        self._set_publish_records(bot_service, online_id=None, verify_id=None)
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = [
+            _caller_binding(30, "BOT-caller-a", "caller-a"),
+            _caller_binding(31, "BOT-caller-b", "caller-b"),
+            _caller_binding(32, "BOT-caller-c", "caller-c"),
+        ]
+        attempted: list[str] = []
+
+        def update_caller(**kwargs):
+            device_id = kwargs["device"].device_id
+            attempted.append(device_id)
+            if device_id == "BOT-caller-a":
+                raise BaasBotNotFoundError(f"BaaS bot not found: {device_id}")
+            return [{"device_uuid": f"DEVICE-{device_id}"}]
+
+        device_service = MagicMock()
+        device_service.update_device_headers.side_effect = update_caller
+        bot_service._device_service_provider = lambda: device_service
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert set(attempted) == {
+            "BOT-caller-a",
+            "BOT-caller-b",
+            "BOT-caller-c",
+        }
+        assert sorted(item["binding_id"] for item in result) == [31, 32]
+
+    def test_draft_baas_bot_deleted_is_skipped_not_fatal(self, bot_service):
+        """A draft binding whose BaaS Bot is deleted is skipped; the published
+        and caller targets still refresh and the overall update succeeds."""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_device_binding = MagicMock(
+            side_effect=BaasBotNotFoundError("BaaS bot not found: BOT-draft"),
+        )
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                {"binding_id": 21, "devices": [{"device_uuid": "online"}]},
+                {"binding_id": 22, "devices": [{"device_uuid": "verify"}]},
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={"binding_id": 20},
+            )
+
+        assert {item["type"] for item in result} == {"online", "verify"}
+
+    def test_publish_baas_bot_deleted_is_skipped_not_fatal(self, bot_service):
+        """Published bindings whose BaaS Bot is deleted are skipped; the draft
+        target still refreshes and the overall update succeeds."""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_device_binding = MagicMock(
+            return_value={"binding_id": 20, "devices": [{"device_uuid": "draft"}]},
+        )
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=BaasBotNotFoundError("BaaS bot not found: BOT-online"),
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={"binding_id": 20},
+            )
+
+        assert {item["type"] for item in result} == {"draft"}
+
+    def test_personal_baas_bot_deleted_is_skipped_not_fatal(self, bot_service, mock_bot_repository):
+        """A personal bot whose BaaS target is deleted is reported as skipped
+        instead of failing the whole token refresh."""
+        mock_bot_repository.get_by_id_and_owner.return_value = {
+            "bot_id": "personal-bot-1",
+            "owner_id": "owner-1",
+            "bot_type": "personal",
+            "binding_id": 10,
+            "status": "ACTIVE",
+            "ext": {"passport": {"agent_code": "agent-code-1"}},
+        }
+        bot_service._hot_update_by_device_binding = MagicMock(
+            side_effect=BaasBotNotFoundError("BaaS bot not found: BOT-personal"),
+        )
+
+        result = bot_service.hot_update_passport_token_to_device(
+            bot_id="personal-bot-1",
+            user_id="owner-1",
+            token="test-token",
+        )
+
+        assert result["skipped"] is True
+        assert result["reason"] == "personal baas bot deleted"
+        assert result["token_prefix"] == "test-token"
+
+    def test_mixed_caller_not_found_and_non_404_error_fails_overall(self, bot_service):
+        """When one caller binding hits BaasBotNotFoundError (skipped) and
+        another hits a non-404 DeviceServiceError, the overall hot-update
+        still fails."""
+        self._set_publish_records(bot_service, online_id=None, verify_id=None)
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = [
+            _caller_binding(30, "BOT-caller-a", "caller-a"),
+            _caller_binding(31, "BOT-caller-b", "caller-b"),
+            _caller_binding(32, "BOT-caller-c", "caller-c"),
+        ]
+        attempted: list[str] = []
+
+        def update_caller(**kwargs):
+            device_id = kwargs["device"].device_id
+            attempted.append(device_id)
+            if device_id == "BOT-caller-a":
+                raise BaasBotNotFoundError(f"BaaS bot not found: {device_id}")
+            if device_id == "BOT-caller-b":
+                raise DeviceServiceError("caller b unavailable")
+            return [{"device_uuid": f"DEVICE-{device_id}"}]
+
+        device_service = MagicMock()
+        device_service.update_device_headers.side_effect = update_caller
+        bot_service._device_service_provider = lambda: device_service
+
+        with (
+            patch(
+                "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+                return_value="prod",
+            ),
+            pytest.raises(BotServiceError, match="caller b unavailable"),
+        ):
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert set(attempted) == {
+            "BOT-caller-a",
+            "BOT-caller-b",
+            "BOT-caller-c",
+        }
+
+    def test_personal_non_not_found_error_still_raises(self, bot_service, mock_bot_repository):
+        """A personal bot hitting a non-404 BaaS error must still fail
+        instead of being swallowed as a skip."""
+        mock_bot_repository.get_by_id_and_owner.return_value = {
+            "bot_id": "personal-bot-1",
+            "owner_id": "owner-1",
+            "bot_type": "personal",
+            "binding_id": 10,
+            "status": "ACTIVE",
+            "ext": {"passport": {"agent_code": "agent-code-1"}},
+        }
+        bot_service._hot_update_by_device_binding = MagicMock(
+            side_effect=BaasServiceError("BaaS API error: 500 Internal Server Error"),
+        )
+
+        with pytest.raises(BotServiceError, match="500 Internal Server Error"):
+            bot_service.hot_update_passport_token_to_device(
+                bot_id="personal-bot-1",
+                user_id="owner-1",
+                token="test-token",
+            )
+
 
 class TestCreateBotWithBotId(TestBotServicePassportIntegration):
     """Tests for create_bot with bot_id parameter."""
