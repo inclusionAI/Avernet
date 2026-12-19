@@ -473,6 +473,7 @@ async def ingest_otlp_traces(
             )
             continue
         trace_count += 1
+        trace_ids.add(str(trace.get("trace_id")))
 
     persisted = trace_count + observation_count
     status = "success"

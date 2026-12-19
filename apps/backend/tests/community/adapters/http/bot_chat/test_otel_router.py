@@ -361,7 +361,7 @@ async def test_ingest_otlp_traces_does_not_promote_child_span_to_trace(monkeypat
 
 
 # ── Per-item persistence isolation (unhandled-exception defect fix) ─────────
-# Production defect (CDO OnlineError): one span whose persisted content trips
+# Production ingest error: one span whose persisted content trips
 # the persistence layer surfaced as `[Unhandled exception] <ErrorClass> on POST
 # /api/bot-chat/otel/traces` — a 500 for the whole batch with no accounting.
 # The cases below pin the isolation contract: persistence-family failures are
@@ -534,6 +534,38 @@ async def test_ingest_isolates_data_errors(monkeypatch):
     assert result.data.observation_count == 0
     assert result.data.trace_count == 1
     assert logged[0]["status"] == "partial_write"
+    assert logged[0]["trace_ids"] == ["trace-isolated"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_records_trace_id_when_all_observations_fail_but_root_trace_persists(
+    monkeypatch,
+):
+    """When every observation write fails but the root trace persists, trace_ids stays consistent."""
+    from sqlalchemy.exc import InterfaceError
+
+    logged = []
+    monkeypatch.setattr(otel_router, "_write_otlp_request_log", lambda **kwargs: logged.append(kwargs))
+
+    class AllObservationsFailRepo:
+        def upsert_ocb_observation(self, observation):
+            raise InterfaceError("INSERT INTO ac_otel_log_observation ...", {}, RuntimeError("connection lost"))
+
+        def upsert_ocb_trace(self, trace, source):
+            return "inserted"
+
+    result = await ingest_otlp_traces(payload=_ingest_payload(), repo=AllObservationsFailRepo())
+
+    assert result.success is False
+    assert result.error_code == 5999
+    assert "rejected 2 of 3 items" in result.message
+    assert result.data.trace_count == 1
+    assert result.data.observation_count == 0
+    assert logged[0]["status"] == "partial_write"
+    assert logged[0]["trace_count"] == 1
+    assert logged[0]["observation_count"] == 0
+    assert logged[0]["trace_ids"] == ["trace-isolated"]
+    assert "InterfaceError x2" in logged[0]["error"]
 
 
 @pytest.mark.asyncio
