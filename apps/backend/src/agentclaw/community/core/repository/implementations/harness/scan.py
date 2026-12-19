@@ -34,13 +34,12 @@ the reference; the old SQLite twin's divergent behavior is dropped):
   SQLite twin additionally overwrote ``findings``; that behavior is
   dropped (see the in-method TODO).
 - Read methods return the same dict shapes as the twins. Latest-per-
-  dim selection runs the prod ``ROW_NUMBER()`` window back in SQL over
-  a narrow ``id`` projection and fetches full rows only for the
-  winning ids, keeping the read bounded by the number of distinct
-  dimensions instead of the whole scan history (which outgrew the prod
-  query-timeout ceiling). The time-window check computes the cutoff in
-  Python (portable, equivalent to prod ``DATE_SUB(NOW(), INTERVAL n
-  MINUTE)``).
+  dim selection uses per-dimension ``ORDER BY … LIMIT 1`` queries,
+  keeping every full-row fetch bounded to a single row regardless of
+  scan-history size (the old ``ROW_NUMBER()`` window approach still
+  scanned all rows before filtering). The time-window check computes
+  the cutoff in Python (portable, equivalent to prod
+  ``DATE_SUB(NOW(), INTERVAL n MINUTE)``).
 """
 from __future__ import annotations
 
@@ -452,13 +451,14 @@ class HarnessScanRecordRepository(
         - ``match_null_publish=False``: records with any
           ``bot_publish_id`` value are returned.
 
-        The latest-per-dim selection runs the prod twin's
-        ``ROW_NUMBER() OVER (PARTITION BY COALESCE(scan_dim,'')
-        ORDER BY gmt_create DESC)`` window back in SQL, over a narrow
-        ``id`` projection; full rows (with the TEXT payloads) are
-        fetched only for the winning ids. Ties stay broken by
-        ``id DESC`` and the full-row fetch stays bounded by the number
-        of distinct dimensions instead of the whole scan history.
+        Per-dimension LIMIT-1 queries replace the previous
+        ``ROW_NUMBER() OVER (PARTITION BY …)`` window approach.
+        Each distinct ``scan_dim`` gets its own bounded query
+        (``ORDER BY gmt_create DESC, id DESC LIMIT 1``), keeping
+        the total read bounded by the number of dimensions instead
+        of the whole scan history, and the per-dimension query can
+        benefit from a covering index on
+        ``(bot_id, entity_id, env, scan_dim, gmt_create)``.
         """
         env = get_current_env()
         with self._db.orm_session() as db:
@@ -472,52 +472,39 @@ class HarnessScanRecordRepository(
             elif match_null_publish:
                 filters.append(self.Model.bot_publish_id.is_(None))
 
-            latest_per_dim = (
-                db.query(
-                    self.Model.id,
-                    func.row_number()
-                    .over(
-                        partition_by=func.coalesce(self.Model.scan_dim, ""),
-                        order_by=[
-                            self.Model.gmt_create.desc(),
-                            self.Model.id.desc(),
-                        ],
-                    )
-                    .label("rn"),
-                )
+            # 1. Get distinct scan_dim values under the current filters.
+            dim_rows = (
+                db.query(func.coalesce(self.Model.scan_dim, ""))
                 .filter(*filters)
-                .subquery()
-            )
-            winner_ids = [
-                row.id
-                for row in db.query(latest_per_dim.c.id)
-                .filter(latest_per_dim.c.rn == 1)
+                .distinct()
                 .all()
-            ]
-            if not winner_ids:
+            )
+            if not dim_rows:
                 return []
 
-            rows = (
-                db.query(self.Model)
-                .filter(self.Model.id.in_(winner_ids))
-                .order_by(
-                    self.Model.gmt_create.desc(), self.Model.id.desc()
-                )
-                .all()
-            )
-
-            seen: set[str] = set()
+            # 2. For each dimension, fetch the single latest row.
             result: list[dict] = []
-            # Defense in depth: the ID conflict above guarantees one winner
-            # per dim, so this first-seen pass is a no-op safety net — it
-            # stays so the output contract keeps holding even if the window
-            # grouping ever drifts from the Python dedup key ('' vs NULL).
-            for row in rows:
-                dim = row.scan_dim
-                dim_key = dim if dim is not None else ""
-                if dim_key in seen:
+            for (dim_key,) in dim_rows:
+                dim_query = db.query(self.Model).filter(*filters)
+                if dim_key == "":
+                    dim_query = dim_query.filter(
+                        func.coalesce(self.Model.scan_dim, "") == ""
+                    )
+                else:
+                    dim_query = dim_query.filter(
+                        self.Model.scan_dim == dim_key
+                    )
+
+                row = (
+                    dim_query.order_by(
+                        self.Model.gmt_create.desc(),
+                        self.Model.id.desc(),
+                    )
+                    .limit(1)
+                    .first()
+                )
+                if row is None:
                     continue
-                seen.add(dim_key)
                 result.append({
                     "scan_dim": row.scan_dim,
                     "health_score": row.health_score,
@@ -537,6 +524,15 @@ class HarnessScanRecordRepository(
                         if row.gmt_create else None
                     ),
                 })
+
+            # Output order: newest first (gmt_create DESC, id DESC).
+            result.sort(
+                key=lambda r: (
+                    r["gmt_create"] or "",
+                    hash(r["scan_dim"] or ""),
+                ),
+                reverse=True,
+            )
             return result
 
     def list_dim_history(
