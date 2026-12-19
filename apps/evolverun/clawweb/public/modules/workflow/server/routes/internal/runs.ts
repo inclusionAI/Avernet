@@ -271,7 +271,7 @@ export function createInternalRunsRouter(
         const registered = await flowRunRepo.registerParentRelatedRun(req.body as Record<string, unknown>, run, relation);
         let row;
         try {
-          row = await flowRunRepo.findFullByFlowId(flow_id);
+          row = await flowRunRepo.findFullByFlowIdForResponse(flow_id);
         } catch (error) {
           parentReadbackLogException = { error };
           console.error("[internal-runs] registered run readback failed:", captureApiError(res, error));
@@ -287,15 +287,58 @@ export function createInternalRunsRouter(
       const registered = await flowRunRepo.insertForRequest(req.body, run);
       // Only the trusted engine's direct root registration can capture launch origin.
       // The repository derives it from the same routing fields as the insert.
-      const ok = registered !== null || await flowRunRepo.insert(run, { engineLaunch: true });
-      if (!ok) {
+      // Idempotence is owned by the raw INSERT: a replayed native run reconciles
+      // the existing row on the immutable identity (workflow and lineage; origin
+      // drift after a session rewrite is a diagnostic), a competing root identity
+      // is rejected as a conflict.
+      const launch = registered === 'created' || registered === 'existing'
+        ? { status: registered }
+        : await flowRunRepo.insertEngineLaunch(run);
+      if (launch.status === 'failed') {
         apiLog("WRITE", "/runs", { status: 500, error: "Failed to insert flow run", flow_id, workflow_id }, undefined, res);
         res.status(500).json({ success: false, error: "Internal Server Error", message: "Failed to insert flow run" });
         return;
       }
-      const row = await flowRunRepo.findFullByFlowId(flow_id);
-      apiLog("WRITE", "/runs", { status: 201, flow_id, workflow_id, status_field: status });
-      res.status(registered === 'existing' ? 200 : 201).json({ success: true, data: row });
+      if (launch.status === 'conflict') {
+        apiLog("WRITE", "/runs", { status: 409, error: "Flow run already registered with a different identity", flow_id, workflow_id }, undefined, res);
+        res.status(409).json({ success: false, error: "Conflict", message: "Flow run already registered with a different identity" });
+        return;
+      }
+      if (launch.status === 'readback-unavailable') {
+        // The duplicate was the flow_runs primary key, so the row exists; the
+        // read-back failing to observe it is uncertain, never a write failure.
+        // The registration is idempotent: the caller retries.
+        apiLog("WRITE", "/runs", { status: 503, error: "Registered flow run could not be read back", flow_id, workflow_id },
+          new Error("Registered flow run could not be read back"), res);
+        res.status(503).json({ success: false, error: "Service Unavailable", message: "Registered flow run could not be read back" });
+        return;
+      }
+      let row = 'row' in launch ? launch.row : undefined;
+      if (!row) {
+        // First-time `created` paths carry no reconcile row from the repository;
+        // read the registered row back, keeping storage failures distinct from
+        // the missing-row case so diagnostics do not lose the cause.
+        try {
+          row = await flowRunRepo.findFullByFlowIdForResponse(flow_id);
+        } catch (error) {
+          console.error("[internal-runs] registered run readback failed:", captureApiError(res, error));
+          apiLog("WRITE", "/runs", { status: 503, error: "Registered flow run could not be read back", flow_id, workflow_id }, error, res);
+          res.status(503).json({ success: false, error: "Service Unavailable", message: "Registered flow run could not be read back" });
+          return;
+        }
+        if (!row) {
+          // The registration committed but the read-back is uncertain (transient
+          // read failure or the row vanished mid-flight). The registration
+          // transaction is idempotent, so the caller retries: never confirm with a
+          // 200 that carries no data. Mirrors the parent-relation read-back rule.
+          apiLog("WRITE", "/runs", { status: 503, error: "Registered flow run could not be read back", flow_id, workflow_id },
+            new Error("Registered flow run missing in read-back"), res);
+          res.status(503).json({ success: false, error: "Service Unavailable", message: "Registered flow run could not be read back" });
+          return;
+        }
+      }
+      apiLog("WRITE", "/runs", { status: launch.status === 'existing' ? 200 : 201, flow_id, workflow_id, status_field: status });
+      res.status(launch.status === 'existing' ? 200 : 201).json({ success: true, data: row });
     } catch (error) {
       if (error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError) {
         res.status(400).json({ success: false, error: 'Bad Request', message: error.message }); return;
