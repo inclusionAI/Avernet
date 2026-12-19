@@ -1,0 +1,91 @@
+# ADR-0024: OpenAPI message admission by target bot
+
+## Status
+
+accepted
+
+## Date
+
+2026-12-19
+
+## Applies to
+
+community
+
+## Context
+
+`POST /openapi/v1/messages` (and its streaming twin) is the external entry for
+delivering a message to a Bot. The existing `bot_qpm` mechanism limits how many
+runs a Bot may have active **inside the run queue**; a request that reaches the
+queue has already consumed the OpenAPI handler, API-key verification, policy
+authorization and run-record work. Callers therefore asked for a *source-level*
+rejection that is explicitly **not** equivalent to `bot_qpm`: per-target-Bot
+admission at the OpenAPI edge, returning 429 before a run is created.
+
+The platform already has a distributed rate-limit primitive: OCB's gateway
+provider calls TBase's native `RATELIMITER` command over TBaseProxy
+(`RATELIMITER <key> <burst> 1 PX <ceil(burst/rate*1000)>`). BaaS needs the same
+storage semantics without importing the gateway, and must keep the community
+build free of internal endpoints and credentials.
+
+## Decision
+
+Add a second, independent admission seam to BaaS scoped to the OpenAPI message
+entry:
+
+- **Contract** — `spi/message_rate_limiter/` defines `MessageRateLimitPolicy`,
+  `MessageRateLimitDecision`, `MessageRateLimiterUnavailableError` and the
+  `BotMessageRateLimiter` protocol (`try_acquire(bot_id, policy)`); one call is
+  one HTTP request, even for SSE.
+- **Core** — `core/service/message_rate_limit/` resolves a budget per target
+  `bot_id` (default + exact-match overrides), enforces authorization **before**
+  consuming budget, and fails **open** on `MessageRateLimiterUnavailableError`
+  (a storage outage is never reported as quota exhaustion).
+- **Adapters** — the OpenAPI router attaches one request-level dependency to
+  `POST /messages` and `POST /messages/stream`; it parses the body's `bot_id`,
+  authorizes it through `validate_policy`, then asks the admission service. A
+  confirmed rejection becomes the existing 429 + `Retry-After` envelope before
+  the handler (and therefore before `BotRunner`) runs.
+- **Provider** — `plugins/message_rate_limiter/` ships `noop` (default,
+  unlimited) and `tbase`. `tbase` is a self-contained RESP client selected by
+  `plugins.message_rate_limiter`; endpoint and secret name are deployment
+  config, and the secret is resolved through the existing `SecretStorePlugin`.
+  Command retries are disabled; a timeout is `ambiguous=True` and fails open.
+- **Config** — `message_rate_limit` is disabled by default and carries
+  `namespace`, `default` and per-`bot_id` `overrides`; `message_rate_limit_tbase`
+  carries connection parameters. Enabling the feature with `noop`, or without a
+  default budget, is a composition-time `ConfigError` — never a silent
+  unlimited fallback.
+
+`bot_qpm` is untouched and keeps its queue-concurrency semantics; the two
+mechanisms intentionally share neither keys nor budgets.
+
+## Consequences
+
+**Positive:** source-level 429 with one TBase round trip per message request;
+per-Bot budgets are isolated by `namespace + bot_id`; other OpenAPI routes and
+the application-level limiter are unchanged; production enables it purely by
+configuration.
+
+**Negative:** TBase's `RATELIMITER` is a fixed-window counter, so `Retry-After`
+is window-granular and a window boundary can admit up to ~`2 * burst`; it is not
+a continuously refilling token bucket.
+
+**Risks:** a deployment that enables the feature without reachable TBase will
+fail open by design — monitoring must alert on the dedicated dependency-failure
+log line rather than on 429s. Budgets are static configuration; a dynamic
+control plane is future work and must preserve this contract.
+
+## Evidence
+
+- community: `src/secbaas/community/spi/message_rate_limiter/`
+- community: `src/secbaas/community/core/service/message_rate_limit/`
+- community: `src/secbaas/community/plugins/message_rate_limiter/{noop,tbase}/`
+- community: `src/secbaas/community/adapters/web/routers/open_api/dependencies.py`
+- community: `src/secbaas/community/adapters/web/routers/open_api/message_router.py`
+- community: `src/secbaas/community/bootstrap/_message_rate_limit_configs.py`
+- OCB: `apps/gateway/src/gateway/enterprise/plugins/rate_limiter/tbase/_plugin.py`
+  (the existing `RATELIMITER` mapping this provider mirrors)
+- community tests: `tests/unit/core/service/message_rate_limit/`,
+  `tests/unit/plugins/message_rate_limiter/`,
+  `tests/unit/adapters/web/open_api/test_message_rate_limit_wiring.py`

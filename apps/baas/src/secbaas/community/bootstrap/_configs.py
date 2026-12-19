@@ -8,7 +8,7 @@ Source: application.yaml -> user_config -> container.config.from_pydantic() + fr
 """
 
 from enum import StrEnum
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -144,10 +144,7 @@ _CONFIG_SCHEMAS: dict[str, type[BaseSettings]] = {}
 
 
 class ConfigSchema(BaseSettings):
-    """Base for all DI config schemas — auto-registers into ``_CONFIG_SCHEMAS``.
-
-    Subclass and set ``config_section`` to the YAML key under ``user_config``.
-    """
+    """Base for DI config schemas; set ``config_section`` to auto-register."""
 
     model_config = _CFG
     config_section: ClassVar[str] = ""
@@ -226,6 +223,7 @@ class PluginConfig(ConfigSchema):
         default="stub", pattern=r"^(stub|aliyun_ack)$"
     )
     database: str = Field(default="sqlite", pattern=r"^(sqlite|mariadb)$")
+    message_rate_limiter: str = Field(default="noop", pattern=r"^(noop|tbase)$")
     sandbox: SandboxPluginConfig = Field(default_factory=SandboxPluginConfig)
     bot: BotPluginConfig = Field(default_factory=BotPluginConfig)
 
@@ -499,11 +497,11 @@ class BotRunQueueConfig(ConfigSchema):
     heartbeat_interval_seconds: float = Field(default=30.0, gt=0)
 
 
-def _schema_defaults() -> dict:
+def _schema_defaults() -> dict[str, Any]:
     """Build a dict of schema defaults keyed by config section name."""
-    return {
-        section: schema().model_dump() for section, schema in _CONFIG_SCHEMAS.items()
-    }
+    from . import _message_rate_limit_configs  # noqa: F401 - registers schemas
+
+    return {s: m().model_dump() for s, m in _CONFIG_SCHEMAS.items()}
 
 
 def load_container_config() -> dict:

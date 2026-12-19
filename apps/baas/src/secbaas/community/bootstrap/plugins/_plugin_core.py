@@ -47,6 +47,10 @@ from secbaas.community.plugins.file_transfer import (
 from secbaas.community.plugins.file_transfer.aliyun_ack import (
     AliyunAckSessionFileUrlProjector,
 )
+from secbaas.community.plugins.message_rate_limiter import (
+    NoopMessageRateLimiter,
+    TbaseMessageRateLimiter,
+)
 from secbaas.community.plugins.sandbox.arca import (
     StubArcaSandboxPlugin,
 )
@@ -191,6 +195,26 @@ class PluginContainer(containers.DeclarativeContainer):
         config.plugins.secret,
         env=providers.Singleton(EnvSecretStorePlugin),
         stub=providers.Singleton(StubSecretStorePlugin),
+    )
+
+    message_rate_limiter_plugin = providers.Selector(
+        config.plugins.message_rate_limiter,
+        noop=providers.Singleton(NoopMessageRateLimiter),
+        tbase=providers.Singleton(
+            TbaseMessageRateLimiter,
+            namespace=config.message_rate_limit.namespace,
+            secret_resolver=secret_plugin,
+            secret_name=config.message_rate_limit_tbase.secret_name,
+            host=config.message_rate_limit_tbase.host,
+            port=config.message_rate_limit_tbase.port,
+            mode=config.message_rate_limit_tbase.mode,
+            tenant=config.message_rate_limit_tbase.tenant,
+            username=config.message_rate_limit_tbase.username,
+            socket_timeout=config.message_rate_limit_tbase.socket_timeout,
+            socket_connect_timeout=config.message_rate_limit_tbase.socket_connect_timeout,
+            max_connections=config.message_rate_limit_tbase.max_connections,
+            key_prefix=config.message_rate_limit_tbase.key_prefix,
+        ),
     )
 
     arca_utils = providers.Singleton(

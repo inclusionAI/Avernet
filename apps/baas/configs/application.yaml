@@ -36,6 +36,11 @@ user_config:
     bot:
       teclaw: stub # real or stub
 
+    # OpenAPI 消息入口（/openapi/v1/messages）按 bot_id 的源头限流 provider。
+    # noop = 不接入（默认）；tbase = TBaseProxy 原生 RATELIMITER 命令。
+    # enabled=true 时必须选择真实 provider，否则启动期报配置错误，不会静默放开。
+    message_rate_limiter: "noop"
+
   # A2A Gateway 配置
   a2a:
     enabled: false
@@ -94,6 +99,34 @@ user_config:
     candidates_per_bot: 5             # 每个 bot 单次认领的候选数
     max_concurrent: 50                # 单 Worker 最大并发执行数
     heartbeat_interval_seconds: 30.0  # 心跳间隔（秒）
+
+  # OpenAPI 消息入口的按 bot_id 源头限流（与 bot_qpm 独立，二者并存）。
+  # 在 /openapi/v1/messages 与 /openapi/v1/messages/stream 创建 run 之前拒绝，
+  # 命中直接返回 429 + Retry-After；TBase 故障时 fail-open 放行。
+  message_rate_limit:
+    enabled: false
+    namespace: "default"       # 参与 TBase key，隔离不同部署
+    # default:                 # enabled=true 时必填；未来配置的 bot 都走它
+    #   rate: 50.0             # 持续 QPS
+    #   burst: 100             # 桶容量（>=1）
+    # overrides:               # 按请求目标 bot_id 精确覆盖
+    #   "bot-real-id:entity-id":
+    #     rate: 1.0
+    #     burst: 3
+
+  # plugins.message_rate_limiter = tbase 时的 TBaseProxy 连接参数。
+  # host / secret_name 由部署注入；开源默认保持为空，不内置任何内部地址与凭据。
+  message_rate_limit_tbase:
+    mode: "exclusive"          # exclusive | shared
+    tenant: ""
+    username: ""
+    host: ""
+    port: 6379
+    secret_name: ""
+    socket_timeout: 0.25
+    socket_connect_timeout: 0.25
+    max_connections: 32
+    key_prefix: "ratelimit"
 
   teamclaw:
     base_url: "https://teamclaw.example.com"
