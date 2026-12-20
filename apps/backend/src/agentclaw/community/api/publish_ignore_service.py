@@ -11,6 +11,10 @@ __all__ = ["PublishIgnoreCommand", "PublishIgnoreError", "PublishIgnoreQuery", "
 
 
 class PublishIgnoreServiceProtocol(Protocol):
+    async def symlinks(
+        self, query: PublishIgnoreQuery, version: int, operator_id: str, *, is_admin: bool,
+    ) -> dict[str, Any]: ...
+
     async def query(
         self, query: PublishIgnoreQuery, operator_id: str, *, is_admin: bool,
     ) -> dict[str, Any]: ...
