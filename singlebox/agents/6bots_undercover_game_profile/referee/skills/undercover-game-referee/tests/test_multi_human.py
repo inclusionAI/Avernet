@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -169,6 +170,99 @@ class MultiHumanTest(unittest.TestCase):
             with self.subTest(players=players):
                 _, init = self.deal(players=players)
                 self.assertEqual(init["error"], "BAD_CONFIG")
+        # Valid bounds: 4 and 8 players still deal.
+        self.humans = list(HUMANS[:3])
+        _, init = self.deal(players=8)
+        self.assertTrue(init["ok"], init)
+        self.assertEqual(uc.load_state(SESSION)["config"]["players"], 8)
+        uc.state_path(SESSION).unlink()
+        self.humans = list(HUMANS[:2])
+        _, init = self.deal(players=4)
+        self.assertTrue(init["ok"], init)
+        self.assertEqual(uc.load_state(SESSION)["config"]["players"], 4)
+        uc.state_path(SESSION).unlink()
+
+    def test_four_humans_three_bots_deal(self):
+        self.humans = list(HUMANS[:3]) + ["human_d"]
+        self.contexts.clear()
+        begin, init = self.deal(players=7)
+        self.assertTrue(init["ok"], init)
+        self.assertEqual(begin["human_actor_ids"], self.humans)
+        state = uc.load_state(SESSION)
+        kinds = [s["kind"] for s in state["seats"]]
+        self.assertEqual((kinds.count("human"), kinds.count("bot")), (4, 3))
+        self.assertEqual(sorted(s["actor_id"] for s in state["seats"] if s["kind"] == "human"), self.humans)
+        self.assertEqual(len(self.contexts), 4)
+        uc.state_path(SESSION).unlink()
+
+    def test_more_than_four_humans_is_rejected(self):
+        self.humans = ["human_a", "human_b", "human_c", "human_d", "human_e"]
+        with patch.object(uc, "bcs_cli", side_effect=self.cli):
+            result = self.invoke("begin", "--session", SESSION, "--group", "group", "--referee-uuid", "host-id",
+                                 "--players", "8")
+        self.assertEqual(result.get("error"), "ROSTER_MISMATCH")
+        self.assertFalse(uc.state_path(SESSION).exists())
+
+    def test_undercover_half_or_more_is_rejected(self):
+        # undercover * 2 >= players is an invalid config in multi-Human games.
+        for players, undercover in ((5, 3), (4, 2)):
+            with self.subTest(players=players, undercover=undercover):
+                _, init = self.deal(players=players, undercover=undercover)
+                self.assertEqual(init["error"], "BAD_CONFIG")
+
+    def _votes_for(self, target_seat: int) -> dict[str, str]:
+        state = uc.load_state(SESSION)
+        alive = [s["seat"] for s in uc.alive_seats(state)]
+        return {str(seat): f"我投{target_seat if seat != target_seat else next(s for s in alive if s != seat)}号"
+                for seat in alive}
+
+    def _tally(self, payload: dict[str, str]):
+        state = uc.load_state(SESSION)
+        state["phase"] = "VOTE_RUNNING"
+        state["pending_ping"] = None
+        uc.save_state(state)
+        args = argparse.Namespace(session=SESSION, json=json.dumps(payload))
+        with patch.object(uc, "emit") as emit:
+            uc.cmd_votes_set(args)
+        return emit.call_args.args[0], uc.load_state(SESSION)
+
+    def test_two_undercover_config_and_win_judgment(self):
+        self.humans = list(HUMANS[:2])
+        _, init = self.deal(players=5, undercover=2)
+        self.assertTrue(init["ok"], init)
+        state = uc.load_state(SESSION)
+        self.assertEqual(state["config"]["undercover"], 2)
+        spies = [s["seat"] for s in state["seats"] if s["role"] == "undercover"]
+        civilians = [s["seat"] for s in state["seats"] if s["role"] == "civilian"]
+        self.assertEqual((len(spies), len(civilians)), (2, 3))
+        uc.prepare_speak_run(SESSION, False)  # open round 1
+
+        # Eliminate one spy: the game continues while another spy is alive.
+        result, state = self._tally(self._votes_for(spies[0]))
+        self.assertEqual((result["verdict"], result["eliminated"]["seat"]), ("continue", spies[0]))
+        self.assertEqual(state["phase"], "AWAIT_NEXT_ROUND")
+        uc.prepare_speak_run(SESSION, False)  # open round 2
+
+        # Eliminate the second spy: all undercover players are out, civilians win.
+        result, state = self._tally(self._votes_for(spies[1]))
+        self.assertEqual((result["verdict"], result["winner"]), ("finished", "civilian"))
+        self.assertEqual(state["phase"], "FINISHED")
+
+    def test_two_undercover_win_when_civilians_run_out(self):
+        _, init = self.deal(players=5, undercover=2)
+        self.assertTrue(init["ok"], init)
+        state = uc.load_state(SESSION)
+        civilians = [s["seat"] for s in state["seats"] if s["role"] == "civilian"]
+        # Leave one civilian and both spies alive: the next elimination leaves two survivors, a spy among them.
+        for seat in state["seats"]:
+            seat["alive"] = seat["role"] == "undercover" or seat["seat"] == civilians[0]
+        uc.save_state(state)
+        uc.prepare_speak_run(SESSION, False)  # order = the three survivors
+        alive_civ = [s for s in uc.load_state(SESSION)["seats"] if s["alive"] and s["role"] == "civilian"]
+        self.assertEqual(len(alive_civ), 1)
+        result, state = self._tally(self._votes_for(alive_civ[0]["seat"]))
+        self.assertEqual((result["verdict"], result["winner"]), ("finished", "undercover"))
+        self.assertEqual(state["phase"], "FINISHED")
 
     # --- 节点与公开参数 -------------------------------------------------------
 

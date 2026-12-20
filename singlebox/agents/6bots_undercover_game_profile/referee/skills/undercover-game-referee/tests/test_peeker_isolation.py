@@ -8,6 +8,7 @@
 | T2 人类节点 instruction 不含词，且绑定到本人 | test_human_nodes_are_bound_and_wordless |
 | T4 副屏参数不含词语、不含按人定制字段 | test_public_surfaces_never_carry_a_word |
 | T5 run.input / 公开面板投影不含词语 | test_public_surfaces_never_carry_a_word |
+| T7 Bot 的 profile / workspace 不含他人的词（含负向注入） | test_bot_workspaces_never_carry_another_players_word |
 | T8 人类节点的上游只有 vote_start，没有其他人类节点 | test_human_vote_has_no_human_upstream |
 | T10 词条目 visible_to 恰好是主持人 + 本人 | test_word_entries_are_owner_only |
 | T11 人为把词写进公开参数，上面的断言必须失败 | test_injected_public_param_leak_is_caught |
@@ -172,6 +173,43 @@ class PeekerIsolationTest(unittest.TestCase):
             leaked = uc.public_panel_projection(state, "vote", 1)
         with self.assertRaises(AssertionError):
             self.assert_no_words(leaked, state, "injected vote panel")
+
+    # T7：Bot 的 profile / workspace 不出现他人的词（含负向注入）
+    def _workspace_leaks(self, root: Path, state: dict) -> list[str]:
+        """Every file that carries a seat's word outside that seat's own workspace."""
+        words = {seat["seat"]: seat["word"] for seat in state["seats"] if seat.get("word")}
+        leaks = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            owner = next((part[len("seat"):] for part in path.parts
+                          if part.startswith("seat") and part[4:].isdigit()), None)
+            for seat, word in words.items():
+                if word in text and str(seat) != owner:
+                    leaks.append(f"{path.name}: seat{seat} word in seat{owner}")
+        return leaks
+
+    def test_bot_workspaces_never_carry_another_players_word(self):
+        self.deal()
+        state = uc.load_state(SESSION)
+        bots = [s for s in state["seats"] if s["kind"] == "bot"]
+        self.assertTrue(bots)
+        # Distinct marker words per seat: a shared faction word would hide a cross-player leak.
+        for index, seat in enumerate(state["seats"], start=1):
+            seat["word"] = f"MARKER{index}WORD"
+        root = Path(self.temp.name) / "bot-root"
+        for seat in bots:
+            workspace = root / "workspaces" / f"seat{seat['seat']}"
+            workspace.mkdir(parents=True)
+            (workspace / "AGENTS.md").write_text(
+                f"你是 {seat['seat']} 号，你的词是【{seat['word']}】。", encoding="utf-8")
+        self.assertEqual(self._workspace_leaks(root, state), [], "a bot workspace only carries its own word")
+        # Negative injection: another player's word written into a bot workspace must be caught.
+        leak = root / "workspaces" / f"seat{bots[0]['seat']}" / "MEMORY.md"
+        other = next(s for s in state["seats"] if s["seat"] != bots[0]["seat"])
+        leak.write_text(f"别人的词：{other['word']}", encoding="utf-8")
+        self.assertTrue(self._workspace_leaks(root, state), "the injected leak must be detected")
 
     # T13：玩家 Bot 全部出局后，vote_start 由座位最靠前的已出局 Bot 担任
     def test_eliminated_bot_starts_vote(self):
