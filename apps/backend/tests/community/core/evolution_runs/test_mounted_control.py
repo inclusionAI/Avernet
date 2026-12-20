@@ -84,7 +84,7 @@ def control():
 def test_deny_before_opening_runtime(control, actor):
     service, _ = control
     with pytest.raises(Rejected) as exc:
-        service.execute(actor, "publish", {}, {}, {}, {}, "key", "")
+        service.execute_mounted_request(actor, "publish", {}, {}, {}, {}, "key", "")
     assert exc.value.failure is Failure.DENIED
     service.runtime.assert_not_called()
     service.journal.assert_not_called()
@@ -98,7 +98,7 @@ def test_staged_release_must_match_requested_identity(control):
     )
     body = {"name": "example", "version": "1.0.0", "type": "bundle", "protocol": PROMPT}
     with pytest.raises(Rejected) as exc:
-        service.execute(
+        service.execute_mounted_request(
             OWNER, "publish", {}, {}, body, {"bundle": ("x.zip", b"data")}, "key", ""
         )
     assert exc.value.code == "manifest_mismatch"
@@ -154,7 +154,7 @@ def test_release_and_frozen_candidate_on_filesystem(control, tmp_path):
     journal.submit.side_effect = ["first", "second"]
 
     def request(operation, key, body, files=None, ids=None):
-        return service.execute(
+        return service.execute_mounted_request(
             OWNER, operation, ids or {}, {}, body, files or {}, key, ""
         )
 

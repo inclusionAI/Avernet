@@ -136,7 +136,9 @@ class Context:
 class DisabledControl:
     """Keep the mounted API closed until a deployment provides its trusted ports."""
 
-    def execute(self, actor, operation, ids, query, body, files, key, etag):
+    def execute_mounted_request(
+        self, actor, operation, ids, query, body, files, key, etag
+    ):
         raise Rejected(Failure.MISSING, "resource_not_found")
 
 
@@ -162,7 +164,9 @@ class Service:
             bots,
         )
 
-    def execute(self, actor, operation, ids, query, body, files, key, etag):
+    def execute_mounted_request(
+        self, actor, operation, ids, query, body, files, key, etag
+    ):
         cfg = self.cfg
         require(
             cfg.enabled

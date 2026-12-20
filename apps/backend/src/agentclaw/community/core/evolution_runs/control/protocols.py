@@ -59,7 +59,7 @@ class MountRuntime(Protocol):
 
 @runtime_checkable
 class RsiControl(Protocol):
-    def execute(
+    def execute_mounted_request(
         self,
         actor: Actor,
         operation: str,

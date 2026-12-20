@@ -152,7 +152,7 @@ def endpoint(op):
                 raise InvalidRequest(403, "access_denied")
             body, files = await parse(request, op)
             result = await run_in_threadpool(
-                service.execute,
+                service.execute_mounted_request,
                 actor,
                 op,
                 request.path_params,

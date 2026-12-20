@@ -97,7 +97,9 @@ class _Resolver:
 class _Deployment:
     """Observe the values passed by the adapter without starting external workers."""
 
-    def execute(self, actor, operation, ids, query, body, files, key, etag):
+    def execute_mounted_request(
+        self, actor, operation, ids, query, body, files, key, etag
+    ):
         assert actor.owner == _OWNER and actor.tenant
         assert query["user_id"] == _OWNER
         assert key == "request-" + operation
