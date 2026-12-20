@@ -2630,7 +2630,7 @@ dependencies = [
 
 [[package]]
 name = "bcs-service-api"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "async-trait",
  "bcs-config-api",

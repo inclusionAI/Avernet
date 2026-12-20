@@ -34,14 +34,27 @@ pub struct FrozenGateway {
     pub extensions: Vec<String>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatGatewayContextMode {
+    #[default]
+    DownstreamAssigned,
+    CallerProvided,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChatGatewayConfig {
     pub base_url: String,
     pub token_secret: String,
+    pub context_mode: ChatGatewayContextMode,
 }
 
 impl ChatGatewayConfig {
+    pub fn is_configured(&self) -> bool {
+        !self.base_url.is_empty() || !self.token_secret.is_empty()
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         let origin = url::Url::parse(&self.base_url).map_err(|_| "invalid chat gateway URL")?;
         if !matches!(origin.scheme(), "http" | "https") || origin.host_str().is_none()

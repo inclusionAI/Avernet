@@ -1,6 +1,6 @@
 //! Live gateway delivery state.
 use serde::{Deserialize, Serialize};
-use crate::types::a2a_bot::A2aInterface;
+use crate::types::{a2a::ChatGatewayContextMode, a2a_bot::A2aInterface};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct A2aContextScope {
@@ -30,12 +30,21 @@ pub struct A2aRunRecord {
     pub extensions: Vec<String>,
     pub remote_task_id: Option<String>,
     pub context_id: Option<String>,
+    #[serde(default)]
+    pub context_mode: ChatGatewayContextMode,
+    #[serde(default)]
+    pub session_bound: bool,
     pub state: A2aRunState,
     pub deadline_ms: u64,
 }
 
 pub fn is_valid_gateway_id(id: &str) -> bool {
     !id.trim().is_empty() && id.chars().count() <= 256 && !id.chars().any(char::is_control)
+}
+
+/// Caller-provided context IDs must fit the distributed Gateway's 256-byte JSON slot.
+pub fn is_valid_caller_context(id: &str) -> bool {
+    is_valid_gateway_id(id) && serde_json::to_vec(id).is_ok_and(|encoded| encoded.len() <= 256)
 }
 
 impl A2aRunRecord {
