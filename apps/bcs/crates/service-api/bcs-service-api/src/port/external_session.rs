@@ -21,8 +21,9 @@ pub struct ExternalSession {
 
 /// A target and external context have at most one live binding. The caller
 /// scope authorizes access to that binding. A different tenant or principal
-/// receives `Invalid` with code `external_session_scope_conflict` on either
-/// operation, without learning the winner's SID.
+/// receives `Invalid` with code `external_session_scope_conflict` at this
+/// storage boundary, without learning the winner's SID. Application routers
+/// may map that error to `NotFound` to preserve the same non-disclosure rule.
 #[async_trait]
 pub trait ExternalSessionDirectoryPort: Send + Sync {
     /// Only a confirmed absence or expiry returns `None`. On error the caller
