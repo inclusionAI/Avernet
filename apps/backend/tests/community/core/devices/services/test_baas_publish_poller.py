@@ -47,6 +47,53 @@ def test_poll_success_triggers_report_device_alive(fake_baas, fake_device_servic
     fake_device_service._mark_service_start_failed.assert_not_called()
 
 
+def test_poll_holds_success_with_unfinished_stage(fake_baas, fake_device_service):
+    """A SUCCESS whose stage view is unfinished must not report the device alive.
+
+    The poller keeps waiting and the loop timeout then marks the start
+    failed explicitly, instead of faking a PENDING→ACTIVE on a publish that
+    delivered nothing.
+    """
+    fake_baas.get_publish_progress.return_value = {
+        "status": "SUCCESS",
+        "current_stage": "PROD_FIRST_BATCH",
+        "stages": [
+            {
+                "stage": "PROD_FIRST_BATCH",
+                "status": "PENDING",
+                "batches_completed": 0,
+                "batches_total": 1,
+                "devices_processed": 1,
+                "devices_total": 1,
+            }
+        ],
+        "replica_shortfall": 1,
+    }
+
+    poller = BaasPublishPoller(
+        baas_service=fake_baas,
+        device_service_provider=lambda: fake_device_service,
+        poll_interval_seconds=0.01,
+        poll_timeout_seconds=0.2,
+    )
+    poller.start(publish_id="pub-004", device_id="dev-004", binding_id=44)
+
+    # The poller thread keeps re-reading progress until the loop timeout,
+    # then marks the start failed explicitly.
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        if fake_device_service._mark_service_start_failed.called:
+            break
+        time.sleep(0.02)
+    poller.shutdown(timeout_seconds=3.0)
+
+    fake_device_service.report_device_alive.assert_not_called()
+    fake_device_service._mark_service_start_failed.assert_called_once()
+    call_kwargs = fake_device_service._mark_service_start_failed.call_args.kwargs
+    assert call_kwargs["binding_id"] == 44
+    assert "timeout" in call_kwargs["error"]
+
+
 def test_poll_failed_marks_service_start_failed(fake_baas, fake_device_service):
     fake_baas.get_publish_progress.return_value = {"status": "FAILED"}
 

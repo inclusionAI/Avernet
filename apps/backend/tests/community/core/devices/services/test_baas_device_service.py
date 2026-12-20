@@ -20,6 +20,9 @@ from agentclaw.community.core.devices.services.baas_device_service import (
     BaasDeviceService,
     BaasDeviceServiceError,
 )
+from agentclaw.community.core.devices.services.baas_publish_lifecycle import (
+    publish_success_stage_is_unfinished,
+)
 from agentclaw.community.core.devices.services.baas_publish_task_handlers import (
     BAAS_CREATE_PUBLISH_POLL_TASK,
 )
@@ -1717,6 +1720,55 @@ class TestInitStepEdgeCases:
 
 
 class TestBaasCreateTaskHelpers:
+    def test_publish_success_stage_is_unfinished_detects_contradiction(self):
+        """Direct unit for the shared stage-consistency helper."""
+        ok_progress = {
+            "status": "SUCCESS",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "SUCCESS",
+                    "batches_completed": 1,
+                    "batches_total": 1,
+                }
+            ],
+            "replica_shortfall": 0,
+        }
+        assert publish_success_stage_is_unfinished(ok_progress) is False
+
+        # Observed online: terminal status with stage PENDING, 0/1 batches.
+        held_progress = {
+            "status": "SUCCESS",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "PENDING",
+                    "batches_completed": 0,
+                    "batches_total": 1,
+                }
+            ],
+            "replica_shortfall": 1,
+        }
+        assert publish_success_stage_is_unfinished(held_progress) is True
+
+        # Terminal stage status with mismatched counters is still unfinished.
+        mislabelled = {
+            "status": "SUCCESS",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "SUCCESS",
+                    "batches_completed": 0,
+                    "batches_total": 1,
+                }
+            ],
+        }
+        assert publish_success_stage_is_unfinished(mislabelled) is True
+
+        # No stages list keeps the legacy top-level-only mapping.
+        assert publish_success_stage_is_unfinished({"status": "SUCCESS"}) is False
+        assert publish_success_stage_is_unfinished({}) is False
+
     def test_poll_publish_once_maps_terminal_statuses(self):
         baas = MagicMock()
         svc = _make_service(baas_service=baas)
@@ -1730,6 +1782,92 @@ class TestBaasCreateTaskHelpers:
 
         baas.get_publish_progress.return_value = {"status": "RUNNING"}
         assert svc.poll_publish_once(publish_id=1003) == DeviceBindingStatus.PENDING.value
+
+    def test_poll_publish_once_holds_success_with_unfinished_stage(self):
+        """A SUCCESS whose stage view is still unfinished must stay PENDING.
+
+        Observed online: stages[0] stayed PENDING with
+        batches_completed=0/1 while the workflow reported terminal success.
+        The old mapping closed the local lifecycle as ACTIVE even though no
+        device was ever processed.
+        """
+        baas = MagicMock()
+        svc = _make_service(baas_service=baas)
+
+        baas.get_publish_progress.return_value = {
+            "status": "SUCCESS",
+            "current_stage": "PROD_FIRST_BATCH",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "PENDING",
+                    "batches_completed": 0,
+                    "batches_total": 1,
+                    "devices_processed": 1,
+                    "devices_total": 1,
+                }
+            ],
+            "replica_shortfall": 1,
+        }
+        assert svc.poll_publish_once(publish_id=1001) == (
+            DeviceBindingStatus.PENDING.value
+        )
+
+    def test_poll_publish_once_holds_success_with_active_stage(self):
+        baas = MagicMock()
+        svc = _make_service(baas_service=baas)
+
+        baas.get_publish_progress.return_value = {
+            "status": "SUCCESS",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "ACTIVE",
+                    "batches_completed": 1,
+                    "batches_total": 1,
+                }
+            ],
+        }
+        assert svc.poll_publish_once(publish_id=1001) == (
+            DeviceBindingStatus.PENDING.value
+        )
+
+    def test_poll_publish_once_success_without_stages_keeps_legacy_mapping(self):
+        baas = MagicMock()
+        svc = _make_service(baas_service=baas)
+
+        baas.get_publish_progress.return_value = {"status": "SUCCESS"}
+        assert svc.poll_publish_once(publish_id=1001) == (
+            DeviceBindingStatus.ACTIVE.value
+        )
+
+    def test_poll_publish_once_success_with_shortfall_and_terminal_stages_stays_active(
+        self,
+    ):
+        """replica_shortfall>0 alone is a documented legitimate SUCCESS.
+
+        The BaaS contract documents that an operator may accept skipped
+        devices, so SUCCESS does not imply full capacity; the shortfall must
+        not flip a terminal all-stages-complete SUCCESS to PENDING.
+        """
+        baas = MagicMock()
+        svc = _make_service(baas_service=baas)
+
+        baas.get_publish_progress.return_value = {
+            "status": "SUCCESS",
+            "stages": [
+                {
+                    "stage": "PROD_FIRST_BATCH",
+                    "status": "SUCCESS",
+                    "batches_completed": 1,
+                    "batches_total": 1,
+                }
+            ],
+            "replica_shortfall": 1,
+        }
+        assert svc.poll_publish_once(publish_id=1001) == (
+            DeviceBindingStatus.ACTIVE.value
+        )
 
     def test_poll_publish_once_returns_none_on_transient_error(self):
         baas = MagicMock()
