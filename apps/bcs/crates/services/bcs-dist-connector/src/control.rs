@@ -264,8 +264,8 @@ impl Call {
             }
             // Read but not terminal yet (the read lags the cancel answer), or
             // not readable this time: try again later, up to the bound. A
-            // definite "no such task" is not asked again.
-            if read != RemoteRead::Gone {
+            // definite "no such task" or "no task read" is not asked again.
+            if matches!(read, RemoteRead::Found | RemoteRead::Unavailable) {
                 self.finished_reads += 1;
                 if self.finished_reads <= self.config.not_sent_retries {
                     self.back_off();

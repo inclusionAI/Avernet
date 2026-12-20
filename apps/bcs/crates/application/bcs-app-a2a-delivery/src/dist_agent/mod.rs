@@ -132,6 +132,16 @@ fn code_of(error: &A2AError) -> String {
     "transport".to_owned()
 }
 
+/// The error of a subscribe or a stream read. Only the typed A2A "task not
+/// found" error says the task is gone (as in `query`); a bare HTTP 404 or
+/// gRPC 5 keeps its transport code and proves nothing.
+fn read_error(error: &A2AError) -> AgentReadError {
+    if error.code == a2a::error_code::TASK_NOT_FOUND {
+        return AgentReadError::task_not_found();
+    }
+    AgentReadError { code: code_of(error) }
+}
+
 /// Sorts a send error: provably not sent, a complete rejection, or unknown.
 /// Only for the error of the initial request (the send call itself, or the
 /// cancel call); an error that arrives later as a stream event is always
@@ -506,7 +516,7 @@ fn remote_events(responses: Responses, tools: (bool, bool)) -> RemoteEventStream
         .flat_map(move |response| {
             let events: Vec<Result<RemoteEvent, AgentReadError>> = match response {
                 Ok(response) => mapper.map(response).into_iter().map(Ok).collect(),
-                Err(error) => vec![Err(AgentReadError { code: code_of(&error) })],
+                Err(error) => vec![Err(read_error(&error))],
             };
             futures::stream::iter(events)
         })
@@ -603,7 +613,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
         let responses = self.outbound(target, None, mode)
             .scope(client.subscribe_to_task(&request))
             .await
-            .map_err(|error| AgentReadError { code: code_of(&error) })?;
+            .map_err(|error| read_error(&error))?;
         Ok(remote_events(responses, tools))
     }
 

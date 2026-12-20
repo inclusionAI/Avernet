@@ -439,6 +439,12 @@ impl Call {
             tokio::select! {
                 event = next_event(&mut self.events) => match event {
                     Some(Ok(event)) => self.on_event(event.kind, event.event_id, event.payload).await?,
+                    // The agent's own "no such task": following it again
+                    // cannot help.
+                    Some(Err(error)) if error.is_task_not_found() => {
+                        self.events = None;
+                        self.end_remote_task_gone().await?;
+                    }
                     // A broken or finished stream is not an agent result.
                     // While a question is open the stream normally ends; the
                     // tick keeps observing the task instead.

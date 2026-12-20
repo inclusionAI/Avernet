@@ -42,7 +42,7 @@ provider or agent resolver exists yet. Not deployed.
 | B2 ack after the claim decision | `lifecycle.rs`: `the_hint_is_acked_only_after_the_claim_decision`, `hints_for_calls_with_nothing_to_do_are_acked_and_dropped` |
 | B3, B4, B5 intent, acceptance, final before finish | `lifecycle.rs`: `a_call_runs_from_hint_to_end_in_the_contract_order`; `recovery.rs`: `a_crash_between_final_and_finish_is_completed_by_the_next_holder` |
 | B6 held index | `claim.rs`: first claim, lost race, failures; `held.rs`: `one_call_from_send_to_end` |
-| B7–B11 reporting | `rules.rs`; `lifecycle.rs`; `recovery.rs`: `a_takeover_of_an_accepted_call_reattaches_and_restarts_seq_at_one` |
+| B7–B11 reporting | `rules.rs`; `lifecycle.rs`; `recovery.rs`: `a_takeover_of_an_accepted_call_reattaches_and_restarts_seq_at_one`; a remote task that is gone: `a_takeover_of_a_call_whose_remote_task_is_gone_fails_it_without_subscribing`, `a_subscribe_that_says_the_task_is_gone_fails_a_call_that_cannot_be_read`, `a_stream_that_says_the_task_is_gone_fails_the_call`, `a_polled_task_that_is_gone_fails_the_call`, against `an_unreadable_task_is_still_subscribed_to` and `an_unavailable_agent_is_asked_again_until_it_answers` |
 | B12 replies | `control.rs`: reply, second round, unknown, idempotent, rejected, former holder's input |
 | B13 Start deadline | `held.rs`: expired claim does not write `sending`; `recovery.rs`: `expired_start_*` cover first send, post-intent pause and takeover with/without query |
 | B13, B14 cancels and polling | `control.rs`: confirmed, accepted, unknown, unsupported, already finished, before send, on the wire, re-notification |

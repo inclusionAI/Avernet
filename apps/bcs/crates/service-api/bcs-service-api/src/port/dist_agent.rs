@@ -26,6 +26,24 @@ pub struct AgentReadError {
     pub code: String,
 }
 
+impl AgentReadError {
+    /// The code of the agent's own, typed "no such task" answer to a
+    /// subscribe or a stream read: the same proof `QueryOutcome::NotFound`
+    /// is for a query. A transport-level "not found" (a bare HTTP 404, a
+    /// gRPC 5) is not that proof and keeps its own code.
+    pub const TASK_NOT_FOUND: &'static str = "task_not_found";
+
+    pub fn task_not_found() -> Self {
+        Self { code: Self::TASK_NOT_FOUND.to_owned() }
+    }
+
+    /// Whether the agent said definitely that the task does not exist:
+    /// reading again cannot help.
+    pub fn is_task_not_found(&self) -> bool {
+        self.code == Self::TASK_NOT_FOUND
+    }
+}
+
 pub type RemoteEventStream = BoxStream<'static, Result<RemoteEvent, AgentReadError>>;
 
 pub enum SendOutcome {
