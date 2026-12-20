@@ -351,3 +351,74 @@ def test_query_large_paths_only_summarized_in_logs(setup, caplog):
     record = next(record for record in caplog.records if record.message == "engine.publish_ignore.query_success")
     assert record.result == {"entry_count": 1, "revision": response.json()["data"]["revision"], "paths_omitted": True}
     assert path not in repr([record.__dict__ for record in caplog.records])
+
+
+@pytest.fixture
+def preflight(setup, tmp_path, monkeypatch):
+    client, _ = setup
+    monkeypatch.setattr(service, "HOME", tmp_path)
+
+    def check(**overrides):
+        body = {
+            "expected_target": payload()["expected_target"],
+            "request_id": str(uuid.uuid4()),
+            "engine": "openclaw",
+            "paths": ["workspace"],
+            "cli_paths": [],
+        }
+        return client.post("/api/bot/publish-symlinks", json={**body, **overrides})
+
+    return check
+
+
+def test_preflight_reports_only_first_link_per_path_and_preserves_files(preflight, tmp_path):
+    workspace = tmp_path / ".openclaw/workspace"
+    workspace.mkdir(parents=True)
+    (workspace / "file").touch()
+    (workspace / "unrelated").symlink_to("missing")
+    (workspace / "cache").symlink_to("missing")
+    service.IGNORE_FILE.write_text("workspace/cache\nworkspace/skills\n")
+    paths = ["workspace/file/child", "workspace/cache/item", "workspace/pkg/a", "workspace/pkg/b"]
+    assert preflight(paths=paths).json()["data"] == {"conflicts": []}
+
+    (workspace / "pkg").symlink_to(tmp_path)
+    (workspace / "skills").symlink_to("missing")
+    (tmp_path / ".local").symlink_to("missing")
+    result = preflight(paths=paths, cli_paths=[".local/bin/tool"]).json()
+    assert result["success"]
+    assert result["data"]["conflicts"] == [".local", "workspace/pkg", "workspace/skills"]
+    assert (workspace / "pkg").readlink() == tmp_path
+    assert (workspace / "skills").is_symlink()
+    assert service.IGNORE_FILE.read_text() == "workspace/cache\nworkspace/skills\n"
+
+
+def test_preflight_claude_remaps_root_and_ignore_paths(preflight, tmp_path):
+    root = tmp_path / ".claude"
+    root.mkdir()
+    (root / "skills").symlink_to("missing")
+    (root / "settings").symlink_to("missing")
+    service.IGNORE_FILE.write_text("settings\n")
+    result = preflight(engine="claude_code", paths=["claude/settings"])
+    assert result.json()["data"]["conflicts"] == ["claude/skills"]
+
+
+@pytest.mark.parametrize("overrides,status,code", [
+    ({"paths": ["workspace/../outside"]}, 422, "INVALID_ARTIFACT_PATH"),
+    ({"cli_paths": [".local/share/item"]}, 422, "INVALID_CLI_PATH"),
+    ({"expected_target": payload(stage="verify")["expected_target"]}, 409, "RUNTIME_IDENTITY_MISMATCH"),
+])
+def test_preflight_rejects_invalid_requests(preflight, overrides, status, code):
+    result = preflight(**overrides)
+    assert result.status_code == status
+    assert result.json()["detail"] == code
+
+
+def test_preflight_unsafe_root_and_unavailable_home_never_return_clean(preflight, tmp_path, monkeypatch):
+    (tmp_path / ".openclaw").symlink_to(tmp_path)
+    result = preflight()
+    assert result.status_code == 409
+    assert result.json()["detail"] == "UNSAFE_INSTALL_ROOT"
+    monkeypatch.setattr(service, "HOME", tmp_path / "absent")
+    failure = preflight()
+    assert failure.status_code == 500
+    assert failure.json() == {"detail": "SCAN_FAILED"}
