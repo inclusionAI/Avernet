@@ -18,6 +18,7 @@ from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.service_bot.errors import (
     ServiceContainerUpstreamError,
     ServicePublicationConflictError,
+    ServicePublicationRollbackConflictError,
 )
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
@@ -122,15 +123,16 @@ class ServicePublicationFacadeRollbackMixin:
             owner_id=owner_id,
             required_level=PermissionLevel.ADMIN,
         )
-        # SUCCESS(成功回滚)与 FAILED(online 灰度失败回滚)均透传给 domain
-        # 六条件裁决;verify 失败(source_status=BUILT)等不可回滚态由 domain 的
-        # can_rollback 挡下(PublishStatusInvalidError → 409),seam 不重复过滤。
+        # SUCCESS(反悔回滚)与 FAILED(灰度在线失败/发布后重启失败回滚)均透传给
+        # domain can_rollback 条件组裁决;verify 失败(source_status=BUILT)等
+        # 不可回滚态由 domain 挡下(BotPublishServiceError),seam 不重复过滤。
         if record.status not in (
             PublishStatus.SUCCESS.value,
             PublishStatus.FAILED.value,
         ):
-            raise ServicePublicationConflictError(
-                "publication cannot be rolled back (only SUCCESS or FAILED)"
+            raise ServicePublicationRollbackConflictError(
+                "publication cannot be rolled back "
+                f"(only SUCCESS or FAILED; current: {record.status})"
             )
         try:
             return await self._publish_service.rollback_publish(
@@ -144,10 +146,12 @@ class ServicePublicationFacadeRollbackMixin:
                 "publication cannot be rolled back"
             ) from exc
         except BotPublishServiceError as exc:
-            # can_rollback false at flip time (concurrent change) or the atomic
-            # rollback_flip itself failed — both are state conflicts, not upstream.
-            raise ServicePublicationConflictError(
-                "publication cannot be rolled back"
+            # can_rollback refused (the same controlled reason the can-rollback
+            # read endpoint reports) or the atomic rollback_flip itself failed.
+            # The rollback router passes the controlled reason through to the
+            # public envelope instead of the generic conflict fixed message.
+            raise ServicePublicationRollbackConflictError(
+                f"publication cannot be rolled back: {exc}"
             ) from exc
         except PublishFlowServiceError as exc:
             # execute_rollback could not submit the re-deploy (missing artifact /
