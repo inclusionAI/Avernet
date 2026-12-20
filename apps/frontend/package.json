@@ -97,7 +97,7 @@
     "@types/jest": "^30.0.0",
     "@types/react-window": "^1.8.8",
     "@types/uuid": "^11.0.0",
-    "@umijs/max": "^4.6.61",
+    "@umijs/max": "^4.7.47",
     "autoprefixer": "^10.4.24",
     "cross-env": "^7.0.3",
     "husky": "^8.0.1",
