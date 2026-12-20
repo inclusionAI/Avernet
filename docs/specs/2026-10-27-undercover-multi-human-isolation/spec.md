@@ -188,10 +188,10 @@ BCS 设计文档中"多个 HumanInput 必须显式串行"是第一版约束，�
 
 各格的自动化落点：
 
-- referee `tests/test_peeker_isolation.py`：T1/T2/T4/T5/T8/T10/T11/T13（含 T11 的负向注入：把词写进公开面板参数，断言必须失败）。
-- referee `tests/test_multi_human.py`：T2/T4/T5/T10 的定义侧与节点绑定、Bot instruction 只含自己的词。
+- referee `tests/test_peeker_isolation.py`：T1/T2/T4/T5/T7/T8/T10/T11/T13（含 T11 的负向注入：把词写进公开面板参数，断言必须失败；T7 用逐座位互异的标记词扫描 Bot workspace，并注入一次泄露确认能抓住）。
+- referee `tests/test_multi_human.py`：T2/T4/T5/T10 的定义侧与节点绑定、Bot instruction 只含自己的词；边界配置：4 人类、超过 4 人类被拒、双卧底胜负判定、`undercover*2 >= players` 被拒、总人数上下限。
 - BCS `cargo test -p bcs-collaboration-runtime --test multi_human_input --test runtime_progression`：pending 按身份过滤、替别人提交 Forbidden、参与者视角历史不含他人票面（T2/T6/T12），以及 T3 直接调接口可读的已知限制记录。
-- panel `npm run verify`（`focused.mjs` 等）：计票前 `withholdsVoteOutput` 隐藏票面、取词只认本人条目、两个独立查看者各自只读到自己的词（T3/T9/T10）。
+- panel `npm run verify`（`focused.mjs` 等）：计票前 `withholdsVoteOutput` 隐藏票面、取词只认本人条目、两个独立查看者各自只读到自己的词（T3/T9/T10）；参与者视角与 `Full` 视角的差异（`Full` 保持原行为，视角取自服务端 `GET /sessions/{id}` 的 `message_view_scope`，不采用面板参数；未知视角按参与者处理）。
 
 T3、T9 中关于票面的验收使用同一轮投票对照两个视角。假设 A 已投票、B 尚未投票：
 - B 使用参与者视角时，副屏不请求 A 的投票详情，也不展示 A 投给了谁。等 `tally` 完成后恢复原有展示逻辑。
