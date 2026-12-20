@@ -734,6 +734,20 @@ async fn subscribe_follows_the_task_and_reports_read_failures_by_code() {
     agent.on("SubscribeToTask", Answer::Http(503));
     let error = client.subscribe(&target(), &remote(), None).await.err().unwrap();
     assert_eq!(error.code, "http_503");
+    assert!(!error.is_task_not_found());
+
+    // Only the typed A2A error proves the task is gone; a bare 404 may come
+    // from a proxy or a route.
+    agent.on("SubscribeToTask", Answer::Rpc(-32001));
+    let error = match client.subscribe(&target(), &remote(), None).await {
+        Ok(mut stream) => stream.next().await.unwrap().err().unwrap(),
+        Err(error) => error,
+    };
+    assert!(error.is_task_not_found(), "{}", error.code);
+    agent.on("SubscribeToTask", Answer::Http(404));
+    let error = client.subscribe(&target(), &remote(), None).await.err().unwrap();
+    assert_eq!(error.code, "http_404");
+    assert!(!error.is_task_not_found());
     let unresolved = client_for("http://127.0.0.1:9/rpc".into(), Vec::new(), 1);
     assert_eq!(unresolved.subscribe(&target(), &remote(), None).await.err().unwrap().code, "target_unresolved");
 }

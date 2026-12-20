@@ -69,6 +69,10 @@ class Agent(BaseHTTPRequestHandler):
             self.reconnect(method, params, result)
             return
 
+        if method != 'SendStreamingMessage' and str(params.get('id', '')).startswith('remote-lost-'):
+            self.lost(method, params['id'], reply_id)
+            return
+
         if method == 'CancelTask':
             remote = request['params']['id']
             task = self.server.tasks[remote]
@@ -118,6 +122,9 @@ class Agent(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         event({'task': {'id': remote, 'contextId': context, 'status': {'state': 'TASK_STATE_WORKING'}}})
+        if text.startswith('lost-'):
+            # The stream breaks, and the agent then forgets the task (`lost`).
+            return
         if text in ('terminal-tool', 'polled-tool'):
             event({'statusUpdate': {'taskId': remote, 'contextId': context,
                    'status': {'state': 'TASK_STATE_WORKING', 'message': tool_message('start')}}})
@@ -150,6 +157,24 @@ class Agent(BaseHTTPRequestHandler):
         event({'statusUpdate': {'taskId': remote, 'contextId': context,
                                 'status': {'state': 'TASK_STATE_COMPLETED'}}})
 
+
+    def lost(self, method, remote, reply_id):
+        """The agent accepted the task and no longer has it. Each task says so
+        on a different call: the task read, or the stream a subscribe opened."""
+        self.server.lost_methods.setdefault(remote, []).append(method)
+        gone = json.dumps({'jsonrpc': '2.0', 'id': reply_id,
+                           'error': {'code': -32001, 'message': 'task not found'}}).encode()
+        if method == 'GetTask' and remote == 'remote-lost-stream':
+            # The read fails without an agent answer: no proof either way.
+            self.send_error(503)
+            return
+        stream = method == 'SubscribeToTask'
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream' if stream else 'application/json')
+        if not stream:
+            self.send_header('Content-Length', str(len(gone)))
+        self.end_headers()
+        self.wfile.write(b'data: ' + gone + b'\n\n' if stream else gone)
 
     def reconnect(self, method, params, result):
         remote = 'remote-reconnect'
@@ -201,6 +226,9 @@ class Agent(BaseHTTPRequestHandler):
             remote = params['id']
             value = {'id': remote, 'contextId': self.server.tasks[remote]['context'],
                      'status': {'state': 'TASK_STATE_COMPLETED', 'message': tool_message('result')}}
+        elif request['method'] == 'GetTask' and params['id'] == 'unary-lost-poll':
+            self.lost('GetTask', params['id'], request['id'])
+            return
         elif request['method'] == 'GetTask':
             remote = params['id']
             context = self.server.unary[remote]
@@ -265,6 +293,7 @@ def run(host, checks):
     agent = ThreadingHTTPServer(('127.0.0.1', 0), Agent)
     agent.tasks, agent.calls, agent.unary = {}, [], {}
     agent.reconnect_methods = []
+    agent.lost_methods = {}
     agent.headers_by_text = {}
     agent.start_received, agent.release_reply = threading.Event(), threading.Event()
     thread = threading.Thread(target=agent.serve_forever, daemon=True)
@@ -372,6 +401,31 @@ def run(host, checks):
         unary_message = send('unary-message', target_url=unary)['result']['task']['id']
         assert wait(unary_message, 'TASK_STATE_COMPLETED', unary)
         assert {'unary-task', 'unary-message'} <= {row[0] for row in agent.calls}, agent.calls
+        # A task the agent accepted and then lost ends failed, whichever call
+        # says so, instead of being followed forever: the dispatch records
+        # why, the Worker ends the task and nothing stays pending.
+        pending = host.call('connector_pending')
+        lost = [(text, send(text, target_url=base + '/' + target)['result']['task']['id'])
+                for text, target in [('lost-query', 'analyst'), ('lost-stream', 'analyst'),
+                                     ('lost-poll', 'analyst-unary')]]
+        for text, lost_tid in lost:
+            host.until(lambda: (host.call('dispatch', action='get', did=lost_tid + '.agent.1') or {})
+                       .get('terminal_evidence') == 'remote_task_not_found',
+                       f'{text}: the lost remote task did not end the dispatch: {agent.lost_methods}')
+            ended = host.call('dispatch', action='get', did=lost_tid + '.agent.1')['view']['execution']
+            assert ended['phase'] == 'ended' and ended['outcome'] == 'failed', ended
+
+            def failed(tid=lost_tid, target=base + ('/analyst-unary' if text == 'lost-poll' else '/analyst')):
+                return rpc('GetTask', {'id': tid}, target)['result']['status']['state'] == 'TASK_STATE_FAILED'
+            host.until(failed, f'{text}: the Worker did not end the task')
+        # One definite answer each, and no call after it.
+        host.call('tick', count=20)
+        assert agent.lost_methods == {'remote-lost-query': ['GetTask'],
+                                      'remote-lost-stream': ['GetTask', 'SubscribeToTask'],
+                                      'unary-lost-poll': ['GetTask']}, agent.lost_methods
+        assert host.call('connector_pending') == pending
+        checks.append('direct_lost_remote_task_fails_the_dispatch')
+
         pending = host.call('connector_pending')
         for text, target in [('empty-stream', 'analyst'), ('first-error', 'analyst'),
                              ('never-attempted', 'analyst-blocked'), ('mesh-down', 'analyst-grpc')]:

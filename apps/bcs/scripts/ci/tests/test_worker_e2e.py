@@ -32,6 +32,7 @@ def valid_report():
             'direct_expired_sending_does_not_resend',
             'direct_expired_claimed_never_sent',
             'direct_first_results_across_bindings',
+            'direct_lost_remote_task_fails_the_dispatch',
             'gateway_http_retry_conflict_once', 'gateway_http_concurrent_first_request',
             'gateway_http_sse_get_task_consistency', 'gateway_blocking_follow_shared_capacity',
             'document_projection_atomic_patch_and_unknown',

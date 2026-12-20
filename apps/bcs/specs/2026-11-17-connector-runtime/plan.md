@@ -175,7 +175,7 @@ On start the actor asks `rules.resume_step(held.view())`:
 | `Send` | `begin_send(Start { request_id })`, load the request (`BlobStorePort::get` when it is a reference), `client.start(...)`, then the table below |
 | `EndCanceledUnsent` | admit the error event (state canceled), `finish(Canceled, "canceled_before_send")` |
 | `ResolveStart` | `rules.uncertain_start`: `Resend` → send again with the same request id, with backoff; `AskAgent` → `query(ByRequest)`: `Found` → `record_acceptance`, continue; anything else → unresolved; `Unresolved` → unresolved |
-| `Reattach` | `rules.reattach`: `Subscribe { query_first }` → optional `query(ByTask)` reported as a `Snapshot` (its key state under the stable `input_id`), then `subscribe(remote, None)`; `Poll` → `query(ByTask)` every poll interval; `Unresolved` → unresolved |
+| `Reattach` | `rules.reattach`: `Subscribe { query_first }` → optional `query(ByTask)` reported as a `Snapshot` (its key state under the stable `input_id`), then `subscribe(remote, None)`; `Poll` → `query(ByTask)` every poll interval; `Unresolved` → unresolved. A definite "no such task" (`query` → `NotFound`, or a subscribe / stream error that `is_task_not_found`) admits the error event (state failed) and `finish(Failed, "remote_task_not_found")`, unless a definite cancel result is already recorded (then the call ends on that); `Unsupported` still subscribes, and `Unavailable` or any other subscribe error is tried again on the next tick |
 | `Nothing` | exit |
 
 | `SendOutcome` of `start` | Actor does |
@@ -384,7 +384,7 @@ No resolver implementation ships; tests use a fixed one.
 | `send_input` | same, plus `taskId` / `contextId` of the remote task | as above |
 | `query(ByTask)` | `get_task` | `Found { remote, status, snapshot }`; task-not-found → `NotFound`; other errors → `Unavailable` |
 | `query(ByRequest)` | none in A2A | `Unsupported` |
-| `subscribe` | `subscribe_to_task` | event stream; `after` is ignored (the client exposes no cursor) |
+| `subscribe` | `subscribe_to_task` | event stream; `after` is ignored (the client exposes no cursor); the typed task-not-found error → `AgentReadError::task_not_found()`, a bare HTTP 404 / gRPC 5 keeps its transport code |
 | `cancel` | `cancel_task` | terminal `canceled` → `ConfirmedCanceled`; other terminal → `AlreadyFinished`; non-terminal → `RequestAccepted`; not-cancelable → one `get_task` to tell a finished task from a refusal |
 
 Send outcome classification, reusing the existing `initial_rejection` rule:

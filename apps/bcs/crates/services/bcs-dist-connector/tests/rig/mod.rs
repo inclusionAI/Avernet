@@ -65,6 +65,8 @@ pub struct ScriptedAgent {
     pub by_request: Mutex<VecDeque<QueryOutcome>>,
     pub cancels: Mutex<VecDeque<CancelOutcome>>,
     pub subscriptions: Mutex<VecDeque<Result<mpsc::UnboundedReceiver<Result<RemoteEvent, AgentReadError>>, AgentReadError>>>,
+    /// The code every `subscribe` fails with once `subscriptions` is empty.
+    pub subscribe_failure: Mutex<Option<String>>,
     /// When set, the next `start` waits for it before answering.
     start_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
@@ -127,6 +129,10 @@ impl ScriptedAgent {
         let (tx, rx) = mpsc::unbounded_channel();
         self.subscriptions.lock().unwrap().push_back(Ok(rx));
         tx
+    }
+    /// Every `subscribe` that has no scripted stream fails with `code`.
+    pub fn fail_subscribe(&self, code: &str) {
+        *self.subscribe_failure.lock().unwrap() = Some(code.to_owned());
     }
     async fn log(&self, what: String) {
         // What is durable in the dispatch at the moment the agent is called.
@@ -240,7 +246,9 @@ impl DistAgentClientPort for ScriptedAgent {
         match self.subscriptions.lock().unwrap().pop_front() {
             Some(Ok(rx)) => Ok(stream_of(rx)),
             Some(Err(error)) => Err(error),
-            None => Err(AgentReadError { code: "unscripted".into() }),
+            None => Err(AgentReadError {
+                code: self.subscribe_failure.lock().unwrap().clone().unwrap_or_else(|| "unscripted".into()),
+            }),
         }
     }
     async fn cancel(&self, _: &AgentId, remote: &RemoteTaskRef, request_id: RequestId) -> CancelOutcome {
