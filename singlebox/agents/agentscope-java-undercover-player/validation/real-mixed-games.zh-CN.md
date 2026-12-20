@@ -24,3 +24,5 @@
 ## 取消与迟到任务
 
 `chat.abort` 精确取消对应 run、并抑制取消后的迟到结果，已由 `BcnRuntimeTest.abortCancelsOnlyTheMatchingRunAndSuppressesLateResult` 覆盖。实测三局未触发取消或迟到任务场景。
+
+本地验证：`mvn -q test` 通过。
