@@ -5590,14 +5590,18 @@ def test_latest_attempt_workflow_fences_status_kinds_and_null_ids():
     # Only FAILED/RELEASED records may consult the ledger; among their rows only
     # deploy attempts (first_release/upgrade/rollback_deploy) count and rows
     # without a recorded workflow id are skipped. The newest deploy row (by
-    # ledger id — creation order == issue order) wins.
+    # ledger id — creation order == issue order) wins. The restart and scale
+    # rows carry HIGHER ledger ids than every deploy row, so the fences are
+    # load-bearing: dropping any one of them changes the answer.
     operation_repo = Mock()
     operation_repo.list_by_publish_id.return_value = [
-        _ledger_row(30000, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.RESTART), baas_publish_id=999),
+        _ledger_row(None, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=999_999),
+        _ledger_row(50_001, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.RESTART), baas_publish_id=999_998),
+        _ledger_row(50_002, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.SCALE), baas_publish_id=999_997),
         _ledger_row(34_738, stage=PublishStage.VERIFY.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=123_540),
         _ledger_row(34_761, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=125_800),
         _ledger_row(36_556, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.UPGRADE), baas_publish_id=128_271),
-        _ledger_row(36_558, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.ROLLBACK_DEPLOY), baas_publish_id=None),
+        _ledger_row(40_000, stage=PublishStage.ONLINE.value, kind=str(PublishOperationKind.ROLLBACK_DEPLOY), baas_publish_id=None),
     ]
     svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), publish_operation_repo=operation_repo)
 
