@@ -46,7 +46,12 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Read-only BaaS batched publish progress for one publication."""
+        """BaaS batched publish progress for one publication (snapshot read).
+
+        A publication still parked in a publish wait state whose workflow is
+        already terminal re-arms the durable progress poll (asynchronous
+        self-heal); the response itself is not advanced inline.
+        """
         ...
 
     def can_rollback(
