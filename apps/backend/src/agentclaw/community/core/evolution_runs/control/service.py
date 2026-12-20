@@ -1,0 +1,481 @@
+"""Scope the control plane before any existence lookup or side effect."""
+
+import asyncio
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any
+
+from agentclaw.community.core.bot_genome.errors import RevisionNotFound
+from agentclaw.community.core.bot_genome.models import Provenance, ProvenanceKind
+from agentclaw.community.core.evolution_runs.experience_exporter import (
+    BotExperienceSnapshotSpec,
+)
+from agentclaw.community.core.evolution_runs.protocols import RunConflict
+
+from . import catalog, submissions, views
+from .delivery import deliver
+from .objects import Objects, digest, encode, now, page, require, segment, unpack
+from .policy import MountedPolicy
+from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
+from .releases import Release
+from .review import review
+
+WRITES = {
+    "upload",
+    "archive",
+    "publish",
+    "version_create",
+    "rollback",
+    "disable",
+    "enable",
+    "run_create",
+    "retry",
+    "clone",
+    "cancel",
+    "append",
+    "eval_cancel",
+    "eval_retry",
+    "review",
+    "apply",
+    "create_pr",
+}
+
+
+def brief(record):
+    return {k: v for k, v in record.items() if k not in ("files", "inline", "prompt")}
+
+
+@dataclass
+class Context:
+    actor: Actor
+    environment: str
+    cfg: MountedPolicy
+    runtime: MountRuntime
+    journal: Any
+    bots: Any
+    promotion: Any = None
+
+    @property
+    def registry(self) -> ReleaseStore:
+        return self.runtime.registry
+
+    @property
+    def objects(self):
+        return Objects(self.registry, self.actor)
+
+    @property
+    def ownership(self):
+        return {
+            "owner": self.actor.owner,
+            "tenant": self.actor.tenant,
+            "environment": self.environment,
+        }
+
+    def base(self, ref, protocol):
+        release = self.registry.resolve(ref)
+        if not release:
+            pin = self.runtime.pin(self.cfg.template_pins.get(ref, ""))
+            require(pin, "template_unavailable", Failure.UNAVAILABLE)
+            release = Release(ref, protocol, pin)
+        require(release.protocol == protocol, "incompatible_template", Failure.CONFLICT)
+        return release
+
+    def resolve_bot(self, spec):
+        return self.bots.resolve(spec)
+
+    def parent(self, bot):
+        registry = self.bots.registry.get()
+        try:
+            return registry.get_revision(bot, "active").revision.id
+        except RevisionNotFound:
+            frozen = asyncio.run(
+                registry.capture(
+                    bot, created_by=Provenance(ProvenanceKind.USER, self.actor.owner)
+                )
+            )
+            return frozen.revision.revision.id
+
+    def owned(self, row):
+        api = (((row or {}).get("payload") or {}).get("spec") or {}).get("api") or {}
+        return all(api.get(k) == v for k, v in self.ownership.items())
+
+    def check(self, row):
+        require(self.owned(row), "resource_not_found", Failure.MISSING)
+        exp = row["payload"]["spec"].get("bot_experience")
+        if exp:
+            self.resolve_bot(BotExperienceSnapshotSpec(**exp))
+        return row
+
+    def row(self, rid):
+        segment(rid)
+        for scope in self.cfg.scopes.values():
+            row = self.journal.get(scope, rid)
+            if row:
+                return self.check(row)
+        raise Rejected(Failure.MISSING, "resource_not_found")
+
+    def rows(self):
+        result = []
+        for scope in self.cfg.scopes.values():
+            index = 1
+            while True:
+                total, rows = self.journal.page(scope, index, 100)
+                for row in rows:
+                    if self.owned(row):
+                        try:
+                            result.append(self.check(row))
+                        except PermissionError:
+                            continue
+                if 100 * index >= total or not rows:
+                    break
+                index += 1
+        return sorted(result, key=lambda r: (r["created"], r["id"]), reverse=True)
+
+
+class DisabledControl:
+    """Keep the mounted API closed until a deployment provides its trusted ports."""
+
+    def execute(self, actor, operation, ids, query, body, files, key, etag):
+        raise Rejected(Failure.MISSING, "resource_not_found")
+
+
+class Service:
+    def __init__(
+        self,
+        *,
+        cfg: MountedPolicy,
+        environment,
+        tenant,
+        runtime: Callable[[], MountRuntime],
+        cache,
+        journal,
+        bots,
+        promotion=None,
+    ):
+        self.promotion = promotion
+        self.cfg, self.environment, self.tenant = cfg, environment, tenant
+        self.runtime, self.cache, self.journal, self.bots = (
+            runtime,
+            cache,
+            journal,
+            bots,
+        )
+
+    def execute(self, actor, operation, ids, query, body, files, key, etag):
+        cfg = self.cfg
+        require(
+            cfg.enabled
+            and actor.tenant == self.tenant
+            and actor.owner in cfg.operators,
+            "access_denied",
+            Failure.DENIED,
+        )
+        if operation in {"publish", "version_create", "rollback", "enable", "disable"}:
+            require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
+        ctx = Context(
+            actor,
+            self.environment,
+            cfg,
+            self.runtime(),
+            self.journal(),
+            self.bots,
+            self.promotion,
+        )
+        for value in ids.values():
+            segment(value)
+        try:
+            if operation not in WRITES:
+                return views.public(
+                    dispatch(ctx, operation, ids, query, body, files, etag, "", "")
+                )
+            require(
+                isinstance(key, str) and 0 < len(key) <= 160, "idempotency_key_required"
+            )
+            seed = digest(encode([ctx.ownership, operation, ids, key]))
+            fingerprint = digest(
+                encode(
+                    [
+                        body,
+                        etag,
+                        {k: [n, digest(data)] for k, (n, data) in files.items()},
+                    ]
+                )
+            )
+            cache = self.cache()
+            lock = "rsi:control:" + digest(ctx.objects.root.encode())
+            token = cache.acquire_lock_strict(lock, ttl=180)
+            require(token, "write_busy", Failure.CONFLICT)
+            try:
+                saved = ctx.objects.read("requests/" + seed, True)
+                if saved:
+                    require(
+                        saved["fingerprint"] == fingerprint,
+                        "idempotency_conflict",
+                        Failure.CONFLICT,
+                    )
+                    return saved["response"]
+                response = None
+                if operation in {
+                    "run_create",
+                    "retry",
+                    "clone",
+                    "append",
+                    "eval_retry",
+                }:
+                    rid = ctx.journal.replay(seed, fingerprint)
+                    if rid:
+                        api = ctx.row(rid)["payload"]["spec"]["api"]
+                        response = {
+                            "run_id": api.get("parent_run_id", rid),
+                            "status": "queued",
+                        }
+                        if "parent_run_id" in api:
+                            response.update(evaluation_id=rid)
+                if not response:
+                    response = views.public(
+                        dispatch(
+                            ctx,
+                            operation,
+                            ids,
+                            query,
+                            body,
+                            files,
+                            etag,
+                            seed,
+                            fingerprint,
+                        )
+                    )
+                ctx.objects.write(
+                    "requests/" + seed,
+                    {
+                        "fingerprint": fingerprint,
+                        "response": response,
+                        "operation": operation,
+                        "at": now(),
+                    },
+                    immutable=True,
+                )
+                return response
+            finally:
+                cache.release_lock(lock, token)
+        except RunConflict as exc:
+            raise Rejected(Failure.CONFLICT, "run_conflict") from exc
+        except PermissionError as exc:
+            raise Rejected(Failure.DENIED, "access_denied") from exc
+        except (KeyError, ValueError, TypeError, IndexError) as exc:
+            raise Rejected(Failure.INVALID, "invalid_request") from exc
+
+
+def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
+    objects = ctx.objects
+    require(
+        not files
+        or op in ("upload", "publish", "version_create", "run_create", "clone"),
+        "unexpected_upload",
+    )
+    if op == "upload":
+        require(set(body) == {"name"} and set(files) == {"file"})
+        return brief(
+            objects.snapshot("in_" + seed[:32], body["name"], unpack(files["file"]))
+        )
+    if op in ("inputs", "strategies"):
+        items = [
+            brief(r)
+            for r in objects.list(op)
+            if not r.get("inline")
+            and q.get("name", "") in r["name"]
+            and ("status" not in q or r.get("status") == q["status"])
+            and q.get("since", "") <= r["created_at"] <= q.get("until", "9999")
+        ]
+        return page(sorted(items, key=lambda x: x["created_at"], reverse=True), q)
+    if "input_id" in ids:
+        key = "inputs/" + ids["input_id"]
+        entry = objects.read(key)
+        require(not entry["inline"], "resource_not_found", Failure.MISSING)
+        if op == "archive":
+            return brief(
+                objects.write(key, entry | {"status": "archived", "archived_at": now()})
+            )
+        return brief(entry) | {
+            "manifest": page(
+                [
+                    e
+                    for e in entry["files"]
+                    if e["path"].startswith(q.get("prefix", ""))
+                ],
+                q,
+            )
+        }
+    if op in ("publish", "version_create"):
+        return catalog.publish(ctx, ids.get("sid"), body, files, etag)
+    if "sid" in ids:
+        return strategy(ctx, op, ids, body, q, etag)
+    if op == "profiles":
+        return page(
+            [
+                dict(profile_ref=k, mode="paired", **v)
+                for k, v in ctx.cfg.profiles.items()
+            ],
+            q,
+        )
+    if op == "evaluators":
+        return page(
+            [
+                {
+                    "evaluator_ref": k,
+                    "profiles": [
+                        name
+                        for name, p in ctx.cfg.profiles.items()
+                        if p["evaluator_ref"] == k
+                    ],
+                }
+                for k in dict.fromkeys(
+                    p["evaluator_ref"] for p in ctx.cfg.profiles.values()
+                )
+            ],
+            q,
+        )
+    if op == "run_create":
+        return submissions.submit(ctx, body, files, seed, fingerprint)
+    if op == "runs":
+        items = [
+            views.summary(row)
+            for row in ctx.rows()
+            if not row["payload"]["spec"]["api"].get("parent_run_id")
+        ]
+        return page(
+            [
+                i
+                for i in items
+                if all(
+                    q.get(k, i[k]) == i[k] for k in ("strategy_ref", "kind", "status")
+                )
+                and q.get("since", "") <= i["created_at"] <= q.get("until", "9999")
+            ],
+            q,
+        )
+    row = ctx.row(ids.get("rid") or ids.get("eid"))
+    p = row["payload"]
+    spec = p["spec"]
+    api = spec["api"]
+    require(
+        "rid" not in ids or not api.get("parent_run_id"),
+        "resource_not_found",
+        Failure.MISSING,
+    )
+    if "eid" in ids:
+        require(
+            api["request"].get("evaluation")
+            and (api.get("parent_run_id") or submissions.candidate_id(row)),
+            "resource_not_found",
+            Failure.MISSING,
+        )
+    if op == "append":
+        return submissions.append(ctx, row, body, seed, fingerprint)
+    if op == "eval_retry":
+        require(
+            row["state"] in ("expired", "failed"), "not_retryable", Failure.CONFLICT
+        )
+        source = ctx.row(api.get("parent_run_id", row["id"]))
+        return submissions.append(
+            ctx,
+            source,
+            api["request"]["evaluation"]
+            | {"candidate_id": submissions.candidate_id(source)},
+            seed,
+            fingerprint,
+        )
+    if op == "retry":
+        require(
+            row["state"] in ("expired", "failed", "cancelled"),
+            "not_retryable",
+            Failure.CONFLICT,
+        )
+        for entry in api["inputs"]:
+            require(
+                objects.read("inputs/" + entry["input_id"])["status"] == "ready",
+                "input_archived",
+                Failure.CONFLICT,
+            )
+        if api["release_id"]:
+            catalog.resolve(ctx, spec["strategy_ref"], api["release_id"])
+        frozen = deepcopy(spec)
+        frozen["api"]["origin"] = row["id"]
+        return submissions.enqueue(ctx, frozen, seed, fingerprint)
+    if op == "clone":
+        require(
+            "inputs" in body
+            or not any("part" in i for i in api["request"].get("inputs", [])),
+            "resubmit_inline_parts",
+        )
+        return submissions.submit(
+            ctx, api["request"] | body, files, seed, fingerprint, origin=row["id"]
+        )
+    if op in ("cancel", "eval_cancel"):
+        require(
+            row["state"] in ("running", "queued"), "already_terminal", Failure.CONFLICT
+        )
+        if row["state"] == "queued":
+            ctx.journal.move(row, "cancelled", p | {"phase": "cancelled"})
+        else:
+            ctx.registry.create(
+                "rsi/runs/" + row["id"] + "/cancel.json", b'{"cancelled":true}'
+            )
+        return {
+            "id": row["id"],
+            "status": "cancelled" if row["state"] == "queued" else "cancelling",
+        }
+    if op == "review":
+        return review(ctx, row, body)
+    if op in ("create_pr", "apply"):
+        return deliver(ctx, row, op)
+    return views.query_run(ctx, op, ids, q, row)
+
+
+def strategy(ctx, op, ids, body, q, etag):
+    objects = ctx.objects
+    key = "strategies/" + ids["sid"]
+    record = objects.read(key)
+    if op == "strategy":
+        return record
+    if op in ("enable", "disable"):
+        require(
+            isinstance(body.get("reason"), str) and body["reason"].strip(),
+            "reason_required",
+        )
+        return objects.write(
+            key,
+            record
+            | {
+                "enabled": op == "enable",
+                "reason": body["reason"],
+                "updated_at": now(),
+            },
+        )
+    if op == "versions":
+        return page([v | {"version": k} for k, v in record["versions"].items()], q)
+    if op == "metrics":
+        return views.metrics(ctx, record["name"], q)
+    if op == "release":
+        entry = objects.read("releases/" + ids["release_id"])
+        require(
+            entry["strategy_id"] == ids["sid"], "resource_not_found", Failure.MISSING
+        )
+        h = record["versions"][entry["version"]]
+        return entry | {
+            "status": "active" if h["active"] == ids["release_id"] else "superseded",
+            "etag": h["etag"],
+        }
+    version = ids.get("version", body.get("version"))
+    h = record["versions"].get(version)
+    require(h, "resource_not_found", Failure.MISSING)
+    if op == "rollback":
+        require(etag == h["etag"], "release_conflict", Failure.STALE)
+        require(
+            body["release_id"] in h["releases"], "release_conflict", Failure.CONFLICT
+        )
+        return catalog.activate(
+            ctx, record, objects.read("releases/" + body["release_id"]), h
+        )
+    return h | {"current": objects.read("releases/" + h["active"])}

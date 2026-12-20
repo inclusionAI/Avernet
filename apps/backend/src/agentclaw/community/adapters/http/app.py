@@ -989,6 +989,8 @@ from agentclaw.community.adapters.http.evolution_publisher import router as evol
 app.include_router(evolution_publisher_router)
 from agentclaw.community.adapters.http.evolution_external import router as evolution_external_router  # noqa: E402
 app.include_router(evolution_external_router)
+from agentclaw.community.adapters.http.rsi import router as rsi_router  # noqa: E402
+app.include_router(rsi_router)
 
 
 # Phase 2 — worker runtime. Eager (default) finishes initialization on import.

@@ -1,14 +1,18 @@
+from injector import Binder, Module, singleton
+
 from agentclaw.community.api.evolution_binding_service import (
     EvolutionBindingServiceProtocol,
 )
 from agentclaw.community.api.evolution_catalog_service import (
     EvolutionCatalogServiceProtocol,
 )
+from agentclaw.community.api.rsi_control_service import RsiControl
 from agentclaw.community.core.evolution_bindings.service import EvolutionBindingService
 from agentclaw.community.core.evolution_catalog.service import EvolutionCatalogService
 from agentclaw.community.core.evolution_runs.baseline_protocol import (
     EvolutionBaselineRepositoryProtocol,
 )
+from agentclaw.community.core.evolution_runs.control.service import DisabledControl
 from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
     MountRunCoordinator,
 )
@@ -38,11 +42,11 @@ from agentclaw.community.core.repository.protocols.evolution import (
     EvolutionReleaseRepositoryProtocol,
 )
 from agentclaw.community.di.evolution_dispatch import EvolutionDispatcher
-from injector import Binder, Module, singleton
 
 
 class EvolutionCatalogModule(Module):
     def configure(self, binder: Binder) -> None:
+        binder.bind(RsiControl, to=DisabledControl, scope=singleton)
         binder.bind(EvolutionDispatcher, scope=singleton)
         binder.bind(EvolutionRunServiceProtocol, to=OfflineRuns, scope=singleton)
         binder.bind(RunJournal, to=SqlRunJournal, scope=singleton)
