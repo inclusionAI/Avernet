@@ -7,6 +7,9 @@ import pytest
 
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
 from agentclaw.community.core.task_queue.types import Complete, Fail, Reschedule
+from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
+    progress_read_should_reenqueue,
+)
 from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     PROGRESS_POLL_TASK,
     RESTART_POLL_TASK,
@@ -16,6 +19,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     PublishRestartHandler,
     PublishRestartPollHandler,
     PublishVerifyFlowHandler,
+    enqueue_progress_poll,
 )
 
 
@@ -293,6 +297,44 @@ def test_poll_missing_record_fails_task():
     assert isinstance(outcome, Fail)
     assert "not found" in outcome.error
     assert flow.calls == []
+
+
+def test_poll_self_heal_closed_loop_advances_parked_record():
+    # Read → re-enqueue → poll-advance, closed at handler granularity: the
+    # self-heal predicate a progress read gates its re-enqueue on fires for a
+    # parked validate_pub record whose BaaS workflow is already terminal; the
+    # re-enqueued poll task then advances the record out of the wait state.
+    flow = _FakeFlow(PublishStatus.VALIDATE_PUB, sync_to=PublishStatus.VALIDATING)
+    _verify, _online, poll, tq = _handlers(flow)
+
+    assert progress_read_should_reenqueue(
+        PublishStatus.VALIDATE_PUB.value, "SUCCESS"
+    )
+    # The facade's reenqueue lands exactly this payload on the queue:
+    enqueue_progress_poll(tq, publish_id=1)
+    task_name, payload = tq.enqueue.call_args.args
+
+    assert task_name == PROGRESS_POLL_TASK
+    outcome = poll.handle(payload)
+
+    assert isinstance(outcome, Complete)
+    assert flow.calls == ["sync"]
+    assert flow.status == PublishStatus.VALIDATING.value
+
+
+def test_poll_double_enqueued_repair_cannot_advance_twice():
+    # The self-heal re-enqueue can race a poll that was never lost (double
+    # delivery). The handler's status gate keeps the duplicate a no-op after
+    # the first CAS-guarded advance, so the record never double-advances.
+    flow = _FakeFlow(PublishStatus.VALIDATE_PUB, sync_to=PublishStatus.VALIDATING)
+    _verify, _online, poll, _tq = _handlers(flow)
+
+    first = poll.handle({"publish_id": 1})
+    duplicate = poll.handle({"publish_id": 1})
+
+    assert isinstance(first, Complete)
+    assert isinstance(duplicate, Complete)
+    assert flow.calls == ["sync"]  # advanced exactly once
 
 
 def test_handler_invalid_payload_raises():

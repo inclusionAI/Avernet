@@ -78,7 +78,12 @@ def progress_workflow_id(publish_id, ext, status, latest_attempt=None):
 
     Candidate stages come from :func:`progress_stage_order`; for the two
     stage-lost statuses the failure context's stage is probed first so a
-    failure of one stage never displays the other stage's workflow. Within a
+    failure of one stage never displays the other stage's workflow. That
+    stage is a fence, not an ordering hint: when it resolves yet holds no
+    workflow id anywhere (the pre-issue failure window — the attempt died
+    before BaaS returned a publish id, so the ledger row has none either),
+    the read reports ``None`` (409 no BaaS publish workflow) instead of
+    falling through to the other stage's older successful workflow. Within a
     stage, ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` (a
     restart in flight tracks its own workflow). Only the stage-lost statuses
     consult the operation ledger via ``latest_attempt(publish_id, stage,
@@ -88,6 +93,7 @@ def progress_workflow_id(publish_id, ext, status, latest_attempt=None):
     ``(None, None)`` covers statuses with no candidate stage at all.
     """
     candidates = list(progress_stage_order(status))
+    failed_stage = None
     if status in _LOST_STAGE_STATUSES:
         failed_stage = _lost_stage(ext)
         if failed_stage is not None:
@@ -102,6 +108,13 @@ def progress_workflow_id(publish_id, ext, status, latest_attempt=None):
             workflow_id = latest_attempt(publish_id, stage, status)
         if workflow_id:
             return stage, workflow_id
+        # The failure context's stage fences the read: no id for the failed
+        # stage means the failed attempt never reached BaaS issue, so there
+        # is no current-attempt workflow to display — the other stage's
+        # older successful run is exactly the stale publish this repair
+        # exists to stop displaying.
+        if stage == failed_stage:
+            return stage, None
     return (candidates[0], None) if candidates else (None, None)
 
 

@@ -2224,7 +2224,7 @@ def test_retry_failed_devices_rejects_foreign_publication_before_flow(deps, fiel
     deps.flow_service.retry_failed_devices.assert_not_called()
 
 
-# --- publish-progress stale-run repair (Dima 2026121500121695681) -------------
+# --- publish-progress stale-run repair ----------------------------------------
 # Two defects surfaced by the QA report 「发布单展示问题，展示的是上一个发布单」:
 # (1) a record parked in a BaaS wait state (validate_pub/online_pub) whose
 #     workflow already finished never heals when the durable poll is lost, so
@@ -2413,3 +2413,53 @@ def test_publish_progress_restored_online_pub_keeps_ext_priority(deps, monkeypat
 
     assert result["publish_id"] == 125956
     deps.flow_service.latest_attempt_workflow.assert_not_called()
+
+
+def test_publish_progress_failed_pre_issue_failure_fences_instead_of_falling_back(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # The pre-issue failure window: the online attempt failed before BaaS
+    # returned a publish id, so neither ext nor the operation ledger holds an
+    # online workflow id. The recorded failure stage fences the read — the
+    # stale successful verify run (123540) still in ext must NOT be displayed;
+    # the read reports 409 like any record without a current-attempt workflow.
+    pre_issue_failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={
+            "publish": {"verify": 123540},
+            "failure": {"stage": "online", "code": "HOOK_FAILED"},
+            "source_status": "online_pub",
+        },
+    )
+    deps.publish_repo.get_by_id.return_value = pre_issue_failed
+    deps.flow_service.latest_attempt_workflow.return_value = None
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
+def test_publish_progress_failed_fence_holds_without_recorded_failure_stage(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # Same fence sourced from the parked source status (online_pub → online)
+    # when no ext.failure was written: the ledger has no id for the failed
+    # online attempt, so the earlier verify success cannot mask it. Contrast
+    # with test_publish_progress_failed_issue_failure_reads_ledger_online_attempt,
+    # where a ledger id exists and is displayed.
+    failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={"publish": {"verify": 123540}, "source_status": "online_pub"},
+    )
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.flow_service.latest_attempt_workflow.return_value = None
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()

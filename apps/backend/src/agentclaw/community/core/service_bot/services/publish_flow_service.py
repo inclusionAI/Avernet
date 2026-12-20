@@ -483,9 +483,21 @@ class PublishFlowService(
         A progress read on a record still parked in a ``*_PUB`` wait state whose
         recorded workflow is already terminal re-enqueues the poll; the
         handler's status gate keeps repeats no-ops and the CAS-guarded advance
-        stays with the existing engine.
+        stays with the existing engine. The enqueue is best-effort like the
+        refresh handle and for the same reason: the poll repairs the record
+        after the read, it is never the read's own result, so a queue outage
+        logs and degrades to heal-on-next-read instead of failing an otherwise
+        complete progress snapshot with a 500.
         """
-        enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
+        try:
+            enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
+        except Exception as e:
+            logger.warning(
+                "[PublishFlowService.reenqueue_progress_poll] failed for "
+                "publish_id=%s: %s",
+                publish_id,
+                e,
+            )
 
     def describe_publish(self, publish_id: int) -> PublishFlowResult:
         """Report the publish record's current status. Read-only.
