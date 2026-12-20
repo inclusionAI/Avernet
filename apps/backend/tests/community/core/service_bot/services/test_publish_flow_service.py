@@ -5568,7 +5568,7 @@ async def test_retry_audit_actor_is_separate_from_execution_owner():
     assert queue.enqueue.call_args.args[1]["operator"] == "execution-owner"
 
 
-# --- progress-view ledger fallback + poll self-heal (Dima 2026121500121695681) ---
+# --- progress-view ledger fallback + poll self-heal ------------------------
 
 
 def _ledger_row(row_id, *, stage, kind, baas_publish_id, state="completed"):
@@ -5666,3 +5666,17 @@ def test_reenqueue_progress_poll_enqueues_the_durable_poll_task():
 
     assert queue.enqueue.call_args.args[0] == PROGRESS_POLL_TASK
     assert queue.enqueue.call_args.args[1] == {"publish_id": 9}
+
+
+def test_reenqueue_progress_poll_swallows_queue_failure():
+    # The self-heal enqueue is best-effort: the poll repairs the record after
+    # the read, never part of the read's own result, so a queue outage during
+    # a progress read must degrade to heal-on-next-read instead of failing an
+    # otherwise complete snapshot with a 500.
+    queue = Mock()
+    queue.enqueue.side_effect = RuntimeError("queue backend unavailable")
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), _arca_router(Mock()), task_queue_service=queue)
+
+    svc.reenqueue_progress_poll(9)  # must not raise
+
+    queue.enqueue.assert_called_once()
