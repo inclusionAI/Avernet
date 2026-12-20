@@ -73,6 +73,13 @@ assert.equal(detailModel.actors.find(x=>x.actor.actorId==='a').latestOutput.text
   assert.deepEqual(word,{seatNumber:3,actorId:'h3',word:'灯塔'});
   assert.deepEqual(asked.map(x=>x.name),['word_0123abcd0123abcd_seat1','word_0123abcd0123abcd_seat3']);
   assert.ok(asked.every(x=>x.method==='POST'&&x.url==='/bcnproxy/groupcontext/get?groupId=g&sessionId=g%3As'&&JSON.stringify(x.scopes)==='["session"]'));
+  // Two independent Human players: the other viewer owns seat 1, so seat 3 answers 403 and only seat 1's word is read.
+  {
+    const asked1=[];const own1=(items)=>async(url,init)=>{const body=JSON.parse(init.body);asked1.push(body.name);if(body.name.endsWith('_seat1'))return new Response(JSON.stringify({items}),{status:200});return new Response(JSON.stringify({status:'permission_denied'}),{status:403})};
+    const word1=await resolvePrivateWord(multi,undefined,own1([{name:'word_0123abcd0123abcd_seat1',scope_level:'session',content:'你的词语是：罗盘'}]));
+    assert.deepEqual(word1,{seatNumber:1,actorId:'h1',word:'罗盘'},'each independent player reads only their own word');
+    assert.deepEqual(asked1,['word_0123abcd0123abcd_seat1','word_0123abcd0123abcd_seat3']);
+  }
   // Decoys: wrong scope, wrong name, or more than one item are never read as the word.
   for(const items of [[{name:'word_0123abcd0123abcd_seat3',scope_level:'group',content:'你的词语是：假'}],[{name:'word_x_seat3',scope_level:'session',content:'你的词语是：假'}],[{name:'word_0123abcd0123abcd_seat3',scope_level:'session',content:'你的词语是：A'},{name:'word_0123abcd0123abcd_seat3',scope_level:'session',content:'你的词语是：B'}]])assert.equal(await resolvePrivateWord(multi,undefined,own(items)),undefined);
   // Two readable entries mean something is wrong: show nothing rather than guess.

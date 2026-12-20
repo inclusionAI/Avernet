@@ -29,8 +29,8 @@ HUMANS = ("human_a", "human_b", "human_c")
 BOTS = ("bot-1", "bot-2", "bot-3", "bot-4", "bot-5")
 
 
-def human_nodes(yaml_text: str) -> dict[str, str]:
-    """Split a rendered definition into node blocks and keep the human_input ones."""
+def node_blocks(yaml_text: str) -> dict[str, str]:
+    """Split a rendered definition into every node block, keyed by node id."""
     blocks: dict[str, str] = {}
     current = None
     for line in yaml_text.splitlines():
@@ -39,7 +39,12 @@ def human_nodes(yaml_text: str) -> dict[str, str]:
             blocks[current] = ""
         elif current:
             blocks[current] += line + "\n"
-    return {k: v for k, v in blocks.items() if "kind: human_input" in v}
+    return blocks
+
+
+def human_nodes(yaml_text: str) -> dict[str, str]:
+    """Split a rendered definition into node blocks and keep the human_input ones."""
+    return {k: v for k, v in node_blocks(yaml_text).items() if "kind: human_input" in v}
 
 
 class MultiHumanTest(unittest.TestCase):
@@ -188,6 +193,23 @@ class MultiHumanTest(unittest.TestCase):
                 self.assertNotIn('"word"', body)
         # Bot 节点仍按原方式拿到自己的词（Bot 收不到群广播，T7 由运行局检查）。
         self.assertTrue(any(word in speak_yaml for word in state["words"].values()))
+
+    def test_each_bot_instruction_carries_only_its_own_word(self):
+        """Bot 的 instruction 只含它自己应得的词，不含其他人的词。"""
+        state, speak, vote_yaml, _ = self.rendered()
+        for prefix, yaml_text in (("speak", Path(speak["yaml_path"]).read_text(encoding="utf-8")), ("vote", vote_yaml)):
+            blocks = node_blocks(yaml_text)
+            bot_seats = [s for s in state["seats"] if s["kind"] == "bot"]
+            self.assertTrue(bot_seats)
+            for seat in bot_seats:
+                node_id = f"{prefix}_{seat['seat']}"
+                self.assertIn(node_id, blocks, f"缺少节点 {node_id}")
+                body = blocks[node_id]
+                self.assertIn("kind: bot_task", body)
+                self.assertIn(f"binding: {seat['binding']}", body)
+                self.assertIn(seat["word"], body, f"座位 {seat['seat']} 的 instruction 缺少自己的词")
+                for other in set(state["words"].values()) - {seat["word"]}:
+                    self.assertNotIn(other, body, f"座位 {seat['seat']} 的 instruction 出现了别人的词")
 
     def test_public_outputs_never_carry_a_word_or_viewer_specific_fields(self):
         """T4/T5：群里的副屏参数和 run.input 只有公共信息。"""
