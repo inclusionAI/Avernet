@@ -10,7 +10,7 @@ const Kicker=styled.div`color:#d6b886;letter-spacing:.23em;font-size:10px;`;
 const Summary=styled.div`flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:18px 22px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.85;color:#d4deea;`;
 const Footer=styled.footer`flex-shrink:0;padding:14px 20px;border-top:1px solid #d7b87525;text-align:center;background:#141d2855;button{cursor:pointer;width:100%;min-height:40px;border:1px solid #e3c392;border-radius:8px;background:#e3c392;color:#25231e;font:inherit;font-weight:650}small{display:block;margin-top:9px;color:#aab9ca;font-size:11px}`;
 
-export function GameOverDialog({result,round,onClose}:{result:GameResult;round:number;onClose:()=>void}) {
+export function GameOverDialog({result,round,onClose,notebook=false}:{result:GameResult;round:number;onClose:()=>void;notebook?:boolean}) {
   const dialogRef=useRef<HTMLElement>(null);
   const closeRef=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
@@ -33,8 +33,8 @@ export function GameOverDialog({result,round,onClose}:{result:GameResult;round:n
       }
     }}>
       <Hero><Trophy viewBox="0 0 32 32" aria-hidden="true" shapeRendering="crispEdges"><path d="M8 3h16v3h6v10h-4v3h-6v5h5v3h3v3H4v-3h3v-3h5v-5H6v-3H2V6h6z" fill="#725237"/><path d="M9 3h14v12h-3v4h-8v-4H9zM4 8h4v6H4zm20 0h4v6h-4zM14 19h4v6h-4zM9 26h14v2H9z" fill="#e5b767"/><path d="M11 5h3v9h-3zM8 28h16v2H8z" fill="#ffe8ad"/><path d="M16 6l2 4h4l-3 3 1 4-4-2-4 2 1-4-3-3h4z" fill="#8a6037"/></Trophy><Kicker>CASE CLOSED · 本局落幕</Kicker><h2>{result.title}</h2><p>第 {round} 轮 · 每一句话，都留下了线索</p></Hero>
-      <Summary tabIndex={0} aria-label="终局公开复盘">{result.summary||'本局已结束。感谢参与这场推理，回到圆桌查看公开发言。'}</Summary>
-      <Footer><button ref={closeRef} type="button" onClick={onClose}>回到圆桌</button><small>想再来一局？请在聊天中新建会话</small></Footer>
+      <Summary tabIndex={0} aria-label="终局公开复盘">{result.summary||(notebook?'本局已结束，可返回手记翻阅公开记录。':'本局已结束。感谢参与这场推理，回到圆桌查看公开发言。')}</Summary>
+      <Footer><button ref={closeRef} type="button" onClick={onClose}>{notebook?'回到手记':'回到圆桌'}</button><small>想再来一局？请在聊天中新建会话</small></Footer>
     </Dialog>
   </Backdrop>;
 }

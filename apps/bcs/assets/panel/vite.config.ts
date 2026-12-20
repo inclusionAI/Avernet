@@ -4,7 +4,9 @@ export default {
   },
   esbuild: {
     jsx: 'transform',
-    jsxFactory: 'React.createElement',
+    // Keep the host's React runtime and share its element factory across JSX call sites.
+    jsxFactory: 'panelElement',
+    jsxInject: "import hostReact from 'react'; const panelElement = hostReact.createElement",
     jsxFragment: 'React.Fragment',
   },
   build: {
