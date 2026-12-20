@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 const require=createRequire(import.meta.url);const api=require('../../dist/index.umd.js');
-const {ApiRequestError,withholdsVoteOutput,eligibleVoteCandidates,getSeatCoordinates,latestAttemptEvents,mapPublicOutputEvents,mergePublicOutputEvents,normalizeCurrentRoundUpstream,normalizePanelParams,normalizeUndercoverGameViewModel,parsePrivateActionContext,publicEventFromNodeDetail,requestJson,serializeVoteAbstain,serializeVoteTarget,spriteUrl,sprites,truncateBubbleText,unicodeLength,validateSpeech}=api;
+const {ApiRequestError,withholdsVoteOutput,resolveViewerScope,eligibleVoteCandidates,getSeatCoordinates,latestAttemptEvents,mapPublicOutputEvents,mergePublicOutputEvents,normalizeCurrentRoundUpstream,normalizePanelParams,normalizeUndercoverGameViewModel,parsePrivateActionContext,publicEventFromNodeDetail,requestJson,serializeVoteAbstain,serializeVoteTarget,spriteUrl,sprites,truncateBubbleText,unicodeLength,validateSpeech}=api;
 assert.equal(api.joinUrl('/api/','state-machine-runs'),'/api/state-machine-runs');
 assert.deepEqual(api.unwrapEnvelope({code:20000,request_id:'r',data:{ok:true}}),{ok:true});
 await assert.rejects(requestJson('/bcnproxy','/pending-human-nodes',{},async()=>new Response('<!DOCTYPE html><html>PRIVATE_PAGE</html>',{status:200,headers:{'content-type':'text/html'}})),e=>e instanceof ApiRequestError&&/JSON/.test(e.message)&&!/PRIVATE_PAGE|find/.test(e.message));
@@ -45,6 +45,22 @@ assert.equal(withholdsVoteOutput(castB,[castB,{node_id:'node-host',status:'compl
 assert.equal(withholdsVoteOutput({node_id:'node-host',status:'completed'},[],tallyParams),false,'host output is never withheld');
 assert.equal(withholdsVoteOutput(castB,[castB],params),false,'without voteTallyNodeId the legacy behaviour is unchanged');
 assert.equal(withholdsVoteOutput(castB,[castB],normalizePanelParams({...tallyParams,phase:'speaking'})),false,'speech is never withheld');
+// #2609 view rule (maintainer 2026-10-28): withholding applies to the Participant view only; Full keeps the original behaviour.
+assert.equal(withholdsVoteOutput(castB,[castB,{node_id:'node-host',status:'running'}],tallyParams,'participant'),true,'Participant view withholds before the tally');
+assert.equal(withholdsVoteOutput(castB,[castB,{node_id:'node-host',status:'completed'}],tallyParams,'participant'),false,'Participant view releases once the tally completes');
+assert.equal(withholdsVoteOutput(castB,[castB,{node_id:'node-host',status:'running'}],tallyParams,'full'),false,'Full view keeps the original behaviour');
+assert.equal(withholdsVoteOutput(castB,[castB,{node_id:'node-host',status:'running'}],tallyParams,undefined),true,'an unknown view stays withheld (fail closed)');
+// The view comes from the server session membership, never from panel params.
+assert.equal(normalizePanelParams({...tallyParams,viewerScope:'full'}).viewerScope,undefined,'a client-declared view is ignored');
+const scopeSession={participants:[{actor_kind:'bot',bot_uuid:'bot-1',message_view_scope:'full'},{actor_kind:'human',bot_uuid:'human-a',message_view_scope:'participant'},{actor_kind:'human',bot_uuid:'human-b',message_view_scope:'full'}]};
+const scopeFetch=(body)=>async(url,init)=>{assert.equal(url,'/bcnproxy/sessions/session-example');assert.equal(init.method||'GET','GET');return new Response(JSON.stringify(body),{status:200})};
+assert.equal(await resolveViewerScope(params,'human-a',undefined,scopeFetch(scopeSession)),'participant');
+assert.equal(await resolveViewerScope(params,'human-b',undefined,scopeFetch(scopeSession)),'full');
+assert.equal(await resolveViewerScope(params,'bot-1',undefined,scopeFetch(scopeSession)),undefined,'only a Human participant defines the view');
+assert.equal(await resolveViewerScope(params,'human-x',undefined,scopeFetch(scopeSession)),undefined,'an unknown viewer has no scope');
+assert.equal(await resolveViewerScope(params,undefined,undefined,scopeFetch(scopeSession)),undefined,'no identity, no scope');
+assert.equal(await resolveViewerScope(params,'human-a',undefined,scopeFetch({participants:[{actor_kind:'human',bot_uuid:'human-a',message_view_scope:'weird'}]})),undefined,'unrecognised scope is not trusted');
+await assert.rejects(resolveViewerScope(params,'human-a',undefined,async()=>new Response('{}',{status:404})),e=>e instanceof ApiRequestError,'a missing session route is reported');
 assert.throws(()=>normalizePanelParams({...params,voteTallyNodeId:'node-b'}),/voteTallyNodeId must name a host node/);
 assert.equal(publicEventFromNodeDetail({node:{node_id:'node-a',run_id:'run-example',status:'completed',attempt:1}},speakingParams),undefined,'speech without text stays hidden');
 assert.doesNotMatch(JSON.stringify(voteDetail),/target_actor_id|"a"/);

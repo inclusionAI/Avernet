@@ -5,6 +5,7 @@ import type {
   StateMachineNodeDetailResponse,
   UndercoverGamePanelParams,
   UpstreamArtifact,
+  ViewerScope,
 } from './types';
 
 export interface LabeledUpstreamArtifact {
@@ -54,12 +55,18 @@ export function completedMappedNodes(
  * shows the ballot and renders the node as cast from its graph status alone.
  * This is a display rule only; BCS still serves node details to any Present
  * Human of the run (known limitation of #2609 phase 1).
+ *
+ * The rule applies to the Participant view only (#2609, maintainer review
+ * 2026-10-28). Full view keeps the original behaviour. The scope is read from
+ * the server (`resolveViewerScope`); an unknown scope stays withheld.
  */
 export function withholdsVoteOutput(
   node: StateMachineNode,
   nodes: StateMachineNode[],
   params: Pick<UndercoverGamePanelParams, 'phase' | 'host' | 'nodeActorMap' | 'voteTallyNodeId'>,
+  viewerScope?: ViewerScope,
 ): boolean {
+  if (viewerScope === 'full') return false;
   const tally = params.voteTallyNodeId;
   if (!tally || !params.phase.toLowerCase().includes('vot') || node.node_id === tally) return false;
   const actorId = params.nodeActorMap[node.node_id];

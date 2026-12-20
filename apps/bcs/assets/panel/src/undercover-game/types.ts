@@ -3,6 +3,8 @@ import type { CSSProperties } from 'react';
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
 export type UndercoverPhase = 'lobby' | 'speaking' | 'voting' | 'reveal' | 'complete' | string;
+/** The viewer's own session membership view (#2609): Participant hides unpublished ballots, Full keeps the original panel behaviour. */
+export type ViewerScope = 'full' | 'participant';
 export type RunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'aborted' | string;
 export type NodeStatus = 'pending' | 'ready' | 'running' | 'completed' | 'failed' | 'retry_scheduled' | 'skipped' | string;
 export type NodeSubStatus = 'awaiting_response' | 'judging' | string;
