@@ -94,11 +94,17 @@ gateway configuration for outstanding Tasks.
 [A2aDeliveryCoreServiceImpl](src/a2a_delivery.rs) uses the same
 [ChatRun storage](../bcs-chat-run-store/src/gateway_sql.rs)
 between submission and cancellation. A single joined lookup verifies the Run and
-loads the remote context for the environment, Bot and local session. If the
-mapping is absent, the sender omits `contextId`. Concurrent initial sends can
-reach the gateway before either response arrives and create separate remote
-contexts. The first committed mapping wins. A conflicting response fails to
-bind and leaves the stored mapping intact.
+loads the remote context for the environment, Bot and local session. Under the
+default `downstream_assigned` mode, an absent mapping omits `contextId`;
+concurrent initial sends can reach the gateway before either response arrives
+and create separate remote contexts, where the first committed mapping wins and
+a conflicting response fails to bind without overwriting the stored mapping.
+Under `context_mode = "caller_provided"`, an absent mapping validates and sends
+the local `session_id` with `metadata.contextMode = "caller_provided"` on every
+new task, persists `(env, session_id, bot_uuid) -> session_id` once on first
+confirmation, rejects any differing remote `contextId`, and keeps pre-existing
+mappings whose stored `dist_session_id` differs from `session_id` on
+`downstream_assigned`.
 
 The first Task binds its context and Task ID in one transaction. Later inline
 sends can overlap and update only their own Task ID. Managed sends retain

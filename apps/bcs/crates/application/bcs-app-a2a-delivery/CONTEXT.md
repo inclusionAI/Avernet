@@ -8,7 +8,11 @@ for JSON-RPC and publishes output through Provider event ingestion.
 
 The [delivery core](../../service-api/bcs-service-api/src/core/a2a_delivery.rs)
 checks the ChatRun identity and reuses the Bot's saved session mapping when
-available. [Concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
+available. When `[chat_a2a_gateway].context_mode = "caller_provided"` is active
+for the session, initial and subsequent Stream/Poll sends supply the local
+`session_id` as `message.contextId` together with top-level
+`metadata.contextMode = "caller_provided"`. Under the default
+`downstream_assigned` mode, [concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
 can reach the gateway before a mapping exists. The first Task binds its ID
 and context in one transaction. A standalone Message may omit `contextId`
 or establish a context. Before publishing any text, the driver rejects a

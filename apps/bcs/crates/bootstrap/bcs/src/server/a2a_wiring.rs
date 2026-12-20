@@ -71,7 +71,7 @@ pub(super) fn build_delivery(
     let mut core = A2aDeliveryCoreServiceImpl::new(runs, chats);
     if let Some(gateway) = &config.chat_a2a_gateway {
         let (mode, _) = config.chat_a2a_gray.settings(bcs_config_api::A2aGrayScene::DirectA2a);
-        if mode != bcs_config_api::ChatA2aGrayMode::Disable || gateway != &Default::default() {
+        if mode != bcs_config_api::ChatA2aGrayMode::Disable || gateway.is_configured() {
             gateway.validate().map_err(|message| crate::BcsError::InvalidConfig(message.into()))?;
             core = core.with_chat_gateway(gateway.clone(), access);
         }
