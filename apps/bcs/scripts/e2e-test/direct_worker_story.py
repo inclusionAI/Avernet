@@ -452,8 +452,8 @@ def run(host, checks):
         assert [(text, context) for text, context, _ in agent.calls if text.startswith('unary-')] == [
             ('unary-task', None), ('unary-message', None), ('unary-message-bound', None),
             ('unary-bind', 'agent/unary-unary-message-bound'),
-            ('unary-conflict', 'agent/unary-unary-bind'),
-            ('unary-resume', 'agent/unary-unary-bind'),
+            ('unary-conflict', 'agent/unary-unary-message-bound'),
+            ('unary-resume', 'agent/unary-unary-message-bound'),
         ], agent.calls
         checks.append('direct_message_binding_and_conflict_recovery')
         # A task the agent accepted and then lost ends failed, whichever call
