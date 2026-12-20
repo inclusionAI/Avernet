@@ -62,14 +62,16 @@ def _make_dima_client(config: WorkspaceHostingConfig | None = None) -> Workspace
 
     Wires ``WorkspaceHostingConfig`` into an ``Injector`` so the client's
     ``@inject __init__`` runs normally (no ``object.__new__``). After
-    construction the real ``requests.Session`` is swapped for a ``MagicMock``
-    purely as offline isolation for client-side unit tests (this does not
-    bypass DI — the constructor already executed via the injector).
+    construction the real ``requests.Session`` objects are swapped for
+    ``MagicMock``s purely as offline isolation for client-side unit tests
+    (this does not bypass DI — the constructor already executed via the
+    injector).
 
-    Both the main ``session`` and the staff-info ``staff_info_session`` are
-    swapped for the SAME ``MagicMock``: production routes the staff-info call
-    through the separate no-retry session, so aliasing keeps every existing
-    ``client.session.request`` assertion meaningful for that call path.
+    The main ``session`` and the staff-info ``staff_info_session`` get
+    SEPARATE mocks: production routes the staff-info call through the
+    dedicated no-retry session, so independent mocks make a session mix-up
+    observable — each path's stubs and asserts target the session that
+    really carries it.
     """
     cfg = config or _make_config()
     injector = Injector()
@@ -77,7 +79,7 @@ def _make_dima_client(config: WorkspaceHostingConfig | None = None) -> Workspace
     injector.binder.bind(WorkspaceHostingClient, to=WorkspaceHostingClient, scope=singleton)
     client = injector.get(WorkspaceHostingClient)
     client.session = MagicMock()
-    client.staff_info_session = client.session
+    client.staff_info_session = MagicMock()
     return client
 
 
@@ -144,13 +146,13 @@ class TestQueryStaffDepartment:
             "errorCode": 0,
             "errorMsg": "",
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
 
         result = client.query_staff_department("100000")
 
         assert result == "F4858"
-        client.session.request.assert_called_once()
-        call_kwargs = client.session.request.call_args[1]
+        client.staff_info_session.request.assert_called_once()
+        call_kwargs = client.staff_info_session.request.call_args[1]
         assert call_kwargs["method"] == "POST"
         assert "/api/staffInfo/queryEmpInfo" in call_kwargs["url"]
         assert call_kwargs["json"] == {"workNo": "100000"}
@@ -163,7 +165,7 @@ class TestQueryStaffDepartment:
             "errorCode": 404,
             "errorMsg": "User not found",
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
 
         result = client.query_staff_department("999999")
 
@@ -171,7 +173,7 @@ class TestQueryStaffDepartment:
 
     def test_network_exception_returns_none(self):
         client = _make_dima_client()
-        client.session.request.side_effect = Exception("Connection refused")
+        client.staff_info_session.request.side_effect = Exception("Connection refused")
 
         result = client.query_staff_department("100000")
 
@@ -185,7 +187,7 @@ class TestQueryStaffDepartment:
             "success": True,
             "data": json.dumps({"deptNo": "D1234", "name": "李四"}),
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
 
         result = client.query_staff_department("123456")
 
@@ -199,7 +201,7 @@ class TestQueryStaffDepartment:
             "success": True,
             "data": {"name": "王五", "deptName": "某部门"},
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
 
         result = client.query_staff_department("123456")
 
@@ -213,7 +215,7 @@ class TestQueryStaffDepartment:
             "success": True,
             "data": {},
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
 
         result = client.query_staff_department("123456")
 
@@ -227,12 +229,12 @@ class TestQueryStaffDepartment:
             "success": True,
             "data": {"deptNo": "F4858"},
         }
-        client.session.request.return_value = mock_response
+        client.staff_info_session.request.return_value = mock_response
         client.aixcore_base_url = "https://custom-aixcore.example.com"
 
         client.query_staff_department("100000")
 
-        call_kwargs = client.session.request.call_args[1]
+        call_kwargs = client.staff_info_session.request.call_args[1]
         assert call_kwargs["url"] == "https://custom-aixcore.example.com/api/staffInfo/queryEmpInfo"
 
 
@@ -247,15 +249,10 @@ class TestQueryStaffDepartmentFastFail:
     """
 
     def _real_client(self, **config_overrides) -> WorkspaceHostingClient:
-        cfg = WorkspaceHostingConfig(
-            base_url="https://devapi.teamclaw.com",
-            access_key="test-ak-12345",
-            access_secret="0123456789ABCDEF",
-            tenant="test",
-            timeout=30,
-            aixcore_base_url="https://aixcore.teamclaw.com",
-            **config_overrides,
-        )
+        # Reuse the shared test-config helper; only the main-API timeout differs
+        # (30s here mirrors production, _make_config default is 10) so the
+        # staff-info bounds can be asserted independently of it.
+        cfg = dataclasses.replace(_make_config(), timeout=30, **config_overrides)
         injector = Injector()
         injector.binder.bind(WorkspaceHostingConfig, InstanceProvider(cfg), scope=singleton)
         injector.binder.bind(WorkspaceHostingClient, to=WorkspaceHostingClient, scope=singleton)
