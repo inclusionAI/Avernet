@@ -39,12 +39,12 @@ impl StoreTaskFeed {
                 }
                 if state.task.is_none() {
                     let after = state.store.cursor_after(&state.cursor)?;
-                    let task = state
+                    let (task, baseline) = state
                         .store
-                        .task(&state.scope, &state.cursor.tid)
+                        .task_with_baseline(&state.scope, &state.cursor.tid)
                         .await?
-                        .ok_or_else(|| invalid("follow_task_missing"))?
-                        .value;
+                        .ok_or_else(|| invalid("follow_task_missing"))?;
+                    let task = task.value;
                     if task.sid != state.cursor.sid {
                         return Err(invalid("follow_scope"));
                     }
@@ -55,6 +55,16 @@ impl StoreTaskFeed {
                         .map_err(|_| invalid("follow_limits"))?;
                     bounded_bytes(&task, 256 * 1024)?;
                     state.store.validate_stream_position(&task.sid, after).await?;
+                    if after.is_none() && baseline.is_some() {
+                        // A cursor issued without a position (an older reader, or a
+                        // point lookup) holds none of this task's events, and they
+                        // are all newer than the baseline: skip the earlier turns.
+                        let floor = baseline.min(state.store.stream_tail(&task.sid).await?);
+                        if floor.is_some() {
+                            let (_, replay_through) = state.store.cursor_position(&state.cursor)?;
+                            state.cursor = state.store.cursor(&task.sid, &task.tid, floor, replay_through)?;
+                        }
+                    }
                     state.task = Some(task);
                 }
                 state

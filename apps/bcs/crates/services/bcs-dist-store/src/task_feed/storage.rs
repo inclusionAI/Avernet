@@ -113,6 +113,29 @@ impl StoreTaskFeed {
             None => Ok(None),
         }
     }
+    /// The task with its admission-time `ev(sid)` baseline; see [`AdmittedTask`].
+    pub(super) async fn task_with_baseline(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<(Versioned<TaskSnapshot>, Option<EventId>)>, StoreError> {
+        #[derive(Deserialize)]
+        struct Baselined {
+            #[serde(flatten)]
+            snapshot: TaskSnapshot,
+            #[serde(default)]
+            output_baseline: Option<EventId>,
+        }
+        let row = self.read::<Baselined>(&self.layout.task(tid)?).await?;
+        match row {
+            Some(row) if row.value.snapshot.scope == *scope && row.value.snapshot.tid == *tid => Ok(Some((
+                Versioned { version: row.version, value: row.value.snapshot },
+                row.value.output_baseline,
+            ))),
+            Some(_) => Err(invalid("task_scope")),
+            None => Ok(None),
+        }
+    }
     pub(super) async fn completion(
         &self,
         effect: &EffectId,

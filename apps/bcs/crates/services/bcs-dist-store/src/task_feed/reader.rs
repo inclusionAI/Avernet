@@ -205,7 +205,7 @@ impl StoreTaskFeed {
         mode: RestoreMode,
     ) -> Result<Option<RestoredTask>, StoreError> {
         'restore: for _ in 0..3 {
-            let Some(stored) = self.task(scope, tid).await? else {
+            let Some((stored, baseline)) = self.task_with_baseline(scope, tid).await? else {
                 return Ok(None);
             };
             let task = stored.value;
@@ -228,11 +228,17 @@ impl StoreTaskFeed {
             let final_snapshot = terminal_status(content.status).is_some();
             let stream_tail = if final_snapshot { None } else { self.stream_tail(&task.sid).await? };
             let through = stream_tail.max(task.snapshot_event_id);
+            // Before the first covered event, start after the session rows that
+            // admission saw: they all belong to earlier turns. Only a stale
+            // document can still lack coverage once this task has output, and
+            // that output is newer than the baseline. A baseline beyond the
+            // tail means the stream was emptied; scan what is left.
+            let floor = if task.snapshot_event_id.is_none() { baseline.min(stream_tail) } else { None };
             if !final_snapshot && self.has_gap(&task, task.snapshot_event_id).await? {
                 continue;
             }
             let mut covered = task.snapshot_event_id;
-            let mut after = task.snapshot_event_id;
+            let mut after = task.snapshot_event_id.or(floor);
             let started = Instant::now();
             if let Some(through) = through {
                 let mut finished = after.is_some_and(|position| position >= through);
@@ -295,7 +301,9 @@ impl StoreTaskFeed {
                 }
                 return Ok(Some(RestoredTask::Final(view)));
             }
-            let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered };
+            // Follow resumes after the baseline too; a cursor without a position
+            // would reread every earlier turn of the session.
+            let position = if mode == RestoreMode::AtStreamTail { stream_tail } else { covered.or(floor) };
             return Ok(Some(RestoredTask::Live {
                 cursor: self.cursor(&task.sid, tid, position, stream_tail)?,
                 view,

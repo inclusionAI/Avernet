@@ -14,6 +14,7 @@ mod terminal;
 mod working;
 mod working_receipt;
 use working_receipt::{StoredTask, StoredEffectReceipt};
+pub(crate) use working_receipt::AdmittedTask;
 
 use crate::{
     codec::{decode_json, encode_json},

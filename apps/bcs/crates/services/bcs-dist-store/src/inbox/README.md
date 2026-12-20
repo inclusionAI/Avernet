@@ -31,7 +31,7 @@ the primary runtime paths, including helper writes during recovery.
 | `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
 | `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
 | `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
-| `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Worker publishes and replays. Connector validates callback tasks. | Session |
+| `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
 | `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
 | `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
 | `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |

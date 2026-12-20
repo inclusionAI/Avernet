@@ -6,6 +6,8 @@
 mod common;
 #[path = "gateway/external.rs"]
 mod external;
+#[path = "gateway/history.rs"]
+mod history;
 #[path = "gateway/hops.rs"]
 mod hops;
 
