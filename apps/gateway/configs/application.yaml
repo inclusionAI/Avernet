@@ -277,6 +277,8 @@ user_config:
     "/openapi/v1/collaboration/tasks/todos/**":
       user: required
 
+    "/openapi/v1/rsi/**":
+      user: required
     "/openapi/v1/bots/**":
       user: optional
       app: optional
@@ -508,6 +510,12 @@ user_config:
           path: schemas/bots.openapi.json
           refresh_seconds: 300
       experts:
+        server: backend
+        schema:
+          source: file
+          path: schemas/bots.openapi.json
+          refresh_seconds: 300
+      rsi:
         server: backend
         schema:
           source: file

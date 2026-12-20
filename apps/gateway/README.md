@@ -231,3 +231,10 @@ merge base of `origin/dev` by default, following the pre-push target contract
 `AVERNET_PRE_PUSH_MERGE_TARGET` > `avernet.prePush.mergeTarget` > `origin/dev`);
 if the target cannot be fetched, the gate fails loudly instead of silently
 skipping. `just test` runs only the test pipeline without the coverage gate.
+
+## Mounted RSI
+
+Requests under `/openapi/v1/rsi/` require a user principal and retain their
+path on the way to Backend. The [Backend control service](../backend/src/agentclaw/community/core/evolution_runs/control/README.md)
+owns admission and execution. Publish the [generated contract](configs/schemas/README.md)
+when changing operations.

@@ -1,0 +1,52 @@
+# Mounted RSI control
+
+The [HTTP adapter](../../../adapters/http/rsi.py) authenticates the caller under
+`/openapi/v1/rsi`. The [service](service.py) checks the configured tenant,
+operator and publisher before opening any storage or runtime. The default
+[composition](../../../di/modules/evolution_catalog_module.py) returns
+`resource_not_found` for authenticated requests until a deployment binds
+`RsiControl` with a trusted [policy](policy.py), runtime, journal and cache.
+The Gateway forwards signed requests and serves the generated schema.
+
+## Context Boundary
+
+```yaml
+purpose: "Control mounted releases, snapshots, candidate evaluations and reviewed delivery."
+provides:
+  - RsiControl
+  - Service
+  - MountRuntime
+  - ReleaseStore
+  - MountedRegistry
+  - StrategyBotLease
+consumes:
+  - RunJournal
+  - BotPlatform
+  - ObjectStoragePlugin
+  - GenomePromotionServiceProtocol
+internal_dependencies:
+  - agentclaw.community.core.bot_genome
+  - agentclaw.community.core.bot_management.manifest_seam
+  - agentclaw.community.core.evolution_runs
+  - agentclaw.community.core.repository
+  - agentclaw.community.core.task_queue.types
+  - agentclaw.community.log
+  - agentclaw.community.plugin_api.agentswarm.bot
+  - agentclaw.community.plugin_api.object_storage
+```
+
+## Change impact
+
+A [logical strategy version](catalog.py) can select a new immutable release by
+conditional update. Runs freeze the release, inputs, repository or Bot revision
+and evaluation conditions at submission. Author code executes in the sandbox.
+[Appended evaluations](submissions.py) reuse the frozen candidate. [Reviews](review.py)
+bind exact paired evidence, which [delivery](delivery.py) verifies again.
+An execution Bot is distinct from the source identity and target Bot.
+[Lease reconciliation](strategy_bots.py) retries interrupted creation and cleanup
+under the scope lease. A deployment owns its template builder, credentials,
+evaluation notification destination and authorized repository scope.
+
+Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
+and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
+when changing persistence, dispatch or recovery.
