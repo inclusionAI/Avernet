@@ -183,6 +183,55 @@ def test_send_message_normalizes_transport_failure():
     assert isinstance(exc_info.value.__cause__, httpx.ConnectError)
 
 
+def test_send_message_wraps_wrapper_with_httpx_cause_as_transport_failure():
+    """Deployment send-hook wrapper re-raises transport failures as a type
+    that does not subclass httpx.HTTPError; the explicit cause chain still
+    links the real httpx error, so the dispatch leg keeps classifying the
+    call as a transport failure with the whole chain preserved."""
+
+    class HttpxCallingException(Exception):
+        pass
+
+    def h(req):
+        try:
+            raise httpx.ConnectTimeout("connect timed out", request=req)
+        except Exception as transport_exc:
+            raise HttpxCallingException("Error in httpx send hook") from transport_exc
+
+    with pytest.raises(OpenApiError, match="transport failed") as exc_info:
+        _run(
+            _adapter(h).send_message(
+                bot_id="bot9:ent1",
+                message="hi",
+                metadata={},
+            )
+        )
+
+    assert isinstance(exc_info.value.__cause__, HttpxCallingException)
+    assert isinstance(exc_info.value.__cause__.__cause__, httpx.ConnectTimeout)
+
+
+def test_send_message_reraises_wrapper_without_httpx_cause_unchanged():
+    """An exception without an httpx error on its cause chain is not a
+    declared transport failure: it propagates unchanged instead of being
+    broadly wrapped."""
+
+    class ForeignWrapper(Exception):
+        pass
+
+    def h(req):
+        raise ForeignWrapper("Error in httpx send hook")
+
+    with pytest.raises(ForeignWrapper, match="Error in httpx send hook"):
+        _run(
+            _adapter(h).send_message(
+                bot_id="bot9:ent1",
+                message="hi",
+                metadata={},
+            )
+        )
+
+
 def test_send_message_normalizes_non_json_response():
     def h(req):
         return httpx.Response(200, content=b"not-json")
