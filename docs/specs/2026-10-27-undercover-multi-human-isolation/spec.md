@@ -1,7 +1,7 @@
 # 多人类谁是卧底：上下文隔离
 
 Issue: [#2609](https://github.com/inclusionAI/Avernet/issues/2609)。Target: `oss-camp2026`。
-Status: 评审中（v0.5，2026-11-25：更正 §4.3 的 Group Context 可达性；v0.4 已按维护者 10/27 的评审意见修订）。
+Status: 评审中（v0.6，2026-12-20：按维护者 10/28 的评审意见补充 §7 玩家 Bot 全部出局后的投票入口与对应测试；v0.5 更正 §4.3 的 Group Context 可达性；v0.4 已按维护者 10/27 的评审意见修订）。
 配套文档：同目录 [`threat-model.md`](threat-model.md)（信道 C1～C15、泄露点 L1～L8、偷看者测试 T1～T12、证据 E1～E25）。
 
 **开发基线**：按 `oss-camp2026` 会同步 `dev` 来设计。本文依赖 `dev` 上已有的 Group Context 能力（#2538、#2900，后者为 `d163eb905`：add 成员校验、owners、collect_from 可选），实测核对到 `dev` @ `d48b2885c`（2026-10-27）。`oss-camp2026` 当前缺少 #2900，本文不为此维护长期兼容方案。
@@ -164,7 +164,7 @@ BCS 设计文档中"多个 HumanInput 必须显式串行"是第一版约束，�
   tally（主持人计票，= voteTallyNodeId）→ 公布 → 下一轮 / 终局
 ```
 
-`vote_start` 必须是存活的 Bot（BCS 要求唯一入口），因此每局至少 1 个 Bot，且投票发起时该 Bot 存活；本期通过限制 Bot 数下限保证，不实现替代入口。
+`vote_start` 是投票图的唯一入口（BCS 要求）。有存活玩家 Bot 时，由座位最靠前的存活 Bot 担任；**玩家 Bot 全部出局、但人类仍在场时，改由座位最靠前的已出局玩家 Bot 担任**——它仍是会话成员，只播报「投票预备确认」开场白，不投票，也不进入 `nodeActorMap` 和进度计数（`undercover.py` 的 `render_vote_yaml`，测试 `test_vote_starter_falls_back_to_an_eliminated_bot`）。本局没有任何玩家 Bot 时无法构造投票图（`NO_VOTE_STARTER`），因此每局至少 1 个 Bot。
 
 ## 8. 测试与验收
 
@@ -184,6 +184,7 @@ BCS 设计文档中"多个 HumanInput 必须显式串行"是第一版约束，�
 | T10 | B `get` A 的词条目返回 403；主持人拒绝空 `visible_to`；遇 conflict 中止；干扰条目不影响取词 | 通过（服务端） |
 | T11 | 人为注入一处泄露，测试能抓住 | 通过 |
 | T12 | 计票前 B 在参与者视角的会话历史中读不到 A 的词和票 | 通过（服务端；原型已验证）；`Full` 视图记录现状 |
+| T13 | 玩家 Bot 全部出局后，投票图仍可构造：`vote_start` 由已出局 Bot 担任，不投票、不计数 | 通过（`test_vote_starter_falls_back_to_an_eliminated_bot`） |
 T3、T9 中关于票面的验收使用同一轮投票对照两个视角。假设 A 已投票、B 尚未投票：
 - B 使用参与者视角时，副屏不请求 A 的投票详情，也不展示 A 投给了谁。等 `tally` 完成后恢复原有展示逻辑。
 - B 使用 `Full` 视角时，分别核对 `tally` 完成前后的请求与展示，两者都应与改动前一致。
@@ -215,6 +216,11 @@ profile 侧已知改动点：放开 `undercover.py` 的单人类限制（`len(hu
 - 按 `oss-camp2026` 会同步 `dev` 设计，标明依赖的 `dev` 版本。→ 文首
 - 保留默认 `Full` 视图，游戏展示过滤在参与者视角下生效。→ §6.3
 - Group Context 可用于私有发词；如有缺口在 issue 中提出。→ §4.3（未发现 BCS 缺口）
+
+2026-10-28 维护者意见（已落实到本版）：
+
+- §6.3 的票面隐藏只在参与者视角生效，保留 Full 视角原有行为。→ §6.3
+- 补齐玩家 Bot 全部出局后的投票编排，不能因缺少存活玩家 Bot 卡住，并补充测试。→ §7（已出局 Bot 担任 `vote_start`）、§8 T13
 
 ## 11. 待讨论
 
