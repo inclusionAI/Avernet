@@ -185,6 +185,14 @@ BCS 设计文档中"多个 HumanInput 必须显式串行"是第一版约束，�
 | T11 | 人为注入一处泄露，测试能抓住 | 通过 |
 | T12 | 计票前 B 在参与者视角的会话历史中读不到 A 的词和票 | 通过（服务端；原型已验证）；`Full` 视图记录现状 |
 | T13 | 玩家 Bot 全部出局后，投票图仍可构造：`vote_start` 由已出局 Bot 担任，不投票、不计数 | 通过（`test_vote_starter_falls_back_to_an_eliminated_bot`） |
+
+各格的自动化落点：
+
+- referee `tests/test_peeker_isolation.py`：T1/T2/T4/T5/T8/T10/T11/T13（含 T11 的负向注入：把词写进公开面板参数，断言必须失败）。
+- referee `tests/test_multi_human.py`：T2/T4/T5/T10 的定义侧与节点绑定、Bot instruction 只含自己的词。
+- BCS `cargo test -p bcs-collaboration-runtime --test multi_human_input --test runtime_progression`：pending 按身份过滤、替别人提交 Forbidden、参与者视角历史不含他人票面（T2/T6/T12），以及 T3 直接调接口可读的已知限制记录。
+- panel `npm run verify`（`focused.mjs` 等）：计票前 `withholdsVoteOutput` 隐藏票面、取词只认本人条目、两个独立查看者各自只读到自己的词（T3/T9/T10）。
+
 T3、T9 中关于票面的验收使用同一轮投票对照两个视角。假设 A 已投票、B 尚未投票：
 - B 使用参与者视角时，副屏不请求 A 的投票详情，也不展示 A 投给了谁。等 `tally` 完成后恢复原有展示逻辑。
 - B 使用 `Full` 视角时，分别核对 `tally` 完成前后的请求与展示，两者都应与改动前一致。
