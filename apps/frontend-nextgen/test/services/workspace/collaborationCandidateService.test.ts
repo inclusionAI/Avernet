@@ -119,6 +119,9 @@ describe('collaborationCandidateService', () => {
     expect(connections.listFriendConnections).toHaveBeenCalledWith({
       actor_type: 'bot',
       actor_id: 'actor-1:900003',
+      target_type: 'bot',
+      page: 1,
+      page_size: 50,
     });
     expect(bots.listBotMetadata).toHaveBeenCalledWith(
       { user_id: '900003', page: 1, page_size: 2 },
@@ -221,6 +224,9 @@ describe('collaborationCandidateService', () => {
     expect(connections.listFriendConnections).toHaveBeenCalledWith({
       actor_type: 'human',
       actor_id: '900003',
+      target_type: 'bot',
+      page: 1,
+      page_size: 100,
     });
     expect(bots.listBotMetadata).toHaveBeenCalledWith(
       { user_id: '900003', page: 1, page_size: 1 },
@@ -231,6 +237,79 @@ describe('collaborationCandidateService', () => {
       name: '蒜蓉粉丝虾',
       engine: 'OpenAI',
     });
+  });
+
+  it('listFriends loads the second page for the selected Bot and resolves only its collaboration details', async () => {
+    const peers = [
+      { type: 'bot', id: 'b1:owner' },
+      { type: 'bot', id: 'b2:owner' },
+      { type: 'human', id: '900008' },
+      { type: 'bot', id: 'z3:owner' },
+      { type: 'bot', id: 'z4:owner' },
+      { type: 'bot', id: 'z5:owner' },
+    ];
+    connections.listFriendConnections.mockImplementation(
+      async ({ target_type, page = 1, page_size = 20 }: friendConnectionController.ListFriendConnectionsParams) => {
+        const matches = peers.filter((actor) => !target_type || actor.type === target_type);
+        const items = matches.slice((page - 1) * page_size, page * page_size).map((actor) => ({ actor }));
+        return { code: 20000, data: { items, total: matches.length, page, page_size } };
+      },
+    );
+    bc.queryCollaborationBots.mockResolvedValue({ code: 20000, data: { items: [] } });
+
+    const res = await collaborationCandidateService.listFriends('bot:owner', {
+      offset: 2,
+      limit: 2,
+      detailSource: 'collaboration',
+    });
+
+    expect(connections.listFriendConnections).toHaveBeenCalledTimes(1);
+    expect(connections.listFriendConnections).toHaveBeenCalledWith({
+      actor_type: 'bot',
+      actor_id: 'bot:owner',
+      target_type: 'bot',
+      page: 2,
+      page_size: 2,
+    });
+    expect(bc.queryCollaborationBots).toHaveBeenCalledWith({ bot_ids: ['z3:owner', 'z4:owner'] });
+    expect(bots.listBotMetadata).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ ok: true, data: { total: 5, offset: 2, limit: 2, hasMore: true } });
+  });
+
+  it('listFriends stops on an empty final page without requesting details', async () => {
+    connections.listFriendConnections.mockResolvedValue({ code: 20000, data: { items: [], total: 40 } });
+
+    const res = await collaborationCandidateService.listFriends('human_900003', { offset: 40, limit: 20 });
+
+    expect(connections.listFriendConnections).toHaveBeenCalledWith({
+      actor_type: 'human',
+      actor_id: '900003',
+      target_type: 'bot',
+      page: 3,
+      page_size: 20,
+    });
+    expect(bots.listBotMetadata).not.toHaveBeenCalled();
+    expect(bc.queryCollaborationBots).not.toHaveBeenCalled();
+    expect(res).toEqual({ ok: true, data: { items: [], total: 40, offset: 40, limit: 20, hasMore: false } });
+  });
+
+  it('listFriends resolves an offset between pages before enriching metadata', async () => {
+    const items = ['b1', 'b2', 'b3'].map((id) => ({ actor: { type: 'bot', id } }));
+    connections.listFriendConnections
+      .mockResolvedValueOnce({ code: 20000, data: { items: items.slice(0, 2), total: 3 } })
+      .mockResolvedValueOnce({ code: 20000, data: { items: items.slice(2), total: 3 } });
+    bots.listBotMetadata.mockResolvedValue({ code: 200000, data: { items: [] } });
+
+    const res = await collaborationCandidateService.listFriends('human_900003', { offset: 1, limit: 2 });
+
+    expect(connections.listFriendConnections).toHaveBeenNthCalledWith(2, {
+      actor_type: 'human',
+      actor_id: '900003',
+      target_type: 'bot',
+      page: 2,
+      page_size: 2,
+    });
+    expect(res).toMatchObject({ ok: true, data: { items: [{ id: 'b2' }, { id: 'b3' }], hasMore: false } });
   });
 
   it('listFriends uses collaboration bot query for collaboration details', async () => {
