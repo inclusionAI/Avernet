@@ -198,7 +198,7 @@ async def get_publish_progress(
         ServicePublicationFacadeProtocol
     ),
 ) -> Envelope[dict[str, Any]]:
-    """Read-only batched publish progress for one service-Bot publication.
+    """Batched publish progress snapshot for one service-Bot publication.
 
     Returns the BaaS publish-workflow progress (overall progress, per-stage and
     per-batch device breakdown, failed/skipped devices). The response snapshot
