@@ -108,6 +108,7 @@ from agentclaw.community.core.service_bot.services.publish_flow.operation_runner
 from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     enqueue_destroy,
     enqueue_online_release,
+    enqueue_progress_poll,
     enqueue_verify_flow,
 )
 from agentclaw.community.core.task_queue.services.task_queue_service import (
@@ -443,6 +444,48 @@ class PublishFlowService(
         return self._describe_publish_status(
             publish_record, PublishStatus(publish_record.status)
         )
+
+    def latest_attempt_workflow(self, publish_id: int, stage, status) -> int | None:
+        """Latest deploy-attempt workflow id a progress view may fall back to.
+
+        Only the stage-lost statuses (FAILED/RELEASED) consult the operation
+        ledger; every other status returns ``None`` so the republish windows
+        whose stage refs :meth:`reset_failed_to_draft` deliberately cleared
+        keep raising 409 instead of displaying the old publish id. Deploy
+        kinds only (first_release/upgrade/rollback_deploy) — restart/scale
+        rows keep the deployed version and are not releases to display.
+        ``None`` also means the newest attempt has not acquired a BaaS
+        workflow id yet (the pre-issue PENDING window).
+        """
+        if status not in (PublishStatus.FAILED.value, PublishStatus.RELEASED.value):
+            return None
+        stage_value = stage.value if isinstance(stage, PublishStage) else str(stage)
+        deploy_kinds = {
+            PublishOperationKind.FIRST_RELEASE.value,
+            PublishOperationKind.UPGRADE.value,
+            PublishOperationKind.ROLLBACK_DEPLOY.value,
+        }
+        rows = [
+            row
+            for row in self._publish_operation_repo.list_by_publish_id(publish_id)
+            if row.id is not None
+            and row.baas_publish_id is not None
+            and row.stage == stage_value
+            and row.operation_kind in deploy_kinds
+        ]
+        if not rows:
+            return None
+        return max(rows, key=lambda row: row.id).baas_publish_id
+
+    def reenqueue_progress_poll(self, publish_id: int) -> None:
+        """Re-arm the durable progress poll for a parked record (self-heal).
+
+        A progress read on a record still parked in a ``*_PUB`` wait state whose
+        recorded workflow is already terminal re-enqueues the poll; the
+        handler's status gate keeps repeats no-ops and the CAS-guarded advance
+        stays with the existing engine.
+        """
+        enqueue_progress_poll(self._task_queue_service, publish_id=publish_id)
 
     def describe_publish(self, publish_id: int) -> PublishFlowResult:
         """Report the publish record's current status. Read-only.
