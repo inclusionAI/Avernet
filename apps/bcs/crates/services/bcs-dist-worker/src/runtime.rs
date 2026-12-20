@@ -525,9 +525,14 @@ impl WorkerRuntime {
                 .map(|(request, _, _)| request.clone())
                 .collect::<Vec<_>>()
         };
+        // Each claim is its own shard's CAS; only their overlap is bounded.
+        use futures::StreamExt;
+        let mut outcomes = futures::stream::iter(claims.into_iter().take(self.config.max_shards_per_tick))
+            .map(|request| self.issue_claim(request))
+            .buffer_unordered(self.config.ownership_concurrency);
         let mut failure = None;
-        for request in claims.into_iter().take(self.config.max_shards_per_tick) {
-            if let Err(error) = self.issue_claim(request).await {
+        while let Some(outcome) = outcomes.next().await {
+            if let Err(error) = outcome {
                 failure.get_or_insert(error);
             }
         }
