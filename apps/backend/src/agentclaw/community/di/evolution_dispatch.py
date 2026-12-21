@@ -99,7 +99,7 @@ class EvolutionDispatcher(LifecycleBase):
             if (
                 not write
                 or p["executor"] not in ("delegated", policy.legacy_executor)
-                or p["strategy"]["ref"] != policy.strategy
+                or not policy.matches_strategy(p["strategy"]["ref"])
                 or p["evaluator"]["ref"] != policy.evaluator
                 or p["evaluator"].get("image")
                 or p["bot_env"] != c.smoke_env

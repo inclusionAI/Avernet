@@ -24,9 +24,14 @@ class Delegation:
     callback_key: bytes = field(repr=False)
     legacy_executor: str = ""
 
+    def matches_strategy(self, ref: str) -> bool:
+        """The deployment approves an ID. The binding pins a registered version."""
+        name, _, version = ref.partition("@")
+        return name == self.strategy and bool(version) and "@" not in version
+
     def matches(self, binding: dict) -> bool:
         return (
-            binding["strategy"] == self.strategy
+            self.matches_strategy(binding["strategy"])
             or binding["evaluator"] == self.evaluator
             or binding["verification_profile"] == self.profile
         )
@@ -45,7 +50,7 @@ class Delegation:
 
     def pins(self, binding, releases, env, tenant):
         if (
-            binding["strategy"] != self.strategy
+            not self.matches_strategy(binding["strategy"])
             or binding["evaluator"] != self.evaluator
             or binding["verification_profile"] != self.profile
             or binding.get("mutation_scope") is not None
@@ -55,7 +60,7 @@ class Delegation:
         ):
             raise ValueError("invalid delegated binding")
         release = releases.lookup(
-            env, tenant, "strategy", *self.strategy.rsplit("@", 1)
+            env, tenant, "strategy", *binding["strategy"].split("@", 1)
         )
         if not release:
             raise ValueError("unapproved delegated release")
@@ -72,6 +77,6 @@ class Delegation:
             ):
                 raise ValueError("invalid delegated parameter")
         return PluginSelection(
-            PinnedRelease(self.strategy, pinned_image(release["runtime"]["image"])),
+            PinnedRelease(binding["strategy"], pinned_image(release["runtime"]["image"])),
             PinnedRelease(self.evaluator, ""),
         ).to_pin_dict()

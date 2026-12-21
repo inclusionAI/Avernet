@@ -58,13 +58,13 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     if scenario == "other":
         policy = replace(
             policy,
-            strategy="examples/external@3.0.0",
+            strategy="examples/external",
             evaluator="examples/check@1.0.0",
             profile="external@1",
             genes=("persona/IDENTITY.md",),
             max_seconds=600,
         )
-    name, version = policy.strategy.split("@")
+    name, version = policy.strategy, "3.0.0"
     config = EvolutionControlConfig(
         publisher_token_sha256=hashlib.sha256(TOKEN.encode()).hexdigest(),
         publisher_tenant=DEFAULT_AVERNET_TENANT,
@@ -119,11 +119,19 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
             **kw,
         )
 
-    assert call("GET", "/strategies").json()["data"]["strategies"][0]["id"] == name
+    older = manifest.model_copy(update={"version": "2.1.2"})
+    old_image = image[:-1] + "d"
+    assert client.post(
+        PUBLISH, headers=AUTH, json=descriptor(older, old_image, "c" * 40)
+    ).status_code == 201
+    items = call("GET", "/strategies").json()["data"]["strategies"]
+    assert {f"{item['id']}@{item['version']}" for item in items if item["enabled"]} == {
+        manifest.ref, older.ref,
+    }
     assert not call("GET", "/evaluators").json()["data"]["evaluators"]
     binding = dict(
         id="ce",
-        strategy=policy.strategy,
+        strategy=manifest.ref,
         evaluator=policy.evaluator,
         verification_profile=policy.profile,
         allowed_genes=list(policy.genes),
@@ -140,6 +148,8 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
         {"params": {"goal": "hello", "operator": "other"}},
         {"params": {"goal": "hello", "max_rounds": 2}},
         {"evaluator": "other@1"},
+        {"strategy": f"{name}-other@{version}"},
+        {"strategy": f"{name}@9.9.9"},
     ):
         assert (
             call("PUT", "/bindings", json={"bindings": [binding | bad]}).status_code
@@ -200,7 +210,7 @@ def test_native(world, app_with_testing_modules, monkeypatch, scenario):
     class Provider:
         def delegated_task_id(self, job):
             assert job["space"] == "42"
-            assert job["ref"] == policy.strategy
+            assert job["ref"] == manifest.ref
             assert job["params"] == binding["params"]
             assert "task_id" not in job
             return "opaque-task"

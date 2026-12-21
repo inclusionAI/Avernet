@@ -32,6 +32,7 @@ export function RsiRunDetails({
   act: (action: () => Promise<void>) => Promise<void>;
   busy: boolean;
 }) {
+  const nativeBench = selected.evaluator === 'clawevolve/native-bench@1.0.0';
   const [strategyOutput, setStrategyOutput] = useState<RsiStrategyOutput | null>(null);
   useEffect(() => {
     let active = true;
@@ -53,8 +54,8 @@ export function RsiRunDetails({
       {selected.scores && <p className="text-sm">父版本评分：{selected.scores.parent ?? '待评测'}；候选评分：{selected.scores.candidate ?? '待评测'}。评测只生成候选，不修改 active。</p>}
       <RsiStrategyOutputPanel output={strategyOutput} />
       {selected.summary ? (
-        <details open={selected.strategy.startsWith('clawevolve/bot-evolution@')}>
-          <summary className="cursor-pointer text-xs text-muted-foreground">{selected.strategy.startsWith('clawevolve/bot-evolution@') ? 'ClawEvolve 原生任务' : '评测判定'}</summary>
+        <details open={nativeBench}>
+          <summary className="cursor-pointer text-xs text-muted-foreground">{nativeBench ? 'ClawEvolve 原生任务' : '评测判定'}</summary>
           <pre className="overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-2 text-xs">
             {pretty(selected.summary)}
           </pre>
