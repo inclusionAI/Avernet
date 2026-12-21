@@ -649,14 +649,8 @@ async fn apply_sqlite_migration_body(
             db.transaction(steps).await?;
             Ok(())
         }
-        // Reserve an independent unique slot for the dedicated bot-policy
-        // profile. The whole body is one transaction: the guard SELECT returns
-        // NULL (a u64 decode failure) when a row already owns the reserved
-        // `bot_policy` name, which rolls back before any DDL. Once the index
-        // swap commits the new shape admits one default, one `bot_policy` and
-        // one other non-default profile per Bot/env. If the version row is not
-        // written after a completed body, retrying the same index swap
-        // converges and keeps the published index name.
+        // Refuse a reserved-name collision before DDL. Creating the new
+        // name-based key also fails atomically on duplicate legacy names.
         51 => {
             let mut steps = vec![DbTransactionStep::Query(
                 DbStatement::new(

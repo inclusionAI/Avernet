@@ -103,6 +103,7 @@ impl MemoryPermissionProfileStore {
         profiles.iter().find(|profile| {
             profile.bot_id == bot_id
                 && profile.env == env
+                && profile.name == "default"
                 && profile.is_default
                 && profile.status == ProfileStatus::Active
         })

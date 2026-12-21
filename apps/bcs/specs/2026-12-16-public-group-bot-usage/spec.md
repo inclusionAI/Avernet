@@ -187,9 +187,9 @@ BCS 按**变更前的群状态和本次操作**选择待检查的 Bot，不能�
 ## 7. 交付边界与发布顺序
 
 1. **先解决 Profile 共存。** [MySQL](../../migrations/mysql/014_edge_permission.sql) 和 [SQLite](../../crates/services/bcs-db-migrations/src/migrations/schema.rs) 的 `uk_profile_bot_env_default` 均只允许同一 Bot 在同一环境有一个生效的非默认 Profile。[已有用例](../../crates/services/bcs-edge-permission-store/tests/support/directed_management_cases.rs)覆盖了非默认模板。升级前核对保留名 `bot_policy` 是否已被占用；若冲突，停止升级并报告，不得将既有模板解释为策略、改名或覆盖。
-2. **增量调整唯一约束。** 按[迁移规则](../../AGENTS.md)分别追加迁移，不改已有编号、内容或校验和。隔离策略与运行时模板的唯一约束：每个环境和 Bot 最多一个生效默认模板、一个生效 `bot_policy`，保持其他运行时模板既有约束。不能简单把 `name` 加入唯一键而允许多个不同名称的默认模板。验证完整迁移链与已有数据升级；不增加 Bot、Group、成员或 Session 字段，不从历史群关系推断授权。
+2. **按模板名称唯一。** [MySQL 054 和 SQLite 051](../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051) 使用 `UK(bot_id, env, name, status)`，不加生成列或 `CHECK`。不同名称可共存，同名同状态不得重复，`is_default` 不参与唯一性。应用只将 `name='default' AND is_default=1 AND status='active'` 的记录当作生效默认模板。若存量同名同状态记录冲突，停止升级，不自动合并或覆盖。不增加 Bot、Group、成员或 Session 字段，不从历史群关系推断授权。
 3. **回填后再切换。** MySQL 在停写窗口用 `bcs-admin bot-policy backfill` 按环境回填。SQLite 在[启动迁移](../../crates/bootstrap/bcs/src/server/server_infrastructure.rs)完成后、服务接流量前自动执行相同的补缺和复核，即使迁移已记录也要覆盖上次回填中断的情况。每批最多 100 个存活实体 Bot，已有值不变；缺失与非法都为零才可切换，失败停止启动或切换，修复后重跑。Memory 在挂载有效注册前补齐。不得依赖用户打开设置或在请求热路径扫描全库。
 4. **接口发布。** 按 [Gateway Schema 规则](../../../gateway/configs/schemas/README.md)同步独立 Policy 和 Group 契约产物，再开放 [Frontend Nextgen](../../../frontend-nextgen/README.md) 控件。不向不兼容节点开放接口，不依赖 Backend 发布或审批配置。
 5. **回退。** 一旦启用 Policy 写入（包括回填、启动补缺或注册初始化），不支持直接回退到不认识 `bot_policy` 的旧版本。关闭前端入口或暂停新准入不能替代兼容性。只允许回退到能保留策略及其索引、正确处理注册和注销、隔离运行时权限并执行新准入规则的版本；否则保持维护状态并前向修复。恢复前重验完整性和显式关闭值。
 
-**交付状态：** 本地代码、迁移、契约产物和本地验收记录已交付（[verification.md](verification.md)）。MySQL 专项门禁因缺少隔离数据库未验证；真实 Gateway/Frontend 双用户联调未运行；兼容回退未演练。合并、宿主集成和部署均未发生，推送/发布/生产操作需另行授权。
+**交付状态：** PR #5458 的本地验证见 [verification.md](verification.md)，其中 §12 记录按名称唯一后的 MySQL、SQLite 迁移验证。真实 Gateway/Frontend 双用户联调、兼容回退和生产部署不在本次验证范围内。

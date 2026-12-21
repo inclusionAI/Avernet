@@ -101,7 +101,7 @@ impl DbPermissionProfileStore {
         "SELECT id, bot_id, env, name, description, rules_template, \
                 revision, digest, is_default, status, created_by, updated_by \
          FROM permission_profiles \
-         WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active' LIMIT 1";
+         WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active' LIMIT 1";
 }
 
 #[async_trait]

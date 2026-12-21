@@ -6,6 +6,8 @@ owner: BCS bot collaboration and edge permission
 
 # 公开群 Bot 使用授权验收记录
 
+> §1–11 保留 2026-12-18 的候选版本记录。PR #5458 后续改为按名称唯一，旧槽位设计和当时的 MySQL 验证状态由文末 §12 更新。
+
 本记录只陈述本机隔离环境实际执行的结果。`通过` 指对应命令或用例真实运行并通过；
 `未验证` 指环境缺失或未执行，不能以跳过、模拟或代码阅读代替。MySQL 专项门禁在本环境
 没有隔离数据库，因此没有运行；真实 Gateway/Frontend 双用户联调同样没有运行。
@@ -247,3 +249,11 @@ left == right`、`expect_err` 或语句形状断言），绿灯为同命令复�
 | MySQL | 未运行（无隔离 `BCS_TEST_MYSQL_URL`） |
 | Gateway | pytest + ASGI 模拟上游 |
 | Frontend | Jest（node/jsdom），mock 后端 |
+
+## 12. 2026-12-21：按名称唯一（PR #5458）
+
+[MySQL 054 与 SQLite 051](../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051) 改为 `UK(bot_id, env, name, status)`，不加生成列或 `CHECK`。此项替代 §2 中的旧生成列方案及 AC-15、AC-18 的索引验证记录。
+
+- SQLite：全新库、050 升级、重复启动、保留名冲突、同名记录回滚均通过。名称不同的 `reader`、`writer`、`default` 和 `bot_policy` 可共存；即使另一名称带 `is_default=1`，默认模板查询也不选它。
+- 独立 MySQL 8.4.6：`full_mysql_migration_chain_applies_and_preserves_history` 四阶段通过。另以 014 建表并应用 054，验证索引列序、两种状态共存、同名同状态冲突，以及升级遇重复数据时保留旧索引与所有记录。
+- 受影响的九个 BCS 包 `cargo nextest` 通过 1,615 项、跳过 17 项；好友、公开群和迁移集成测试另通过 84 项。未连接业务数据库，未验证 OceanBase、`permission_profiles` 实时锁序或兼容回退。

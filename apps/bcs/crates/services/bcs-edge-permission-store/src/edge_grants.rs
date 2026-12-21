@@ -344,7 +344,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             "SELECT g.id, g.env, g.from_id, g.to_id, g.grant_ref_id FROM edge_grants g \
              JOIN permission_profiles p ON p.id = g.grant_ref_id \
                AND p.bot_id = g.to_id AND p.env = g.env \
-               AND p.is_default = 1 AND p.status = 'active' \
+               AND p.name = 'default' AND p.is_default = 1 AND p.status = 'active' \
              WHERE g.env = ? AND g.status = 'approved' \
                AND g.grant_kind = 'permission_profile' \
                AND ((g.from_id = ? AND g.to_id = ?) OR (g.from_id = ? AND g.to_id = ?)) \
@@ -415,7 +415,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 "get_default_profile_id",
                 DbStatement::with_params(
                     "SELECT id FROM permission_profiles \
-                     WHERE bot_id = ? AND env = ? AND is_default = 1 \
+                     WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 \
                        AND status = 'active' LIMIT 1",
                     vec![DbValue::from(bot_id), DbValue::from(env)],
                 ),

@@ -94,7 +94,7 @@ async fn sqlite_fixture() -> Arc<dyn DbPlugin> {
             created_by VARCHAR(128) NOT NULL, updated_by VARCHAR(128), \
             gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
             gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-            UNIQUE (bot_id, env, is_default, status))",
+            UNIQUE (bot_id, env, name, status))",
     ] {
         inner.execute(DbStatement::new(statement)).await.unwrap();
     }

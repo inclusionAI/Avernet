@@ -377,58 +377,63 @@ read/write failure propagation on Memory and SQLite. The
 migration; validate the two update paths on the target OceanBase version and
 confirm their SQL no longer compares JSON.
 
-## Bot policy permission profile slot (MySQL 054 / SQLite 051)
+## Permission profile name key (MySQL 054 / SQLite 051)
 
 | Version | File | Purpose |
 | --- | --- | --- |
-| 054 | `mysql/054_bot_policy_profile.sql` | Swap the profile unique key to admit a separate non-default `bot_policy` slot |
-| 051 | `sqlite/051_bot_policy_profile.sql` | Same key shape for SQLite (expression index) |
+| 054 | `mysql/054_bot_policy_profile.sql` | Replace the profile unique key in one ALTER |
+| 051 | `sqlite/051_bot_policy_profile.sql` | Replace the active-only index in one transaction |
 
-A Bot/env may now hold three active profiles at most: one `is_default=1`
-profile, one non-default profile named exactly `bot_policy`, and one other
-non-default profile. The published index name `uk_profile_bot_env_default` is
-kept. MySQL adds the virtual generated column `bot_policy_slot` and makes it
-the fifth unique-key column; the column is computed by the database and is
-never supplied by business INSERTs or serialized into JSON. SQLite expresses
-the same slot with a `CASE` expression inside a partial unique index. The DDL
-swap itself needs no data backfill; the separate initialization of missing
-`bot_policy` rows is described below.
+Both dialects keep `uk_profile_bot_env_default` but key it on
+`(bot_id, env, name, status)`. A Bot can have `default`, `bot_policy`, `reader`
+and `writer` active at once. The same name can have an active and a deleted
+row, but not two rows of either status. `is_default` is neither part of the
+key nor constrained by a `CHECK`. BCS identifies the active default by **both**
+`name='default'` and `is_default=1`. No column or data is added by this DDL.
 
 **The MySQL ALTER must run in a write-stop window.** It swaps the unique key
 in one atomic `ALTER TABLE`; do not run it while older writers still insert
 profiles. `bcs-admin migrate --apply` guards the version: it executes the ALTER
-only when the live table has the complete pre-054 shape (4-column unique key,
-no `bot_policy_slot`), records the version without replaying DDL when the
-complete post-054 shape is already present, and refuses a half-applied shape or
-a reserved-name conflict. A version already recorded goes through the ordinary
-checksum validation.
+only when the live table has the complete pre-054 key, records the version
+without replaying DDL when the post-054 key is already present, and refuses
+an unexpected key or a reserved-name conflict. A version already recorded
+goes through the ordinary checksum validation.
 
 External executors of `bcs-admin migrate --emit-sql` must run these checks
-before importing the emitted SQL. **Stop if the first query returns any row**;
-a pre-existing `bot_policy` profile name must be resolved first, and the
-existing template must never be imported blindly:
+before importing the emitted SQL on a pre-054 database. **Stop if either of
+the first two queries returns a row.** Existing templates must not be
+reinterpreted as policies or automatically merged. Use the column's collation
+for this check because it also governs uniqueness.
 
 ```sql
-SELECT id FROM permission_profiles
-WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1;
-SELECT index_name, non_unique, seq_in_index, column_name FROM information_schema.statistics
+SELECT id FROM permission_profiles WHERE name='bot_policy' LIMIT 1;
+SELECT bot_id, env, name, status, COUNT(*) FROM permission_profiles
+GROUP BY bot_id, env, name, status HAVING COUNT(*) > 1 LIMIT 1;
+SELECT index_name, non_unique, seq_in_index, column_name, sub_part FROM information_schema.statistics
 WHERE table_schema=DATABASE() AND table_name='permission_profiles'
   AND index_name='uk_profile_bot_env_default' ORDER BY seq_in_index;
 ```
 
-The second query must return exactly `bot_id`, `env`, `is_default`, `status`
-(all `non_unique=0`) for a pre-054 table, or the same four plus
-`bot_policy_slot` for a completed table. Anything else is a half-applied shape:
-do not import the ALTER; reconcile the index manually and record the version
-with the file checksum.
+The last query must return exactly `bot_id`, `env`, `is_default`, `status`
+before 054 or `bot_id`, `env`, `name`, `status` afterwards, all with
+`non_unique=0` and `sub_part IS NULL`. Stop on any other shape. Do not replay
+the ALTER against a completed key.
 
 SQLite startup applies 051 automatically after 050. The migration body runs in
 one transaction: a guard `SELECT` rejects a pre-existing reserved-name row
 before the `DROP INDEX`/`CREATE UNIQUE INDEX` pair, and a failed body leaves
 the old index and all rows in place with no version-51 history record. If the
 body completes but the version row is not written, retrying the same index swap
-converges. Historical migration bodies and checksums are frozen; only the new
-version is registered.
+converges. Duplicate names in the same status (including deleted history)
+abort the swap on either dialect; resolve them before retrying.
+
+**PR #5458 draft compatibility.** Only this PR's MySQL 054 and SQLite 051
+changed from the earlier slot design (commit `c69afc3c64`). Databases through
+MySQL 053 / SQLite 050 upgrade normally. Check migration history, not just
+profile data. If the earlier draft is recorded, do not replay this version or
+edit the checksum: recreate disposable test databases. For retained data stop
+the rollout, restore the pre-draft snapshot if no writes would be lost, or
+use a separately reviewed forward migration preserving the original history.
 
 Verification: the ordinary `bcs-db-migrations` suite covers the fresh, upgrade,
 reserved-name-conflict and idempotent-replay paths on SQLite. The

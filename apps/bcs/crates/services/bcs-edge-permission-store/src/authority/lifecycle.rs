@@ -219,7 +219,7 @@ pub fn default_profile_guard_statement(
         &format!(
             "SELECT id FROM permission_profiles \
              WHERE bot_id = ? AND env = ? \
-               AND is_default = 1 AND status = 'active' LIMIT 1{}",
+               AND name = 'default' AND is_default = 1 AND status = 'active' LIMIT 1{}",
             match flavor {
                 // MySQL returns the row under the transaction's
                 // ownership; SQLite is single-writer. No lock suffix

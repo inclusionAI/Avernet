@@ -180,58 +180,23 @@ pub async fn bot_policy_core_service_contract_tests(core: &dyn BotPolicyCoreServ
 - Create: `migrations/mysql/054_bot_policy_profile.sql`、`migrations/sqlite/051_bot_policy_profile.sql`、`S/bcs-db-migrations/src/migrations/bot_policy_tests.rs`、`M/src/migrate/bot_policy.rs`。
 - Modify: `S/bcs-db-migrations/src/lib.rs`（清单、分派、checksum、测试模块）、`M/src/migrate.rs`（`apply_mysql_migration`）、`migrations/README.md`。
 - Test: `S/bcs-db-migrations/src/migrations/{tests,tests/bot_provider_storage,auth_session_version_migration_tests,catalog_labels_tests,collaboration_checkpoint_tests}.rs`、`M/src/{migrate_mysql_chain_tests,migrate_human_input_index_tests,migrate_retire_chain_contract}.rs`。
-**Interfaces:** 消费原 `uk_profile_bot_env_default` 和迁移历史；产出 `bot_policy_profile` 版本、保留名校验与唯一槽位。不是为每个模板名增加一个可写槽位。历史 DDL 及嵌入 Rust 的 SQLite 旧迁移均冻结。
-- [ ] **2.1 红灯：** 用 `#[cfg(test)] #[path="migrations/bot_policy_tests.rs"] mod bot_policy_tests;` 挂载。新测试先跑至 SQLite 49，保留默认和自定义记录再升级；再测全新库、预占名称冲突、二次启动、历史 checksum。冲突用独立库，断言迁移失败、索引及数据保持且没有 50 的成功记录。
-```rust
-use super::*;
-#[tokio::test]
-async fn bot_policy_has_its_own_slot() -> DbResult<()> {
-    let db = bcs_db_local::LocalSqliteDbPlugin::new()?;
-    run_sqlite_bootstrap_tables(&db).await?;
-    for m in SQLITE_VERSIONED_MIGRATIONS.iter().filter(|m| m.version <= 49) {
-        apply_sqlite_migration(&db, m).await?;
-    }
-    let add = |name: &str, default: i64| DbStatement::with_params(
-        "INSERT INTO permission_profiles(bot_id,env,name,rules_template,digest,is_default,created_by) VALUES('b','dev',?,'{}','d',?,'test')",
-        vec![name.into(), default.into()]);
-    db.execute(add("default",1)).await?; db.execute(add("custom",0)).await?;
-    run_sqlite_migrations(&db).await?;
-    db.execute(add("bot_policy",0)).await?;
-    assert!(db.execute(add("bot_policy",0)).await.is_err());
-    assert!(db.execute(add("other-default",1)).await.is_err());
-    assert!(db.execute(add("other-custom",0)).await.is_err());
-    run_sqlite_migrations(&db).await?;
-    assert_eq!(db.query(DbStatement::new("SELECT id FROM permission_profiles")).await?.len(),3);
-    Ok(())
-}
-```
-- [ ] **2.2** `cargo test -p bcs-db-migrations bot_policy_has_its_own_slot`，预期第三条 INSERT 被旧唯一索引拒绝。MySQL 先在 `mysql_v20_prefix_upgrade_reports_the_complete_pending_tail` 断言 `Some(53)`、`21..=53`、`applied_versions=33` 和新文件名，运行 `cargo test -p bcs-admin mysql_v20_prefix_upgrade_reports_the_complete_pending_tail`，预期仍为 52。
+**Interfaces:** 2026-12-21 按 [spec §7](spec.md#7-交付边界与发布顺序) 将本 PR 的独立策略槽位方案改为按名称和状态唯一，保留原索引名 `uk_profile_bot_env_default`。旧草稿的处理见[迁移说明](../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051)。
+- [ ] **2.1 红灯：** [SQLite 迁移测试](../../crates/services/bcs-db-migrations/src/migrations/bot_policy_tests.rs) 从 050 保留 `default`、`reader` 升级，验证 `writer` 和 `bot_policy` 可并存，改变标志不能绕过同名唯一性。覆盖新库、保留名冲突、旧库同名冲突回滚、重复启动与历史 checksum。
+- [ ] **2.2** 默认模板读取、好友关联和注册守卫同时匹配 `name='default'` 和 `is_default=1`，其他名称即使带默认标志也不是默认模板。
 - [ ] **2.3** SQLite 在 **51 未记录时** 执行事务：先用带 `with_transaction_u64_columns(["ok"])` 的单行 `SELECT CASE WHEN EXISTS (SELECT 1 FROM permission_profiles WHERE name='bot_policy') THEN NULL ELSE 1 END AS ok` 拒绝存量保留名，再用 `bcs_db_api::split_sql_statements` 加入下列 DDL。注册 `SqliteMigration { version:51, name:"bot_policy_profile" }`，checksum 按 49 分支增加 `include_bytes!("../../../../migrations/sqlite/051_bot_policy_profile.sql")`。不改 `schema.rs` 旧初始化；保留原索引名，事务完成但历史未写时，未开放新写入，重做索引可收敛。
 ```sql
 DROP INDEX IF EXISTS uk_profile_bot_env_default;
-CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(
-  bot_id, env, is_default, CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END
-) WHERE status='active';
+CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(bot_id, env, name, status);
 ```
-- [ ] **2.4** MySQL 用一个 ALTER 原子交换索引，保留现有 `status` 维度，不给 `is_default=1` 开第二个槽位。`bot_policy_slot` 只作生成列，不进入业务 INSERT 或 JSON。检查已有 `SELECT *` 按列名解码。在停写窗口执行，库中保留名检查和生成表达式采用同一字节比较。
+- [ ] **2.4** MySQL 在停写窗口用一个 ALTER 交换索引，不加生成列或 `CHECK`。保留名预检与唯一索引采用相同的列排序规则。
 ```sql
 ALTER TABLE permission_profiles
   DROP INDEX uk_profile_bot_env_default,
-  ADD COLUMN bot_policy_slot TINYINT GENERATED ALWAYS AS
-    (CASE WHEN is_default=0 AND CAST(name AS BINARY)=CAST('bot_policy' AS BINARY)
-          THEN 1 ELSE 0 END) VIRTUAL,
-  ADD UNIQUE KEY uk_profile_bot_env_default(bot_id,env,is_default,status,bot_policy_slot);
+  ADD UNIQUE KEY uk_profile_bot_env_default (bot_id, env, name, status);
 ```
-- [ ] **2.5** `M/src/migrate/bot_policy.rs` 新增 `pub(super) async fn needs_ddl(db: &dyn DbPlugin) -> anyhow::Result<bool>`。在 `apply_mysql_migration` 仅为这个新版本调用。执行前查 `information_schema.columns` 和 `statistics` 的当前库、表、生成列类型/表达式、唯一性与索引顺序，检查保留名称；只有完整旧形态执行 DDL，完整目标形态且无版本记录时只走原有历史写入，半成品或名称冲突报错。已记录版本走原 checksum 机制，不误拒正常策略。`--emit-sql` 的外部执行者也须先跑以下检查；在 `migrations/README.md` 写明第一条查询返回非空停止，禁止直接导入现有模板。`migrate.rs` 只添加模块与调用，保持 ≤1,000 行。
-```sql
-SELECT id FROM permission_profiles
-WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1;
-SELECT index_name, non_unique, seq_in_index, column_name FROM information_schema.statistics
-WHERE table_schema=DATABASE() AND table_name='permission_profiles'
-  AND index_name='uk_profile_bot_env_default' ORDER BY seq_in_index;
-```
-- [ ] **2.6** 两份 SQLite 枚举追加 `(50, "bot_policy_profile", "sqlite")`（按原类型转 String），pending 数量为 50，升级范围 `30..=50`。`tests.rs` 已 998 行，新增用例只放新文件。更新其他尾号断言和 MySQL `1..=53`、`mysql[52]`、全链 53、从 050 补尾 3（含 `verify_cleanup` 参数）；退休用例 SQLite `tail_applied=3`、`history_tail=2`，逐条检查 49、50，不删掉 49 的断言。保留 MySQL 指定 `--to 50` 历史断言。
-- [ ] **2.7 绿灯：** `cargo test -p bcs-db-migrations && cargo test -p bcs-admin migrate`，应发现新用例且离线用例通过。真实 MySQL 验收按 T11，未跑不得称全链通过。提交 `feat(bcs): reserve a separate non-default bot policy slot`。
+- [ ] **2.5** `M/src/migrate/bot_policy.rs` 的 `needs_ddl` 校验唯一性、整列和列序。只对完整旧索引执行 DDL，完整新索引只补记版本，未知形态或保留名冲突报错。已记录版本正常校验 checksum。外部执行者按迁移说明预检。
+- [ ] **2.6** 校验 SQLite 051 和 MySQL 054 的迁移清单、旧库升级与全链历史；从 MySQL 050 补尾 4 项，保留 `--to 50` 的历史断言。
+- [ ] **2.7 绿灯：** `cargo test -p bcs-db-migrations && cargo test -p bcs-admin migrate`，应发现新用例且离线用例通过。真实 MySQL 验收按 T11，未跑不得称全链通过。
 
 ### Task 3: 禁止策略被当作运行时模板使用
 **Files:**

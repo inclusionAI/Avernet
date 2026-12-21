@@ -32,6 +32,12 @@
 
 ## Bot policy profile
 
+The [unique key](../../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051)
+is `(bot_id, env, name, status)`. Default-profile reads, friend joins and
+registration guards require `name='default'` and `is_default=1` on the active
+row. A flag on another named template cannot select it as the default. The
+policy and multiple differently named runtime templates can coexist.
+
 `DbBotPolicyStore` (`bot_policy.rs`) implements the dedicated `bot_policy`
 profile port for one constructor-bound environment. `facts` is one
 parameterized batch read over live entity Bots (`actor_kind='bot'`,

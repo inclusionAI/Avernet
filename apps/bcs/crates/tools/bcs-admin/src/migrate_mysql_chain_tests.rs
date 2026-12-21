@@ -363,7 +363,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
         // The retirement predecessor stops at 050, so this apply records the
         // 051 ETL cleanup, the 052 checkpoint version, the 053 chat dist
-        // sessions and the 054 bot policy slot.
+        // sessions and the 054 profile name key.
         etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 4, async {
             let report = apply_mysql_migrations(&args, global).await?;
             assert!(report.contains("applied_versions=4\npending_versions=0"), "{report}");

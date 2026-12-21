@@ -50,27 +50,20 @@ pub async fn verify_no_etl_views(db: &dyn DbPlugin, flavor: DbSqlFlavor) -> Resu
     Ok(())
 }
 
-async fn retained_rows(db: &dyn DbPlugin, before_mysql_054: bool) -> Result<Vec<Vec<bcs_db_api::DbRow>>> {
+async fn retained_rows(db: &dyn DbPlugin) -> Result<Vec<Vec<bcs_db_api::DbRow>>> {
     let mut rows = Vec::new();
     for table in ["edge_grants", "permission_profiles", "permission_requests", "bcs_actor_relations", "unrelated_backup_view"] {
-        // The MySQL tail also applies 054. All retained profiles must have
-        // slot zero. Compare every original column AND the new generated value.
-        let projection = if before_mysql_054 && table == "permission_profiles" {
-            "*, 0 AS bot_policy_slot"
-        } else {
-            "*"
-        };
-        rows.push(db.query(DbStatement::new(format!("SELECT {projection} FROM `{table}` ORDER BY 1"))).await?);
+        rows.push(db.query(DbStatement::new(format!("SELECT * FROM `{table}` ORDER BY 1"))).await?);
     }
     Ok(rows)
 }
 
-async fn interrupt_cleanup(db: &dyn DbPlugin, flavor: DbSqlFlavor) -> Result<Vec<Vec<bcs_db_api::DbRow>>> {
+async fn interrupt_cleanup(db: &dyn DbPlugin) -> Result<Vec<Vec<bcs_db_api::DbRow>>> {
     assert!(db.query(DbStatement::new("SELECT * FROM v_bcs_friend_requests_latest")).await.is_err());
     for view in ["v_ac_bot_map", "v_ac_bot_friend_latest"] {
         db.query(DbStatement::new(format!("SELECT * FROM `{view}`"))).await?;
     }
-    let retained = retained_rows(db, flavor == DbSqlFlavor::Mysql).await?;
+    let retained = retained_rows(db).await?;
     db.execute(DbStatement::new(cleanup_sql()[0].clone())).await?;
     Ok(retained)
 }
@@ -85,7 +78,7 @@ async fn verify_replay(db: &dyn DbPlugin, retained: Vec<Vec<bcs_db_api::DbRow>>)
         for name in VIEWS {
             assert!(db.query(DbStatement::new(format!("SELECT * FROM `{name}`"))).await.is_err());
         }
-        assert_eq!(retained_rows(db, false).await?, retained);
+        assert_eq!(retained_rows(db).await?, retained);
     }
     db.execute(DbStatement::new("DROP VIEW unrelated_backup_view")).await?;
     Ok(())
@@ -100,7 +93,7 @@ pub async fn verify_cleanup(
     apply: impl Future<Output = Result<()>>,
 ) -> Result<()> {
     let before = history(db).await?;
-    let retained = interrupt_cleanup(db, flavor).await?;
+    let retained = interrupt_cleanup(db).await?;
     assert_eq!(history(db).await?, before, "an interrupted DROP must not record success");
     apply.await?;
     verify_no_etl_views(db, flavor).await?;

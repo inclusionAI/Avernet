@@ -1,4 +1,4 @@
-//! MySQL verification for the dedicated `bot_policy` slot (plan Task 11.6/11.7).
+//! MySQL verification for the `bot_policy` profile (plan Task 11.6/11.7).
 //!
 //! The ordinary suite runs the shared storage and admission cases on migrated
 //! SQLite. Only the exclusive MySQL chain exercises the MySQL DDL pre-check,
@@ -55,7 +55,7 @@ async fn cleanup(db: &dyn DbPlugin) -> Result<()> {
 /// 11.6 — T2/T1/T8 coexistence, uniqueness and TEXT integrity.
 async fn verify_schema_contract(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
     insert_bot(db.as_ref(), "coexist-bot", "protected").await;
-    for (name, is_default) in [("default", 1), ("reader", 0), ("bot_policy", 0)] {
+    for (name, is_default) in [("default", 1), ("reader", 0), ("writer", 0), ("bot_policy", 0)] {
         db.execute(DbStatement::with_params(
             "INSERT INTO permission_profiles \
                (bot_id,env,name,is_default,status,rules_template,revision,digest,created_by,updated_by) \
@@ -68,7 +68,7 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> R
             ],
         ))
         .await
-        .with_context(|| format!("insert T2 {name} slot"))?;
+        .with_context(|| format!("insert profile {name}"))?;
     }
     let rows = db
         .query(DbStatement::with_params(
@@ -76,10 +76,10 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> R
             vec![DbValue::from(ENV), DbValue::from("coexist-bot")],
         ))
         .await?;
-    assert_eq!(db_get_column::<i64>(&rows[0], "n")?, 3, "default/custom/policy coexist");
+    assert_eq!(db_get_column::<i64>(&rows[0], "n")?, 4, "default, custom profiles and policy coexist");
 
-    // Every duplicate shape is rejected by the real 054 unique key.
-    for (name, is_default) in [("bot_policy", 0), ("reader", 0), ("default", 1)] {
+    // Changing is_default does not make an existing name available.
+    for (name, is_default) in [("bot_policy", 0), ("reader", 1), ("default", 0)] {
         let error = db
             .execute(DbStatement::with_params(
                 "INSERT INTO permission_profiles \
@@ -93,7 +93,7 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> R
                 ],
             ))
             .await
-            .expect_err("duplicate profile slot must be rejected");
+            .expect_err("duplicate profile name must be rejected");
         assert!(error.is_duplicate_key(), "{name}: expected duplicate-key, got {error}");
     }
 
@@ -121,8 +121,7 @@ async fn verify_reserved_name(db: &dyn DbPlugin) -> Result<()> {
     .await?;
     let reserved = db
         .query(statement(
-            "SELECT id FROM test_pre054_permission_profiles \
-             WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1",
+            "SELECT id FROM test_pre054_permission_profiles WHERE name='bot_policy' LIMIT 1",
         ))
         .await?;
     anyhow::ensure!(!reserved.is_empty(), "reserved-name pre-check must detect bot_policy");
@@ -132,8 +131,7 @@ async fn verify_reserved_name(db: &dyn DbPlugin) -> Result<()> {
     .await?;
     let reserved = db
         .query(statement(
-            "SELECT id FROM test_pre054_permission_profiles \
-             WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1",
+            "SELECT id FROM test_pre054_permission_profiles WHERE name='bot_policy' LIMIT 1",
         ))
         .await?;
     anyhow::ensure!(reserved.is_empty(), "pre-check must clear after the test row is removed");

@@ -113,11 +113,7 @@ const SCHEMA: &[&str] = &[
         updated_by TEXT, \
         gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
         gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
-    "CREATE UNIQUE INDEX uk_profile_bot_env_default \
-        ON permission_profiles( \
-            bot_id, env, is_default, \
-            CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END) \
-        WHERE status = 'active'",
+    "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(bot_id, env, name, status)",
     "CREATE TABLE bcs_provider_bot_bindings (\
         bot_uuid TEXT NOT NULL, env TEXT NOT NULL, \
         provider_id TEXT NOT NULL, provider_bot_ref TEXT NOT NULL, \

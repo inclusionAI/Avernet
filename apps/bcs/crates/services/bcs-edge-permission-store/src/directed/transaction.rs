@@ -35,7 +35,7 @@ impl DbDirectedEdgeStore {
             steps.push(Step::ExecuteChecked { statement: DbStatement::with_params(
                 "INSERT INTO permission_profiles (bot_id, env, name, description, rules_template, revision, digest, is_default, status, created_by, updated_by) \
                  SELECT ?, ?, 'default', NULL, ?, 1, ?, 1, 'active', 'system', NULL \
-                 WHERE NOT EXISTS (SELECT 1 FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active')",
+                 WHERE NOT EXISTS (SELECT 1 FROM permission_profiles WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active')",
                 vec![c.to_bot_id.clone().into(), self.env.clone().into(), WILDCARD_ALLOW.into(), sha256_hex(WILDCARD_ALLOW).into(),
                     c.to_bot_id.clone().into(), self.env.clone().into()]), expected_affected_rows: 1 });
         }
@@ -44,12 +44,12 @@ impl DbDirectedEdgeStore {
             let mut params = vec![c.to_bot_id.clone().into(), self.env.clone().into()];
             let expected = if let Some(id) = before.profile { params.push(id.into()); " AND id = ?" } else { "" };
             steps.push(Step::Query(DbStatement::with_params(format!(
-                "SELECT id FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active'{expected}{}",
+                "SELECT id FROM permission_profiles WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active'{expected}{}",
                 self.lock_suffix()), params)));
             require_result(&mut steps, profile_step, "id");
         } else {
             guard(&mut steps, DbStatement::with_params(
-                "SELECT 1 AS ok WHERE NOT EXISTS (SELECT 1 FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active')",
+                "SELECT 1 AS ok WHERE NOT EXISTS (SELECT 1 FROM permission_profiles WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active')",
                 vec![c.to_bot_id.clone().into(), self.env.clone().into()]));
         }
         if let Some(edge) = before.edge {
@@ -77,7 +77,7 @@ impl DbDirectedEdgeStore {
             guard(&mut steps, DbStatement::with_params(
                 "SELECT 1 AS ok WHERE NOT EXISTS (SELECT 1 FROM edge_grants g JOIN permission_profiles p ON p.id = g.grant_ref_id \
                  WHERE g.env = ? AND g.from_id = ? AND g.to_id = ? AND g.grant_kind = 'permission_profile' \
-                   AND p.is_default = 1 AND p.status = 'active' AND p.bot_id = g.to_id AND p.env = g.env)",
+                   AND p.name = 'default' AND p.is_default = 1 AND p.status = 'active' AND p.bot_id = g.to_id AND p.env = g.env)",
                 vec![self.env.clone().into(), c.from_bot_id.clone().into(), c.to_bot_id.clone().into()]));
         }
         steps

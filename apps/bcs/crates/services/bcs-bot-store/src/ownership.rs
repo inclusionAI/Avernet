@@ -325,7 +325,7 @@ fn build_ownership_steps(
         // transaction, so guard by count rather than a plain
         // SELECT: COUNT over the active default must be 1.
         let profile_sql = "SELECT COUNT(*) AS c FROM permission_profiles \
-             WHERE bot_id = ? AND env = ? AND is_default = 1 \
+             WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 \
              AND status = 'active'";
         guard_caller(
             &mut steps,

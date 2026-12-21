@@ -46,10 +46,7 @@ async fn sqlite_db() -> Arc<dyn DbPlugin> {
     .await
     .expect("create permission_profiles table");
     db.execute(DbStatement::new(
-        "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(
-            bot_id, env, is_default,
-            CASE WHEN is_default=0 AND name='bot_policy' THEN 1 ELSE 0 END
-        ) WHERE status = 'active'",
+        "CREATE UNIQUE INDEX uk_profile_bot_env_default ON permission_profiles(bot_id, env, name, status)",
     ))
     .await
     .expect("create permission_profiles index");
