@@ -58,76 +58,196 @@ def _wait_reactivated_bot_ready(
     pytest.fail(f"reactivated bot {bot_id} did not become ready; last={last}")
 
 
+def _upsert_scan_policy(client: httpx.Client, param_value: dict[str, Any]) -> None:
+    response = client.post(
+        "/api/v1/common-config/upsert",
+        json={
+            "business_code": "bot_dormant",
+            "business_name": "Dormant Bot",
+            "param_code": "scan_policy",
+            "param_name": "Dormant scan policy",
+            "param_value": param_value,
+            "enable": "1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body.get("success") is True, body
+
+
 @pytest.mark.acceptance
 def test_dormant_recycle_notification_and_reactivate_live(live_backend):
     owner_id = fresh_id("dormant_owner")
     headers = {"x-user-id": owner_id}
+    base_policy: dict[str, Any] = {
+        "scheduled_scan_enabled": False,
+        "dry_run": True,
+        "inactive_threshold_days": 14,
+        "recycle_grace_days": 3,
+        "gate_effective_from": "2026-01-01T00:00:00Z",
+        "push_scope": "allowlist",
+        "push_allowlist_owners": [],
+    }
 
     with httpx.Client(base_url=live_backend, headers=headers, timeout=180.0) as client:
-        bot = create_live_personal_bot(
-            client,
-            user_id=owner_id,
-            bot_name_prefix="Dormant Acceptance",
-            bot_desc="dormant recycle and reactivate acceptance bot",
-        )
+        _upsert_scan_policy(client, base_policy)
+        try:
+            bot = create_live_personal_bot(
+                client,
+                user_id=owner_id,
+                bot_name_prefix="Dormant Acceptance",
+                bot_desc="dormant recycle and reactivate acceptance bot",
+            )
+            bot_id = bot["bot_id"]
+
+            recycled = client.post(
+                "/api/internal/dormant/recycle-one",
+                headers=INTERNAL_HEADERS,
+                json={
+                    "bot_id": bot_id,
+                    "owner_id": owner_id,
+                    "dry_run": False,
+                    "reason": "singlebox coverage lifecycle",
+                },
+            )
+            # The singlebox runtime has no confirmed fastdisk: keep synchronous
+            # recycle, with no queued operation or extra physical-status polling.
+            assert recycled.status_code == 200, recycled.text
+            result = recycled.json()["data"]
+            assert result["status"] == "recycled", result
+            assert result["operation_id"] is None and result["phase"] is None, result
+
+            # Fail-closed grayscale allowlist: empty allowlist returns no pending rows.
+            blocked_pending = client.get(
+                "/api/internal/dormant/pending-notifications",
+                headers=INTERNAL_HEADERS,
+            )
+            assert blocked_pending.status_code == 200, blocked_pending.text
+            assert not any(
+                row["bot_id"] == bot_id for row in blocked_pending.json()["data"]
+            ), blocked_pending.json()
+
+            # Adding owner_id to push_allowlist_owners exposes the pending notification.
+            _upsert_scan_policy(
+                client,
+                {**base_policy, "push_allowlist_owners": [owner_id]},
+            )
+            pending = client.get(
+                "/api/internal/dormant/pending-notifications",
+                headers=INTERNAL_HEADERS,
+            )
+            assert pending.status_code == 200, pending.text
+            rows = pending.json()["data"]
+            notifications = [row for row in rows if row["bot_id"] == bot_id]
+            assert len(notifications) == 1, (
+                f"expected one notification for bot {bot_id}, got {notifications}; "
+                f"all rows={rows}"
+            )
+            notification = notifications[0]
+            assert notification["notify_type"] == "recycle"
+
+            marked = client.post(
+                "/api/internal/dormant/mark-sent",
+                headers=INTERNAL_HEADERS,
+                json={"id": notification["id"], "success": True},
+            )
+            assert marked.status_code == 200, marked.text
+            assert marked.json() == {"ok": True, "status": "sent"}
+
+            repeated_mark = client.post(
+                "/api/internal/dormant/mark-sent",
+                headers=INTERNAL_HEADERS,
+                json={"id": notification["id"], "success": True},
+            )
+            assert repeated_mark.status_code == 200, repeated_mark.text
+            assert repeated_mark.json() == {
+                "ok": True,
+                "status": "already_resolved",
+            }
+
+            activated = client.post(f"/api/bots/{bot_id}/activate")
+            assert activated.status_code == 200, activated.text
+            activated_body = activated.json()
+            assert activated_body["success"] is True, activated_body
+            assert activated_body["data"]["status"] == "REACTIVATING"
+            _wait_reactivated_bot_ready(client, bot_id)
+        finally:
+            _upsert_scan_policy(client, base_policy)
+
+
+@pytest.mark.acceptance
+def test_dormant_trigger_scan_uses_dynamic_policy_live(live_backend):
+    owner_id = str(int(time.time() * 1000) % 10_000_000)
+    headers = {"x-user-id": owner_id}
+    policy: dict[str, Any] = {
+        "scheduled_scan_enabled": False,
+        "dry_run": True,
+        "inactive_threshold_days": 14,
+        "recycle_grace_days": 3,
+        "gate_effective_from": "2026-01-01T00:00:00Z",
+        "push_scope": "allowlist",
+        "push_allowlist_owners": [],
+    }
+    with httpx.Client(base_url=live_backend, headers=headers, timeout=30.0) as client:
+        _upsert_scan_policy(client, policy)
+        bot = _seed_unbound_bot(client, owner_id)
         bot_id = bot["bot_id"]
-
-        recycled = client.post(
-            "/api/internal/dormant/recycle-one",
-            headers=INTERNAL_HEADERS,
-            json={
-                "bot_id": bot_id,
-                "owner_id": owner_id,
-                "dry_run": False,
-                "reason": "singlebox coverage lifecycle",
-            },
+        aged = client.post(
+            "/local/sql/execute",
+            json={"statements": [{
+                "sql": (
+                    "UPDATE ac_bots SET gmt_create = datetime('now', '-20 days') "
+                    "WHERE bot_id = :bot_id AND owner_id = :owner_id"
+                ),
+                "params": {"bot_id": bot_id, "owner_id": owner_id},
+            }]},
         )
-        # The singlebox runtime has no confirmed fastdisk: keep synchronous
-        # recycle, with no queued operation or extra physical-status polling.
-        assert recycled.status_code == 200, recycled.text
-        result = recycled.json()["data"]
-        assert result["status"] == "recycled", result
-        assert result["operation_id"] is None and result["phase"] is None, result
+        assert aged.status_code == 200, aged.text
 
-        pending = client.get(
-            "/api/internal/dormant/pending-notifications",
-            headers=INTERNAL_HEADERS,
-        )
-        assert pending.status_code == 200, pending.text
-        rows = pending.json()["data"]
-        notifications = [row for row in rows if row["bot_id"] == bot_id]
-        assert len(notifications) == 1, (
-            f"expected one notification for bot {bot_id}, got {notifications}; "
-            f"all rows={rows}"
-        )
-        notification = notifications[0]
-        assert notification["notify_type"] == "recycle"
+        try:
+            triggered = client.post(
+                "/api/internal/dormant/trigger-scan",
+                headers=INTERNAL_HEADERS,
+            )
+            assert triggered.status_code == 200, triggered.text
+            body = triggered.json()
+            assert body["status"] == "started", body
+            assert body["dry_run"] is True, body
+            run_id = body["run_id"]
+            assert run_id, body
 
-        marked = client.post(
-            "/api/internal/dormant/mark-sent",
-            headers=INTERNAL_HEADERS,
-            json={"id": notification["id"], "success": True},
-        )
-        assert marked.status_code == 200, marked.text
-        assert marked.json() == {"ok": True, "status": "sent"}
-
-        repeated_mark = client.post(
-            "/api/internal/dormant/mark-sent",
-            headers=INTERNAL_HEADERS,
-            json={"id": notification["id"], "success": True},
-        )
-        assert repeated_mark.status_code == 200, repeated_mark.text
-        assert repeated_mark.json() == {
-            "ok": True,
-            "status": "already_resolved",
-        }
-
-        activated = client.post(f"/api/bots/{bot_id}/activate")
-        assert activated.status_code == 200, activated.text
-        activated_body = activated.json()
-        assert activated_body["success"] is True, activated_body
-        assert activated_body["data"]["status"] == "REACTIVATING"
-        _wait_reactivated_bot_ready(client, bot_id)
+            deadline = time.monotonic() + 30.0
+            rows: list[dict[str, Any]] = []
+            while time.monotonic() < deadline:
+                queried = client.post(
+                    "/local/sql/execute",
+                    json={"statements": [{
+                        "sql": (
+                            "SELECT check_result, action_taken, dry_run "
+                            "FROM ac_bot_dormant_check_audit "
+                            "WHERE run_id = :run_id AND bot_id = :bot_id"
+                        ),
+                        "params": {"run_id": run_id, "bot_id": bot_id},
+                    }]},
+                )
+                assert queried.status_code == 200, queried.text
+                rows = queried.json()["results"][0]["rows"]
+                if rows:
+                    break
+                time.sleep(0.5)
+            assert len(rows) == 1, f"expected audit row for run_id={run_id} bot_id={bot_id}"
+            assert rows[0]["dry_run"] == 1, rows[0]
+        finally:
+            client.post(
+                "/local/sql/execute",
+                json={"statements": [{
+                    "sql": (
+                        "UPDATE ac_bots SET is_delete = 1 "
+                        "WHERE bot_id = :bot_id AND owner_id = :owner_id"
+                    ),
+                    "params": {"bot_id": bot_id, "owner_id": owner_id},
+                }]},
+            )
 
 
 @pytest.mark.acceptance
