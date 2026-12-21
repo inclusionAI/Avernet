@@ -5,6 +5,7 @@ import type { GroupView, SessionView } from '@/domain/collaboration';
 import { getDisplayParticipants } from '@/domain/collaboration/participantPresentation';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
+import { readSelectionTextOrNotify } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
 import { cn } from '@/utils/cn';
 import type { ChatMessage } from '@tc-chat/core';
@@ -147,6 +148,14 @@ export function GroupChatMessageList({
                 onCopy={(text) => interactions.copyText(text)}
                 onEdit={() => onEditMessage(message)}
                 isEditable={isEditable}
+                onQuote={() => {
+                  const text = readSelectionTextOrNotify(interactions.selection, '引用');
+                  if (text) onQuoteSelected(text);
+                }}
+                onExplain={() => {
+                  const text = readSelectionTextOrNotify(interactions.selection, '解释');
+                  if (text) onExplainSelected(text);
+                }}
               />
             </div>
           );

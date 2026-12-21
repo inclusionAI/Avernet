@@ -19,7 +19,7 @@ import {
 } from '@/domain/workflowRunCard';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
-import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
+import { getLatestUserMessageId, getMessageText, readSelectionTextOrNotify } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
 import type { Block, ChatMessage } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
@@ -220,6 +220,14 @@ export function ChatMessageList({
                         align={message.role === 'user' ? 'right' : 'left'}
                         withinContentColumn
                         onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
+                        onQuote={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '引用');
+                          if (text) onQuoteSelected(text);
+                        }}
+                        onExplain={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '解释');
+                          if (text) onExplainSelected(text);
+                        }}
                         onEdit={readOnly ? undefined : () => onEditMessage(message)}
                         isEditable={
                           !readOnly &&

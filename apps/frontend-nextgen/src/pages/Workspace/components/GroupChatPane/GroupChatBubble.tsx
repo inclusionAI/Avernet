@@ -33,6 +33,8 @@ export interface GroupChatBubbleProps {
   onEdit?: () => void;
   isEditable?: boolean;
   onStop?: () => void;
+  onQuote?: () => void;
+  onExplain?: () => void;
 }
 
 export function GroupChatBubble({
@@ -50,6 +52,8 @@ export function GroupChatBubble({
   onEdit,
   isEditable,
   onStop,
+  onQuote,
+  onExplain,
 }: GroupChatBubbleProps) {
   if (message.role === 'system') {
     return <SystemMessageItem message={message} />;
@@ -114,13 +118,15 @@ export function GroupChatBubble({
             actions={message.role === 'assistant' ? messageActions : undefined}
           />
         </MessageSenderLayout>
-        {onCopy || (message.role === 'user' && isEditable && onEdit) ? (
+        {onCopy || onQuote || onExplain || (message.role === 'user' && isEditable && onEdit) ? (
           <MessageCopyAction
             testId={`message-copy-action-${message.id}`}
             align={align}
             onCopy={() => onCopy?.(messageText)}
             onEdit={onEdit}
             isEditable={message.role === 'user' && isEditable && Boolean(messageText.trim())}
+            onQuote={onQuote}
+            onExplain={onExplain}
           />
         ) : null}
       </div>
