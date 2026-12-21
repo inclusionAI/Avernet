@@ -10,6 +10,11 @@ from agentclaw.community.kernel.publish_ignore import (
 
 @runtime_checkable
 class PublishIgnoreRuntime(Protocol):
+    async def symlinks(
+        self, binding: PublishIgnoreBinding, target: str, query: PublishIgnoreQuery,
+        operator_id: str, engine: str, paths: list[str], cli_paths: list[str],
+    ) -> dict[str, Any]: ...
+
     async def query(
         self, binding: PublishIgnoreBinding, target: str,
         query: PublishIgnoreQuery, operator_id: str,

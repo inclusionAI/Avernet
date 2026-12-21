@@ -484,3 +484,22 @@ def test_legacy_offline_delete(http_publication, resource_registry, e2e_recorder
     status, _ = j.sim.get_bot(j.bot_id)
     e2e_recorder.expect("deleted Bot readback", status, 404)
     j.api("GET", j.lifecycle, 404)
+
+
+@e2e_case(
+    id="BACKEND-LEGACY-PUBLISH-017", layer="service-api",
+    suite="backend-legacy-publication", state="ready",
+    covers=["GET /api/service-bot/publish/ops/publish-symlinks"],
+    summary="Symlink preflight rejects invalid stages and versions and never reports a missing Bot as clean",
+)
+def test_missing_symlink_preflight(legacy_signed_api, e2e_recorder):
+    call, owner = legacy_signed_api
+    path = P + "/ops/publish-symlinks"
+    query = {"bot_id": "missing", "entity_id": owner, "stage": "verify", "version": 1}
+    for field, value in (("stage", "draft"), ("version", 0)):
+        _, invalid = call("GET", path, 422, query={**query, field: value})
+        validation(invalid, field)
+    for stage in ("verify", "online"):
+        _, result = call("GET", path, query={**query, "stage": stage})
+        rejected(result, 409)
+        e2e_recorder.expect(f"{stage} preflight failure", result["message"], "bot_not_found")

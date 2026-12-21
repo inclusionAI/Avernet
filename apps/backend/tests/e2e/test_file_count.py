@@ -26,3 +26,24 @@ def test_effective_file_count(world, signed_api, resource_registry, e2e_recorder
     invoke, = world.get(DeviceAdapterTransport).calls_to("invoke")
     e2e_recorder.expect("saved rules reach real runtime adapter", invoke.kwargs["body"]["paths"], ["workspace/runs"])
     e2e_recorder.expect("target pinned to current replica", invoke.args[0]["device_uuid"], "replica-a")
+
+
+@e2e_case(
+    id="BACKEND-FILE-COUNT-002",
+    suite="backend-file-count",
+    layer="service-api",
+    state="ready",
+    covers=["POST /openapi/v1/bots/{bot_id}/publish/precheck"],
+    summary="Preflight counts the draft without requiring or exposing a deployment target",
+)
+def test_publish_precheck(world, signed_api, resource_registry, e2e_recorder):
+    from tests.community.factories.file_count import seed_effective_file_count
+
+    seed_effective_file_count(world)
+    call, _ = signed_api
+    data = call("POST", "/openapi/v1/bots/ignore-bot/publish/precheck", actor="ignore_owner",
+                body={"stage": "verify", "phase": "BEFORE_BUILD"})
+    count, links = data["items"]
+    e2e_recorder.expect("effective draft files", count["result"]["file_count"], 4)
+    e2e_recorder.expect("no deployment scan", links["status"], "SKIPPED")
+    e2e_recorder.expect("no target disclosure", "target_id" in str(data), False)

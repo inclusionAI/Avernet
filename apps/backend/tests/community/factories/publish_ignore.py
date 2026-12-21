@@ -20,7 +20,7 @@ from tests.community.factories.access import make_staff_user
 from tests.community.framework import http_envelope_response
 
 
-def seed_publish_ignore(world, *, engine_success=True, stage="online"):
+def seed_publish_ignore(world, *, engine_success=True, stage="online", artifact=None):
     make_staff_user(world, user_id="ignore_owner")
     binding_id = world.get(DeviceBindingRepository).insert_binding(
         entity_id="ignore_owner",
@@ -67,7 +67,7 @@ def seed_publish_ignore(world, *, engine_success=True, stage="online"):
                 "status": "validating" if stage == "verify" else "success",
                 "version": 3,
                 "env": "dev",
-                "ext": {"binding": {stage: binding_id}},
+                "ext": {"binding": {stage: binding_id}, **(artifact or {})},
             }
         )
     world.get(Annotated[HttpClient, QUALIFIER_BAAS]).set_response(
@@ -113,3 +113,30 @@ def assert_ignore_query_called(response, world):
     assert calls[0].args[1:3] == ("GET", "/api/bot/publish-ignore")
     assert calls[0].kwargs["params"]["bot_id"] == "ignore-bot"
     assert "body" not in calls[0].kwargs
+
+
+def seed_publish_symlinks(world):
+    from agentclaw.community.core.workspace.path_factory import get_bot_dir
+
+    root = get_bot_dir("ignore_owner", "ignore-bot") / "3/openclaw"
+    (root / "workspace/config").mkdir(parents=True)
+    (root / "workspace/config/mcporter.json").touch()
+    seed_publish_ignore(world, artifact={
+        "migration_path": "/mount/3/openclaw", "build_target_path": str(root),
+    })
+    world.get(DeviceAdapterTransport).set_response("invoke", {
+        "success": True, "data": {"conflicts": ["workspace/config"]},
+    })
+
+
+def assert_symlink_conflict(response, world):
+    call, = world.get(DeviceAdapterTransport).calls_to("invoke")
+    assert call.args[0]["device_uuid"] == "replica-a"
+    assert call.args[1:3] == ("POST", "/api/bot/publish-symlinks")
+    assert call.kwargs["body"]["paths"] == ["workspace", "workspace/config"]
+    data = response.json()["data"]
+    assert data["version"] == 3
+    result, = data["results"]
+    assert result["target_id"] == "replica-a"
+    assert result["status"] == "success"
+    assert result["conflicts"] == ["workspace/config"]
