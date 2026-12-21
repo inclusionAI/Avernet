@@ -63,6 +63,7 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 
 from ._bot_service import bot_record_to_response
+from ._publish_config import create_publish_config, update_publish_config
 
 logger = get_logger("core-service")
 
@@ -284,19 +285,13 @@ class DefaultBotManagementService(BotManageService):
         )
 
         # Create publish via PublishService for device creation
-        publish_config = PublishConfig(
-            bot_name=name,
-            replica_desired=device_count,
-            batch_capacity=min(5, device_count),
-            cooldown_seconds=0,
-            deploy_config=bot_config.deploy_config,
-            callback_timeout_seconds=resolve_callback_timeout(
+        publish_config = create_publish_config(
+            name,
+            device_count,
+            bot_config,
+            resolve_callback_timeout(
                 bot_config.callback_timeout_seconds, self._system_config_repo
             ),
-            auto_approve=bot_config.auto_approve_publish,
-            publish_max_retry_times=bot_config.publish_max_retry_times or 0,
-            publish_stage=bot_config.publish_stage,
-            trigger_source=bot_config.trigger_source,
         )
         publish = await self._publish_service.create_publish(
             tenant=tenant,
@@ -884,8 +879,6 @@ class DefaultBotManagementService(BotManageService):
                 existing_config.publish_max_retry_times = (
                     bot_config.publish_max_retry_times
                 )
-            if bot_config.trigger_source is not None:
-                existing_config.trigger_source = bot_config.trigger_source
             existing_config.callback_timeout_seconds = (
                 bot_config.callback_timeout_seconds
             )
@@ -904,7 +897,6 @@ class DefaultBotManagementService(BotManageService):
             publish_max_retry_times=existing_config.publish_max_retry_times or 0,
             target_device_uuids=unique_device_uuids,
             publish_stage=existing_config.publish_stage,
-            trigger_source=existing_config.trigger_source,
         )
         publish = await self._publish_service.create_publish(
             tenant=tenant,
@@ -1073,21 +1065,12 @@ class DefaultBotManagementService(BotManageService):
                 f"batch_capacity={min(5, device_count) if device_count > 0 else 5}"
             )
 
-            publish_config = PublishConfig(
-                bot_name=bot_name or record.name,
-                replica_desired=device_count,
-                batch_capacity=min(5, device_count) if device_count > 0 else 5,
-                deploy_config=stored_config.deploy_config,
-                callback_timeout_seconds=(
-                    bot_config.callback_timeout_seconds
-                    if bot_config is not None
-                    else None
-                )
-                or DEFAULT_CALLBACK_TIMEOUT_SECONDS,
-                auto_approve=stored_config.auto_approve_publish,
-                publish_max_retry_times=stored_config.publish_max_retry_times or 0,
-                template_uuid=template_uuid,
-                publish_stage=stored_config.publish_stage,
+            publish_config = update_publish_config(
+                bot_name or record.name,
+                device_count,
+                stored_config,
+                bot_config,
+                template_uuid,
             )
 
             publish = await self._publish_service.create_publish(

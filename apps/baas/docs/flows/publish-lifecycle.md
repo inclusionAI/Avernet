@@ -30,7 +30,7 @@ A record flipped to `FAILED` only because its stage had already failed is a clea
 
 Online `CREATE`, `UPDATE` and `RESTART` publishes can be reported to ChangeFlow through the `secbaas.community.spi.changeflow.ChangeFlowObserver` seam. It is observe-only: no hook changes the publish state machine, and any failure (unreachable, 4xx/5xx, risk verdict) is logged while the publish proceeds unchanged.
 
-Registration is gated by the publish row's `extra_config["publish_stage"] == "online"`. The caller forwards `publish_stage` on `BotConfig` for CREATE/UPDATE and on `RestartBotRequest` for RESTART; verify/draft publishes carry no stage and are not observed.
+Registration is gated by the publish row's `extra_config["publish_stage"] == "online"`. The caller forwards `publish_stage` on `BotConfig` for CREATE/UPDATE and on `RestartBotRequest` for RESTART; verify/draft publishes carry no stage and are not observed. A caller may set the optional `trigger_source` to `bot_self_heal` for a recovery publish. CREATE and UPDATE forward it to that publish record only, not to stored Bot configuration. Such publishes skip ChangeFlow registration (log `changeflow_skipped`); the regular publish pipeline and state updates remain unchanged. An omitted or other source retains the normal registration rules.
 
 The public service passes raw BaaS facts on the contexts: `PublishCtx.batches` is `[{batch_index (0-based), stage (raw PublishStage key), targets}]`, `BatchCtx` carries the raw `BatchStatus` and per-device `PublishRecordResult`, and `TerminalCtx` carries the raw `PublishStatus`. The selected observer owns any wire-protocol mapping (stage names, 1-based indexes, environment and outcome enums, version identifiers); the community no-op ignores the contexts.
 
