@@ -211,7 +211,7 @@ def test_dormant_trigger_scan_uses_dynamic_policy_live(live_backend):
             )
             assert triggered.status_code == 200, triggered.text
             body = triggered.json()
-            assert body["status"] == "started", body
+            assert body["ok"] is True, body
             assert body["dry_run"] is True, body
             run_id = body["run_id"]
             assert run_id, body
