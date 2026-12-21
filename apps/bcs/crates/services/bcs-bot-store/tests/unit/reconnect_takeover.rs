@@ -18,16 +18,7 @@ use std::time::{Duration, Instant};
 
 async fn database() -> Arc<dyn DbPlugin> {
     let db = Arc::new(LocalSqliteDbPlugin::new().unwrap());
-    db.execute(DbStatement::new(
-        "CREATE TABLE bcs_bots (agent_card TEXT,
-                connection_mode TEXT DEFAULT 'plugin',
-            bot_uuid TEXT NOT NULL, name TEXT, bot_info TEXT, session_token TEXT,
-            created_by TEXT, visibility TEXT, status TEXT NOT NULL DEFAULT 'online',
-            actor_kind TEXT NOT NULL DEFAULT 'bot', is_deleted INTEGER NOT NULL DEFAULT 0,
-            agent_code TEXT DEFAULT NULL, env TEXT NOT NULL, registered_at TEXT,
-            updated_at TEXT, PRIMARY KEY (bot_uuid, env)
-        )",
-    )).await.unwrap();
+    bcs_db_migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
     db
 }
 

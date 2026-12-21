@@ -109,7 +109,7 @@ async fn index_shape(db: &dyn DbPlugin) -> Result<IndexShape> {
 async fn generated_column(db: &dyn DbPlugin) -> Result<Option<GeneratedColumn>> {
     let rows = db
         .query(DbStatement::new(
-            "SELECT data_type, extra, generation_expression \
+            "SELECT data_type AS data_type, extra AS extra, generation_expression AS generation_expression \
              FROM information_schema.columns \
              WHERE table_schema=DATABASE() AND table_name='permission_profiles' \
                AND column_name='bot_policy_slot'",

@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 
 use bcs_db_api::{
-    DbRow, DbSqlFlavor, DbStatement, DbTransactionParam, DbTransactionStep, DbValue,
+    DbError, DbRow, DbSqlFlavor, DbStatement, DbTransactionParam, DbTransactionStep, DbValue,
 };
 use bcs_service_api::types::bot_policy::{merge_policy, policy_value, POLICY_BATCH, POLICY_NAME};
 use bcs_service_api::{ServiceError, ServiceResult};
@@ -260,6 +260,13 @@ impl DbBotPolicyStore {
         Ok((missing, invalid))
     }
 
+    async fn query_backfill_profiles(&self, ids: &[String]) -> ServiceResult<Vec<DbRow>> {
+        self.db.query(self.classification_statement(ids)).await.map_err(|err| {
+            warn!(error = %err, "db_bot_policy: backfill classification failed");
+            service_db_error("backfill_page", err)
+        })
+    }
+
     /// Reads and optionally initializes one page of live entity Bots.
     pub async fn backfill_page(&self, after_id: u64, apply: bool) -> ServiceResult<BackfillPage> {
         let page = self
@@ -282,14 +289,7 @@ impl DbBotPolicyStore {
         }
         let next_id = (scanned == POLICY_BATCH).then_some(last_id);
 
-        let rows = self
-            .db
-            .query(self.classification_statement(&ids))
-            .await
-            .map_err(|err| {
-                warn!(error = %err, "db_bot_policy: backfill classification failed");
-                service_db_error("backfill_page", err)
-            })?;
+        let rows = self.query_backfill_profiles(&ids).await?;
         let (mut missing_ids, invalid) = Self::classify(&ids, &rows)?;
         let missing = missing_ids.len();
 
@@ -304,32 +304,47 @@ impl DbBotPolicyStore {
         }
 
         missing_ids.sort_unstable();
+        let insert = |keys: &[String]| {
+            self.db.transaction(self.backfill_steps(after_id, last_id, scanned, keys))
+        };
+        let inserted = match insert(&missing_ids).await {
+            Ok(_) => missing,
+            // ExecuteChecked rolled the page back. A concurrent first GET or
+            // PATCH can have filled a subset since classification. Only retry
+            // once, after verifying those rows, never on a transport failure.
+            Err(err @ DbError::ConditionFailed { expected, actual }) if actual < expected => {
+                let rows = self.query_backfill_profiles(&missing_ids).await?;
+                let (remaining, invalid) = Self::classify(&missing_ids, &rows)?;
+                if invalid != 0 {
+                    return Ok(BackfillPage { next_id, scanned, missing, inserted: 0, invalid });
+                }
+                if remaining.len() == missing {
+                    return Err(service_db_error("backfill_page", err));
+                }
+                if !remaining.is_empty() {
+                    insert(&remaining).await.map_err(|e| service_db_error("backfill_page", e))?;
+                }
+                remaining.len()
+            }
+            Err(err) => return Err(service_db_error("backfill_page", err)),
+        };
+        Ok(BackfillPage { next_id, scanned, missing, inserted, invalid: 0 })
+    }
+
+    fn backfill_steps(&self, after_id: u64, last_id: u64, scanned: usize, missing_ids: &[String]) -> Vec<DbTransactionStep> {
         let expected = missing_ids.len();
-        let steps = vec![
+        vec![
             DbTransactionStep::Query(self.page_lock_statement(after_id, last_id, scanned)),
             DbTransactionStep::Query(DbStatement::with_transaction_params(
                 "SELECT ? AS checked_lock",
                 vec![DbTransactionParam::query_result(0, 0, "id")],
             )),
             DbTransactionStep::ExecuteChecked {
-                statement: seed_statement(self.flavor(), self.env(), &missing_ids),
+                statement: seed_statement(self.flavor(), self.env(), missing_ids),
                 expected_affected_rows: expected as u64,
             },
-            DbTransactionStep::Query(self.verification_statement(&missing_ids, expected)),
-        ];
-        match self.db.transaction(steps).await {
-            Ok(_) => Ok(BackfillPage {
-                next_id,
-                scanned,
-                missing,
-                inserted: expected,
-                invalid: 0,
-            }),
-            Err(err) => {
-                warn!(error = %err, "db_bot_policy: backfill page transaction failed");
-                Err(service_db_error("backfill_page", err))
-            }
-        }
+            DbTransactionStep::Query(self.verification_statement(missing_ids, expected)),
+        ]
     }
 
     /// SQLite-startup helper: apply every page, then re-scan with dry-run to

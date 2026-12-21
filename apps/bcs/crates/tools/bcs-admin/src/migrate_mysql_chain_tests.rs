@@ -12,8 +12,7 @@ mod group_notify_contract;
 #[cfg(test)]
 use bcs_db_migrations as migration_chain_migrations;
 
-// 11.6/11.7 bot-policy MySQL contract: mounted here so it runs only inside
-// the ignored full-chain gate against the exclusive disposable database.
+// Shared policy storage contract; MySQL-only checks use the exclusive database.
 #[path = "bot_policy_mysql.rs"]
 mod bot_policy_mysql;
 
@@ -257,6 +256,7 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         // Task 11.6/11.7: dedicated bot-policy coexistence, uniqueness, TEXT
         // integrity, the reserved-name pre-check, the T1/T8 contracts and the
         // real-transaction admission ordering on the migrated schema.
+        assert!(!bot_policy::needs_ddl(db).await?, "054 must recognize its installed schema");
         bot_policy_mysql::verify(migrated_db.clone(), global).await?;
 
         // The SAME existing-only bot profile/avatar contract the Memory and

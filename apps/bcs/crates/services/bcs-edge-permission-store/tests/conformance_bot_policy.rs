@@ -552,6 +552,27 @@ impl DbPlugin for RacingDb {
 }
 
 #[tokio::test]
+async fn backfill_reclassifies_a_page_when_an_owner_closes_a_missing_policy_first() {
+    let fixture = fixture().await;
+    fixture.seed_bot("raced", "public").await;
+    fixture.seed_bot("other", "public").await;
+    let racing = Arc::new(RacingDb {
+        inner: fixture.db.clone(),
+        mutation: DbStatement::new(
+            "INSERT INTO permission_profiles (bot_id,env,name,is_default,status,rules_template,revision,digest,created_by) \
+             VALUES ('raced','policy-env','bot_policy',0,'active','{\"allow_public_workflow_usage\":false}',1,'d','owner')",
+        ),
+        fired: AtomicBool::new(false),
+    });
+    let store = DbBotPolicyStore::sqlite(racing, ENV.into());
+    let page = store.backfill_page(0, true).await.unwrap();
+    assert_eq!((page.scanned, page.missing, page.inserted, page.invalid), (2, 2, 1, 0));
+    assert_eq!(fixture.store.ensure("raced").await.unwrap(), PolicyWrite::Saved(false));
+    assert_eq!(fixture.store.ensure("other").await.unwrap(), PolicyWrite::Saved(true));
+    assert_eq!(store.backfill_page(0, false).await.unwrap().missing, 0);
+}
+
+#[tokio::test]
 async fn ensure_reports_a_concurrent_policy_change_as_conflict() {
     let fixture = fixture().await;
     fixture.seed_bot("raced", "public").await;

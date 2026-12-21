@@ -1,27 +1,22 @@
 //! MySQL verification for the dedicated `bot_policy` slot (plan Task 11.6/11.7).
 //!
-//! This module is mounted only by the ignored full-chain test and therefore
-//! runs ONLY against the exclusive, empty disposable database named by
-//! `BCS_TEST_MYSQL_URL`. It never prints the URL and never targets a shared
-//! database. The full-chain harness refuses a non-empty database before
-//! reaching this code.
-//!
-//! Deliberate evidence boundary: on a machine without that disposable MySQL
-//! this body is not executed at all and the report marks 11.6/11.7 未验证.
-//! It is not replaced by SQLite or Memory observations.
+//! The ordinary suite runs the shared storage and admission cases on migrated
+//! SQLite. Only the exclusive MySQL chain exercises the MySQL DDL pre-check,
+//! independent lock holder and performance_schema observation.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
-use bcs_db_api::{DbPlugin, DbStatement, DbValue, db_get_column};
+use bcs_db_api::{DbPlugin, DbSqlFlavor, DbStatement, DbValue, db_get_column};
 use bcs_service_api::core::bot_policy::BotPolicyCoreService;
 use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
 use bcs_service_api::types::bot_policy::{PolicyChange, PolicyWrite, policy_value};
 
 use super::*;
 
-const ENV: &str = "policy-mysql-contract";
+// permission_profiles.env is VARCHAR(16), narrower than bcs_bots.env.
+const ENV: &str = "policy-contract";
 
 fn statement(sql: impl Into<String>) -> DbStatement {
     DbStatement::new(sql)
@@ -43,23 +38,22 @@ async fn insert_bot(db: &dyn DbPlugin, id: &str, visibility: &str) {
 }
 
 async fn cleanup(db: &dyn DbPlugin) -> Result<()> {
+    db.execute(statement("DROP TABLE IF EXISTS test_pre054_permission_profiles")).await?;
     for sql in [
-        "DROP TABLE IF EXISTS test_pre054_permission_profiles",
-        "DELETE FROM permission_profiles WHERE env='policy-mysql-contract'",
-        "DELETE FROM bcs_group_participants WHERE env='policy-mysql-contract'",
-        "DELETE FROM bcs_groups WHERE env='policy-mysql-contract'",
-        "DELETE FROM bcs_bots WHERE env='policy-mysql-contract'",
+        "DELETE FROM permission_profiles WHERE env=?",
+        "DELETE FROM bcs_group_participants WHERE env=?",
+        "DELETE FROM bcs_groups WHERE env=?",
+        "DELETE FROM bcs_bots WHERE env=?",
     ] {
-        db.execute(statement(sql))
+        db.execute(DbStatement::with_params(sql, vec![ENV.into()]))
             .await
             .with_context(|| format!("cleanup: {sql}"))?;
     }
     Ok(())
 }
 
-/// 11.6 — T2/T1/T8 coexistence, uniqueness, TEXT integrity and the 050→054
-/// reserved-name pre-check on the real migrated schema.
-async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
+/// 11.6 — T2/T1/T8 coexistence, uniqueness and TEXT integrity.
+async fn verify_schema_contract(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
     insert_bot(db.as_ref(), "coexist-bot", "protected").await;
     for (name, is_default) in [("default", 1), ("reader", 0), ("bot_policy", 0)] {
         db.execute(DbStatement::with_params(
@@ -103,7 +97,15 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
         assert!(error.is_duplicate_key(), "{name}: expected duplicate-key, got {error}");
     }
 
-    // 050→054 reserved-name conflict pre-check. The ALTER already ran in the
+    if flavor == DbSqlFlavor::Mysql {
+        verify_reserved_name(db.as_ref()).await?;
+    }
+
+    verify_policy_storage(db, flavor).await
+}
+
+async fn verify_reserved_name(db: &dyn DbPlugin) -> Result<()> {
+    // Reserved-name conflict pre-check. The ALTER already ran in the
     // chain and cannot be rewound, so the exact predicate runs against a
     // test-only pre-054-shaped fixture table: insert a reserved row, observe
     // the pre-check fail, clear only that test row, observe it pass. T2's
@@ -135,7 +137,17 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
         ))
         .await?;
     anyhow::ensure!(reserved.is_empty(), "pre-check must clear after the test row is removed");
+    Ok(())
+}
 
+fn admission_store(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> bcs_group_store::MySqlGroupStore {
+    match flavor {
+        DbSqlFlavor::Sqlite => bcs_group_store::MySqlGroupStore::sqlite(db, ENV.into()),
+        DbSqlFlavor::Mysql => bcs_group_store::MySqlGroupStore::new(db, ENV.into()),
+    }.with_public_group_admission()
+}
+
+async fn verify_policy_storage(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
     // A real TEXT column round-trip: duplicate-key JSON is rejected by T1,
     // by the Store's facts/ensure/save, and the original text is preserved.
     insert_bot(db.as_ref(), "text-bot", "public").await;
@@ -153,10 +165,7 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
     .await?;
     assert!(policy_value(Some(duplicate_keys)).is_err());
 
-    let repo = Arc::new(bcs_edge_permission_store::DbBotPolicyStore::mysql(
-        db.clone(),
-        ENV.to_string(),
-    ));
+    let repo = Arc::new(bcs_edge_permission_store::DbBotPolicyStore::new(db.clone(), flavor, ENV.into()));
     assert!(repo.facts(&["text-bot".to_string()]).await.is_err(), "facts must reject duplicate keys");
     assert!(
         repo.ensure("text-bot").await.map(|_| ()).is_err(),
@@ -201,10 +210,14 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
 
     // T8 real Store: the admission pre-read + byte-exact in-transaction
     // recheck admit a granted Bot and deny a closed one.
-    let group_store = bcs_group_store::MySqlGroupStore::new(db.clone(), ENV.to_string())
-        .with_public_group_admission();
+    let group_store = admission_store(db.clone(), flavor);
     insert_bot(db.as_ref(), "admit-yes", "public").await;
     insert_bot(db.as_ref(), "admit-no", "public").await;
+    db.execute(DbStatement::with_params(
+        "INSERT INTO bcs_bots (bot_uuid,name,env,actor_kind,is_deleted,status,created_by) \
+         VALUES ('human_legacy','Legacy',?,'human',0,'online','contract')",
+        vec![ENV.into()],
+    )).await?;
     repo.save(&PolicyChange {
         id: "admit-yes".to_string(),
         actor: "contract".to_string(),
@@ -227,9 +240,17 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
         .context("granted admission must commit")?;
     assert!(checks.iter().all(|(_, row)| *row == 0));
 
+    // A legacy Group can still project its Human participant as a Bot.
+    let mut steps = Vec::new();
+    let checks = group_store.append_admission(
+        &mut steps, &["admit-yes".into(), "human_legacy".into()],
+    ).await?;
+    db.transaction(steps).await.context("a live Human needs no Bot policy")?;
+    assert_eq!(checks, [(0, 1)]);
+
     let mut steps = Vec::new();
     let checks = group_store
-        .append_admission(&mut steps, &["admit-no".to_string()])
+        .append_admission(&mut steps, &["admit-no".into(), "human_legacy".into()])
         .await?;
     let error = db
         .transaction(steps)
@@ -356,7 +377,12 @@ async fn verify_transaction_ordering(db: Arc<dyn DbPlugin>, global: &MigrateGlob
     holder.await.context("bot lock holder panicked")??;
     let saved = save.await.context("save task panicked")??;
     assert_eq!(saved, PolicyWrite::Saved(false), "save must commit after the lock is released");
+    lock_manager.close().await;
+    verify_concurrent_writes(db, DbSqlFlavor::Mysql).await
+}
 
+async fn verify_concurrent_writes(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) -> Result<()> {
+    let repo = Arc::new(bcs_edge_permission_store::DbBotPolicyStore::new(db.clone(), flavor, ENV.into()));
     // (b) Reverse ordering: the policy is closed AFTER the admission
     // pre-read but BEFORE the commit. The byte-exact recheck must deny it.
     insert_bot(db.as_ref(), "reverse-bot", "public").await;
@@ -366,8 +392,7 @@ async fn verify_transaction_ordering(db: Arc<dyn DbPlugin>, global: &MigrateGlob
         value: true,
     })
     .await?;
-    let group_store = bcs_group_store::MySqlGroupStore::new(db.clone(), ENV.to_string())
-        .with_public_group_admission();
+    let group_store = admission_store(db.clone(), flavor);
     let mut steps = Vec::new();
     let checks = group_store
         .append_admission(&mut steps, &["reverse-bot".to_string()])
@@ -401,7 +426,7 @@ async fn verify_transaction_ordering(db: Arc<dyn DbPlugin>, global: &MigrateGlob
         repo.save(&first_get_close)
     );
     ensured.context("concurrent ensure")?;
-    closed.context("concurrent close")?;
+    assert_eq!(closed.context("concurrent close")?, PolicyWrite::Saved(false));
     let facts = repo.facts(&["first-get-bot".to_string()]).await?;
     assert_eq!(facts.len(), 1);
     assert!(!facts[0].granted, "the explicit close must survive the first GET");
@@ -418,8 +443,8 @@ async fn verify_transaction_ordering(db: Arc<dyn DbPlugin>, global: &MigrateGlob
         repo.backfill_page(0, true),
         repo.save(&backfill_close)
     );
-    backfilled.context("concurrent backfill")?;
-    closed.context("concurrent explicit write")?;
+    assert_eq!(backfilled.context("concurrent backfill")?.invalid, 0);
+    assert_eq!(closed.context("concurrent explicit write")?, PolicyWrite::Saved(false));
     let facts = repo.facts(&["backfill-bot".to_string()]).await?;
     assert_eq!(facts.len(), 1);
     assert!(!facts[0].granted, "an explicit false survives a concurrent backfill");
@@ -432,8 +457,15 @@ async fn verify_transaction_ordering(db: Arc<dyn DbPlugin>, global: &MigrateGlob
     // covered by the authority suite. Recorded as 未验证 in the task report.
     println!("未验证: 11.7 transfer-before/after (no ownership transfer in this gate)");
 
-    lock_manager.close().await;
     Ok(())
+}
+
+#[tokio::test]
+async fn sqlite_migration_chain_backs_policy_storage_and_admission() -> Result<()> {
+    let db: Arc<dyn DbPlugin> = Arc::new(LocalSqliteDbPlugin::new()?);
+    bcs_db_migrations::run_sqlite_migrations(db.as_ref()).await?;
+    verify_schema_contract(db.clone(), DbSqlFlavor::Sqlite).await?;
+    verify_concurrent_writes(db, DbSqlFlavor::Sqlite).await
 }
 
 /// Documented T8 lock-order examination carried over from the Task 8 review.
@@ -483,7 +515,7 @@ pub(super) async fn verify(
 ) -> Result<()> {
     cleanup(db.as_ref()).await?;
     let result = async {
-        verify_schema_contract(db.clone()).await?;
+        verify_schema_contract(db.clone(), DbSqlFlavor::Mysql).await?;
         verify_transaction_ordering(db.clone(), global).await?;
         verify_lock_order(db.clone(), global).await?;
         Ok(())
