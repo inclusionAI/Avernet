@@ -203,8 +203,10 @@ async fn worker_deletes_missing_human_and_soft_deleted_even_with_stale_control_p
     worker.shutdown().await.unwrap();
 }
 
-/// An unauthorized verdict is the auth-deny case for Card writes: permanent,
-/// never retried, and surfaced once like every other deterministic rejection.
+/// An unauthorized verdict is the auth-deny case for Card publishes (PUT):
+/// permanent, never retried, and surfaced once like every other deterministic
+/// rejection. A rejected publish self-heals on the next change, so it needs
+/// no retry budget. Deletes are covered separately below.
 #[tokio::test]
 async fn unauthorized_rejection_is_permanent_and_not_retried() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -218,5 +220,199 @@ async fn unauthorized_rejection_is_permanent_and_not_retried() {
     queue.agent_changed("no-card-rejected");
     let requests = server.await.expect("collected requests");
     assert_eq!(requests, ["PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1"]);
+    worker.shutdown().await.unwrap();
+}
+
+/// A transient auth-class verdict during a Fuse auth configuration switch
+/// must not abandon a Card delete after one attempt: a failed delete leaves
+/// residue that no later change or scan would correct, so 401/403 on a
+/// DELETE keep the bounded backoff window and are exhausted visibly.
+#[tokio::test]
+async fn delete_auth_rejection_keeps_bounded_retry_window() {
+    for status in ["401 Unauthorized", "403 Forbidden"] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = rejecting_server(listener, status);
+        let queue = Arc::new(CardChangeQueue::default());
+        let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+        let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(ControlPlane),
+            Some(Arc::new(CardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+        worker.initialize().await.unwrap();
+        queue.agent_changed("soft-deleted");
+        let requests = server.await.expect("collected requests");
+        assert_eq!(requests.len(), 10, "{status}: auth-class DELETE rejections must keep the retry budget");
+        assert!(requests.iter().all(|line| line == "DELETE /api/v2/agent-cards/soft-deleted HTTP/1.1"));
+        worker.shutdown().await.unwrap();
+    }
+}
+
+/// Recovery within the retry window: when the auth outage ends, the bounded
+/// retries complete the cleanup on their own — the delete succeeds on the
+/// next attempt without any new change event.
+#[tokio::test]
+async fn delete_auth_rejection_recovers_within_retry_window() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let mut server = scripted_server(listener, vec![
+        ("401 Unauthorized", ""),
+        ("202 Accepted", r#"{"deleted":true}"#),
+    ]);
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(ControlPlane),
+        Some(Arc::new(CardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("soft-deleted");
+    for attempt in 1..=2 {
+        let (line, _) = tokio::time::timeout(Duration::from_secs(5), server.recv())
+            .await.unwrap_or_else(|_| panic!("DELETE attempt {attempt} recorded")).unwrap();
+        assert_eq!(line, "DELETE /api/v2/agent-cards/soft-deleted HTTP/1.1");
+    }
+    assert!(tokio::time::timeout(Duration::from_millis(400), server.recv()).await
+        .is_err(), "the delete succeeded inside the retry window; no further requests");
+    worker.shutdown().await.unwrap();
+}
+
+/// The auth-class carve-out is narrow: a content-class rejection on a DELETE
+/// stays deterministic-permanent, so it publishes once and waits like a PUT.
+#[tokio::test]
+async fn delete_content_rejection_stays_permanent() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = rejecting_server(listener, "400 Bad Request");
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(ControlPlane),
+        Some(Arc::new(CardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    queue.agent_changed("soft-deleted");
+    let requests = server.await.expect("collected requests");
+    assert_eq!(requests, ["DELETE /api/v2/agent-cards/soft-deleted HTTP/1.1"]);
+    worker.shutdown().await.unwrap();
+}
+
+/// Card rows whose snapshot can be switched between saves, simulating a user
+/// correcting a rejected profile and saving again.
+struct SwitchableCardRows(std::sync::Mutex<Option<serde_json::Value>>);
+
+#[async_trait]
+impl A2aCatalogRepoPort for SwitchableCardRows {
+    async fn catalog_snapshot(&self, id: &str) -> ServiceResult<Option<CatalogCardSnapshot>> {
+        assert_eq!(id, "no-card-rejected", "only the rejected Bot publishes");
+        Ok(Some(CatalogCardSnapshot {
+            agent_card: self.0.lock().unwrap().clone(),
+            catalog_labels: Default::default(),
+        }))
+    }
+}
+
+/// Serve a scripted response sequence, capturing each request line and body.
+///
+/// Each connection receives the response at `script[index]` (the script's
+/// last entry repeats for any further request); every request is reported
+/// as `(request line, body)` through the returned receiver so tests can
+/// assert per-request behavior while the worker stays running.
+fn scripted_server(
+    listener: tokio::net::TcpListener,
+    script: Vec<(&'static str, &'static str)>,
+) -> tokio::sync::mpsc::Receiver<(String, String)> {
+    let (tx, rx) = tokio::sync::mpsc::channel(16);
+    tokio::spawn(async move {
+        let mut index = 0;
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut bytes = Vec::new();
+            while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                let mut chunk = [0u8; 1024];
+                let size = socket.read(&mut chunk).await.unwrap();
+                assert!(size > 0, "request ended without headers");
+                bytes.extend_from_slice(&chunk[..size]);
+            }
+            let head_end = bytes.windows(4).position(|window| window == b"\r\n\r\n").unwrap() + 4;
+            let head = String::from_utf8(bytes[..head_end].to_vec()).unwrap();
+            let content_length: usize = head.lines()
+                .find_map(|line| line.split_once(':')
+                    .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, value)| value.trim().parse().ok()))
+                .unwrap_or(0);
+            while bytes.len() < head_end + content_length {
+                let mut chunk = [0u8; 1024];
+                let size = socket.read(&mut chunk).await.unwrap();
+                assert!(size > 0, "request ended before body");
+                bytes.extend_from_slice(&chunk[..size]);
+            }
+            let line = head.lines().next().unwrap().to_string();
+            let body = String::from_utf8(bytes[head_end..head_end + content_length].to_vec()).unwrap();
+            let (status, response_body) = script[index.min(script.len() - 1)];
+            index += 1;
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",
+                response_body.len(),
+            );
+            socket.write_all(response.as_bytes()).await.unwrap();
+            if tx.send((line, body)).await.is_err() { break; }
+        }
+    });
+    rx
+}
+
+/// A permanently rejected publish must not poison later saves of the same
+/// Bot: after the user corrects the profile, the next change publishes the
+/// latest snapshot — a second PUT carrying the corrected Card, not the
+/// stale rejected payload. The same worker stays running throughout, so a
+/// regression that parks the Bot as unsyncable, or kills the worker on a
+/// permanent rejection, fails this test.
+#[tokio::test]
+async fn rejected_publish_replays_latest_profile_on_next_change() {
+    let profile_a = serde_json::json!({
+        "version": "1.0.0",
+        "description": "profile-a description",
+        "supportedInterfaces": [{"url": "https://example.org/a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0", "tenant": "default:39464"}],
+        "skills": [{"id": "profile-a", "name": "Profile A", "description": "first draft", "tags": ["a"]}],
+        "domains": ["profile-a"],
+        "scopes": ["profile-a:read"],
+    });
+    let profile_b = serde_json::json!({
+        "version": "1.0.0",
+        "description": "profile-b description",
+        "supportedInterfaces": [{"url": "https://example.org/b", "protocolBinding": "JSONRPC", "protocolVersion": "1.0", "tenant": "default:39464"}],
+        "skills": [{"id": "profile-b", "name": "Profile B", "description": "second draft", "tags": ["b"]}],
+        "domains": ["profile-b"],
+        "scopes": ["profile-b:read"],
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let mut server = scripted_server(listener, vec![
+        ("400 Bad Request", ""),
+        ("202 Accepted", r#"{"saved":true,"card_version":1}"#),
+    ]);
+    let rows = Arc::new(SwitchableCardRows(std::sync::Mutex::new(Some(profile_a))));
+    let queue = Arc::new(CardChangeQueue::default());
+    let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(PublishingControlPlane),
+        Some(rows.clone()), Arc::new(NoopGroupCoreService), "test".into(), 1);
+    worker.initialize().await.unwrap();
+    // First save (profile A): rejected once, and the same worker keeps running.
+    queue.agent_changed("no-card-rejected");
+    let (line, first_body) = tokio::time::timeout(Duration::from_secs(5), server.recv())
+        .await.expect("first PUT recorded").unwrap();
+    assert_eq!(line, "PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1");
+    assert!(first_body.contains("profile-a"), "the rejected PUT carried profile A");
+    // Waiting past the whole retry window must not produce extra requests.
+    assert!(tokio::time::timeout(Duration::from_millis(400), server.recv()).await
+        .is_err(), "a permanent rejection must not be retried");
+    // Second save (profile B): the worker re-reads the current snapshot and
+    // publishes again; Fuse accepts the corrected Card.
+    *rows.0.lock().unwrap() = Some(profile_b);
+    queue.agent_changed("no-card-rejected");
+    let (line, second_body) = tokio::time::timeout(Duration::from_secs(5), server.recv())
+        .await.expect("second PUT after the corrected save").unwrap();
+    assert_eq!(line, "PUT /api/v2/agent-cards/no-card-rejected HTTP/1.1");
+    let published: serde_json::Value = serde_json::from_str(&second_body)
+        .expect("the second PUT body is a Card write request");
+    assert_eq!(published["card"]["description"], "profile-b description");
+    assert_eq!(published["card"]["domains"], serde_json::json!(["profile-b"]));
+    assert!(!second_body.contains("profile-a"), "the second PUT must not replay the rejected payload");
+    assert!(tokio::time::timeout(Duration::from_millis(400), server.recv()).await
+        .is_err(), "an accepted publication needs no further writes");
     worker.shutdown().await.unwrap();
 }
