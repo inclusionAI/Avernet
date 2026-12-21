@@ -28,21 +28,28 @@ Unlike a target-context workflow, the workflow and checker run from the PR
 merge revision. Review of changes to these files is therefore essential. Use
 only `contents: read`, no secrets, and no persisted checkout credentials. The
 checker reads the manifest from the base SHA and inspects source as Git blobs,
-not by importing the backend. The three-dot diff includes both rename paths.
+not by importing the backend. The three-dot diff includes both rename paths. During migration only, if the
+base lacks the new manifest and the diff moves it from `singlebox/ci/`, the
+checker reads the old blob from the base, never the PR's proposed rules.
+
+Backend AST and Git tests live in
+`apps/backend/tests/community/architecture/test_task_design_guard.py`.
+Run the independent workflow contract with
+`python3 -I scripts/test_task_design_guard_workflow.py` (requires Node.js).
 
 ## 4. Guard Control Files
 
 Report changes to these files for review, including in mixed source PRs:
 
 - `.github/workflows/task-design-guard.yml`
-- `singlebox/ci/task_design_guard.json`
-- `singlebox/ci/task_design_guard.py`
+- `apps/backend/scripts/task_design_guard.json`
+- `apps/backend/scripts/task_design_guard.py`
 - `docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md`
 
 ## 5. Protected Surface
 
 The protected-surface manifest remains
-`singlebox/ci/task_design_guard.json`. The initial policy protects:
+`apps/backend/scripts/task_design_guard.json`. The initial policy protects:
 
 ```text
 agentclaw.community.core.task.task_runner.task_runner.TaskRunner

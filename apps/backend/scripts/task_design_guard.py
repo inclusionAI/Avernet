@@ -13,10 +13,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-DEFAULT_MANIFEST = "singlebox/ci/task_design_guard.json"
-GUARD_SCRIPT = "singlebox/ci/task_design_guard.py"
+_SCRIPT = Path(__file__).resolve()
+_BACKEND = _SCRIPT.parents[1].relative_to(_SCRIPT.parents[3])
+GUARD_SCRIPT = _SCRIPT.relative_to(_SCRIPT.parents[3]).as_posix()
+DEFAULT_MANIFEST = Path(GUARD_SCRIPT).with_suffix(".json").as_posix()
+_PRE_MOVE_MANIFEST = "singlebox/ci/task_design_guard.json"
 GUARD_SPEC = "docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md"
-BACKEND_SOURCE_ROOT = Path("apps/backend/src")
+BACKEND_SOURCE_ROOT = _BACKEND / "src"
 PROTECTED_CONTROL_PATHS = frozenset(
     {
         ".github/workflows/task-design-guard.yml",
@@ -432,6 +435,14 @@ def evaluate_pull_request(
     violations: list[Violation] = []
     warnings = [f"Guard policy changed: {path}" for path in sorted(controls)]
     manifest_text = _read_blob(repository, base, manifest_path)
+    # Only the move itself may read the old trusted blob. Never use the PR manifest.
+    if (
+        manifest_text is None
+        and manifest_path == DEFAULT_MANIFEST
+        and {manifest_path, _PRE_MOVE_MANIFEST} <= changed
+        and _read_blob(repository, head, _PRE_MOVE_MANIFEST) is None
+    ):
+        manifest_text = _read_blob(repository, base, _PRE_MOVE_MANIFEST)
     if manifest_text is None:
         raise GuardFailure(f"trusted manifest {manifest_path} is absent from {base}")
     relevant = bool(controls)

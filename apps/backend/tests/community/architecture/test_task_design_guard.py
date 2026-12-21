@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT = REPO_ROOT / "singlebox/ci/task_design_guard.py"
+REPO_ROOT = Path(__file__).resolve().parents[5]
+SCRIPT = REPO_ROOT / "apps/backend/scripts/task_design_guard.py"
 SPEC = importlib.util.spec_from_file_location("task_design_guard", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None
 GUARD = importlib.util.module_from_spec(SPEC)
@@ -18,7 +18,7 @@ SPEC.loader.exec_module(GUARD)
 
 QUALIFIED_CLASS = "agentclaw.community.core.task.task_runner.task_runner.TaskRunner"
 SOURCE_PATH = "apps/backend/src/agentclaw/community/core/task/task_runner/task_runner.py"
-MANIFEST_PATH = "singlebox/ci/task_design_guard.json"
+MANIFEST_PATH = "apps/backend/scripts/task_design_guard.json"
 PROTECTED = GUARD.ProtectedClass(
     package="agentclaw.community.core.task.task_runner",
     qualified_name=QUALIFIED_CLASS,
@@ -274,31 +274,6 @@ def test_guard_ignores_uncommitted_structural_change(tmp_path: Path) -> None:
     assert "no protected source changes" in result.stdout
 
 
-def test_pre_push_dispatcher_does_not_run_task_design_guard() -> None:
-    dispatcher = (REPO_ROOT / "devops/hook/pre_push.sh").read_text(encoding="utf-8")
-
-    assert "task_design_guard.py" not in dispatcher
-
-
-def test_workflow_only_targets_pull_requests_to_dev() -> None:
-    workflow = (REPO_ROOT / ".github/workflows/task-design-guard.yml").read_text(
-        encoding="utf-8"
-    )
-
-    assert "  pull_request:" in workflow and "      - dev" in workflow
-    assert "name: TaskRunner design guard" in workflow
-    assert "contents: read" in workflow and "persist-credentials: false" in workflow
-    for forbidden in (
-        "pull_request_target",
-        "paths:",
-        "statuses:",
-        "createCommitStatus",
-        "--actor",
-    ):
-        assert forbidden not in workflow
-    assert 'exit "$status"' in workflow
-
-
 def test_pr_diff_ignores_base_only_changes_and_keeps_renamed_source(
     tmp_path: Path,
 ) -> None:
@@ -308,59 +283,6 @@ def test_pr_diff_ignores_base_only_changes_and_keeps_renamed_source(
     _git(repository, "mv", SOURCE_PATH, "moved.py")
     _git(repository, "commit", "-m", "move protected source")
     assert GUARD.changed_files(repository, "dev", "HEAD") == {SOURCE_PATH, "moved.py"}
-
-
-def test_workflow_scope_uses_event_diff_and_includes_guard_controls() -> None:
-    workflow = (REPO_ROOT / ".github/workflows/task-design-guard.yml").read_text(
-        encoding="utf-8"
-    )
-    assert workflow.count("if: steps.scope.outputs.unrelated != 'true'") == 2
-    assert "No TaskRunner or guard changes" in workflow
-    script = workflow.split("script: |\n", 1)[1].split("\n      #", 1)[0]
-    protected = GUARD.load_manifest(
-        (REPO_ROOT / MANIFEST_PATH).read_text(encoding="utf-8")
-    )
-    names = sorted(
-        GUARD.PROTECTED_CONTROL_PATHS | {item.source_path for item in protected}
-    )
-    harness = (
-        """
-    const assert = require('node:assert/strict');
-    const context = {repo: {}};
-    const check = async (github, core) => {
-    """
-        + script
-        + """
-    };
-    async function run(files, skip) {
-      let skipped = false;
-      const repos = {
-        compareCommitsWithBasehead: async ({basehead}) => {
-          assert.equal(basehead, 'base...head');
-          if (files === null) throw Error('unavailable');
-          return {data: {files}};
-        },
-      };
-      await check({rest: {repos}}, {
-        info() {}, warning() {}, setOutput(k,v) { skipped = k === 'unrelated' && v === 'true'; },
-      });
-      assert.equal(skipped, skip);
-    }
-    (async () => {
-      process.env.BASE_SHA = 'base'; process.env.HEAD_SHA = 'head';
-      const docs = {filename: 'README.md'};
-      await run([docs], true);
-      await run(Array(300).fill(docs), false);
-      await run(undefined, false);
-      await run(null, false);
-      for (const filename of JSON.parse(process.argv[1])) {
-        await run([docs, {filename}], false);
-        await run([{...docs, previous_filename: filename}], false);
-      }
-    })().catch(e => { console.error(e); process.exitCode = 1; });
-    """
-    )
-    subprocess.run(["node", "-e", harness, json.dumps(names)], check=True)
 
 
 @pytest.mark.parametrize("path", sorted(GUARD.PROTECTED_CONTROL_PATHS))
@@ -394,3 +316,28 @@ def test_method_body_only_has_no_warning(
     _commit(repo, SOURCE_PATH, BASE_SOURCE + "\n# comment", "comment")
     assert GUARD.main(["--base", base, "--head", "HEAD"]) == 0
     assert "::warning" not in capsys.readouterr().out
+
+
+def test_manifest_move_uses_original_base_rules(tmp_path: Path) -> None:
+    repo, _ = _repository(tmp_path)
+    old = "singlebox/ci/task_design_guard.json"
+    (repo / old).parent.mkdir(parents=True)
+    _git(repo, "mv", MANIFEST_PATH, old)
+    _git(repo, "commit", "-m", "pre-migration baseline")
+    base = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "mv", old, MANIFEST_PATH)
+    _commit(repo, MANIFEST_PATH, "not the trusted rules", "move and edit policy")
+    _commit(repo, SOURCE_PATH, BASE_SOURCE.replace("nodes:", "tasks:"), "rename")
+    result = GUARD.evaluate_pull_request(repo, base, "HEAD")
+    assert result.comparison.violations[0].rule == "TRG104"
+    assert _run_guard(repo, base).returncode == 0
+
+
+def test_missing_manifest_without_move_is_not_accepted(tmp_path: Path) -> None:
+    repo, _ = _repository(tmp_path)
+    _git(repo, "rm", MANIFEST_PATH)
+    _git(repo, "commit", "-m", "missing policy")
+    base = _git(repo, "rev-parse", "HEAD")
+    _commit(repo, MANIFEST_PATH, _manifest(), "add policy only in head")
+    with pytest.raises(GUARD.GuardFailure, match="trusted manifest"):
+        GUARD.evaluate_pull_request(repo, base, "HEAD")

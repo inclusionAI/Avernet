@@ -37,8 +37,8 @@ jobs:
               "apps/backend/src/agentclaw/community/core/task/task_runner/task_runner.py",
               ".github/workflows/task-design-guard.yml",
               "docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md",
-              "singlebox/ci/task_design_guard.json",
-              "singlebox/ci/task_design_guard.py",
+              "apps/backend/scripts/task_design_guard.json",
+              "apps/backend/scripts/task_design_guard.py",
             ]);
             let unrelated = false;
             try {
@@ -74,9 +74,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: bash
         run: |
-          test -f singlebox/ci/task_design_guard.py
+          test -f apps/backend/scripts/task_design_guard.py
           status=0
-          python3 -I singlebox/ci/task_design_guard.py \
+          python3 -I apps/backend/scripts/task_design_guard.py \
             --base "$BASE_SHA" --head "$HEAD_SHA" || status=$?
           if [[ "$status" == 2 ]]; then
             echo "::warning::TaskRunner design guard degraded; see log for details"
