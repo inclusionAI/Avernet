@@ -157,7 +157,12 @@ async def list_bots(
     projected template snapshot. For richer inventory fields such as
     deployment mode, use GET /openapi/v1/bots/all.
     """
-    granted = caller.granted_bot_ids(owned_by_delegator=True)
+    # Off the event loop: this grant read is a synchronous DB round-trip and
+    # its siblings below are explicitly threaded — under pool exhaustion the
+    # wait belongs to this request only, not to the loop it runs on.
+    granted = await asyncio.to_thread(
+        caller.granted_bot_ids, owned_by_delegator=True,
+    )
     if granted is not None and not granted:
         return page(0, [], request)
     filters = dict(
@@ -382,7 +387,12 @@ async def list_inventory(
     ),
 ) -> Envelope[Page[BotInventoryItem]]:
     """List personal cloud, service, and local Bots in the current space."""
-    granted = caller.granted_bot_ids(owned_by_delegator=True)
+    # Off the event loop: this grant read is a synchronous DB round-trip and
+    # its siblings below are explicitly threaded — under pool exhaustion the
+    # wait belongs to this request only, not to the loop it runs on.
+    granted = await asyncio.to_thread(
+        caller.granted_bot_ids, owned_by_delegator=True,
+    )
     if granted is not None and not granted:
         return page(0, [], request)
     current_space = space_context.resolve_current(

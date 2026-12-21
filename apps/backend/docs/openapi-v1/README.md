@@ -668,6 +668,33 @@ rebuild it. Everything below is category-agnostic and lives in
   `{"detail": ...}`. **This is closed structurally — you don't need to add
   anything per category.**
 
+### One classification the per-category tables must not duplicate: DB unavailability
+
+A pool-exhausted database connection surfaces on *every* DB-backed route as the
+same `sqlalchemy.exc.DBAPIError` (observed driver errno `50009`,
+"get connection ... pool failed ... resource pool timed out"). It is not a
+category error, so it does not belong in `ENVELOPE_ERRORS`: adding a
+`DBAPIError` entry there would trace to no raise-site anyone owns, and putting
+it after `DomainError` bases would misfile a genuine SQL defect onto the
+503. Instead the app-level catch-all classifies it once, after the mapped table
+and before the 500 fallback (`adapters/http/openapi_v1/errors_db_unavailability.py`):
+
+- **503, fixed message** — the public surface answers the envelope
+  `code=503000` / `"Service Unavailable"` plus a `Retry-After: 1` hint; the
+  internal `/api` surface keeps `{"detail": "Service Unavailable"}` and only
+  the status changes. The message is fixed for the same reason every public
+  message is: the DB's own text names hosts and pool internals.
+- **Keyed on the driver, never on the caller** — classification reads
+  `orig.errno == 50009`, falling back to the driver's message text
+  (`"pool failed"` / `"resource pool timed out"`). It never reads `str(exc)`:
+  SQLAlchemy's wrapper embeds the statement and bind params. MySQL's
+  SQLSTATE `42601` is deliberately *not* a condition of its own — under a
+  PostgreSQL dialect the same code means "syntax error", and a genuine SQL
+  defect must stay a 500.
+- **`[Public 503]` is the recurrence signal** — the log prefix (with the full
+  traceback) is what an operator greps for to recognize the *same* DB event
+  across routes and days, instead of one `[Unhandled exception]` per route.
+
 ### Recipe — implement a category's endpoints
 
 1. Land that category's **Track A stage first** (see the Track A recipe above).
