@@ -196,20 +196,25 @@ def enqueue_draft_restore(
 
 
 def build_restart_payload(
-    *, publish_id: int, stage: str, operator: str, in_place: bool = False
+    *, publish_id: int, stage: str, operator: str, in_place: bool = False,
+    trigger_source: str | None = None,
 ) -> dict:
     payload = {"publish_id": publish_id, "stage": stage, "operator": operator}
     if in_place:
         payload["in_place"] = True
+    if trigger_source is not None:
+        payload["trigger_source"] = trigger_source
     return payload
 
 
 def enqueue_restart(
     task_queue_service: TaskQueueService, *, publish_id: int, stage: str, operator: str,
     in_place: bool = False, operation_id: str | None = None,
+    trigger_source: str | None = None,
 ) -> None:
     payload = build_restart_payload(
         publish_id=publish_id, stage=stage, operator=operator, in_place=in_place,
+        trigger_source=trigger_source,
     )
     if operation_id is not None:
         payload['operation_id'] = operation_id
@@ -443,11 +448,12 @@ class PublishRestartHandler(_PublishTaskBase):
         return asyncio.run(self._run(
             publish_id, stage, operator, in_place=(payload or {}).get("in_place", False),
             operation_id=(payload or {}).get("operation_id"),
+            trigger_source=(payload or {}).get("trigger_source"),
         ))
 
     async def _run(
         self, publish_id: int, stage: str, operator: str, in_place: bool = False,
-        operation_id: str | None = None,
+        operation_id: str | None = None, trigger_source: str | None = None,
     ) -> TaskOutcome:
         # Redelivery guard. The queue is at-least-once and ``execute_restart``
         # COMPLETEs its ledger op before returning, so past that point a second
@@ -464,6 +470,7 @@ class PublishRestartHandler(_PublishTaskBase):
             publish_id=publish_id, stage=stage, operator=operator,
             **({"in_place": True} if in_place else {}),
             **({"operation_id": operation_id} if operation_id else {}),
+            **({"trigger_source": trigger_source} if trigger_source else {}),
         )
         if not result or not result.get("success"):
             message = (result or {}).get("message", "unknown error")
