@@ -227,12 +227,21 @@ export function DebugChatPanel({
     setCreatingSession(true);
     // 与对话页 create_session 同链路（语雀"如果是一个接口可以不用测"）——entry
     // 维度切分后看板可单列调试侧样本，不新增 action 类型。
+    // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
     const perf = getCapabilities().perfTelemetry;
-    const perfOp = perf.actionStart('create_session', { dims: { entry: 'debug_chat', bot_id: bot.id } });
+    const perfOp = perf.actionStart('create_session', {
+      dims: { entry: 'debug_chat', bot_id: bot.id },
+      ...(bot.runtime?.engine ? { engine: bot.runtime.engine } : {}),
+      botKind: bot.serviceMode === 'service' ? 'service' : 'non-service',
+    });
     try {
       const result = await botSessionService.createSession(
         chatBot, identityId, '新对话', { subjectScoped: false },
       );
+      if (perfOp && result.ok) {
+        // 首反馈锚（台账 ≤200ms 口径"用户可以输入会话"）：会话上屏并选中即首个可见反馈。
+        perf.markFirstFeedback(perfOp);
+      }
       if (perfOp) perf.actionEnd(perfOp, result.ok ? 'success' : 'failed', result.ok ? undefined : 'request');
       if (!result.ok) {
         toast.error(result.error.friendlyMessage);

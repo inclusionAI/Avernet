@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button';
+import { getCapabilities } from '@/capabilities';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
@@ -280,8 +281,20 @@ export function PublishProgressModal({
   const submitRestartPublish = async () => {
     if (!bot || !restartStage || !restartPublishEnabled) return false;
     setRestartPending(true);
+    // 重启发布打点（perf-rum-ledger-completion，台账"重启发布"行）：8002 量"指令受理"
+    // 口径（点击→受理 toast）；后续部署收敛恢复归 QA 脚本（对齐单声明）。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('restart_publish', {
+      dims: { bot_id: bot.id ?? '' },
+      ...(bot.runtime?.engine ? { engine: bot.runtime.engine } : {}),
+      botKind: bot.serviceMode === 'service' ? 'service' : 'non-service',
+    });
     try {
       await botEditorService.restartLifecycle(bot.id, restartStage, bot.ownerId);
+      if (perfOp) {
+        perf.markFirstFeedback(perfOp);
+        perf.actionEnd(perfOp, 'success');
+      }
       toast.success('重新发布请求已提交');
       setRestartConfirmOpen(false);
       // 锁住弹窗,轮询直到部署中(online_pub/validate_pub)再自动解锁关闭。
@@ -289,6 +302,7 @@ export function PublishProgressModal({
       return true;
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '重新发布失败，请稍后重试');
+      if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
       return false;
     } finally {
       setRestartPending(false);

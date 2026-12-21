@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/Select';
@@ -40,11 +41,20 @@ export function IdentityConfigPanel({
   }, [loadContent]);
   // 保存成功后退回预览态;失败保持编辑态(错误 toast 由 useBotAdvancedConfig.act 统一弹出,这里吞掉避免未处理的 Promise 拒绝)。
   const handleSave = useCallback(async () => {
+    // 资源面板保存打点（perf-rum-ledger-completion，台账"MD 保存 ≤2s"）：终态锚=保存
+    // 接口回执（错误 toast 由 service 层弹出，此处只收口打点终态）。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('save_md', {});
     try {
       setSaving(true);
       await onSave(type, content);
+      if (perfOp) {
+        perf.markFirstFeedback(perfOp);
+        perf.actionEnd(perfOp, 'success');
+      }
       setMode('preview');
     } catch {
+      if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
       // 保持编辑态,让用户修改后重试。
     } finally {
       setSaving(false);
