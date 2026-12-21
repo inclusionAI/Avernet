@@ -72,10 +72,14 @@ physical-status polling. In-flight operations veto conflicting lifecycle operati
 for every engine. Completion/audit atomicity belongs to the recycle repository, not
 HTTP adapters. All three Bot types use the same activation claim/rollback while
 preserving existing provisioning; `claim_activation` records
-`ext["dormant_reactivation"] = {"claimed_at": ..., "claim_id": ...}` and
-permits reclaim of stale `REACTIVATING` bots with `binding_id is None` after
-the 15-minute lease expires, while `activation_rollback` guards rollback by
-matching `claim_id` so an expired worker cannot overwrite a newer claim.
+`ext["dormant_reactivation"] = {"claimed_at": ..., "claim_id": ..., "phase": "CLAIMED"}`
+and permits reclaim of stale pre-start `REACTIVATING` bots (`binding_id is None`,
+`phase != "STARTED"`) after the 15-minute lease expires. Before unfreezing
+Passport or calling `start_bot`, the activation worker verifies live claim
+ownership (`verify_activation_claim`) and crosses an atomic row-locked fence
+(`begin_activation_start`, marking `phase = "STARTED"`), while
+`activation_rollback` guards rollback by matching `claim_id` so an expired
+worker cannot trigger duplicate allocations or overwrite a newer claim.
 
 ### Internal manual recycle
 

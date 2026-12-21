@@ -145,6 +145,34 @@ class ActivateBotService:
             changed=True,
         )
 
+    def _owns_live_claim(
+        self,
+        bot_id: str,
+        user_id: str,
+        claim_id: str | None,
+    ) -> bool:
+        if self._activation_control is None:
+            return True
+        if claim_id is None:
+            return False
+        return self._activation_control.verify_activation_claim(
+            bot_id, user_id, claim_id
+        )
+
+    def _begin_start_fenced(
+        self,
+        bot_id: str,
+        user_id: str,
+        claim_id: str | None,
+    ) -> bool:
+        if self._activation_control is None:
+            return True
+        if claim_id is None:
+            return False
+        return self._activation_control.begin_activation_start(
+            bot_id, user_id, claim_id
+        )
+
     def _reactivate_async(
         self,
         bot_id: str,
@@ -153,6 +181,14 @@ class ActivateBotService:
         claim_id: str | None = None,
     ) -> None:
         """Background task: unfreeze passport then start the bot."""
+        if not self._owns_live_claim(bot_id, user_id, claim_id):
+            logger.warning(
+                "[activate] claim superseded or expired before unfreeze "
+                "bot_id=%s user_id=%s",
+                bot_id, user_id,
+            )
+            return
+
         try:
             logger.info(
                 "[activate] passport unfreeze start bot_id=%s user_id=%s",
@@ -167,6 +203,13 @@ class ActivateBotService:
                 "[activate] passport unfreeze success bot_id=%s user_id=%s",
                 bot_id, user_id,
             )
+            if not self._owns_live_claim(bot_id, user_id, claim_id):
+                logger.warning(
+                    "[activate] claim superseded or expired after unfreeze "
+                    "bot_id=%s user_id=%s",
+                    bot_id, user_id,
+                )
+                return
             if self._activation_control is not None:
                 try:
                     self._activation_control.clear_passport_freeze_marker(
@@ -203,6 +246,13 @@ class ActivateBotService:
                 bot_id,
                 user_id,
             )
+            if not self._begin_start_fenced(bot_id, user_id, claim_id):
+                logger.warning(
+                    "[activate] claim superseded or expired before start_bot "
+                    "bot_id=%s user_id=%s",
+                    bot_id, user_id,
+                )
+                return
             # start_bot internally calls apply_device; on success sets status=ACTIVE.
             logger.info(
                 "[activate] start_bot start bot_id=%s user_id=%s nick_name=%s",

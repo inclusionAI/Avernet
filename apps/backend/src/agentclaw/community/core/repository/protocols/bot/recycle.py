@@ -28,6 +28,14 @@ class BotRecycleRepositoryProtocol(Protocol):
         self, bot_id: str, owner_id: str
     ) -> tuple[str, bool, str | None]: ...
     @abstractmethod
+    def verify_activation_claim(
+        self, bot_id: str, owner_id: str, claim_id: str
+    ) -> bool: ...
+    @abstractmethod
+    def begin_activation_start(
+        self, bot_id: str, owner_id: str, claim_id: str
+    ) -> bool: ...
+    @abstractmethod
     def activation_rollback(
         self, bot_id: str, owner_id: str, claim_id: str
     ) -> AbstractContextManager[bool]: ...

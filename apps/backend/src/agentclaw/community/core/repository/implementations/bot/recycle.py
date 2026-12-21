@@ -291,10 +291,12 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                 row.ext = json.dumps(ext, ensure_ascii=False)
 
     def claim_activation(self, bot_id, owner_id):
-        """Atomically claim RECYCLED, or reclaim stale REACTIVATING without binding.
+        """Atomically claim RECYCLED, or reclaim stale pre-start REACTIVATING.
 
         Returns ``(status, claimed, claim_id)``. ``claim_id`` is a unique holder
-        token when ``claimed`` is True, and ``None`` otherwise.
+        token when ``claimed`` is True, and ``None`` otherwise. Once a claim
+        crosses ``begin_activation_start`` (``phase == "STARTED"``) or acquires
+        a ``binding_id``, it is never reclaimed concurrently.
         """
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
@@ -306,9 +308,10 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                 if row.binding_id is not None:
                     return "REACTIVATING", False, None
                 ext = _ext(row)
-                claimed_at = parse_dt(
-                    (ext.get("dormant_reactivation") or {}).get("claimed_at")
-                )
+                state = ext.get("dormant_reactivation") or {}
+                if state.get("phase") == "STARTED":
+                    return "REACTIVATING", False, None
+                claimed_at = parse_dt(state.get("claimed_at"))
                 if (
                     claimed_at is None
                     or (now - claimed_at).total_seconds()
@@ -319,6 +322,7 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                 ext["dormant_reactivation"] = {
                     "claimed_at": now.isoformat(),
                     "claim_id": claim_id,
+                    "phase": "CLAIMED",
                 }
                 row.ext = json.dumps(ext, ensure_ascii=False)
                 return "REACTIVATING", True, claim_id
@@ -328,9 +332,48 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             ext["dormant_reactivation"] = {
                 "claimed_at": now.isoformat(),
                 "claim_id": claim_id,
+                "phase": "CLAIMED",
             }
             row.ext = json.dumps(ext, ensure_ascii=False)
             return "REACTIVATING", True, claim_id
+
+    @staticmethod
+    def _claim_is_live_pre_start(row, claim_id: str, now) -> bool:
+        if row.status != "REACTIVATING" or row.binding_id is not None:
+            return False
+        state = _ext(row).get("dormant_reactivation") or {}
+        if state.get("claim_id") != claim_id or state.get("phase") == "STARTED":
+            return False
+        claimed_at = parse_dt(state.get("claimed_at"))
+        if claimed_at is None:
+            return False
+        return (now - claimed_at).total_seconds() < REACTIVATING_CLAIM_LEASE_SECONDS
+
+    def verify_activation_claim(self, bot_id, owner_id, claim_id):
+        """Return True iff ``claim_id`` still holds a live pre-start lease."""
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            return self._claim_is_live_pre_start(row, claim_id, utc_now_naive())
+
+    def begin_activation_start(self, bot_id, owner_id, claim_id):
+        """Irreversible fence before calling ``start_bot()``.
+
+        Under the Bot row lock, verifies ``claim_id`` still owns an unexpired
+        pre-start ``REACTIVATING`` claim and marks ``phase = "STARTED"`` so no
+        subsequent reclaim can dispatch a concurrent allocation.
+        """
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            now = utc_now_naive()
+            if not self._claim_is_live_pre_start(row, claim_id, now):
+                return False
+            ext = _ext(row)
+            state = dict(ext.get("dormant_reactivation") or {})
+            state["phase"] = "STARTED"
+            state["started_at"] = now.isoformat()
+            ext["dormant_reactivation"] = state
+            row.ext = json.dumps(ext, ensure_ascii=False)
+            return True
 
     @contextmanager
     def activation_rollback(self, bot_id, owner_id, claim_id):
