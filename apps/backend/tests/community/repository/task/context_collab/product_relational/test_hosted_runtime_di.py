@@ -155,7 +155,7 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
     assert "Stage z_design：" in after[1].stages[0].input
     assert "repair the failed step" in after[1].stages[0].input
     assert "resolve the reported failure" not in after[1].stages[0].input
-    assert "please retry" in after[1].stages[0].input
+    assert "please retry" not in after[1].stages[0].input
     assert after[1].stages[0].session_id == rollouts[0].stages[0].session_id
     assert (
         bot.send_message.await_args.kwargs["metadata"]["session_id"]
@@ -431,7 +431,7 @@ async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
     )
     call = bot.send_message.await_args.kwargs
     assert "message_id" not in call
-    assert "请补充新的回归测试" in call["message"]
+    assert "请补充新的回归测试" not in call["message"]
     if action == "OPTIMIZE" and stage.session_id:
         assert call["metadata"]["session_id"] == stage.session_id
         assert after[1].stages[0].session_id == stage.session_id

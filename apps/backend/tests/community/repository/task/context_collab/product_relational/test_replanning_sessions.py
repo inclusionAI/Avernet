@@ -181,7 +181,11 @@ async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_on
         assert UUID(sent.run_id).version == 4
         assert sent.run_id != old_run_ids[sent.session_id]
         assert call["bot_id"] == "worker:creator"
-        assert "补齐遗漏场景" in call["message"] and "只修改设计部分" in call["message"]
+        assert (
+            "继续在当前会话中优化本阶段任务。\nStage z_design：本阶段调整优化要求：\n只修改设计部分"
+            in call["message"]
+        )
+        assert "补齐遗漏场景" not in call["message"]
         assert "只修改构建部分" not in call["message"]
         assert (
             "最初的任务" not in call["message"]
@@ -212,10 +216,23 @@ async def test_successor_inherits_corresponding_sessions_and_dispatches_stage_on
         )
         assert "只修改设计部分" not in call["message"]
         if second == "OPTIMIZE":
-            assert "只修改构建部分" in call["message"]
+            assert (
+                "继续在当前会话中优化本阶段任务。\nStage a_build：本阶段调整优化要求：\n只修改构建部分"
+                in call["message"]
+            )
         if second == "RE_DO":
             assert "最初的任务" in call["message"]
-        assert "补齐遗漏场景" in call["message"]
+            assert "Stage a_build：本阶段重做要求：" in call["message"]
+            assert "只修改构建部分" in call["message"]
+            assert "不沿用历史会话，请基于原始任务内容重新执行。" in call["message"]
+        if second == "DO_NOTHING":
+            # The planner's empty build decision is cascade-repaired to OPTIMIZE
+            # because the optimized design feeds it, so its cascade text dispatches.
+            assert (
+                "Stage a_build：本阶段调整优化要求：\n根据前序依赖的变化调整当前执行和结果"
+                in call["message"]
+            )
+        assert "补齐遗漏场景" not in call["message"]
         assert_text(call["message"])
         count = h.bot.send_message.await_count
         assert (
@@ -264,9 +281,12 @@ async def test_redo_after_multiple_iterations_uses_original_collet_and_latest_fe
             optimized.stages[0].session_id,
         }
         assert "最初的任务\n保留原始要求" in call["message"]
-        assert "这次从原始要求重做" in call["message"]
+        assert "Stage z_design：本阶段重做要求：" in call["message"]
+        assert "只修改设计部分" in call["message"]
+        assert "不沿用历史会话，请基于原始任务内容重新执行。" in call["message"]
+        assert "这次从原始要求重做" not in call["message"]
         assert "先修复设计" not in call["message"]
-        assert "只修改设计部分" not in call["message"]
+        assert "只修改构建部分" not in call["message"]
         assert_text(call["message"])
 
 
@@ -389,7 +409,10 @@ async def test_optimize_dispatches_never_executed_stage_fresh_with_readable_cont
         call = h.bot.send_message.await_args.kwargs
         assert "session_id" not in call["metadata"]
         assert "最初的任务\n保留原始要求" in call["message"]
-        assert "补齐用户需求" in call["message"]
-        assert "只修改构建部分" in call["message"]
+        assert "补齐用户需求" not in call["message"]
+        assert (
+            "Stage a_build：本阶段调整优化要求：\n只修改构建部分"
+            in call["message"]
+        )
         assert "只修改设计部分" not in call["message"]
         assert_text(call["message"])
