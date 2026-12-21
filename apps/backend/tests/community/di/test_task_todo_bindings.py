@@ -13,6 +13,10 @@ from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
 from agentclaw.community.kernel.lifecycle import discover_lifecycle_participants
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todo_bot_team_review_notifications import (
+    TodoBotTeamReviewNotificationRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
@@ -49,6 +53,10 @@ from agentclaw.community.core.task.todos.services.todo_notification_publisher im
 )
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
+)
+from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.todos.bot_team_review_notify_service import (
+    TodoBotTeamReviewNotifyService,
 )
 from agentclaw.community.core.task.todos.product_cancellation_protocol import (
     TodoProductCancellationServiceProtocol,
@@ -486,6 +494,36 @@ def test_task_todo_bindings_resolve_bot_team_review_notify_scheduler():
     assert isinstance(scheduler, TodoBotTeamReviewNotifyScheduler)
     assert scheduler._service is notifications
     assert scheduler._cache is cache
+
+
+def test_task_todo_bindings_resolve_bot_team_review_repository_and_service():
+    repository = object()
+    bot_port = object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    DatabasePlugin: object(),
+                    TodoRepositoryProtocol: object(),
+                    ProductProfileServiceProtocol: object(),
+                    TodoBotTeamServiceProtocol: object(),
+                    SpaceAccessServiceProtocol: object(),
+                    BotRepository: object(),
+                    ConfigFrontendUrlProvider: object(),
+                    OpenApiBotPort: bot_port,
+                    TodoBotTeamReviewNotificationRepositoryProtocol: repository,
+                }
+            ),
+        ]
+    )
+
+    service = injector.get(TodoBotTeamReviewNotifyServiceProtocol)
+
+    assert isinstance(service, TodoBotTeamReviewNotifyService)
+    assert service._bot_port is bot_port
+    assert service._notifications is repository
+
 
 def test_task_todo_bindings_resolve_template_repository_and_service():
     repository_module = _InstanceModule({DatabasePlugin: object()})

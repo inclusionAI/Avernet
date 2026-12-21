@@ -29,6 +29,10 @@ from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamNode,
     BotTeamRevisionRecord,
 )
+from agentclaw.community.core.task.todos.bot_team_review_notification_models import (
+    TodoBotTeamReviewNotificationRecord,
+    TodoBotTeamReviewNotificationState,
+)
 from agentclaw.community.core.task.todos.bot_team_review_notify_service import (
     TodoBotTeamReviewNotifyService,
     UnavailableTodoBotTeamReviewNotifyService,
@@ -38,6 +42,7 @@ from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, Tod
 
 class _Rollouts(list):
     pass
+
 
 _NOW = datetime(2026, 12, 21, 8, 0, tzinfo=timezone.utc)
 _ARTIFACT = Artifact(
@@ -197,6 +202,70 @@ class _FrontendUrl:
         return "https://workbench.example"
 
 
+class _Notifications:
+    def __init__(self) -> None:
+        self.states: dict[str, TodoBotTeamReviewNotificationRecord] = {}
+        self.claims: list[str] = []
+
+    def claim_notification(
+        self,
+        notification_id: str,
+        todo_id: str,
+        stage_rollout_id: int,
+        review_bot_id: str,
+        now: datetime,
+    ):
+        self.claims.append(notification_id)
+        row = self.states.get(notification_id)
+        if row is None:
+            row = TodoBotTeamReviewNotificationRecord(
+                notification_id=notification_id,
+                todo_id=todo_id,
+                stage_rollout_id=stage_rollout_id,
+                review_bot_id=review_bot_id,
+                state=TodoBotTeamReviewNotificationState.SENDING,
+                attempt_count=1,
+                last_error=None,
+                last_attempt_at=now,
+                delivered_at=None,
+                created_at=now,
+                updated_at=now,
+            )
+            self.states[notification_id] = row
+            return SimpleNamespace(record=row, claimed=True)
+        if row.state is TodoBotTeamReviewNotificationState.SENT:
+            return SimpleNamespace(record=row, claimed=False)
+        row = replace(
+            row,
+            state=TodoBotTeamReviewNotificationState.SENDING,
+            attempt_count=row.attempt_count + 1,
+            last_attempt_at=now,
+            updated_at=now,
+        )
+        self.states[notification_id] = row
+        return SimpleNamespace(record=row, claimed=True)
+
+    def mark_sent(self, notification_id: str, now: datetime) -> None:
+        row = self.states[notification_id]
+        self.states[notification_id] = replace(
+            row,
+            state=TodoBotTeamReviewNotificationState.SENT,
+            last_attempt_at=now,
+            delivered_at=now,
+            updated_at=now,
+        )
+
+    def mark_failed(self, notification_id: str, error: str, now: datetime) -> None:
+        row = self.states[notification_id]
+        self.states[notification_id] = replace(
+            row,
+            state=TodoBotTeamReviewNotificationState.FAILED,
+            last_error=error,
+            last_attempt_at=now,
+            updated_at=now,
+        )
+
+
 class _BotPort:
     def __init__(self, fail: bool = False, run_id: str = "run_1") -> None:
         self.fail = fail
@@ -217,6 +286,7 @@ def _service(
     runtime=None,
     available_bots: bool = True,
     bot_port: _BotPort | None = None,
+    notifications: _Notifications | None = None,
 ):
     return TodoBotTeamReviewNotifyService(
         todos=_Todos(todos),
@@ -226,6 +296,7 @@ def _service(
         bots=_Bots(available=available_bots),
         frontend_url=_FrontendUrl(),
         bot_port=bot_port or _BotPort(),
+        notifications=notifications or _Notifications(),
     )
 
 
@@ -260,6 +331,34 @@ async def test_notifies_configured_space_bot_on_real_review_wait() -> None:
     assert event["review"]["bot_id"] == "bot_notify"
     assert UUID(call["message_id"]).version == 5
     assert call["metadata"]["bot_team_review_required"]["stage_rollout_id"] == 123
+
+
+@pytest.mark.asyncio
+async def test_sent_notification_state_prevents_a_duplicate_send() -> None:
+    bot_port = _BotPort()
+    notifications = _Notifications()
+    service = _service(
+        todos=(_todo(),),
+        bot_port=bot_port,
+        notifications=notifications,
+    )
+
+    first = await service.execute_once(now=_NOW, batch_size=20)
+    second = await service.execute_once(now=_NOW, batch_size=20)
+
+    assert first["sent"] == 1
+    assert second == {
+        "inspected": 1,
+        "candidates": 0,
+        "sent": 0,
+        "skipped": 1,
+        "failed": 0,
+        "failures": [],
+    }
+    assert len(bot_port.calls) == 1
+    assert notifications.states[bot_port.calls[0]["message_id"]].state is (
+        TodoBotTeamReviewNotificationState.SENT
+    )
 
 
 @pytest.mark.asyncio
@@ -308,13 +407,25 @@ async def test_bot_scope_failure_is_counted_without_raising() -> None:
 
 @pytest.mark.asyncio
 async def test_transport_failure_is_counted_and_can_retry_next_tick() -> None:
-    service = _service(todos=(_todo(),), bot_port=_BotPort(fail=True))
+    notifications = _Notifications()
+    failed = _service(
+        todos=(_todo(),),
+        bot_port=_BotPort(fail=True),
+        notifications=notifications,
+    )
+    recovered = _service(
+        todos=(_todo(),),
+        bot_port=_BotPort(),
+        notifications=notifications,
+    )
 
-    summary = await service.execute_once(now=_NOW, batch_size=20)
+    first = await failed.execute_once(now=_NOW, batch_size=20)
+    second = await recovered.execute_once(now=_NOW, batch_size=20)
 
-    assert summary["failed"] == 1
-    assert summary["failures"] == ["todo_1"]
-
+    assert first["failed"] == 1
+    assert first["failures"] == ["todo_1"]
+    assert second["sent"] == 1
+    assert len(notifications.claims) == 2
 
 
 @pytest.mark.asyncio

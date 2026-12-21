@@ -72,6 +72,7 @@ def import_all_models() -> None:
     import agentclaw.community.core.task.repository.models  # noqa: F401  task_info / task_node / task_node_run_info / task_node_relation / task_callback
     import agentclaw.community.core.task.task_config.orm  # noqa: F401  task_config
     import agentclaw.community.core.task.forum.repository.models  # noqa: F401  ac_forum_topic / ac_forum_post
+    import agentclaw.community.core.repository.implementations.task.todos.bot_team_review_notification_models  # noqa: F401  ac_todo_bot_team_review_notification
     import agentclaw.community.core.repository.implementations.task.todos.models  # noqa: F401  ac_todo / ac_todo_acceptance
     import agentclaw.community.core.repository.implementations.task.todos.user_action_event_models  # noqa: F401  ac_todo_user_action_event
     import agentclaw.community.core.task.task_discovery.discovered_task_models  # noqa: F401  ac_discovered_tasks

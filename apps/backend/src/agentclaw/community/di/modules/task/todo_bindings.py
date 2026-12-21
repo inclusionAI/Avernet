@@ -13,6 +13,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoUserActionEventRepository,
     TodoArtifactRepository,
     TodoAutoImportRepository,
+    TodoBotTeamReviewNotificationRepository,
     TodoProgressProjectionRepository,
     TodoRepository,
     TodoTemplateRepository,
@@ -23,6 +24,9 @@ from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
 )
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_bot_team_review_notifications import (
+    TodoBotTeamReviewNotificationRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.task.todo_user_action_events import (
     TodoUserActionEventRepositoryProtocol,
@@ -298,6 +302,11 @@ class TaskTodoBindings(
         binder.bind(
             TodoAutoImportRepositoryProtocol,
             to=TodoAutoImportRepository,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoBotTeamReviewNotificationRepositoryProtocol,
+            to=TodoBotTeamReviewNotificationRepository,
             scope=singleton,
         )
         binder.bind(

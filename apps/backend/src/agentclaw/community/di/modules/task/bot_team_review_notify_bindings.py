@@ -7,6 +7,9 @@ import logging
 from injector import Injector, Module, inject, provider, singleton
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todo_bot_team_review_notifications import (
+    TodoBotTeamReviewNotificationRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -63,6 +66,7 @@ class TaskTodoBotTeamReviewNotifyBindings(Module):
         spaces: SpaceAccessServiceProtocol,
         bots: BotRepository,
         frontend_url: ConfigFrontendUrlProvider,
+        notifications: TodoBotTeamReviewNotificationRepositoryProtocol,
     ) -> TodoBotTeamReviewNotifyServiceProtocol:
         try:
             bot_port = injector.get(OpenApiBotPort)
@@ -84,6 +88,7 @@ class TaskTodoBotTeamReviewNotifyBindings(Module):
             bots=bots,
             frontend_url=frontend_url,
             bot_port=bot_port,
+            notifications=notifications,
         )
 
     @singleton

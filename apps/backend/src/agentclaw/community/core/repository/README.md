@@ -306,6 +306,7 @@ provides:
   - TaskArtifactRepositoryProtocol
   - TodoRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
+  - TodoBotTeamReviewNotificationRepositoryProtocol
   - TodoTemplateRepositoryProtocol
   - TodoArtifactRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
@@ -416,6 +417,7 @@ provides:
   - TaskArtifactRepository
   - TodoRepository
   - TodoAutoImportRepository
+  - TodoBotTeamReviewNotificationRepository
   - TodoTemplateRepository
   - TodoProductInteractionRepository
   - TodoUserActionEventRepository

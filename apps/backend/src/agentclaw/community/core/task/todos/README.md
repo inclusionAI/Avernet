@@ -90,10 +90,14 @@ requires approval and its matching Protocol Stage reaches the true manual-review
 (`RUN_FINISHED`), the scheduler sends one `bot_team_review_required` event through
 OpenApiBotPort to the configured Bot. The event carries the Todo title, description,
 source binding URL, team/revision identity, current stage and artifacts, and a bounded
-review deep link; its deterministic message ID makes duplicate扫描 retries idempotent.
-A missing configured Bot or transport failure is isolated and retried by later
-scheduler ticks without changing the Todo or Protocol state. If OpenApiBotPort is not
-available, the scheduler resolves to a fail-closed no-op instead of inventing delivery.
+review deep link. Delivery state is persisted in
+`ac_todo_bot_team_review_notification`, keyed by the deterministic
+`todo_id / stage_rollout_id / review_bot_id` target; a `sent` row blocks a new send,
+while `failed` rows are claimed again by later ticks. The same identity remains the
+transport `message_id` for remote-side idempotency. A missing configured Bot or
+transport failure is isolated and retried without changing the Todo or Protocol
+state. If OpenApiBotPort is not available, the scheduler resolves to a fail-closed
+no-op instead of inventing delivery.
 
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected

@@ -8,11 +8,13 @@ from datetime import datetime
 import json
 from typing import Any
 from urllib.parse import quote
-from uuid import NAMESPACE_URL, uuid5
 
 from injector import inject
 
 from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todo_bot_team_review_notifications import (
+    TodoBotTeamReviewNotificationRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -41,6 +43,9 @@ from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPor
 from agentclaw.community.core.task.todos.bot_team_models import (
     BotTeamRevisionRecord,
 )
+from agentclaw.community.core.task.todos.bot_team_review_notification_models import (
+    build_bot_team_review_notification_id,
+)
 from agentclaw.community.core.task.todos.bot_team_review_notify_protocol import (
     TodoBotTeamReviewNotifyServiceProtocol,
 )
@@ -68,9 +73,7 @@ class _NotifyOutcome:
     reason: str | None = None
 
 
-class UnavailableTodoBotTeamReviewNotifyService(
-    TodoBotTeamReviewNotifyServiceProtocol
-):
+class UnavailableTodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
     """Fail-closed no-op used when no Bot transport is configured."""
 
     def __init__(self, reason: str = "OpenApiBotPort is not configured") -> None:
@@ -107,6 +110,7 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
         bots: BotRepository,
         frontend_url: ConfigFrontendUrlProvider,
         bot_port: OpenApiBotPort,
+        notifications: TodoBotTeamReviewNotificationRepositoryProtocol,
     ) -> None:
         self._todos = todos
         self._product_profiles = product_profiles
@@ -115,6 +119,7 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
         self._bots = bots
         self._frontend_url = frontend_url
         self._bot_port = bot_port
+        self._notifications = notifications
         self._logger = get_logger()
 
     async def execute_once(
@@ -238,30 +243,58 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
             review_url=_review_url(todo.todo_id, self._frontend_url.get()),
             triggered_at=now,
         )
-        message_id = str(
-            uuid5(
-                NAMESPACE_URL,
-                f"avernet-bot-team-review-notify:{todo.todo_id}:"
-                f"{stage.stage_rollout_id}:{review_bot_id}",
+        message_id = build_bot_team_review_notification_id(
+            todo_id=todo.todo_id,
+            stage_rollout_id=stage.stage_rollout_id,
+            review_bot_id=review_bot_id,
+        )
+        claim = await asyncio.to_thread(
+            self._notifications.claim_notification,
+            message_id,
+            todo.todo_id,
+            stage.stage_rollout_id,
+            review_bot_id,
+            now,
+        )
+        if not claim.claimed:
+            return _NotifyOutcome(candidate=False, reason="notification_state_sent")
+        try:
+            result = await self._bot_port.send_message(
+                bot_id=compose_bot_identity(review_bot_id, owner_id),
+                message=json.dumps(event, ensure_ascii=False, sort_keys=True),
+                metadata={
+                    "bot_team_review_required": {
+                        "message_id": message_id,
+                        "todo_id": todo.todo_id,
+                        "bot_team_id": revision.bot_team_id,
+                        "bot_team_revision_id": revision.bot_team_revision_id,
+                        "stage_code": node.code,
+                        "stage_rollout_id": stage.stage_rollout_id,
+                    }
+                },
+                message_id=message_id,
             )
-        )
-        result = await self._bot_port.send_message(
-            bot_id=compose_bot_identity(review_bot_id, owner_id),
-            message=json.dumps(event, ensure_ascii=False, sort_keys=True),
-            metadata={
-                "bot_team_review_required": {
-                    "message_id": message_id,
-                    "todo_id": todo.todo_id,
-                    "bot_team_id": revision.bot_team_id,
-                    "bot_team_revision_id": revision.bot_team_revision_id,
-                    "stage_code": node.code,
-                    "stage_rollout_id": stage.stage_rollout_id,
-                }
-            },
-            message_id=message_id,
-        )
+        except Exception as exc:
+            await asyncio.to_thread(
+                self._notifications.mark_failed,
+                message_id,
+                type(exc).__name__,
+                now,
+            )
+            raise
         if not str(result.run_id or "").strip():
+            await asyncio.to_thread(
+                self._notifications.mark_failed,
+                message_id,
+                "empty_run_id",
+                now,
+            )
             raise ValueError("review notify Bot dispatch returned no run id")
+        await asyncio.to_thread(
+            self._notifications.mark_sent,
+            message_id,
+            now,
+        )
         self._logger.info(
             "%s sent todo_id=%s stage_rollout_id=%s bot_id=%s",
             _LOG_PREFIX,
