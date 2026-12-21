@@ -1,17 +1,20 @@
 """Minimal skill handoffs and strictly validated per-stage plan decisions."""
 
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from agentclaw.community.core.task.domain.json_extract import extract_json
+from agentclaw.community.log import get_logger
 
 from ..errors import ContextCollabValidationError as Invalid
-from ..l4_context_primitives.product_status import AdjustTypeEnum as A
+from ..l4_context_primitives.product_status import AdjustTypeEnum as A, StatusEnum as S
 from ..l4_context_primitives.product_values import text
 from .feedback_shutdown import require_shutdown_request
 from .multi_rollout_contracts import AdjustmentProposal, StageAdjustment, StagePatch
 from .rollout_contracts import RuntimeSnapshot
+
+logger = get_logger()
 
 SCHEMA = "todo-replan@1"
 Action = Literal["DO_NOTHING", "OPTIMIZE", "RE_DO", "SHUTDOWN"]
@@ -144,3 +147,86 @@ def validate_stage_adjustments(
     )
     if action is not expected:
         raise Invalid("overall and per-stage replanning actions disagree")
+
+
+class CascadeRepair(NamedTuple):
+    stage: str
+    source: A
+    target: A
+    cause: Literal["cascade", "carry_unavailable"]
+
+
+_RANK = {A.DO_NOTHING: 0, A.OPTIMIZE: 1, A.RE_DO: 2}
+_BY_RANK = (A.DO_NOTHING, A.OPTIMIZE, A.RE_DO)
+_CASCADE_TEXT = {
+    A.OPTIMIZE: "根据前序依赖的变化调整当前执行和结果",
+    A.RE_DO: "重做",
+}
+
+
+def repair_stage_cascade(
+    snapshot: RuntimeSnapshot, stages: tuple[StageAdjustment, ...]
+) -> tuple[tuple[StageAdjustment, ...], tuple[CascadeRepair, ...]]:
+    """Promote planner decisions no downstream stage can honour below stronger upstreams."""
+    carryable = {
+        stage.name
+        for stage in snapshot.current().stages
+        if stage.status is S.ACCEPTANCE_SUCCEED
+    }
+    by_name = {stage.stage: stage for stage in stages}
+    depends_on = {spec.name: spec.depends_on for spec in snapshot.specs}
+    required: dict[str, A] = {}
+    replaced: dict[str, StageAdjustment] = {}
+    repairs: list[CascadeRepair] = []
+    for name in _stage_order(snapshot):
+        stage = by_name.get(name)
+        # SHUTDOWN ends the whole workflow and never cascades a strength;
+        # an adjustment-less spec name simply has nothing to repair.
+        if stage is None or stage.type is A.SHUTDOWN:
+            continue
+        floor = (
+            A.RE_DO
+            if stage.type is A.DO_NOTHING and name not in carryable
+            else stage.type
+        )
+        rank = _RANK[floor]
+        for upstream in depends_on[name]:
+            passed = required.get(upstream)
+            if passed in _RANK:
+                rank = max(rank, _RANK[passed])
+        target = _BY_RANK[rank]
+        required[name] = target
+        if target is stage.type:
+            continue
+        cause = "carry_unavailable" if floor is not stage.type else "cascade"
+        replaced[name] = StageAdjustment(name, target, _CASCADE_TEXT[target])
+        repairs.append(CascadeRepair(name, stage.type, target, cause))
+        logger.info(
+            "CONTEXT_COLLAB， product.interactive.cascade_repaired"
+            " collet_id=%d rollout_id=%d stage=%s from=%s to=%s cause=%s",
+            snapshot.collet.id,
+            snapshot.current_rollout_id,
+            name,
+            stage.type.value,
+            target.value,
+            cause,
+        )
+    if not repairs:
+        return stages, ()
+    return tuple(replaced.get(stage.stage, stage) for stage in stages), tuple(repairs)
+
+
+def _stage_order(snapshot: RuntimeSnapshot) -> list[str]:
+    """Kahn topological order; compiled specs are validated, cycles still fail closed."""
+    pending = {spec.name: set(spec.depends_on) for spec in snapshot.specs}
+    order: list[str] = []
+    while pending:
+        ready = [name for name, deps in pending.items() if not deps]
+        if not ready:
+            raise Invalid("stage dependencies form a cycle")
+        for name in ready:
+            del pending[name]
+        for deps in pending.values():
+            deps.difference_update(ready)
+        order.extend(ready)
+    return order

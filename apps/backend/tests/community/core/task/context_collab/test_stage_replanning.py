@@ -50,13 +50,18 @@ from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capa
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.multi_rollout_contracts import (
+    StageAdjustment,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
     CompiledStage,
     RuntimeSnapshot,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_replanning import (
+    CascadeRepair,
     parse_replanning_result,
     render_replanning_request,
+    repair_stage_cascade,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
     StageRollout,
@@ -966,7 +971,6 @@ async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
     assert not any("improvement.parsed" in r.getMessage() for r in caplog.records)
 
 
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("error_code", "expected_token"),
@@ -1002,10 +1006,10 @@ async def test_failed_run_result_logs_bounded_machine_code_only(
         if "replanning.bot.result" in record.getMessage()
     ]
     assert results and all(expected_token in m for m in results)
-    if error_code is not None and error_code != expected_token.removeprefix("error_code="):
-        assert all(
-            error_code not in record.getMessage() for record in caplog.records
-        )
+    if error_code is not None and error_code != expected_token.removeprefix(
+        "error_code="
+    ):
+        assert all(error_code not in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -1035,8 +1039,7 @@ async def test_failed_run_logs_machine_code_but_never_provider_prose(
     ]
     assert results and all("error_code=RATE_LIMIT" in m for m in results)
     assert all(
-        "private provider prose" not in record.getMessage()
-        for record in caplog.records
+        "private provider prose" not in record.getMessage() for record in caplog.records
     )
 
 
@@ -1096,3 +1099,166 @@ def test_parse_classifies_nonconforming_decision_content(replanning):
         )
     assert "did not match the todo-replan@1 schema" in str(caught.value)
     assert "completed without result content" not in str(caught.value)
+
+
+def cascade_snapshot(h, statuses, specs):
+    """Extend the fixture snapshot to a three-stage dependency shape."""
+    stages = [
+        StageRollout(
+            f"d{index + 1}",
+            14 + index,
+            status,
+            "bot",
+            "worker",
+            "执行",
+            f"session-d{index + 1}",
+            [],
+            [],
+            "",
+        )
+        for index, status in enumerate(statuses)
+    ]
+    return replace(
+        h.snapshot,
+        rollouts=[replace(h.snapshot.current(), stages=stages)],
+        specs=specs,
+    )
+
+
+def cascade_chain(h, statuses=(S.ACCEPTANCE_SUCCEED,) * 3):
+    return cascade_snapshot(
+        h,
+        statuses,
+        specs=(
+            CompiledStage("d1", (AgentRef("bot", "worker"),), (), ("d1",)),
+            CompiledStage("d2", (AgentRef("bot", "worker"),), ("d1",), ("d2",)),
+            CompiledStage("d3", (AgentRef("bot", "worker"),), ("d2",), ("d3",)),
+        ),
+    )
+
+
+def cascade_diamond(h):
+    return cascade_snapshot(
+        h,
+        (S.ACCEPTANCE_SUCCEED,) * 3,
+        specs=(
+            CompiledStage("d1", (AgentRef("bot", "worker"),), (), ("d1",)),
+            CompiledStage("d2", (AgentRef("bot", "worker"),), ("d1",), ("d2",)),
+            CompiledStage("d3", (AgentRef("bot", "worker"),), ("d1", "d2"), ("d3",)),
+        ),
+    )
+
+
+def cascade_proposal(*actions):
+    return tuple(
+        StageAdjustment(
+            f"d{index + 1}", action, "" if action is A.DO_NOTHING else "阶段说明"
+        )
+        for index, action in enumerate(actions)
+    )
+
+
+def cascade_log_lines(caplog):
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if "cascade_repaired" in record.getMessage()
+    ]
+
+
+def test_cascade_repair_promotes_by_rank_and_logs(replanning, caplog):
+    import logging
+
+    snapshot = cascade_chain(replanning)
+    with caplog.at_level(logging.INFO, logger="start"):
+        repaired, repairs = repair_stage_cascade(
+            snapshot, cascade_proposal(A.RE_DO, A.DO_NOTHING, A.DO_NOTHING)
+        )
+    assert [(s.stage, s.type, s.adjustment) for s in repaired] == [
+        ("d1", A.RE_DO, "阶段说明"),
+        ("d2", A.RE_DO, "重做"),
+        ("d3", A.RE_DO, "重做"),
+    ]
+    assert repairs == (
+        CascadeRepair("d2", A.DO_NOTHING, A.RE_DO, "cascade"),
+        CascadeRepair("d3", A.DO_NOTHING, A.RE_DO, "cascade"),
+    )
+    assert cascade_log_lines(caplog) == [
+        "CONTEXT_COLLAB， product.interactive.cascade_repaired collet_id=1"
+        " rollout_id=3 stage=d2 from=DO_NOTHING to=RE_DO cause=cascade",
+        "CONTEXT_COLLAB， product.interactive.cascade_repaired collet_id=1"
+        " rollout_id=3 stage=d3 from=DO_NOTHING to=RE_DO cause=cascade",
+    ]
+
+
+def test_cascade_repair_upstream_optimize_promotes_do_nothing(replanning):
+    repaired, repairs = repair_stage_cascade(
+        cascade_chain(replanning),
+        cascade_proposal(A.OPTIMIZE, A.DO_NOTHING, A.OPTIMIZE),
+    )
+    assert [(s.stage, s.type, s.adjustment) for s in repaired] == [
+        ("d1", A.OPTIMIZE, "阶段说明"),
+        ("d2", A.OPTIMIZE, "根据前序依赖的变化调整当前执行和结果"),
+        ("d3", A.OPTIMIZE, "阶段说明"),
+    ]
+    assert repairs == (CascadeRepair("d2", A.DO_NOTHING, A.OPTIMIZE, "cascade"),)
+
+
+def test_cascade_repair_diamond_takes_strongest_upstream(replanning):
+    repaired, repairs = repair_stage_cascade(
+        cascade_diamond(replanning),
+        cascade_proposal(A.OPTIMIZE, A.RE_DO, A.DO_NOTHING),
+    )
+    assert [(s.stage, s.type, s.adjustment) for s in repaired] == [
+        ("d1", A.OPTIMIZE, "阶段说明"),
+        ("d2", A.RE_DO, "阶段说明"),
+        ("d3", A.RE_DO, "重做"),
+    ]
+    assert repairs == (CascadeRepair("d3", A.DO_NOTHING, A.RE_DO, "cascade"),)
+
+
+def test_cascade_repair_compliant_proposal_unchanged(replanning):
+    stages = cascade_proposal(A.DO_NOTHING, A.OPTIMIZE, A.RE_DO)
+    repaired, repairs = repair_stage_cascade(cascade_chain(replanning), stages)
+    assert repaired is stages
+    assert repairs == ()
+
+
+def test_cascade_repair_unavailable_carry_promotes_to_redo(replanning, caplog):
+    import logging
+
+    snapshot = cascade_chain(
+        replanning,
+        statuses=(S.ACCEPTANCE_SUCCEED, S.RUN_FINISHED, S.ACCEPTANCE_SUCCEED),
+    )
+    with caplog.at_level(logging.INFO, logger="start"):
+        repaired, repairs = repair_stage_cascade(
+            snapshot, cascade_proposal(A.DO_NOTHING, A.DO_NOTHING, A.DO_NOTHING)
+        )
+    assert [(s.stage, s.type, s.adjustment) for s in repaired] == [
+        ("d1", A.DO_NOTHING, ""),
+        ("d2", A.RE_DO, "重做"),
+        ("d3", A.RE_DO, "重做"),
+    ]
+    assert repairs == (
+        CascadeRepair("d2", A.DO_NOTHING, A.RE_DO, "carry_unavailable"),
+        CascadeRepair("d3", A.DO_NOTHING, A.RE_DO, "cascade"),
+    )
+    assert cascade_log_lines(caplog) == [
+        "CONTEXT_COLLAB， product.interactive.cascade_repaired collet_id=1"
+        " rollout_id=3 stage=d2 from=DO_NOTHING to=RE_DO cause=carry_unavailable",
+        "CONTEXT_COLLAB， product.interactive.cascade_repaired collet_id=1"
+        " rollout_id=3 stage=d3 from=DO_NOTHING to=RE_DO cause=cascade",
+    ]
+
+
+def test_cascade_repair_cycle_fails_closed(replanning):
+    snapshot = replace(
+        replanning.snapshot,
+        specs=(
+            CompiledStage("d1", (AgentRef("bot", "worker"),), ("d2",), ("d1",)),
+            CompiledStage("d2", (AgentRef("bot", "worker"),), ("d1",), ("d2",)),
+        ),
+    )
+    with pytest.raises(ContextCollabValidationError, match="form a cycle"):
+        repair_stage_cascade(snapshot, cascade_proposal(A.DO_NOTHING, A.DO_NOTHING))
