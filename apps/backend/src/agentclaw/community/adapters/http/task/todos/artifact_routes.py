@@ -35,7 +35,17 @@ from agentclaw.community.api.task.todo_artifact_query_service import (
 from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
+from agentclaw.community.adapters.http.task.todos.bot_viewer import (
+    normalize_bot_viewer,
+    resolve_bot_viewer_actor,
+)
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
+)
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
+from agentclaw.community.core.task.todos.models import MAX_BOT_ID_LENGTH
 from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 from agentclaw.community.di import Injected
 from agentclaw.community.plugin_api.auth import AuthPlugin
@@ -206,6 +216,36 @@ async def _internal_artifact_actor(
     return user.staffId
 
 
+async def _resolve_artifact_actor(
+    *,
+    request: Request,
+    todo_id: str,
+    user_id: str | None,
+    viewer_author_type: str | None,
+    viewer_author_id: str | None,
+    auth_plugin: AuthPlugin,
+    bot_repository: BotRepository,
+    todo_repository: TodoRepositoryProtocol,
+    space_access: SpaceAccessServiceProtocol,
+) -> str:
+    if viewer_author_type is not None or viewer_author_id is not None:
+        normalized_bot_id = normalize_bot_viewer(
+            viewer_author_type=viewer_author_type,
+            viewer_author_id=viewer_author_id,
+        )
+        todo = await run_in_threadpool(todo_repository.get_todo, todo_id=todo_id)
+        return await run_in_threadpool(
+            resolve_bot_viewer_actor,
+            viewer_author_id=normalized_bot_id,
+            space_id=todo.space_id,
+            bot_repository=bot_repository,
+            space_access=space_access,
+        )
+    return await _internal_artifact_actor(
+        request=request, user_id=user_id, auth_plugin=auth_plugin
+    )
+
+
 def _execution_read_requested(
     *, todo_execution_id: str | None, execution_token: str | None
 ) -> bool:
@@ -220,18 +260,54 @@ def _execution_read_requested(
 async def get_todo_source_for_execution(
     todo_id: str,
     request: Request,
-    execution_token: ExecutionToken,
-    todo_execution_id: str = Query(min_length=1, max_length=64),
+    provided_execution_header: OptionalExecutionToken = None,
+    todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
+    user_id: str | None = Query(default=None, min_length=1),
+    viewer_author_type: str | None = Query(default=None, max_length=32),
+    viewer_author_id: str | None = Query(
+        default=None, max_length=MAX_BOT_ID_LENGTH
+    ),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
+    auth_plugin: AuthPlugin = Injected(AuthPlugin),
+    bot_repository: BotRepository = Injected(BotRepository),
+    todo_repository: TodoRepositoryProtocol = Injected(TodoRepositoryProtocol),
+    space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
 ) -> Envelope[TodoSourceResponse]:
-    """Read source metadata using the active Todo execution credential."""
-    source = await service.get_source_for_execution(
-        todo_id=todo_id,
+    """Read source metadata using an execution credential, BOT viewer, or login."""
+    if _execution_read_requested(
         todo_execution_id=todo_execution_id,
-        execution_token=execution_token,
-    )
+        execution_token=provided_execution_header,
+    ):
+        if not todo_execution_id or not provided_execution_header:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "todo_execution_id and X-Todo-Execution-Token are both required"
+                ),
+            )
+        source = await service.get_source_for_execution(
+            todo_id=todo_id,
+            todo_execution_id=todo_execution_id,
+            execution_token=provided_execution_header,
+        )
+    else:
+        actor_id = await _resolve_artifact_actor(
+            request=request,
+            todo_id=todo_id,
+            user_id=user_id,
+            viewer_author_type=viewer_author_type,
+            viewer_author_id=viewer_author_id,
+            auth_plugin=auth_plugin,
+            bot_repository=bot_repository,
+            todo_repository=todo_repository,
+            space_access=space_access,
+        )
+        source = await service.get_source(
+            todo_id=todo_id,
+            actor_id=actor_id,
+        )
     return envelope(TodoSourceResponse.from_record(source), request)
 
 
@@ -246,11 +322,18 @@ async def list_todo_artifacts(
     provided_execution_header: OptionalExecutionToken = None,
     todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
     user_id: str | None = Query(default=None, min_length=1),
+    viewer_author_type: str | None = Query(default=None, max_length=32),
+    viewer_author_id: str | None = Query(
+        default=None, max_length=MAX_BOT_ID_LENGTH
+    ),
     include_history: bool = Query(default=False),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
     auth_plugin: AuthPlugin = Injected(AuthPlugin),
+    bot_repository: BotRepository = Injected(BotRepository),
+    todo_repository: TodoRepositoryProtocol = Injected(TodoRepositoryProtocol),
+    space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
 ) -> Envelope[list[TodoArtifactRecordResponse]]:
     """List artifacts using an execution credential or browser login."""
     if _execution_read_requested(
@@ -271,8 +354,16 @@ async def list_todo_artifacts(
             include_history=include_history,
         )
     else:
-        actor_id = await _internal_artifact_actor(
-            request=request, user_id=user_id, auth_plugin=auth_plugin
+        actor_id = await _resolve_artifact_actor(
+            request=request,
+            todo_id=todo_id,
+            user_id=user_id,
+            viewer_author_type=viewer_author_type,
+            viewer_author_id=viewer_author_id,
+            auth_plugin=auth_plugin,
+            bot_repository=bot_repository,
+            todo_repository=todo_repository,
+            space_access=space_access,
         )
         records = await service.list_artifacts(
             todo_id=todo_id,
@@ -294,11 +385,18 @@ async def read_todo_artifact_content(
     provided_execution_header: OptionalExecutionToken = None,
     todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
     user_id: str | None = Query(default=None, min_length=1),
+    viewer_author_type: str | None = Query(default=None, max_length=32),
+    viewer_author_id: str | None = Query(
+        default=None, max_length=MAX_BOT_ID_LENGTH
+    ),
     disposition: Literal["inline", "attachment"] = Query(default="attachment"),
     service: TodoArtifactQueryServiceProtocol = Injected(
         TodoArtifactQueryServiceProtocol
     ),
     auth_plugin: AuthPlugin = Injected(AuthPlugin),
+    bot_repository: BotRepository = Injected(BotRepository),
+    todo_repository: TodoRepositoryProtocol = Injected(TodoRepositoryProtocol),
+    space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
 ) -> Response:
     """Read file bytes using an execution credential or browser login."""
     if _execution_read_requested(
@@ -319,8 +417,16 @@ async def read_todo_artifact_content(
             execution_token=provided_execution_header,
         )
     else:
-        actor_id = await _internal_artifact_actor(
-            request=request, user_id=user_id, auth_plugin=auth_plugin
+        actor_id = await _resolve_artifact_actor(
+            request=request,
+            todo_id=todo_id,
+            user_id=user_id,
+            viewer_author_type=viewer_author_type,
+            viewer_author_id=viewer_author_id,
+            auth_plugin=auth_plugin,
+            bot_repository=bot_repository,
+            todo_repository=todo_repository,
+            space_access=space_access,
         )
         download = await service.read_file(
             todo_id=todo_id,

@@ -68,12 +68,9 @@ from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
-from agentclaw.community.core.task.todos.bot_scope import (
-    require_todo_bot_owner_id,
-)
-from agentclaw.community.core.task.todos.errors import (
-    TodoBotAmbiguousError,
-    TodoBotScopeError,
+from agentclaw.community.adapters.http.task.todos.bot_viewer import (
+    normalize_bot_viewer,
+    resolve_bot_viewer_actor,
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
@@ -163,44 +160,6 @@ def _require_signed_user(request: Request, user_id: str | None) -> str:
     return call_user(user_id=user_id, principal=caller)
 
 
-def _resolve_bot_viewer_actor(
-    *,
-    viewer_author_id: str,
-    space_id: int,
-    bot_repository: BotRepository,
-    space_access: SpaceAccessServiceProtocol,
-) -> str:
-    """Resolve a BOT viewer by owner membership, not Bot placement."""
-    space_access.require_space(space_id=space_id)
-    candidates = bot_repository.list_live_by_bot_id(viewer_author_id)
-    if not candidates:
-        raise TodoBotScopeError("Bot is not available in this Space")
-    if len(candidates) > 1:
-        raise TodoBotAmbiguousError("Bot id is ambiguous")
-    bot = candidates[0]
-    owner_id = require_todo_bot_owner_id(bot)
-    space_access.require_space_member(space_id=space_id, user_id=owner_id)
-    return owner_id
-
-
-def _normalize_bot_viewer(
-    *, viewer_author_type: str | None, viewer_author_id: str | None
-) -> str:
-    if viewer_author_type is None or viewer_author_id is None:
-        raise HTTPException(
-            status_code=422,
-            detail="viewer_author_type and viewer_author_id must be provided together",
-        )
-    if viewer_author_type.strip().upper() != "BOT":
-        raise HTTPException(status_code=422, detail="viewer_author_type must be BOT")
-    normalized_bot_id = viewer_author_id.strip()
-    if not normalized_bot_id:
-        raise HTTPException(
-            status_code=422, detail="viewer_author_id must not be empty"
-        )
-    return normalized_bot_id
-
-
 def _resolve_viewer_actor(
     *,
     request: Request,
@@ -214,11 +173,11 @@ def _resolve_viewer_actor(
     """Resolve either the existing signed user or a member-owned BOT viewer."""
     if viewer_author_type is None and viewer_author_id is None:
         return _require_signed_user(request, user_id)
-    normalized_bot_id = _normalize_bot_viewer(
+    normalized_bot_id = normalize_bot_viewer(
         viewer_author_type=viewer_author_type,
         viewer_author_id=viewer_author_id,
     )
-    return _resolve_bot_viewer_actor(
+    return resolve_bot_viewer_actor(
         viewer_author_id=normalized_bot_id,
         space_id=space_id,
         bot_repository=bot_repository,
@@ -292,7 +251,7 @@ async def _get_todo_with_bot_viewer(
 ) -> Envelope[TodoDetailResponse]:
     """Return one Todo for a Space member or a trusted BOT viewer."""
     if viewer_author_type is not None or viewer_author_id is not None:
-        _normalize_bot_viewer(
+        normalize_bot_viewer(
             viewer_author_type=viewer_author_type,
             viewer_author_id=viewer_author_id,
         )
