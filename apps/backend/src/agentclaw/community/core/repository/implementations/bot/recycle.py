@@ -8,7 +8,7 @@ from copy import deepcopy
 from datetime import datetime
 from typing import Callable
 
-from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
+from agentclaw.community.core.bot_dormant.datetime_utils import parse_dt, utc_now_naive
 
 from agentclaw.community.core.bot_management.engines.restart_contract import (
     BLOCKING,
@@ -34,6 +34,9 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
+
+
+REACTIVATING_CLAIM_LEASE_SECONDS = 15 * 60
 
 
 def _ext(row):
@@ -287,13 +290,33 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                 row.ext = json.dumps(ext, ensure_ascii=False)
 
     def claim_activation(self, bot_id, owner_id):
-        """Atomically claim RECYCLED; all activation entrypoints share this claim."""
+        """Atomically claim RECYCLED, or reclaim stale REACTIVATING without binding."""
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
             self.validate_activation(row.to_dict())
-            if row.status in {"ACTIVE", "REACTIVATING"}:
-                return row.status, False
+            now = utc_now_naive()
+            if row.status == "ACTIVE":
+                return "ACTIVE", False
+            if row.status == "REACTIVATING":
+                if row.binding_id is not None:
+                    return "REACTIVATING", False
+                ext = _ext(row)
+                claimed_at = parse_dt(
+                    (ext.get("dormant_reactivation") or {}).get("claimed_at")
+                )
+                if (
+                    claimed_at is None
+                    or (now - claimed_at).total_seconds()
+                    < REACTIVATING_CLAIM_LEASE_SECONDS
+                ):
+                    return "REACTIVATING", False
+                ext["dormant_reactivation"] = {"claimed_at": now.isoformat()}
+                row.ext = json.dumps(ext, ensure_ascii=False)
+                return "REACTIVATING", True
             row.status = "REACTIVATING"
+            ext = _ext(row)
+            ext["dormant_reactivation"] = {"claimed_at": now.isoformat()}
+            row.ext = json.dumps(ext, ensure_ascii=False)
             return "REACTIVATING", True
 
     @contextmanager
@@ -311,3 +334,7 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             yield allowed
             if allowed:
                 row.status = "RECYCLED"
+                ext = _ext(row)
+                if "dormant_reactivation" in ext:
+                    ext.pop("dormant_reactivation", None)
+                    row.ext = json.dumps(ext, ensure_ascii=False)
