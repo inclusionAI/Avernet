@@ -10,7 +10,6 @@ import { useMemo } from 'react';
 
 import type { TaskEscortWorkflowNode, TaskEscortWorkflowSpec } from '@/components/BotWorkshop/TaskEscort/types';
 import { Card } from '@/components/ui/Card';
-import { cn } from '@/utils/cn';
 
 /** 安全提取字符串 */
 function toText(value: unknown, fallback = ''): string {
@@ -48,6 +47,11 @@ const EXECUTOR_COLORS: Record<string, { bg: string; border: string; text: string
 };
 
 const DEFAULT_COLOR = { bg: '#f9fafb', border: '#9ca3af', text: '#4b5563' };
+const READ_ONLY_DAG_LABELS = {
+  'node.a11yDescription.default': '工作流节点，仅供查看。',
+  'node.a11yDescription.keyboardDisabled': '工作流节点，仅供查看。',
+  'edge.a11yDescription.default': '工作流连线，仅供查看。',
+};
 
 interface DagNodeData extends Record<string, unknown> {
   label: string;
@@ -61,21 +65,23 @@ type DagNode = Node<DagNodeData>;
 interface DagNodeComponentProps {
   id: string;
   data: DagNodeData;
-  selected?: boolean;
 }
 
-function DagNodeComponent({ id, data, selected }: DagNodeComponentProps) {
+function DagNodeComponent({ id, data }: DagNodeComponentProps) {
   const colors = EXECUTOR_COLORS[data.executorType] ?? DEFAULT_COLOR;
   return (
     <Card
       data-node-id={id}
-      className={cn(
-        'min-w-[120px] max-w-[180px] rounded-lg border-2 px-2.5 py-1.5 shadow-sm cursor-pointer transition-shadow',
-        selected ? 'ring-2 ring-primary ring-offset-2' : 'hover:shadow-md',
-      )}
+      className="min-w-[120px] max-w-[180px] rounded-lg border-2 px-2.5 py-1.5 shadow-sm"
       style={{ borderColor: colors.border, backgroundColor: colors.bg }}
     >
-      <Handle type="target" position={Position.Top} className="!h-2 !w-2 !bg-muted-foreground !border-white" />
+      <Handle
+        type="target"
+        position={Position.Top}
+        isConnectable={false}
+        isConnectableStart={false}
+        className="!h-2 !w-2 !bg-muted-foreground !border-white"
+      />
       <div className="text-center">
         <div className="text-[11px] font-medium leading-tight" style={{ color: colors.text }}>
           {data.label}
@@ -87,7 +93,13 @@ function DagNodeComponent({ id, data, selected }: DagNodeComponentProps) {
           <div className="mt-0.5 truncate font-mono text-[8px] text-muted-foreground">{data.executorDetail}</div>
         )}
       </div>
-      <Handle type="source" position={Position.Bottom} className="!h-2 !w-2 !bg-muted-foreground !border-white" />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        isConnectable={false}
+        isConnectableStart={false}
+        className="!h-2 !w-2 !bg-muted-foreground !border-white"
+      />
     </Card>
   );
 }
@@ -96,11 +108,9 @@ const nodeTypes = { dagNode: DagNodeComponent };
 
 interface WorkflowDagViewProps {
   spec: TaskEscortWorkflowSpec;
-  selectedNodeId?: string | null;
-  onNodeClick?: (nodeId: string) => void;
 }
 
-export default function WorkflowDagView({ spec, selectedNodeId, onNodeClick }: WorkflowDagViewProps) {
+export default function WorkflowDagView({ spec }: WorkflowDagViewProps) {
   const { flowNodes, edges } = useMemo(() => {
     const specNodes = toArray<Record<string, unknown>>(spec.nodes);
 
@@ -209,16 +219,14 @@ export default function WorkflowDagView({ spec, selectedNodeId, onNodeClick }: W
   return (
     <Card className="h-96 overflow-hidden">
       <ReactFlow
-        nodes={flowNodes.map((n) => ({ ...n, selected: n.id === selectedNodeId }))}
+        nodes={flowNodes}
         edges={edges}
         nodeTypes={nodeTypes}
-        onNodeClick={
-          onNodeClick
-            ? (_event: React.MouseEvent, node: Node) => {
-                onNodeClick(node.id);
-              }
-            : undefined
-        }
+        nodesDraggable={false}
+        nodesConnectable={false}
+        elementsSelectable={false}
+        deleteKeyCode={null}
+        ariaLabelConfig={READ_ONLY_DAG_LABELS}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         minZoom={0.1}
@@ -226,7 +234,7 @@ export default function WorkflowDagView({ spec, selectedNodeId, onNodeClick }: W
         proOptions={{ hideAttribution: true }}
       >
         <Background gap={16} size={1} color="#e2e8f0" />
-        <Controls />
+        <Controls showInteractive={false} />
       </ReactFlow>
     </Card>
   );

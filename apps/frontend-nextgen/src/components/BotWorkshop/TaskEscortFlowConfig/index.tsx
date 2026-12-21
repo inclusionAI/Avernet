@@ -8,11 +8,9 @@ import { Spin } from '@/components/ui/Spin';
 import type { BotServiceMode } from '@/domain/botWorkshop';
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { dump as yamlDump } from 'js-yaml';
-import { toast } from 'sonner';
-import { RefreshCw, Save } from 'lucide-react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
 
-import { NodeEditorPanel } from './node-editor/NodeEditorPanel';
 import WorkflowDagView from './WorkflowDagView';
 import WorkflowBindingPanel from './WorkflowBindingPanel';
 
@@ -42,7 +40,7 @@ function toText(value: unknown, fallback = ''): string {
   return fallback;
 }
 
-const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEscortFlowConfig> }> = ({
+const FlowConfigPanel: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEscortFlowConfig> }> = ({
   flow,
   bindingOwnerId,
   botId,
@@ -55,23 +53,15 @@ const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEs
     spec,
     isLoadingList,
     isLoadingSpec,
-    isSaving,
     error,
     selectWorkflow,
     refreshList,
-    updateSpec,
-    saveSpec,
   } = flow;
 
   const [viewMode, setViewMode] = useState<ViewMode>('dag');
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   // Reloading the executable list unmounts the binding panel and aborts its queue.
   const bindingSaveCount = useRef(0);
   const [isSavingBinding, setIsSavingBinding] = useState(false);
-
-  useEffect(() => {
-    if (!editable) setSelectedNodeId(null);
-  }, [editable]);
 
   async function runBindingSave(submit: () => Promise<boolean>) {
     if (!editable || isLoadingList) return false;
@@ -85,36 +75,17 @@ const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEs
     }
   }
 
-  const handleNodeClick = useCallback((nodeId: string) => {
-    setSelectedNodeId((prev) => (prev === nodeId ? null : nodeId));
-  }, []);
-
-  const handleSaveSpec = useCallback(async () => {
-    if (!editable) return;
-    const result = await saveSpec();
-    if (result.ok) toast.success('工作流配置保存成功');
-    else toast.error(`工作流配置保存失败：${result.message}`);
-  }, [editable, saveSpec]);
-
-  const handleSpecChange = useCallback(
-    (nextSpec: TaskEscortWorkflowSpec) => {
-      if (editable) updateSpec(nextSpec);
-    },
-    [editable, updateSpec],
-  );
-
   const yamlText = useMemo(() => {
     if (!spec) return '';
     return specToYaml(spec);
   }, [spec]);
 
-  const selectionDisabled = isLoadingList || isLoadingSpec || isSaving;
+  const selectionDisabled = isLoadingList || isLoadingSpec;
   const showSpec = !isLoadingSpec && spec?.id === selectedWorkflowId;
   const selectedWorkflow = workflows.find((workflow) => workflow.workflowId === selectedWorkflowId);
 
   function handleSelectWorkflow(workflowId: string) {
     if (selectionDisabled || (workflowId === selectedWorkflowId && showSpec)) return;
-    setSelectedNodeId(null);
     selectWorkflow(workflowId);
   }
 
@@ -146,7 +117,7 @@ const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEs
         variant="secondary"
         size="sm"
         loading={isLoadingList}
-        disabled={isSaving || isSavingBinding}
+        disabled={isSavingBinding}
         onClick={() => {
           if (bindingSaveCount.current === 0) void refreshList();
         }}
@@ -209,41 +180,12 @@ const FlowEditor: React.FC<FlowConfigProps & { flow: ReturnType<typeof useTaskEs
                 <span className="text-sm font-semibold">{toText(spec.title)}</span>
                 <Badge tone="neutral">v{toText(spec.version, '?')}</Badge>
               </div>
-              <div className="flex items-center justify-between">
-                <div className="text-[10px] text-[var(--color-muted)]">{toText(spec.id)}</div>
-                <Button
-                  size="sm"
-                  disabled={!editable}
-                  loading={isSaving}
-                  onClick={() => void handleSaveSpec()}
-                  leftIcon={<Save className="h-3.5 w-3.5" />}
-                >
-                  保存
-                </Button>
-              </div>
+              <div className="text-[10px] text-[var(--color-muted)]">{toText(spec.id)}</div>
             </CardContent>
           </Card>
 
           {/* DAG view */}
-          {viewMode === 'dag' && (
-            <div className="flex gap-3">
-              <div className="min-w-0 flex-1">
-                <WorkflowDagView
-                  spec={spec}
-                  selectedNodeId={selectedNodeId}
-                  onNodeClick={editable ? handleNodeClick : undefined}
-                />
-              </div>
-              {editable && selectedNodeId && (
-                <NodeEditorPanel
-                  spec={spec}
-                  selectedNodeId={selectedNodeId}
-                  onChange={handleSpecChange}
-                  onClose={() => setSelectedNodeId(null)}
-                />
-              )}
-            </div>
-          )}
+          {viewMode === 'dag' && <WorkflowDagView spec={spec} />}
 
           {/* YAML view */}
           {viewMode === 'yaml' && (
@@ -269,8 +211,8 @@ const TaskEscortFlowConfig: React.FC<FlowConfigProps> = (props) => {
   const { botOwnerId, bindingOwnerId, botId, enabled, editable } = props;
   const flow = useTaskEscortFlowConfig({ botOwnerId, bindingOwnerId, botId, enabled, editable });
   // Discovery invalidates on every auth/identity transition, even batched A → B → A.
-  // Remount the editor and binding controls on that same boundary.
-  return <FlowEditor key={flow.generation} {...props} flow={flow} />;
+  // Remount the preview and binding controls on that same boundary.
+  return <FlowConfigPanel key={flow.generation} {...props} flow={flow} />;
 };
 
 export default TaskEscortFlowConfig;
