@@ -2,7 +2,7 @@ import { Button } from '@/components/ui';
 import { MAX_BLOCK_HEIGHT } from '@/components/Workspace/CodeBlock';
 import { ToolComponent } from '@tc-chat/ui/es/MarkdownRender/plugins/components';
 import { cn } from '@/utils/cn';
-import { ChevronRight, ChevronUp, CircleAlert, Cog, FileText, Globe, Pencil, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
+import { ChevronRight, ChevronUp, CircleAlert, Cog, FileText, Globe, ListChecks, Pencil, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   describeStep,
@@ -32,7 +32,7 @@ const KIND_ICONS: Record<ToolIconKey, LucideIcon> = {
 // Content-width rows like the desktop client: the chevron sits right after the text, not at the row edge.
 const rowClass = 'h-auto justify-start gap-2 rounded-md px-1.5 py-0.5 text-[13px] font-normal text-foreground';
 const detailClass =
-  'mx-1 my-1 ml-6 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground';
+  'mx-1 my-1 ml-7 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted px-3 py-2 font-mono text-xs leading-relaxed text-muted-foreground';
 
 const StepDetail = ({ step }: { step: ToolStepView }) => (
   <div className={cn(detailClass, step.status === 'error' && 'bg-red-50 font-sans text-red-700')} style={{ maxHeight: MAX_BLOCK_HEIGHT }}>
@@ -166,6 +166,7 @@ function ToolStepsList({ steps, totalSeconds }: ToolStepsListProps) {
       aria-expanded={!collapsed}
       disabled={running}
     >
+      <ListChecks size={14} strokeWidth={1.75} aria-hidden="true" className="shrink-0 text-muted-foreground" />
       <span className={cn('text-left', error && 'font-medium')}>{summary.text}</span>
       {!running && <Chevron open={!collapsed} />}
     </Button>
@@ -175,7 +176,8 @@ function ToolStepsList({ steps, totalSeconds }: ToolStepsListProps) {
     <div className="my-1" data-testid="tool-steps-view">
       {summaryNode}
       {!collapsed && (
-        <div className="ml-2 border-l border-border pl-3">
+        // Same rule as the nested guide: the line runs through the centre of the summary row icon above it.
+        <div className="ml-[13px] border-l border-border pl-3">
           {groups.map((group) => (
             <div key={group.key}>
               <GroupHead
@@ -186,7 +188,8 @@ function ToolStepsList({ steps, totalSeconds }: ToolStepsListProps) {
                 error={hasError(group.steps)}
               />
               {openGroups[group.key] !== false && (
-                <div className="mb-1 ml-5 border-l border-border pl-3">
+                // 13px puts the guide line through the centre of the parent group icon (6px padding + 7px half icon).
+                <div className="mb-1 ml-[13px] border-l border-border pl-2">
                   {group.steps.map((step) => (
                     <StepRow key={step.id} step={step} />
                   ))}
