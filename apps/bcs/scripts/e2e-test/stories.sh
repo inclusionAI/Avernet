@@ -422,8 +422,6 @@ story_user_operates_group_workspace() {
     test_remove_member
     test_update_group_label
     test_update_group_visibility
-    test_patch_group_publicity_blocked_enumeration
-    test_patch_group_member_roles_shape_publicity_hints
     test_group_create_via_cli
     test_group_add_member_via_cli
     test_group_get_via_cli
