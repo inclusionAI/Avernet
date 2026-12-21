@@ -25,19 +25,52 @@ import { projectWorkflowRunMessages, type WorkflowRunReference } from '@/domain/
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
 import { useBotModels } from '@/pages/Workspace/hooks/useBotModels';
+import {
+  useBotSessionFilesFeature,
+  type UseBotSessionFilesFeatureResult,
+} from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { useDebugChatClearContext } from '@/pages/Workspace/hooks/useDebugChatClearContext';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
-import { botSessionService, type BotChatSessionView, type ChatBotView } from '@/services/workspace/botSessionService';
+import {
+  botSessionService,
+  resolveChatRuntimeStage,
+  type BotChatSessionView,
+  type ChatBotView,
+} from '@/services/workspace/botSessionService';
 import { chatBridge } from '@/services/workspace/chatBridge';
 import { useChatBridge } from '@tc-chat/adapters';
-import { Loader2, Maximize2, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { FolderOpen, Loader2, Maximize2, Minimize2, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 interface DebugMessageLike {
   role: string;
   content?: string;
+}
+
+function DebugChatFileFeatureScope({
+  bot,
+  session,
+  userId,
+  onClear,
+  children,
+}: {
+  bot: ChatBotView;
+  session: BotChatSessionView;
+  userId: string;
+  onClear: () => Promise<void>;
+  children: (files: UseBotSessionFilesFeatureResult) => React.ReactNode;
+}) {
+  const files = useBotSessionFilesFeature(
+    bot,
+    session,
+    userId,
+    onClear,
+    bot.botType === 'service' ? resolveChatRuntimeStage(bot) : undefined,
+    { subjectScoped: false },
+  );
+  return <>{children(files)}</>;
 }
 
 export function shouldAppendThinking(messages: DebugMessageLike[], isRequesting: boolean) {
@@ -87,10 +120,11 @@ export function DebugChatPanel({
       displayName: bot.name,
       online: bot.lifecycle === 'running',
       chatable: true,
-      botType: bot.serviceMode === 'service' ? 'service' : 'personal',
+      botType: bot.deployment === 'local' ? 'desktop' : bot.serviceMode === 'service' ? 'service' : 'personal',
+      engine: bot.runtime?.engine,
       runtimeStage: bot.serviceMode === 'service' ? runtimeStage ?? resolveBotRuntimeStage(bot.lifecycle) : 'draft',
     }),
-    [bot.id, bot.lifecycle, bot.name, bot.ownerId, bot.serviceMode, ownerId, runtimeStage],
+    [bot.deployment, bot.id, bot.lifecycle, bot.name, bot.ownerId, bot.runtime?.engine, bot.serviceMode, ownerId, runtimeStage],
   );
   const runtimeKey = JSON.stringify([chatBot.realBotId, chatBot.ownerId, chatBot.runtimeStage, identityId]);
   const runtimeToken = useMemo(() => ({ key: runtimeKey }), [runtimeKey]);
@@ -251,7 +285,7 @@ export function DebugChatPanel({
       ? { text: '连接中', tone: 'warning' as const }
       : { text: '未连接', tone: 'neutral' as const };
 
-  const debugPane = (
+  const renderDebugPane = (files: UseBotSessionFilesFeatureResult | null) => (
     <aside className="flex h-full min-w-0 flex-1 flex-col bg-card">
       {/* 标题区不定下边框:h-14 与左侧 Bot 名称所在行同一基准线,顶部与左侧 header 同起点(对话区整体到顶)。 */}
       <div className="flex h-14 shrink-0 items-center gap-3 px-5">
@@ -289,6 +323,21 @@ export function DebugChatPanel({
             </TooltipTrigger>
             <TooltipContent>刷新调试会话</TooltipContent>
           </Tooltip>
+          {files?.filesSupported && !composerDisabled ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="资源管理"
+                  aria-pressed={files.fileDrawerOpen}
+                  leftIcon={<FolderOpen className="size-4" />}
+                  onClick={files.fileDrawerOpen ? files.closeFileDrawer : files.openFileDrawer}
+                />
+              </TooltipTrigger>
+              <TooltipContent>会话资源</TooltipContent>
+            </Tooltip>
+          ) : null}
           {onToggleFullscreen ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -423,7 +472,7 @@ export function DebugChatPanel({
           session={session}
           userId={identityId}
           isRequesting={debug.chat.isRequesting}
-          onClear={clearContext}
+          files={files!}
           composerDisabled={composerDisabled || deletingSession}
           composerDisabledPlaceholder={composerDisabledPlaceholder}
           modelSelector={
@@ -442,9 +491,10 @@ export function DebugChatPanel({
     </aside>
   );
 
-  return (
+  const content = (files: UseBotSessionFilesFeatureResult | null) => (
     <div className="relative flex h-full min-w-0 flex-1">
-      {debugPane}
+      {renderDebugPane(files)}
+      {files?.featureNode}
       <TaskEscortPanel
         key={drawerKey}
         open={openEscortHistory === escortHistory}
@@ -456,4 +506,10 @@ export function DebugChatPanel({
       />
     </div>
   );
+
+  return session && identityId ? (
+    <DebugChatFileFeatureScope bot={chatBot} session={session} userId={identityId} onClear={clearContext}>
+      {content}
+    </DebugChatFileFeatureScope>
+  ) : content(null);
 }
