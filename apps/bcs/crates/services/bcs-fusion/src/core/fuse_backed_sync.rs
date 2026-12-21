@@ -123,6 +123,17 @@ pub async fn sync_worker_with_retry(
                 return;
             }
             Err(e) => {
+                // A deterministic transport rejection (for example HTTP 400)
+                // cannot be fixed by an identical retry; the next onboard or
+                // reconnect will rebuild the request.
+                if e.is_permanent_rejection() {
+                    tracing::error!(
+                        bot_id = %bot_id,
+                        error = %e,
+                        "Worker sync rejected; not retrying; will retry on next onboard/reconnect"
+                    );
+                    return;
+                }
                 tracing::warn!(
                     bot_id = %bot_id,
                     attempt = attempt + 1,
