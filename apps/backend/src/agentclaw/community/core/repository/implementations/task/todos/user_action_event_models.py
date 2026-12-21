@@ -45,7 +45,7 @@ class TodoUserActionEventModel(Base):
     stat_date = Column(Date, nullable=False)
     env = Column(String(20), nullable=False, default=get_current_env)
     avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
-    gmt_created = Column(
+    gmt_create = Column(
         DateTime,
         nullable=False,
         server_default=func.now(),
