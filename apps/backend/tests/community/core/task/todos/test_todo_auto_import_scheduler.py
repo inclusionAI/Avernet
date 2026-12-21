@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
+import httpx
 import pytest
 
+from agentclaw.community.core.task.task_runner.client.open_api_bot_adapter import (
+    OpenApiError,
+)
 from agentclaw.community.core.task.task_runner.client.ports import BotSendResult
 from agentclaw.community.core.task.todos.auto_import_bot_dispatch import (
     TodoAutoImportBotDispatchService,
@@ -275,3 +280,100 @@ def test_scheduler_leaves_lock_holder_to_another_process() -> None:
         "failed": 0,
     }
     assert repository.results == []
+
+
+def test_dispatch_failure_log_surfaces_full_cause_chain_and_request_url(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The 'dispatch failed: Error in httpx send hook' log signature must be
+    diagnosable from logs: every cause-chain level and the request URL behind
+    the send-hook wrapper are surfaced, and the rule still records FAILED."""
+
+    class HttpxCallingException(Exception):
+        """Stand-in for the deployment send-hook wrapper type."""
+
+    class _ChainDispatch:
+        async def dispatch(
+            self, rule: TodoAutoImportRuleRecord, *, now: datetime
+        ) -> str:
+            # Integrated post-adapter shape: OpenApiError ← wrapper ← httpx
+            # transport error whose request carries the dispatch URL.
+            try:
+                raise httpx.ReadTimeout(
+                    "read operation timed out",
+                    request=httpx.Request(
+                        "POST", "http://backend.example/openapi/v1/messages"
+                    ),
+                )
+            except Exception as transport_exc:
+                try:
+                    raise HttpxCallingException(
+                        "Error in httpx send hook"
+                    ) from transport_exc
+                except Exception as wrapper_exc:
+                    raise OpenApiError("send_message transport failed") from wrapper_exc
+
+    rules = (_rule(rule_id="wrapped_rule"),)
+    repository = _Repository(rules)
+    scheduler = TodoAutoImportScheduler(
+        repository=repository,
+        dispatch=_ChainDispatch(),
+        cache=_Cache(),
+        config=_config(),
+    )
+
+    import asyncio
+
+    with caplog.at_level(logging.ERROR, logger="start"):
+        result = asyncio.run(scheduler.run_once())
+
+    assert result == {
+        "status": "executed",
+        "due": 1,
+        "dispatched": 0,
+        "failed": 1,
+    }
+    assert repository.results[0][0] == "wrapped_rule"
+    assert repository.results[0][2] is TodoAutoImportTriggerStatus.FAILED
+    text = caplog.text
+    assert (
+        "[todo][auto-import] rule=wrapped_rule dispatch failed: "
+        "OpenApiError: send_message transport failed" in text
+    )
+    assert (
+        "caused by HttpxCallingException: Error in httpx send hook" in text
+    )
+    assert "caused by ReadTimeout: read operation timed out" in text
+    assert "request=http://backend.example/openapi/v1/messages" in text
+
+
+def test_dispatch_failure_log_dedupes_cause_chain_levels(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A raise-from chain sets __context__ alongside __cause__; the formatter
+    must deduplicate by identity and print each level exactly once."""
+
+    class HttpxCallingException(Exception):
+        pass
+
+    try:
+        raise httpx.ConnectTimeout("connect timed out")
+    except Exception as transport_exc:
+        try:
+            raise HttpxCallingException("Error in httpx send hook") from transport_exc
+        except Exception as wrapper_exc:
+            failure = OpenApiError("send_message transport failed")
+            failure.__cause__ = wrapper_exc
+            failure.__context__ = wrapper_exc
+
+    from agentclaw.community.core.task.todos.auto_import_scheduler import (
+        _dispatch_exc_detail,
+    )
+
+    detail = _dispatch_exc_detail(failure)
+    assert detail.count("caused by HttpxCallingException") == 1
+    assert detail.count("caused by ConnectTimeout") == 1
+    # The httpx cause carries no request object here (connect timed out
+    # before any request existed); the formatter must not raise reading it.
+    assert "request=" not in detail
+    assert detail.startswith("OpenApiError: send_message transport failed")

@@ -44,6 +44,25 @@ def _resp_summary(resp) -> str:
         return "<unreadable>"
 
 
+def _wrapped_http_error(exc: BaseException) -> httpx.HTTPError | None:
+    """Locate the transport failure an intermediate layer re-raised.
+
+    Deployments may patch the HTTP client and re-raise transport failures as
+    wrapper types that do not subclass ``httpx.HTTPError``; the real failure
+    survives on the explicit cause chain. Walk that chain with a cycle guard
+    so a ``from``-linked ``httpx`` failure is still recognized, while wrapper
+    types without an ``httpx`` cause are left to the caller.
+    """
+    cause = exc.__cause__
+    seen: set[int] = set()
+    while isinstance(cause, BaseException) and id(cause) not in seen:
+        seen.add(id(cause))
+        if isinstance(cause, httpx.HTTPError):
+            return cause
+        cause = cause.__cause__
+    return None
+
+
 class OpenApiError(OpenApiBotError):
     pass
 
@@ -300,6 +319,18 @@ class OpenApiBotAdapter(
                 )
         except httpx.HTTPError as exc:
             raise OpenApiError("send_message transport failed") from exc
+        except Exception as exc:
+            # A patched client (send-hook wrapper) re-raises transport failures
+            # as its own wrapper type that does not subclass httpx.HTTPError;
+            # the real failure survives on the cause chain. Classify wrappers
+            # that carry an httpx error as transport failures and keep the
+            # whole chain on ``from exc`` so callers can still see every level;
+            # anything else propagates unchanged (undeclared programming errors
+            # are not broadly wrapped).
+            transport = _wrapped_http_error(exc)
+            if transport is not None:
+                raise OpenApiError("send_message transport failed") from exc
+            raise
         logger.info(
             "[task][openapi_bot] <<< send_message status=%s body=%s",
             r.status_code,
