@@ -1,7 +1,7 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 import {
   assertWatchCas, assertWatchRecord, isIdentity, isOwnerBotId, isEpochSeconds, isPositiveInteger,
-  WATCH_IDENTITY_FIELDS, assertWatchLeaseOwner, assertWatchDueCursor, type WatchDueCursor, type WatchRecord, type AIStudioTrainWatchStore,
+  MAX_WATCH_EPOCH_SECONDS, WATCH_IDENTITY_FIELDS, assertWatchLeaseOwner, assertWatchDueCursor, type WatchDueCursor, type WatchRecord, type AIStudioTrainWatchStore,
 } from '../contracts/aistudio-train.js';
 import {
   assertAIStudioStateSchemaCached, aistudioStateKey, watchStateDescription, WATCH_STATE_OWNER, STATE_COLUMNS, exactStateSql, stateLockSql,
@@ -10,18 +10,54 @@ import {
 
 const keyOf = (w: Pick<WatchRecord,'flowId'|'nodeId'|'attempt'>) => aistudioStateKey('aisw:',[w.flowId,w.nodeId,w.attempt]);
 function fromRow(row: AIStudioStateRow): WatchRecord {
-  assertWatchHeader(row);
+  validateWatchHeader(row);
   const value = parseAIStudioState(row,'aisw:',row.description!);
   assertWatchRecord(value);
   if (keyOf(value) !== row.config_key || value.version !== stateVersion(row) || row.description !== watchStateDescription(value)) throw new Error('Corrupt AIStudio watch identity/version');
   return value;
 }
-function assertWatchHeader(row: Omit<AIStudioStateRow,'config_yaml'>): void {
+type WatchHeader = Omit<AIStudioStateRow,'config_yaml'>;
+function validateWatchHeader(row: WatchHeader): string | null {
   const parts = row.description?.slice(WATCH_STATE_OWNER.length).match(/^:(active|inactive):(.+)$/);
   if (!/^aisw:[a-z2-7]{52}$/.test(row.config_key) || (row.enabled !== 0 && row.enabled !== '0')
     || !row.description?.startsWith(WATCH_STATE_OWNER) || !parts || !isOwnerBotId(parts[2])) throw new Error('Corrupt AIStudio watch envelope');
   stateVersion(row);
+  return parts[1] === 'active' ? parts[2] : null;
 }
+
+const readHeaders = (db: IDatabase) => db.query<WatchHeader>(
+  "SELECT config_key,version,enabled,description FROM cm_app_config WHERE config_key LIKE 'aisw:%'");
+const OWNER_SCAN_TTL_MS = 30_000;
+const ownerScans = new WeakMap<IDatabase, { expiresAt: number; owners: Promise<ReadonlySet<string>> }>();
+
+async function activeOwners(db: IDatabase): Promise<ReadonlySet<string>> {
+  const current = ownerScans.get(db);
+  if (current) {
+    if (performance.now() < current.expiresAt) return current.owners;
+    // A slow query can outlive its window. Wait without reusing its result;
+    // another waiter may already have started the refresh when we resume.
+    await current.owners;
+    if (ownerScans.get(db) !== current) return activeOwners(db);
+  }
+
+  // Publish the promise just once, never on completion: a commit can detach
+  // this scan and no caller can see a partially validated set.
+  const expiresAt = performance.now() + OWNER_SCAN_TTL_MS;
+  const owners = readHeaders(db).then(headers => {
+    const active = new Set<string>();
+    for (const row of headers) {
+      const owner = validateWatchHeader(row);
+      if (owner !== null) active.add(owner);
+    }
+    return active;
+  }).catch(error => {
+    if (ownerScans.get(db)?.owners === owners) ownerScans.delete(db);
+    throw error;
+  });
+  ownerScans.set(db, { expiresAt, owners });
+  return owners;
+}
+
 const sameIdentity = (left: WatchRecord, right: WatchRecord) => WATCH_IDENTITY_FIELDS.every(key => left[key] === right[key]);
 const priority = (w: WatchRecord): 0|1 => w.manualRequestedAt === null ? 1 : 0;
 const compare = (a: WatchDueCursor, b: WatchDueCursor) => a.manualPriority - b.manualPriority || a.nextPollAt - b.nextPollAt
@@ -60,12 +96,20 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     const rows = await db.query<AIStudioStateRow>(`SELECT ${STATE_COLUMNS} FROM cm_app_config WHERE config_key LIKE 'aisw:%'${lock ? stateLockSql(db) : ''}`);
     return rows.map(fromRow);
   }
+  private async write<T extends WatchRecord | boolean>(mutate: (tx: IDatabase) => Promise<T>): Promise<T> {
+    const result = await this.db.transaction(async tx => {
+      await assertAIStudioStateSchemaCached(this.db, tx);
+      return mutate(tx);
+    });
+    // Invalidate the shared root handle only after the write commits.
+    if (result !== false) ownerScans.delete(this.db);
+    return result;
+  }
   async create(record: WatchRecord): Promise<WatchRecord> {
     assertWatchRecord(record);
     if (record.version !== 1) throw new Error('AIStudio watch creation requires version 1');
     try {
-      return await this.db.transaction(async tx => {
-        await assertAIStudioStateSchemaCached(this.db, tx);
+      return await this.write(async tx => {
         // Retain the prior watchId collision contract without a new index/table.
         const rows = await this.scan(tx,true);
         if (rows.some(w => w.watchId === record.watchId && keyOf(w) !== keyOf(record))) throw new Error('AIStudio watch ID conflict');
@@ -96,12 +140,14 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
   async findDue(ownerBotId: string, now: number, limit: number, after?: WatchDueCursor): Promise<WatchRecord[]> {
     if (!isOwnerBotId(ownerBotId) || !isEpochSeconds(now) || !isPositiveInteger(limit) || limit > 1000) throw new Error('Invalid AIStudio due query');
     if (after !== undefined) assertWatchDueCursor(after);
-    // Existing storage has no scheduling index. Validate small metadata first,
-    // then hydrate only this owner's active records: terminal/foreign JSON is
-    // never transferred or parsed on each poll. Metadata scanning remains O(N).
-    const headers = await this.db.query<Omit<AIStudioStateRow,'config_yaml'>>(
-      "SELECT config_key,version,enabled,description FROM cm_app_config WHERE config_key LIKE 'aisw:%'");
-    for (const row of headers) assertWatchHeader(row);
+    const remote = this.db.dbType === 'mysql' || this.db.dbType === 'zdas';
+    if (remote && now !== MAX_WATCH_EPOCH_SECONDS) {
+      if (!(await activeOwners(this.db)).has(ownerBotId)) return [];
+    } else {
+      // SQLite can re-enter transactions. MCP's all-time recovery probe decides
+      // whether to sleep indefinitely: never answer it from a cached absence.
+      for (const row of await readHeaders(this.db)) validateWatchHeader(row);
+    }
     const rows = await this.db.query<AIStudioStateRow>(`SELECT ${STATE_COLUMNS} FROM cm_app_config
       WHERE config_key LIKE 'aisw:%' AND ${exactStateSql(this.db,'description')}`,
     [watchStateDescription({ownerBotId,phase:'waiting',canceled:false})]);
@@ -125,8 +171,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
   async compareAndSwap(expectedVersion: number, next: WatchRecord, leaseOwner?: string): Promise<boolean> {
     assertWatchCas(expectedVersion,next);
     if (leaseOwner !== undefined) assertWatchLeaseOwner(leaseOwner);
-    return this.db.transaction(async tx => {
-      await assertAIStudioStateSchemaCached(this.db, tx);
+    return this.write(async tx => {
       const row = await this.readRow(tx,keyOf(next),true);
       const old = row ? fromRow(row) : null;
       if (!old || old.version !== expectedVersion || !sameIdentity(old,next)) return false;
@@ -146,8 +191,7 @@ export class AIStudioTrainWatchRepository implements AIStudioTrainWatchStore {
     assertWatchCas(expectedVersion,next);
     const now = next.manualRequestedAt;
     if (now === null || next.lastManualRequestedAt !== now || !next.manualRequestedBy?.trim()) throw new Error('Invalid manual poll mailbox');
-    return this.db.transaction(async tx => {
-      await assertAIStudioStateSchemaCached(this.db, tx);
+    return this.write(async tx => {
       const row = await this.readRow(tx,keyOf(next),true);
       const old = row ? fromRow(row) : null;
       if (!old || old.version !== expectedVersion || !sameIdentity(old,next) || old.canceled

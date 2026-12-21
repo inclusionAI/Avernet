@@ -53,9 +53,9 @@ export const WATCH_FIELDS = [
 ] as const satisfies readonly (keyof WatchRecord)[];
 
 export const MANUAL_POLL_COOLDOWN_SECONDS = 60;
-const epochMax = 253402300799; // ISO projection remains representable; reject milliseconds.
+export const MAX_WATCH_EPOCH_SECONDS = 253402300799; // ISO projection remains representable; reject milliseconds.
 export function isEpochSeconds(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= epochMax;
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_WATCH_EPOCH_SECONDS;
 }
 export function isPositiveInteger(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 1;

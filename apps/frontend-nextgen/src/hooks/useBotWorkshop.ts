@@ -45,6 +45,18 @@ export function useBotWorkshop() {
   const spaceId = currentSpaceId === undefined ? '' : String(currentSpaceId);
   const loadSequence = useRef(0);
   const { keyword, engine, deployment, serviceMode, page, pageSize } = state;
+  // 列表筛选打点（perf-rum-ledger-completion，台账"列表筛选条件选择 ≤1s"）：筛选变化起
+  // filter action，分页数据上屏（load 完成）收口首反馈+终态；快速连选时旧轮 cancelled。
+  const filterOpRef = useRef<string | null>(null);
+  const prevFiltersRef = useRef({ engine, deployment, serviceMode });
+  useEffect(() => {
+    const prev = prevFiltersRef.current;
+    if (prev.engine === engine && prev.deployment === deployment && prev.serviceMode === serviceMode) return;
+    prevFiltersRef.current = { engine, deployment, serviceMode };
+    const perf = getCapabilities().perfTelemetry;
+    if (filterOpRef.current) perf.actionEnd(filterOpRef.current, 'cancelled');
+    filterOpRef.current = perf.actionStart('filter', { dims: { scope: 'bot_list' } });
+  }, [engine, deployment, serviceMode]);
   const navigation = useBotWorkshopNavigation();
   const currentUser = getCapabilities().getCurrentOpenApiUserId({ activeIdentityId });
   const currentOpenApiUserId = currentUser.status === 'available' ? currentUser.value?.trim() || undefined : undefined;
@@ -95,8 +107,19 @@ export function useBotWorkshop() {
           error: undefined,
         });
         markRequestReady('workshop/bot-list');
+        // filter 样本收口（筛选触发的本轮列表请求上屏即操作生效）。
+        if (filterOpRef.current) {
+          const perf = getCapabilities().perfTelemetry;
+          perf.markFirstFeedback(filterOpRef.current);
+          perf.actionEnd(filterOpRef.current, 'success');
+          filterOpRef.current = null;
+        }
       } catch (error) {
         if (sequence !== loadSequence.current) return;
+        if (filterOpRef.current) {
+          getCapabilities().perfTelemetry.actionEnd(filterOpRef.current, 'failed', 'request');
+          filterOpRef.current = null;
+        }
         if (options?.silent) return;
         const message = error instanceof Error ? error.message : 'Bot 列表加载失败';
         state.setResult({ items: [], total: undefined, hasMore: undefined, loading: false, error: message });

@@ -171,6 +171,7 @@ class GatewayConnection:
 
         # 事件监听器
         self._event_listeners: Dict[str, list[Callable[[EventFrame], None]]] = {}
+        self._approval_streams: dict[str, dict[object, bool]] = {}
 
         # 消息接收任务
         self._recv_task: Optional[asyncio.Task] = None

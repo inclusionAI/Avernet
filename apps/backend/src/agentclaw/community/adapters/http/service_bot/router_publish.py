@@ -1816,12 +1816,14 @@ async def can_rollback_publish(
     GET /api/service-bot/publish/{publish_id}/can-rollback
 
     回滚条件：
-    1. 发布单状态必须是 SUCCESS
+    1. 发布单状态必须是 SUCCESS 或 FAILED
     2. 有上一个版本（last_pub_id > 0）
     3. 当前版本无 rollback_restored_from 标记
     4. 无新版本基于当前版本（版本链未延伸）
-    5. 目标版本状态为 UPGRADED
-    6. 目标版本有构建产物
+    5. 目标版本状态与当前配对：SUCCESS → UPGRADED；FAILED → SUCCESS（灰度在线
+       发布失败，supersede 未触发）或 UPGRADED（成功发布后重启失败，supersede 已触发）
+    6. FAILED 发布单要求失败前 source_status == ONLINE_PUB
+    7. 目标版本有构建产物
 
     Returns:
         ApiResponse: 包含可回滚状态和原因
@@ -1909,7 +1911,9 @@ async def rollback_publish(
     操作流程：
     1. 校验是否可以回滚
     2. 将当前版本状态改为 DRAFT，记录 ext.rollback
-    3. 将上一个版本状态恢复为 SUCCESS，标记 ext.rollback_restored_from
+    3. 恢复上一版本状态：曾被顶替（UPGRADED）→ SUCCESS 并标记
+       ext.rollback_restored_from（成功/重启失败回滚）；未被顶替（灰度在线失败，
+       仍 SUCCESS）→ no-op
     4. 使用上一个版本的配置重新部署
 
     Returns:

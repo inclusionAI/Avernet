@@ -15,6 +15,7 @@ any-FAILED check fires before the on_container states are read.
 
 from __future__ import annotations
 
+import logging
 from typing import Sequence
 
 from agentclaw.community.core.apply_engine.outcomes import ApplyStatus
@@ -27,6 +28,8 @@ from agentclaw.community.core.bot_copy.types import (
     BotCopyStateSummary,
     BotCopyStatus,
 )
+
+logger = logging.getLogger(__name__)
 
 #: The bot row status meaning "device/container is up" — the on_container apply can
 #: only have run after this, so convergence requires it.
@@ -141,9 +144,21 @@ def build_copy_state_summary(
     returns the dst's newest apply records newest-first; the two creation halves
     (pre_container / on_container) are discriminated by `record.trigger` inside
     `compute_copy_status`.
+
+    Convergence is **latched**: a row whose ``status`` is already CONVERGED
+    short-circuits to ``None`` with no join at all — the copy converged once and
+    that fact is permanent, so the bot's later lifecycle (a draft-upgrade PENDING
+    window, a restart, a re-publish) can never resurrect 「复制中」. When
+    derivation first answers CONVERGED the same fact is written back into the
+    ledger row so every later read takes that short-circuit; the write-back is
+    best-effort — a failure leaves the derived answer intact and the next read
+    simply re-derives and rewrites.
     """
     copy_row = bot_copy_repo.get_by_dst_bot_id(env=env, dst_bot_id=bot_id)
     if copy_row is None:
+        return None
+    if copy_row.status == BotCopyStatus.CONVERGED:
+        # Latched earlier — converged copies stay converged for good.
         return None
     applies = apply_repo.recent(
         env=env, entity_id=entity_id, bot_id=bot_id, limit=recent_limit
@@ -154,8 +169,19 @@ def build_copy_state_summary(
         dst_bot_status=bot_status,
     )
     # Once the copy has converged the dst is an ordinary bot — drop the
-    # copy_state so FE stops showing copy progress / the retry button.
+    # copy_state so FE stops showing copy progress / the retry button, and
+    # latch the terminal fact for every later read.
     if status is BotCopyStatus.CONVERGED:
+        try:
+            bot_copy_repo.mark_converged(env=env, operation_id=copy_row.operation_id)
+        except Exception:
+            # The convergence is a fact of the derived inputs, with or without
+            # the ledger write — never fail the read over bookkeeping.
+            logger.exception(
+                "copy convergence latch write failed: env=%s operation_id=%s",
+                env,
+                copy_row.operation_id,
+            )
         return None
     return BotCopyStateSummary(
         operation_id=copy_row.operation_id,

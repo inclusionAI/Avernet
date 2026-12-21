@@ -454,6 +454,7 @@
       "admin_member_staff_ids": [],
       "aixcore_base_url": "https://aixcore.teamclaw.com",
       "base_url": "https://devapi.teamclaw.com",
+      "staff_info_timeout": 5.0,
       "tenant": "alipay",
       "timeout": 30
     },

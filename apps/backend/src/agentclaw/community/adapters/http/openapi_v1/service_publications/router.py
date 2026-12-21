@@ -263,14 +263,17 @@ async def rollback_publication(
         ServicePublicationFacadeProtocol
     ),
 ) -> Envelope[dict[str, Any]]:
-    """Roll a SUCCESS or online-gray FAILED publication back to the previous formal version.
+    """Roll a SUCCESS or online-gray FAILED publication back to the previous formal
+    version (FAILED covers online-gray failure and post-publish restart failure).
 
     ADMIN-gated. Atomically demotes the current version to DRAFT and restores the
-    previous UPGRADED version to SUCCESS, then re-deploys the target version's
-    artifact to the live in-place sandbox and drives ONLINE_PUB→SUCCESS via a
-    durable progress poll. Returns the rollback result (rolled_back/target publish
-    ids, deploy status). The progress of the target version can be tracked via
-    GET /{publication_id}/progress using target_publish_id.
+    previous version — displaced predecessor UPGRADED→SUCCESS (成功/重启失败回滚)
+    or asymmetric no-op (previous kept SUCCESS, 灰度失败回滚) — then re-deploys the
+    target version's artifact to the live in-place sandbox and drives
+    ONLINE_PUB→SUCCESS via a durable progress poll. Returns the rollback result
+    (rolled_back/target publish ids, deploy status). The progress of the target
+    version can be tracked via GET /{publication_id}/progress using
+    target_publish_id.
     """
     result = await facade.rollback_publish(
         bot_id,

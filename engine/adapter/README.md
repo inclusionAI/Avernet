@@ -11,6 +11,14 @@ This README is staged to the distribution root by
 `scripts/build_community_dist.py` so the assembled community tree `uv sync`s and
 builds standalone (the `pyproject.toml` here declares `readme = "README.md"`).
 
+## Approval routing
+
+OpenClaw chat consumers can request `strict_approval_binding=True`. While a
+strict stream shares a gateway connection, approval events on that connection
+must identify the run or an unambiguous session before fallback fields are
+added. Conflicting or unidentified approvals are not broadcast. With no
+strict consumer, existing routing is unchanged.
+
 ## Run it
 
 See the full getting-started guide (both engines, config, troubleshooting):

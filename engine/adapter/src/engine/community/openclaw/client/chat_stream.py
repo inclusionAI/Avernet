@@ -77,6 +77,7 @@ async def chat_stream_events(
     idempotency_key: Optional[str] = None,
     attachments: Optional[list[dict[str, Any]]] = None,
     on_ack: Callable[[ResponseFrame], Awaitable[None]] | None = None,
+    strict_approval_binding: bool = False,
 ) -> AsyncIterator[Dict[str, Any]]:
     """
     发送聊天消息并流式返回事件
@@ -525,11 +526,30 @@ async def chat_stream_events(
     def forward_approval(
         event: EventFrame, state: str, handler: Callable[[EventFrame], None]
     ) -> None:
+        raw = event.payload or {}
+        # Check original fields before buffering or synthesizing identifiers.
+        # A session-only event is ambiguous when two turns share the session.
+        ids: list[str] = []
+        if any(any(group.values()) for group in self._approval_streams.values()):
+            request = raw.get("request")
+            sources = (raw, request) if isinstance(request, dict) else (raw,)
+            keys = [p["sessionKey"] for p in sources if p.get("sessionKey")]
+            ids = [p["runId"] for p in sources if p.get("runId")]
+            if any(key != session_key for key in keys):
+                return
+            if any(not isinstance(rid, str) or rid != ids[0] for rid in ids):
+                return
+            if not ids and (not keys or len(streams) != 1):
+                return
+            if ids and not ack_pending and ids[0] not in allowed_run_ids and ids[0] != run_id:
+                return
         if buffer_before_ack(handler, event):
             return
         if done:
             return
         payload = dict(event.payload or {})
+        if ids:
+            payload["runId"] = ids[0]
         payload.setdefault("approvalId", payload.get("requestId") or payload.get("id"))
         payload.setdefault("runId", run_id)
         payload.setdefault("sessionKey", session_key)
@@ -550,6 +570,10 @@ async def chat_stream_events(
     # 注册事件监听
     self.on_event("chat", on_chat_event)
     self.on_event("agent", on_chat_event)
+    approval_scope = session_key.strip().lower().removeprefix("agent:main:")
+    streams = self._approval_streams.setdefault(approval_scope, {})
+    marker = object()
+    streams[marker] = strict_approval_binding
     self.on_event("approval.requested", on_approval_requested)
     self.on_event("approval.resolved", on_approval_resolved)
     self.on_event("exec.approval.requested", on_approval_requested)
@@ -765,6 +789,9 @@ async def chat_stream_events(
             await asyncio.gather(merge_check, return_exceptions=True)
         self.off_event("chat", on_chat_event)
         self.off_event("agent", on_chat_event)
+        streams.pop(marker, None)
+        if not streams:
+            self._approval_streams.pop(approval_scope, None)
         self.off_event("approval.requested", on_approval_requested)
         self.off_event("approval.resolved", on_approval_resolved)
         self.off_event("exec.approval.requested", on_approval_requested)

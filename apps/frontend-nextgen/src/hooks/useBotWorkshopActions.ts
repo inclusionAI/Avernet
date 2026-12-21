@@ -1,4 +1,5 @@
 import type { BotDomain, BotManagementVerb } from '@/domain/botWorkshop';
+import { getCapabilities } from '@/capabilities';
 import { isDormantPersonalBot } from '@/services/botWorkshop/botDormantService';
 import { botManagementActionService } from '@/services/botWorkshop/botManagementActionService';
 import { applyRestartOutcome, type BotRestartResponse } from '@/services/botWorkshop/botRestartTracking';
@@ -20,6 +21,18 @@ export function useBotWorkshopActions(load: () => Promise<void>, userId?: string
       const key = `${bot.ownerId}:${bot.id}:${action}`;
       if (pending.current.has(key)) return;
       pending.current.add(key);
+      // 重启打点（perf-rum-ledger-completion，台账"重启Bot/重启引擎 ≤200ms 首反馈"）：
+      // 8002 量"指令受理"口径（点击→受理+展示修正）；"恢复可服务"时长属 R5 场景，
+      // 随巡检职责移交 QA（口径对齐单声明）。engine/botKind 发起即知，缺 engine 不注入。
+      const perf = getCapabilities().perfTelemetry;
+      const perfAction = action === 'restart' ? 'restart_bot' : action === 'engine_restart' ? 'restart_engine' : null;
+      const perfOp = perfAction
+        ? perf.actionStart(perfAction, {
+            dims: { bot_id: bot.id },
+            ...(bot.runtime?.engine ? { engine: bot.runtime.engine } : {}),
+            botKind: bot.serviceMode === 'service' ? 'service' : 'non-service',
+          })
+        : null;
       try {
         if (bot.runtime?.engine === 'teclaw' && RESTART_ACTIONS.has(action)) {
           throw new Error('TeClaw 暂不支持重启操作');
@@ -76,10 +89,17 @@ export function useBotWorkshopActions(load: () => Promise<void>, userId?: string
           });
         }
         toast.success(botManagementActionService.successMessage(action));
+        // 首反馈+终态（受理口径）：成功 toast 与重启中展示修正即用户可感知反馈；
+        // 失败态含 teclaw 拒绝的早退 throw，统一 failed/request 收口。
+        if (perfOp) {
+          if (perfAction) perf.markFirstFeedback(perfOp);
+          perf.actionEnd(perfOp, 'success');
+        }
         await load();
       } catch (error) {
         const fallback = action === 'delete' ? 'Bot 删除失败，请稍后重试' : '操作失败';
         toast.error(getBotManagementErrorMessage(action, error, fallback));
+        if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
         throw error;
       } finally {
         pending.current.delete(key);
