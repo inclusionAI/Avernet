@@ -203,7 +203,17 @@ impl Call<'_> {
         self.observer.identity(Some(&view.sid.0), Some(&view.tid.0));
     }
 
+    async fn context_id(&self, sid: &Sid) -> Result<String, A2AError> {
+        self.service(
+            GatewayOperation::Get,
+            self.state.gateway.public_context_id(self.caller, &self.target, sid),
+        ).await
+    }
+
     async fn dispatch(&self, method: Method, headers: &HeaderMap) -> Outcome {
+        if let Some(error) = method.context_mode_error() {
+            return Err(error);
+        }
         match method {
             Method::SendMessage(args) => self.send(args.parse()?).await,
             Method::SendStreamingMessage(args) => self.send_streaming(args.parse()?).await,
@@ -230,6 +240,7 @@ impl Call<'_> {
         }
         let message = &request.message;
         Ok(SubmitInput {
+            external_session: None,
             target: self.target.clone(),
             message_id: RequestId(message.message_id.clone()),
             session: message.context_id.clone().map(Sid),
@@ -263,7 +274,8 @@ impl Call<'_> {
             self.service(GatewayOperation::Wait, gw.wait_task(self.caller, wait)).await?
         };
         let shape = TaskShape::history(configuration.and_then(|c| c.history_length));
-        result(&SendMessageResponse::Task(mapping::task(&view, shape)))
+        let context_id = self.context_id(&view.sid).await?;
+        result(&SendMessageResponse::Task(mapping::task(&view, &context_id, shape)))
     }
 
     async fn send_streaming(&self, request: SendMessageRequest) -> Outcome {
@@ -289,6 +301,7 @@ impl Call<'_> {
         let items = self.service(GatewayOperation::Subscribe, gw.subscribe(self.caller, subscribe)).await?;
         Ok(Answer::Stream(stream::response(
             self.id.clone(),
+            self.context_id(&receipt.sid).await?,
             Vec::new(),
             end_on_waiting_snapshot(items, answered),
             &self.state.config,
@@ -302,11 +315,14 @@ impl Call<'_> {
             self.state.gateway.get_task(self.caller, &self.target, &Tid(request.id)),
         ).await?;
         self.view(&view);
-        result(&mapping::task(&view, TaskShape::history(request.history_length)))
+        let context_id = self.context_id(&view.sid).await?;
+        result(&mapping::task(&view, &context_id, TaskShape::history(request.history_length)))
     }
 
     async fn subscribe(&self, request: SubscribeToTaskRequest, headers: &HeaderMap) -> Outcome {
         let tid = Tid(request.id);
+        let sid = cursor::session_for_task(&tid.0)
+            .ok_or_else(|| A2AError::invalid_params("invalid task ID"))?;
         // A usable Last-Event-ID resumes right after it; anything else (absent,
         // undecodable, another task's) gets the snapshot first.
         let mode = headers
@@ -338,6 +354,7 @@ impl Call<'_> {
         }
         Ok(Answer::Stream(stream::response(
             self.id.clone(),
+            self.context_id(&sid).await?,
             first.into_iter().collect(),
             items,
             &self.state.config,
@@ -370,7 +387,8 @@ impl Call<'_> {
             timeout: self.state.config.cancel_wait,
         };
         let view = self.service(GatewayOperation::Wait, gw.wait_task(self.caller, wait)).await?;
-        result(&mapping::task(&view, TaskShape::FULL))
+        let context_id = self.context_id(&view.sid).await?;
+        result(&mapping::task(&view, &context_id, TaskShape::FULL))
     }
 }
 

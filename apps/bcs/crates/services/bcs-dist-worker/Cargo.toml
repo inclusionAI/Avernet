@@ -41,7 +41,7 @@ bcs-dist-projection.workspace = true
 bcs-store-api.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 bcs-dist-store.workspace = true
-bcs-test-support.workspace = true
+bcs-test-support = { workspace = true, features = ["diagnostic-logs"] }
 
 [lints]
 workspace = true

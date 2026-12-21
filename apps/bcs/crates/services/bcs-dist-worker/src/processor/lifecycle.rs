@@ -135,9 +135,11 @@ pub(super) fn business_base<'a>(
             | DeadlineKind::Dispatch { tid, .. } => !done.contains(tid),
         });
     candidate.view_drafts.retain(|tid, _| !done.contains(tid));
-    candidate
-        .dispatch_seq
-        .retain(|_, sequence| !done.contains(&sequence.tid));
+    // The first send can still supply its context while cancellation is pending.
+    // Retain its sequence until the fence releases so stale reports stay fenced.
+    candidate.dispatch_seq.retain(|did, sequence| {
+        before.pending_cancel_did.as_ref() == Some(did) || !done.contains(&sequence.tid)
+    });
     Ok(std::borrow::Cow::Owned(candidate))
 }
 

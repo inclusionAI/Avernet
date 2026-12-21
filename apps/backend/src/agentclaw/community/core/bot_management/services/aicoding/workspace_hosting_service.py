@@ -56,7 +56,7 @@ class WorkspaceHostingService:
 
         The department_id is dynamically queried via aixcore staff info API
         based on staff_id. If the query fails, falls back to the default
-        department ID (F4858).
+        department ID (52146).
 
         Args:
             staff_id: 用户工号

@@ -16,7 +16,10 @@ from agentclaw.community.plugin_api.http_client import (
 )
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
+    McpDeliveryReasonError,
     convert_to_device_format,
+    format_safe_mcp_error_digest,
+    http_status_safe_reason,
     is_already_exists_error,
 )
 
@@ -76,8 +79,14 @@ def _request_with_transient_retry(
             response = request()
         except HttpClientRequestError as error:
             if delay_seconds is None:
-                raise Exception(
-                    f"{operation} MCP failed after {attempt} attempts: {type(error).__name__}"
+                safe_reason = (
+                    "TIMEOUT"
+                    if "timeout" in type(error).__name__.lower()
+                    else "NETWORK_ERROR"
+                )
+                raise McpDeliveryReasonError(
+                    safe_reason,
+                    f"{operation} MCP failed after {attempt} attempts: {type(error).__name__}",
                 ) from None
             error_detail = f"request_error={type(error).__name__}"
         else:
@@ -94,7 +103,10 @@ def _request_with_transient_retry(
                 else f"HTTP_{response.status_code}"
             )
             if delay_seconds is None:
-                raise Exception(f"{operation} MCP failed after {attempt} attempts: {reason}")
+                raise McpDeliveryReasonError(
+                    reason,
+                    f"{operation} MCP failed after {attempt} attempts: {reason}",
+                )
             error_detail = f"reason={reason}"
 
         logger.warning(
@@ -109,6 +121,18 @@ def _request_with_transient_retry(
         time.sleep(delay_seconds)
 
     raise AssertionError("MCP retry loop must return or raise")
+
+
+def _is_no_active_devices_response(response: Any) -> bool:
+    """``404 NO_ACTIVE_DEVICES`` = bot 当前没有任何活跃设备（稳态，非瞬时故障）。
+
+    与启动窗口内的 ``503 NO_ACTIVE_DEVICES``（由
+    ``_request_with_transient_retry`` 重试消化）不同：404 说明设备根本不在线，
+    重试不会成功。BaaS 侧把「无活跃设备」按 404 detail.error=NO_ACTIVE_DEVICES
+    返回，属可空投的期望状态，不应按 ERROR 级故障处理。
+    """
+    text = response.text or ""
+    return response.status_code == 404 and "NO_ACTIVE_DEVICES" in text
 
 
 def probe_mcp(
@@ -153,6 +177,17 @@ def filter_servers(
                 logger.error("[mcp_transport] filter-servers failed: %s", result.get("message"))
                 return False
         else:
+            if _is_no_active_devices_response(response):
+                # 无活跃设备是稳态而非故障：没有在线引擎可接收声明，白名单空投
+                # 即已满足期望状态。降为 warning 避免污染 ERROR 级告警（CDO
+                # ONLINE_ERROR 误报），并返回 True 防止上游 MCPSyncService 把
+                # 期望状态当作“声明失败”再噪一次。
+                logger.warning(
+                    "[mcp_transport] filter-servers skipped: no active devices "
+                    "(expected steady state), server_codes=%s",
+                    server_codes,
+                )
+                return True
             logger.error("[mcp_transport] filter-servers error: %s, %s", response.status_code, response.text)
             return False
 
@@ -198,11 +233,22 @@ def push_single_mcp(
         return True
 
     except HttpClientRequestError as e:
-        logger.error("[mcp_transport] Failed to sync single MCP: %s", type(e).__name__)
+        # Log only the credential-safe digest (never raw exception text, which
+        # may carry sensitive URLs or auth material), and raise a typed reason.
+        logger.error(
+            "[mcp_transport] Failed to sync single MCP: %s",
+            format_safe_mcp_error_digest(e),
+        )
+        safe_reason = (
+            "TIMEOUT" if "timeout" in type(e).__name__.lower() else "NETWORK_ERROR"
+        )
         sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
-        raise Exception(f"Network error syncing {sc}") from None
+        raise McpDeliveryReasonError(safe_reason, f"Network error syncing {sc}") from None
     except Exception as e:
-        logger.error("[mcp_transport] Unexpected error during sync single: %s", type(e).__name__)
+        logger.error(
+            "[mcp_transport] Unexpected error during sync single: %s",
+            format_safe_mcp_error_digest(e),
+        )
         raise
 
 
@@ -233,7 +279,10 @@ def _create_mcp(transport: Any, config: DeviceMCPConfig):
     error = Exception(f"Create failed: {response.status_code}, {response.text}")
     if is_already_exists_error(error):
         raise Exception(f"Create failed: {response.status_code}, MCP server already exists")
-    raise Exception(f"Create failed: {response.status_code}")
+    raise McpDeliveryReasonError(
+        http_status_safe_reason(response.status_code),
+        f"Create failed: {response.status_code}",
+    )
 
 
 def _update_mcp(transport: Any, config: DeviceMCPConfig):
@@ -246,7 +295,10 @@ def _update_mcp(transport: Any, config: DeviceMCPConfig):
     )
     if response.status_code in [200, 201]:
         return
-    raise Exception(f"Update failed: {response.status_code}")
+    raise McpDeliveryReasonError(
+        http_status_safe_reason(response.status_code),
+        f"Update failed: {response.status_code}",
+    )
 
 
 def _delete_mcp(transport: Any, server_code: str):

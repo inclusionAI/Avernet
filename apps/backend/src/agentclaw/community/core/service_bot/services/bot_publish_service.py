@@ -624,12 +624,21 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
     ) -> Dict[str, Any]:
         binding_id = bot.get("binding_id")
         if not binding_id:
-            raise BotPublishServiceError(
-                f"Personal bot missing binding_id: bot_id={bot_id}"
+            # A released or never-bound personal Bot (recycled/failed) has no
+            # bindable device. This is a deterministic "absent binding" state:
+            # classify it with BotNotFoundError so the router answers with the
+            # 404 envelope (logged as WARNING) instead of a platform 500.
+            raise BotNotFoundError(
+                f"Personal bot missing binding_id: bot_id={bot_id}, "
+                f"status={bot.get('status', 'UNKNOWN')}"
             )
         binding = self.get_device_binding_by_id(binding_id)
         if not binding:
-            raise BotPublishServiceError(f"Binding record not found: binding_id={binding_id}")
+            # Same "no bindable device" state when the row itself is gone;
+            # distinct from data-integrity faults below which stay 500.
+            raise BotNotFoundError(
+                f"Binding record not found: binding_id={binding_id}"
+            )
 
         device_provider = getattr(binding, "device_provider", "")
         if device_provider == "baas" or device_provider == "teclaw":
@@ -683,7 +692,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             env=self._env,
         )
         if not publish_record:
-            raise BotPublishServiceError(
+            raise PublishNotFoundError(
                 f"No {target_status} publish found for service bot: bot_id={bot_id}, owner_id={owner_id}"
             )
         return publish_record

@@ -298,7 +298,7 @@ async def strategies(
         get_current_env(), get_current_avernet_tenant(), bot, user_id
     ):
         for i, item in enumerate(data.strategies):
-            if f"{item.id}@{item.version}" == config.delegation.strategy:
+            if item.id == config.delegation.strategy:
                 data.strategies[i] = item.model_copy(
                     update={"enabled": True, "conformance": "native"}
                 )

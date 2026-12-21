@@ -9,6 +9,7 @@ use super::{
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::AdmitOutcome};
 use bcs_store_api::Version;
+use std::{num::NonZeroU32, ops::Bound};
 
 pub(super) enum Progress {
     Changed(Version, Box<AdmissionRecord>),
@@ -57,7 +58,7 @@ impl StoreInboxProducer {
                             .load::<SessionSpec>(&spec_key)
                             .await?
                             .ok_or_else(|| unknown(key))?;
-                        if stored.scope != spec.scope || stored.target != spec.target {
+                        if !stored.same_binding(spec) {
                             return self.finish_content_conflict(v, c, key).await;
                         }
                     }
@@ -75,7 +76,14 @@ impl StoreInboxProducer {
                     .as_ref()
                     .ok_or_else(|| invalid("initial_task_missing"))?;
                 let task_key = self.inner.layout.task(&task.tid)?;
-                if self.save_until(&task_key, None, task, key, c.expires_at_ms).await?.is_none() {
+                // Read the output tail before the create: the Start input is
+                // appended only after this document exists, so no Worker has
+                // published for this task yet and all its events will be newer.
+                let admitted = crate::task_feed::AdmittedTask {
+                    snapshot: task,
+                    output_baseline: self.output_tail(&task.sid).await?,
+                };
+                if self.save_until(&task_key, None, &admitted, key, c.expires_at_ms).await?.is_none() {
                     let (_, stored) = self
                         .load::<TaskSnapshot>(&task_key)
                         .await?
@@ -98,6 +106,22 @@ impl StoreInboxProducer {
             return self.grant_append(v, c, key).await;
         }
         self.save_progress(v, c, key).await
+    }
+    /// Newest `ev(sid)` entry, if any. One bounded read per new task.
+    async fn output_tail(&self, sid: &Sid) -> Result<Option<EventId>, StoreError> {
+        let key = self.inner.layout.ev(sid)?;
+        let _permit = self.io_permit().await?;
+        let page = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            self.inner.stream.range(&key, Bound::Unbounded, Bound::Unbounded, NonZeroU32::MIN, true),
+        )
+        .await
+        .map_err(|_| StoreError::NotApplied { code: "read_timeout".into() })?
+        .map_err(|e| crate::error::from_read(&e))?;
+        page.entries
+            .first()
+            .map(|entry| crate::codec::event_id(entry.id).ok_or_else(|| invalid("output_event_id")))
+            .transpose()
     }
     async fn finish_content_conflict(
         &self,

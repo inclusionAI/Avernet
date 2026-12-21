@@ -636,3 +636,116 @@ async fn leadership_close_does_not_wait_for_application_disconnect_cleanup() {
         while runtime.disconnects.lock().await.is_empty() { tokio::task::yield_now().await; }
     }).await.unwrap();
 }
+
+/// Failure shape observed in the preprod WS fleet: after the streaming slot
+/// is released out-of-band (a token-expiry scanner here; a same-token
+/// reconnect takeover in production), a NEWER socket for the same Bot
+/// re-registers. When the displaced socket finally notices it is dead and
+/// runs its disconnect cleanup, that cleanup must NOT delete the newer
+/// connection's registry entry nor release the runtime slot the newer
+/// connection owns. Ownership is proven with the per-connection identity
+/// issued at bot.connect (`BotConnectionRegistry::disconnect_owned`).
+#[tokio::test]
+async fn late_cleanup_of_displaced_socket_spares_newer_connection() {
+    let (addr, bot_connections, bot_runtime) = start_test_server().await;
+
+    // Old socket registers; the mock runtime marks the Bot active.
+    let mut ws_old = connect_bot(addr, "displaced-bot").await;
+    assert!(bot_connections.is_connected("displaced-bot").await);
+    assert!(bot_runtime.disconnects.lock().await.is_empty());
+
+    // The scanner-style release order: registry entry first, runtime slot
+    // second. The old socket has no way to know yet.
+    bot_connections.disconnect("displaced-bot").await;
+    bot_runtime
+        .disconnect_streaming(BotRuntimeDisconnectCommand {
+            bot_id: "displaced-bot".to_string(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(*bot_runtime.disconnects.lock().await, vec!["displaced-bot".to_string()]);
+
+    // A newer socket re-registers while the old one is still unaware.
+    let mut ws_new = connect_bot(addr, "displaced-bot").await;
+    assert!(bot_connections.is_connected("displaced-bot").await);
+
+    // The displaced socket now closes and its late cleanup runs. Give the
+    // server a bounded moment to process the close (a no-op cleanup has no
+    // observable event to await), then hold the newer connection to its
+    // full contract: registry entry alive, runtime slot untouched, and the
+    // transport still delivering.
+    ws_old.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert!(
+        bot_connections.is_connected("displaced-bot").await,
+        "late cleanup of the displaced socket must not evict the newer connection"
+    );
+    assert_eq!(
+        bot_runtime.disconnects.lock().await.as_slice(),
+        &["displaced-bot".to_string()],
+        "late cleanup must not release the newer connection's runtime slot"
+    );
+    bot_connections
+        .send_frame_json("displaced-bot", "newer-connection-survived".to_string())
+        .await
+        .unwrap();
+    let delivered = tokio::time::timeout(Duration::from_secs(2), ws_new.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .into_text()
+        .unwrap();
+    assert_eq!(delivered, "newer-connection-survived");
+}
+
+/// Same-token reconnect takeover at the WS transport: after the registry slot
+/// is REPLACED beneath a live-but-slow-to-die socket (the store-level
+/// `reconnect_streaming` takeover's transport effect), the displaced
+/// socket's late cleanup must be ownership-guarded the same way, and frames
+/// must route to the newest socket only.
+#[tokio::test]
+async fn takeover_displaced_socket_cleanup_is_ownership_guarded() {
+    let (addr, bot_connections, bot_runtime) = start_test_server().await;
+
+    let mut ws_old = connect_bot(addr, "zombie-takeover-bot").await;
+    assert!(bot_connections.is_connected("zombie-takeover-bot").await);
+
+    // Transport-level takeover: a fresh sender replaces the registry entry
+    // (exactly what the store-level same-token takeover results in).
+    let (replacement_tx, mut replacement_rx) = tokio::sync::mpsc::channel::<String>(8);
+    bot_connections
+        .connect_with_protocol(
+            "zombie-takeover-bot".to_string(),
+            replacement_tx,
+            1,
+            None,
+        )
+        .await;
+    assert!(bot_connections.is_connected("zombie-takeover-bot").await);
+
+    // The displaced socket finally closes; its cleanup must spare the
+    // replacement entry.
+    ws_old.close(None).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(250)).await;
+
+    assert!(
+        bot_connections.is_connected("zombie-takeover-bot").await,
+        "displaced socket cleanup must not delete the replacement entry"
+    );
+    assert!(
+        bot_runtime.disconnects.lock().await.is_empty(),
+        "displaced socket cleanup must not release the replacement's runtime slot"
+    );
+    // Frames route to the newest sender only.
+    bot_connections
+        .send_frame_json("zombie-takeover-bot", "routes-to-newest".to_string())
+        .await
+        .unwrap();
+    let delivered = tokio::time::timeout(Duration::from_millis(500), replacement_rx.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(delivered, "routes-to-newest");
+}

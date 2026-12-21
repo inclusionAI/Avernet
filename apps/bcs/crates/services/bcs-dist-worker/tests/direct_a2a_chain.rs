@@ -1,6 +1,7 @@
 //! GW admission through a real Worker, Connector and loopback A2A agent.
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "integration assertions")]
 mod processor_support;
+mod lifecycle_support;
 mod support;
 
 use async_trait::async_trait;
@@ -69,6 +70,7 @@ impl DistSessionDirectoryPort for Directory {
         };
         let config = json!({"agent": agent});
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             authorized_agents: vec![AuthorizedAgent {
                 agent: agent.clone(),
@@ -89,7 +91,7 @@ fn gateway(f: &Fixture, directory: Arc<Directory>) -> Router {
     gateway_with_ttl(f, directory, 0)
 }
 
-fn gateway_with_ttl(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> Router {
+fn gateway_service(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> bcs_app_dist_gateway::DistGateway {
     let clock = f.clock.clone();
     let admission = WorkerTaskAdmission::new(
         f.inbox.clone(),
@@ -105,7 +107,7 @@ fn gateway_with_ttl(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> Rou
         Arc::new(output),
         f.coordination.clone(),
     );
-    let gateway = bcs_app_dist_gateway::DistGateway::new(
+    bcs_app_dist_gateway::DistGateway::new(
         Arc::new(core),
         directory,
         bcs_app_dist_gateway::DistGatewayConfig::new(1),
@@ -113,9 +115,12 @@ fn gateway_with_ttl(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> Rou
     .unwrap().with_clock({
         let clock = f.clock.clone();
         Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
-    });
+    })
+}
+
+fn gateway_with_ttl(f: &Fixture, directory: Arc<Directory>, seconds: u32) -> Router {
     bcs_dist_gateway_http::router(
-        Arc::new(gateway),
+        Arc::new(gateway_service(f, directory, seconds)),
         bcs_dist_gateway_http::GatewayHttpConfig::new("http://localhost"),
     )
     .layer(Extension(GatewayCaller {
@@ -187,6 +192,10 @@ impl DistAgentResolver for AgentRoute {
 }
 
 type Calls = Arc<Mutex<Vec<Value>>>;
+const ASSIGNED: &str = "remote/context-会话";
+
+#[path = "direct_a2a_chain/context.rs"]
+mod context;
 
 #[path = "direct_a2a_chain/output.rs"]
 mod output_cases;
@@ -204,8 +213,15 @@ impl HttpDeliveryPeer for DownstreamPeer {
     async fn send_streaming_message(&self, _: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
         let message = serde_json::to_value(&request.message).unwrap();
         self.0.lock().unwrap().push(message.clone());
-        let context = &message["contextId"];
+        let context = message.get("contextId").and_then(Value::as_str).unwrap_or(ASSIGNED);
         let text = message["parts"][0]["text"].as_str().unwrap();
+        if text == "message" {
+            let reply = json!({"message":{
+                "role":"ROLE_AGENT", "messageId":"reply", "contextId":context,
+                "parts":[{"text":"answered"}],
+            }});
+            return Ok(Box::pin(stream::iter([Ok(serde_json::from_value(reply).unwrap())])));
+        }
         let task_id = if text == "first" { "remote1" } else { "remote2" };
         let delta = |s: &str, append: bool, last: bool| {
             json!({"artifactUpdate":{"taskId":task_id,"contextId":context,
@@ -333,6 +349,38 @@ async fn expired_work_is_removed_from_discovery_dispatch_and_held_indexes() {
     }
 }
 
+fn connector(f: &Fixture, calls: &Calls) -> ConnectorEngine {
+    let client = A2aDistAgentClient::new(
+        Arc::new(AgentRoute("http://127.0.0.1:9000/rpc".into())),
+        Arc::new(DownstreamPeer(calls.clone())),
+    );
+    let mut config = ConnectorConfig::new(
+        Instance { node: "connector".into(), incarnation: "1".into() },
+        PoolId("pool".into()),
+    );
+    config.poll_interval = Duration::from_millis(30);
+    config.receive_timeout = Duration::from_millis(30);
+    config.control_address = "http://connector.example.test".into();
+    ConnectorEngine::new(
+        config,
+        ConnectorPorts {
+            now: {
+                let clock = f.clock.clone();
+                Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
+            },
+            queue: Arc::new(f.queue.clone()),
+            inbox: f.inbox.clone(),
+            agent: Arc::new(client),
+            membership: f.coordination.clone(),
+            partitions: f.partitions.clone(),
+            peers: Arc::new(NoConnectorPeers),
+            blobs: f.archive.clone(),
+            rules: Arc::new(DistConnectorRules),
+        },
+    )
+    .unwrap()
+}
+
 async fn direct_rounds(seconds: u32) {
     let f = Fixture::with_shards(
         Arc::new(RunnerRegistry::new(DirectA2aRunner)),
@@ -354,40 +402,14 @@ async fn direct_rounds(seconds: u32) {
     assert!(send(&app, "denied", Some(sid), None).await.get("error").is_some());
 
     let calls = Calls::default();
-    let client = A2aDistAgentClient::new(
-        Arc::new(AgentRoute("http://127.0.0.1:9000/rpc".into())),
-        Arc::new(DownstreamPeer(calls.clone())),
-    );
-    let mut config = ConnectorConfig::new(
-        Instance { node: "connector".into(), incarnation: "1".into() },
-        PoolId("pool".into()),
-    );
-    config.poll_interval = Duration::from_millis(30);
-    config.receive_timeout = Duration::from_millis(30);
-    config.control_address = "http://connector.example.test".into();
-    let connector = ConnectorEngine::new(
-        config,
-        ConnectorPorts {
-            now: {
-                let clock = f.clock.clone();
-                Arc::new(move || bcs_dist_store::inbox::Clock::now(clock.as_ref()))
-            },
-            queue: Arc::new(f.queue.clone()),
-            inbox: f.inbox.clone(),
-            agent: Arc::new(client),
-            membership: f.coordination.clone(),
-            partitions: f.partitions.clone(),
-            peers: Arc::new(NoConnectorPeers),
-            blobs: f.archive.clone(),
-            rules: Arc::new(DistConnectorRules),
-        },
-    )
-    .unwrap();
+    let connector = connector(&f, &calls);
     let running = connector.clone();
     let process = tokio::spawn(async move { running.run().await });
     f.warm().await;
     let task = wait_for(&app, &f, tid, "TASK_STATE_COMPLETED").await;
     assert_eq!(task["artifacts"][0]["parts"][0]["text"], "hello!");
+    assert_eq!(task["contextId"], sid);
+    assert_ne!(sid, ASSIGNED);
     output_cases::assert_chain_hops(&f, &Sid(sid.into()), &Tid(tid.into())).await;
 
     directory.0.store(true, Ordering::SeqCst);
@@ -455,8 +477,9 @@ async fn direct_rounds(seconds: u32) {
     }
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3);
-    for call in calls.iter() {
-        assert_eq!(call["contextId"], *sid);
+    assert!(calls[0].get("contextId").is_none(), "{}", calls[0]);
+    for call in &calls[1..] {
+        assert_eq!(call["contextId"], ASSIGNED);
     }
     assert_eq!(calls[2]["taskId"], "remote2");
     assert_eq!(calls[2]["messageId"], format!("{next_tid}.agent.1:in:1"));
@@ -465,17 +488,26 @@ async fn direct_rounds(seconds: u32) {
 // Hold the Connector at its reliable Inbox boundary so the test controls the
 // exact ordering of the remote terminal event and the Worker's grace timer.
 #[tokio::test(start_paused = true)]
-async fn confirmed_and_unconfirmed_aborts_keep_the_downstream_context() {
+async fn cancellation_releases_the_queue_on_confirmation_or_grace_without_changing_context() {
     use bcs_service_api::core::dist_connector::{DistConnectorCoreService, Report, ReportCursor};
     use bcs_service_api::port::repo::distributed::{
         dispatch::DispatchControlPort, inbox::InboxProducerPort, session::SessionStorePort,
     };
 
-    for (terminal_kind, grace_due, generation) in [
-        (Some(AgentEventKind::Error), false, 0),
-        (Some(AgentEventKind::Error), true, 0),
-        (Some(AgentEventKind::Final), true, 0),
-        (None, true, 1),
+    #[derive(Clone, Copy, PartialEq)]
+    enum Assignment { BeforeCancel, DuringGrace, AtDeadline, TooLate, AfterRelease }
+    use Assignment::*;
+    for (terminal_kind, grace_due, assignment) in [
+        (None, true, AtDeadline),
+        (None, true, TooLate),
+        (Some(AgentEventKind::Error), false, DuringGrace),
+        (None, true, DuringGrace),
+        (Some(AgentEventKind::Error), false, BeforeCancel),
+        (Some(AgentEventKind::Error), true, BeforeCancel),
+        (Some(AgentEventKind::Final), true, BeforeCancel),
+        (None, true, BeforeCancel),
+        (None, true, AfterRelease),
+        (Some(AgentEventKind::Final), false, AfterRelease),
     ] {
         let f = Fixture::with_shards(
             Arc::new(RunnerRegistry::new(DirectA2aRunner)),
@@ -492,7 +524,11 @@ async fn confirmed_and_unconfirmed_aborts_keep_the_downstream_context() {
         let old_did = Did(format!("{old_tid}.agent.1"));
         f.warm().await;
         wait_for(&app, &f, old_tid, "TASK_STATE_WORKING").await;
-        let old = f.dispatch.get(&old_did).await.unwrap().unwrap();
+        let mut in_flight = Some(context::begin(&f, &old_did).await);
+        if assignment == BeforeCancel {
+            context::accepted(in_flight.take().unwrap(), ASSIGNED).await;
+            context::bind(&f, &Tid(old_tid.into()), ASSIGNED, 1, 1).await;
+        }
         let queued = send(&app, "next", Some(&sid.0), None).await;
         let next_tid = queued["result"]["task"]["id"].as_str().unwrap();
         let (cancel, _) = tokio::join!(
@@ -502,19 +538,30 @@ async fn confirmed_and_unconfirmed_aborts_keep_the_downstream_context() {
         assert_eq!(cancel["result"]["status"]["state"], "TASK_STATE_CANCELED", "{cancel}");
         assert!(f.model.key_deadlines().iter().filter(|(key, _)| key.contains(":admission:"))
             .all(|(_, deadline)| *deadline == Some(121_000)));
+        if let Some(held) = in_flight {
+            context::accepted(held, ASSIGNED).await;
+        }
+        let old = f.dispatch.get(&old_did).await.unwrap().unwrap();
+        assert!(old.view.spec.downstream_context.is_none());
+        if assignment == DuringGrace {
+            context::bind(&f, &Tid(old_tid.into()), ASSIGNED, 1, 1).await;
+        }
         for _ in 0..12 {
             f.step().await.unwrap();
         }
         let cp = f.coordination.load(&sid).await.unwrap().unwrap().checkpoint;
         assert_eq!(cp.pending_cancel_did.as_ref(), Some(&old_did));
-        assert_eq!(cp.downstream_generation, 0);
+        let already_bound = matches!(assignment, BeforeCancel | DuringGrace).then_some(ASSIGNED);
+        assert_eq!(cp.downstream_contexts.get(&old.view.spec.agent).map(String::as_str), already_bound);
+        let expected = matches!(assignment, BeforeCancel | DuringGrace | AtDeadline).then_some(ASSIGNED);
         let next_did = Did(format!("{next_tid}.agent.1"));
         assert!(f.dispatch.get(&next_did).await.unwrap().is_none());
+        let timeout = terminal_kind.is_none();
         if let Some(kind) = terminal_kind {
             let state = if kind == AgentEventKind::Final { "completed" } else { "canceled" };
             let Report::Key(terminal) = DistConnectorRules.report(
                 &old.view,
-                &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(0) },
+                &mut ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(1) },
                 kind,
                 None,
                 Payload::Inline(json!({"state":state})),
@@ -530,14 +577,34 @@ async fn confirmed_and_unconfirmed_aborts_keep_the_downstream_context() {
                 .iter()
                 .find(|d| matches!(d.kind, DeadlineKind::CancelGrace { .. }))
                 .unwrap();
-            f.clock.0.store(deadline.at.0, Ordering::SeqCst);
+            let now = deadline.at.0 + i64::from(assignment == TooLate);
+            f.clock.0.store(now, Ordering::SeqCst);
+            if matches!(assignment, AtDeadline | TooLate) {
+                context::bind_at(&f, &old_did, ASSIGNED, 1, 1, now).await;
+            }
         }
-        wait_for(&app, &f, next_tid, "TASK_STATE_WORKING").await;
+        let (_, logs) = bcs_test_support::capture_request_logs("cancel-grace",
+            wait_for(&app, &f, next_tid, "TASK_STATE_WORKING")).await;
+        let warnings = logs.iter().filter(|event| event["level"] == "WARN"
+            && event["fields"]["did"] == old_did.0
+            && event["fields"]["message"].as_str().is_some_and(|m| m.contains("Cancel grace expired")));
+        assert_eq!(warnings.count(), usize::from(timeout));
+        assert_eq!(f.processor.observations().await.unwrap().cancel_grace_expirations, u64::from(timeout));
         let next = f.dispatch.get(&next_did).await.unwrap().unwrap();
-        assert_eq!(next.view.spec.downstream_context, Some(sid.0.clone()));
+        assert_eq!(next.view.spec.downstream_context.as_deref(), expected);
         let cp = f.coordination.load(&sid).await.unwrap().unwrap().checkpoint;
-        assert_eq!(cp.downstream_generation, generation);
+        assert_eq!(cp.downstream_contexts.get(&old.view.spec.agent).map(String::as_str), expected);
         assert!(cp.pending_cancel_did.is_none());
+        assert!(!cp.dispatch_seq.contains_key(&old_did));
+        if assignment == AfterRelease {
+            context::bind(&f, &Tid(old_tid.into()), ASSIGNED, 1, 1).await;
+            for _ in 0..12 {
+                f.step().await.unwrap();
+            }
+            let after = f.coordination.load(&sid).await.unwrap().unwrap().checkpoint;
+            assert_ne!(after.consumed, cp.consumed);
+            assert!(after.downstream_contexts.is_empty());
+        }
     }
 }
 

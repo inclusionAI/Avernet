@@ -21,6 +21,9 @@ from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context
 from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
     PrincipalRef,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
@@ -39,7 +42,10 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
 )
 from agentclaw.community.log import get_logger
 
-_STOP_MESSAGE = "请停止当前待办执行。"
+# The recorded stop-request message mirrors the command the product runtime
+# actually delivers, so records and delivered feedback stay consistent with
+# the explicit-stop consent grammar (see feedback_shutdown).
+_STOP_MESSAGE = EXPLICIT_STOP_COMMAND
 _SHUTDOWN_TIMEOUT_SECONDS = 5 * 60
 
 

@@ -179,3 +179,9 @@
 /apps/backend/src/agentclaw/community/di/modules/task_queue_module.py @totalfrank @xianmuyq
 /apps/backend/tests/community/di/test_task_queue_app_config_provider.py @totalfrank @xianmuyq
 /apps/backend/tests/community/repository/platform/test_task_queue_repository.py @totalfrank @xianmuyq
+
+# TaskRunner and Task Design Guard: reviewers for protected changes.
+/apps/backend/src/agentclaw/community/core/task/task_runner/task_runner.py @regrecall @xsandyguo
+/.github/workflows/task-design-guard.yml @regrecall @xsandyguo
+/apps/backend/scripts/task_design_guard.py @regrecall @xsandyguo
+/apps/backend/scripts/task_design_guard.json @regrecall @xsandyguo

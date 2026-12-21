@@ -23,6 +23,7 @@ from agentclaw.community.core.devices.services.baas_invoke_transport import (
 from agentclaw.community.core.devices.services.device_filesystem_resolver import (
     DefaultDeviceFileSystemResolver,
 )
+from agentclaw.community.core.devices.services import teclaw_device_filesystem
 from agentclaw.community.core.devices.services.teclaw_device_filesystem import (
     TeclawDeviceFileSystem,
     _TECLAW_DOWNLOAD_SIZE_LIMIT,
@@ -70,10 +71,28 @@ class _FakeResponse:
 
     def raise_for_status(self):
         if not 200 <= self.status_code < 300:
+            # Carry the json body through so status-error handling can read it,
+            # exactly like a real httpx error response would.
             raise httpx.HTTPStatusError(
                 "err", request=httpx.Request("POST", "http://x"),
-                response=httpx.Response(self.status_code),
+                response=httpx.Response(self.status_code, json=self._json),
             )
+
+
+@pytest.fixture(autouse=True)
+def _no_remove_backoff(monkeypatch):
+    """Retry tests must not pay the real inter-attempt backoff."""
+    # raising=False: the constant only exists once the retry lands; before
+    # that this fixture must not break the whole file's collection.
+    monkeypatch.setattr(
+        teclaw_device_filesystem, "_REMOVE_RETRY_BACKOFF_SECONDS", 0,
+        raising=False,
+    )
+
+
+_ENGINE_NOT_FOUND_DETAIL = (
+    "[Errno 2] No such file or directory: '" + _ENGINE_DIR + "'"
+)
 
 
 def _fs():
@@ -136,6 +155,7 @@ async def test_delete_file_calls_remove():
     assert kwargs["path"] == "/api/v1/file/remove"
     assert kwargs["json"] == {"target_path": _ENGINE_PATH}
     assert kwargs["auth_header"] == "x-proxypass-token"
+    baas.invoke_http.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -143,6 +163,63 @@ async def test_delete_file_returns_false_on_error():
     fs, baas = _fs()
     baas.invoke_http.return_value = _FakeResponse(status_code=500)
     assert await fs.delete_file(_DEVICE_PATH) is False
+    baas.invoke_http.assert_called_once()
+
+
+# ── delete_file: one bounded retry for transport failures ─────────────
+@pytest.mark.asyncio
+async def test_delete_file_retries_once_on_transport_failure():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(),
+    ]
+    assert await fs.delete_file(_DEVICE_PATH) is True
+    assert [c.kwargs["path"] for c in baas.invoke_http.call_args_list] == [
+        "/api/v1/file/remove", "/api/v1/file/remove",
+    ]
+    assert [c.kwargs["json"] for c in baas.invoke_http.call_args_list] == [
+        {"target_path": _ENGINE_PATH}, {"target_path": _ENGINE_PATH},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retry_treats_engine_not_found_as_success():
+    # The first attempt timed out after having already landed on the engine;
+    # the retry answers the engine's FileNotFoundError 404 — the delete's goal
+    # (target gone) is met, so True.
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(
+            status_code=404,
+            json_data={"detail": "[Errno 2] No such file or directory: '"
+                       + _ENGINE_PATH + "'"},
+        ),
+    ]
+    assert await fs.delete_file(_DEVICE_PATH) is True
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_file_retry_404_generic_route_miss_stays_false():
+    # A 404 whose body is FastAPI's generic route-miss answer is NOT the
+    # engine's not-found verdict — fail closed instead of guessing success.
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(status_code=404, json_data={"detail": "Not Found"}),
+    ]
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_file_returns_false_when_retry_also_fails():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = httpx.ReadTimeout("unknown outcome")
+    assert await fs.delete_file(_DEVICE_PATH) is False
+    assert baas.invoke_http.call_count == 2
 
 
 # ── delete_tree (one recursive-capable remove call) ──────────────────
@@ -169,12 +246,70 @@ async def test_delete_tree_returns_false_on_any_non_2xx_without_fallback(status_
     baas.invoke_http.assert_called_once()
 
 
+# ── delete_tree: one bounded retry for transport failures ──────────
+# Live incident (CDO 21d35af0…): a single 30s read timeout surfaced a 502 to
+# the user; the same remove answered in ~8s when retried. A transport failure
+# says nothing about whether the engine landed the request, so it gets exactly
+# one retry; the engine's own status answers are never replayed.
+
+
 @pytest.mark.asyncio
-async def test_delete_tree_returns_false_on_unknown_transport_outcome():
+async def test_delete_tree_retries_once_on_transport_failure():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(),
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is True
+    assert [c.kwargs["path"] for c in baas.invoke_http.call_args_list] == [
+        "/api/v1/file/remove", "/api/v1/file/remove",
+    ]
+    assert [c.kwargs["json"] for c in baas.invoke_http.call_args_list] == [
+        {"target_path": _ENGINE_DIR}, {"target_path": _ENGINE_DIR},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_treats_engine_not_found_as_success():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(status_code=404, json_data={"detail": _ENGINE_NOT_FOUND_DETAIL}),
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is True
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_404_generic_route_miss_stays_false():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(status_code=404, json_data={"detail": "Not Found"}),
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_retry_404_without_readable_body_stays_false():
+    fs, baas = _fs()
+    baas.invoke_http.side_effect = [
+        httpx.ReadTimeout("HTTP transport failure"),
+        _FakeResponse(status_code=404),  # unparseable/absent body — ambiguous
+    ]
+    assert await fs.delete_tree(_DEVICE_DIR) is False
+    assert baas.invoke_http.call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_delete_tree_returns_false_when_retry_also_fails():
+    # Historical pin, rewritten for the bounded retry: the transport failure
+    # class no longer fails on attempt 1, it fails after exactly two attempts.
     fs, baas = _fs()
     baas.invoke_http.side_effect = httpx.ReadTimeout("unknown outcome")
     assert await fs.delete_tree(_DEVICE_DIR) is False
-    baas.invoke_http.assert_called_once()
+    assert baas.invoke_http.call_count == 2
 
 
 # ── reads (path now /api/v1/file/*) ──────────────────────────────────

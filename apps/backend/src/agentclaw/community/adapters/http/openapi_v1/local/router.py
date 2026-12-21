@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Any, Mapping
 
 from agentclaw.community.adapters.http.openapi_v1.admission import ActingCaller
@@ -285,7 +286,13 @@ async def list_local_bots(
     ),
 ) -> Envelope[Page[LocalBot]]:
     """List personal local Bots, narrowed to an application's delegated scope."""
-    granted = caller.granted_bot_ids(owned_by_delegator=True)
+    # Off the event loop: the grant read is a synchronous DB round-trip; the
+    # bots-group listing threads the same read for the same reason. The
+    # service.list_bots call below is still synchronous and stays that way
+    # in this change — this is a partial fix, narrowed to the grant read.
+    granted = await asyncio.to_thread(
+        caller.granted_bot_ids, owned_by_delegator=True,
+    )
     if granted is not None and not granted:
         return page_envelope(0, [], request)
     total, rows = service.list_bots(

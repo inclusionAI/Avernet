@@ -53,7 +53,7 @@ async fn conformance_membership_shard_and_checkpoint() {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: Default::default(),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: Default::default(),

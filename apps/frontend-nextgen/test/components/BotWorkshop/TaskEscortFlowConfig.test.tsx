@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import TaskEscortFlowConfig from '@/components/BotWorkshop/TaskEscortFlowConfig';
+import WorkflowDagView from '@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView';
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { BackendRequestError, backendRequest } from '@/services/backendApi/httpClient';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
@@ -14,7 +15,7 @@ jest.mock('@/services/backendApi/httpClient', () => ({
   ...jest.requireActual('@/services/backendApi/httpClient'),
   backendRequest: jest.fn(),
 }));
-jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView', () => () => null);
+jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView', () => jest.fn(() => null));
 
 const mockedUseTaskEscortFlowConfig = useTaskEscortFlowConfig as jest.MockedFunction<typeof useTaskEscortFlowConfig>;
 
@@ -24,74 +25,14 @@ beforeEach(() => {
   useIdentityStore.getState().reset();
   useExternalAuthStore.getState().reset();
   jest.mocked(backendRequest).mockReset();
+  jest.mocked(WorkflowDagView).mockClear();
   HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
   HTMLElement.prototype.setPointerCapture = jest.fn();
   HTMLElement.prototype.releasePointerCapture = jest.fn();
   HTMLElement.prototype.scrollIntoView = jest.fn();
 });
 
-async function openCreation(checkId: () => Promise<never>) {
-  mockedUseTaskEscortFlowConfig.mockImplementation(
-    jest.requireActual('@/hooks/useTaskEscortFlowConfig').useTaskEscortFlowConfig,
-  );
-  const request = jest.mocked(backendRequest);
-  request.mockImplementation(async (path) => {
-    if (path === '/api/workflows/executable') {
-      return { schemaVersion: 'chat-executable-workflows/v1', data: [], pagination: { page: 1, pageSize: 50, total: 0, totalPages: 0 } };
-    }
-    if (path.endsWith('/facades')) return [];
-    if (path.endsWith('/risk-processor')) return checkId();
-    throw new Error(`Unexpected write: ${path}`);
-  });
-  useIdentityStore.getState().setCurrentIdentityId('editor-A');
-  const props = { ...editor, botId: 'bot-1', bindingOwnerId: 'owner-1', botOwnerId: 'space-1', enabled: true };
-  const { rerender } = render(<TaskEscortFlowConfig {...props} />);
-  const open = () => screen.getByRole('button', { name: '从 YAML 创建工作流' });
-  await waitFor(() => expect(open()).toBeEnabled());
-  fireEvent.click(open());
-  fireEvent.change(screen.getByLabelText('粘贴 YAML'), {
-    target: { value: 'id: risk-processor\nversion: "1"\ntitle: private-a\nnodes: []' },
-  });
-  fireEvent.change(screen.getByLabelText('命令（可选）'), { target: { value: 'private-a' } });
-  fireEvent.change(screen.getByLabelText('备注（可选）'), { target: { value: 'private-a' } });
-  return { request, props, rerender, open };
-}
-
-test('revoking edit access cancels YAML creation before a deferred ID check can issue the save', async () => {
-  let finish!: () => void;
-  const gate = new Promise<void>((resolve) => { finish = resolve; });
-  const checkId = jest.fn(async () => {
-    await gate;
-    const message = 'Workflow "risk-processor" not found';
-    throw new BackendRequestError(message, { status: 404, apiPath: '/openapi/v1/harnessflow/api/workflows/risk-processor',
-      data: { error: 'Not Found', message } });
-  });
-  const { request, props, rerender } = await openCreation(checkId);
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
-  await waitFor(() => expect(checkId).toHaveBeenCalledTimes(1));
-  rerender(<TaskEscortFlowConfig {...props} editable={false} />);
-  await act(async () => { finish(); await gate; });
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-});
-
-test.each(['auth', 'human', 'batched'])('discards the whole YAML draft on %s scope changes', async (change) => {
-  const { open, request } = await openCreation(async () => { throw new Error('No ID check expected'); });
-  act(() => {
-    if (change === 'auth') useExternalAuthStore.getState().bumpAuthEpoch();
-    else useIdentityStore.getState().setCurrentIdentityId('editor-B');
-    if (change === 'batched') useIdentityStore.getState().setCurrentIdentityId('editor-A');
-  });
-  await waitFor(() => expect(open()).toBeEnabled());
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  fireEvent.click(open());
-  expect(screen.getByLabelText('粘贴 YAML')).toHaveValue('');
-  expect(screen.getByLabelText('命令（可选）')).toHaveValue('');
-  expect(screen.getByLabelText('备注（可选）')).toHaveValue('');
-  expect(request.mock.calls.some(([, options]) => options?.method === 'POST')).toBe(false);
-});
-
-test('executable workflows feed both the binding cards and selector without changing DAG saves', async () => {
+test('executable workflows feed both binding cards and the selector with a read-only definition preview', async () => {
   const request = jest.mocked(backendRequest);
   const dag = '/openapi/v1/harnessflow/api/workflows';
   const workflowId = 'risk-processor';
@@ -109,7 +50,7 @@ test('executable workflows feed both the binding cards and selector without chan
     }
     if (path === `${binding}/permissions` || path === `${binding}/releases`)
       throw new BackendRequestError('denied', { apiPath: path, status: 403 });
-    if (path === `${dag}/${workflowId}` || path === `${dag}/save`) return spec;
+    if (path === `${dag}/${workflowId}`) return spec;
     throw new Error(`Unexpected request: ${path}`);
   });
   mockedUseTaskEscortFlowConfig.mockImplementation(
@@ -120,11 +61,26 @@ test('executable workflows feed both the binding cards and selector without chan
   expect(await screen.findByText(/核对你的 Bot 访问权限和工作流执行授权/)).toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('已启用 0 / 1 个流程');
   expect(screen.getAllByRole('button', { name: /^查看流程：/ })).toHaveLength(1);
-  screen.getByRole('combobox', { name: '选择工作流' }).focus();
+  const heading = screen.getByRole('heading', { name: '工作流' });
+  const help = screen.getByText(/停用绑定后，此 Bot 不能启动该工作流的新任务/);
+  const picker = screen.getByRole('combobox', { name: '选择工作流' });
+  const refresh = screen.getByRole('button', { name: '刷新' });
+  const card = screen.getByRole('group', { name: spec.title });
+  expect(heading.compareDocumentPosition(help) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(help.compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(picker.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(refresh.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '从 YAML 创建工作流' })).not.toBeInTheDocument();
+  picker.focus();
   await user.keyboard('{ArrowDown}{Enter}');
-  await user.click(await screen.findByRole('button', { name: 'YAML' }));
+  const yaml = await screen.findByRole('button', { name: 'YAML' });
+  const dagProps = jest.mocked(WorkflowDagView).mock.lastCall?.[0];
+  expect(dagProps).toMatchObject({ spec });
+  expect(dagProps).not.toHaveProperty('onNodeClick');
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
+  await user.click(yaml);
   expect(screen.getByText(/id: risk-processor/)).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '保存' }));
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   expect(request.mock.calls).toEqual([
     [executable, expect.objectContaining({
       method: 'GET', injectUserId: false,
@@ -132,11 +88,10 @@ test('executable workflows feed both the binding cards and selector without chan
     })],
     [`${binding}/permissions`, expect.objectContaining({ method: 'GET', params: { botRef: 'bot-1:owner-1' } })],
     [`${dag}/${workflowId}`, { method: 'GET' }],
-    [`${dag}/save`, { method: 'POST', data: { workflowId, spec, ...scope } }],
   ]);
 });
 
-test('does not refresh or start YAML creation while a binding write is awaiting confirmation', async () => {
+test('does not refresh while a binding write is awaiting confirmation', async () => {
   const request = jest.mocked(backendRequest);
   const workflowId = 'risk-processor';
   const title = '风险处理器';
@@ -175,13 +130,11 @@ test('does not refresh or start YAML creation while a binding write is awaiting 
   render(<TaskEscortFlowConfig {...editor} botOwnerId="space-1" bindingOwnerId="owner-1" botId="bot-1" enabled />);
   expect(await screen.findByText('已启用 1 / 1 个流程')).toBeInTheDocument();
   const refresh = screen.getByRole('button', { name: '刷新' });
-  const create = screen.getByRole('button', { name: '从 YAML 创建工作流' });
   fireEvent.click(screen.getByRole('switch', { name: `启用绑定：${title}` }));
   await waitFor(() => expect(request).toHaveBeenCalledWith(
     `${route}/permissions/4/version-config`, expect.objectContaining({ method: 'PUT', params: { botRef: 'bot-1:owner-1' } }),
   ));
   expect(refresh).toBeDisabled();
-  expect(create).toBeDisabled();
   fireEvent.click(refresh);
   expect(request.mock.calls.filter(([url]) => url === '/api/workflows/executable')).toHaveLength(1);
 
@@ -189,7 +142,6 @@ test('does not refresh or start YAML creation while a binding write is awaiting 
   expect(await screen.findByText('已启用 0 / 1 个流程')).toBeInTheDocument();
   expect(saveSignal?.aborted).toBe(false);
   expect(refresh).toBeEnabled();
-  expect(create).toBeEnabled();
   fireEvent.click(refresh);
   await waitFor(() => expect(request.mock.calls.filter(([url]) => url === '/api/workflows/executable')).toHaveLength(2));
 });
@@ -226,50 +178,13 @@ test('an authorized empty list explains why no workflows appear', async () => {
 
   expect(await screen.findByText('仅显示你和当前 Bot 都有执行权限的工作流。')).toBeInTheDocument();
   expect(screen.getByRole('combobox', { name: '选择工作流' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: '刷新' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '从 YAML 创建工作流' })).not.toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/workflows/executable']);
 });
 
-test('opens the YAML creation dialog and submits the form', async () => {
-  const createWorkflowFromYaml = jest.fn().mockResolvedValue({ ok: true });
-  mockedUseTaskEscortFlowConfig.mockReturnValue({
-    generation: 1,
-    workflows: [],
-    selectedWorkflowId: null,
-    spec: null,
-    isLoadingList: false,
-    isLoadingSpec: false,
-    isCreatingWorkflow: false,
-    isSaving: false,
-    error: null,
-    selectWorkflow: jest.fn(),
-    refreshList: jest.fn().mockResolvedValue(undefined),
-    createWorkflowFromYaml,
-    updateSpec: jest.fn(),
-    saveSpec: jest.fn().mockResolvedValue({ ok: true }),
-  });
-
-  render(<TaskEscortFlowConfig {...editor} botOwnerId="space-1" botId="bot-1" enabled />);
-
-  fireEvent.click(screen.getByRole('button', { name: '从 YAML 创建工作流' }));
-  expect(screen.getByRole('dialog', { name: '从 YAML 创建工作流' })).toBeInTheDocument();
-
-  fireEvent.change(screen.getByLabelText('粘贴 YAML'), { target: { value: 'id: risk-processor' } });
-  fireEvent.change(screen.getByLabelText('命令（可选）'), { target: { value: 'risk_processor' } });
-  fireEvent.change(screen.getByLabelText('备注（可选）'), { target: { value: '稳定版' } });
-  fireEvent.click(screen.getByRole('button', { name: '创建' }));
-
-  await waitFor(() =>
-    expect(createWorkflowFromYaml).toHaveBeenCalledWith({
-      yaml: 'id: risk-processor',
-      command: 'risk_processor',
-      remark: '稳定版',
-    }),
-  );
-  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-});
-
-test('read-only Bot details allow inspection, not binding, workflow creation or DAG saves', async () => {
+test('only editable Bot details allow binding changes, while the definition is always read-only', async () => {
   const workflowId = 'risk';
   const request = jest.mocked(backendRequest);
   request.mockImplementation(async (path) =>
@@ -301,24 +216,19 @@ test('read-only Bot details allow inspection, not binding, workflow creation or 
   const props = { bindingOwnerId: 'owner', botId: 'bot', serviceMode: 'service', enabled: true } as const;
   const { rerender } = render(<TaskEscortFlowConfig {...props} editable />);
   expect(await screen.findByText(/此工作流从未发布/)).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: '从 YAML 创建工作流' }));
-  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByRole('switch')).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   rerender(<TaskEscortFlowConfig {...props} editable={false} />);
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(await screen.findByText('已启用 1 / 1 个流程')).toBeInTheDocument();
   expect(screen.getByRole('switch')).toBeDisabled();
-  expect(screen.getByRole('button', { name: '从 YAML 创建工作流' })).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
   expect(screen.getByText(/id: risk/)).toBeInTheDocument();
-  const save = screen.getByRole('button', { name: '保存' });
-  expect(save).toBeDisabled();
-  fireEvent.click(save);
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   expect(state.saveSpec).not.toHaveBeenCalled();
-  expect(state.createWorkflowFromYaml).not.toHaveBeenCalled();
   expect(request.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
 });
 
-test('selects a workflow without a binding and shows its existing YAML editor view', async () => {
+test('selects a workflow without a binding and shows its YAML preview', async () => {
   const workflows = [{ workflowId: 'risk-processor', title: '风险处理器', packId: null, updatedAt: 1 }];
   const spec = { id: 'risk-processor', title: '风险处理器', version: 'draft-7', nodes: [] };
   const request = jest.mocked(backendRequest);

@@ -12,6 +12,58 @@ from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
+ALLOWED_MCP_DELIVERY_REASONS: frozenset[str] = frozenset({
+    "HTTP_4XX",
+    "HTTP_500",
+    "HTTP_502",
+    "HTTP_503",
+    "HTTP_504",
+    "HTTP_ERROR",
+    "NO_ACTIVE_DEVICES",
+    "MISSING_ENDPOINT",
+    "TIMEOUT",
+    "NETWORK_ERROR",
+    "INVALID_RESPONSE",
+    "PAYLOAD_PREPARE_FAILED",
+})
+
+
+class McpDeliveryReasonError(RuntimeError):
+    """Typed MCP delivery failure carrying a bounded, secret-free reason code.
+
+    Only ``safe_reason`` from ``ALLOWED_MCP_DELIVERY_REASONS`` may be emitted
+    in catch-all failure logs; arbitrary exception text (which may contain
+    URLs, headers, response bodies, or credentials) is never logged.
+    """
+
+    def __init__(self, safe_reason: str, message: str = "") -> None:
+        if safe_reason not in ALLOWED_MCP_DELIVERY_REASONS:
+            raise ValueError(f"Unsupported MCP delivery reason code: {safe_reason!r}")
+        self.safe_reason = safe_reason
+        super().__init__(message or safe_reason)
+
+
+def http_status_safe_reason(status_code: int) -> str:
+    """Map an HTTP status code to a bounded safe MCP delivery reason code."""
+    if status_code in (500, 502, 503, 504):
+        return f"HTTP_{status_code}"
+    if 400 <= status_code < 500:
+        return "HTTP_4XX"
+    return "HTTP_ERROR"
+
+
+def format_safe_mcp_error_digest(exc: BaseException) -> str:
+    """Return a credential-safe error digest for MCP sync failure logs.
+
+    Typed ``McpDeliveryReasonError`` instances expose their fixed enum
+    ``safe_reason``. Every other exception strictly returns ``type(exc).__name__``
+    so untrusted URLs, tokens, headers, or upstream bodies never leak into logs.
+    """
+    if isinstance(exc, McpDeliveryReasonError):
+        return f"{type(exc).__name__} ({exc.safe_reason})"
+    return type(exc).__name__
+
+
 class DeviceMCPConfig:
     """MCP Server 配置（符合远端设备接口）"""
 
@@ -132,7 +184,10 @@ def convert_to_device_format(
         transport = "sse"
 
         if not endpoints and url_override is None:
-            raise Exception(f"MCP服务器 {server_code} 没有可用的{endpoint_env}环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置")
+            raise McpDeliveryReasonError(
+                "MISSING_ENDPOINT",
+                f"MCP服务器 {server_code} 没有可用的{endpoint_env}环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置",
+            )
 
         if url_override:
             # The Center endpoint may be stale or absent; never let that prevent
@@ -148,7 +203,10 @@ def convert_to_device_format(
                 if ep.get("networkType") in ("OFFICE", "INTERNET") and ep.get("env") == endpoint_env
             ]
             if not valid_endpoints:
-                raise Exception(f"MCP服务器 {server_code} 没有可用的{endpoint_env}环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置")
+                raise McpDeliveryReasonError(
+                    "MISSING_ENDPOINT",
+                    f"MCP服务器 {server_code} 没有可用的{endpoint_env}环境端点(OFFICE/INTERNET网络)，请检查MCP Center配置",
+                )
 
             ep = None
             if transport_protocol:
@@ -158,9 +216,10 @@ def convert_to_device_format(
                         break
                 if ep is None:
                     if strict_transport_protocol:
-                        raise Exception(
+                        raise McpDeliveryReasonError(
+                            "MISSING_ENDPOINT",
                             f"MCP服务器 {server_code} 在{endpoint_env}环境没有可用的 "
-                            f"{transport_protocol} 端点"
+                            f"{transport_protocol} 端点",
                         )
                     logger.warning("[convert_to_device_format] User preferred %s not available for %s, falling back to first available endpoint", transport_protocol, server_code)
                     ep = valid_endpoints[0]

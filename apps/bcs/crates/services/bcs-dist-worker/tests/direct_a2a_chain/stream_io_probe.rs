@@ -21,7 +21,7 @@ impl HttpDeliveryPeer for StreamProbePeer {
     async fn send_streaming_message(&self, _: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
         self.gate.notified().await;
         let message = serde_json::to_value(&request.message).unwrap();
-        let context = &message["contextId"];
+        let context = message.get("contextId").and_then(Value::as_str).unwrap_or(ASSIGNED);
         let tid = message["messageId"].as_str().unwrap();
         let text = answer();
         let deltas = if message["parts"][0]["text"] == "seed" { 0 } else { self.count };

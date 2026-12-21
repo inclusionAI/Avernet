@@ -38,6 +38,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const activeItem = useMemo(() => getNavigationItem(location.pathname), [location.pathname]);
   // 合并 Open Core 基线与 internal overlay 注入的额外导航项（capability 同步返回，无请求）。
   const mergedItems = useMemo(() => getMergedNavigationItems(), []);
+
+  // 目录切换打点（perf-rum-ledger-completion，台账"目录切换 ≤200ms；>1s 无反馈=体验异常"）：
+  // 点击时刻 actionStart（dims 记 from/to），路由生效帧（AppShell 随 location 重渲）flush
+  // 首反馈+success——切换操作本身只量"点击→可感知跳转"，新页数据加载归 8001 page.open 口径不混计。
+  // 未完成又切的情形由 SDK 导航交接/预算超时自持终态，业务不增设兜底。
+  const pendingSwitchDirRef = useRef<string | null>(null);
+  useEffect(() => {
+    const op = pendingSwitchDirRef.current;
+    if (!op) return;
+    const perf = getCapabilities().perfTelemetry;
+    pendingSwitchDirRef.current = null;
+    perf.markFirstFeedback(op);
+    perf.actionEnd(op, 'success');
+  }, [location.pathname]);
+  const beginSwitchDirTracking = useCallback(
+    (toPath: string) => {
+      const perf = getCapabilities().perfTelemetry;
+      const op = perf.actionStart('switch_dir', { dims: { from: location.pathname, to: toPath } });
+      pendingSwitchDirRef.current = op;
+    },
+    [location.pathname],
+  );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   // 页头内联一级导航入口的挂载数：>0 时抑制壳的 h-12 兜底条带（登记来自 PrimaryNavToggle）。
@@ -81,6 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // <lg 抽屉内点导航：跳转并收起抽屉。
   const handleMobileNavigate = (path: string) => {
     Tracert.click(Points.shell.navClick, { nav_target: path });
+    beginSwitchDirTracking(path);
     history.push(path);
     setMobileNavOpen(false);
   };
@@ -121,6 +144,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               items={mergedItems}
               onNavigate={(path) => {
                 Tracert.click(Points.shell.navClick, { nav_target: path });
+                beginSwitchDirTracking(path);
                 history.push(path);
               }}
               onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}

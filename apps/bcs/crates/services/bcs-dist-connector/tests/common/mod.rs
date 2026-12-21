@@ -53,6 +53,7 @@ pub fn created() -> DispatchView {
             holder: None,
             phase: DispatchPhase::Created,
             remote: None,
+            direct_message: None,
             confirmed_input_through: None,
             cancellation: CancelObservation::NotSent,
             outcome: None,

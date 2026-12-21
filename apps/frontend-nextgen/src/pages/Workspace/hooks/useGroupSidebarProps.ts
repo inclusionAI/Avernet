@@ -2,6 +2,7 @@
 // props 对象行数远超主组件红线，连同仅侧栏消费的 handlers（建群/建会话/管理/分享/解散）
 // 一并下沉至本 hook；装配语义与主组件内联实现一一对应，无行为变化。
 import type { GroupSidebarProps } from '@/pages/Workspace/components/GroupSidebar';
+import { getCapabilities } from '@/capabilities';
 import { sessionService } from '@/services/workspace/sessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import type { GroupPanelKind } from '@/pages/Workspace/components/GroupHeader';
@@ -73,7 +74,17 @@ export function useGroupSidebarProps({
     groupSearchText: ws.groupSearchText,
     onSearchTextChange: ws.setGroupSearchText,
     kindFilter: ws.kindFilter,
-    onKindFilterChange: ws.setKindFilter,
+    // 筛选打点（perf-rum-ledger-completion，台账"筛选协作群 ≤1s"）：kindFilter 为
+    // store 本地过滤、选择即列表重渲——同帧起收，真实反映本地毫秒级。
+    onKindFilterChange: (value) => {
+      ws.setKindFilter(value);
+      const perf = getCapabilities().perfTelemetry;
+      const op = perf.actionStart('filter', { dims: { scope: 'collab_group_kind' } });
+      if (op) {
+        perf.markFirstFeedback(op);
+        perf.actionEnd(op, 'success');
+      }
+    },
     membership: ws.membership,
     onMembershipChange: ws.setMembership,
     sortMode: ws.sortMode,

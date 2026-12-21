@@ -209,6 +209,137 @@ async fn add_human_to_public_group_succeeds() {
     assert!(result.is_ok(), "error: {:?}", result.unwrap_err());
 }
 
+/// Legacy production group rows persisted before `actor_kind` existed
+/// deserialize their Human member as `ActorKind::Bot` (serde default), while
+/// the registry still knows the actor is a Human with non-public
+/// visibility. Publishing such a group must not treat that Human member as
+/// a non-public Bot: personal accounts have no friend settings, so failing
+/// them here deadlocks group publishing forever.
+#[tokio::test]
+async fn update_visibility_public_ignores_legacy_bot_typed_human_member() {
+    let fixture = Fixture::new()
+        .with_bot("bot_a", "Bot A", "public", None)
+        .with_human("human_123", "Alice");
+    let service = fixture.service_with_limits(5, 10, 10);
+
+    let mut group = Group::new(
+        "group-under-test",
+        "bot_a",
+        vec![
+            Participant::bot("bot_a", ParticipantRole::Driver),
+            Participant {
+                bot_uuid: "human_123".to_string(),
+                bot_name: Some("Alice".to_string()),
+                kind: None,
+                role: ParticipantRole::Consultant,
+                // Legacy row: the actor-kind column predates the Human
+                // member, so it reads back as the serde default `Bot`.
+                actor_kind: ActorKind::Bot,
+                mode: Some(ParticipantMode::Present),
+                tags: Vec::new(),
+                message_view_scope: MessageViewScope::Full,
+            },
+        ],
+    );
+    group.visibility = "private".to_string();
+    fixture.group.upsert(group).await.unwrap();
+
+    let result = service.update_visibility(GroupUpdateVisibilityCommand {
+        caller_actor_id: "bot_a".to_string(),
+        group_id: "group-under-test".to_string(),
+        visibility: "public".to_string(),
+    }).await;
+    assert!(result.is_ok(), "error: {:?}", result.unwrap_err());
+    assert_eq!(result.unwrap().visibility, "public");
+}
+
+/// Same legacy shape, but the Human's registry row is not loaded at all.
+/// This pins pre-existing behavior — a member with no registry row has
+/// never been added to the rejection list — rather than a regression of
+/// the Human exemption: the exemption itself only takes effect through
+/// the registry actor-kind rule above.
+#[tokio::test]
+async fn update_visibility_public_ignores_unregistered_human_id_member() {
+    let fixture = Fixture::new()
+        .with_bot("bot_a", "Bot A", "public", None);
+    let service = fixture.service_with_limits(5, 10, 10);
+
+    let mut group = Group::new(
+        "group-under-test",
+        "bot_a",
+        vec![
+            Participant::bot("bot_a", ParticipantRole::Driver),
+            Participant {
+                bot_uuid: "human_404".to_string(),
+                bot_name: None,
+                kind: None,
+                role: ParticipantRole::Consultant,
+                actor_kind: ActorKind::Bot,
+                mode: Some(ParticipantMode::Present),
+                tags: Vec::new(),
+                message_view_scope: MessageViewScope::Full,
+            },
+        ],
+    );
+    group.visibility = "private".to_string();
+    fixture.group.upsert(group).await.unwrap();
+
+    let result = service.update_visibility(GroupUpdateVisibilityCommand {
+        caller_actor_id: "bot_a".to_string(),
+        group_id: "group-under-test".to_string(),
+        visibility: "public".to_string(),
+    }).await;
+    assert!(result.is_ok(), "error: {:?}", result.unwrap_err());
+    assert_eq!(result.unwrap().visibility, "public");
+}
+
+/// The Human exemption must not mask real non-public Bot members: when both
+/// a legacy-typed Human and a private Bot are in the group, the rejection
+/// lists ONLY the Bot.
+#[tokio::test]
+async fn update_visibility_public_still_rejects_private_bot_alongside_legacy_human() {
+    let fixture = Fixture::new()
+        .with_bot("bot_a", "Bot A", "public", None)
+        .with_bot("bot_private", "Private Bot", "protected", None)
+        .with_human("human_123", "Alice");
+    let service = fixture.service_with_limits(5, 10, 10);
+
+    let mut group = Group::new(
+        "group-under-test",
+        "bot_a",
+        vec![
+            Participant::bot("bot_a", ParticipantRole::Driver),
+            Participant {
+                bot_uuid: "human_123".to_string(),
+                bot_name: Some("Alice".to_string()),
+                kind: None,
+                role: ParticipantRole::Consultant,
+                actor_kind: ActorKind::Bot,
+                mode: Some(ParticipantMode::Present),
+                tags: Vec::new(),
+                message_view_scope: MessageViewScope::Full,
+            },
+            Participant::bot("bot_private", ParticipantRole::Consultant),
+        ],
+    );
+    group.visibility = "private".to_string();
+    fixture.group.upsert(group).await.unwrap();
+
+    let result = service.update_visibility(GroupUpdateVisibilityCommand {
+        caller_actor_id: "bot_a".to_string(),
+        group_id: "group-under-test".to_string(),
+        visibility: "public".to_string(),
+    }).await;
+    match result.unwrap_err() {
+        GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
+            assert_eq!(bots.len(), 1, "must list only the private Bot, got {:?}", bots);
+            assert_eq!(bots[0].0, "bot_private");
+            assert_eq!(bots[0].1.as_deref(), Some("Private Bot"));
+        }
+        other => panic!("expected ExistNonPublicBots, got {:?}", other),
+    }
+}
+
 #[tokio::test]
 async fn list_groups_filters_by_visibility() {
     let fixture = Fixture::new()

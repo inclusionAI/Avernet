@@ -23,6 +23,7 @@ impl DistSessionDirectoryPort for Groups {
     ) -> Result<FrozenSessionProposal, DirectoryError> {
         let s = workload::specification(Sid("s0001.template".into()));
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: s.mode_envelope,
             authorized_agents: s.authorized_agents,
@@ -32,7 +33,7 @@ impl DistSessionDirectoryPort for Groups {
 
 }
 impl Host {
-    pub async fn gateway_listen(&self) -> anyhow::Result<String> {
+    pub fn gateway_core(&self) -> anyhow::Result<bcs_dist_gateway::DistGatewayCore> {
         use bcs_dist_store::inbox::{Clock, SystemClock};
         let admission = bcs_dist_worker::WorkerTaskAdmission::new(
             self.inbox.clone(),
@@ -44,13 +45,16 @@ impl Host {
             self.archive.clone(),
             Arc::new(bcs_dist_a2a_output::A2aOutputAdapter),
         );
-        let core = bcs_dist_gateway::DistGatewayCore::new(
+        Ok(bcs_dist_gateway::DistGatewayCore::new(
             Arc::new(admission),
             Arc::new(output),
             self.coordination.clone(),
-        );
+        ))
+    }
+
+    pub async fn gateway_listen(&self) -> anyhow::Result<String> {
         let gateway = bcs_app_dist_gateway::DistGateway::new(
-            Arc::new(core),
+            Arc::new(self.gateway_core()?),
             Arc::new(Groups),
             bcs_app_dist_gateway::DistGatewayConfig::new(2),
         )?;

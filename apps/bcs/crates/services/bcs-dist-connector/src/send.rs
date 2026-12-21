@@ -167,12 +167,8 @@ impl Call {
                 SendOutcome::Accepted { remote, events } => {
                     return self.accepted(operation, remote, events).await;
                 }
-                SendOutcome::Completed { result } => {
-                    if self.report(AgentEventKind::Final, None, result).await? == Admitted::Yes {
-                        self.finish(FinalDispatchOutcome::Completed, "sync_result").await?;
-                    }
-                    return Ok(());
-                }
+                SendOutcome::Completed { context_id, result } =>
+                    return self.complete_message(operation, context_id, result).await,
                 // Only the resend was refused (an expired credential, say):
                 // that proves nothing about the earlier send, whose task may
                 // be running.
@@ -266,6 +262,9 @@ impl Call {
                 // result: record the acceptance, then report that state
                 // before deciding whether the task must be followed at all.
                 QueryOutcome::Found { remote, status, tool_observations, snapshot } => {
+                    if let Some(code) = self.remote_error(&remote) {
+                        return self.fail_identity(code).await;
+                    }
                     let cancel = self.record_start_acceptance(operation, remote, "query", false).await?;
                     self.start_cause = None;
                     self.report_task_state(status, snapshot, tool_observations).await?;
@@ -312,6 +311,9 @@ impl Call {
         remote: RemoteTaskRef,
         events: Option<RemoteEventStream>,
     ) -> Flow {
+        if let Some(code) = self.remote_error(&remote) {
+            return self.fail_identity(code).await;
+        }
         let cancel = self.record_start_acceptance(operation, remote, "send", events.is_some()).await?;
         self.start_cause = None;
         match events {
@@ -339,6 +341,7 @@ impl Call {
             holder_epoch = self.held.holder().epoch.0, via, has_stream,
             remote_task_sha256 = %hex::encode(Sha256::digest(evidence.remote.task_id.as_bytes())),
             "Connector downstream acceptance recorded");
+        self.report_context().await?;
         Ok(cancel)
     }
 
@@ -348,7 +351,8 @@ impl Call {
     /// The mode comes from `rules::reattach` over the agent's registered capabilities:
     /// - subscribe: open a new event stream (after one task read when the
     ///   agent can be queried by task); a failed subscribe is tried again on
-    ///   the next tick;
+    ///   the next tick, unless the agent said the task does not exist: that
+    ///   ends the call ([`Call::end_remote_task_gone`]);
     /// - poll: set `polling`, every tick then reads the task;
     /// - neither: the actor goes blind.
     ///
@@ -357,10 +361,10 @@ impl Call {
     pub async fn reattach(&mut self) -> Flow {
         self.reattach_due = false;
         let target = self.spec().agent.clone();
-        let Some(remote) = self.held.view().execution.remote.clone() else {
+        if self.held.view().execution.remote.is_none() {
             self.mark_unresolved(UnresolvedKind::Uncertain, "no_remote_task").await;
             return Ok(());
-        };
+        }
         let Some(capabilities) = self.capabilities().await else {
             self.reattach_due = true;
             return Ok(());
@@ -371,13 +375,17 @@ impl Call {
                     // The current state first: it covers what the former
                     // holder may not have reported, under the same identities.
                     self.poll_remote().await?;
-                    if self.ended || self.awaiting_input {
+                    if self.ended || self.conflicted || self.awaiting_input {
                         return Ok(());
                     }
                 }
+                let remote = self.held.view().execution.remote.clone().ok_or(crate::call::Stop::Invalid)?;
                 crate::observer::calling();
                 match self.ports.agent.subscribe(&target, &remote, None).await {
                     Ok(stream) => self.events = Some(stream),
+                    // The agent's own "no such task": trying again cannot help.
+                    Err(error) if error.is_task_not_found() => self.end_remote_task_gone().await?,
+                    // Anything else proves nothing about the task.
                     Err(error) => {
                         tracing::warn!(did = %self.did().0, code = error.code, "subscribe failed; next tick");
                         self.reattach_due = true;
@@ -428,9 +436,40 @@ impl Call {
 
     /// Reads the remote task once (query by task id) and reports its state
     /// when it changed. Used by polling, by the read-first re-attach, and
-    /// while waiting for a reply.
+    /// while waiting for a reply. A task the agent no longer has ends the
+    /// call; a read that is unsupported or unavailable changes nothing.
     pub async fn poll_remote(&mut self) -> Flow {
-        self.read_remote().await.map(|_| ())
+        if self.read_remote().await? == RemoteRead::Gone {
+            self.end_remote_task_gone().await?;
+        }
+        Ok(())
+    }
+
+    /// The agent accepted the task and now says definitely that it does not
+    /// exist (it kept the task in memory and restarted, or dropped it): no
+    /// read or subscribe can ever give its result, so the call ends as
+    /// failed and the Worker is told, instead of being followed forever.
+    ///
+    /// Only the agent's own answer counts: `QueryOutcome::NotFound` or a
+    /// read error that `is_task_not_found`. An unavailable agent, a
+    /// transport-level "not found" and an unsupported read prove nothing.
+    ///
+    /// A cancel result that is already recorded (confirmed canceled, already
+    /// finished) says more about how the task ended than its absence does:
+    /// the call then ends on that result.
+    pub async fn end_remote_task_gone(&mut self) -> Flow {
+        const CODE: &str = "remote_task_not_found";
+        let view = self.held.view().clone();
+        if view.control.cancel.is_some()
+            && matches!(
+                view.execution.cancellation,
+                CancelObservation::ConfirmedCanceled | CancelObservation::AlreadyFinished { .. }
+            )
+        {
+            return self.carry_out_cancel(&view).await;
+        }
+        tracing::warn!(did = %self.did().0, "the agent no longer has the remote task; the call fails");
+        self.end_with_error("failed", CODE, FinalDispatchOutcome::Failed, CODE).await
     }
 
     /// `poll_remote`, telling the caller what the read answered. A query
@@ -440,20 +479,27 @@ impl Call {
     pub async fn read_remote(&mut self) -> Flow<RemoteRead> {
         let target = self.spec().agent.clone();
         let Some(remote) = self.held.view().execution.remote.clone() else {
-            return Ok(RemoteRead::Gone);
+            return Ok(RemoteRead::Unreadable);
         };
         crate::observer::calling();
         match self.ports.agent.query(&target, RemoteQuery::ByTask(remote)).await {
-            QueryOutcome::Found { status, snapshot, tool_observations, .. } => {
-                self.report_task_state(status, snapshot, tool_observations).await?;
+            QueryOutcome::Found { remote, status, snapshot, tool_observations } => {
+                if self.observe_remote(remote).await? {
+                    self.report_task_state(status, snapshot, tool_observations).await?;
+                }
                 Ok(RemoteRead::Found)
             }
             QueryOutcome::Unsupported if self.polling => {
                 self.mark_blind("query_unsupported").await;
-                Ok(RemoteRead::Gone)
+                Ok(RemoteRead::Unreadable)
             }
-            QueryOutcome::NotFound | QueryOutcome::Unsupported => {
+            // No task read is not "no task": a subscribe may still work.
+            QueryOutcome::Unsupported => {
                 tracing::warn!(did = %self.did().0, "remote task not readable");
+                Ok(RemoteRead::Unreadable)
+            }
+            QueryOutcome::NotFound => {
+                tracing::warn!(did = %self.did().0, "remote task not found");
                 Ok(RemoteRead::Gone)
             }
             // Not an agent result: ask again on the next tick.
@@ -470,8 +516,12 @@ impl Call {
 pub(crate) enum RemoteRead {
     /// The task was read; its state was reported unless it was a repeat.
     Found,
-    /// A definite "no such task" or "no task read": asking again cannot help.
+    /// The agent said definitely that the task does not exist: asking again
+    /// cannot help, and nothing else can follow the task either.
     Gone,
+    /// There is no task read (unsupported, or no task id is stored): asking
+    /// again cannot help, but the task may still exist.
+    Unreadable,
     /// The read failed this time.
     Unavailable,
 }

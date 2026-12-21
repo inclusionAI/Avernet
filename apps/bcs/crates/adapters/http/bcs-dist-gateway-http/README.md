@@ -14,6 +14,17 @@ observations. A valid authenticated request returns JSON-RPC error `-32004`
 Use the admitted Task ID for `GetTask` or `SubscribeToTask`. The former
 `default_page_size` and `max_page` configuration fields have been removed.
 
+The standalone HTTP routers have no external session directory before Cell
+routing. They reject `params.metadata.contextMode` with `-32602` on sends,
+task reads, subscriptions and cancellations. Message metadata remains part of
+the message. Tasks created through a configured ingress can still be reached
+by Task ID. For each response or SSE stream, the adapter calls
+[`DistGatewayService::public_context_id`](../../../service-api/bcs-service-api/src/application/dist_gateway.rs)
+once to obtain the context from the frozen session. In the store-backed Gateway
+this adds one spec read, observed as `GatewayOperation::Get`. Every frame uses
+the resolved context, including interaction prompts and artifact updates.
+Task IDs and resume cursors retain the internal SID. See the [HTTP tests](tests/a2a/external_session.rs).
+
 The callback runs synchronously. Keep it short and avoid blocking or recording
 untrusted IDs and error details verbatim. A callback unwind is isolated from
 the protocol result. No hook controls authentication, routing or retries.

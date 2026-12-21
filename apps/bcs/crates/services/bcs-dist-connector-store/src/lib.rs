@@ -35,7 +35,7 @@
 //!   Connector resolves the agent's capabilities when it handles the call.
 //! - `/control`: written by the Worker: `cancel` (a cancel intent) and
 //!   `pending_input` (human replies waiting in the Worker's queue).
-//! - `/execution`: written by the holder: `holder`, `phase`, `remote`,
+//! - `/execution`: written by the holder: `holder`, `phase`, `remote`, `direct_message`,
 //!   `confirmed_input_through`, `cancellation`, `outcome`.
 //! - `/connector`: written by the holder: facts only the Connector needs
 //!   (`input_sending`, `finish_evidence`).

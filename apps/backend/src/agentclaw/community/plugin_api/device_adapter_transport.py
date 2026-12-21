@@ -28,7 +28,7 @@ from agentclaw.community.plugin_api.base import Plugin
 
 
 class DeviceAdapterTimeoutError(TimeoutError):
-    """The adapter transport exceeded its request deadline."""
+    """The adapter transport exceeded its request deadline or received HTTP 504."""
 
 
 class DeviceAdapterEndpointNotFoundError(ValueError):
@@ -42,7 +42,7 @@ class DeviceAdapterEndpointNotFoundError(ValueError):
 
 
 class DeviceAdapterHTTPStatusError(ValueError):
-    """The adapter returned a non-success HTTP status other than 404."""
+    """The adapter returned a non-success HTTP status other than 404 or 504."""
 
     def __init__(self, status_code: int, response_text: str) -> None:
         self.status_code = status_code
@@ -95,8 +95,11 @@ class DeviceAdapterTransport(Plugin, Protocol):
 
         Raises:
             DeviceAdapterEndpointNotFoundError: The runtime has no such endpoint.
-            DeviceAdapterHTTPStatusError: The runtime returned another HTTP error.
-            DeviceAdapterTimeoutError: When the request times out (either via an explicit ``timeout`` or the transport's default timeout).
+            DeviceAdapterHTTPStatusError: The runtime returned another HTTP error
+                (other than 404 or 504).
+            DeviceAdapterTimeoutError: When the request times out (via an explicit
+                ``timeout``, the transport's default timeout, or HTTP 504 Gateway
+                Timeout from the adapter).
             ValueError: On transport/HTTP failure (prod impl), so callers
                 can surface a uniform error envelope.
         """

@@ -76,6 +76,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
 )
 from agentclaw.community.core.devices.errors import DeviceFileSystemReadOnlyError
 from agentclaw.community.core.devices.services.device_filesystem import (
+    DevicePathIsNotDirectoryError,
     FileTooLargeError as DeviceFileTooLargeError,
 )
 from agentclaw.community.core.ports.resource_file_port import ListingFailed
@@ -224,6 +225,13 @@ async def _list_dir_or_empty(
     )
     try:
         listed = await file_svc.list_dir(**file_args)
+    except DevicePathIsNotDirectoryError as exc:
+        # The device layer already classified the failure — the path exists but
+        # is a file — so no second probe is needed to report it as an invalid
+        # directory path.
+        if reject_file_path and path:
+            raise _ListPathIsFile from exc
+        raise
     except httpx.HTTPStatusError as exc:
         status = exc.response.status_code
         if status == 404:

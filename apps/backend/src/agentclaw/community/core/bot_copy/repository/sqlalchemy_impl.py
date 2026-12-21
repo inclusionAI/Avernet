@@ -126,6 +126,23 @@ class BotCopyRepositoryImpl(BotCopyRepositoryProtocol):
             )
             db.execute(stmt)
 
+    def mark_converged(self, *, env: str, operation_id: str) -> None:
+        """Persist the derived convergence: ``status = CONVERGED``.
+
+        A plain overwrite — the caller (``build_copy_state_summary``) issues
+        it only when derivation just answered CONVERGED, a status no FAILED
+        copy can reach, so no terminal row is ever corrupted. Absent rows and
+        other envs match nothing.
+        """
+        with self._db.orm_session() as db:
+            stmt = (
+                update(AcBotCopyModel)
+                .where(AcBotCopyModel.env == env)
+                .where(AcBotCopyModel.operation_id == operation_id)
+                .values(status=BotCopyStatus.CONVERGED.value)
+            )
+            db.execute(stmt)
+
 
 def _dumps_json(obj: Mapping[str, Any] | None) -> str | None:
     if obj is None:

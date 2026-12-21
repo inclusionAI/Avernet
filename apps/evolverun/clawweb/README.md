@@ -19,6 +19,8 @@ launching, and product boundaries.
 
 ## Workflow safety
 
+- [AIStudio training watches](public/modules/workflow/docs/aistudio-train-watch-contract.md): browser diagnostics, due-query caching and write visibility.
+
 - [Instance-linked workflow launches](public/modules/workflow/docs/workflow-access.md#instance-linked-fixed-version-rollout-foundation): version selection, schema prerequisites, cutover and rollback.
 - [Signed scheduler API](public/modules/workflow/docs/scheduled-triggers-internal-contract.md): occurrence times and concurrency checks.
 

@@ -47,21 +47,27 @@ impl TaskShape {
     }
 }
 
-pub(crate) fn task(view: &TaskView, shape: TaskShape) -> Task {
-    let display = content::display(&view.content.snapshot);
-    let history = display.history.map(|mut messages| {
+pub(crate) fn task(view: &TaskView, context_id: &str, shape: TaskShape) -> Task {
+    let mut display = content::display(&view.content.snapshot);
+    let mut history = display.history.map(|mut messages| {
         if let Some(keep) = shape.history_length {
             let drop = messages.len().saturating_sub(keep);
             messages.drain(..drop);
         }
         messages
     });
+    for message in history.iter_mut().flatten().chain(&mut display.status_message) {
+        if let Some(id) = &mut message.context_id {
+            context_id.clone_into(id);
+        }
+    }
     Task {
         id: view.tid.0.clone(),
-        context_id: view.sid.0.clone(),
+        context_id: context_id.to_owned(),
         status: a2a::TaskStatus {
             state: state(view.content.status),
-            message: interaction_prompt(&view.sid, &view.tid, &view.content.interactions).or(display.status_message),
+            message: interaction_prompt(context_id, &view.tid, &view.content.interactions)
+                .or(display.status_message),
             timestamp: None,
         },
         artifacts: display.artifacts,
@@ -70,32 +76,32 @@ pub(crate) fn task(view: &TaskView, shape: TaskShape) -> Task {
     }
 }
 
-fn interaction_prompt(sid: &Sid, tid: &Tid, interactions: &[Interaction]) -> Option<a2a::Message> {
+fn interaction_prompt(context_id: &str, tid: &Tid, interactions: &[Interaction]) -> Option<a2a::Message> {
     let question = interactions.iter().find(|i| i.prompt.is_some())?;
     let mut message = a2a::Message::new(a2a::Role::Agent, vec![a2a::Part::text(question.prompt.as_deref()?)]);
     message.message_id = question.id.0.clone();
-    message.context_id = Some(sid.0.clone());
+    message.context_id = Some(context_id.to_owned());
     message.task_id = Some(tid.0.clone());
     Some(message)
 }
 
-fn status_update(sid: &Sid, tid: &Tid, state: TaskState, interactions: &[Interaction]) -> StreamResponse {
+fn status_update(context_id: &str, tid: &Tid, state: TaskState, interactions: &[Interaction]) -> StreamResponse {
     StreamResponse::StatusUpdate(TaskStatusUpdateEvent {
         task_id: tid.0.clone(),
-        context_id: sid.0.clone(),
+        context_id: context_id.to_owned(),
         status: a2a::TaskStatus {
             state,
-            message: interaction_prompt(sid, tid, interactions),
+            message: interaction_prompt(context_id, tid, interactions),
             timestamp: None,
         },
         metadata: None,
     })
 }
 
-pub(crate) fn event(sid: &Sid, event: &FormattedOutputEvent) -> Result<StreamResponse, GatewayError> {
+pub(crate) fn event(context_id: &str, event: &FormattedOutputEvent) -> Result<StreamResponse, GatewayError> {
     match &event.body {
-        FormattedOutputBody::Status { status, interactions } => Ok(status_update(sid, &event.tid, state(*status), interactions)),
-        FormattedOutputBody::Terminal { status, .. } => Ok(status_update(sid, &event.tid, terminal(*status), &[])),
+        FormattedOutputBody::Status { status, interactions } => Ok(status_update(context_id, &event.tid, state(*status), interactions)),
+        FormattedOutputBody::Terminal { status, .. } => Ok(status_update(context_id, &event.tid, terminal(*status), &[])),
         FormattedOutputBody::Artifact { content } => {
             let update = content::ArtifactUpdate::deserialize(content).map_err(|_| {
                 tracing::warn!(id = ?event.id, "invalid formatted artifact update");
@@ -103,7 +109,7 @@ pub(crate) fn event(sid: &Sid, event: &FormattedOutputEvent) -> Result<StreamRes
             })?;
             Ok(StreamResponse::ArtifactUpdate(TaskArtifactUpdateEvent {
                 task_id: event.tid.0.clone(),
-                context_id: sid.0.clone(),
+                context_id: context_id.to_owned(),
                 artifact: update.artifact,
                 append: Some(update.append),
                 last_chunk: Some(update.last_chunk),

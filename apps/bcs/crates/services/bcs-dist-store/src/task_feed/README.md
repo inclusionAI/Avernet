@@ -54,8 +54,26 @@ Restore reads the task snapshot. A published terminal snapshot is checked
 against its archive without scanning the session stream. For a live task,
 restore scans from snapshot coverage through a fixed session tail and folds
 only that task's display events. Follow starts at the last rendered position
-and delivers subsequent events, including trailing Thinking. Older tasks and
-Thinking consume the same scan budget. An empty page before the fixed tail
+and delivers subsequent events, including trailing Thinking. Other tasks' rows
+and Thinking inside that range consume the same scan budget.
+
+All turns of a session share one stream, so a task without coverage must not
+start at the oldest retained entry. Admission reads the stream tail and stores
+it as `output_baseline` in the initial task document. That document is created
+before the Start input reaches the Inbox, so no Worker has published for the
+task yet and every event of the task is newer than the baseline. Restore and
+the cursor it returns start after the baseline while the snapshot has no
+coverage. A stale Submitted document whose first Working is already in the
+stream is therefore still read from before that event. The baseline is never
+replaced by a later tail read. Later task writes carry it forward. It is
+storage metadata beside the snapshot and is not part of the public
+`TaskSnapshot` or its effect digest. Follow applies the same lower bound to a
+cursor that has no position. A baseline beyond the current tail, possible only
+after the stream was emptied, is ignored. Task documents written before the
+field existed have no baseline and are read from the oldest retained entry
+until their first covered event. The
+[session history tests](../../tests/task_feed_session_history.rs) cover a new
+turn after 320 untrimmed events and the Working race. An empty page before the fixed tail
 restarts restore from a fresh task snapshot and tail, within the existing three
 attempts and overall deadline. Exhausting the page budget returns a retryable error.
 When that tail exceeds the rendered position the opaque cursor carries it as
@@ -106,8 +124,9 @@ continue to use range reads.
 To share one limit across readers, pass clones of the same `FollowBudget`
 to `with_follow_budget`. The budget must fit each feed's configured limit.
 
-Each subscription reads one session stream, starting after its own cursor
-or at the oldest retained entry. The default native byte bound limits each
+Each subscription reads one session stream, starting after its own cursor.
+A cursor without a position starts after the task's admission baseline, or at
+the oldest retained entry when the task has none. The default native byte bound limits each
 page to seven entries. An idle iteration costs one retention
 lookup and one stream read. An empty blocking response starts the next
 iteration immediately. A retention change alone can therefore take a full

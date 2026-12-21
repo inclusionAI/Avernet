@@ -75,13 +75,16 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Roll back a SUCCESS publication to the previous formal version.
+        """Roll back a SUCCESS or FAILED (online-gray / post-publish restart failure)
+        publication to the previous formal version.
 
-        ADMIN-gated. Atomically flips current SUCCESS→DRAFT (recording ``ext.rollback``)
-        and previous UPGRADED→SUCCESS (marking ``rollback_restored_from``), then
-        re-deploys the target version's artifact to the live in-place sandbox and
-        enqueues progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback
-        result (rolled_back/target publish ids + deploy status).
+        ADMIN-gated. Atomically flips current→DRAFT (recording ``ext.rollback``)
+        and restores the previous version — displaced predecessor
+        UPGRADED→SUCCESS (marking ``rollback_restored_from``: 成功/重启失败回滚)
+        or asymmetric no-op (previous kept SUCCESS: 灰度失败回滚) — then re-deploys
+        the target version's artifact to the live in-place sandbox and enqueues
+        progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback result
+        (rolled_back/target publish ids + deploy status).
         """
         ...
 

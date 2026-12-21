@@ -158,7 +158,8 @@ async fn ready_runtime_with_budget(max_shards_per_tick: usize) -> (World, Arc<Wo
     let owners = Arc::new(SlowOwners::new(world.store.clone()));
     let runtime = WorkerRuntime::start(
         "me".into(), "http://me.example.test".into(),
-        WorkerConfig { shards: (0..8).map(ShardId).collect(), max_shards_per_tick, ..WorkerConfig::default() },
+        // The overlap bound is a setting; these tests pin it at two.
+        WorkerConfig { shards: (0..8).map(ShardId).collect(), max_shards_per_tick, ownership_concurrency: 2, ..WorkerConfig::default() },
         world.store.clone(), owners.clone(), world.sessions.clone(), Arc::new(Inbox(world.data.clone())),
         world.scheduling.clone(), world.peers.clone(), Arc::new(|_| Ok(initial())),
     ).await.unwrap();
@@ -183,7 +184,7 @@ async fn owner_reads_overlap_without_unbounded_fanout() {
     runtime.tick().await.unwrap();
     assert_eq!(owners.reads.load(Ordering::SeqCst), 8, "every selected shard must still be inspected");
     assert_eq!(owners.active.load(Ordering::SeqCst), 0);
-    assert_eq!(owners.peak.load(Ordering::SeqCst), 2, "only two read-only owner requests may overlap");
+    assert_eq!(owners.peak.load(Ordering::SeqCst), 2, "owner requests may overlap only up to ownership_concurrency");
     assert!(start.elapsed() < Duration::from_millis(600), "owner reads remained serial: {:?}", start.elapsed());
 }
 

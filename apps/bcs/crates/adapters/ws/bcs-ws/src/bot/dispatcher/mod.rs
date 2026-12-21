@@ -67,9 +67,15 @@ fn unwrap_outbound_group_id(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BotDispatchOutcome {
     Dispatched,
+    /// `registered` marks a completed bot.connect; `connection_identity` is
+    /// the WS-slot identity issued to THIS socket so its cleanup path can
+    /// prove ownership (`BotConnectionRegistry::disconnect_owned`) — a socket
+    /// superseded by a same-token reconnect takeover (or a scanner
+    /// disconnect + re-admission) must not delete the newer connection.
     BotConnect {
         registered: bool,
         bot_uuid: Option<String>,
+        connection_identity: Option<String>,
     },
 }
 
@@ -122,19 +128,23 @@ pub async fn dispatch_frame(
             } else {
                 None
             };
-            if let Err(error) = handle_request_frame(state, &req, tx, registered_bot_id).await {
-                if is_initial_connect {
-                    return Err(BotWsDispatchError::BotConnectError {
-                        bot_uuid: requested_bot_uuid,
-                        source: Box::new(error),
-                    });
+            let connection_identity = match handle_request_frame(state, &req, tx, registered_bot_id).await {
+                Ok(identity) => identity,
+                Err(error) => {
+                    if is_initial_connect {
+                        return Err(BotWsDispatchError::BotConnectError {
+                            bot_uuid: requested_bot_uuid,
+                            source: Box::new(error),
+                        });
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
+            };
             if is_initial_connect {
                 return Ok(BotDispatchOutcome::BotConnect {
                     registered: registered_bot_id.is_some(),
                     bot_uuid: registered_bot_id.clone().or(requested_bot_uuid),
+                    connection_identity,
                 });
             }
         }
@@ -194,18 +204,21 @@ async fn handle_session_complete(
 }
 
 /// Handle a RequestFrame.
+///
+/// Returns the WS-slot connection identity issued to this socket when the
+/// frame is a successful bot.connect (otherwise `None`).
 async fn handle_request_frame(
     state: &Arc<BotDispatchState>,
     req: &RequestFrame,
     tx: &mpsc::Sender<String>,
     registered_bot_id: &mut Option<String>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     debug!(id = %req.id, method = %req.method, "Handling RequestFrame");
 
     match req.method.as_str() {
         "bot.connect" => {
             let params = req.params.clone().unwrap_or(Value::Null);
-            handle_bot_connect(state, &req.id, params, tx, registered_bot_id).await?;
+            return handle_bot_connect(state, &req.id, params, tx, registered_bot_id).await;
         }
         "bot.status" => {
             let params = req.params.clone().unwrap_or(Value::Null);
@@ -255,5 +268,5 @@ async fn handle_request_frame(
         }
     }
 
-    Ok(())
+    Ok(None)
 }

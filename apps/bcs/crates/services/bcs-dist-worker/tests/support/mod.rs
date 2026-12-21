@@ -479,6 +479,8 @@ impl World {
     }
     pub async fn pending(&self, sid: &Sid) {
         let spec = SessionSpec {
+            context_mode: ContextMode::DownstreamAssigned,
+            external_context_id: None,
             expires_at_ms: TimestampMillis(0),
             schema_version: 1,
             sid: sid.clone(),
@@ -546,7 +548,7 @@ pub fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: Default::default(),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: Default::default(),

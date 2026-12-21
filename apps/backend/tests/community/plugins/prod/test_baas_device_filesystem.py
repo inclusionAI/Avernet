@@ -263,7 +263,41 @@ async def test_list_dir_raises_on_proxy_routing_404():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status_code", (401, 500, 502, 503))
+async def test_list_dir_maps_not_a_directory_400_to_precise_error(caplog):
+    """The engine's list-of-file verdict (HTTP 400) is a caller mistake.
+
+    It must surface as the domain error — not as a raw transport status plus an
+    ERROR-grade alarm line, which is exactly how an admin clicking a file in the
+    workspace tree used to show up as an online-error sample.
+    """
+    from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathIsNotDirectoryError,
+    )
+
+    response = httpx.Response(
+        status_code=400,
+        json={"detail": "路径不是目录: /home/admin/.aicoding/sessions/run_correlations"},
+        request=httpx.Request("POST", "http://fake/api/file/list"),
+    )
+    transport = _make_transport(response=response)
+    fs = BaasDeviceFileSystem(
+        transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p
+    )
+
+    with pytest.raises(DevicePathIsNotDirectoryError) as error:
+        await fs.list_dir("/home/admin/.aicoding/sessions/run_correlations")
+
+    assert isinstance(error.value, NotADirectoryError)
+    assert "/home/admin/.aicoding/sessions/run_correlations" in str(error.value)
+    assert not [
+        record for record in caplog.records
+        if record.levelname == "ERROR" and "list_dir" in record.getMessage()
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", (401, 403, 500, 502, 503))
 async def test_list_dir_preserves_auth_and_server_failures(status_code: int):
     """Only a device-level 404 is absence; auth and service failures propagate."""
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
@@ -395,6 +429,9 @@ async def test_exists_recovers_when_file_appears_before_directory_probe():
 async def test_exists_preserves_400_when_second_read_still_finds_nothing():
     """A real bad list request must not be weakened into absence."""
     from agentclaw.community.core.devices.services.baas_device_filesystem import BaasDeviceFileSystem
+    from agentclaw.community.core.devices.services.device_filesystem import (
+        DevicePathIsNotDirectoryError,
+    )
     missing = httpx.Response(
         status_code=404, content=b"not found",
         request=httpx.Request("POST", "http://fake/api/file/read"),
@@ -407,10 +444,8 @@ async def test_exists_preserves_400_when_second_read_still_finds_nothing():
     transport.post.side_effect = [missing, bad_request, missing]
     fs = BaasDeviceFileSystem(transport=transport, conn_info=_conn_info(), path_mapper=lambda p: p)
 
-    with pytest.raises(httpx.HTTPStatusError) as error:
+    with pytest.raises(DevicePathIsNotDirectoryError):
         await fs.exists("/workspace/bad.txt")
-
-    assert error.value.response.status_code == 400
 
 
 @pytest.mark.asyncio

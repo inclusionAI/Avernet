@@ -14,6 +14,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.todos.product_cancellation_service import (
     TodoProductCancellationService,
 )
@@ -114,7 +117,7 @@ def _stop_row() -> TodoProductInteraction:
         kind=TodoProductInteractionKind.STOP_REQUEST,
         actor_id="owner_1",
         actor_name="Owner One",
-        request_message="请停止当前待办执行。",
+        request_message=EXPLICIT_STOP_COMMAND,
         delivery_state=TodoProductInteractionDeliveryState.SENDING,
         product_collet_id=22,
         created_at=NOW.isoformat(),
@@ -249,3 +252,26 @@ def test_process_rejects_invalid_limits(
                 retry_after=retry_after,
             )
         )
+
+
+def test_stop_request_message_satisfies_explicit_stop_consent() -> None:
+    """The recorded stop-request message must carry the consent grammar.
+
+    ``_deliver`` in the interaction service forwards this text verbatim as
+    interactive feedback, so a message that misses the grammar turns every
+    replan SHUTDOWN decision into a rejected, retried cancellation
+    (CDO 2026-12-16).
+    """
+    from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+        is_explicit_shutdown_request,
+    )
+    from agentclaw.community.core.task.todos.product_cancellation_service import (
+        _STOP_MESSAGE as queued_message,
+    )
+    from agentclaw.community.core.task.todos.services.todo_product_interaction_service import (
+        _STOP_MESSAGE as delivered_message,
+    )
+
+    assert is_explicit_shutdown_request(queued_message)
+    assert is_explicit_shutdown_request(delivered_message)
+    assert queued_message == delivered_message

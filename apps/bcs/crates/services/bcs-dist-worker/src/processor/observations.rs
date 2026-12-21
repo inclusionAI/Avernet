@@ -1,12 +1,19 @@
 //! Body-free local gauges. Durable ages survive takeover; unknown ages stay None.
 use super::engine::WorkerProcessor;
-use bcs_dist_model::TimestampMillis;
+use bcs_dist_model::{Sid, TimestampMillis};
 use bcs_service_api::{
-    port::repo::distributed::{control::ControlMode, session::TaskPhase},
+    port::repo::distributed::{control::ControlMode, session::{Checkpoint, TaskPhase}},
     types::dist_runtime::RuntimeError,
 };
+use std::sync::atomic::Ordering;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProcessorObservations {
+    /// First assignments confirmed by this processor since startup.
+    pub contexts_bound: u64,
+    /// Observed conflicting assignments, including retried attempts.
+    pub context_conflicts: u64,
+    /// Queues released by a confirmed timeout without a terminal event.
+    pub cancel_grace_expirations: u64,
     pub resident_sessions: usize,
     pub pending_acquisitions: usize,
     pub unknown_commits: usize,
@@ -26,10 +33,28 @@ pub struct ProcessorObservations {
     pub scan_io_in_use: Option<usize>,
 }
 impl WorkerProcessor {
+    pub(super) fn observe_context_commit(&self, sid: &Sid, prior: &Checkpoint, next: &Checkpoint) {
+        if next.downstream_contexts.len() > prior.downstream_contexts.len() {
+            self.contexts_bound.fetch_add(1, Ordering::Relaxed);
+        }
+        // Confirmation by a terminal event always advances the consumed position.
+        if let Some(did) = &prior.pending_cancel_did
+            && next.pending_cancel_did.is_none()
+            && next.consumed == prior.consumed
+        {
+            self.cancel_grace_expirations.fetch_add(1, Ordering::Relaxed);
+            tracing::warn!(sid = %sid.0, did = %did.0,
+                "Cancel grace expired without remote confirmation, released queued work");
+        }
+    }
+
     pub async fn observations(&self) -> Result<ProcessorObservations, RuntimeError> {
         let state = self.state.lock().await;
         let now = (self.ports.now)();
         let mut result = ProcessorObservations {
+            contexts_bound: self.contexts_bound.load(Ordering::Relaxed),
+            context_conflicts: self.context_conflicts.load(Ordering::Relaxed),
+            cancel_grace_expirations: self.cancel_grace_expirations.load(Ordering::Relaxed),
             resident_sessions: state.slots.len(),
             pending_acquisitions: self.runtime.state()?.acquisitions.len(),
             cached_reader_handles: self
@@ -41,7 +66,7 @@ impl WorkerProcessor {
             reader_restarts: self
                 .runtime
                 .reader_restarts
-                .load(std::sync::atomic::Ordering::Relaxed),
+                .load(Ordering::Relaxed),
             scan_io_in_use: self.ports.scan_budget.io_in_use(),
             ..Default::default()
         };

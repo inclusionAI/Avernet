@@ -224,6 +224,7 @@ impl StoreTaskFeed {
             let updated = StoredTask {
                 snapshot: snapshot.clone(),
                 first_working_receipt: current.value.first_working_receipt,
+                output_baseline: current.value.output_baseline,
                 terminal_publication: terminal.then(|| StoredEffectReceipt {
                     effect: source.effect_id.clone(), completion: completion.clone(),
                 }),

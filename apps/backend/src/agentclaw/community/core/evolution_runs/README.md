@@ -32,6 +32,14 @@ recommendation. Other verdicts mark the round `evaluation_blocked` and obey
 configured retry limits. Review records a decision without applying a Genome
 or delivering a PR. Follow-up Bot runs only receive feedback from their own lineage.
 
+## Mounted RSI API
+
+The [mounted control service](control/README.md) uses the run journal and
+the same frozen submission format as the mounted loop. The operator-scoped
+surface supports repository targets, reusable inputs and evaluation of an
+existing candidate. The Bot-addressed image catalog retains its own immutable
+version and membership rules.
+
 ## Context Boundary
 
 ```yaml
@@ -83,6 +91,11 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
+  - agentclaw.community.core.bot_management.manifest_seam
+  - agentclaw.community.core.task_queue.types
+  - agentclaw.community.log
+  - agentclaw.community.plugin_api.agentswarm.bot
+  - agentclaw.community.plugin_api.object_storage
   - agentclaw.community.core.apply_engine
   - agentclaw.community.core.base
   - agentclaw.community.core.content_store

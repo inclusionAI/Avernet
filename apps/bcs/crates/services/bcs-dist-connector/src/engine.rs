@@ -198,6 +198,8 @@ impl ConnectorEngine {
             || config.membership_renew.is_zero()
             || config.ownership_interval.is_zero()
             || config.peer_timeout.is_zero()
+            || config.ownership_concurrency == 0
+            || config.ownership_concurrency > 64
         {
             return Err(failed("connector_config_invalid"));
         }

@@ -87,6 +87,7 @@ async fn gateway_with_secrets(mode: A2aUpdateMode, available: bool) -> (Fixture,
         Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(fixture.runs.clone())))
         .with_chat_gateway(ChatGatewayConfig {
             base_url: "https://gateway.example.test".into(), token_secret: "gateway-key".into(),
+            ..Default::default()
         }, Arc::new(GatewaySecrets { available }));
     fixture.transport = A2aTaskDriver::new(Arc::new(core))
         .with_http_peer(peer.clone()).unwrap();
@@ -235,4 +236,115 @@ async fn direct_agent_card_credentials_are_rejected_before_reservation() {
     assert!(fixture.transport.deliver(submission).await.is_err());
     assert!(fixture.runs.gateway_run("legacy").await.unwrap().unwrap().remote_task_id.is_none());
     assert!(fixture.agent.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn caller_provided_gateway_sends_session_context_and_mode_on_every_turn() {
+    use bcs_service_api::types::a2a::ChatGatewayContextMode;
+    #[derive(Default)]
+    struct EchoGateway {
+        requests: Mutex<Vec<Value>>,
+        mismatched: Mutex<bool>,
+        cancels: Mutex<Vec<String>>,
+    }
+    impl EchoGateway {
+        fn reply(&self, request: &a2a::SendMessageRequest, state: &str) -> a2a::Task {
+            let context = if *self.mismatched.lock().unwrap() {
+                "unexpected-context".to_owned()
+            } else {
+                request.message.context_id.clone().expect("caller_provided must send contextId")
+            };
+            serde_json::from_value(json!({
+                "id": format!("task-{}", request.message.message_id),
+                "contextId": context,
+                "status": {"state": state}
+            })).unwrap()
+        }
+    }
+    #[async_trait]
+    impl HttpDeliveryPeer for EchoGateway {
+        fn validate_target(&self, target: &HttpCallTarget) -> ServiceResult<()> {
+            check_target(target);
+            Ok(())
+        }
+        async fn send_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest)
+            -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+            check_target(target);
+            self.requests.lock().unwrap().push(json!(request));
+            Ok(a2a::SendMessageResponse::Task(self.reply(request, "TASK_STATE_COMPLETED")))
+        }
+        async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest)
+            -> Result<Events, a2a::A2AError> {
+            check_target(target);
+            self.requests.lock().unwrap().push(json!(request));
+            let state = if request.message.message_id == "cancel-run" { "TASK_STATE_WORKING" } else { "TASK_STATE_COMPLETED" };
+            let task = self.reply(request, state);
+            if state == "TASK_STATE_WORKING" {
+                Ok(Box::pin(futures::StreamExt::chain(stream::iter([Ok(a2a::StreamResponse::Task(task))]), stream::pending())))
+            } else {
+                Ok(Box::pin(stream::iter([Ok(a2a::StreamResponse::Task(task))])))
+            }
+        }
+        async fn get_task(&self, target: &HttpCallTarget, request: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+            check_target(target);
+            Ok(serde_json::from_value(json!({"id": request.id, "contextId": "session", "status": {"state": "TASK_STATE_WORKING"}})).unwrap())
+        }
+        async fn subscribe_to_task(&self, target: &HttpCallTarget, _: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+            check_target(target);
+            Ok(Box::pin(stream::pending()))
+        }
+        async fn cancel_task(&self, target: &HttpCallTarget, request: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+            check_target(target);
+            self.cancels.lock().unwrap().push(request.id.clone());
+            Ok(serde_json::from_value(json!({"id": request.id, "contextId": "session", "status": {"state": "TASK_STATE_CANCELED"}})).unwrap())
+        }
+    }
+
+    for mode in [A2aUpdateMode::Stream, A2aUpdateMode::Poll] {
+        let mut fixture = fixture(Mode::Wait).await;
+        let peer = Arc::new(EchoGateway::default());
+        let core = A2aDeliveryCoreServiceImpl::new(
+            fixture.runs.clone(),
+            Arc::new(bcs_message_flow::a2a_chat::ChatRunStore::with_repo(fixture.runs.clone())),
+        )
+        .with_chat_gateway(ChatGatewayConfig {
+            base_url: "https://gateway.example.test".into(),
+            token_secret: "gateway-key".into(),
+            context_mode: ChatGatewayContextMode::CallerProvided,
+        }, Arc::new(GatewaySecrets { available: true }));
+        fixture.transport = A2aTaskDriver::new(Arc::new(core)).with_http_peer(peer.clone()).unwrap();
+        fixture.transport.set_ingest(fixture.ingest.clone(), fixture.contexts.clone(), fixture.managed.clone()).unwrap();
+        let BotDeliveryTarget::A2a { interface, credential_kind, .. } = &mut fixture.target else { unreachable!() };
+        interface.binding = A2aBinding::JsonRpc;
+        interface.url = "https://gateway.example.test/a2a/agents/bot".into();
+        interface.update_mode = mode;
+        *credential_kind = CHAT_GATEWAY.into();
+
+        // Turn 1 and Turn 2 both pass contextId == session and metadata.contextMode == caller_provided.
+        for run in ["turn-1", "turn-2"] {
+            let cmd = tagged(command(&fixture, run).await, json!(["cli"]));
+            assert!(fixture.transport.deliver(cmd).await.unwrap().delivered);
+        }
+        {
+            let requests = peer.requests.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            for request in requests.iter() {
+                assert_eq!(request["message"]["contextId"], "session");
+                assert_eq!(request["message"]["metadata"], json!({"tags": ["cli"]}));
+                assert_eq!(request["metadata"], json!({"contextMode": "caller_provided"}));
+            }
+        }
+        if mode == A2aUpdateMode::Stream {
+            assert!(fixture.transport.deliver(command(&fixture, "cancel-run").await).await.unwrap().delivered);
+            let aborted = fixture.transport.abort(BotAbortDeliveryCommand {
+                target: fixture.target.clone(), command_id: "cancel".into(), run_id: Some("cancel-run".into()),
+                group_id: String::new(), session_id: "session".into(), timeout_ms: 1000, provider_bypass_headers: vec![],
+            }).await.unwrap();
+            assert_eq!(aborted.aborted_run_ids, ["cancel-run"]);
+            assert_eq!(*peer.cancels.lock().unwrap(), ["task-cancel-run"]);
+        }
+        // A gateway that ignores caller_provided and returns a different contextId fails closed.
+        *peer.mismatched.lock().unwrap() = true;
+        assert!(fixture.transport.deliver(command(&fixture, "mismatch").await).await.is_err());
+    }
 }

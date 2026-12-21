@@ -164,7 +164,7 @@ test('meeting template requires an explicit spend ceiling and scopes the candida
   expect(screen.getByRole('button', { name: '启动RSI任务' }).hasAttribute('disabled')).toBe(true);
 });
 
-test.each(['2.1.1', '2.1.2'])('ClawEvolve %s uses its own Bench and requires a goal with an empty evaluator catalog', async (version) => {
+test.each(['2.1.2', '2.1.3', '3.0.0'])('ClawEvolve %s uses its own Bench and requires a goal with an empty evaluator catalog', async (version) => {
   jest.mocked(api.listRsiStrategies).mockResolvedValue({ strategies: [
     { id: 'clawevolve/bot-evolution', version, enabled: true, conformance: 'native', needs: {}, params_schema: {} },
   ] });

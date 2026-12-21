@@ -6,7 +6,7 @@ import { resolveWorkflowBindingTarget } from '@/domain/taskEscortWorkflowBinding
 import { loadingWorkflowBinding, useTaskEscortWorkflowBindings } from '@/hooks/useTaskEscortWorkflowBindings';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
 import { RefreshCw } from 'lucide-react';
-import { useId } from 'react';
+import { type ReactNode, useId } from 'react';
 import WorkflowBindingCard from './WorkflowBindingCard';
 
 interface WorkflowBindingPanelProps {
@@ -17,6 +17,7 @@ interface WorkflowBindingPanelProps {
   serviceMode: BotServiceMode;
   editable: boolean;
   selectionDisabled?: boolean;
+  toolbar?: ReactNode;
   onSelectWorkflow: (workflowId: string) => void;
   runBindingSave?: (submit: () => Promise<boolean>) => Promise<boolean>;
 }
@@ -29,6 +30,7 @@ function WorkflowBindingList({
   editable,
   selectedWorkflowId,
   selectionDisabled,
+  toolbar,
   onSelectWorkflow,
   runBindingSave,
 }: WorkflowBindingPanelProps) {
@@ -82,6 +84,7 @@ function WorkflowBindingList({
         {!editable && '当前为只读模式。'}
         停用绑定后，此 Bot 不能启动该工作流的新任务。保存绑定不会发布工作流或 Bot，也不会改变已启动的任务。这里不单独设置灰度。
       </p>
+      {toolbar}
       {cards.map(({ workflow, state }) => (
         <WorkflowBindingCard
           key={JSON.stringify([scopeKey, workflow.workflowId])}

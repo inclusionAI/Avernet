@@ -22,6 +22,9 @@ impl WorkerProcessor {
         if slot.parking_replay {
             return self.park_replay(slot).await;
         }
+        if slot.recovering {
+            super::context::validate_bindings(&slot.spec, &slot.acquired.envelope.checkpoint)?;
+        }
         if let Some(request) = slot.pending.clone() {
             let resolution = self
                 .io(self.runtime.sessions.resolve_commit(
@@ -315,6 +318,7 @@ impl WorkerProcessor {
             effects,
         )?;
         self.observe_commit(slot, &envelope.checkpoint);
+        self.observe_context_commit(&slot.spec.sid, &slot.acquired.envelope.checkpoint, &envelope.checkpoint);
         super::diagnostics::log_terminal_commit(&envelope.checkpoint, receipt.sequence);
         slot.dispatch_specs
             .retain(|did, _| envelope.checkpoint.dispatch_seq.contains_key(did));

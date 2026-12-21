@@ -68,6 +68,7 @@ from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
+from agentclaw.community.core.devices.errors import safe_baas_error_code
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -105,6 +106,34 @@ if TYPE_CHECKING:
     from agentclaw.community.core.common_config import CommonWhiteListService
 
 logger = get_logger()
+
+
+def _is_html_response(text: str) -> bool:
+    """Return True when *text* looks like an HTML document rather than a
+    structured API payload (JSON / plain-text error)."""
+    stripped = text.strip().lower()
+    return stripped.startswith("<!doctype") or stripped.startswith("<html")
+
+
+def _sanitize_baas_error_text(
+    status_code: int, text: str, *, prefix: str = "BaaS API error"
+) -> str:
+    """Produce a short error summary for a BaaS HTTP error response.
+
+    When the body is HTML (gateway-level rejection before reaching BaaS),
+    we avoid embedding the raw HTML into the error message.
+    """
+    if _is_html_response(text):
+        snippet = text.strip()[:200]
+        return (
+            f"{prefix}: {status_code} (HTML response from gateway — "
+            f"BaaS may be unreachable; preview: {snippet!r})"
+        )
+    # Truncate very long non-HTML bodies (e.g. large JSON dumps) to keep
+    # error messages readable.
+    if len(text) > 500:
+        text = text[:500] + "..."
+    return f"{prefix}: {status_code} - {text}"
 
 
 ENGINE_DIR_MOUNT_WHITELIST_BUSINESS_CODE = "nas_mount"
@@ -1113,7 +1142,9 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1290,7 +1321,9 @@ class BaasService:  # pragma: no cover
             return self._post_bots_api(path=path, payload=payload, action=action)
         except httpx.HTTPStatusError as e:
             error = BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
             # Preserve the HTTP payload for structured extraction downstream:
             # BotBuildService._extract_baas_error_info reads ``.response.json()``
@@ -1405,10 +1438,12 @@ class BaasService:  # pragma: no cover
                     ) from e
             logger.error(
                 f"[BaasService.destroy_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"{_sanitize_baas_error_text(e.response.status_code, e.response.text, prefix='HTTP error')}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             ) from e
         except BaasServiceError:
             raise
@@ -1612,10 +1647,12 @@ class BaasService:  # pragma: no cover
                 )
                 raise BaasServiceError("BaaS bot health query failed") from None
             logger.error(
-                f"[BaasService.get_bot] HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1689,11 +1726,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.stop_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.stop_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -2083,11 +2121,13 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                "[BaasService.exec_command_on_bot] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.exec_command_on_bot] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -2171,11 +2211,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.restart_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.restart_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2231,11 +2272,13 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                "[BaasService.open_folder_bot] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.open_folder_bot] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -2385,8 +2428,7 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_publish_progress] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_publish_progress] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             if e.response.status_code == 404:
                 # BaaS reports an unknown publish workflow as HTTP 404
@@ -2395,7 +2437,9 @@ class BaasService:  # pragma: no cover
                     f"BaaS publish not found: {publish_id}"
                 ) from e
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2593,20 +2637,20 @@ class BaasService:  # pragma: no cover
                 ) from e
 
             location = e.response.headers.get("location")
+            sanitized = _sanitize_baas_error_text(
+                e.response.status_code, e.response.text
+            )
             logger.warning(
                 f"[BaasService.get_ws_info_by_bot_uuid] "
-                f"HTTP error: {e.response.status_code} - "
-                f"bot_uuid={bot_uuid}, tenant={effective_tenant}, "
+                f"HTTP error: bot_uuid={bot_uuid}, tenant={effective_tenant}, "
                 f"device_affinity={device_affinity}, location={location!r} - "
-                f"{e.response.text}"
+                f"{sanitized}"
             )
             if e.response.status_code >= 500:
                 raise BaasTransientServiceError(
                     f"BaaS API transient error: {e.response.status_code}"
                 ) from e
-            raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
-            )
+            raise BaasServiceError(sanitized)
         except httpx.RequestError as e:
             logger.warning(
                 "[BaasService.get_ws_info_by_bot_uuid] transport failure: "
@@ -2690,11 +2734,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.list_bots] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.list_bots] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2739,11 +2784,13 @@ class BaasService:  # pragma: no cover
                 )
                 return []
             logger.error(
-                "[BaasService.list_bot_publishes] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.list_bot_publishes] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         # A list `data` deserializes straight through _get_bots_api's data extract.
         return data if isinstance(data, list) else []
@@ -2901,11 +2948,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.approve_publish] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.approve_publish] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
 
         except Exception as e:
@@ -3291,11 +3339,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_device_by_uuid] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_device_by_uuid] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
 
     def list_devices_by_bot_uuid(
@@ -3366,11 +3415,12 @@ class BaasService:  # pragma: no cover
                     f"BaaS bot not found: {bot_uuid}"
                 ) from e
             logger.error(
-                f"[BaasService.list_devices_by_bot_uuid] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.list_devices_by_bot_uuid] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             # Transport-layer errors (httpx.ConnectError/TimeoutException/...) are
@@ -3445,11 +3495,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.restart_devices] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.restart_devices] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -3589,7 +3640,7 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.upgrade_bot] HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.upgrade_bot] HTTP error: {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise
         except Exception as e:
@@ -3660,16 +3711,25 @@ class BaasService:  # pragma: no cover
             return True
 
         except Exception as exc:
+            # Keep ERROR for every failure, including HTTP 502
+            # DEVICE_CONNECTION_FAILED: that response also covers network loss
+            # of a live sandbox, so downgrading it would hide real outages.
+            # Never log the raw body or exception text — BaaS error payloads
+            # can echo submitted rule values; only the sanitized structured
+            # error_code is logged.
             logger.error(
                 "baas_outbound_update_failed system=baas operation=update_device_outbound_rule "
                 "paas_device_id=%s mode=%s status_code=%s result_code=%s "
-                "error_type=%s duration_ms=%s",
+                "error_type=%s error_code=%s duration_ms=%s",
                 paas_device_id, mode, status_code, result_code, type(exc).__name__,
+                safe_baas_error_code(exc),
                 int((time.perf_counter() - started) * 1000),
             )
             if isinstance(exc, httpx.HTTPStatusError):
                 raise BaasServiceError(
-                    f"BaaS API error: {exc.response.status_code} - {exc.response.text}"
+                    _sanitize_baas_error_text(
+                        exc.response.status_code, exc.response.text
+                    )
                 ) from exc
             raise
 
@@ -4384,11 +4444,12 @@ class BaasService:  # pragma: no cover
                     f"BaaS HTTP connection resolution unavailable: {e.response.status_code}"
                 ) from e
             logger.error(
-                f"[BaasService.get_http_info] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_http_info] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except httpx.RequestError as e:
             raise BaasTransientServiceError(
@@ -4580,11 +4641,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_bot_start_progress] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_bot_start_progress] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(

@@ -42,6 +42,9 @@ impl Host {
             "direct_listen" => Ok(json!(super::direct::listen(
                 self, field(&request, "agent_url")?, field(&request, "registry_yaml")?,
             ).await?)),
+            "direct_external_submit" => super::direct::submit_external(
+                self, field(&request, "agent")?, field(&request, "context")?, field(&request, "text")?,
+            ).await,
             "advance_connector_store_clock" => {
                 let millis = request["millis"].as_i64().filter(|ms| *ms >= 0)
                     .ok_or_else(|| anyhow::anyhow!("expected nonnegative millis"))?;
@@ -97,6 +100,7 @@ impl Host {
                             },
                         },
                         create_session: Some(FrozenSessionProposal {
+                            external_session: None,
                             target: spec.target,
                             mode_envelope: spec.mode_envelope,
                             authorized_agents: spec.authorized_agents,

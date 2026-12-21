@@ -79,6 +79,7 @@ fn runtime_template_expands_only_the_path_segment_and_preserves_the_rpc_tenant()
 fn generated_runtime_url_matches_chat_gateway_without_decoding_or_rewriting_tenant() {
     let gateway = bcs_domain::a2a::ChatGatewayConfig {
         base_url: "https://runtime.example.test".into(), token_secret: "fixture".into(),
+        ..Default::default()
     };
     let template = AgentCardTemplate::new(format!("{}/a2a/agents/{{bot_id}}", gateway.base_url), "https://rpc.example.test/a2a/rpc".into()).unwrap();
     for (id, segment) in [

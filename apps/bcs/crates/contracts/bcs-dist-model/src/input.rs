@@ -8,6 +8,8 @@ pub enum AgentEventKind {
     Thinking,
     Tool,
     Snapshot,
+    /// Reliable control input, admitted after the dispatch has durable context evidence.
+    ContextBound { context_id: String },
     InputRequired { interaction: InteractionId },
     AuthRequired { interaction: InteractionId },
     Final,

@@ -14,6 +14,8 @@ pub struct GatewayCaller {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmitInput {
+    /// A trusted reservation resolved by the Gateway before Cell dispatch.
+    pub external_session: Option<crate::port::external_session::ExternalSession>,
     pub target: SessionTarget,
     pub message_id: RequestId,
     pub session: Option<Sid>,
@@ -105,6 +107,16 @@ pub enum GatewayError {
 
 #[async_trait]
 pub trait DistGatewayService: Send + Sync {
+    /// Resolve a presentation ID after routing. Task cursors and receipts retain the SID.
+    async fn public_context_id(
+        &self,
+        _caller: &GatewayCaller,
+        _target: &SessionTarget,
+        sid: &Sid,
+    ) -> Result<String, GatewayError> {
+        Ok(sid.0.clone())
+    }
+
     /// Resolve authenticated scope, route, derive stable identity and admit.
     async fn submit(
         &self,

@@ -134,6 +134,8 @@ pub(crate) struct Call {
     pub cursor: ReportCursor,
     /// Scoped to this holder. Set only after the first Delta's durable append succeeds.
     pub reported_delta: bool,
+    /// Each holder retries the same durable binding once, before following the Task.
+    pub reported_context: bool,
     /// The open stream of agent events, if any. Set when a start or a reply
     /// returned a stream (`send.rs::accepted`, `control.rs::send_input`) or by
     /// a re-subscribe (`send.rs::reattach`); cleared when the stream fails or
@@ -257,6 +259,7 @@ impl Call {
             yielding,
             cursor,
             reported_delta: false,
+            reported_context: false,
             events: None,
             reattach_due: false,
             polling: false,
@@ -411,7 +414,14 @@ impl Call {
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,
             ResumeStep::Send => self.start(false).await?,
             ResumeStep::ResolveStart => self.start(true).await?,
-            ResumeStep::Reattach => self.reattach().await?,
+            ResumeStep::Reattach => {
+                self.report_context().await?;
+                if self.held.view().execution.direct_message.is_some() {
+                    self.replay_direct_message().await?;
+                } else {
+                    self.reattach().await?;
+                }
+            }
         }
         self.follow().await
     }
@@ -438,7 +448,13 @@ impl Call {
             let poke = self.poke.clone();
             tokio::select! {
                 event = next_event(&mut self.events) => match event {
-                    Some(Ok(event)) => self.on_event(event.kind, event.event_id, event.payload).await?,
+                    Some(Ok(event)) => self.on_remote_event(event).await?,
+                    // The agent's own "no such task": following it again
+                    // cannot help.
+                    Some(Err(error)) if error.is_task_not_found() => {
+                        self.events = None;
+                        self.end_remote_task_gone().await?;
+                    }
                     // A broken or finished stream is not an agent result.
                     // While a question is open the stream normally ends; the
                     // tick keeps observing the task instead.

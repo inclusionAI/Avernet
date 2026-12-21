@@ -83,6 +83,10 @@ pub async fn handle_connection(
 
     // Track registered bot_id for cleanup
     let mut registered_bot_id: Option<String> = None;
+    // WS-slot identity issued to THIS socket at bot.connect; cleanup is
+    // ownership-guarded so a superseded connection cannot delete the newer
+    // one (see `BotConnectionRegistry::disconnect_owned`).
+    let mut registered_connection_identity: Option<String> = None;
     let mut observed_bot_uuid: Option<String> = None;
 
     info!(duration_ms = 0u64, "New WebSocket connection established");
@@ -112,8 +116,12 @@ pub async fn handle_connection(
                         if let BotDispatchOutcome::BotConnect {
                             registered,
                             bot_uuid,
+                            connection_identity,
                         } = outcome
                         {
+                            if registered_connection_identity.is_none() {
+                                registered_connection_identity = connection_identity;
+                            }
                             if observed_bot_uuid.is_none() {
                                 observed_bot_uuid = bot_uuid;
                             }
@@ -261,11 +269,22 @@ pub async fn handle_connection(
 
     // Cleanup on disconnect
     if let Some(bot_id) = &registered_bot_id {
-        // Remove the old sender before releasing the runtime connection slot.
-        // While the slot is occupied, reconnects are rejected; after it is
-        // released, this handler must not remove a newly registered sender.
-        state.bot_connections.disconnect(bot_id).await;
-        if let Err(err) = state
+        // Ownership-guarded cleanup: after a same-token reconnect takeover (or
+        // a scanner disconnect that re-admitted a newer socket) this handler no
+        // longer owns the transport entry — the displaced socket's late
+        // cleanup must NOT delete the newer connection nor release the runtime
+        // slot the newer connection owns. The registry entry goes first and
+        // only an owner cleanup proceeds to the runtime slot.
+        let still_owns_slot = match &registered_connection_identity {
+            Some(identity) => state.bot_connections.disconnect_owned(bot_id, identity).await,
+            None => {
+                state.bot_connections.disconnect(bot_id).await;
+                true
+            }
+        };
+        if !still_owns_slot {
+            warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, "Superseded connection closed; newer connection retained");
+        } else if let Err(err) = state
             .bot_runtime
             .disconnect_streaming(BotRuntimeDisconnectCommand {
                 bot_id: bot_id.clone(),

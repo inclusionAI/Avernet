@@ -51,6 +51,21 @@ def _result_log(result: dict) -> dict:
     return projected
 
 
+#: Versioned engine markers for a job's confirmed absence, emitted only by
+#: this repo's engine-adapter cron router
+#: (engine/adapter/src/engine/community/api/cron/router.py): ``get_task``
+#: answers ``{"detail": "Task not found"}`` and ``delete_task`` answers
+#: ``{"detail": "Task not found or delete failed"}`` (the OpenClaw plugin's
+#: ``cron_remove`` returns False for a missing job; the delete marker keeps
+#: the engine's missing-or-failed disjunction, and the public 404 text below
+#: preserves that same disjunction). Exact-string membership — a proxy/route
+#: miss (``{"detail": "Not Found"}``), non-JSON bodies, and any other engine's
+#: text never classify as a missing routine.
+_MISSING_ROUTINE_MARKERS = frozenset(
+    {"Task not found", "Task not found or delete failed"}
+)
+
+
 def _is_missing_routine(exc: Exception) -> bool:
     if not isinstance(exc, DeviceAdapterEndpointNotFoundError):
         return False
@@ -58,7 +73,7 @@ def _is_missing_routine(exc: Exception) -> bool:
         payload = json.loads(exc.response_text)
     except ValueError:
         return False
-    return isinstance(payload, dict) and payload.get("detail") == "Task not found"
+    return isinstance(payload, dict) and payload.get("detail") in _MISSING_ROUTINE_MARKERS
 
 
 async def call_cron(operation, *, request, actor, check_success=True, missing_resource_detail: str | None = None, **kwargs):

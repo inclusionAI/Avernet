@@ -25,6 +25,14 @@ shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
 
+### Direct A2A conversation continuity
+
+The [processor](src/processor/README.md#downstream-context) checkpoints the first
+Agent-assigned context and supplies it to the [Runner](../bcs-direct-a2a-runner/CONTEXT.md)
+on subsequent tasks. Caller-provided contexts stay in the frozen session.
+The [chain tests](tests/direct_a2a_chain.rs) cover both confirmed cancellation
+and grace expiry, which preserve the conversation.
+
 ### Direct A2A terminal output
 
 The [Runner](../bcs-direct-a2a-runner/CONTEXT.md) specifies `completion` on
@@ -217,17 +225,31 @@ most the configured shard budget and starts at most the configured acquisition
 budget. Member-page cursors advance across ticks, including pages containing
 orphan registrations; a bounded prefix cannot hide every newer member forever.
 Foreign-owner liveness is memoized once per distinct instance per tick.
-Ownership discovery reads at most two selected shard records concurrently in
-[inline windows](src/ownership_scan.rs), then applies results in selection order.
-Claims, liveness checks and handoff writes remain serial and retain their existing
-fencing. Each selected owner lookup still makes one DocumentStore read; the
-per-tick selection budget and priority/persistent-cursor alternation are unchanged.
-Cancellation drops the window's reads, and later scans revisit those shards.
-Per-shard cleanup/liveness failures are reported without discarding sibling
-results; failed foreign liveness is memoized as Unknown, never treated as death.
-This bounds coordination-read overlap to two, not total Worker IO: these reads
-share the provider connection pool but are separate from the injected log/session
-scan permits. No pool or recovery quota is enlarged.
+The [ownership scan](src/ownership_scan.rs) visits selected shards as inline
+futures, at most `WorkerConfig.ownership_concurrency` (default 16, 1 through 64)
+at once. Each shard keeps its own sequence: owner read, handoff cleanup or
+liveness, HRW rank and `candidate_backoff`, then the fenced claim with its
+expected epoch. Shards do not wait for each other, so results apply in
+completion order. Pending claims from earlier ticks are confirmed with the same
+bound. A lookup of the same foreign owner by several shards in flight is shared:
+the later shards wait for the first lookup instead of sending their own.
+Each selected owner lookup still makes one DocumentStore read, and the
+priority/persistent-cursor alternation is unchanged. A tick selects
+`max_shards_per_tick` shards. Once a shard of the tick needed a claim, selection
+continues past that count, at most once over the configured shards and only
+until one `check_interval` has passed since the scan began. Healthy ownership
+therefore reads the same number of records per tick as before, and recovery
+still runs in every tick. Cancellation, drain and a lost lease stop new
+selections and drop the visits in flight; nothing is detached, and later scans
+revisit those shards. A claim registered before its write stays registered, as
+before. Per-shard cleanup/liveness failures are reported without discarding
+sibling results; failed foreign liveness is memoized as Unknown, never treated
+as death. This bounds coordination overlap, not total Worker IO: these calls
+share the provider connection pool with heartbeat and recovery but are separate
+from the injected log/session scan permits. No pool or recovery quota is
+enlarged; lower `ownership_concurrency` for a small pool. The
+[ownership scan tests](tests/ownership_scan.rs) assert the bound, the shared
+liveness lookup and cold acquisition against a store with a fixed delay per call.
 Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
 report ownership-scan duration and one summary per recovery pass: elapsed time,
 start/end shard cursor, selected shards (including a deferred selection),

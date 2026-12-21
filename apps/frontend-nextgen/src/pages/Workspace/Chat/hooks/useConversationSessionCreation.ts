@@ -86,8 +86,13 @@ export function useConversationSessionCreation(
       // 常用操作打点（语雀"操作返回时间"）：这里是对话页新建会话的汇流点——侧栏行尾"+"
       // 与空态 placeholder 自动建会话都走它（useBotSessions 只覆盖人 Bot 对话面）。
       // S1 建会话信号由 fetch-hook 抽取推 session_kind=new（见 infer.ts 推断链），不喂 S2/S3 键。
+      // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
       const perf = getCapabilities().perfTelemetry;
-      const perfOp = perf.actionStart('create_session', { dims: { entry: 'chat', bot_id: botId } });
+      const perfOp = perf.actionStart('create_session', {
+        dims: { entry: 'chat', bot_id: botId },
+        ...(view.bot.engine ? { engine: view.bot.engine } : {}),
+        botKind: view.bot.botType === 'service' ? 'service' : 'non-service',
+      });
       const started = generation.current;
       // 必须 capture 切换后的 selection。否则 A 的选中保护会拦住 B 的创建结果。
       const selectionAtStart = useConversationStore.getState();
@@ -221,6 +226,9 @@ export function useConversationSessionCreation(
             sessionId: created.sessionId,
           });
         }
+        // 首反馈锚（台账 ≤200ms 口径"用户可以输入会话"）：新会话选中生效即主舞台
+        // 切换、composer 同帧 React 提交内就绪；toast 为垂类兜底反馈——首个可见反馈取先到者。
+        if (perfOp) perf.markFirstFeedback(perfOp);
         toast.success('会话已创建');
         if (perfOp) perf.actionEnd(perfOp, 'success');
       } finally {

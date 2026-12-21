@@ -21,6 +21,7 @@ fn independent_field_maxima_fit_ordinary_and_reserved_finalization_frames() {
         64 * 1024,
     )
     .unwrap();
+    assert_eq!(ordinary.candidate.downstream_contexts.len(), MAX_DOWNSTREAM_CONTEXTS);
     assert!(
         serde_json::to_vec(&ordinary.candidate.outbox)
             .unwrap()

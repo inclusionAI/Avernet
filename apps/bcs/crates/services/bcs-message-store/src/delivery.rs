@@ -1,6 +1,8 @@
 //! Durable managed-delivery transactions shared with canonical message storage.
 //! Session locks serialize managed writes in this process; SQL CAS still
 //! guards against concurrent legacy sequence allocation and stale callbacks.
+//! Plain message appends advance `current_msg_seq` outside these locks, so a
+//! sequence CAS lost to one is re-planned a bounded number of times.
 use super::mysql::MySqlMessageStore;
 use async_trait::async_trait;
 use bcs_db_api::{DbError, DbRow, DbSqlFlavor, DbStatement, DbTransactionStep,
@@ -167,6 +169,20 @@ fn transaction_error(error: DbError) -> MessageDeliveryRepoError {
             MessageDeliveryRepoError::Invalid(format!("delivery transaction rejected: {error}")),
         other => storage(other),
     }
+}
+
+/// Total admission attempts when a plain append keeps winning the sequence.
+const SEQUENCE_RACE_ATTEMPTS: usize = 3;
+
+enum AttemptError {
+    /// The commit was rolled back and the Session sequence had moved past the
+    /// value it was planned on: nothing committed, so re-planning is safe.
+    SequenceAdvanced,
+    Repo(MessageDeliveryRepoError),
+}
+
+impl From<MessageDeliveryRepoError> for AttemptError {
+    fn from(error: MessageDeliveryRepoError) -> Self { Self::Repo(error) }
 }
 
 pub(crate) fn active(d: &PersistedMessageDelivery) -> bool {
@@ -388,7 +404,7 @@ fn insert_message(
 impl MySqlMessageStore {
     async fn delivery_transaction(
         &self,
-        mut changes: Vec<DeliveryCompareAndSet>,
+        changes: Vec<DeliveryCompareAndSet>,
         admission: Vec<AdmitMessageDeliveries>,
     ) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
         if admission.windows(2).any(|w| w[0].message.session_id != w[1].message.session_id || (w[0].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a) != (w[1].flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a)) { return Err(MessageDeliveryRepoError::Invalid("batch must share a session".into())); }
@@ -410,11 +426,60 @@ impl MySqlMessageStore {
                 }
             }
         }
-        let _guards = self.delivery_writer.acquire(keys).await;
+        // Shared with each spawned commit so an aborted caller cannot release
+        // them before the database transaction returns.
+        let guards = std::sync::Arc::new(self.delivery_writer.acquire(keys).await);
         drop(waiting);
         let _held = WriterTimer::new("repository.writer_held");
-        async {
-        for command in &admission {
+        let mut attempt = 1;
+        loop {
+            let span = tracing::debug_span!(target: "bcs_reply_profile", "repo_writer_held");
+            match self.delivery_attempt(&changes, &admission, &guards).instrument(span).await {
+                Ok(admitted) => return Ok(admitted),
+                Err(AttemptError::SequenceAdvanced) if attempt < SEQUENCE_RACE_ATTEMPTS => {
+                    tracing::info!(attempt, "session sequence advanced during admission; re-planning");
+                    attempt += 1;
+                }
+                Err(AttemptError::SequenceAdvanced) => {
+                    tracing::warn!(attempt, "session sequence kept advancing during admission; giving up");
+                    return Err(MessageDeliveryRepoError::Conflict);
+                }
+                Err(AttemptError::Repo(error)) => return Err(error),
+            }
+        }
+    }
+
+    /// A standalone SELECT may be routed to a lagging replica immediately
+    /// after Session creation. Use a locking transaction read on MySQL so
+    /// admission observes the primary; the commit's CAS still detects any
+    /// sequence change before the atomic message/delivery write.
+    async fn session_sequence(&self, direct: bool, session_id: &str) -> Result<i64, MessageDeliveryRepoError> {
+        let (table, type_filter) = sequence_table(direct);
+        let suffix = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };
+        let sequence = self.db.transaction(vec![DbTransactionStep::Query(
+            DbStatement::with_params(
+                format!("SELECT current_msg_seq FROM {table} WHERE env = ? AND session_id = ?{type_filter}{suffix}"),
+                vec![self.env.as_str().into(), session_id.into()],
+            ),
+        )]).await.map_err(storage)?;
+        let rows = match sequence.first() {
+            Some(DbTransactionStepResult::Rows(rows)) => rows,
+            _ => return Err(MessageDeliveryRepoError::Invalid("canonical_session_sequence_missing".into())),
+        };
+        db_get_column(
+            rows.first().ok_or_else(|| MessageDeliveryRepoError::Invalid(if direct { MessageDeliveryRepoError::SESSION_REGISTRY_MISSING } else { MessageDeliveryRepoError::CANONICAL_SESSION_MISSING }.into()))?,
+            "current_msg_seq",
+        ).map_err(storage)
+    }
+
+    async fn delivery_attempt(
+        &self,
+        changes: &[DeliveryCompareAndSet],
+        admission: &[AdmitMessageDeliveries],
+        guards: &std::sync::Arc<Vec<tokio::sync::OwnedMutexGuard<()>>>,
+    ) -> Result<Vec<DeliveryAdmissionResult>, AttemptError> {
+        let mut changes = changes.to_vec();
+        for command in admission {
             validate_admission(command)?;
         }
         let mut rows: Vec<PersistedMessageDelivery> = Vec::new();
@@ -431,11 +496,11 @@ impl MySqlMessageStore {
         if changes.iter().any(|c| c.delivery.env != self.env) {
             return Err(MessageDeliveryRepoError::Invalid(
                 "environment mismatch".into(),
-            ));
+            ).into());
         }
         apply_changes(&mut rows, &changes)?;
         let mut queued_counts = std::collections::BTreeMap::new();
-        for command in &admission {
+        for command in admission {
             for target in &command.targets {
                 if target.kind != DeliveryType::Send { continue; }
                 let counts = self.db.query(DbStatement::with_params("SELECT COUNT(*) AS n FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND kind = 'send' AND status = 'queued'", vec![self.env.as_str().into(), target.target_bot_id.as_str().into()])).await.map_err(storage)?;
@@ -457,6 +522,7 @@ impl MySqlMessageStore {
         let mut staged_seq = None;
         let mut staged_messages: Vec<PersistedMessage> = Vec::new();
         let has_transition = !changes.is_empty();
+        let mut planned_sequence = None;
         for command in admission {
             // Sender-scoped idempotency lookup, including env. Re-entry returns
             // the old target outcomes, never inserts a fresh set of deliveries.
@@ -472,7 +538,7 @@ impl MySqlMessageStore {
                 )).await.map_err(storage)?;
                 if let Some(duplicate) = duplicates.first() {
                     if has_transition {
-                        return Err(MessageDeliveryRepoError::Conflict);
+                        return Err(MessageDeliveryRepoError::Conflict.into());
                     }
                     let id: String = db_get_column(duplicate, "message_id").map_err(storage)?;
                     let message = self
@@ -489,28 +555,12 @@ impl MySqlMessageStore {
                 }
             }
             let direct = command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a;
-            let table = if direct { "bcs_session_registry" } else { "bcs_group_sessions" };
-            let type_filter = if direct { " AND session_type = 'direct_a2a' AND current_msg_seq IS NOT NULL" } else { "" };
+            let (table, type_filter) = sequence_table(direct);
             let old_seq: i64 = if let Some(seq) = staged_seq { seq } else {
-            // A standalone SELECT may be routed to a lagging replica immediately
-            // after Session creation. Use a locking transaction read on MySQL so
-            // admission observes the primary; the later CAS still detects any
-            // sequence change before the atomic message/delivery commit.
-            let suffix = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };
-            let sequence = self.db.transaction(vec![DbTransactionStep::Query(
-                DbStatement::with_params(
-                    format!("SELECT current_msg_seq FROM {table} WHERE env = ? AND session_id = ?{type_filter}{suffix}"),
-                    vec![self.env.as_str().into(), command.message.session_id.as_str().into()],
-                ),
-            )]).await.map_err(storage)?;
-            let rows = match sequence.first() {
-                Some(DbTransactionStepResult::Rows(rows)) => rows,
-                _ => return Err(MessageDeliveryRepoError::Invalid("canonical_session_sequence_missing".into())),
+                let seq = self.session_sequence(direct, &command.message.session_id).await?;
+                planned_sequence = Some((direct, command.message.session_id.as_str(), seq));
+                seq
             };
-            db_get_column(
-                rows.first().ok_or_else(|| MessageDeliveryRepoError::Invalid(if direct { MessageDeliveryRepoError::SESSION_REGISTRY_MISSING } else { MessageDeliveryRepoError::CANONICAL_SESSION_MISSING }.into()))?,
-                "current_msg_seq",
-            ).map_err(storage)? };
             let seq = old_seq
                 .checked_add(1 + i64::from(command.display_message.is_some()))
                 .ok_or_else(|| MessageDeliveryRepoError::Invalid("session_sequence_exhausted".into()))?;
@@ -564,18 +614,33 @@ impl MySqlMessageStore {
         // guards until the transaction actually returns, not just until await
         // is dropped; otherwise a new admission could read stale capacity.
         let db = self.db.clone();
-        let (transaction, _guards) = tokio::spawn(async move {
+        let held = guards.clone();
+        let transaction = tokio::spawn(async move {
             let result = db.transaction(steps).await;
-            (result, _guards)
+            drop(held);
+            result
         }.in_current_span()).await.map_err(storage)?;
-        transaction
-            .map_err(|error| match error {
-                DbError::ConditionFailed { .. } => MessageDeliveryRepoError::Conflict,
-                other => transaction_error(other),
-            })?;
-        Ok(admitted)
-        }.instrument(tracing::debug_span!(target: "bcs_reply_profile", "repo_writer_held")).await
+        match transaction {
+            Ok(_) => Ok(admitted),
+            // ConditionFailed is returned before COMMIT with every step rolled
+            // back (DbPlugin contract). Only when the Session sequence moved is
+            // it a lost sequence race rather than a delivery-state conflict.
+            // Other errors may hide a committed transaction: never re-plan.
+            // A failed probe keeps the proven rollback (Conflict), not Storage.
+            Err(DbError::ConditionFailed { .. }) => {
+                let advanced = match planned_sequence {
+                    Some((direct, session, planned)) => matches!(self.session_sequence(direct, session).await, Ok(current) if current != planned),
+                    None => false,
+                };
+                Err(if advanced { AttemptError::SequenceAdvanced } else { MessageDeliveryRepoError::Conflict.into() })
+            }
+            Err(other) => Err(transaction_error(other).into()),
+        }
     }
+}
+
+fn sequence_table(direct: bool) -> (&'static str, &'static str) {
+    if direct { ("bcs_session_registry", " AND session_type = 'direct_a2a' AND current_msg_seq IS NOT NULL") } else { ("bcs_group_sessions", "") }
 }
 
 #[async_trait]

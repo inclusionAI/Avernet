@@ -9,6 +9,7 @@ use bcs_service_api::core::dist_runner::*;
 use output::Artifacts;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Default)]
 pub struct DirectA2aRunner;
@@ -71,7 +72,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
         spec: &SessionSpec,
         config: &Self::Config,
         _: &Tid,
-        _: u64,
+        _: &BTreeMap<AgentId, String>,
         _: TimestampMillis,
     ) -> Result<Self::State, RunnerError> {
         if !matches!(&spec.target, SessionTarget::DirectAgent { agent } if agent == &config.agent) {
@@ -85,7 +86,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
         spec: &SessionSpec,
         config: &Self::Config,
         tid: &Tid,
-        _downstream_generation: u64,
+        downstream_contexts: &BTreeMap<AgentId, String>,
         state: &Self::State,
         inputs: &[RunnerInput],
         _now: TimestampMillis,
@@ -108,7 +109,12 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         source: CorrelationKey("agent".into()),
                         attempt: 1,
                         agent: config.agent.clone(),
-                        downstream_context: Some(spec.sid.0.clone()),
+                        downstream_context: match spec.context_mode {
+                            ContextMode::DownstreamAssigned => downstream_contexts.get(&config.agent).cloned(),
+                            ContextMode::CallerProvided => Some(spec.external_context_id.clone()
+                                .filter(|id| valid_context_id(id))
+                                .ok_or_else(|| invalid("invalid_external_context_id"))?),
+                        },
                         request: payload.clone(),
                         deadline,
                     }));
@@ -147,7 +153,7 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                                 status(&mut actions, tid, TaskStatus::Working, vec![]);
                             }
                         }
-                        AgentEventKind::Thinking => {} // Worker handles this before reduction.
+                        AgentEventKind::Thinking | AgentEventKind::ContextBound { .. } => {} // Worker handles these.
                         AgentEventKind::InputRequired { interaction }
                         | AgentEventKind::AuthRequired { interaction } => {
                             let (waiting, kind) = match event.kind {

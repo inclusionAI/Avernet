@@ -108,8 +108,10 @@ class ServicePublicationFacadeRollbackMixin:
 
         Thin openapi seam over the already-implemented domain
         ``PublishRollbackMixin.rollback_publish``: require-employee-approval gate,
-        atomic ``rollback_flip`` (current SUCCESS→DRAFT + previous UPGRADED→SUCCESS;
-        or FAILED→DRAFT with previous SUCCESS kept, asymmetric), ``execute_rollback``
+        atomic ``rollback_flip`` — the restored side's shape follows whether the
+        predecessor was displaced (previous UPGRADED→SUCCESS with anti-chain
+        marker: 成功回滚 / 重启失败回滚; or previous SUCCESS kept, asymmetric
+        no-op: 灰度在线失败回滚), ``execute_rollback``
         re-deploys the target version's artifact (BaaS destroy+create rebuilds the
         destroyed gray-failure sandbox) and enqueues progress poll (ONLINE_PUB→SUCCESS).
         """

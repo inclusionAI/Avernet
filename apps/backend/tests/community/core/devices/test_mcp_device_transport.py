@@ -9,6 +9,8 @@ remain in profile-specific composition roots. The moved Core
 helper classifies HTTP failures via the transport-neutral exception aliases
 re-exported from ``plugin_api.http_client`` (no ``httpx`` import in Core).
 """
+import logging
+
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -261,10 +263,134 @@ class TestFilterServers:
         assert len(t.calls) == 4
         assert [call.args[0] for call in sleep.call_args_list] == [1, 2, 4]
 
+    def test_no_active_devices_404_is_expected_steady_state(self, caplog):
+        # 404 NO_ACTIVE_DEVICES = bot 无活跃设备的稳态：白名单空投即满足期望
+        # 状态——成功返回、不重试、不产生 ERROR 级日志（CDO ONLINE_ERROR 误报根因）。
+        t = FakeTransport(
+            _resp(
+                404,
+                text='{"detail":{"error":"NO_ACTIVE_DEVICES","message":'
+                     '"No active devices found for bot: BOT-a9d0cbdb812a4bddb0df3b5ef01e7511"}}',
+            )
+        )
+        with patch("time.sleep") as sleep, \
+                caplog.at_level(logging.ERROR, logger="start"):
+            assert mcp_transport.filter_servers(t, [{"server_code": "a"}]) is True
+        assert len(t.calls) == 1
+        sleep.assert_not_called()
+        assert not [
+            r for r in caplog.records
+            if r.levelno >= logging.ERROR and "filter-servers" in r.getMessage()
+        ]
+
+    def test_no_active_devices_404_logs_expected_warning(self, caplog):
+        t = FakeTransport(_resp(404, text='{"detail":{"error":"NO_ACTIVE_DEVICES"}}'))
+        with caplog.at_level(logging.WARNING, logger="start"):
+            assert mcp_transport.filter_servers(t, []) is True
+        assert any(
+            r.levelno == logging.WARNING
+            and "no active devices" in r.getMessage()
+            and "expected steady state" in r.getMessage()
+            for r in caplog.records
+        )
+
+    def test_other_404_still_logs_error_and_fails(self, caplog):
+        # 回归护栏：非 NO_ACTIVE_DEVICES 的 404 维持失败 + ERROR 日志。
+        t = FakeTransport(_resp(404, text='{"detail":{"error":"OTHER"}}'))
+        with caplog.at_level(logging.ERROR, logger="start"):
+            assert mcp_transport.filter_servers(t, []) is False
+        assert any(
+            r.levelno >= logging.ERROR and "filter-servers error" in r.getMessage()
+            for r in caplog.records
+        )
+
     def test_request_error_returns_false(self):
         with patch("time.sleep"):
             assert mcp_transport.filter_servers(FakeTransport(HttpClientRequestError("net")), []) is False
 
+
+
+class TestPushSingleErrorLogs:
+    """The per-MCP failure log lines must preserve credential redaction while
+    surfacing bounded reason codes for typed delivery errors.
+
+    These ERROR lines are the device-side counterpart to the fan-out digest:
+    typed ``McpDeliveryReasonError`` failures expose their fixed ``safe_reason``
+    for error aggregation, while arbitrary exceptions log only the class name.
+    """
+
+    def test_request_error_log_redacts_raw_message_and_raises_typed_reason(self, caplog):
+        secret_msg = "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "_create_mcp", side_effect=HttpClientRequestError(secret_msg)):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError, match="Network error syncing") as exc_info:
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        assert exc_info.value.safe_reason == "NETWORK_ERROR"
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[mcp_transport] Failed to sync single MCP: RequestError" in msg
+            for msg in messages
+        ), "transport failure log must retain the exception class name"
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
+
+    def test_typed_delivery_reason_error_logs_safe_reason_without_raw_message(self, caplog):
+        typed_err = mcp_transport.McpDeliveryReasonError(
+            "HTTP_500",
+            "Create MCP failed after 4 attempts: HTTP_500",
+        )
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "_create_mcp", side_effect=typed_err):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(mcp_transport.McpDeliveryReasonError):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        assert any(
+            "[mcp_transport] Unexpected error during sync single: McpDeliveryReasonError (HTTP_500)"
+            in rec.getMessage()
+            for rec in caplog.records
+        ), "typed delivery errors must surface their bounded safe_reason"
+
+    def test_untyped_unexpected_error_redacts_sensitive_url_and_token(self, caplog):
+        secret_msg = "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+        with patch.object(mcp_transport, "convert_to_device_format", side_effect=RuntimeError(secret_msg)):
+            with caplog.at_level("ERROR"):
+                with pytest.raises(RuntimeError):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[mcp_transport] Unexpected error during sync single: RuntimeError" in msg
+            for msg in messages
+        ), "untyped failures must log only the exception class name"
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
+
+    def test_mcp_delivery_reason_error_rejects_unknown_reason_code(self):
+        with pytest.raises(ValueError, match="Unsupported MCP delivery reason code"):
+            mcp_transport.McpDeliveryReasonError("https://secret.invalid/token")
+
+    def test_http_status_safe_reason_mapping(self):
+        assert mcp_transport.http_status_safe_reason(500) == "HTTP_500"
+        assert mcp_transport.http_status_safe_reason(503) == "HTTP_503"
+        assert mcp_transport.http_status_safe_reason(400) == "HTTP_4XX"
+        assert mcp_transport.http_status_safe_reason(429) == "HTTP_4XX"
+        assert mcp_transport.http_status_safe_reason(599) == "HTTP_ERROR"
+
+    def test_retry_exhausted_request_error_raises_typed_network_reason(self):
+        with patch("time.sleep"):
+            with pytest.raises(
+                mcp_transport.McpDeliveryReasonError,
+                match="Create MCP failed after 4 attempts: RequestError",
+            ) as exc_info:
+                mcp_transport._create_mcp(FakeTransport(HttpClientRequestError("net")), _make_config())
+        assert exc_info.value.safe_reason == "NETWORK_ERROR"
+
+    def test_convert_to_device_format_missing_endpoint_raises_typed_reason(self):
+        with pytest.raises(mcp_transport.McpDeliveryReasonError) as exc_info:
+            mcp_transport.convert_to_device_format({"server_code": "mcp.x", "endpoints": []})
+        assert exc_info.value.safe_reason == "MISSING_ENDPOINT"
 
 class TestPushSingleRequestError:
     def test_request_error_wrapped_and_raised(self):
