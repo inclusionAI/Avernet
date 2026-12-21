@@ -393,50 +393,20 @@ _DATA_PROXY_ERROR_STATUS_MAP: dict[type[DataProxyError], int] = {
     EngineUrlNotConfigured: 500,
     EngineUnreachable:      502,
 }
-def _trace_headers(request: Request) -> dict[str, str]:
-    """Return ``{"X-Trace-ID": <id>}`` for echoing on error responses.
-
-    The TraceIdMappingMiddleware also sets this header on success, but
-    we duplicate it on the error path so the trace_id is guaranteed
-    on every response regardless of middleware ordering.
-    """
-    trace_id = getattr(request.state, "trace_id", None)
-    return {"X-Trace-ID": trace_id} if trace_id else {}
-def _is_public_api(request: Request) -> bool:
-    """Whether this request belongs to the public OpenAPI surface."""
-    from agentclaw.community.adapters.http.openapi_v1.responses import is_public_api
-    return is_public_api(request)
-
-def _uses_envelope_contract(request: Request) -> bool:
-    return _is_public_api(request) or request.url.path.rstrip("/") in (
-        "/api/v1/work-orders/events",
-        "/api/internal/bot-friend-auth/sync",
-    )
-
-
-def _public_error_envelope(status: int, request: Request,
-                           headers: dict[str, str] | None = None,
-                           detail: str | None = None) -> JSONResponse:
-    """Envelope a public-surface failure that reached an app-level handler."""
-    from agentclaw.community.adapters.http.openapi_v1.responses import (
-        unmapped_error_response,
-    )
-    return unmapped_error_response(status, request, headers=headers, detail=detail)
-
-
-def _public_mapped_error(request: Request, exc: Exception) -> JSONResponse | None:
-    """The public envelope for ``exc`` if this surface maps it, else ``None``.
-
-    ``None`` for every internal ``/api`` request too: those keep the
-    ``{"detail": ...}`` shape their existing clients parse.
-    """
-    if not _uses_envelope_contract(request):
-        return None
-    from agentclaw.community.adapters.http.openapi_v1.responses import (
-        mapped_error_response,
-    )
-
-    return mapped_error_response(exc, request)
+# The public-error mapping cluster (trace headers, surface test, envelope and
+# mapped-error builders) moved to its own module when this file hit the
+# 1000-line cap — re-imported under the original names so every call site and
+# test that reads them from the composition root is unchanged.
+from agentclaw.community.adapters.http.public_error_mapping import (  # noqa: E402
+    _is_public_api,
+    _public_error_envelope,
+    _public_mapped_error,
+    _trace_headers,
+    _uses_envelope_contract,
+)
+from agentclaw.community.adapters.http.openapi_v1.errors_db_unavailability import (  # noqa: E402
+    db_unavailability_status,
+)
 
 
 @app.exception_handler(DomainError)
@@ -855,6 +825,35 @@ async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSON
             request.url.path, params_suffix(request),
         )
         return mapped
+
+    # Database unavailability is classified after the mapped table and before
+    # the 500 fallback: auth/status mappings keep precedence, and only the
+    # unmanaged path can answer 503. A pool-exhausted DB is one event, not one
+    # 500 per route, and "retry after a second, the service is otherwise up"
+    # is the only honest answer for it.
+    db_unavailability = db_unavailability_status(exc)
+    if db_unavailability is not None:
+        if _uses_envelope_contract(request):
+            logger.exception(
+                "[Public %s] %s on %s %s%s",
+                db_unavailability, type(exc).__name__, request.method,
+                request.url.path, params_suffix(request),
+            )
+            return _public_error_envelope(
+                db_unavailability, request, headers={"Retry-After": "1"},
+            )
+        logger.exception(
+            "[Mapped %s] %s on %s %s%s",
+            db_unavailability, type(exc).__name__, request.method,
+            request.url.path, params_suffix(request),
+        )
+        # The internal surface keeps the ``{"detail": ...}`` shape its clients
+        # parse; the status change (500 → 503) is the whole message.
+        return JSONResponse(
+            status_code=db_unavailability,
+            content={"detail": "Service Unavailable"},
+            headers={**_trace_headers(request), "Retry-After": "1"},
+        )
 
     logger.exception(
         "[Unhandled exception] %s on %s %s%s",

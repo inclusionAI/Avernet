@@ -269,13 +269,17 @@ def make_client(bots):
         inventory_service=None,
         local_service=None,
         space_context=None,
+        grants_service=None,
     ):
         class _M(Module):
             def configure(self, binder):
                 binder.bind(BotServiceProtocol, to=bots)
                 binder.bind(BotRepository, to=bots)
                 binder.bind(BotQuotaServiceProtocol, to=_Quota())
-                binder.bind(BotAppGrantServiceProtocol, to=_Grants(*grant_ids))
+                binder.bind(
+                    BotAppGrantServiceProtocol,
+                    to=grants_service or _Grants(*grant_ids),
+                )
                 unexpected = _UnexpectedService()
                 binder.bind(CronRelayServiceProtocol, to=unexpected)
                 binder.bind(SpaceServiceProtocol, to=unexpected)
@@ -355,6 +359,49 @@ def test_the_listing_is_narrowed_to_the_delegated_bots(make_client):
     listed = _data(client.get("/openapi/v1/bots"))
 
     assert [item["bot_id"] for item in listed["items"]] == [GRANTED]
+
+
+def test_the_delegation_read_runs_off_the_event_loop(make_client):
+    """The grant narrowing is a synchronous database read inside an async handler.
+
+    Called directly it would hold the worker's event loop for the whole pool
+    wait during a DB event (a captured production listing request waited out
+    the full pool cycle this way), stalling every other request the handler
+    is interleaved with. The route threads the read — asserted on the thread
+    the read actually ran on rather than by mocking ``asyncio.to_thread``,
+    because the claim is about *where* the blocking call executes, and a
+    mock would pass just as happily if it were awaited on the loop.
+    """
+    import threading
+
+    read_threads: list[int] = []
+    loop_threads: list[int] = []
+
+    class _RecordingGrants(_Grants):
+        def list_for_app(self, *, app_id: int, user_id: str):
+            read_threads.append(threading.get_ident())
+            return super().list_for_app(app_id=app_id, user_id=user_id)
+
+    client = make_client(
+        GRANTED,
+        grants_service=_RecordingGrants(GRANTED),
+        space_context=NoopBusinessSpaceContext(),
+    )
+
+    @client.app.get("/_loop_probe")
+    async def _loop_probe():
+        loop_threads.append(threading.get_ident())
+        return {"ok": True}
+
+    client.get("/_loop_probe")
+    listed = client.get("/openapi/v1/bots")
+    assert listed.status_code == 200
+
+    assert read_threads, "the delegation read never happened"
+    assert loop_threads, "the loop probe never ran"
+    assert read_threads[0] != loop_threads[0], (
+        "the delegation read ran on the event loop thread, blocking the worker"
+    )
 
 
 def test_the_count_describes_the_narrowed_set(make_client):
