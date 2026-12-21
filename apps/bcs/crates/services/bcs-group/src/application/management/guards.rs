@@ -250,53 +250,35 @@ impl GroupManagement {
         &self,
         bot_ids: &[String],
     ) -> Result<(), GroupUseCaseError> {
-        // The participant row predates the actor-kind discriminator and may
-        // deserialize a Human as Bot. Resolve the registry actor kind before
-        // consulting bot_policy so legacy Human members keep the existing
-        // publish exemption; absent registry rows likewise remain outside the
-        // Bot admission set.
-        let mut physical_bots = Vec::new();
-        let mut legacy_human_present = false;
-        for bot_id in bot_ids {
-            if let Some(actor) = self.registry.try_get(bot_id).await? {
-                match actor.actor_kind {
-                    ActorKind::Bot => {
-                        physical_bots.push((bot_id.clone(), actor.capabilities.name.clone()));
-                    }
-                    ActorKind::Human => legacy_human_present = true,
-                }
-            }
-        }
-        if physical_bots.is_empty() {
+        if bot_ids.is_empty() {
             return Ok(());
         }
         let policy = self.bot_policy.as_ref().ok_or_else(|| {
             ServiceError::InternalError("public group policy unavailable".into())
         })?;
-        let physical_bot_ids = physical_bots
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect::<Vec<_>>();
-        let denied = policy.blocking(&physical_bot_ids).await?;
-        if denied.is_empty() {
+        let denied = policy.blocking(bot_ids).await?;
+        // Old Group rows defaulted to Bot, including personal accounts. Only
+        // look up non-grants, in batches, and preserve the legacy mixed-roster
+        // diagnostic without a second display-name lookup.
+        let mut actors = std::collections::HashMap::new();
+        for batch in denied.chunks(bcs_service_api::types::bot_policy::POLICY_BATCH) {
+            for actor in self.registry.try_get_many(batch).await? {
+                actors.insert(actor.bot_uuid, (actor.actor_kind, actor.capabilities.name));
+            }
+        }
+        let mixed = actors.values().any(|(kind, _)| *kind == ActorKind::Human);
+        let bots: Vec<_> = denied.into_iter().filter_map(|id| match actors.remove(&id) {
+            Some((ActorKind::Human, _)) => None,
+            Some((ActorKind::Bot, name)) => Some((id, if mixed { name } else { None })),
+            // The legacy facade also accepts an unloaded personal account.
+            // The commit guard still requires a live identity.
+            None if id.starts_with("human_") => None,
+            None => Some((id, None)),
+        }).collect();
+        if bots.is_empty() {
             Ok(())
         } else {
-            Err(GroupUseCaseError::Service(
-                ServiceError::ExistNonPublicBots {
-                    bots: denied
-                        .into_iter()
-                        .map(|id| {
-                            let name = legacy_human_present.then(|| {
-                                physical_bots
-                                    .iter()
-                                    .find(|(candidate, _)| candidate == &id)
-                                    .and_then(|(_, name)| name.clone())
-                            }).flatten();
-                            (id, name)
-                        })
-                        .collect(),
-                },
-            ))
+            Err(GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }))
         }
     }
 

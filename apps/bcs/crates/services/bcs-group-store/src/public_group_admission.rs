@@ -22,8 +22,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use super::*;
-use bcs_edge_permission_store::bot_policy_sql::{decode_facts, facts_statement, recheck_statement};
-use bcs_service_api::types::bot_policy::{blocking_ids, BotPolicyFact, POLICY_BATCH};
+use bcs_edge_permission_store::bot_policy_sql::{decode_facts, facts_statement, recheck_candidates};
+use bcs_service_api::types::bot_policy::{blocking_ids, POLICY_BATCH};
 
 /// True when `error` is the exact must-consume failure of one admission check.
 ///
@@ -104,9 +104,10 @@ impl MySqlGroupStore {
                 .collect::<ServiceResult<Vec<_>>>()?;
 
             let index = steps.len();
-            steps.push(DbTransactionStep::Query(recheck_statement(
+            steps.push(DbTransactionStep::Query(recheck_candidates(
                 self.flavor,
                 &self.env,
+                chunk,
                 &approved,
             )));
             // The ORIGINAL candidate count, not the approved count, fixes the
@@ -122,9 +123,9 @@ impl MySqlGroupStore {
     }
 
     /// One diagnostic pass over exactly the denied ids.
-    async fn admission_facts(&self, ids: &[String]) -> ServiceResult<Vec<BotPolicyFact>> {
+    async fn admission_blockers(&self, ids: &[String]) -> ServiceResult<Vec<String>> {
         let ids = normalized_ids(ids);
-        let mut facts = Vec::new();
+        let mut blocking = Vec::new();
         for chunk in ids.chunks(POLICY_BATCH) {
             let rows = self
                 .db
@@ -132,9 +133,22 @@ impl MySqlGroupStore {
                 .query(facts_statement(self.flavor, &self.env, chunk))
                 .await
                 .map_err(|error| policy_internal(format!("diagnosis read failed: {error}")))?;
-            facts.extend(decode_facts(&rows)?);
+            let facts = decode_facts(&rows)?;
+            let mut denied = blocking_ids(chunk, &facts);
+            if facts.len() < chunk.len() {
+                // No Bot grants supplied: only live Humans can match. Do not
+                // report those legacy members alongside a real denial.
+                let humans = self.db.plugin()
+                    .query(recheck_candidates(self.flavor, &self.env, &denied, &[]))
+                    .await.map_err(policy_internal)?;
+                for row in humans {
+                    let id: String = db_get_column(&row, "bot_uuid").map_err(policy_internal)?;
+                    denied.retain(|candidate| candidate != &id);
+                }
+            }
+            blocking.extend(denied);
         }
-        Ok(facts)
+        Ok(blocking)
     }
 
     /// Map a transaction denial to the public error contract.
@@ -145,9 +159,8 @@ impl MySqlGroupStore {
     /// blocking list and never pretends the write succeeded. Corrupt data or a
     /// failed diagnosis read stays a service error.
     pub(crate) async fn admission_denial_error(&self, ids: &[String]) -> ServiceError {
-        match self.admission_facts(ids).await {
-            Ok(facts) => {
-                let blocking = blocking_ids(ids, &facts);
+        match self.admission_blockers(ids).await {
+            Ok(blocking) => {
                 if blocking.is_empty() {
                     ServiceError::Conflict(
                         "public Group admission changed concurrently; retry".into(),

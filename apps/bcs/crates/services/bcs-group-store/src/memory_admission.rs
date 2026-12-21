@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
 use bcs_service_api::types::bot_policy::{admission_ids, blocking_ids, POLICY_BATCH};
-use bcs_service_api::{Group as DomainGroup, Participant, ServiceError, ServiceResult};
+use bcs_service_api::{ActorKind, BotRepoPort, Group as DomainGroup, Participant, ServiceError, ServiceResult};
 
 use super::memory::MemoryGroupRepo;
 
@@ -24,6 +24,7 @@ use super::memory::MemoryGroupRepo;
 pub(crate) struct AdmissionGuard {
     pub(crate) gate: Arc<tokio::sync::Mutex<()>>,
     pub(crate) reader: Arc<dyn BotPolicyRepoPort>,
+    registry: Option<Arc<dyn BotRepoPort>>,
 }
 
 impl std::fmt::Debug for AdmissionGuard {
@@ -95,7 +96,21 @@ impl MemoryGroupRepo {
         gate: Arc<tokio::sync::Mutex<()>>,
         reader: Arc<dyn BotPolicyRepoPort>,
     ) -> Self {
-        self.admission = Some(AdmissionGuard { gate, reader });
+        self.admission = Some(AdmissionGuard { gate, reader, registry: None });
+        self
+    }
+
+    /// Use one shared registration and policy store. Readers without the
+    /// registry facet cannot prove a legacy Human identity and fail closed.
+    pub fn with_registered_group_admission<R>(
+        mut self,
+        gate: Arc<tokio::sync::Mutex<()>>,
+        repo: Arc<R>,
+    ) -> Self
+    where
+        R: BotPolicyRepoPort + BotRepoPort + 'static,
+    {
+        self.admission = Some(AdmissionGuard { gate, reader: repo.clone(), registry: Some(repo) });
         self
     }
 
@@ -120,7 +135,18 @@ impl MemoryGroupRepo {
         for part in ids.chunks(POLICY_BATCH) {
             facts.extend(guard.reader.facts(part).await?);
         }
-        let denied = blocking_ids(ids, &facts);
+        let mut denied = blocking_ids(ids, &facts);
+        // Legacy Human members were stored with the default Bot kind. Resolve
+        // unknowns under the same gate; a missing actor is never a grant.
+        if facts.len() < ids.len() && let Some(registry) = &guard.registry {
+            let mut humans = std::collections::HashSet::new();
+            for batch in denied.chunks(POLICY_BATCH) {
+                humans.extend(registry.try_get_many(batch).await?.into_iter()
+                    .filter(|actor| actor.actor_kind == ActorKind::Human)
+                    .map(|actor| actor.bot_uuid));
+            }
+            denied.retain(|id| !humans.contains(id));
+        }
         if !denied.is_empty() {
             return Err(ServiceError::ExistNonPublicBots {
                 bots: denied.into_iter().map(|id| (id, None)).collect(),

@@ -83,26 +83,33 @@ pub fn facts_statement(flavor: DbSqlFlavor, env: &str, ids: &[String]) -> DbStat
     DbStatement::with_params(sql, params)
 }
 
-/// Byte-exact in-transaction recheck for already-approved admissions.
-///
-/// Reuses the [`facts_statement`] JOIN, environment, liveness and active
-/// `bot_policy` predicates, then requires every approved `(id, original text)`
-/// pair to still match by exact bytes. The text must be the raw `rules_template`
-/// value returned by the pre-read; callers never re-serialize it here. An empty
-/// approval set emits `AND 1=0`, so the caller's must-consume binding fails the
-/// transaction instead of admitting anything.
-///
-/// Only `b.bot_uuid` is projected and rows are ordered by ID. MySQL appends
-/// `FOR UPDATE` so the recheck holds the policy rows through COMMIT.
+/// Byte-exact in-transaction recheck for already-approved Bot admissions.
 pub fn recheck_statement(
     flavor: DbSqlFlavor,
     env: &str,
     approved: &[(String, String)],
 ) -> DbStatement {
-    let ids = approved
-        .iter()
-        .map(|(id, _)| id.clone())
-        .collect::<Vec<_>>();
+    let ids = approved.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+    recheck_candidates(flavor, env, &ids, approved)
+}
+
+/// Recheck the full participant set, including legacy Human candidates.
+///
+/// Reuses the [`facts_statement`] JOIN, environment, liveness and active
+/// `bot_policy` predicates, then requires every approved `(id, original text)`
+/// pair to still match by exact bytes. The text must be the raw `rules_template`
+/// value returned by the pre-read; callers never re-serialize it here. Legacy
+/// Group rows defaulted to Bot even for Humans. A live Human registry row
+/// satisfies the check without a policy; absent/deleted actors never do.
+///
+/// Only `b.bot_uuid` is projected and rows are ordered by ID. MySQL appends
+/// `FOR UPDATE` so the recheck holds the policy rows through COMMIT.
+pub fn recheck_candidates(
+    flavor: DbSqlFlavor,
+    env: &str,
+    ids: &[String],
+    approved: &[(String, String)],
+) -> DbStatement {
     let placeholders = in_placeholders(ids.len());
     let cast = match flavor {
         DbSqlFlavor::Mysql => "BINARY",
@@ -114,7 +121,7 @@ pub fn recheck_statement(
         let clauses = approved
             .iter()
             .map(|_| {
-                format!("(b.bot_uuid=? AND CAST(p.rules_template AS {cast})=CAST(? AS {cast}))")
+                format!("(CAST(b.bot_uuid AS {cast})=CAST(? AS {cast}) AND CAST(p.rules_template AS {cast})=CAST(? AS {cast}))")
             })
             .collect::<Vec<_>>()
             .join(" OR ");
@@ -131,12 +138,7 @@ pub fn recheck_statement(
             params.extend(ids.iter().cloned().map(DbValue::from));
             format!(
                 "AND CAST(b.env AS BINARY)=CAST(? AS BINARY) \
-                 AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders}) \
-                 AND CAST(b.actor_kind AS BINARY)=CAST('bot' AS BINARY) \
-                 AND CAST(p.env AS BINARY)=CAST(b.env AS BINARY) \
-                 AND CAST(p.bot_id AS BINARY)=CAST(b.bot_uuid AS BINARY) \
-                 AND CAST(p.name AS BINARY)=CAST('{POLICY_NAME}' AS BINARY) \
-                 AND CAST(p.status AS BINARY)=CAST('active' AS BINARY)",
+                 AND CAST(b.bot_uuid AS BINARY) IN ({binary_placeholders})",
                 binary_placeholders = binary_in_placeholders(ids.len()),
             )
         }
@@ -155,12 +157,17 @@ pub fn recheck_statement(
     };
     let sql = format!(
         "SELECT b.bot_uuid \
-         FROM bcs_bots b JOIN permission_profiles p \
+         FROM bcs_bots b LEFT JOIN permission_profiles p \
            ON p.env=b.env AND p.bot_id=b.bot_uuid \
+          AND b.actor_kind='bot' AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
+          AND CAST(p.env AS {cast})=CAST(b.env AS {cast}) \
+          AND CAST(p.bot_id AS {cast})=CAST(b.bot_uuid AS {cast}) \
+          AND CAST(p.name AS {cast})=CAST('{POLICY_NAME}' AS {cast}) \
+          AND CAST(p.status AS {cast})=CAST('active' AS {cast}) \
          WHERE b.env=? AND b.bot_uuid IN ({placeholders}) \
-           AND b.actor_kind='bot' AND b.is_deleted=0 \
-           AND p.name='{POLICY_NAME}' AND p.is_default=0 AND p.status='active' \
-           {residuals} {condition} \
+           AND b.is_deleted=0 {residuals} \
+           AND (CAST(b.actor_kind AS {cast})=CAST('human' AS {cast}) \
+                OR (CAST(b.actor_kind AS {cast})=CAST('bot' AS {cast}) {condition})) \
          ORDER BY b.bot_uuid{locking}"
     );
     DbStatement::with_params(sql, params)

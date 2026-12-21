@@ -71,12 +71,21 @@ impl GroupServiceImpl {
                 // admitted. An already-public Group performs ZERO reads. The
                 // stored policy alone decides — visibility is never
                 // compared, and a missing policy wiring fails closed.
-                public_check_ids = group
+                let candidates: Vec<_> = group
                     .participants
                     .iter()
                     .filter(|participant| participant.actor_kind == ActorKind::Bot)
                     .map(|participant| participant.bot_uuid.clone())
                     .collect();
+                // Older participant rows defaulted to Bot. Only a positive
+                // Human identity exempts a candidate, never a missing Bot.
+                for batch in candidates.chunks(bcs_service_api::types::bot_policy::POLICY_BATCH) {
+                    let humans: HashSet<_> = self.registry.try_get_many(batch).await
+                        .map_err(map_service_error)?.into_iter()
+                        .filter(|actor| actor.actor_kind == ActorKind::Human)
+                        .map(|actor| actor.bot_uuid).collect();
+                    public_check_ids.extend(batch.iter().filter(|id| !humans.contains(*id)).cloned());
+                }
                 if !public_check_ids.is_empty() {
                     let policy = self.bot_policy.as_ref().ok_or_else(|| {
                         ApplicationError::internal("public group policy unavailable")

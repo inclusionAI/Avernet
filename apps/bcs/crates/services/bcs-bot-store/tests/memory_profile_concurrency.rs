@@ -124,11 +124,30 @@ async fn missing_bot_cannot_enter_memory_public_group() {
     let dir = tempfile::tempdir().unwrap();
     let bots = std::sync::Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
     let groups = bcs_group_store::MemoryGroupRepo::new()
-        .with_public_group_admission(bots.policy_write_gate(), bots);
+        .with_registered_group_admission(bots.policy_write_gate(), bots);
     let mut g = Group::new("public","b",vec![Participant::bot("b",ParticipantRole::Driver)]);
     g.visibility = "public".into();
     assert!(groups.upsert(g).await.is_err());
     assert!(groups.try_get("public").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn memory_publish_exempts_only_confirmed_legacy_humans() {
+    use bcs_service_api::{Group, Participant, ParticipantRole, port::repo::GroupRepoPort};
+    let dir = tempfile::tempdir().unwrap();
+    let bots = std::sync::Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    let public = BotCapabilities { visibility: "public".into(), ..Default::default() };
+    bots.create_registration_if_absent("bot".into(), public, "owner", "test-token").await.unwrap();
+    bots.ensure_human_actor("123", "Alice").await.unwrap();
+    let groups = bcs_group_store::MemoryGroupRepo::new()
+        .with_registered_group_admission(bots.policy_write_gate(), bots);
+    let mut group = Group::new("legacy", "bot", vec![
+        Participant::bot("bot", ParticipantRole::Driver),
+        Participant::bot("human_123", ParticipantRole::Observer),
+    ]);
+    group.visibility = "public".into();
+    groups.upsert(group).await.unwrap();
+    assert!(groups.add_participant("legacy", Participant::bot("missing", ParticipantRole::Observer)).await.is_err());
 }
 
 #[cfg(unix)]

@@ -155,7 +155,7 @@ impl BcsServer {
         let group_repo = Arc::new(
             MemoryGroupRepo::new()
                 .with_event_store(event_repo.clone(), crate::env::resolve_env())
-                .with_public_group_admission(bot_repo.policy_write_gate(), bot_repo.clone()),
+                .with_registered_group_admission(bot_repo.policy_write_gate(), bot_repo.clone()),
         );
         if let Some(store) = &provider_repos.memory_store {
             store.bind_group_scope_source(group_repo.clone(), Arc::downgrade(&provider_repos.bot_providers));

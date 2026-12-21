@@ -56,14 +56,21 @@ retry re-merges after a concurrent profile update; a second conflict returns
 an integrity error, never a resurrection.
 
 `bot_policy_sql` owns the pure statement builders (`facts_statement`,
-`decode_facts`, `seed_statement`) shared with later admission composition.
+`decode_facts`, `seed_statement`, `recheck_candidates`) shared with Group
+admission. The locked recheck also accepts a live Human registry row for a
+legacy Bot-typed participant, never an absent registration or a missing Bot
+policy. A failed commit with missing facts can take one additional batched
+identity check per affected chunk to keep Humans out of the blocking list.
 `authority::lifecycle::retire_bot_policy_statement` provides the same-transaction
 policy invalidation used by Bot/Provider tombstones (`status='deleted'`,
 empty-object rules, SHA-256 of `{}`, `revision+1`, row ID retained).
 `bot_policy_backfill` pages live entity Bots by `bcs_bots.id` in batches of 100
 on the fixed environment, classifies the page with one policy read, and in
 `--apply` performs one lock, one conditional seed write and one in-transaction
-batch verification. A page with an invalid record makes no writes; only missing
+batch verification. If a concurrent first write wins and the checked insert
+rolls back with a short count, reclassify the missing IDs once. Retry only a
+strictly smaller, nonempty remainder; never retry unknown outcomes or ignore
+invalid records. A page with an invalid record makes no writes; only missing
 rows are inserted, so a restart is idempotent. `initialize_missing` is the
 SQLite-startup helper that applies every page and then re-scans with a dry-run,
 requiring `missing=0` and `invalid=0`; `bcs-admin bot-policy backfill` exposes

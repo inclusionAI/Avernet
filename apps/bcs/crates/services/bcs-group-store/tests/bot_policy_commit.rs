@@ -133,6 +133,24 @@ async fn new_public_group_requires_every_bot_policy() {
 }
 
 #[tokio::test]
+async fn publish_rechecks_legacy_humans_against_live_registry_not_id_spelling() {
+    let db = migrated().await;
+    seed_granted(&db, &["driver"]).await;
+    seed_bot(&db, "person").await;
+    db.execute(DbStatement::new("UPDATE bcs_bots SET actor_kind='human' WHERE bot_uuid='person'"))
+        .await.unwrap();
+    seed_bot(&db, "human_bot").await;
+    let repo = admission_store(&db);
+    repo.upsert(group("legacy", "private", &["driver", "person", "human_bot"])).await.unwrap();
+    let denied = repo.update_visibility("legacy", "public").await.unwrap_err();
+    assert_eq!(blocking_ids(&denied).await, ["human_bot"]);
+    assert_eq!(cold_group(&db, "legacy").await.unwrap().visibility, "private");
+    set_policy(&db, "human_bot", GRANTED).await;
+    repo.update_visibility("legacy", "public").await.unwrap();
+    assert_eq!(cold_group(&db, "legacy").await.unwrap().visibility, "public");
+}
+
+#[tokio::test]
 async fn private_to_public_rechecks_all_members() {
     let db = migrated().await;
     seed_granted(&db, &["a"]).await;
