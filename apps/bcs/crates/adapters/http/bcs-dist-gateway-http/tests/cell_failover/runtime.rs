@@ -138,6 +138,8 @@ fn inbox(store: &Arc<Model>, layout: &KeyLayout) -> Result<StoreInboxProducer> {
 
 async fn seed_session(store: &Model, layout: &KeyLayout) -> Result<()> {
     let spec = SessionSpec {
+        context_mode: bcs_dist_model::ContextMode::DownstreamAssigned, external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(SESSION.into()),
         shard: ShardId(42),

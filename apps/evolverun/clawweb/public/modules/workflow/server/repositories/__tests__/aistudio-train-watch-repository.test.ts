@@ -139,6 +139,20 @@ describe('durable watch SQL contract', () => {
     expect(probe).toHaveBeenCalledTimes(10);
     probe.mockRestore();
   });
+  it('keeps both SQLite due reads transaction-local, including empty polls before rollback', async () => {
+    const { db, repo } = fixture();
+    const w = await repo.create(watchFixture());
+    const query = vi.spyOn(db, 'query');
+    await expect(db.transaction(async tx => {
+      await tx.exec('DELETE FROM cm_app_config');
+      expect(await repo.findDue(w.ownerBotId, 700, 1)).toEqual([]);
+      expect(await repo.findDue(w.ownerBotId, 700, 1)).toEqual([]);
+      throw new Error('rollback');
+    })).rejects.toThrow('rollback');
+    expect(await repo.findDue(w.ownerBotId, 700, 1)).toEqual([w]);
+    const reads = query.mock.calls.filter(([sql]) => sql.includes('FROM cm_app_config'));
+    expect(reads.map(([sql]) => sql.includes('config_yaml'))).toEqual([false, true, false, true, false, true]);
+  });
   it('uses a case-sensitive stored flow association on MySQL before applying the due limit', async () => {
     const query=vi.fn(async (_sql:string,_params?:unknown[]) => []);
     const repo=new AIStudioTrainWatchRepository({dbType:'mysql',dialect:mysqlDialect,query} as any);

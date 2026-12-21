@@ -295,17 +295,20 @@ impl StoreInboxProducer {
         mut request: AdmitRequest,
         connector: Option<ConnectorEventIdentity>,
     ) -> Result<AdmitOutcome, StoreError> {
-        if let Err(error) = self.prepare(&mut request, connector.as_ref()).await {
-            if matches!(&error, StoreError::Invalid { code } if code == "frozen_spec_conflict" || code == "frozen_task_conflict") {
-                return Ok(AdmitOutcome::ContentConflict);
+        let expires_at_ms = match self.prepare(&mut request, connector.as_ref()).await {
+            Ok(deadline) => deadline,
+            Err(error) => {
+                if matches!(&error, StoreError::Invalid { code } if code == "frozen_spec_conflict" || code == "frozen_task_conflict") {
+                    return Ok(AdmitOutcome::ContentConflict);
+                }
+                if matches!(&error, StoreError::NotApplied { code } if code != "session_not_found")
+                    || matches!(&error, StoreError::OutcomeUnknown { .. })
+                {
+                    return Err(unknown(&request.input.input_id.0));
+                }
+                return Err(error);
             }
-            if matches!(&error, StoreError::NotApplied { code } if code != "session_not_found")
-                || matches!(&error, StoreError::OutcomeUnknown { .. })
-            {
-                return Err(unknown(&request.input.input_id.0));
-            }
-            return Err(error);
-        }
+        };
         let key = self
             .inner
             .layout
@@ -315,9 +318,16 @@ impl StoreInboxProducer {
         let existing = match self.admission_record(&key).await.map_err(|_| unknown(&op))? {
             Some((_, existing)) => existing,
             None => {
+                if expires_at_ms.0 != 0 && let Some(task) = &request.create_task {
+                    let timeout = task.deadline.ok_or_else(|| invalid("task_deadline_missing"))?.0
+                        .checked_sub(task.created_at.0).ok_or_else(|| invalid("task_deadline_range"))?;
+                    if self.inner.clock.now().0.max(task.created_at.0).saturating_add(timeout) > expires_at_ms.0 {
+                        return Err(StoreError::NotApplied { code: "insufficient_session_lifetime".into() });
+                    }
+                }
                 let (_, schedule) = self.schedule(&request.input.sid).await.map_err(|_| unknown(&op))?;
-                let admission = self.new_admission(request, schedule.generation, connector)?;
-                if let Some(written) = self.save_version(&key, None, &admission, &op).await? {
+                let admission = self.new_admission(request, expires_at_ms, schedule.generation, connector)?;
+                if let Some(written) = self.save_until(&key, None, &admission, &op, expires_at_ms).await? {
                     return self.advance_from(&key, true, Some((written, admission))).await.map_err(|_| unknown(&op));
                 }
                 // Another writer won create CAS. Use the same outcome as if

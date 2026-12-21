@@ -12,6 +12,7 @@ import {
 import type {
   ExecutableWorkflowMetadataItem,
   ExecutableWorkflowPermissionReader,
+  ExecutableWorkflowPermissionSets,
   ExecutableWorkflowTargetDirectory,
 } from "../../contracts/executable-workflows.js";
 
@@ -44,7 +45,7 @@ function createDeps(options?: {
     ...options?.targetDirectory,
   };
   const permissions = {
-    listExecutableSets: vi.fn(async () => ({
+    listExecutableSets: vi.fn(async (): Promise<ExecutableWorkflowPermissionSets> => ({
       userWorkflowIds: ["flow", "older"],
       targetWorkflowIds: ["flow", "older"],
       disabledTargetWorkflowIds: [],
@@ -91,22 +92,74 @@ describe("ExecutableWorkflowService", () => {
     expect(deps.metadata.listMetadata).not.toHaveBeenCalled();
   });
 
-  it("only configuration can discover disabled IDs, still restricted to the exact execute intersection", async () => {
+  it("only configuration can discover eligible disabled IDs, still restricted to the execute intersection", async () => {
     const deps = createDeps();
     deps.permissions.listExecutableSets.mockResolvedValue({
       userWorkflowIds: ["flow", "older", "only-user"],
       targetWorkflowIds: ["flow", "older", "only-target"],
       disabledTargetWorkflowIds: ["flow", "OLDER", "only-user", "only-target"],
+      configurationWorkflowIds: ["flow", "only-user", "only-target", "neither"],
     });
     const chat = await deps.service.list(input);
     expect(deps.metadata.listMetadata).toHaveBeenLastCalledWith(["older"]);
     expect(chat.data.map(row => row.workflowId)).toEqual(["older"]);
 
     const configuration = await deps.service.list({ ...input, purpose: "configuration" });
-    expect(deps.metadata.listMetadata).toHaveBeenLastCalledWith(["flow", "older"]);
-    expect(configuration.data.map(row => row.workflowId)).toEqual(["flow", "older"]);
+    expect(deps.metadata.listMetadata).toHaveBeenLastCalledWith(["flow"]);
+    expect(configuration.data.map(row => row.workflowId)).toEqual(["flow"]);
+    expect(deps.permissions.listExecutableSets).toHaveBeenNthCalledWith(1, {
+      userId: principal.userId, target, accessibleBots: [{ botId: "Collab", ownerId: "CollabOwner" }],
+    });
+    expect(deps.permissions.listExecutableSets).toHaveBeenNthCalledWith(2, {
+      userId: principal.userId, target, accessibleBots: [{ botId: "Collab", ownerId: "CollabOwner" }],
+      purpose: "configuration",
+    });
     expect(deps.target.authorizeTarget).toHaveBeenCalledTimes(2);
     expect(deps.target.authorizeTarget).toHaveBeenLastCalledWith({ userId: principal.userId, target, purpose: "configuration" });
+  });
+
+  it("fails closed for configuration if a legacy permission reader omits the eligibility set", async () => {
+    const deps = createDeps();
+    await expect(deps.service.list({ ...input, purpose: "configuration" })).rejects.toMatchObject({
+      code: "EXECUTABLE_WORKFLOWS_UNAVAILABLE",
+    });
+    expect(deps.metadata.listMetadata).not.toHaveBeenCalled();
+    // Chat requires only the legacy permission sets.
+    expect((await deps.service.list(input)).data.map(row => row.workflowId)).toEqual(["flow", "older"]);
+  });
+
+  it("returns no configuration entries when the eligibility set is empty", async () => {
+    const deps = createDeps();
+    deps.permissions.listExecutableSets.mockResolvedValue({
+      userWorkflowIds: ["flow"], targetWorkflowIds: ["flow"], disabledTargetWorkflowIds: [], configurationWorkflowIds: [],
+    });
+    expect(await deps.service.list({ ...input, purpose: "configuration" })).toEqual({
+      data: [], pagination: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
+    });
+    expect(deps.metadata.listMetadata).not.toHaveBeenCalled();
+  });
+
+  it("filters configuration eligibility and search before sorting and pagination", async () => {
+    const deps = createDeps();
+    const ids = ["execute-only", "eligible-new", "eligible-unmatched", "eligible-old"];
+    deps.permissions.listExecutableSets.mockResolvedValue({
+      userWorkflowIds: ids, targetWorkflowIds: ids, disabledTargetWorkflowIds: ["eligible-new"],
+      configurationWorkflowIds: ["eligible-new", "eligible-unmatched", "eligible-old"],
+    });
+    deps.metadata.listMetadata.mockResolvedValue([
+      metadataItem({ workflowId: "execute-only", title: "Invoice", updatedAt: 4000 }),
+      metadataItem({ workflowId: "eligible-new", title: "Invoice", updatedAt: 3000 }),
+      metadataItem({ workflowId: "eligible-unmatched", title: "Other", updatedAt: 2000 }),
+      metadataItem({ workflowId: "eligible-old", title: "Invoice", updatedAt: 1000 }),
+    ]);
+    const request = { ...input, purpose: "configuration" as const, pageSize: 1, q: "Invoice" };
+    const first = await deps.service.list(request);
+    expect(deps.metadata.listMetadata).toHaveBeenLastCalledWith(["eligible-new", "eligible-unmatched", "eligible-old"]);
+    expect(first.data.map(row => row.workflowId)).toEqual(["eligible-new"]);
+    expect(first.pagination).toEqual({ page: 1, pageSize: 1, total: 2, totalPages: 2 });
+    const second = await deps.service.list({ ...request, page: 2 });
+    expect(second.data.map(row => row.workflowId)).toEqual(["eligible-old"]);
+    expect(second.pagination).toEqual({ page: 2, pageSize: 1, total: 2, totalPages: 2 });
   });
 
   it("fails closed if a legacy permission adapter omits the disabled set", async () => {
@@ -206,6 +259,7 @@ describe("ExecutableWorkflowService", () => {
   });
 
   it("applies exact disables before pagination, even over inherited, owner and global grants after v171", async () => {
+    vi.stubEnv("SERVER_ENV", "prepub");
     const raw = new Database(":memory:");
     raw.exec(`CREATE TABLE bot_workflow_permissions (
       id INTEGER PRIMARY KEY AUTOINCREMENT, bot_id TEXT, bot_owner_id TEXT NOT NULL,
@@ -278,14 +332,22 @@ describe("ExecutableWorkflowService", () => {
       const chat = await service.list({ ...input, pageSize: 2 });
       expect(chat.data.map(row => row.workflowId)).toEqual(["inherited-target-exact"]);
       expect(chat.pagination).toEqual({ page: 1, pageSize: 2, total: 1, totalPages: 1 });
+      // All four workflows have effective execute access, but none has edit yet.
+      expect((await service.list({ ...input, purpose: "configuration" })).data).toEqual([]);
+      await db.exec("UPDATE bot_workflow_permissions SET can_edit = 1");
+      // Only both-exact has an executable exact target grant in the current
+      // environment. Its disable flag does not prevent configuring/re-enabling it.
       const configuration = await service.list({ ...input, purpose: "configuration", pageSize: 2 });
-      expect(configuration).toEqual(result);
+      expect(configuration.data.map(row => row.workflowId)).toEqual(["both-exact"]);
+      expect(configuration.pagination).toEqual({ page: 1, pageSize: 2, total: 1, totalPages: 1 });
       const filtered = await service.list({ ...input, purpose: "configuration", q: "both-user" });
-      expect(filtered.data.map(row => row.workflowId)).toEqual(["both-user-and-owner-all"]);
+      expect(filtered.data).toEqual([]);
 
       await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 1 WHERE env = ? AND binding_enabled = 0", [env]);
       expect(await service.list({ ...input, pageSize: 2 })).toEqual(result);
+      expect(await service.list({ ...input, purpose: "configuration", pageSize: 2 })).toEqual(configuration);
     } finally {
+      vi.unstubAllEnvs();
       raw.close();
     }
   });

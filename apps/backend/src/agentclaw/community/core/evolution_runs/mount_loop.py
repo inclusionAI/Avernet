@@ -271,6 +271,34 @@ def _patches_from_payload(payload: dict[str, Any]) -> tuple[RepoPatch, ...]:
     return tuple(patches)
 
 
+def enqueue_mounted(
+    journal: RunJournal,
+    spec: dict[str, Any],
+    submission_key: str,
+    fingerprint: str,
+    loop_key: str,
+    *,
+    extra: dict[str, Any] | None = None,
+    grace_seconds: int = 300,
+) -> str:
+    """Persist one frozen submission, with optional evidence from a parent candidate."""
+    payload = {
+        "io_mode": "mount_v1",
+        "phase": "pending",
+        "spec": spec,
+        "operator": spec["operator"],
+        "loop_key": loop_key,
+        "round_index": 1,
+        "consecutive_no_improve": 0,
+    }
+    if extra:
+        if extra.keys() - {"repo_patches", "candidate", "source_frozen"}:
+            raise ValueError("unexpected evaluation evidence")
+        payload.update(extra)
+    seconds = max(60, spec["max_wall_clock_s"] + spec["eval_timeout_s"] + grace_seconds)
+    return journal.submit(spec["scope"], submission_key, fingerprint, payload, seconds)
+
+
 class MountRunLoopService:
     """Control-plane state machine for async ``mount_v1`` runs over ``RunJournal``."""
 
@@ -286,21 +314,7 @@ class MountRunLoopService:
         prior = self._journal.replay(submission_key, fingerprint)
         if prior is not None:
             return prior
-        payload: dict[str, Any] = {
-            "io_mode": "mount_v1",
-            "phase": "pending",
-            "spec": spec_dict,
-            "operator": submission.operator,
-            "loop_key": request_key,
-            "round_index": 1,
-            "consecutive_no_improve": 0,
-        }
-        total_seconds = max(
-            60, submission.max_wall_clock_s + submission.eval_timeout_s + 300
-        )
-        return self._journal.submit(
-            submission.scope, submission_key, fingerprint, payload, total_seconds
-        )
+        return enqueue_mounted(self._journal, spec_dict, submission_key, fingerprint, request_key)
 
     def get(self, scope: str, run_id: str) -> dict[str, Any] | None:
         return self._journal.get(scope, run_id)

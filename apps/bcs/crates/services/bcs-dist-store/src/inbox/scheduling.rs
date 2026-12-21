@@ -14,12 +14,15 @@ impl StoreInboxProducer {
         Ok(self.load::<serde_json::Value>(&self.inner.layout.ckpt(&owner.sid)?).await?
             .map(|(_, c)| c).filter(|c| serde_json::from_value::<ShardOwner>(c["owner"].clone()).ok().as_ref() == Some(&owner.owner)))
     }
-    pub(super) async fn activate(&self, sid: &Sid, op: &str) -> Result<(), StoreError> {
+    pub(super) async fn activate(&self, sid: &Sid, op: &str, deadline: TimestampMillis) -> Result<(), StoreError> {
         let key = self.inner.layout.schedule(sid)?;
         let mut budget = EqBudget::new();
         loop {
             budget.attempt(op).await?;
             let (v, mut s) = budget.io(op, self.schedule(sid)).await?;
+            if v.is_none() && deadline.0 != 0 {
+                return Err(invalid("session_schedule_missing"));
+            }
             s.activation = s
                 .activation
                 .checked_add(1)
@@ -67,6 +70,9 @@ impl InboxSchedulingPort for StoreInboxProducer {
             let (v, mut s) = budget
                 .io("schedule_observe", self.schedule(&owner.sid))
                 .await?;
+            if v.is_none() && let Some(store) = &self.sessions {
+                s.expires_at_ms = store.deadlines.get(&owner.sid, &self.inner.layout, self.inner.documents.as_ref()).await?;
+            }
             if s.owner.as_ref().is_some_and(|o| {
                 o.epoch > owner.owner.epoch || (o.epoch == owner.owner.epoch && o != &owner.owner)
             }) {
@@ -89,9 +95,9 @@ impl InboxSchedulingPort for StoreInboxProducer {
             if budget
                 .io(
                     "schedule_observe",
-                    self.save(&key, v, &s, "schedule_observe"),
+                    self.save_until(&key, v, &s, "schedule_observe", s.expires_at_ms),
                 )
-                .await?
+                .await?.is_some()
             {
                 return Ok(ScheduleObservation::Observed(observed));
             }

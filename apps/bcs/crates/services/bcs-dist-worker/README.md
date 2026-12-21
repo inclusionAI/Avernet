@@ -13,10 +13,25 @@ selection and recover its winner after a content conflict. Changed caller body
 or target remains a conflict; later directory revisions do not replace the frozen
 spec. Both Accepted and Duplicate carry the same successful Gateway receipt.
 
+The [Direct A2A lifetime](../bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime)
+starts at admission. The processor reuses the immutable spec loaded for acquisition,
+including during replay. A waiting session wakes by its fixed deadline, and the
+Worker releases expired local ownership even before the first processor visit.
+The [takeover tests](tests/processor_execution.rs) and [control tests](tests/processor_control.rs)
+cover replay, isolation and recovery with expiry enabled.
+
 The [admission conformance suite](tests/conformance_admission.rs) runs the
 shared contract against `WorkerTaskAdmission` and covers concurrent missing
 lookups and lost durable-write responses. [Gateway chain tests](tests/gateway_chain.rs)
 also exercise real HTTP adapters through Inbox, Worker, TaskFeed and SQLite.
+
+### Direct A2A conversation continuity
+
+The [processor](src/processor/README.md#downstream-context) checkpoints the first
+Agent-assigned context and supplies it to the [Runner](../bcs-direct-a2a-runner/CONTEXT.md)
+on subsequent tasks. Caller-provided contexts stay in the frozen session.
+The [chain tests](tests/direct_a2a_chain.rs) cover both confirmed cancellation
+and grace expiry, which preserve the conversation.
 
 ### Direct A2A terminal output
 
@@ -80,10 +95,16 @@ uncertain renewal disables new work until a renewal succeeds. An explicit
 readiness probe cannot restore this permission. Session commits and effects
 still require their existing owner fences.
 
-`run` owns independent heartbeat and scan futures, so scanning cannot starve
-renewal. It creates no detached tasks. Manual `tick` is also available for tests
+`run` owns independent heartbeat, scan, timer and cold-wake futures, so a slow
+scan does not serialize renewal or targeted acquisition. It creates no detached
+tasks. Manual `tick` is also available for tests
 and embedding, but its caller must independently drive `heartbeat` during long
 scans. All coordination I/O is bounded by the configured request timeout.
+The scan mutex serializes coordination rounds with each other and with exit.
+Both exit paths close admission before waiting for the scan and independently
+registered [SID visits](src/recovery/flight.rs). Drain can then reconcile
+outstanding writes under their original identity before handoff. An expired
+visit cannot install a Session after the runtime has retired.
 
 A host retiring an entire runtime can call `quiesce_and_retire(grace)`. It
 closes new rounds and ownership scans, gives current checkpoint work a bounded
@@ -204,22 +225,38 @@ most the configured shard budget and starts at most the configured acquisition
 budget. Member-page cursors advance across ticks, including pages containing
 orphan registrations; a bounded prefix cannot hide every newer member forever.
 Foreign-owner liveness is memoized once per distinct instance per tick.
-Ownership discovery reads at most two selected shard records concurrently in
-[inline windows](src/ownership_scan.rs), then applies results in selection order.
-Claims, liveness checks and handoff writes remain serial and retain their existing
-fencing. Each selected owner lookup still makes one DocumentStore read; the
-per-tick selection budget and priority/persistent-cursor alternation are unchanged.
-Cancellation drops the window's reads, and later scans revisit those shards.
-Per-shard cleanup/liveness failures are reported without discarding sibling
-results; failed foreign liveness is memoized as Unknown, never treated as death.
-This bounds coordination-read overlap to two, not total Worker IO: these reads
-share the provider connection pool but are separate from the injected log/session
-scan permits. No pool or recovery quota is enlarged.
+The [ownership scan](src/ownership_scan.rs) visits selected shards as inline
+futures, at most `WorkerConfig.ownership_concurrency` (default 16, 1 through 64)
+at once. Each shard keeps its own sequence: owner read, handoff cleanup or
+liveness, HRW rank and `candidate_backoff`, then the fenced claim with its
+expected epoch. Shards do not wait for each other, so results apply in
+completion order. Pending claims from earlier ticks are confirmed with the same
+bound. A lookup of the same foreign owner by several shards in flight is shared:
+the later shards wait for the first lookup instead of sending their own.
+Each selected owner lookup still makes one DocumentStore read, and the
+priority/persistent-cursor alternation is unchanged. A tick selects
+`max_shards_per_tick` shards. Once a shard of the tick needed a claim, selection
+continues past that count, at most once over the configured shards and only
+until one `check_interval` has passed since the scan began. Healthy ownership
+therefore reads the same number of records per tick as before, and recovery
+still runs in every tick. Cancellation, drain and a lost lease stop new
+selections and drop the visits in flight; nothing is detached, and later scans
+revisit those shards. A claim registered before its write stays registered, as
+before. Per-shard cleanup/liveness failures are reported without discarding
+sibling results; failed foreign liveness is memoized as Unknown, never treated
+as death. This bounds coordination overlap, not total Worker IO: these calls
+share the provider connection pool with heartbeat and recovery but are separate
+from the injected log/session scan permits. No pool or recovery quota is
+enlarged; lower `ownership_concurrency` for a small pool. The
+[ownership scan tests](tests/ownership_scan.rs) assert the bound, the shared
+liveness lookup and cold acquisition against a store with a fixed delay per call.
 Debug events from `bcs_dist_worker::runtime` and `bcs_dist_worker::recovery`
 report ownership-scan duration and one summary per recovery pass: elapsed time,
 start/end shard cursor, selected shards (including a deferred selection),
-shared-budget deferral, acquisition budget used, local session/acquisition counts
-and readiness. They add no storage reads and contain no Session payloads.
+shared-budget deferral, acquisition budget used, resident and pending counts,
+active visits, cold queue length and readiness. Cold-wake debug events distinguish
+`wake_to_probe_ms`, `acquire_ms`, merged hints, pressure requests, scan IO/rate
+denials and actual retry waits. They add no storage reads and contain no Session payloads.
 A selected shard is not proof that its page was read or a task completed.
 Local session and incoming-handoff capacities reject further admission rather
 than growing without bound. A scan page is retained until its entries have been
@@ -230,14 +267,25 @@ session limit against the store's advertised local capacity (if supplied).
 
 The [recovery prefilter](src/recovery/prefilter.rs) checks at most one physical
 Inbox entry after `consumed`, including from the beginning on a missing checkpoint.
-Quiet historical names neither acquire a Slot nor write a Session. A cold wake
-uses `try_lock`: a busy scan records a bounded retry instead of blocking hot
-turns or authorizing eviction. Pages advance even at capacity. Future cold
+Quiet historical names neither acquire a Slot nor write a Session. The
+[cold-wake loop](src/recovery/cold.rs) admits up to 16 targeted visits per
+Runtime, refilling when any visit finishes. These visits share the Discovery
+rate budget with recovery but use separate concurrency permits. Neither a busy
+scan mutex nor occupied scan permits schedule a wake retry. Rate exhaustion
+and actual store failures still back off. This limit does not enlarge the
+connection pool or the Inbox provider's per-operation IO limits.
+Pages advance even at capacity. Future cold
 deadlines share one [timer loop](src/recovery/timers.rs); it only signals the SID
 for rechecking. Timer/retry overflow falls back to the existing paginated index.
 A legacy outbox without a matching settlement witness may need one conservative
 replay before the Session can be classified as quiet.
 
+Wake, scan, retry and diagnosis share one local visit per SID. Duplicate wakes
+during a quiet probe request another check. Before [acquisition](src/recovery/acquisition.rs)
+the Worker rechecks the claim and reserves capacity atomically. Only resident
+Sessions and pending acquisitions count toward the configured Session limit.
+Each async completion checks the visit identity before changing local state;
+cancellation gives up the visit without forgetting an uncertain operation.
 Recovery prepares a frozen initial checkpoint before issuing an acquisition.
 Definite preparation/first-attempt failures enter bounded backoff without becoming
 in-flight writes. Unknown attempts retain their original claim and input, even

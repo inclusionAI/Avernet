@@ -85,6 +85,7 @@ impl Harness {
         if let Some(policy) = routing {
             direct = direct.with_chat_routing(policy, Some(bcs_domain::a2a::ChatGatewayConfig {
                 base_url: "https://gateway.example.org".into(), token_secret: "gateway".into(),
+                ..Default::default()
             }), gateway.clone());
         }
         let direct = Arc::new(direct);
@@ -241,6 +242,7 @@ async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
         run_id: run.into(), scope: A2aContextScope { bot_id, provider_id, provider_bot_ref, session_id: "direct:cancel".into(),
             interface_url: interface.url.clone(), tenant: interface.tenant.clone() },
         interface: interface.clone(), extensions: vec![], remote_task_id: None, context_id: None,
+        context_mode: Default::default(), session_bound: false,
         state: A2aRunState::Submitting, deadline_ms: 60_000,
     };
     record.remote_task_id = Some("task".into());

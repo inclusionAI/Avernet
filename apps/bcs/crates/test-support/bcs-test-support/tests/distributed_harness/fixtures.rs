@@ -173,7 +173,7 @@ pub fn checkpoint() -> Checkpoint {
             finalization: None,
         }]
         .into(),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: Some(TaskRunnerState {
             tid: input().tid,
@@ -206,6 +206,8 @@ pub fn target() -> AgentId {
 
 pub fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned, external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: owner().sid,
         shard: owner().shard,
@@ -255,6 +257,7 @@ pub fn dispatch_view() -> DispatchView {
             holder: Some(holder()),
             phase: DispatchPhase::Accepted,
             remote: Some(remote()),
+            direct_message: None,
             confirmed_input_through: Some(InputSeq(1)),
             cancellation: CancelObservation::NotSent,
             outcome: None,

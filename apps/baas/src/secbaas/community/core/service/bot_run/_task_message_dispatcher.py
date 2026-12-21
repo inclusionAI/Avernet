@@ -21,6 +21,7 @@ from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.repository.bot_run import BotRunRepository
 from secbaas.community.logger import get_logger
 
+from ._chat_errors import exception_ws_error_code
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 from ._stream_disconnect import DirectStream, abort_stream
 
@@ -310,7 +311,11 @@ class TaskMessageDispatcher:
             logger.warning("Send message timed out for run_id=%s", run_id)
         except Exception as e:
             record_run_failure(self._run_repository, run_id, e)
-            logger.exception("Send message failed for run_id=%s: %s", run_id, e)
+            # 调用方主动中止是预期结果：终态仍落 ABORTED，仅把日志降为正常流转。
+            if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
+                logger.info("Run aborted by caller for run_id=%s: %s", run_id, e)
+            else:
+                logger.exception("Send message failed for run_id=%s: %s", run_id, e)
 
     async def _execute_inject_message(
         self,
@@ -367,7 +372,11 @@ class TaskMessageDispatcher:
             logger.warning("Inject message timed out for run_id=%s", run_id)
         except Exception as e:
             record_run_failure(self._run_repository, run_id, e)
-            logger.exception("Inject message failed for run_id=%s: %s", run_id, e)
+            # 调用方主动中止是预期结果：终态仍落 ABORTED，仅把日志降为正常流转。
+            if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
+                logger.info("Run aborted by caller for run_id=%s: %s", run_id, e)
+            else:
+                logger.exception("Inject message failed for run_id=%s: %s", run_id, e)
 
     def _make_post_run_callback(self, callback: Any, run_id: str) -> Any:
         """构造 PostRunCallback 的 task done callback。

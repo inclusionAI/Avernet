@@ -25,7 +25,9 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Runtime store plugin API](crates/plugin-api/bcs-store-api/README.md) — capability contracts and provider harnesses
 - [Monolithic A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md) — only ordinary Direct Chat can call a configured gateway. Other sends require WebSocket or a Provider webhook.
 - [Distributed Direct A2A](crates/services/bcs-direct-a2a-runner/CONTEXT.md) — Gateway admission, typed runner and [host composition](crates/bootstrap/bcs/src/dist_direct_a2a.rs)
+- [Direct A2A session lifetime](crates/services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime) covers key ownership, fixed expiry, retry limits and shared index cleanup.
 - [Distributed Gateway configuration](crates/application/bcs-app-dist-gateway/src/lib.rs) — stable session IDs and optional future-cursor recovery
+- [Distributed session identities](crates/service-api/bcs-service-api/CONTEXT.md#version-1500--distributed-a2a-session-identities) — external contexts, routing SIDs and per-agent bindings
 - [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
 - [Connector A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector) — host-injected bindings, [registry resolution](crates/auxiliary/bcs-a2a-client-support/CONTEXT.md) and first-event classification
@@ -34,7 +36,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
 - [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration
 - [Distributed immutable archive](crates/services/bcs-dist-store/src/archive/README.md) — public Result/Blob persistence and committed-effect evidence
-- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, snapshot publication and logical retention
+- [Committed TaskFeed](crates/services/bcs-dist-store/src/task_feed/README.md) — output replay, blocking Follow, snapshot publication and logical retention
 - [Distributed output projection](crates/services/bcs-dist-projection/README.md) — pure display transform, frozen quotas and replay accounting
 - [Distributed A2A output adapter](crates/adapters/output/bcs-dist-a2a-output/README.md) — Worker-side protocol formatting over neutral committed output
 - [Session deletion protocol](docs/session-delete-protocol.md)

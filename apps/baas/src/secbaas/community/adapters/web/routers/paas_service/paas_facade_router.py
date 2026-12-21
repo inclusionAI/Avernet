@@ -142,6 +142,12 @@ class ExecuteCommandRequest(BaseModel):
 
     cmd: str = Field(..., min_length=1, description="要执行的命令")
     env: dict[str, str] | None = Field(default=None, description="环境变量（可选）")
+    timeout_seconds: int = Field(
+        default=30,
+        ge=1,
+        le=300,
+        description="命令执行超时预算（秒，1-300，默认 30）",
+    )
 
 
 class WsConnectionInfoResponse(BaseModel):
@@ -378,7 +384,8 @@ async def execute_command(
 
     Args:
         paas_device_id: Device ID with optional @template_id suffix
-        request: Command execution request with cmd and optional env
+        request: Command execution request with cmd, optional env, and an
+            optional command timeout budget in seconds (1-300, default 30)
 
     Returns:
         CommandResult with execution output
@@ -401,6 +408,7 @@ async def execute_command(
             paas_device_id=paas_device_id,
             cmd=request.cmd,
             env=request.env,
+            timeout_seconds=request.timeout_seconds,
         )
         logger.info(
             "Command executed successfully: device=%s, exit_code=%s",

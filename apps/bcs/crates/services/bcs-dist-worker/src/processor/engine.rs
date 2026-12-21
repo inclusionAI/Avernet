@@ -15,6 +15,7 @@ use bcs_service_api::{
     types::dist_runtime::RuntimeError,
 };
 use futures::{StreamExt, stream::FuturesUnordered};
+use std::sync::atomic::AtomicU64;
 use std::{collections::BTreeMap, num::NonZeroU32, sync::Arc, time::Duration};
 use tokio::sync::Mutex;
 
@@ -76,7 +77,7 @@ pub(super) struct Slot {
     pub control: Option<ControlSnapshot>,
     pub risk_outcome: Option<(AttemptIdentity, AttemptOutcome)>,
     pub risk_begin: Option<(AttemptIdentity, ReplayIdentity, u64)>,
-    pub spec: Option<SessionSpec>,
+    pub spec: Arc<SessionSpec>,
     pub mode_config: Option<Arc<dyn std::any::Any + Send + Sync>>,
     pub dispatch_specs: BTreeMap<Did, DispatchSpec>,
     pub recovering: bool,
@@ -102,17 +103,20 @@ pub(super) struct Slot {
     pub waiting: bool,
 }
 impl Slot {
-    fn new(acquired: AcquiredSession) -> Self {
+    fn new(session: &crate::runtime::Session) -> Self {
+        let acquired = session.acquired.clone();
         let ack_pending = acquired.last_commit.is_some();
+        let mut timing = super::timing::SlotTiming::default();
+        timing.session_load = Some(session.spec_load);
         Self {
-            timing: Default::default(),
+            timing,
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
             acquired,
             commits_since_yield: 0,
             control: None,
             risk_outcome: None,
             risk_begin: None,
-            spec: None,
+            spec: session.spec.clone(),
             mode_config: None,
             dispatch_specs: BTreeMap::new(),
             recovering: true,
@@ -136,6 +140,9 @@ impl Slot {
             waiting: false,
         }
     }
+    pub fn expired(&self, now: TimestampMillis) -> bool {
+        self.spec.expires_at_ms.0 != 0 && self.spec.expires_at_ms <= now
+    }
     pub fn idle(&self) -> bool {
         !self.recovering
             && !self.effects_pending
@@ -155,6 +162,9 @@ pub(super) struct ProcessorState {
     shard_cursor: usize,
 }
 pub struct WorkerProcessor {
+    pub(super) contexts_bound: AtomicU64,
+    pub(super) context_conflicts: AtomicU64,
+    pub(super) cancel_grace_expirations: AtomicU64,
     pub(super) runtime: Arc<WorkerRuntime>,
     pub(super) ports: ProcessorPorts,
     pub(super) config: ProcessorConfig,
@@ -213,6 +223,9 @@ impl WorkerProcessor {
             dispatch: ports.dispatch.clone(),
         };
         Ok(Self {
+            contexts_bound: AtomicU64::new(0),
+            context_conflicts: AtomicU64::new(0),
+            cancel_grace_expirations: AtomicU64::new(0),
             thinking_budget: std::sync::Mutex::new(super::thinking::ThinkingBudget::new(
                 config.thinking_events_per_second,
             )),
@@ -253,14 +266,17 @@ impl WorkerProcessor {
     /// At most one round per Session, bounded concurrent Sessions, rotating every
     /// visit (including failures). Unknown requests remain in their original slot.
     pub async fn tick(&self) -> Result<(), RuntimeError> {
-        if self.runtime.inbox.supports_sid_wakes() { return self.tick_events().await; }
+        if self.runtime.inbox.supports_sid_wakes() {
+            self.tick_events().await?;
+            return self.runtime.drive_cold_batch().await;
+        }
         let started = tokio::time::Instant::now();
-        let mut state = self.state.lock().await;
-        self.refresh_slots(&mut state)?;
         let acquisition_started = tokio::time::Instant::now();
         let mut failure = self.diagnose_acquisition().await.err();
         let acquisition_ms = acquisition_started.elapsed().as_millis() as u64;
         let acquisition_code = failure.as_ref().map(|e| e.code.clone()).unwrap_or_default();
+        let mut state = self.state.lock().await;
+        self.refresh_slots(&mut state)?;
         let read_started = tokio::time::Instant::now();
         let read_result = self.read_one(&mut state).await;
         let read_ms = read_started.elapsed().as_millis() as u64;
@@ -308,28 +324,21 @@ impl WorkerProcessor {
         failure.map_or(Ok(()), Err)
     }
     pub(super) fn refresh_slots(&self, state: &mut ProcessorState) -> Result<(), RuntimeError> {
-        let active = {
-            self.runtime
-                .state()?
-                .sessions
-                .iter()
-                .map(|(sid, s)| (sid.clone(), s.acquired.ownership.clone()))
-                .collect::<BTreeMap<_, _>>()
-        };
-        state
-            .slots
-            .retain(|sid, slot| active.get(sid) == Some(&slot.acquired.ownership));
-        for acquired in self.runtime.acquired_sessions()? {
-            if let Some(slot) = state.slots.get_mut(&acquired.ownership.sid) {
+        let runtime = self.runtime.state()?;
+        state.slots.retain(|sid, slot| runtime.sessions.get(sid)
+            .is_some_and(|session| session.acquired.ownership == slot.acquired.ownership));
+        for (sid, session) in &runtime.sessions {
+            if session.phase != crate::runtime::Phase::Recovering {
+                continue;
+            }
+            if let Some(slot) = state.slots.get_mut(sid) {
                 // Reacquisition can use the same shard owner/epoch after a local
                 // idle release. Runtime Recovering is the new lifecycle signal.
                 if !slot.recovering {
-                    *slot = Slot::new(acquired);
+                    *slot = Slot::new(session);
                 }
             } else if state.slots.len() < self.config.max_sessions {
-                state
-                    .slots
-                    .insert(acquired.ownership.sid.clone(), Slot::new(acquired));
+                state.slots.insert(sid.clone(), Slot::new(session));
             }
         }
         Ok(())

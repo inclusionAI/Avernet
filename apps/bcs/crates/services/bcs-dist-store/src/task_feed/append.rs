@@ -213,10 +213,23 @@ impl StoreTaskFeed {
     async fn append_stamped(
         &self, key: &str, id: EventId, effect: &EffectId, bytes: Vec<u8>, stamp: Option<&FinalBodyStamp>,
     ) -> Result<(), StoreError> {
+        let deadline = self.deadlines.get(&effect.sid, &self.layout, self.stores.documents.as_ref()).await?;
+        if deadline.0 != 0 && self.stores.streams.fixed_expiry().is_none() {
+            return Err(invalid("fixed_expiry_required"));
+        }
+        self.append_row(key, id, effect, bytes, stamp).await?;
+        crate::expiry::stream(self.stores.streams.as_ref(), key, deadline, bcs_store_api::StreamAccess::Append).await
+    }
+    async fn append_row(
+        &self, key: &str, id: EventId, effect: &EffectId, bytes: Vec<u8>, stamp: Option<&FinalBodyStamp>,
+    ) -> Result<(), StoreError> {
         let fields = BTreeMap::from([
             ("event".to_owned(), bytes),
             ("effect".to_owned(), bounded_bytes(&StreamSource { effect: effect.clone(), final_body: stamp.cloned() }, 1024)?),
         ]);
+        if let Some(observe) = &self.append_observer {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| observe(&effect.sid, id)));
+        }
         let result = tokio::time::timeout(
             self.config.io_timeout,
             self.stores

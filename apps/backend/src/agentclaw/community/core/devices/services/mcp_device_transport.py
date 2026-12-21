@@ -111,6 +111,18 @@ def _request_with_transient_retry(
     raise AssertionError("MCP retry loop must return or raise")
 
 
+def _is_no_active_devices_response(response: Any) -> bool:
+    """``404 NO_ACTIVE_DEVICES`` = bot 当前没有任何活跃设备（稳态，非瞬时故障）。
+
+    与启动窗口内的 ``503 NO_ACTIVE_DEVICES``（由
+    ``_request_with_transient_retry`` 重试消化）不同：404 说明设备根本不在线，
+    重试不会成功。BaaS 侧把「无活跃设备」按 404 detail.error=NO_ACTIVE_DEVICES
+    返回，属可空投的期望状态，不应按 ERROR 级故障处理。
+    """
+    text = response.text or ""
+    return response.status_code == 404 and "NO_ACTIVE_DEVICES" in text
+
+
 def probe_mcp(
         transport: Any,
         server_code: str,
@@ -153,6 +165,17 @@ def filter_servers(
                 logger.error("[mcp_transport] filter-servers failed: %s", result.get("message"))
                 return False
         else:
+            if _is_no_active_devices_response(response):
+                # 无活跃设备是稳态而非故障：没有在线引擎可接收声明，白名单空投
+                # 即已满足期望状态。降为 warning 避免污染 ERROR 级告警（CDO
+                # ONLINE_ERROR 误报），并返回 True 防止上游 MCPSyncService 把
+                # 期望状态当作“声明失败”再噪一次。
+                logger.warning(
+                    "[mcp_transport] filter-servers skipped: no active devices "
+                    "(expected steady state), server_codes=%s",
+                    server_codes,
+                )
+                return True
             logger.error("[mcp_transport] filter-servers error: %s, %s", response.status_code, response.text)
             return False
 

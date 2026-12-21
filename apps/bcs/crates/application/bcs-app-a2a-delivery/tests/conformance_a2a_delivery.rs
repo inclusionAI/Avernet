@@ -207,6 +207,7 @@ async fn fixture_with_auth(mode: Mode, bearer: &str) -> Fixture {
     let agent = Arc::new(Agent { mode, sequence: AtomicUsize::new(0), requests: Mutex::new(vec![]), tasks: Mutex::new(HashMap::new()), cancels: Mutex::new(vec![]), queries:AtomicUsize::new(0), subscriptions:AtomicUsize::new(0) });
     let config = bcs_service_api::types::a2a::ChatGatewayConfig {
         base_url: "https://gateway.example.test".into(), token_secret: "gateway-key".into(),
+        ..Default::default()
     };
     let base = config.endpoint("bot");
     let runs = Arc::new(MemoryChatRunRepo::new());

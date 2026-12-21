@@ -7,9 +7,9 @@ use bcs_service_api::port::repo::chat_run::{ChatGatewayRepoPort, ChatGatewayRun}
 use crate::a2a_chat::ChatRunStore;
 use bcs_service_api::port::SecretAccessPort;
 use bcs_service_api::types::{
-    a2a::{A2aInterface, ChatGatewayConfig},
+    a2a::{A2aInterface, ChatGatewayConfig, ChatGatewayContextMode},
     a2a_auth::CHAT_GATEWAY,
-    a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState},
+    a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState, is_valid_caller_context},
 };
 use bcs_service_api::{RedactedToken, ServiceError, ServiceResult};
 use std::sync::Arc;
@@ -59,6 +59,8 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
             extensions: submission.extensions,
             deadline_ms: submission.deadline_ms,
             context_id: None,
+            context_mode: ChatGatewayContextMode::DownstreamAssigned,
+            session_bound: false,
             remote_task_id: None,
             state: A2aRunState::Submitting,
         })
@@ -72,7 +74,37 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
         if current.remote_task_id.is_some() {
             return Ok(SubmissionStatus::ExistingTask);
         }
-        record.context_id = current.context_id;
+        let configured = self
+            .gateway
+            .as_ref()
+            .map(|(gateway, _)| gateway.context_mode)
+            .unwrap_or_default();
+        match current.context_id {
+            Some(saved) => {
+                record.session_bound = true;
+                record.context_mode = if configured == ChatGatewayContextMode::CallerProvided
+                    && saved == record.scope.session_id
+                {
+                    ChatGatewayContextMode::CallerProvided
+                } else {
+                    ChatGatewayContextMode::DownstreamAssigned
+                };
+                record.context_id = Some(saved);
+            }
+            None if configured == ChatGatewayContextMode::CallerProvided => {
+                if !is_valid_caller_context(&record.scope.session_id) {
+                    return Err(invalid("invalid caller-provided session context"));
+                }
+                record.session_bound = false;
+                record.context_mode = ChatGatewayContextMode::CallerProvided;
+                record.context_id = Some(record.scope.session_id.clone());
+            }
+            None => {
+                record.session_bound = false;
+                record.context_mode = ChatGatewayContextMode::DownstreamAssigned;
+                record.context_id = None;
+            }
+        }
         Ok(SubmissionStatus::Available)
     }
 
@@ -111,17 +143,23 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
                 if record.state != A2aRunState::Submitting || task_id.is_empty() || record.remote_task_id.is_some() {
                     return Err(invalid("invalid Task binding"));
                 }
-                let first_session = record.context_id.is_none();
+                let first_session = !record.session_bound;
                 record.observe_context(Some(context_id))?;
                 record.remote_task_id = Some(task_id);
                 self.runs.bind_gateway(record, first_session).await?;
+                record.session_bound = true;
                 A2aRunState::Running
             }
             A2aRunChange::Completed => {
                 if record.remote_task_id.is_none() && record.context_id.is_some() {
                     match self.runs.dist_session(&record.scope.session_id, &record.scope.bot_id).await? {
-                        None => self.runs.bind_gateway(record, true).await?,
-                        Some(saved) if Some(&saved) == record.context_id.as_ref() => {}
+                        None => {
+                            self.runs.bind_gateway(record, true).await?;
+                            record.session_bound = true;
+                        }
+                        Some(saved) if Some(&saved) == record.context_id.as_ref() => {
+                            record.session_bound = true;
+                        }
                         Some(_) => return Err(invalid("remote context changed")),
                     }
                 }
@@ -151,9 +189,13 @@ impl A2aDeliveryCoreService for A2aDeliveryCoreServiceImpl {
         if !current.state.is_terminal() && (current.remote_task_id.is_none() || current.context_id.is_none()) {
             return Err(invalid("cancel requires a bound Task"));
         }
+        let session_bound = current.context_id.is_some();
         Ok(A2aRunRecord {
             run_id: current.run_id, scope, interface, extensions: Vec::new(), state: current.state,
-            remote_task_id: current.remote_task_id, context_id: current.context_id, deadline_ms: current.deadline_ms,
+            remote_task_id: current.remote_task_id, context_id: current.context_id,
+            context_mode: ChatGatewayContextMode::DownstreamAssigned,
+            session_bound,
+            deadline_ms: current.deadline_ms,
         })
     }
 

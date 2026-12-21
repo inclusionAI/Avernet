@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
+#[path = "support/dist_context.rs"]
+mod dist_context;
+
 /// One scripted answer of the fake agent.
 #[derive(Clone)]
 enum Answer {
@@ -245,6 +248,7 @@ fn kinds(events: &[Result<RemoteEvent, AgentReadError>]) -> Vec<&'static str> {
                 AgentEventKind::Thinking => "thinking",
                 AgentEventKind::Tool => "tool",
                 AgentEventKind::Snapshot => "snapshot",
+                AgentEventKind::ContextBound { .. } => "context_bound",
                 AgentEventKind::InputRequired { .. } => "input_required",
                 AgentEventKind::AuthRequired { .. } => "auth_required",
                 AgentEventKind::Final => "final",
@@ -372,7 +376,7 @@ async fn a_direct_message_answer_completes_the_call() {
     assert!(!caps.idempotent_input);
     agent.on("SendStreamingMessage", Answer::Sse(vec![json!({"message": agent_message("42")})]));
     let outcome = client.start(&target(), request("r-1")).await;
-    let SendOutcome::Completed { result: Payload::Inline(result) } = outcome else {
+    let SendOutcome::Completed { context_id: None, result: Payload::Inline(result) } = outcome else {
         panic!("{}", name(&outcome));
     };
     assert_eq!(result["state"], "completed");
@@ -423,6 +427,7 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     assert_eq!(accepted, remote());
     let sent = agent.call(0);
     assert_eq!(sent["method"], "SendMessage");
+    assert!(sent["params"]["message"].get("contextId").is_none());
     assert_eq!(sent["params"]["message"]["messageId"], "s0042.d1:start");
     assert_eq!(sent["params"]["configuration"]["returnImmediately"], true);
     assert_eq!(agent.calls.lock().unwrap()[0].1.as_deref(), Some("Bearer test-original"));
@@ -734,6 +739,20 @@ async fn subscribe_follows_the_task_and_reports_read_failures_by_code() {
     agent.on("SubscribeToTask", Answer::Http(503));
     let error = client.subscribe(&target(), &remote(), None).await.err().unwrap();
     assert_eq!(error.code, "http_503");
+    assert!(!error.is_task_not_found());
+
+    // Only the typed A2A error proves the task is gone; a bare 404 may come
+    // from a proxy or a route.
+    agent.on("SubscribeToTask", Answer::Rpc(-32001));
+    let error = match client.subscribe(&target(), &remote(), None).await {
+        Ok(mut stream) => stream.next().await.unwrap().err().unwrap(),
+        Err(error) => error,
+    };
+    assert!(error.is_task_not_found(), "{}", error.code);
+    agent.on("SubscribeToTask", Answer::Http(404));
+    let error = client.subscribe(&target(), &remote(), None).await.err().unwrap();
+    assert_eq!(error.code, "http_404");
+    assert!(!error.is_task_not_found());
     let unresolved = client_for("http://127.0.0.1:9/rpc".into(), Vec::new(), 1);
     assert_eq!(unresolved.subscribe(&target(), &remote(), None).await.err().unwrap().code, "target_unresolved");
 }
@@ -744,28 +763,28 @@ async fn cancel_keeps_accepted_confirmed_finished_and_unknown_apart() {
     let cancel = || async { client.cancel(&target(), &remote(), RequestId("cancel-1".into())).await };
 
     agent.on("CancelTask", Answer::Result(task("TASK_STATE_CANCELED")));
-    assert_eq!(cancel().await, CancelOutcome::ConfirmedCanceled);
+    assert_eq!(cancel().await, CancelOutcome::ConfirmedCanceled { remote: remote() });
     agent.on("CancelTask", Answer::Result(task("TASK_STATE_WORKING")));
-    assert_eq!(cancel().await, CancelOutcome::RequestAccepted);
+    assert_eq!(cancel().await, CancelOutcome::RequestAccepted { remote: remote() });
     agent.on("CancelTask", Answer::Result(task("TASK_STATE_COMPLETED")));
-    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Completed));
+    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Completed });
     agent.on("CancelTask", Answer::Result(task("TASK_STATE_FAILED")));
-    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Failed));
+    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Failed });
 
     // "Not cancelable": one read tells a finished task from a refusal.
     agent.on("CancelTask", Answer::Rpc(-32002));
     agent.on("GetTask", Answer::Result(task("TASK_STATE_COMPLETED")));
-    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Completed));
+    assert_eq!(cancel().await, CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Completed });
     agent.on("CancelTask", Answer::Rpc(-32002));
     agent.on("GetTask", Answer::Result(task("TASK_STATE_WORKING")));
-    assert_eq!(cancel().await, CancelOutcome::Rejected { code: "task_not_cancelable".into() });
+    assert_eq!(cancel().await, CancelOutcome::Rejected { code: "task_not_cancelable".into(), remote: Some(remote()) });
     agent.on("CancelTask", Answer::Rpc(-32002));
     agent.on("GetTask", Answer::Http(503));
     assert_eq!(cancel().await, CancelOutcome::OutcomeUnknown { code: "a2a_invalid_agent_response".into() });
 
     // A protocol error answer is a refusal; no answer at all is unknown.
     agent.on("CancelTask", Answer::Rpc(-32601));
-    assert_eq!(cancel().await, CancelOutcome::Rejected { code: "a2a_method_not_found".into() });
+    assert_eq!(cancel().await, CancelOutcome::Rejected { code: "a2a_method_not_found".into(), remote: None });
     agent.on("CancelTask", Answer::Http(503));
     assert_eq!(cancel().await, CancelOutcome::OutcomeUnknown { code: "a2a_invalid_agent_response".into() });
     assert_eq!(agent.call(0)["params"]["id"], "rt-1");
@@ -839,7 +858,7 @@ impl Logs {
 /// Nothing a log line may carry: body, path, credential, peer text.
 fn assert_safe(lines: &[String]) {
     for line in lines {
-        for (n, forbidden) in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://"]
+        for (n, forbidden) in ["compare the quarters", "test-fixture-token", "Bearer", "/rpc", "private diagnostic", "http://", "ctx-gw-7", "ctx-1", "rt-1"]
             .iter()
             .enumerate()
         {
@@ -863,7 +882,7 @@ async fn an_empty_stream_logs_the_route_and_the_eof_before_any_event() {
     assert_eq!(lines.len(), 2, "one line at the call, one for the first result");
     let started = &lines[0];
     assert!(started.contains("A2A send started"), "{started}");
-    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "context_id=\"ctx-gw-7\"",
+    for field in ["agent=agent-analyst", "request_id=s0042.d1:start", "context_present=true",
         "binding=JSONRPC", "method=\"SendStreamingMessage\"", "destination=\"127.0.0.1:"] {
         assert!(started.contains(field), "{field} missing: {started}");
     }
@@ -898,11 +917,11 @@ async fn a_unary_task_reply_logs_the_method_and_the_remote_task() {
     let lines = logs.lines();
     assert_eq!(lines.len(), 6);
     assert!(lines[0].contains("method=\"SendMessage\"") && lines[0].contains("binding=JSONRPC"), "{}", lines[0]);
-    for field in ["first=\"task_reply\"", "remote_task_id=\"rt-1\"", "outcome=\"accepted\"", "elapsed_ms="] {
+    for field in ["first=\"task_reply\"", "remote_task_present=true", "outcome=\"accepted\"", "elapsed_ms="] {
         assert!(lines[1].starts_with(" INFO") && lines[1].contains(field), "{field}: {}", lines[1]);
     }
     // A reply names the remote task and its context.
-    assert!(lines[2].contains("task_id=\"rt-1\"") && lines[2].contains("context_id=\"ctx-1\""), "{}", lines[2]);
+    assert!(lines[2].contains("task_present=true") && lines[2].contains("context_present=true"), "{}", lines[2]);
     assert!(lines[3].contains("first=\"message_reply\"") && lines[3].contains("outcome=\"completed\""), "{}", lines[3]);
     let code = format!("code=\"{}\"", failed.trim_start_matches("unknown:"));
     for field in ["first=\"call_error\"", "outcome=\"outcome_unknown\"", code.as_str()] {

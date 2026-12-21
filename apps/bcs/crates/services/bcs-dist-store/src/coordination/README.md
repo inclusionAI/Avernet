@@ -59,7 +59,7 @@ work rather than growing memory without a bound.
 
 `checkpoint_capacity()` declares total document and non-checkpoint envelope
 budgets, including the host-declared `storage_envelope_bytes`. Defaults are 1 MiB,
-64 KiB and 64 bytes respectively; the host must prove its adapter wrapper bound
+64 KiB and 96 bytes respectively. The host must prove its adapter wrapper bound
 and backend capacity. Construction serializes the maximum actual envelope,
 including bounded control and legacy recovery history, and rejects incompatible
 budgets. Every write checks the full encoded row and its envelope before CAS.
@@ -122,7 +122,8 @@ confirmed outcome. Superseded/recovered isolation records retain the original
 failure and monotonic close/completion progress; an isolation ID cannot be reused
 for a different failure after recovery. Recovery requests retain their
 complete authorization under the stable request ID before Recovering is written.
-These documents have no TTL or automatic GC in phase one.
+The checkpoint and control evidence share the [session deadline](../inbox/README.md#direct-a2a-session-lifetime).
+Shard ownership and retained memberships have independent lifetimes.
 
 Control writes never replace the checkpoint/outbox. They invalidate typed local
 cache before awaiting IO (including cancellation/unknown replies), and refresh

@@ -1530,6 +1530,62 @@ def test_cancel_only_projects_cancelled_after_protocol_shutdown() -> None:
     asyncio.run(scenario())
 
 
+def test_cancel_stop_message_is_delivered_verbatim_to_the_product_runtime() -> None:
+    """``_deliver`` forwards the queued STOP_REQUEST message unchanged.
+
+    The cancellation service queues the explicit-stop consent command as the
+    STOP_REQUEST ``request_message``; ``_deliver`` must pass exactly that text
+    to ``interactive`` — not a paraphrase and not a bare protocol object — so
+    the runtime's consent grammar sees a command that actually satisfies it
+    (CDO 2026-12-16).
+    """
+    from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+        EXPLICIT_STOP_COMMAND,
+        is_explicit_shutdown_request,
+    )
+
+    async def scenario() -> None:
+        products = _ProductProfiles(
+            result=InteractiveResult(type="SHUTDOWN", message="已停止")
+        )
+        service, repository, _products, _stages, _projection = _service(
+            product=products
+        )
+        repository.create_interaction_single_flight(
+            todo_id="todo_1",
+            interaction_id="int_1",
+            client_request_id="int_1",
+            kind=TodoProductInteractionKind.HUMAN_MESSAGE,
+            actor_id="human_1",
+            actor_name=None,
+            message="请继续",
+            product_collet_id=22,
+        )
+        stop = await service.cancel_interaction(
+            todo_id="todo_1",
+            actor_id="owner_1",
+            actor_name="Owner One",
+            interaction_id="int_1",
+        )
+        assert stop.kind is TodoProductInteractionKind.STOP_REQUEST
+        assert stop.request_message == EXPLICIT_STOP_COMMAND
+        assert is_explicit_shutdown_request(stop.request_message)
+        await _drain_delivery_tasks(service)
+
+        interactive_calls = [
+            call for call in products.calls if call["op"] == "interactive"
+        ]
+        assert len(interactive_calls) == 1
+        assert interactive_calls[0]["interactive_uuid"] == stop.interaction_id
+        assert (
+            interactive_calls[0]["interactive_context"]
+            == repository.rows[stop.interaction_id].request_message
+        )
+        assert interactive_calls[0]["interactive_context"] == EXPLICIT_STOP_COMMAND
+
+    asyncio.run(scenario())
+
+
 def test_cancel_rejects_unauthorized_actor_before_creating_or_delivering_stop() -> None:
     async def scenario() -> None:
         products = _ProductProfiles(

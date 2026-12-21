@@ -5,8 +5,11 @@ import sys
 
 
 REQUIRED_CHECKS = {
+    'live_cold_wakes_under_scan_and_session_pressure',
     'direct_admission_stream_and_reply',
     'direct_confirmed_cancel_preserves_context',
+    'direct_message_binding_and_conflict_recovery',
+    'direct_external_context_reuse_and_target_isolation',
     'direct_mixed_parts_survive_blob_and_final_status',
     'direct_reconnect_preserves_completed_output_and_tools',
     'direct_terminal_tool_result_in_status_and_query',
@@ -15,9 +18,11 @@ REQUIRED_CHECKS = {
     'direct_expired_sending_does_not_resend',
     'direct_expired_claimed_never_sent',
     'direct_first_results_across_bindings',
+    'direct_lost_remote_task_fails_the_dispatch',
     'gateway_http_retry_conflict_once',
     'gateway_http_concurrent_first_request',
     'gateway_http_sse_get_task_consistency',
+    'gateway_blocking_follow_shared_capacity',
     'document_projection_atomic_patch_and_unknown',
     'inbox_collision_and_lost_reply',
     'finish_archive_restore_and_late_cancel',

@@ -127,6 +127,8 @@ async fn resume_on_a_finished_or_expired_task_is_a_gap() {
 
 fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned, external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid(SID.into()),
         shard: ShardId(42),

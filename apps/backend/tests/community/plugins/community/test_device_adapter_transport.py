@@ -129,19 +129,29 @@ def test_invoke_multipart_forwards_replayable_package_and_provider_header():
 @pytest.mark.parametrize(
     ("status", "expected"),
     [
+        (400, DeviceAdapterHTTPStatusError),
         (404, DeviceAdapterEndpointNotFoundError),
+        (500, DeviceAdapterHTTPStatusError),
+        (502, DeviceAdapterHTTPStatusError),
         (503, DeviceAdapterHTTPStatusError),
+        (504, DeviceAdapterTimeoutError),
     ],
 )
 def test_invoke_maps_http_statuses(status, expected):
     transport, _ = _transport(_response(status, {"detail": "failed"}))
 
-    with pytest.raises(expected):
+    with pytest.raises(expected) as caught:
         asyncio.run(
             transport.invoke(
                 conn_info={"binding_id": 1}, method="GET", path="/api/test"
             )
         )
+
+    if status == 504:
+        assert isinstance(caught.value, TimeoutError)
+        assert "HTTP 504" in str(caught.value)
+    elif expected is DeviceAdapterHTTPStatusError:
+        assert caught.value.status_code == status
 
 
 @pytest.mark.parametrize(
@@ -230,6 +240,29 @@ def test_invoke_multipart_maps_timeout(timeout):
             )
         )
     assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+
+
+def test_invoke_multipart_maps_http_504_to_timeout_error():
+    transport, baas = _transport()
+    baas.get_http_info.return_value = HttpConnectionInfo(
+        http_url="https://proxy.example/upload", token="token-1", target="device"
+    )
+    client = MagicMock()
+    client.__enter__.return_value = client
+    client.__exit__.return_value = False
+    client.post.return_value = _response(504, {"detail": "gateway timeout"})
+
+    with (
+        patch("httpx.Client", return_value=client),
+        pytest.raises(DeviceAdapterTimeoutError, match="HTTP 504") as caught,
+    ):
+        asyncio.run(
+            transport.invoke_multipart(
+                {"binding_id": 1}, "/upload", files={}, data={}
+            )
+        )
+    assert isinstance(caught.value, TimeoutError)
+    assert isinstance(caught.value.__cause__, httpx.HTTPStatusError)
 
 
 @pytest.mark.parametrize("timeout", [None, 1.0])

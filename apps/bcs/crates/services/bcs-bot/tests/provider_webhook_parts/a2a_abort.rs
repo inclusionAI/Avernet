@@ -34,7 +34,7 @@ async fn chat_gateway_matches_the_whole_bot_segment_and_freezes_the_encoded_url(
     let fixture = fixture().await;
     let id = "plugin:42";
     let (registry, db) = plugin_gateway(id, &fixture).await;
-    let config = ChatGatewayConfig { base_url: "https://gateway.example.org/".into(), token_secret: "key".into() };
+    let config = ChatGatewayConfig { base_url: "https://gateway.example.org/".into(), token_secret: "key".into(), ..Default::default() };
     let url = config.endpoint(id);
     assert_eq!(url, "https://gateway.example.org/a2a/agents/plugin%3A42");
     let route = ChatRoute::Gateway { url: url.clone() };
@@ -61,7 +61,7 @@ async fn chat_gateway_accepts_http_only_when_the_configured_origin_matches() {
     let fixture = fixture().await;
     let id = "plugin:42";
     let (registry, db) = plugin_gateway(id, &fixture).await;
-    let gateway = ChatGatewayConfig { base_url: "http://gateway.example.org".into(), token_secret: "key".into() };
+    let gateway = ChatGatewayConfig { base_url: "http://gateway.example.org".into(), token_secret: "key".into(), ..Default::default() };
     let route = ChatRoute::Gateway { url: gateway.endpoint(id) };
     let secure = ChatRoute::Gateway { url: "https://gateway.example.org/a2a/agents/plugin%3A42".into() };
     for (url, tenant) in [(gateway.endpoint(id), None), ("http://gateway.example.org/rpc".into(), Some(id))] {

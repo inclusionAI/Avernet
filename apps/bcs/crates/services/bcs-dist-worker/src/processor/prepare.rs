@@ -35,10 +35,7 @@ impl WorkerProcessor {
         let base = business_base(&slot.acquired.envelope.checkpoint, slot.completed.as_ref())
             .map_err(store_error)?;
         let before = base.as_ref();
-        let spec = slot
-            .spec
-            .as_ref()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let now = (self.ports.now)();
         if let Some(task) = before
             .tasks
@@ -54,22 +51,28 @@ impl WorkerProcessor {
                 .map(|c| Some((c, true)))
                 .map_err(store_error);
         }
-        // A terminal event already in this delivery confirms the remote dispatch,
-        // even if its CancelGrace deadline has become due on the same visit.
-        let confirmed_cancel = slot.input.as_ref().and_then(|batch| match batch.entries.as_slice() {
-            [InputEnvelope { body: InputBody::Agent { event }, .. }]
-                if before.pending_cancel_did.as_ref() == Some(&event.did)
-                    && matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error) =>
-            {
-                Some(&event.did)
-            }
-            _ => None,
+        // Only a terminal confirms cancellation. An eligible assignment already
+        // delivered for this dispatch gets one turn before the same timer expires.
+        let pending = slot.input.as_ref().and_then(|batch| {
+            let [input] = batch.entries.as_slice() else { return None };
+            let InputBody::Agent { event } = &input.body else { return None };
+            (before.pending_cancel_did.as_ref() == Some(&event.did)).then_some((input, event))
+        });
+        let confirmed_cancel = pending.and_then(|(_, event)| {
+            matches!(event.kind, AgentEventKind::Final | AgentEventKind::Error).then_some(&event.did)
+        });
+        let pending_binding = pending.and_then(|(input, event)| {
+            let AgentEventKind::ContextBound { context_id } = &event.kind else { return None };
+            super::context::eligible_binding(before, spec, input, event, context_id)
+                .then_some((&event.did, input.hop.enqueued_at_ms))
         });
         if let Some(deadline) = before
             .deadlines
             .iter()
             .filter(|d| d.at <= now)
-            .filter(|d| !matches!(&d.kind, DeadlineKind::CancelGrace { did } if confirmed_cancel == Some(did)))
+            .filter(|d| !matches!(&d.kind, DeadlineKind::CancelGrace { did }
+                if confirmed_cancel == Some(did)
+                    || pending_binding.is_some_and(|(id, at)| id == did && at <= d.at.0)))
             .min_by_key(|d| d.at)
             .cloned()
         {
@@ -77,9 +80,8 @@ impl WorkerProcessor {
                 DeadlineKind::CancelGrace { did } => {
                     let mut candidate = next_checkpoint(before, slot.completed.as_ref()).map_err(store_error)?;
                     if candidate.pending_cancel_did.as_ref() == Some(did) {
-                        candidate.downstream_generation = candidate.downstream_generation.checked_add(1)
-                            .ok_or_else(|| err("downstream_generation_exhausted"))?;
                         candidate.pending_cancel_did = None;
+                        candidate.dispatch_seq.remove(did);
                     }
                     candidate.deadlines.retain(|d| d.id != deadline.id);
                     return Ok(Some((candidate, false)));
@@ -230,8 +232,17 @@ impl WorkerProcessor {
         }
         if let Some(confirmed) = confirmed_cancel {
             base.pending_cancel_did = None;
+            base.dispatch_seq.remove(confirmed);
             base.deadlines.retain(|d| !matches!(&d.kind, DeadlineKind::CancelGrace { did } if did == confirmed));
             return next_checkpoint(&base, slot.completed.as_ref()).map(|c| Some((c, false))).map_err(store_error);
+        }
+        if let InputBody::Agent { event } = &input.body
+            && let AgentEventKind::ContextBound { context_id } = &event.kind
+        {
+            self.bind_context(&mut base, spec, input, event, context_id).await?;
+            return next_checkpoint(&base, slot.completed.as_ref())
+                .map(|c| Some((c, false)))
+                .map_err(store_error);
         }
         let Some(task) = base.tasks.iter_mut().find(|t| t.tid == input.tid) else {
             return next_checkpoint(&base, slot.completed.as_ref())
@@ -355,7 +366,7 @@ impl WorkerProcessor {
     async fn start_task(
         &self, slot: &mut Slot, mut base: Checkpoint, metadata: TaskSnapshot, now: TimestampMillis,
     ) -> Result<Option<(Checkpoint, bool)>, RuntimeError> {
-        let spec = slot.spec.as_ref().ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let deadline = admission_deadline(spec, &metadata)?;
         let timer = task_deadline(&metadata.tid, deadline);
         match base.deadlines.iter().find(|d| d.id == timer.id) {
@@ -429,10 +440,7 @@ impl WorkerProcessor {
         now: TimestampMillis,
         initialize: bool,
     ) -> Result<(), RuntimeError> {
-        let spec = slot
-            .spec
-            .clone()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.clone();
         let mut dispatches = BTreeMap::new();
         for (did, _) in base
             .dispatch_seq
@@ -485,7 +493,7 @@ impl WorkerProcessor {
         let context = EvaluationContext {
             spec: &spec,
             config: config.as_ref(),
-            downstream_generation: base.downstream_generation,
+            downstream_contexts: &base.downstream_contexts,
             tid: &metadata.tid,
             now,
         };
@@ -579,10 +587,7 @@ impl WorkerProcessor {
         let validation = validate_decision(
             DecisionContext {
                 enqueued_at_ms: (self.ports.now)().0,
-                spec: slot
-                    .spec
-                    .as_ref()
-                    .ok_or_else(|| err("session_spec_missing"))?,
+                spec: &slot.spec,
                 task,
                 display: &frozen.display,
                 dispatches: &frozen.dispatches,

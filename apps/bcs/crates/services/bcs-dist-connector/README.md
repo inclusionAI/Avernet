@@ -34,3 +34,39 @@ claims, takeovers and incoming handoff decisions.
 
 See [attempt tests](tests/observer.rs), [membership scheduling tests](tests/membership_latency.rs)
 and [Worker observations](../bcs-dist-worker/README.md#optional-observations).
+
+## Downstream contexts
+
+The [actor](src/context.rs) and [A2A client](../../application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)
+omit the context on an unbound Start. The first nonempty context from the
+agent is evidence for that dispatch. The holder saves it on the remote Task
+or direct Message before admitting a reliable `ContextBound` control input.
+Context IDs must pass [the model check](../../contracts/bcs-dist-model/src/session.rs).
+Once the dispatch has a context, including one supplied by the caller,
+subsequent replies use it and a differing ID fails the call without publishing
+the mismatched result. A direct Message can omit its ID entirely.
+
+For a cancellation, the agent's Task may arrive in the cancel response or
+in a follow-up query after a refusal. The holder checks the Task and context
+before using its status. A changed identity leaves cancellation unconfirmed
+and fails the dispatch. A first context is stored in the same fenced write
+as the cancellation observation, then admitted before any terminal event.
+
+After a takeover, the new holder repeats the binding from durable evidence
+before querying or resubscribing. The [Inbox](../bcs-dist-store/src/inbox/README.md)
+deduplicates it by dispatch across holders. An accepted direct Message
+replays from the dispatch without sending again. Network uncertainty before
+the response becomes durable retains the normal uncertain-send policy.
+The [dispatch limits](../bcs-dist-store/src/dispatch/README.md#explicit-initial-capacities)
+allow inline-only deployments to retain a direct reply within the usual Inbox
+budget.
+
+The INFO event `Connector downstream context reported` identifies the dispatch
+and holder epoch. A WARN event `Connector rejected downstream identity` carries
+a bounded reason code. Both include the optional trace ID and omit the opaque
+context. The per-attempt observer counts confirmed admissions (including
+duplicates) in `context_reports` and rejected responses in `identity_rejections`.
+Callback timing includes the binding while the chunk counter covers remote
+content only.
+See [recovery and validation tests](tests/context.rs) and the
+[held dispatch tests](../bcs-dist-connector-store/tests/conformance_dispatch_board.rs).

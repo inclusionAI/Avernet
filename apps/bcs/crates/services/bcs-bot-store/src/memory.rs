@@ -505,6 +505,10 @@ impl BotMetricsSnapshotPort for MemoryBotRepo {
 }
 
 #[cfg(test)]
+#[path = "../tests/unit/reconnect_takeover_memory.rs"]
+mod reconnect_takeover_memory_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

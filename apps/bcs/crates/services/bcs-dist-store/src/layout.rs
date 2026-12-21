@@ -5,6 +5,8 @@
 //! `bcn:v1:cmd:<cluster>:<namespace>:<pool>:p<n>`,
 //! `bcn:v1:<cluster>:<namespace>:<pool>:p<partition>:<owner|held>`,
 //! `bcn:v1:<cluster>:<namespace>:member(s):…`.
+//! The external session directory uses `bcn:v1:directory:<namespace>:external-session:<digest>`
+//! across Cells.
 //!
 //! There is no hash tag (`{…}`) anywhere: a brace in a name would create one, so
 //! every segment rejects `{` and `}`.
@@ -192,6 +194,35 @@ impl KeyLayout {
     /// Durable writer generation shared by the owners of this Cell keyspace.
     pub fn cell_generation(&self) -> String {
         format!("{}:cell-gen", self.namespace_identity())
+    }
+
+    /// All Cells in one namespace use the same binding. Validate the admission
+    /// scope but keep it in the value so a different caller cannot claim a fork.
+    pub(crate) fn external_session(
+        &self,
+        scope: &bcs_dist_model::TaskScope,
+        target: &bcs_dist_model::SessionTarget,
+        external_context_id: &str,
+    ) -> Result<String, StoreError> {
+        segment(&scope.tenant.0)?;
+        segment(&scope.principal.0)?;
+        if target.id().is_empty() || !bcs_dist_model::valid_context_id(external_context_id) {
+            return Err(invalid("external_session_identity"));
+        }
+        let kind = match target {
+            bcs_dist_model::SessionTarget::DirectAgent { .. } => "direct_agent",
+            bcs_dist_model::SessionTarget::Group { .. } => "group",
+        };
+        let digest = crate::identity::digest_fields(&[
+            kind.as_bytes(),
+            target.id().as_bytes(),
+            external_context_id.as_bytes(),
+        ]);
+        Ok(format!(
+            "{}:external-session:{}",
+            self.namespace_identity(),
+            crate::identity::hex_of(&digest)
+        ))
     }
 
     pub fn task_retention(&self, tid: &Tid) -> Result<String, StoreError> {

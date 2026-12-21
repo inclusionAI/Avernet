@@ -14,6 +14,9 @@ from fastapi.testclient import TestClient
 
 from secbaas.community.adapters.web.app import app
 from secbaas.community.adapters.web.routers.paas_service.paas_facade_router import (
+    ExecuteCommandRequest,
+)
+from secbaas.community.adapters.web.routers.paas_service.paas_facade_router import (  # noqa: F401 — route registration side effect
     router as _router,
 )
 from secbaas.community.api.device_manage import (
@@ -344,6 +347,9 @@ class TestExecuteCommandEndpoint:
             paas_device_id="sandbox-abc@42",
             cmd="echo 'Hello World'",
             env=None,
+            timeout_seconds=ExecuteCommandRequest.model_fields[
+                "timeout_seconds"
+            ].default,
         )
 
     def test_execute_command_with_env(self, client, mock_facade):
@@ -373,6 +379,9 @@ class TestExecuteCommandEndpoint:
             paas_device_id="sandbox-abc@42",
             cmd="env",
             env={"KEY": "value", "FOO": "bar"},
+            timeout_seconds=ExecuteCommandRequest.model_fields[
+                "timeout_seconds"
+            ].default,
         )
 
     def test_execute_command_validation_error(self, client):

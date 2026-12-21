@@ -9,6 +9,7 @@
 
 pub mod admission;
 pub mod dispatch;
+pub mod external_session;
 pub mod inbox;
 pub mod output;
 pub mod runtime_safety;

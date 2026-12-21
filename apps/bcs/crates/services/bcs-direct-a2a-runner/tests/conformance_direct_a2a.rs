@@ -14,6 +14,9 @@ fn spec() -> SessionSpec {
     let agent = AgentId("bot".into());
     let config = json!({"agent": agent});
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("session".into()),
         shard: ShardId(0),
@@ -81,7 +84,7 @@ impl Task {
             )
             .unwrap();
         let state = DirectA2aRunner
-            .init_task(&spec, &config, &tid(), 2, TimestampMillis(100))
+            .init_task(&spec, &config, &tid(), &Default::default(), TimestampMillis(100))
             .await
             .unwrap();
         Self { spec, config, state }
@@ -93,7 +96,7 @@ impl Task {
                 &self.spec,
                 &self.config,
                 &tid(),
-                2,
+                &Default::default(),
                 &self.state,
                 &[input],
                 TimestampMillis(100),
@@ -115,7 +118,7 @@ impl Task {
         assert_eq!(call.agent, self.config.agent);
         assert_eq!(call.source.0, "agent");
         assert_eq!(call.did.0, "task.agent.1");
-        assert_eq!(call.downstream_context.as_deref(), Some("session:2"));
+        assert_eq!(call.downstream_context, None);
         assert_eq!(call.request, payload);
         assert_eq!(call.deadline, TimestampMillis(850));
         assert_eq!(d.next_deadlines.len(), 1);
@@ -143,7 +146,7 @@ async fn malformed_chunk_flags_are_rejected_before_show() {
         json!({"append":"true","last_chunk":true}), json!({"append":false,"last_chunk":null})] {
         payload["artifact"] = json!({"artifactId":"a", "parts":[{"text":"hello"}]});
         let result = DirectA2aRunner.reduce_task(
-            &task.spec, &task.config, &tid(), 2, &task.state,
+            &task.spec, &task.config, &tid(), &Default::default(), &task.state,
             &[event(AgentEventKind::Delta, payload)], TimestampMillis(100),
         ).await;
         assert!(matches!(result, Err(RunnerError::InvalidWorkflow { .. })));
@@ -161,7 +164,7 @@ async fn sealed_artifacts_only_accept_one_complete_replacement_per_reattachment(
         }
         for (append, last) in [(true, true), (true, false), (false, false), (false, true)] {
             let result = DirectA2aRunner.reduce_task(
-                &task.spec, &task.config, &tid(), 2, &task.state,
+                &task.spec, &task.config, &tid(), &Default::default(), &task.state,
                 &[chunk("hello", append, last)], TimestampMillis(100),
             ).await;
             if snapshot && !append && last {
@@ -173,7 +176,7 @@ async fn sealed_artifacts_only_accept_one_complete_replacement_per_reattachment(
     }
     task.reduce(chunk("hello", false, true)).await;
     let repeated = DirectA2aRunner.reduce_task(
-        &task.spec, &task.config, &tid(), 2, &task.state,
+        &task.spec, &task.config, &tid(), &Default::default(), &task.state,
         &[chunk("hello", false, true)], TimestampMillis(100),
     ).await;
     assert!(matches!(repeated, Err(RunnerError::InvalidWorkflow { code }) if code == "delta_after_completion"));
@@ -371,7 +374,7 @@ async fn thinking_is_ephemeral_and_tools_have_their_own_output_class() {
 async fn restored_tools_ignore_equal_phases_and_reject_conflicts() {
     async fn rejected(task: &Task, input: RunnerInput, expected: &str) {
         let decision = DirectA2aRunner.reduce_task(
-            &task.spec, &task.config, &tid(), 2, &task.state, &[input], TimestampMillis(100),
+            &task.spec, &task.config, &tid(), &Default::default(), &task.state, &[input], TimestampMillis(100),
         ).await;
         assert!(matches!(decision, Err(RunnerError::InvalidWorkflow { code }) if code == expected));
     }
@@ -467,6 +470,34 @@ fn config_requires_the_selected_agent_to_be_authorized() {
             .is_err()
     );
     assert!(runner.parse_and_validate_config(&json!({"agent":"bot"}), &[], &spec.limits).is_err());
+}
+
+#[tokio::test]
+async fn start_uses_only_the_target_agents_assignment_or_frozen_caller_id() {
+    let mut task = Task::new().await;
+    let mut bindings = std::collections::BTreeMap::from([(AgentId("other".into()), "unrelated".into())]);
+    let start = RunnerInput::Start {
+        tid: tid(), deadline: TimestampMillis(850), payload: Payload::Inline(json!("hello")),
+    };
+    for (mode, caller, expected) in [
+        (ContextMode::DownstreamAssigned, None, None),
+        (ContextMode::DownstreamAssigned, None, Some("remote-a")),
+        (ContextMode::CallerProvided, Some("caller/既有-id"), Some("caller/既有-id")),
+    ] {
+        task.spec.context_mode = mode;
+        task.spec.external_context_id = caller.map(str::to_owned);
+        let decision = DirectA2aRunner.reduce_task(
+            &task.spec, &task.config, &tid(), &bindings, &task.state,
+            std::slice::from_ref(&start), TimestampMillis(100),
+        ).await.unwrap();
+        let [ActionIntent::StartDispatch(call)] = &decision.actions[..] else { panic!() };
+        assert_eq!(call.downstream_context.as_deref(), expected);
+        bindings.insert(task.config.agent.clone(), "remote-a".into());
+    }
+    task.spec.external_context_id = None;
+    assert!(DirectA2aRunner.reduce_task(
+        &task.spec, &task.config, &tid(), &bindings, &task.state, &[start], TimestampMillis(100),
+    ).await.is_err());
 }
 
 #[tokio::test]

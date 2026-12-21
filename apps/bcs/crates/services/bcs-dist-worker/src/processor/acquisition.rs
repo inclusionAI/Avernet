@@ -4,7 +4,6 @@ use crate::runtime::AcquisitionStage;
 use bcs_service_api::types::dist_runtime::RuntimeError;
 impl WorkerProcessor {
     pub(super) async fn diagnose_acquisition(&self) -> Result<(), RuntimeError> {
-        let Ok(_tick) = self.runtime.tick_guard.try_lock() else { return Ok(()); };
         let failed = {
             let mut state = self.runtime.state()?;
             if !self.runtime.ready_locked(&state) {
@@ -22,24 +21,22 @@ impl WorkerProcessor {
                         .filter(|(sid, _)| after.is_some_and(|after| *sid <= after)),
                 )
                 .find_map(|(sid, a)| match &a.stage {
-                    AcquisitionStage::Diagnostic { code }
-                        if state.shards.get(&a.claim.shard) == Some(&a.claim) =>
+                    AcquisitionStage::Diagnostic { .. }
+                        if state.shards.get(&a.claim.shard) == Some(&a.claim)
+                            && a.retry_at <= tokio::time::Instant::now() =>
                     {
-                        Some((sid.clone(), a.claim.clone(), code.clone()))
+                        Some((sid.clone(), a.claim.clone()))
                     }
                     _ => None,
                 });
-            if let Some((sid, _, _)) = &failed {
+            if let Some((sid, _)) = &failed {
                 state.acquisition_cursor = Some(sid.clone());
             }
             failed
         };
-        let Some((sid, claim, code)) = failed else {
+        let Some((sid, claim)) = failed else {
             return Ok(());
         };
-        let Some(_scan_visit) = self.runtime.begin_session_scan()? else {
-            return Ok(());
-        };
-        self.runtime.defer_bad_acquisition(&sid, &claim, &code).await
+        self.runtime.diagnose_pending(&sid, &claim).await
     }
 }

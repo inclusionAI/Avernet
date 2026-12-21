@@ -37,6 +37,7 @@ async fn bot_connect_rejects_provider_delivery_before_streaming_registration() {
         BotDispatchOutcome::BotConnect {
             registered: false,
             bot_uuid: Some(ref bot_uuid),
+            connection_identity: _,
         } if bot_uuid == "bot-provider"
     ));
 

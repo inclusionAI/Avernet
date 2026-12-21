@@ -9,6 +9,7 @@
 
 pub mod json;
 pub mod document;
+pub mod expiry;
 pub mod lease;
 pub mod kv;
 pub mod stream;
@@ -17,6 +18,7 @@ pub mod zset;
 use bcs_store_api::*;
 
 pub fn store_plugin_contract_tests<P: StorePlugin + ?Sized>(p: &P) {
+    assert_eq!(p.supports(StoreCapability::FixedExpiry), p.fixed_expiry().is_some());
     for (extension, base) in [
         (StoreCapability::ConditionalKv, StoreCapability::VersionedKv),
         (

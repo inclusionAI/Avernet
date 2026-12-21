@@ -11,6 +11,7 @@ pub fn initial() -> A2aRunRecord {
         interface: A2aInterface { url: "https://example.org/agent".into(), tenant: None, protocol_version: "1.0".into(),
             binding: A2aBinding::JsonRpc, update_mode: A2aUpdateMode::Stream },
         extensions: vec![], remote_task_id: None, context_id: None,
+        context_mode: Default::default(), session_bound: false,
         state: A2aRunState::Submitting, deadline_ms: 121000 }
 }
 

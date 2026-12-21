@@ -55,9 +55,17 @@ impl DistGatewayCoreService for DistGatewayCore {
         scope: &TaskScope,
         sid: &Sid,
     ) -> Result<SessionTarget, DistGatewayCoreError> {
+        Ok(self.session_binding(scope, sid).await?.0)
+    }
+
+    async fn session_binding(
+        &self,
+        scope: &TaskScope,
+        sid: &Sid,
+    ) -> Result<(SessionTarget, Option<String>), DistGatewayCoreError> {
         // Another scope's session is reported as absent, like its tasks.
         match self.sessions.get_spec(sid).await.map_err(read_error)? {
-            Some(spec) if &spec.scope == scope => Ok(spec.target),
+            Some(spec) if &spec.scope == scope && spec.valid_binding() => Ok((spec.target, spec.external_context_id)),
             _ => Err(DistGatewayCoreError::NotFound),
         }
     }

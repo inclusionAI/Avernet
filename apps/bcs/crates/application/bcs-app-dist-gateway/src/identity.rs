@@ -41,6 +41,19 @@ pub(crate) fn session_id(
 ) -> Sid {
     let namespace = match target { SessionTarget::Group { .. } => "sid", SessionTarget::DirectAgent { .. } => "direct_sid" };
     let digest = hash(&[namespace, &scope.tenant.0, &scope.principal.0, target.id(), &message.0]);
+    routed_id(digest, shards, prefix)
+}
+
+pub(crate) fn caller_sid(target: &SessionTarget, external: &str, now: TimestampMillis, shards: u32, cell: &str) -> Sid {
+    let namespace = match target {
+        SessionTarget::DirectAgent { .. } => "external_direct_sid",
+        SessionTarget::Group { .. } => "external_group_sid",
+    };
+    let digest = hash(&[namespace, target.id(), external, &now.0.to_string()]);
+    routed_id(digest, shards, Some(cell))
+}
+
+fn routed_id(digest: [u8; 32], shards: u32, prefix: Option<&str>) -> Sid {
     let mut head = [0u8; 8];
     head.copy_from_slice(&digest[..8]);
     // The modulus is below the shard count, so the narrowing is lossless.

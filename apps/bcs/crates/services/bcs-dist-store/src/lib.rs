@@ -11,6 +11,7 @@
 //! - [`identity`]: stable digests for ids and content.
 //! - [`codec`]: stored shapes of `admit`, `inbox`, `wake`, `spec`, `task` and `ev`.
 //! - [`inbox`]: the `InboxProducerPort` provider (admission write order).
+//! - [`external_session`]: shared Gateway bindings across Cells.
 //! - [`command`]: command-stream partitions shared by the Worker and Connectors.
 
 pub mod archive;
@@ -21,6 +22,8 @@ pub mod command;
 pub mod dispatch;
 pub mod error;
 pub mod evidence;
+mod expiry;
+pub mod external_session;
 pub mod identity;
 pub mod inbox;
 pub mod layout;

@@ -67,6 +67,7 @@ class OpenClawChatAdapter(ChatService):
         auth: AuthContext | None = None,
         *,
         on_ack: ChatAckCallback | None = None,
+        strict_approval_binding: bool = False,
     ) -> AsyncIterator[EventFrame]:
         """Stream chat events as EventFrames.
 
@@ -122,7 +123,9 @@ class OpenClawChatAdapter(ChatService):
         )
 
         try:
-            ack_options = {"on_ack": on_ack} if on_ack is not None else {}
+            ack_options: dict[str, Any] = {"on_ack": on_ack} if on_ack is not None else {}
+            if strict_approval_binding:
+                ack_options["strict_approval_binding"] = True
             upstream = self._port.chat_stream(
                 session_key=session_key,
                 message=request.query,

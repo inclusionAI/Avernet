@@ -29,6 +29,10 @@ impl StoredOutput {
 }
 
 impl StoreTaskFeed {
+    pub(super) async fn ensure_output_expiry(&self, sid: &Sid, key: &str) -> Result<(), StoreError> {
+        let deadline = self.deadlines.get(sid, &self.layout, self.stores.documents.as_ref()).await?;
+        crate::expiry::stream(self.stores.streams.as_ref(), key, deadline, bcs_store_api::StreamAccess::Read).await
+    }
     pub(super) async fn io<T>(
         &self,
         future: impl Future<Output = Result<T, StoreError>>,
@@ -59,15 +63,17 @@ impl StoreTaskFeed {
     }
     pub(super) async fn write<T: Serialize>(
         &self,
+        sid: &Sid,
         key: &str,
         expected: Option<Version>,
         value: &T,
         operation: &str,
     ) -> Result<bool, StoreError> {
-        Ok(self.write_version(key, expected, value, operation).await?.is_some())
+        Ok(self.write_version(sid, key, expected, value, operation).await?.is_some())
     }
     pub(super) async fn write_version<T: Serialize>(
         &self,
+        sid: &Sid,
         key: &str,
         expected: Option<Version>,
         value: &T,
@@ -75,6 +81,7 @@ impl StoreTaskFeed {
     ) -> Result<Option<Version>, StoreError> {
         bounded_bytes(value, 1024 * 1024)?;
         let value = encode_json(value)?;
+        let deadline = self.deadlines.get(sid, &self.layout, self.stores.documents.as_ref()).await?;
         let outcome = tokio::time::timeout(self.config.io_timeout, async {
             match expected {
                 Some(version) => {
@@ -83,7 +90,7 @@ impl StoreTaskFeed {
                         .replace_document(key, version, &value)
                         .await
                 }
-                None => self.stores.documents.create_document(key, &value).await,
+                None => crate::expiry::create(self.stores.documents.as_ref(), key, &value, deadline).await,
             }
         })
         .await
@@ -102,6 +109,29 @@ impl StoreTaskFeed {
         let task = self.read::<TaskSnapshot>(&self.layout.task(tid)?).await?;
         match task {
             Some(task) if task.value.scope == *scope && task.value.tid == *tid => Ok(Some(task)),
+            Some(_) => Err(invalid("task_scope")),
+            None => Ok(None),
+        }
+    }
+    /// The task with its admission-time `ev(sid)` baseline; see [`AdmittedTask`].
+    pub(super) async fn task_with_baseline(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<(Versioned<TaskSnapshot>, Option<EventId>)>, StoreError> {
+        #[derive(Deserialize)]
+        struct Baselined {
+            #[serde(flatten)]
+            snapshot: TaskSnapshot,
+            #[serde(default)]
+            output_baseline: Option<EventId>,
+        }
+        let row = self.read::<Baselined>(&self.layout.task(tid)?).await?;
+        match row {
+            Some(row) if row.value.snapshot.scope == *scope && row.value.snapshot.tid == *tid => Ok(Some((
+                Versioned { version: row.version, value: row.value.snapshot },
+                row.value.output_baseline,
+            ))),
             Some(_) => Err(invalid("task_scope")),
             None => Ok(None),
         }
@@ -130,7 +160,7 @@ impl StoreTaskFeed {
     ) -> Result<(), StoreError> {
         let key = self.layout.effect_completion(effect)?;
         let receipt = StoredCompletion { proof: completion.clone(), terminal_batch_hops };
-        match self.write(&key, None, &receipt, &key).await {
+        match self.write(&effect.sid, &key, None, &receipt, &key).await {
             Ok(true) => Ok(()),
             outcome => match self.completion(effect).await {
                 Ok(Some(stored)) if stored == *completion => Ok(()),
@@ -194,6 +224,34 @@ impl StoreTaskFeed {
             .map(|stored| stored.event)
             .collect())
     }
+    fn page_count(&self) -> Result<NonZeroU32, StoreError> {
+        // The plugin takes a count, not a byte limit. Use the maximum admitted
+        // wire event size to bound even its returned page before deserialization.
+        let count = self
+            .config
+            .page_entries
+            .min((self.config.page_bytes / MAX_ENTRY_BYTES).max(1) as u32);
+        NonZeroU32::new(count).ok_or_else(|| invalid("output_page_count"))
+    }
+    pub(super) async fn follow_page(
+        &self,
+        key: &str,
+        after: Option<EventId>,
+    ) -> Result<Vec<OutputEvent>, StoreError> {
+        let count = self.page_count()?;
+        let streams = [StreamRead { key: key.to_owned(), after: after.map(stream_id) }];
+        let options = ReadOptions { max_entries: count, block: Some(self.config.follow_block) };
+        let batches = self.io(async {
+            self.stores.streams.read(&streams, options).await
+                .map_err(|error| crate::error::from_read(&error))
+        }).await?;
+        let [batch]: [StreamBatch; 1] = batches.try_into().map_err(|_| invalid("output_stream_batch"))?;
+        if batch.key != key {
+            return Err(invalid("output_stream_key"));
+        }
+        Ok(self.decode_page(key, batch.page, count, after, None).await?
+            .into_iter().map(|stored| stored.event).collect())
+    }
     pub(super) async fn stored_page(
         &self,
         key: &str,
@@ -201,12 +259,7 @@ impl StoreTaskFeed {
         through: impl Into<Option<EventId>>,
     ) -> Result<Vec<StoredOutput>, StoreError> {
         let through = through.into();
-        // The plugin takes a count, not a byte limit. Use the maximum admitted
-        // wire event size to bound even its returned page before deserialization.
-        let count = self
-            .config
-            .page_entries
-            .min((self.config.page_bytes / MAX_ENTRY_BYTES).max(1) as u32);
+        let count = self.page_count()?;
         let page = self
             .io(async {
                 self.stores
@@ -217,19 +270,29 @@ impl StoreTaskFeed {
                             .map(|id| Bound::Excluded(stream_id(id)))
                             .unwrap_or(Bound::Unbounded),
                         through.map(|id| Bound::Included(stream_id(id))).unwrap_or(Bound::Unbounded),
-                        NonZeroU32::new(count).ok_or_else(|| invalid("output_page_count"))?,
+                        count,
                         false,
                     )
                     .await
                     .map_err(|e| crate::error::from_read(&e))
             })
             .await?;
-        if page.entries.len() > count as usize {
+        self.decode_page(key, page, count, after, through).await
+    }
+    async fn decode_page(
+        &self,
+        key: &str,
+        page: StreamPage,
+        count: NonZeroU32,
+        after: Option<EventId>,
+        through: Option<EventId>,
+    ) -> Result<Vec<StoredOutput>, StoreError> {
+        if page.entries.len() > count.get() as usize {
             return Err(invalid("output_page_count"));
         }
         let mut bytes = 0usize;
         let mut previous = after;
-        page.entries
+        let rows = page.entries
             .into_iter()
             .map(|entry| {
                 let (stored, size) = StoredOutput::decode(&entry)?;
@@ -242,7 +305,13 @@ impl StoreTaskFeed {
                 previous = Some(id);
                 Ok(stored)
             })
-            .collect()
+            .collect::<Result<Vec<_>, StoreError>>()?;
+        if let Some(row) = rows.first() {
+            let sid = &row.effect.sid;
+            if self.layout.ev(sid)? != key { return Err(invalid("output_stream_scope")); }
+            self.ensure_output_expiry(sid, key).await?;
+        }
+        Ok(rows)
     }
 }
 

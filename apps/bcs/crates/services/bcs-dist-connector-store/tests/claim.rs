@@ -347,6 +347,27 @@ async fn held_in_lists_the_partition_index() {
     assert!(q.held_in(&pool(), 1, limit).await.is_err(), "one partition only");
 }
 
+#[tokio::test]
+async fn expired_held_members_are_batched_and_cleanup_failure_preserves_live_results() {
+    use bcs_store_api::zset::{ZAddMode, ZSetEntry, ZSetStorePlugin};
+    let store = store();
+    let queue = queue(&store);
+    let key = layout().partition_held(&pool(), 0).unwrap();
+    let mut entries: Vec<_> = (0..257).map(|index| ZSetEntry {
+        member: format!("{NOW}/expired-{index}"),
+        score: f64::from(index),
+    }).collect();
+    entries.push(ZSetEntry { member: format!("0/{}", did().0), score: 300.0 });
+    store.model.add(&key, &entries, ZAddMode::InsertOnly).await.unwrap();
+    let limit = std::num::NonZeroU32::new(512).unwrap();
+    store.fail_write(1);
+    assert_eq!(queue.held_in(&pool(), 0, limit).await.unwrap(), vec![did()]);
+    assert_eq!(store.count("zset.remove"), 1);
+    assert_eq!(queue.held_in(&pool(), 0, limit).await.unwrap(), vec![did()]);
+    assert_eq!(store.count("zset.remove"), 4);
+    assert_eq!(held_members(&store).await, [did().0]);
+}
+
 /// A claim made as the owner of the call's partition.
 fn owner_claim(me: &Instance, proof: &bcs_service_api::port::repo::distributed::ownership::ShardClaim) -> DispatchClaimRequest {
     DispatchClaimRequest {

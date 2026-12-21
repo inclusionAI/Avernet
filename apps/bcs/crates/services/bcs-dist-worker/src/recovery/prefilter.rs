@@ -31,80 +31,26 @@ impl WorkerRuntime {
                 .min(i64::MAX as u128) as i64,
         )
     }
-    pub(super) fn probe_eligible(
+    pub(super) async fn acquire_woken(
         &self,
-        sid: &Sid,
-        claim: &ShardClaim,
+        hint: &flight::Hint,
     ) -> Result<bool, RuntimeError> {
-        let state = self.state()?;
-        Ok(sid.shard() == Ok(claim.shard)
-            && self.ready_locked(&state)
-            && state.shards.get(&claim.shard) == Some(claim)
-            && !state.acquisitions.contains_key(sid)
-            && !state
-                .retries
-                .get(sid)
-                .is_some_and(|(c, at)| c == claim && *at > Instant::now()))
-    }
-    /// The processor may evict a clean waiter ONLY on `true`. Do not use a
-    /// queue entry, lack of quota or an unknown read as eviction evidence.
-    pub(crate) async fn acquire_woken(
-        &self,
-        shard: ShardId,
-        sid: &Sid,
-    ) -> Result<bool, RuntimeError> {
-        let claim = {
-            let state = self.state()?;
-            if state.sessions.contains_key(sid) {
-                return Ok(false);
-            }
-            state.shards.get(&shard).cloned()
-        };
-        let Some(claim) = claim else { return Ok(false) };
-        if !self.probe_eligible(sid, &claim)? {
+        let slot = self.cold_slots.clone().acquire_owned().await
+            .map_err(|_| err("cold_wake_closed"))?;
+        let Some(visit) = self.begin_visit(&hint.sid, &hint.claim, VisitKind::Wake)? else {
             return Ok(false);
+        };
+        let Some(permit) = self.begin_session_visit(Some(slot))? else {
+            self.retry_later(&visit, RetryReason::Budget, self.config.check_interval)?;
+            return Ok(false);
+        };
+        tracing::debug!(wake_to_probe_ms=hint.received.elapsed().as_millis() as u64,
+            "Worker cold wake probe");
+        let full = self.reconcile_sid(&visit, &permit).await?;
+        if full {
+            self.request_space(&visit)?;
         }
-        // A coordination sweep holds the guard across many bounded RPCs. Never
-        // queue the processor's hot turns behind it. Duplicate stream hints
-        // must not postpone an existing retry, including diagnostic backoff.
-        let Ok(_guard) = self.tick_guard.try_lock() else {
-            let mut state = self.state()?;
-            if self.ready_locked(&state)
-                && state.shards.get(&shard) == Some(&claim)
-                && !state.sessions.contains_key(sid)
-                && !state.acquisitions.contains_key(sid)
-                && state.retries.len() < self.config.max_active_sessions
-            {
-                state
-                    .retries
-                    .entry(sid.clone())
-                    .or_insert_with(|| (claim, Instant::now() + self.config.check_interval));
-            }
-            return Ok(false);
-        };
-        let Some(permit) = self.begin_session_scan()? else {
-            self.retry_later(sid, &claim, self.config.check_interval)?;
-            return Ok(false);
-        };
-        match self.reconcile_sid(sid, &claim, &permit).await {
-            // Individual store failures already have a bounded retry or an exact
-            // in-flight acquisition. They must not fail the scheduler's turn.
-            Err(e)
-                if matches!(
-                    e.code.as_str(),
-                    "session_acquire_unknown"
-                        | "store_outcome_unknown"
-                        | "store_not_applied"
-                        | "store_invalid"
-                        | "store_format"
-                        | "pending_session_spec_missing"
-                ) =>
-            {
-                tracing::warn!(sid=%sid.0, code=%e.code, "cold wake deferred");
-                Ok(false)
-            }
-            result => result,
-        }
+        Ok(full)
     }
     async fn probe(
         &self,
@@ -201,20 +147,24 @@ impl WorkerRuntime {
         }
         Ok(Probe::Quiet(deadline))
     }
-    /// Caller holds the tick guard and one shared session/IO grant for the
-    /// entire visit (prefilter and any subsequent acquisition).
     pub(super) async fn reconcile_sid(
         &self,
-        sid: &Sid,
-        claim: &ShardClaim,
+        visit: &Visit<'_>,
         permit: &ScanVisit,
     ) -> Result<bool, RuntimeError> {
-        if !self.probe_eligible(sid, claim)? {
-            return Ok(false);
-        }
+        let sid = &visit.sid;
+        let claim = &visit.claim;
         let resident = {
-            let mut state = self.state()?;
-            state.retries.remove(sid);
+            let mut state = visit.state()?;
+            if !self.ready_locked(&state) || state.shards.get(&claim.shard) != Some(claim)
+                || state.cooling(sid, claim)
+            {
+                return Ok(false);
+            }
+            if let Some(retry) = state.retries.remove(sid) {
+                tracing::debug!(reason=?retry.reason, wait_ms=retry.since.elapsed().as_millis() as u64,
+                    "Worker Session retry started");
+            }
             state.recovery_timers.remove(sid);
             state.sessions.contains_key(sid)
         };
@@ -223,23 +173,20 @@ impl WorkerRuntime {
             Err(error) => {
                 tracing::warn!(sid=%sid.0, code=%error.code, "recovery prefilter deferred");
                 if matches!(error.code.as_str(), "store_invalid" | "store_format") {
-                    self.retry_later(
-                        sid,
-                        claim,
-                        self.config.check_interval.max(Duration::from_secs(30)),
-                    )?;
-                    return Err(error); // report corruption, without sealing or allocating a Slot
+                    self.retry_later(visit, RetryReason::Diagnostic, self.config.check_interval.max(Duration::from_secs(30)))?;
+                    return Err(error);
                 }
-                self.retry_later(sid, claim, self.config.check_interval)?;
+                self.retry_later(visit, RetryReason::Store, self.config.check_interval)?;
                 return Ok(false);
             }
         };
         {
-            let mut state = self.state()?;
+            let mut state = visit.state()?;
             if !self.ready_locked(&state)
                 || state.shards.get(&claim.shard) != Some(claim)
                 || state.acquisitions.contains_key(sid)
                 || state.sessions.contains_key(sid) != resident
+                || state.cooling(sid, claim)
             {
                 return Ok(false);
             }
@@ -266,8 +213,7 @@ impl WorkerRuntime {
                 return Ok(matches!(probe, Probe::Work));
             }
         }
-        self.acquire_session(sid, claim, permit).await?;
-        Ok(false)
+        self.activate(visit, permit, matches!(probe, Probe::Work)).await
     }
 }
 

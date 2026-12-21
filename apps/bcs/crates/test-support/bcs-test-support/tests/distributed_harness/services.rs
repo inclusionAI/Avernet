@@ -45,7 +45,7 @@ async fn runner_harness_detects_nondeterministic_decisions() -> ContractResult {
         spec: &spec,
         config: &workflow,
         tid: &input().tid,
-        downstream_generation: 0,
+        downstream_contexts: &Default::default(),
         now: TimestampMillis(500),
     };
     let inputs = vec![RunnerInput::Start {
@@ -102,6 +102,7 @@ async fn gateway_core_harness_checks_duplicate_receipt() -> ContractResult {
         received_at: None,
         input: input(),
         create_session: Some(FrozenSessionProposal {
+            external_session: None,
             target: spec().target,
             mode_envelope: spec().mode_envelope,
             authorized_agents: spec().authorized_agents,
@@ -171,6 +172,7 @@ async fn gateway_harness_checks_idempotency_task_identity_and_access_denial() ->
         caller: CallerContext::Public,
     };
     let request = SubmitInput {
+        external_session: None,
         target: spec().target,
         message_id: RequestId("request-a".into()),
         session: Some(owner().sid),
@@ -348,6 +350,7 @@ async fn agent_harness_keeps_uncertain_send_and_cancel_distinct_from_failure() -
 async fn directory_harness_checks_frozen_configuration() -> ContractResult {
     let spec = spec();
     let frozen = FrozenSessionProposal {
+        external_session: None,
         target: spec.target.clone(),
         mode_envelope: spec.mode_envelope,
         authorized_agents: spec.authorized_agents,

@@ -84,6 +84,6 @@ async fn custom_binding_is_available_only_to_the_connector() {
     };
     let SendOutcome::Accepted { remote, .. } = connector.start(&agent, request).await else { panic!("expected Task") };
     assert_eq!(remote.task_id, "remote-1");
-    assert_eq!(connector.cancel(&agent, &remote, RequestId("abort".into())).await, CancelOutcome::ConfirmedCanceled);
+    assert_eq!(connector.cancel(&agent, &remote, RequestId("abort".into())).await, CancelOutcome::ConfirmedCanceled { remote });
     assert_eq!(*fixture.agent.cancels.lock().unwrap(), ["remote-1"]);
 }

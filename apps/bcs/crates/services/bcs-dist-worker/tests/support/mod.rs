@@ -21,7 +21,24 @@ use std::{
     time::Duration,
 };
 #[derive(Default)]
+pub struct PauseOnce {
+    pub sid: Mutex<Option<Sid>>,
+    pub entered: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
+}
+impl PauseOnce {
+    pub async fn pause(&self, sid: &Sid) {
+        let paused = self.sid.lock().unwrap().take_if(|selected| selected == sid).is_some();
+        if paused {
+            self.entered.notify_one();
+            self.resume.notified().await;
+        }
+    }
+}
+
+#[derive(Default)]
 pub struct FeedData {
+    pub pause_probe: PauseOnce,
     pub watched: Mutex<Vec<Sid>>,
     pub pending: Mutex<Vec<Sid>>,
     pub empty: Mutex<std::collections::BTreeSet<Sid>>,
@@ -90,7 +107,9 @@ impl InboxConsumerPort for Inbox {
         if self.0.unknown_probe.load(Ordering::SeqCst) {
             return Err(StoreError::OutcomeUnknown { operation_id: "prefilter_read".into() });
         }
-        Ok(!self.0.empty.lock().unwrap().contains(sid) && self.0.pending.lock().unwrap().contains(sid))
+        let found = !self.0.empty.lock().unwrap().contains(sid) && self.0.pending.lock().unwrap().contains(sid);
+        self.0.pause_probe.pause(sid).await;
+        Ok(found)
     }
     async fn confirm_committed(
         &self,
@@ -127,6 +146,7 @@ impl InboxConsumerPort for Inbox {
 }
 #[derive(Default)]
 pub struct Scheduling {
+    pub pause_observe: PauseOnce,
     pub settled: Mutex<Option<SettledHead>>,
     pub observed: Mutex<Vec<SessionOwnership>>,
     pub unknown: AtomicBool,
@@ -148,6 +168,7 @@ impl InboxSchedulingPort for Scheduling {
             return Ok(ScheduleObservation::Fenced);
         }
         self.observed.lock().unwrap().push(owner.clone());
+        self.pause_observe.pause(&owner.sid).await;
         Ok(ScheduleObservation::Observed(ScheduleToken {
             sid: owner.sid.clone(),
             owner_epoch: owner.owner.epoch,
@@ -170,6 +191,8 @@ impl InboxSchedulingPort for Scheduling {
     }
 }
 pub struct Sessions {
+    pub pause_acquire: PauseOnce,
+    pub pause_spec: PauseOnce,
     inner: Arc<CoordinationStore>,
     pub released: Mutex<Vec<SessionOwnership>>,
     pub release_unavailable: AtomicBool,
@@ -212,6 +235,7 @@ impl SessionStorePort for Sessions {
                 code: "spec_unavailable".into(),
             });
         }
+        self.pause_spec.pause(sid).await;
         self.inner.get_spec(sid).await
     }
     async fn acquire(
@@ -232,7 +256,9 @@ impl SessionStorePort for Sessions {
                 }
             });
         }
-        self.inner.acquire(sid, claim, initial).await
+        let outcome = self.inner.acquire(sid, claim, initial).await;
+        self.pause_acquire.pause(sid).await;
+        outcome
     }
     async fn handoff_session(
         &self,
@@ -392,6 +418,8 @@ impl World {
         Self {
             model,
             sessions: Arc::new(Sessions {
+                pause_acquire: Default::default(),
+                pause_spec: Default::default(),
                 inner: store.clone(),
                 released: Mutex::default(),
                 release_unavailable: AtomicBool::new(false),
@@ -451,6 +479,9 @@ impl World {
     }
     pub async fn pending(&self, sid: &Sid) {
         let spec = SessionSpec {
+            context_mode: ContextMode::DownstreamAssigned,
+            external_context_id: None,
+            expires_at_ms: TimestampMillis(0),
             schema_version: 1,
             sid: sid.clone(),
             shard: KeyLayout::shard_of(sid).unwrap(),
@@ -517,7 +548,7 @@ pub fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: Default::default(),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: Default::default(),

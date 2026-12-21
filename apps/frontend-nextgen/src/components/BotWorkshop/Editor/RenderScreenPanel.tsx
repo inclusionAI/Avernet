@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -35,8 +36,20 @@ export function RenderScreenPanel({
     setCdnUrl('');
   };
   const save = async () => {
-    await onSave({ name: name.trim(), cdnUrl: cdnUrl.trim() }, editing?.id);
-    close();
+    // 资源面板保存打点（perf-rum-ledger-completion，台账"副屏 新建/保存 ≤2s"）。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('save_resource_side_panel', {});
+    try {
+      await onSave({ name: name.trim(), cdnUrl: cdnUrl.trim() }, editing?.id);
+      if (perfOp) {
+        perf.markFirstFeedback(perfOp);
+        perf.actionEnd(perfOp, 'success');
+      }
+      close();
+    } catch (cause) {
+      if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
+      throw cause;
+    }
   };
   return (
     <div className="flex min-h-full flex-col bg-card">

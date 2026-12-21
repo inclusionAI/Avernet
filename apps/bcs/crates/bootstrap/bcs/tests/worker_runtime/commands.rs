@@ -42,6 +42,9 @@ impl Host {
             "direct_listen" => Ok(json!(super::direct::listen(
                 self, field(&request, "agent_url")?, field(&request, "registry_yaml")?,
             ).await?)),
+            "direct_external_submit" => super::direct::submit_external(
+                self, field(&request, "agent")?, field(&request, "context")?, field(&request, "text")?,
+            ).await,
             "advance_connector_store_clock" => {
                 let millis = request["millis"].as_i64().filter(|ms| *ms >= 0)
                     .ok_or_else(|| anyhow::anyhow!("expected nonnegative millis"))?;
@@ -58,6 +61,22 @@ impl Host {
             }
             "drain_connector" => super::direct::drain_connector(self).await,
             "gateway_listen" => Ok(json!(self.gateway_listen().await?)),
+            "gateway_follow_stats" => {
+                let stats = self.gateway_followers.take_stats();
+                Ok(json!({
+                    "active": stats.active, "rejected": stats.rejected, "empty": stats.empty,
+                    "pages": stats.pages, "entries": stats.entries, "failures": stats.failures,
+                    "cancelled": stats.cancelled, "gaps": stats.gaps,
+                }))
+            }
+            "trace_gateway_reads" => {
+                let key = self.layout.ev(&Sid(field(&request, "sid")?.into()))?;
+                let start = request["start"].as_bool().unwrap_or(false);
+                self.model.measure_io.store(start, Ordering::Relaxed);
+                let trace = std::mem::take(&mut *self.model.store_operations.lock().unwrap());
+                let suffix = format!("|r|stream.read|{key}");
+                Ok(json!(trace.iter().filter(|row| row.ends_with(&suffix)).count()))
+            }
             "admit" => {
                 let sid = Sid(field(&request, "sid")?.into());
                 let tid = Tid(field(&request, "tid")?.into());
@@ -81,6 +100,7 @@ impl Host {
                             },
                         },
                         create_session: Some(FrozenSessionProposal {
+                            external_session: None,
                             target: spec.target,
                             mode_envelope: spec.mode_envelope,
                             authorized_agents: spec.authorized_agents,

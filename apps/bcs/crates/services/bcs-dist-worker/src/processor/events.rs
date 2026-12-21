@@ -53,6 +53,7 @@ impl WorkerProcessor {
                     .deadlines
                     .iter()
                     .map(|d| d.at.0)
+                    .chain(Some(slot.spec.expires_at_ms.0).filter(|at| *at != 0))
                     .min()?;
                 Duration::from_millis(due.saturating_sub(wall.0).max(0) as u64)
             } else {
@@ -79,17 +80,14 @@ impl WorkerProcessor {
         let now = Instant::now();
         state.deferred.retain(|sid, (shard, at)| {
             if *at <= now {
-                signals.push((*shard, sid.clone()));
+                signals.push((*shard, sid.clone(), now));
                 false
             } else {
                 true
             }
         });
         let mut failure = None;
-        let mut cold = None;
-        // Mark hot SIDs first. A backlog of obsolete cold hints must not keep
-        // ready local Sessions behind remote acquisition or prefilter calls.
-        for (shard, sid) in signals {
+        for (shard, sid, received) in signals {
             if let Some(slot) = state.slots.get_mut(&sid) {
                 if !slot.releasing {
                     slot.waiting = false;
@@ -100,23 +98,21 @@ impl WorkerProcessor {
                         .deferred
                         .insert(sid, (shard, now + self.config.retry_delay));
                 }
-            } else if cold.is_none() {
-                cold = Some((shard, sid));
-            } else if state.deferred.len() < self.config.max_sessions {
-                state.deferred.insert(sid, (shard, now));
+            } else {
+                self.runtime.enqueue_cold(shard, sid, received)?;
             }
         }
         self.refresh_slots(&mut state)?;
         let wall = (self.ports.now)();
         for slot in state.slots.values_mut() {
             if slot.waiting
-                && slot
+                && (slot.expired(wall) || slot
                     .acquired
                     .envelope
                     .checkpoint
                     .deadlines
                     .iter()
-                    .any(|d| d.at <= wall)
+                    .any(|d| d.at <= wall))
             {
                 slot.waiting = false;
             }
@@ -147,7 +143,7 @@ impl WorkerProcessor {
             let Some(slot) = state.slots.get_mut(sid) else {
                 continue;
             };
-            if slot.idle() && slot.input.is_none() && !slot.reader_paused && !slot.round_started {
+            if !slot.expired(wall) && slot.idle() && slot.input.is_none() && !slot.reader_paused && !slot.round_started {
                 let owner = slot.acquired.ownership.clone();
                 match self.read_targeted(sid, slot).await {
                     Ok(()) => {}
@@ -180,35 +176,18 @@ impl WorkerProcessor {
             }
         }
         drop(turns);
-        // At most one remote discovery visit per turn, after hot work. The
-        // recovery loop owns retries when its scan permit or guard is busy.
-        if let Some((shard, sid)) = cold {
-            match self.runtime.acquire_woken(shard, &sid).await {
-                Ok(false) => {}
-                Ok(true) => {
-                    // Only a confirmed actionable SID may displace a waiter.
-                    // Eviction must first publish its recovery timer, using a
-                    // fresh schedule token; a conflicting admit wins a recheck.
-                    if let Some(slot) = state
-                        .slots
-                        .values_mut()
-                        .find(|s| s.waiting && s.idle() && s.input.is_none() && !s.round_started)
-                    {
-                        slot.waiting = false;
-                        if let Err(e) = self.settle(slot).await {
-                            slot.retry_at = Instant::now() + self.config.retry_delay;
-                            failure.get_or_insert(e);
-                        }
-                    }
-                    if state.deferred.len() < self.config.max_sessions {
-                        state
-                            .deferred
-                            .insert(sid, (shard, now + self.config.retry_delay));
-                    }
+        if let Some((shard, sid)) = self.runtime.take_pressure()? {
+            if let Some(slot) = state.slots.values_mut()
+                .find(|slot| slot.waiting && slot.idle() && slot.input.is_none() && !slot.round_started)
+            {
+                slot.waiting = false;
+                if let Err(error) = self.settle(slot).await {
+                    slot.retry_at = Instant::now() + self.config.retry_delay;
+                    failure.get_or_insert(error);
                 }
-                Err(e) => {
-                    failure.get_or_insert(e);
-                }
+            }
+            if state.deferred.len() < self.config.max_sessions {
+                state.deferred.insert(sid, (shard, Instant::now() + self.config.retry_delay));
             }
         }
         self.refresh_slots(&mut state)?;

@@ -28,6 +28,8 @@ pub(crate) enum Phase {
     Releasing,
 }
 pub(crate) struct Session {
+    pub spec: Arc<SessionSpec>,
+    pub spec_load: std::time::Duration,
     pub acquired: AcquiredSession,
     pub phase: Phase,
     pub pending_effects: u64,
@@ -54,8 +56,11 @@ pub(crate) enum AcquisitionStage {
 }
 #[derive(Clone)]
 pub(crate) struct Acquisition {
+    pub spec: Arc<SessionSpec>,
+    pub spec_load: std::time::Duration,
     pub claim: ShardClaim,
     pub stage: AcquisitionStage,
+    pub started: Instant,
     pub retry_at: Instant,
 }
 #[derive(Clone)]
@@ -83,8 +88,9 @@ pub(crate) struct State {
     pub sessions: BTreeMap<Sid, Session>,
     pub scans: BTreeMap<ShardId, Scan>,
     pub acquisitions: BTreeMap<Sid, Acquisition>,
+    pub cold: crate::recovery::ColdState,
     pub recovery_timers: BTreeMap<Sid, (ShardClaim, TimestampMillis)>,
-    pub retries: BTreeMap<Sid, (ShardClaim, Instant)>,
+    pub retries: BTreeMap<Sid, crate::recovery::Retry>,
     pub priority_shards: VecDeque<ShardId>,
     pub priority_turn: bool,
     pub recovery_cursor: Option<ShardId>,
@@ -128,6 +134,9 @@ pub struct WorkerRuntime {
     pub(crate) initialize: Arc<CheckpointInitializer>,
     pub(crate) state: Mutex<State>,
     pub(crate) timer_changed: tokio::sync::Notify,
+    pub(crate) cold_ready: tokio::sync::Notify,
+    pub(crate) cold_slots: Arc<tokio::sync::Semaphore>,
+    pub(crate) visits_finished: tokio::sync::Notify,
     pub(crate) recovery_clock: std::sync::OnceLock<Arc<dyn Fn() -> TimestampMillis + Send + Sync>>,
     pub(crate) tick_guard: AsyncMutex<()>,
     pub(crate) quiesced: tokio::sync::Notify,
@@ -280,6 +289,7 @@ impl WorkerRuntime {
                 sessions: BTreeMap::new(),
                 scans: BTreeMap::new(),
                 acquisitions: BTreeMap::new(),
+                cold: Default::default(),
                 retries: BTreeMap::new(),
                 recovery_timers: BTreeMap::new(),
                 priority_shards: VecDeque::new(),
@@ -302,6 +312,9 @@ impl WorkerRuntime {
                 drain_retries: BTreeMap::new(),
             }),
             timer_changed: Default::default(),
+            cold_ready: Default::default(),
+            cold_slots: Arc::new(tokio::sync::Semaphore::new(crate::recovery::COLD_WAKE_CONCURRENCY)),
+            visits_finished: Default::default(),
             observer: Default::default(),
             recovery_clock: Default::default(),
             tick_guard: AsyncMutex::new(()),
@@ -350,6 +363,7 @@ impl WorkerRuntime {
         }
         let mut heartbeat_stop = stop.clone();
         let timer_stop = stop.clone();
+        let cold_stop = stop.clone();
         let mut scan_stop = stop;
         let heartbeat = async {
             let mut interval = tokio::time::interval(self.config.heartbeat_interval);
@@ -385,6 +399,7 @@ impl WorkerRuntime {
             _ = quiesced => Ok(()),
             result = heartbeat => result,
             result = scanning => result,
+            result = self.run_cold_wakes(cold_stop) => result,
             result = self.run_cold_timers(timer_stop) => result,
         }
     }
@@ -510,9 +525,14 @@ impl WorkerRuntime {
                 .map(|(request, _, _)| request.clone())
                 .collect::<Vec<_>>()
         };
+        // Each claim is its own shard's CAS; only their overlap is bounded.
+        use futures::StreamExt;
+        let mut outcomes = futures::stream::iter(claims.into_iter().take(self.config.max_shards_per_tick))
+            .map(|request| self.issue_claim(request))
+            .buffer_unordered(self.config.ownership_concurrency);
         let mut failure = None;
-        for request in claims.into_iter().take(self.config.max_shards_per_tick) {
-            if let Err(error) = self.issue_claim(request).await {
+        while let Some(outcome) = outcomes.next().await {
+            if let Err(error) = outcome {
                 failure.get_or_insert(error);
             }
         }
@@ -549,6 +569,7 @@ impl WorkerRuntime {
                 }
                 if !was_ready && self.ready_locked(&s) {
                     self.processor_notify.notify_one();
+                    self.cold_ready.notify_one();
                 }
                 Ok(())
             }
@@ -897,9 +918,9 @@ impl WorkerRuntime {
             // A shard hint can expedite a new sweep, not rewind a partial page.
             scan.restart_at = None;
         }
-        for (claim, due) in state.retries.values_mut() {
-            if claim.shard == shard {
-                *due = Instant::now();
+        for retry in state.retries.values_mut() {
+            if retry.claim.shard == shard && retry.reason == crate::recovery::RetryReason::Handoff {
+                retry.due = Instant::now();
             }
         }
         Ok(())

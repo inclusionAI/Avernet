@@ -5,6 +5,8 @@
 )]
 mod common;
 mod task_feed_support;
+#[path = "task_feed/blocking.rs"]
+mod blocking;
 use bcs_dist_model::*;
 use bcs_dist_store::task_feed::TaskFeedConfig;
 use bcs_service_api::port::repo::distributed::{session::*, task_feed::*};
@@ -374,7 +376,7 @@ async fn follow_rechecks_logical_boundary_after_native_read() {
     append_and_publish(&f).await;
     let pause = f
         .storage
-        .pause_after("stream.range", &f.layout.ev(&Sid(SID.into())).unwrap(), 1);
+        .pause_after("stream.read", &f.layout.ev(&Sid(SID.into())).unwrap(), 1);
     let mut follow = f.feed.follow(scope(), cursor);
     let delivery = tokio::spawn(async move { follow.next().await.unwrap().unwrap() });
     pause.reached().await;
@@ -598,6 +600,10 @@ async fn publish_and_trim_unknown_writes_recover_from_durable_progress() {
 async fn terminal_visibility_follows_archival_and_second_commit_output() {
     use bcs_service_api::port::repo::distributed::result::{ResultStorePort, SavedResult};
     let f = Fixture::new().await;
+    let budget = bcs_dist_store::task_feed::FollowBudget::new(1).unwrap();
+    let reader = blocking::reader(&f, &budget);
+    let mut follow = reader.follow(scope(), blocking::start(&f).await);
+    assert!(futures::poll!(follow.next()).is_pending());
     let record = FinalTaskRecord {
         schema_version: 1,
         scope: scope(),
@@ -661,6 +667,10 @@ async fn terminal_visibility_follows_archival_and_second_commit_output() {
         })
         .await
         .unwrap();
+    let FollowItem::Events { items, .. } = follow.next().await.unwrap().unwrap() else { panic!() };
+    assert!(matches!(items[0].body, OutputBody::Terminal { .. }));
+    assert_eq!(budget.take_stats().active, 0);
+    assert!(follow.next().await.is_none());
     assert!(matches!(
         f.feed.restore(&scope(), &Tid(TID.into())).await.unwrap(),
         Some(RestoredTask::Final(_))
@@ -713,6 +723,7 @@ async fn checkpoint_evidence_read_obeys_the_configured_io_timeout() {
     );
     let reader = f.with_config(TaskFeedConfig {
         io_timeout: Duration::from_millis(30),
+        follow_block: Duration::from_millis(15),
         ..TaskFeedConfig::default()
     });
     let started = Instant::now();

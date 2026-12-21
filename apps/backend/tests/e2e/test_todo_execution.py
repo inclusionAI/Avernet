@@ -1,4 +1,11 @@
+import pytest
+
 from avernet_e2e.marker import e2e_case
+
+_TASKS = "/openapi/v1/collaboration/tasks"
+_TODOS = _TASKS + "/todos"
+_CONTEXTS = "/openapi/v1/collaboration/task/context_collab"
+_SPACES = "/openapi/v1/bots/spaces"
 
 
 @e2e_case(
@@ -205,3 +212,218 @@ def test_terminal_interaction_guard(
         [r["event_id"] for r in call("GET", legacy)],
         [r["event_id"] for r in messages],
     )
+
+
+def _live_product(world, database, owner, title):
+    """Persist a Product profile/collet/rollout chain left RUNNING."""
+    from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
+        ActorContext,
+    )
+    from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
+        PrincipalRef,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+        ColletRolloutRow,
+        ColletRow,
+        StageRolloutRow,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_repository import (
+        SqlProductBusinessRepository,
+    )
+    from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.configuration import (
+        default_composition,
+    )
+
+    actor = ActorContext(PrincipalRef("human", owner), "service_api_e2e")
+    repository = world.get(SqlProductBusinessRepository)
+    stages = """stages:
+  - name: review
+    candidates: [{type: bot, uuid: fixture-never-dispatched}]
+    depends_on: []
+    acceptance: {condition: recorded}
+"""
+    profile = repository.create_profile(title, default_composition(), stages, actor)
+    history = repository.create_collet(profile.definition.id, title, actor)
+    with database.transactional_orm_session() as session:
+        collet = session.get(ColletRow, history.collet.id)
+        rollout = session.get(ColletRolloutRow, history.current_rollout_id)
+        stage = (
+            session.query(StageRolloutRow).filter_by(collet_rollout_id=rollout.id).one()
+        )
+        collet.status = rollout.status = stage.status = "RUNNING"
+    return history.collet.id
+
+
+@pytest.fixture
+def running_product_todo(world, signed_api, projection_snapshot, e2e_recorder):
+    """A live Product Todo carrying one in-flight blocking Human interaction.
+
+    The seeded delivery stays in ``sending`` because only its cancel path
+    starts a delivery, so the case can exercise the whole todo cancel →
+    SHUTDOWN journey without racing an unrelated human delivery.
+    """
+    from agentclaw.community.core.repository.implementations.task.todos.models import (
+        TodoProductInteractionModel,
+        TodoModel,
+    )
+    from agentclaw.community.core.task.todos.product_interaction_models import (
+        TodoProductInteractionKind,
+        build_stop_request_id,
+    )
+    from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+    from agentclaw.community.utils.env_utils import get_current_env
+
+    call, owner = signed_api
+
+    def prepare(resource_registry):
+        run_id = e2e_recorder.case_run_id
+        todo_id = f"todo-{run_id}"
+        blocking_id = f"interaction-{run_id}"
+        stop_id = build_stop_request_id(blocking_id)
+        path = f"{_TODOS}/{todo_id}"
+        space_id = call(
+            "POST",
+            _SPACES + "/create",
+            201,
+            body={"space_name": todo_id, "skipSC": True},
+        )["space_id"]
+
+        def remove_space():
+            space_path = f"{_SPACES}/{space_id}"
+            call("DELETE", space_path)
+            call("GET", space_path + "/members", 404)
+
+        resource_registry.register("todo space", str(space_id), remove_space)
+
+        def absent():
+            call("GET", path, 404)
+
+        database = projection_snapshot(todo_id, absent)
+        context_id = call(
+            "POST",
+            _CONTEXTS,
+            body={
+                "space": {"space_id": str(space_id), "environment": "dev"},
+                "principal_ref": {"principal_type": "human", "principal_id": owner},
+                "method_kind": "Open + Group",
+                "objective": todo_id,
+            },
+        )["collab_context_id"]
+        product_id = _live_product(world, database, owner, todo_id)
+        with database.transactional_orm_session() as session:
+            session.add(
+                TodoModel(
+                    todo_id=todo_id,
+                    space_id=space_id,
+                    title=todo_id,
+                    description="Fixture",
+                    template_id="",
+                    template_version_id="",
+                    template_name_snapshot="Fixture",
+                    bot_id="",
+                    bot_name="",
+                    status="in_progress",
+                    collab_context_id=context_id,
+                    product_collet_id=product_id,
+                    created_by=owner,
+                )
+            )
+            session.add(
+                TodoProductInteractionModel(
+                    interaction_id=blocking_id,
+                    client_request_id=blocking_id,
+                    todo_id=todo_id,
+                    interaction_kind=TodoProductInteractionKind.HUMAN_MESSAGE.value,
+                    target_interaction_id=None,
+                    product_collet_id=product_id,
+                    actor_id=owner,
+                    actor_name=owner,
+                    request_message=f"用户对运行中的待办提出修改意见 {run_id}",
+                    delivery_state="sending",
+                    env=get_current_env(),
+                    avernet_tenant=get_current_avernet_tenant(),
+                )
+            )
+        assert stop_id.endswith(":shutdown:v1")
+        return todo_id, product_id, blocking_id, stop_id
+
+    return prepare
+
+
+@e2e_case(
+    id="BACKEND-TODO-004",
+    suite="backend-todo-product-interactions",
+    layer="service-api",
+    state="ready",
+    covers=[
+        "GET /openapi/v1/collaboration/tasks/todos/{todo_id}",
+        "GET /openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions",
+        "POST /openapi/v1/collaboration/tasks/todos/{todo_id}/product-interactions/{interaction_id}/cancel",
+    ],
+    summary="Cancel an in-flight interaction so the Todo stops with the explicit-stop consent instead of a replanning retry loop",
+)
+def test_cancel_inflight_interaction_stops_todo(
+    signed_api, running_product_todo, resource_registry, e2e_recorder
+):
+    import time
+
+    from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+        EXPLICIT_STOP_COMMAND,
+    )
+
+    call, _owner = signed_api
+    tid, _collet_id, blocking_id, stop_id = running_product_todo(resource_registry)
+    path = "/openapi/v1/collaboration/tasks/todos/" + tid
+    products = path + "/product-interactions"
+    todo = call("GET", path)
+    e2e_recorder.expect("live Product Todo", todo["status"], "in_progress")
+    before = call("GET", products)
+    e2e_recorder.expect(
+        "human interaction blocks the Todo",
+        (before["can_send"], before["blocking_interaction_id"]),
+        (False, blocking_id),
+    )
+    stop = call("POST", f"{products}/{blocking_id}/cancel")
+    e2e_recorder.expect(
+        "deterministic stop identity for the cancelled interaction",
+        stop["interaction_id"],
+        stop_id,
+    )
+    e2e_recorder.expect(
+        "recorded stop request carries the explicit-stop consent text",
+        (stop["kind"], stop["request_message"], stop["target_interaction_id"]),
+        ("stop_request", EXPLICIT_STOP_COMMAND, blocking_id),
+    )
+    deadline = time.monotonic() + 60
+    while True:
+        page = call("GET", products)
+        rows = {row["interaction_id"]: row for row in page["items"]}
+        settled = (
+            (rows.get(stop_id) or {}).get("delivery_state") == "succeeded"
+            and (rows.get(blocking_id) or {}).get("delivery_state") == "cancelled"
+            and call("GET", path)["status"] == "cancelled"
+        )
+        if settled or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    stop_row = rows[stop_id]
+    e2e_recorder.expect(
+        "Product runtime consented to the generated stop command",
+        (
+            stop_row["delivery_state"],
+            (stop_row["response"] or {}).get("type"),
+        ),
+        ("succeeded", "SHUTDOWN"),
+    )
+    e2e_recorder.expect(
+        "cancelled interaction closed without a retry storm",
+        rows[blocking_id]["delivery_state"],
+        "cancelled",
+    )
+    after = call("GET", products)
+    e2e_recorder.expect(
+        "Todo unblocked by the completed stop",
+        (after["can_send"], after["blocking_interaction_id"]),
+        (True, None),
+    )
+    e2e_recorder.expect("Todo cancelled end to end", call("GET", path)["status"], "cancelled")

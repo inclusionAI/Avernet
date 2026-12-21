@@ -109,6 +109,7 @@ pub struct Host {
     pub layout: KeyLayout,
     pub inbox: Arc<StoreInboxProducer>,
     pub feed: Arc<StoreTaskFeed>,
+    pub gateway_followers: FollowBudget,
     pub archive: Arc<DbArchiveStore>,
     pub coordination: Arc<CoordinationStore>,
     pub dispatch: Arc<StoreDispatch>,
@@ -123,7 +124,7 @@ pub struct Host {
     pub runner: Arc<Runner>,
     pub workers: Vec<Worker>,
     pub supervisor: DispatchSupervisor,
-    budget: Arc<SharedScanBudget>,
+    pub(super) budget: Arc<SharedScanBudget>,
     peers: Arc<Peers>,
 }
 impl Host {
@@ -231,6 +232,7 @@ impl Host {
             layout,
             inbox,
             feed,
+            gateway_followers: FollowBudget::new(1).unwrap(),
             archive,
             coordination,
             queue,

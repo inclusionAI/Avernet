@@ -54,6 +54,7 @@ from secbaas.community.spi.bot_service import (
     Result,
 )
 
+from ._binding_errors import check_binding_envelope
 from ._binding_http import (
     _BINDING_MAX_ATTEMPTS,
     _BINDING_RETRY_DEADLINE_SECONDS,
@@ -187,46 +188,7 @@ class AiohttpBotServicePlugin(BotServicePlugin):
 
     # ───────────────────────── get_binding (error-propagating) ──────────────────
 
-    @staticmethod
-    def _check_binding_envelope(result: Result[BotBindingData]) -> BotBindingData:
-        """Validate the GET binding response envelope (typed).
-
-        Business failure heuristics: error_code 404, or 500 with a
-        "no (success|validating) publish found" message, map to NOT_FOUND;
-        anything else to PLATFORM_ERROR.
-
-        Returns the typed ``data`` on success.
-        """
-        if not result.success:
-            error_code = result.error_code
-            message = result.message or "API returned failure without message"
-            is_not_found = (
-                error_code == 404
-                or (
-                    error_code == 500
-                    and "no success publish found".lower() in message.lower()
-                )
-                or (
-                    error_code == 500
-                    and "no validating publish found".lower() in message.lower()
-                )
-            )
-            if is_not_found:
-                raise PaasError(
-                    ErrorCode.NOT_FOUND,
-                    f"AgentClaw binding not found (code={error_code}): {message}",
-                )
-            raise PaasError(
-                ErrorCode.PLATFORM_ERROR,
-                f"AgentClaw binding API error (code={error_code}): {message}",
-            )
-
-        if result.data is None:
-            raise PaasError(
-                ErrorCode.PLATFORM_ERROR,
-                "AgentClaw binding API response missing data payload",
-            )
-        return result.data
+    _check_binding_envelope = staticmethod(check_binding_envelope)
 
     async def _get_binding_raw(
         self,

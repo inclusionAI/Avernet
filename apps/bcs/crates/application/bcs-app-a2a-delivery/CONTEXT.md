@@ -8,7 +8,11 @@ for JSON-RPC and publishes output through Provider event ingestion.
 
 The [delivery core](../../service-api/bcs-service-api/src/core/a2a_delivery.rs)
 checks the ChatRun identity and reuses the Bot's saved session mapping when
-available. [Concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
+available. When `[chat_a2a_gateway].context_mode = "caller_provided"` is active
+for the session, initial and subsequent Stream/Poll sends supply the local
+`session_id` as `message.contextId` together with top-level
+`metadata.contextMode = "caller_provided"`. Under the default
+`downstream_assigned` mode, [concurrent initial sends](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
 can reach the gateway before a mapping exists. The first Task binds its ID
 and context in one transaction. A standalone Message may omit `contextId`
 or establish a context. Before publishing any text, the driver rejects a
@@ -31,8 +35,19 @@ on starts and replies. A nonempty array of nonblank strings keeps its order and 
 Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
 cover streaming and unary sends.
 
-Start and input use the stable request ID as the message ID. Input also carries
-the stored Task ID and context. A unary response or first stream event identifies
+Start and input use the stable request ID as the message ID. An unbound Start
+omits `contextId`. Input carries the stored Task ID and any known context.
+The client returns context separately on the Task reference or direct Message
+result. The [Connector](../../services/bcs-dist-connector/README.md#downstream-contexts)
+owns binding and validation. A later status with a newly observed context and
+no other content still reaches the holder. The client keeps context IDs out
+of mapped messages and snapshots, and logs only ID presence for downstream
+Tasks and contexts. See [context tests](tests/support/dist_context.rs).
+Both a successful `CancelTask` and a `GetTask` following a not-cancelable
+response return the agent's actual Task reference to the holder. It uses
+that reference to validate the cancellation and learn any missing context.
+
+A unary response or first stream event identifies
 the Task or completes the call with a direct Message. The first-event budget is
 120 seconds. Only a proven pre-send failure yields `NotSent`. An explicit initial
 refusal yields `Rejected`. A first-frame error, empty stream or timeout leaves

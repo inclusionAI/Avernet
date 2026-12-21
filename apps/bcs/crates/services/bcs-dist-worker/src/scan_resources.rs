@@ -1,4 +1,3 @@
-//! Acquisition uses the same pool and Session quota as durable discovery.
 use crate::runtime::{WorkerRuntime, err, store_error};
 use bcs_service_api::{port::repo::distributed::budget::*, types::dist_runtime::RuntimeError};
 use std::sync::Arc;
@@ -56,6 +55,14 @@ impl WorkerRuntime {
         Ok(())
     }
     pub(crate) fn begin_session_scan(&self) -> Result<Option<ScanVisit>, RuntimeError> {
+        self.begin_session_visit(None)
+    }
+
+    pub(crate) fn begin_session_visit(
+        &self,
+        wake_slot: Option<tokio::sync::OwnedSemaphorePermit>,
+    ) -> Result<Option<ScanVisit>, RuntimeError> {
+        let wake_permit = wake_slot.map(|slot| Box::new(slot) as ScanIoPermit);
         let budget = self
             .scan_budget
             .lock()
@@ -64,9 +71,10 @@ impl WorkerRuntime {
         // Legacy coordination-only hosts retain their existing API. A complete
         // phase-one Processor cannot be constructed without installing a budget.
         let Some(budget) = budget else {
-            return Ok(Some(ScanVisit { _permit: None }));
+            return Ok(Some(ScanVisit { _permit: wake_permit }));
         };
-        let Some(permit) = budget.try_io() else {
+        let Some(permit) = wake_permit.or_else(|| budget.try_io()) else {
+            tracing::debug!(reason="io_slots", "Worker Session visit deferred");
             self.observe(crate::observer::WorkerEvent::ScanPermit { granted: false });
             return Ok(None);
         };
@@ -75,6 +83,7 @@ impl WorkerRuntime {
             .map_err(store_error)?;
         self.observe(crate::observer::WorkerEvent::ScanPermit { granted });
         if !granted {
+            tracing::debug!(reason="rate_limit", "Worker Session visit deferred");
             return Ok(None);
         }
         Ok(Some(ScanVisit {

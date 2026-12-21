@@ -8,7 +8,7 @@
 //! | new tools-extension record on any status or message | `Tool` before the state event | `tool` |
 //! | working / submitted status, or a message, with any other message | `Thinking` | `message` |
 //! | a whole non-terminal task | `Snapshot` | `task` (history left out) |
-//! | working / submitted status without content | nothing | — |
+//! | status without content announcing a new context | `ContextBound` | null |
 //! | `input-required` / `auth-required` | `InputRequired` / `AuthRequired` | `state`, optional `message` |
 //! | `completed` | `Final` | `state`, optional `message`, `artifacts` (whole task only) |
 //! | `failed`, `canceled`, `rejected` | `Error` | `state`, `code`, optional `message` |
@@ -19,7 +19,7 @@
 //! `{"state": "completed", "message": ...}`. A message later in a stream is
 //! mapped like a working status message.
 //!
-//! Objects under `message`, `artifact` and `task` are the SDK's own JSON.
+//! Payloads omit routing context IDs. The remote reference carries them separately.
 //! `state` and `code` are our words; remote free text appears only inside
 //! `message`. The interaction id of a question is a placeholder: the
 //! Connector's rules derive the real one.
@@ -43,6 +43,8 @@ use serde_json::{Value, json};
 
 /// Turns stream responses of one remote task into remote events.
 pub(super) struct Mapper {
+    /// Preserve a context change even if its status has no content to report.
+    pub(super) context_id: Option<String>,
     /// Tool-record decoder; remembers the records already seen in this
     /// stream, so a repeated record is recognised.
     tools: crate::tools::Tools,
@@ -55,7 +57,16 @@ fn question() -> InteractionId {
 
 /// The status message as JSON, if any.
 fn message_of(status: &RemoteStatus) -> Option<Value> {
-    status.message.as_ref().and_then(|message| serde_json::to_value(message).ok())
+    status.message.as_ref().and_then(message_payload)
+}
+
+pub(super) fn message_payload(message: &a2a::Message) -> Option<Value> {
+    let mut value = serde_json::to_value(message).ok()?;
+    if let Some(object) = value.as_object_mut() {
+        object.remove("contextId");
+        object.remove("taskId");
+    }
+    Some(value)
 }
 
 /// Kind and payload a task state implies; `None` for a state without content
@@ -97,6 +108,11 @@ pub(super) fn task_event(task: &Task) -> (AgentEventKind, Value) {
         let mut snapshot = serde_json::to_value(task).unwrap_or(Value::Null);
         if let Some(object) = snapshot.as_object_mut() {
             object.remove("history");
+            object.remove("contextId");
+        }
+        if let Some(message) = snapshot.pointer_mut("/status/message").and_then(Value::as_object_mut) {
+            message.remove("contextId");
+            message.remove("taskId");
         }
         (AgentEventKind::Snapshot, json!({ "task": snapshot }))
     })
@@ -129,6 +145,7 @@ impl Mapper {
     /// this agent; when not, tool records are dropped.
     pub fn new(v1_negotiated: bool, v2_negotiated: bool) -> Self {
         Self {
+            context_id: None,
             tools: crate::tools::Tools::with_versions(v1_negotiated, v2_negotiated),
         }
     }
@@ -152,7 +169,7 @@ impl Mapper {
     }
 
     pub fn map(&mut self, response: StreamResponse) -> Vec<RemoteEvent> {
-        let (remote, tools, event) = match response {
+        let (remote, tools, mut event) = match response {
             StreamResponse::Task(mut task) => {
                 let tools = self.take_tools(&mut task.status.message);
                 (remote_of(&task.id, &task.context_id), tools, Some(task_event(&task)))
@@ -181,6 +198,12 @@ impl Mapper {
                 (remote, tools, thinking(message))
             }
         };
+        if let Some(id) = &remote.context_id && self.context_id.as_ref() != Some(id) {
+            self.context_id = Some(id.clone());
+            if event.is_none() && tools.is_empty() {
+                event = Some((AgentEventKind::ContextBound { context_id: id.clone() }, Value::Null));
+            }
+        }
         tools.into_iter()
             .map(|payload| (AgentEventKind::Tool, payload))
             .chain(event.map(|(kind, value)| (kind, Payload::Inline(value))))
@@ -192,6 +215,6 @@ impl Mapper {
 }
 
 fn thinking(message: Option<a2a::Message>) -> Option<(AgentEventKind, Value)> {
-    let message = serde_json::to_value(message?).ok()?;
+    let message = message_payload(&message?)?;
     Some((AgentEventKind::Thinking, json!({ "message": message })))
 }

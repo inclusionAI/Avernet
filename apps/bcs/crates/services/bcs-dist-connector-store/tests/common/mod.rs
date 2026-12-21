@@ -398,7 +398,7 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
         attempt: 1,
         agent: AgentId("agent-analyst".into()),
         pool: pool(),
-        downstream_context: None,
+        downstream_context: remote().context_id,
         request: Payload::Inline(serde_json::json!({"parts": [{"text": "compare"}]})),
         deadline: TimestampMillis(NOW + 300_000),
     }
@@ -567,7 +567,7 @@ pub async fn held_members(store: &Recorder) -> Vec<String> {
         .await
         .unwrap()
         .into_iter()
-        .map(|e| e.member)
+        .map(|e| e.member.strip_prefix("0/").unwrap().to_owned())
         .collect()
 }
 
@@ -596,18 +596,21 @@ impl WorkerFixture {
                 holder: None,
                 phase: DispatchPhase::Created,
                 remote: None,
+                direct_message: None,
                 confirmed_input_through: None,
                 cancellation: CancelObservation::NotSent,
                 outcome: None,
             },
         };
+        let mut document = serde_json::to_value(&view).unwrap();
+        document["expires_at_ms"] = serde_json::json!(0);
         let outcome = self
             .store
             .model
             .mutate_json(
                 &key,
                 WriteCondition::Newer(version::CREATE),
-                JsonMutation::Replace(serde_json::to_value(&view).unwrap()),
+                JsonMutation::Replace(document),
                 Expiry::Persistent,
             )
             .await

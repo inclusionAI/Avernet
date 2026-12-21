@@ -11,7 +11,7 @@
 //! ```text
 //! key:   bcn:v1:c01:main:s0042:disp:s0042.7f3a9c.b21e.n2.a1
 //! value: {"spec": {"schema_version": 1, "did": "s0042.7f3a9c.b21e.n2.a1",
-//!                  "agent": "agent-analyst", "downstream_context": "s0042.7f3a9c:0", ...},
+//!                  "agent": "agent-analyst", "downstream_context": "s0042.7f3a9c", ...},
 //!         "control": {"cancel": null, "pending_input": [{"seq": 1, ...}]},
 //!         "execution": {"holder": {"instance": {"node": "conn-03",
 //!                       "incarnation": "1794370950"}, "epoch": 1},
@@ -30,7 +30,7 @@
 //! Glossary:
 //! - **Phase** (`/execution/phase`): `created` (Worker made it) -> `claimed`
 //!   (first claim) -> `sending` (the first message may be on its way) ->
-//!   `accepted` (the agent's task id is stored) -> `ended`.
+//!   `accepted` (the agent's task or direct Message is stored) -> `ended`.
 //! - **Pending input** (`/control/pending_input`): human replies in the
 //!   Worker's queue. "Pending" means "queued by the Worker", not
 //!   "unconfirmed": only the Worker removes entries, so an entry stays after
@@ -69,6 +69,7 @@ pub struct ConnectorState {
 /// A dispatch document as read, with the version it was read at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DispatchDoc {
+    pub expires_at_ms: bcs_dist_model::TimestampMillis,
     /// `spec`, `control` and `execution` exactly as stored (pending inputs the
     /// holder already confirmed are still in it; see [`holder_view`]).
     pub view: DispatchView,
@@ -86,6 +87,7 @@ pub struct DispatchDoc {
 /// Worker's `receipts`, `due`) are ignored.
 #[derive(Deserialize)]
 struct Stored {
+    expires_at_ms: bcs_dist_model::TimestampMillis,
     spec: DispatchSpec,
     control: DispatchControlState,
     execution: DispatchExecution,
@@ -110,6 +112,7 @@ pub fn decode(stored: Versioned<Value>) -> Result<DispatchDoc, StoreError> {
     }
     let doc: Stored = serde_json::from_value(stored.value).map_err(|_| invalid("disp_decode"))?;
     Ok(DispatchDoc {
+        expires_at_ms: doc.expires_at_ms,
         view: DispatchView {
             spec: doc.spec,
             control: doc.control,

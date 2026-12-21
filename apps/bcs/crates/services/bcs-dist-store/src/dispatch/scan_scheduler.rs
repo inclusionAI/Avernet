@@ -38,6 +38,7 @@ impl ScanHandle {
 impl StoreDispatch {
     fn scan_execution(&self) -> Self {
         Self {
+            deadlines: self.deadlines.clone(),
             stores: self.stores.clone(),
             layout: self.layout.clone(),
             verifier: self.verifier.clone(),

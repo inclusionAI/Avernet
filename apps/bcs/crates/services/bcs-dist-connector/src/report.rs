@@ -5,7 +5,7 @@
 //! the holder is lost. A transport problem is never turned into an agent event.
 //!
 //! Glossary and consequences:
-//! - **Key event** (final, error, input-required, auth-required): admitted
+//! - **Key event** (context-bound, final, error, input-required, auth-required): admitted
 //!   with `admit_connector` under an input id `ae:<hash>` that has no holder
 //!   epoch and no seq (B8). A later holder that re-reports the same event gets
 //!   the same id, and the inbox answers with the same success (B11): this is
@@ -114,7 +114,9 @@ impl Call {
                 Ok(Admitted::Yes)
             }
             Report::Key(mut request) => {
-                if let InputBody::Agent { event } = &mut request.input.body {
+                if let InputBody::Agent { event } = &mut request.input.body
+                    && !matches!(event.kind, AgentEventKind::ContextBound { .. })
+                {
                     let payload = std::mem::replace(&mut event.payload, Payload::Inline(serde_json::Value::Null));
                     event.payload = self.offload(payload).await?;
                 }
@@ -179,7 +181,16 @@ impl Call {
                 // (admitted earlier) are deliberately not told apart, because
                 // a re-report by a later holder is the same success as the
                 // first one (B11).
-                Ok(_) => return Ok(Admitted::Yes),
+                Ok(_) => {
+                    if let InputBody::Agent { event } = &request.input.body
+                        && matches!(event.kind, AgentEventKind::ContextBound { .. })
+                    {
+                        observer::context_reported();
+                        tracing::info!(did = %self.did().0, trace_id = self.spec().hop.trace_id.as_deref(),
+                            holder_epoch = self.held.holder().epoch.0, "Connector downstream context reported");
+                    }
+                    return Ok(Admitted::Yes);
+                }
                 Err(error) if crate::call::permanent(&error) => {
                     tracing::error!(did = %self.did().0, ?error, "admission cannot succeed; the call stays held");
                     return Err(Stop::Invalid);
@@ -244,13 +255,17 @@ impl Call {
     /// Writing the same content twice is `AlreadyApplied`, so retries and a
     /// later holder's re-report are harmless.
     async fn offload(&mut self, payload: Payload) -> Flow<Payload> {
+        self.offload_at(payload, self.config.max_inline_bytes).await
+    }
+
+    pub(super) async fn offload_at(&mut self, payload: Payload, limit: usize) -> Flow<Payload> {
         let Payload::Inline(value) = &payload else {
             return Ok(payload);
         };
         let Ok(bytes) = serde_json::to_vec(value) else {
             return Ok(payload);
         };
-        if bytes.len() <= self.config.max_inline_bytes {
+        if bytes.len() <= limit {
             return Ok(payload);
         }
         let hash = hex::encode(Sha256::digest(&bytes));

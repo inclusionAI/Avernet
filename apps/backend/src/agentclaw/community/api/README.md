@@ -162,6 +162,7 @@ internal_dependencies:
   - agentclaw.community.core.knowledge_management.automation.contracts
   - agentclaw.community.core.service_bot.bot_retirement_protocol
   - agentclaw.community.core.evolution_bindings.protocols
+  - agentclaw.community.core.evolution_runs.control.protocols
   - agentclaw.community.core.evolution_runs.protocols
   - agentclaw.community.core.evolution_catalog.protocols
   - agentclaw.community.core.task.context_collab.l6_products.artifact_object_file_service

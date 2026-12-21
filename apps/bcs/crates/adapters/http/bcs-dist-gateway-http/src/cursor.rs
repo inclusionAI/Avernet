@@ -67,7 +67,7 @@ pub fn decode(id: &str) -> Option<TaskCursor> {
     })
 }
 
-fn session_for_task(tid: &str) -> Option<Sid> {
+pub(crate) fn session_for_task(tid: &str) -> Option<Sid> {
     if tid.len() > MAX_TASK_ID_BYTES {
         return None;
     }

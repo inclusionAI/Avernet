@@ -50,6 +50,26 @@ async def test_poll_timeout_keeps_the_original_delivery_without_resending():
     bot.send_message.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["CANCELLED", "ABORTED"])
+async def test_operator_terminal_states_stop_polling_instead_of_timing_out(terminal):
+    """Cancelled/aborted runs must return, not poll to the 300s timeout.
+
+    A run that stopped in an operator-requested terminal state used to be
+    re-polled until the timeout raised OpenApiBotError, so its status and
+    error_code never reached the structured ``replanning.bot.result`` log —
+    the attribution gap flagged by the review of this branch.
+    """
+    final = {"status": terminal, "result": None, "error_code": None}
+    bot = SimpleNamespace(
+        get_run=AsyncMock(side_effect=[{"status": "RUNNING"}, dict(final)]),
+        send_message=AsyncMock(),
+    )
+    assert await wait_for_replanning_run(bot, "original-run", poll_interval=0) == final
+    assert bot.get_run.await_count == 2
+    bot.send_message.assert_not_awaited()
+
+
 @pytest.fixture
 def polling_clock(monkeypatch):
     clock = SimpleNamespace(now=0.0)

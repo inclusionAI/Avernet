@@ -67,6 +67,9 @@ impl Fixture {
         build(&self.storage, &self.archive, &self.layout)
     }
     pub fn with_config(&self, config: TaskFeedConfig) -> StoreTaskFeed {
+        self.try_with_config(config).unwrap()
+    }
+    pub fn try_with_config(&self, config: TaskFeedConfig) -> Result<StoreTaskFeed, StoreError> {
         StoreTaskFeed::new(
             TaskFeedStores {
                 documents: self.storage.clone(),
@@ -78,7 +81,6 @@ impl Fixture {
             self.layout.clone(),
             config,
         )
-        .unwrap()
     }
     pub async fn commit(&self, sequence: u64, kinds: Vec<EffectKind>) -> Vec<EffectSource> {
         let owner = ShardOwner {
@@ -126,7 +128,7 @@ impl Fixture {
                 commit_seq: CommitSeq(sequence),
                 consumed: None,
                 tasks: VecDeque::new(),
-                downstream_generation: 0,
+                downstream_contexts: Default::default(),
                 pending_cancel_did: None,
                 runner_state: None,
                 dispatch_seq: BTreeMap::new(),

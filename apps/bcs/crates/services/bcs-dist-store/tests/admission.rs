@@ -129,7 +129,7 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
     .await
     .unwrap();
     assert_eq!(active.len(), 1);
-    assert_eq!(serde_json::from_str::<(String, u64)>(&active[0].member).unwrap(), (SID.into(), 1));
+    assert_eq!(serde_json::from_str::<(String, u64, i64)>(&active[0].member).unwrap(), (SID.into(), 1, 0));
     assert_eq!(active[0].score, NOW as f64);
     let admission_key = KeyLayout::new("c01", "main")
         .unwrap()

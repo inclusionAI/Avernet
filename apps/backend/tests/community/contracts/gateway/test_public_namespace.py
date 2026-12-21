@@ -37,6 +37,8 @@ _DECLARED_PREFIXES = (
     # backend, schema bots.openapi.json) + route_security (the top-level
     # /** user:required default — no explicit override).
     "/openapi/v1/agentswarm",
+    # Mounted RSI requires the authenticated user on every operation.
+    "/openapi/v1/rsi",
     # BCS publish-to-users — the external contract path the gateway's
     # `collaboration-publish` domain routes to the backend (pulled out of the
     # broad collaboration→bcs namespace). Declared with its gateway domain +
@@ -103,3 +105,17 @@ def test_service_env_domain_is_declared_in_gateway_configuration():
     assert config["route_security"]["/openapi/v1/service-envs/**"] == {
         "user": "optional", "app": "optional", "bot": "optional",
     }
+
+
+def test_mounted_rsi_routes_require_a_user_in_gateway_configuration():
+    """The RSI domain forwards to Backend with a user principal on all paths."""
+    from pathlib import Path
+
+    import yaml
+
+    config_path = Path(__file__).resolve().parents[5] / "gateway/configs/application.yaml"
+    config = yaml.safe_load(config_path.read_text())["user_config"]
+    domain = config["upstreams"]["domains"]["rsi"]
+    assert domain["server"] == "backend"
+    assert domain["schema"]["path"] == "schemas/bots.openapi.json"
+    assert config["route_security"]["/openapi/v1/rsi/**"] == {"user": "required"}

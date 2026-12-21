@@ -20,6 +20,17 @@ _STOP_COMMAND = re.compile(
 )
 
 
+# The one system-generated stop command (todo cancellation), declared next to
+# the consent grammar it must satisfy. The interactive shutdown path treats
+# this text exactly like a human stop request: it has to fullmatch
+# ``_STOP_COMMAND`` or every legitimate replan SHUTDOWN decision is rejected by
+# ``require_shutdown_request`` and the cancellation retries for hours
+# (CDO 2026-12-16: ``SHUTDOWN requires an explicit user request to stop the
+# task``). The pre-fix text ``请停止当前待办执行。`` missed the grammar
+# (``待办执行`` lacks the ``的`` the noun-object alternative requires).
+EXPLICIT_STOP_COMMAND = "请停止当前待办任务的执行。"
+
+
 def is_explicit_shutdown_request(feedback: str) -> bool:
     """Recognize only a standalone stop command in this request, not history."""
     command = feedback.strip().rstrip("。.，,!！").strip()

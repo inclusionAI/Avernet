@@ -14,6 +14,7 @@
 
 mod directory;
 mod error;
+pub mod external;
 mod identity;
 mod submit;
 mod subscribe;
@@ -122,10 +123,10 @@ impl DistGateway {
         scope: &TaskScope,
         sid: &Sid,
         target: &SessionTarget,
-    ) -> Result<(), GatewayError> {
-        let frozen = self.core.session_target(scope, sid).await.map_err(core_error)?;
+    ) -> Result<Option<String>, GatewayError> {
+        let (frozen, external) = self.core.session_binding(scope, sid).await.map_err(core_error)?;
         if &frozen == target {
-            Ok(())
+            Ok(external)
         } else {
             Err(GatewayError::NotFound)
         }
@@ -159,6 +160,15 @@ pub(crate) fn scope_of(caller: &GatewayCaller) -> Result<TaskScope, GatewayError
 
 #[async_trait]
 impl DistGatewayService for DistGateway {
+    async fn public_context_id(
+        &self,
+        caller: &GatewayCaller,
+        target: &SessionTarget,
+        sid: &Sid,
+    ) -> Result<String, GatewayError> {
+        Ok(self.check_target(&scope_of(caller)?, sid, target).await?.unwrap_or_else(|| sid.0.clone()))
+    }
+
     async fn submit(
         &self,
         caller: &GatewayCaller,

@@ -21,7 +21,7 @@ impl HttpDeliveryPeer for StreamProbePeer {
     async fn send_streaming_message(&self, _: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
         self.gate.notified().await;
         let message = serde_json::to_value(&request.message).unwrap();
-        let context = &message["contextId"];
+        let context = message.get("contextId").and_then(Value::as_str).unwrap_or(ASSIGNED);
         let tid = message["messageId"].as_str().unwrap();
         let text = answer();
         let deltas = if message["parts"][0]["text"] == "seed" { 0 } else { self.count };
@@ -293,7 +293,8 @@ async fn run_probe(count: usize, lose_append: bool) {
                 let start: Vec<_> = log.iter().filter(|op| op.starts_with("worker_start|"))
                     .skip_while(|op| !op.contains("|stream.range|") || !op.contains(":inbox:"))
                     .collect();
-                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 4, "{start:?}");
+                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 3, "{start:?}");
+                assert!(start.iter().all(|op| !op.contains(":spec:")), "{start:?}");
                 assert_eq!(start.iter().filter(|op| op.contains("|w|")).count(), 6, "{start:?}");
                 assert!(start.iter().all(|op| !op.contains(":effect-completion:")));
                 assert!(log.iter().all(|op| !op.contains(":task-display-ev:")));

@@ -25,6 +25,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum,
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
     AdaptiveStageImprovementStrategy,
     BotRepositoryRolloutIdentity,
@@ -823,7 +826,7 @@ async def test_request_shutdown_commits_stop_before_one_best_effort_notification
         )
     assert len(interaction.calls) == 1
     assert interaction.calls[0][0].stopped is False
-    assert interaction.calls[0][1] == "请停止当前待办执行。"
+    assert interaction.calls[0][1] == EXPLICIT_STOP_COMMAND
 
 
 @pytest.mark.asyncio

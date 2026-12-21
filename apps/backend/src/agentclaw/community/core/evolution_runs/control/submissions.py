@@ -1,0 +1,270 @@
+"""Freeze server-owned execution inputs once. A new evaluation never re-runs the agent."""
+
+import json
+import re
+from copy import deepcopy
+
+from avernet_evolution.core.evolution_strategy.params_schema import validate
+
+from agentclaw.community.core.evolution_runs.experience_exporter import (
+    BotExperienceSnapshotSpec,
+)
+
+from ..mount_loop import enqueue_mounted
+from .cases import conditions, parse_cases
+from .catalog import resolve
+from .objects import digest, encode, require
+from .policy import MountedPolicy
+from .protocols import Failure
+from .releases import identity_owner
+
+
+def evaluation(config, kind, cfg: MountedPolicy):
+    require(
+        set(config) <= {"profile_ref", "mode", "timeout_s", "cases"}
+        and config.get("mode", "paired") == "paired",
+        "incompatible_profile",
+    )
+    profile = cfg.profiles.get(config.get("profile_ref"))
+    require(profile and profile["kind"] == kind, "incompatible_profile")
+    timeout = config.get("timeout_s", profile["timeout_s"])
+    require(
+        type(timeout) is int and 60 <= timeout <= profile["timeout_s"],
+        "invalid_timeout",
+    )
+    require(kind == "bot" or "cases" not in config, "incompatible_profile")
+    cases = parse_cases(config["cases"]) if kind == "bot" else ()
+    return {
+        "evaluator_ref": profile["evaluator_ref"],
+        "requested_mode": "paired",
+        "eval_timeout_s": timeout,
+        "conditions_sha256": conditions(cases)
+        if cases
+        else profile["conditions_sha256"],
+        "bot_eval_cases": list(cases),
+    }
+
+
+def candidate_id(row):
+    p = row["payload"]
+    if p.get("candidate") or p.get("repo_patches"):
+        return (
+            "cand_"
+            + digest(encode([row["id"], p.get("candidate"), p.get("repo_patches")]))[
+                :32
+            ]
+        )
+    return None
+
+
+def submit(ctx, request, files, seed, fingerprint, origin=None):
+    cfg = ctx.cfg
+    require(
+        set(request)
+        <= set(
+            "name strategy_ref release_id execution_mode target inputs params budget evaluation".split()
+        )
+    )
+    target = request["target"]
+    kind = target["kind"]
+    require(kind in ("repo", "bot"))
+    is_repo = kind == "repo"
+    mode = request["execution_mode"]
+    require(
+        mode in ("strategy_only", "strategy_and_eval")
+        and ("evaluation" in request) == (mode == "strategy_and_eval"),
+        "invalid_mode",
+    )
+    ref = request["strategy_ref"]
+    info = resolve(ctx, ref, request.get("release_id"))
+    protocol = cfg.protocols[kind]
+    require(info["protocol"] == protocol, "target_mismatch")
+    approved = (
+        ctx.registry.resolve(ref, info["digest"])
+        if info["release_id"]
+        else ctx.base(ref, protocol)
+    )
+    require(
+        approved and approved.protocol == protocol,
+        "unapproved_release",
+        Failure.CONFLICT,
+    )
+    args = request.get("params", {})
+    require(isinstance(args, dict) and len(encode(args)) <= 32768)
+    if "params_schema" in info:
+        require(not validate(args, info["params_schema"]), "invalid_parameters")
+    refs, manifest = ctx.objects.bindings(
+        request.get("inputs", []),
+        files,
+        seed,
+        info.get("input_schema", {}).get("required_aliases", []),
+        info.get("resources"),
+    )
+    budget = request.get("budget", {})
+    timeout = budget.get("strategy_timeout_s", 3600)
+    require(
+        set(budget) <= {"strategy_timeout_s", "max_rounds"}
+        and budget.get("max_rounds", 1) == 1
+        and type(timeout) is int
+        and 180 <= timeout <= 3600,
+        "invalid_budget",
+    )
+    owner = ctx.actor.owner
+    identity_owner(cfg.strategy_identity, owner)
+    runtime = ctx.runtime.pin(cfg.runtime_pin)
+    require(
+        runtime and cfg.mount_id and cfg.temporary_bots,
+        "executor_unavailable",
+        Failure.UNAVAILABLE,
+    )
+    scope = cfg.scopes.get(kind)
+    require(scope, "executor_unavailable", Failure.UNAVAILABLE)
+    kwargs = {}
+    if is_repo:
+        require(set(target) == {"kind", "repos"} and len(target["repos"]) == 1)
+        repo = target["repos"][0]
+        require(
+            set(repo) == {"name", "ref", "allowlist"}
+            and repo["name"] == cfg.repository
+            and isinstance(repo["allowlist"], list)
+        )
+        rules = [cfg.repository + ":" + p for p in repo["allowlist"]]
+        cfg.validate_scope(rules)
+        latest = json.loads(ctx.registry.read("rsi/shared/repos/latest.json") or b"{}")
+        require(
+            cfg.repository in latest
+            and all(re.fullmatch("[a-f0-9]{40}", e["sha"]) for e in latest.values()),
+            "snapshot_unavailable",
+            Failure.UNAVAILABLE,
+        )
+        require(
+            repo["ref"] in cfg.allowed_refs
+            or repo["ref"] == latest[cfg.repository]["sha"],
+            "target_changed",
+            Failure.CONFLICT,
+        )
+        kwargs.update(
+            repo_pins=tuple(k + "=" + v["sha"] for k, v in sorted(latest.items())),
+            repo_allowlist=tuple(rules),
+        )
+        if info.get("template") == "repo-prompt-v1":
+            params = {
+                "agent_backend": "host",
+                "max_agent_calls": 1,
+                "arguments": args,
+                "evidence_paths": ["source.md"] + [m["path"] for m in manifest],
+            }
+        else:
+            params = args | {"agent_backend": "host", "max_agent_calls": 1}
+            if not info["release_id"]:
+                ctx.runtime.validate_prompt(
+                    scope, params, cfg.strategy_identity, owner, rules
+                )
+    else:
+        require(set(target) == {"kind", "bot_id"})
+        addresses = [
+            a
+            for a, o in cfg.bot_targets.items()
+            if o == owner and target["bot_id"] in (a, a.split(":")[0])
+        ]
+        require(len(addresses) == 1, "access_denied", Failure.DENIED)
+        bid, entity = addresses[0].split(":")
+        exp = {
+            "bot_id": bid,
+            "entity_id": entity,
+            "owner_id": "",
+            "actor_id": owner,
+            "bot_type": "service",
+            "include_sessions": False,
+            "limit": 50,
+        }
+        bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**exp))
+        exp.update(owner_id=bot.owner_id, revision_ref=ctx.parent(bot))
+        kwargs.update(bot_experience=exp)
+        goal = args.get("goal", "")
+        if info.get("template"):
+            goal = info["prompt"] + "\n" + encode(args).decode()
+        require(isinstance(goal, str) and 0 < len(goal.strip()) <= 4000, "invalid_goal")
+        params = {
+            "agent_backend": "host",
+            "goal": goal,
+            "target_path": cfg.bot_target_path,
+        }
+    config = request.get("evaluation")
+    ev = (
+        evaluation(config, kind, cfg)
+        if config is not None
+        else {
+            "evaluator_ref": cfg.profiles[cfg.approval_profiles[kind]]["evaluator_ref"],
+            "eval_timeout_s": 0,
+            "requested_mode": "paired",
+        }
+    )
+    spec = ctx.runtime.payload(
+        strategy_identity=cfg.strategy_identity,
+        release_protocol=protocol if ctx.registry.resolve(ref) else "",
+        scope=scope,
+        profile=cfg.mount_profiles[kind],
+        strategy_ref=ref,
+        strategy_image="",
+        oss_mount_id=cfg.mount_id,
+        operator=owner,
+        plugin_remote_dir=approved.directory,
+        plugin_sha256=approved.digest,
+        runtime_overlay_sha256=runtime,
+        runtime_overlay_rel_dir="runtime/skill-agent-v1/"
+        + runtime.removeprefix("sha256:"),
+        params=params,
+        max_wall_clock_s=timeout,
+        **kwargs,
+        **ev,
+    )
+    spec["api"] = ctx.ownership | {
+        "request": request,
+        "inputs": refs,
+        "manifest": manifest,
+        "release_id": info["release_id"],
+        "template": info.get("template"),
+        "template_sha256": info.get("template_sha256"),
+        "origin": origin,
+        "mode": mode,
+    }
+    return enqueue(ctx, spec, seed, fingerprint)
+
+
+def enqueue(ctx, spec, seed, fingerprint, extra=None):
+    rid = enqueue_mounted(
+        ctx.journal, spec, seed, fingerprint, seed, extra=extra, grace_seconds=900
+    )
+    return {"run_id": rid, "status": "queued"}
+
+
+def append(ctx, source, body, seed, fingerprint):
+    p = source["payload"]
+    cid = candidate_id(source)
+    require(
+        cid
+        and source["state"] in ("completed", "failed", "expired")
+        and body.get("candidate_id") == cid,
+        "candidate_not_ready",
+        Failure.CONFLICT,
+    )
+    spec = deepcopy(p["spec"])
+    api = spec["api"]
+    require(not api.get("parent_run_id"))
+    config = {k: v for k, v in body.items() if k != "candidate_id"}
+    spec.update(evaluation(config, api["request"]["target"]["kind"], ctx.cfg))
+    api.update(parent_run_id=source["id"], mode="evaluation", candidate_id=cid)
+    api["request"]["evaluation"] = config
+    data = enqueue(
+        ctx,
+        spec,
+        seed,
+        fingerprint,
+        {
+            "repo_patches": p.get("repo_patches", []),
+            "candidate": p.get("candidate"),
+            "source_frozen": p["mount_state"].get("frozen_repos", {}),
+        },
+    )
+    return {"run_id": source["id"], "evaluation_id": data["run_id"], "status": "queued"}

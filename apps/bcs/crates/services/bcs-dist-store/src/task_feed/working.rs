@@ -53,6 +53,7 @@ impl StoreTaskFeed {
                 IdempotentWrite::ContentConflict
             });
         }
+        let baseline = stored.value.output_baseline;
         let current = Versioned { value: stored.value.snapshot, version: stored.version };
         let result = async {
             if !verified {
@@ -94,7 +95,7 @@ impl StoreTaskFeed {
             let EffectKind::PublishWorking { event: committed, .. } = &kind else {
                 return Err(invalid("first_working_kind"));
             };
-            self.stream_working(&request, committed, &completion, current.version).await?;
+            self.stream_working(&request, committed, &completion, current.version, baseline).await?;
             Ok(IdempotentWrite::Applied)
         }.await;
         match result {
@@ -116,6 +117,7 @@ impl StoreTaskFeed {
         event: &OutputEvent,
         completion: &Completion,
         task_version: Version,
+        output_baseline: Option<EventId>,
     ) -> Result<(), StoreError> {
         let PublishCommittedWorking { source, previous, snapshot, .. } = request;
         if !self.stream_predecessor(&snapshot.sid, *previous, event.id).await? {
@@ -128,6 +130,7 @@ impl StoreTaskFeed {
         let stored = StoredTask {
             snapshot: snapshot.clone(),
             terminal_publication: None,
+            output_baseline,
             first_working_receipt: Some(StoredEffectReceipt {
                 effect: source.effect_id.clone(), completion: completion.clone(),
             }),

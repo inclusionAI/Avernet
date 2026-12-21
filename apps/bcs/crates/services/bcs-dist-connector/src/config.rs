@@ -17,6 +17,7 @@
 //! control_address    "" (set by the composition)
 //! ownership_interval 1 s        candidate_backoff 500 ms
 //! peer_timeout       2 s        handoff_reserve   5 s
+//! ownership_concurrency 16
 //! ```
 
 use bcs_dist_model::{Did, Instance, PoolId, TimestampMillis};
@@ -94,6 +95,11 @@ pub struct ConnectorConfig {
     /// partition owner records (`ShardLeasePort`: read, claim, or commit a
     /// handoff).
     pub peer_timeout: Duration,
+    /// Partitions an ownership round reads and claims at once (1 through 64).
+    /// These calls use the owner-record store's connection pool together
+    /// with membership renewal and dispatch claims: keep this well below its
+    /// size.
+    pub ownership_concurrency: usize,
     /// Time a drain keeps back for handing the partitions over. Calls still
     /// running `handoff_reserve` before the drain deadline are stopped, and
     /// the rest of the grace goes to the handoffs. Capped at half the grace:
@@ -121,6 +127,7 @@ impl ConnectorConfig {
             ownership_interval: Duration::from_secs(1),
             candidate_backoff: Duration::from_millis(500),
             peer_timeout: Duration::from_secs(2),
+            ownership_concurrency: 16,
             handoff_reserve: Duration::from_secs(5),
         }
     }

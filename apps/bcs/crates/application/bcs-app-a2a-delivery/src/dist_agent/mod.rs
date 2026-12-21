@@ -132,6 +132,16 @@ fn code_of(error: &A2AError) -> String {
     "transport".to_owned()
 }
 
+/// The error of a subscribe or a stream read. Only the typed A2A "task not
+/// found" error says the task is gone (as in `query`); a bare HTTP 404 or
+/// gRPC 5 keeps its transport code and proves nothing.
+fn read_error(error: &A2AError) -> AgentReadError {
+    if error.code == a2a::error_code::TASK_NOT_FOUND {
+        return AgentReadError::task_not_found();
+    }
+    AgentReadError { code: code_of(error) }
+}
+
 /// Sorts a send error: provably not sent, a complete rejection, or unknown.
 /// Only for the error of the initial request (the send call itself, or the
 /// cancel call); an error that arrives later as a stream event is always
@@ -409,10 +419,11 @@ async fn exchange(
         a2a::StreamResponse::Message(answer) => {
             let remote_task_id = answer.task_id.clone().filter(|id| !id.is_empty());
             let mut result = json!({ "state": "completed" });
-            if let Ok(answer) = serde_json::to_value(answer) {
+            if let Some(answer) = events::message_payload(answer) {
                 result["message"] = answer;
             }
             let outcome = SendOutcome::Completed {
+                context_id: answer.context_id.clone(),
                 result: Payload::Inline(result),
             };
             return (outcome, unary_first.unwrap_or(First::Event("message")), remote_task_id);
@@ -430,8 +441,8 @@ async fn exchange(
     // For a unary send the stream holds only that answer.
     let rest = futures::stream::once(async move { Ok(first) }).chain(responses).boxed();
     let outcome = SendOutcome::Accepted {
+        events: Some(remote_events(rest, tools, remote.context_id.clone())),
         remote,
-        events: Some(remote_events(rest, tools)),
     };
     (outcome, observed, remote_task_id)
 }
@@ -500,13 +511,14 @@ fn build_message(
 /// Maps a response stream into remote events; a read failure carries a code only.
 /// `tools`: whether the tools extension was negotiated. One `Mapper` per
 /// stream, so repeated tool records are recognised within this stream only.
-fn remote_events(responses: Responses, tools: (bool, bool)) -> RemoteEventStream {
+fn remote_events(responses: Responses, tools: (bool, bool), context_id: Option<String>) -> RemoteEventStream {
     let mut mapper = Mapper::new(tools.0, tools.1);
+    mapper.context_id = context_id;
     responses
         .flat_map(move |response| {
             let events: Vec<Result<RemoteEvent, AgentReadError>> = match response {
                 Ok(response) => mapper.map(response).into_iter().map(Ok).collect(),
-                Err(error) => vec![Err(AgentReadError { code: code_of(&error) })],
+                Err(error) => vec![Err(read_error(&error))],
             };
             futures::stream::iter(events)
         })
@@ -521,6 +533,18 @@ fn finished(state: &a2a::TaskState) -> Option<FinalDispatchOutcome> {
         a2a::TaskState::Failed | a2a::TaskState::Rejected => Some(FinalDispatchOutcome::Failed),
         a2a::TaskState::Canceled => Some(FinalDispatchOutcome::Canceled),
         _ => None,
+    }
+}
+
+/// A cancel response and its fallback read both describe a concrete Task.
+/// Preserve the returned identity for the holder to check before accepting it.
+fn cancel_task_result(task: a2a::Task, accepted: bool) -> CancelOutcome {
+    let remote = events::remote_of(&task.id, &task.context_id);
+    match finished(&task.status.state) {
+        Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled { remote },
+        Some(outcome) => CancelOutcome::AlreadyFinished { remote, outcome },
+        None if accepted => CancelOutcome::RequestAccepted { remote },
+        None => CancelOutcome::Rejected { code: "task_not_cancelable".into(), remote: Some(remote) },
     }
 }
 
@@ -603,8 +627,8 @@ impl DistAgentClientPort for A2aDistAgentClient {
         let responses = self.outbound(target, None, mode)
             .scope(client.subscribe_to_task(&request))
             .await
-            .map_err(|error| AgentReadError { code: code_of(&error) })?;
-        Ok(remote_events(responses, tools))
+            .map_err(|error| read_error(&error))?;
+        Ok(remote_events(responses, tools, remote.context_id.clone()))
     }
 
     /// Asks the agent to cancel a remote task. A2A cancel carries no message
@@ -625,31 +649,22 @@ impl DistAgentClientPort for A2aDistAgentClient {
             Err(code) => return unknown(code),
         };
         let Ok(request) = serde_json::from_value(json!({ "id": remote.task_id })) else {
-            return CancelOutcome::Rejected { code: "task_id_invalid".into() };
+            return CancelOutcome::Rejected { code: "task_id_invalid".into(), remote: None };
         };
         let context = self.outbound(target, Some(&request_id.0), mode);
         match context.scope(client.cancel_task(&request)).await {
-            Ok(task) => match finished(&task.status.state) {
-                Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled,
-                Some(outcome) => CancelOutcome::AlreadyFinished(outcome),
-                // The agent took the request; the task is still running.
-                None => CancelOutcome::RequestAccepted,
-            },
+            Ok(task) => cancel_task_result(task, true),
             // "Not cancelable" is either a task that already finished or a
             // refusal: one read tells them apart.
             Err(error) if error.code == a2a::error_code::TASK_NOT_CANCELABLE => {
                 let context = self.outbound(target, None, mode);
                 match context.scope(self.task(&client, &remote.task_id)).await {
-                    Ok(task) => match finished(&task.status.state) {
-                        Some(FinalDispatchOutcome::Canceled) => CancelOutcome::ConfirmedCanceled,
-                        Some(outcome) => CancelOutcome::AlreadyFinished(outcome),
-                        None => CancelOutcome::Rejected { code: "task_not_cancelable".into() },
-                    },
+                    Ok(task) => cancel_task_result(task, false),
                     Err(error) => unknown(code_of(&error)),
                 }
             }
             Err(error) => match classify(&error) {
-                SendFailure::Rejected(code) => CancelOutcome::Rejected { code },
+                SendFailure::Rejected(code) => CancelOutcome::Rejected { code, remote: None },
                 SendFailure::NotSent(code) | SendFailure::Unknown(code) => unknown(code),
             },
         }
