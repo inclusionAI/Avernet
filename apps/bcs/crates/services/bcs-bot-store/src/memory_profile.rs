@@ -93,7 +93,7 @@ where
 
 /// Validates the policy carried by a stored registration.
 ///
-/// The reserved slot must belong to the same Bot and environment as the
+/// The `bot_policy` profile must belong to the same Bot and environment as the
 /// owning registration, must stay non-default and active, and must hold a
 /// valid usage boolean.
 pub(super) fn validate_stored_policy(

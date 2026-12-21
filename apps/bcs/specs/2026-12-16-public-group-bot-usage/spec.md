@@ -2,7 +2,7 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 状态 | 2026-12-18 本地实现与本地验收完成；MySQL 专项门禁、真实 Gateway/Frontend 联调和兼容回退演练未验证。本文描述目标行为，不是上线记录。证据见[验收记录](verification.md)。 |
+| 状态 | 2026-12-21 已在隔离 MySQL 8.4.6 和 SQLite 验证按名称唯一的迁移。实时锁序、真实 Gateway/Frontend 联调和兼容回退演练尚未完整验证。本文描述目标行为，不是上线记录。证据见[验收记录 §12](verification.md#12-2026-12-21按名称唯一pr-5458)。 |
 | 基线 | Avernet `origin/dev` @ `4d102ca01e`。现有 `permission_profiles` 存放运行时权限模板；本次新增独立的 `bot_policy` Profile。 |
 | 负责模块 | BCS：Bot 授权与公开群固定成员准入；Frontend Nextgen：公开设置、群管理；Gateway：透传与契约校验 |
 | 关联边界 | 本开关不走 Backend 或审批，不改变原有 Bot 发布、好友申请、搜索、私聊与会话规则 |
@@ -21,7 +21,7 @@
 | 准入范围 | 直接创建公开群或从私密转公开检查全体固定 Bot；向已公开群增员只检查新加入的 Bot。公开群资格只取 `allow_public_workflow_usage`，不叠加可见性条件。 |
 | 不追溯 | 修改策略不重新审查已公开的群及其会话。会话不是授权检查点，不记录临时发起人身份，不改 Session 表、接口、运行时或重跑逻辑。 |
 | 权限归属 | 配置归 Bot 所有。每次 GET/PATCH 只在 BCS 受理请求时通过公用权限接口判断一次事实 Owner，兼容历史 Owner。转交或同步所有权不改变开关值。 |
-| 存储 | 在 `permission_profiles` 中新增 `name = 'bot_policy'`、`is_default = 0` 的策略记录，不在 `bcs_bots` 加列，不修改 `default`，不创建授权边。策略与已有非默认模板可以共存（§7）。 |
+| 存储 | `permission_profiles` 按 `(bot_id, env, name, status)` 唯一，`bot_policy` 的 `is_default=0`。策略与 `default` 和多个不同名称的自定义模板共存。不加列或 `CHECK`，不修改 `default`，不创建授权边（§7）。 |
 | 策略与可见性 | 存量回填、注册初始化和缺失策略的首次 GET 以 `bcs_bots.visibility == "public"` 为初值。初始化后可见性、组织范围、好友审批变化均不改策略，也不再参与公开群资格判断。 |
 
 **例子：** B 获准后，群 G 转为公开。随后 B 的 Owner 关闭开关。G 仍可正常创建会话，也可加入符合条件的 C；不会因为 B 已关闭而拒绝 C。若将 B 移出 G 再邀请，或将 G 改回私密后再公开，就要按 B 当时的资格重新判断。
@@ -186,7 +186,7 @@ BCS 按**变更前的群状态和本次操作**选择待检查的 Bot，不能�
 
 ## 7. 交付边界与发布顺序
 
-1. **先解决 Profile 共存。** [MySQL](../../migrations/mysql/014_edge_permission.sql) 和 [SQLite](../../crates/services/bcs-db-migrations/src/migrations/schema.rs) 的 `uk_profile_bot_env_default` 均只允许同一 Bot 在同一环境有一个生效的非默认 Profile。[已有用例](../../crates/services/bcs-edge-permission-store/tests/support/directed_management_cases.rs)覆盖了非默认模板。升级前核对保留名 `bot_policy` 是否已被占用；若冲突，停止升级并报告，不得将既有模板解释为策略、改名或覆盖。
+1. **升级前检查。** 迁移前的 [MySQL 014](../../migrations/mysql/014_edge_permission.sql) 和 [SQLite 初始索引](../../crates/services/bcs-db-migrations/src/migrations/schema.rs) 只允许同一 Bot 在同一环境有一个生效的非默认 Profile。升级前核对保留名 `bot_policy` 是否已被占用；若冲突，停止升级并报告，不得将既有模板解释为策略、改名或覆盖。
 2. **按模板名称唯一。** [MySQL 054 和 SQLite 051](../../migrations/README.md#permission-profile-name-key-mysql-054--sqlite-051) 使用 `UK(bot_id, env, name, status)`，不加生成列或 `CHECK`。不同名称可共存，同名同状态不得重复，`is_default` 不参与唯一性。应用只将 `name='default' AND is_default=1 AND status='active'` 的记录当作生效默认模板。若存量同名同状态记录冲突，停止升级，不自动合并或覆盖。不增加 Bot、Group、成员或 Session 字段，不从历史群关系推断授权。
 3. **回填后再切换。** MySQL 在停写窗口用 `bcs-admin bot-policy backfill` 按环境回填。SQLite 在[启动迁移](../../crates/bootstrap/bcs/src/server/server_infrastructure.rs)完成后、服务接流量前自动执行相同的补缺和复核，即使迁移已记录也要覆盖上次回填中断的情况。每批最多 100 个存活实体 Bot，已有值不变；缺失与非法都为零才可切换，失败停止启动或切换，修复后重跑。Memory 在挂载有效注册前补齐。不得依赖用户打开设置或在请求热路径扫描全库。
 4. **接口发布。** 按 [Gateway Schema 规则](../../../gateway/configs/schemas/README.md)同步独立 Policy 和 Group 契约产物，再开放 [Frontend Nextgen](../../../frontend-nextgen/README.md) 控件。不向不兼容节点开放接口，不依赖 Backend 发布或审批配置。

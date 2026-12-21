@@ -750,9 +750,9 @@ async fn initialize_missing_blocks_startup_on_invalid_records() {
 }
 
 #[tokio::test]
-async fn a_bot_policy_row_in_the_default_slot_is_malformed() {
+async fn a_bot_policy_row_with_the_default_flag_is_malformed() {
     let fixture = fixture().await;
-    fixture.seed_bot("wrong-slot", "public").await;
+    fixture.seed_bot("wrong-flag", "public").await;
     fixture
         .db
         .execute(DbStatement::with_params(
@@ -761,16 +761,16 @@ async fn a_bot_policy_row_in_the_default_slot_is_malformed() {
               created_by,updated_by) \
              VALUES(?,'policy-env','bot_policy',1,'active',\
                     '{\"allow_public_workflow_usage\":true}',1,'d','system','system')",
-            vec![DbValue::from("wrong-slot")],
+            vec![DbValue::from("wrong-flag")],
         ))
         .await
         .unwrap();
-    assert!(fixture.store.ensure("wrong-slot").await.is_err());
+    assert!(fixture.store.ensure("wrong-flag").await.is_err());
     assert!(
         fixture
             .store
             .save(&PolicyChange {
-                id: "wrong-slot".into(),
+                id: "wrong-flag".into(),
                 actor: "alice".into(),
                 value: false,
             })

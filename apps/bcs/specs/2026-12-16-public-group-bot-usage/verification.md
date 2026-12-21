@@ -31,7 +31,7 @@ owner: BCS bot collaboration and edge permission
 | 普通 Bot 接口和 `mine` 不变 | 通过 | `bots.yaml` 的 `mine` 与普通 PATCH 字段集合无 diff；`ordinary_bot_routes_never_touch_the_policy_service`；T11 `ordinary_flows_never_read_the_policy` |
 | 无 Backend 改动 | 通过 | `git diff --stat 4d102ca01e..HEAD -- apps/backend` 为空 |
 | 无 Session 表变更 | 通过 | 迁移只涉及 `permission_profiles`；Session 测试仅作回归 |
-| 无 Bot 新列 | 通过 | `054_bot_policy_profile.sql` 的生成列在 `permission_profiles`；`bcs_bots` 无新增列 |
+| 无 Bot 新列 | 通过 | 12 月 18 日草稿曾在 `permission_profiles` 使用生成列，未在 `bcs_bots` 加列。§12 的最终方案两表均不加列。 |
 | 无旧迁移重写 | 通过 | `git diff --name-status 4d102ca01e..HEAD -- apps/bcs/migrations` 只有 README 和两个新增文件 |
 
 `bcs-service-api` 从基线 `16.0.0` 升到 `17.0.0`（新增 `ApplicationError` 变体会破坏穷举
@@ -71,7 +71,7 @@ T1/T7/T10/T11 的契约与测试覆盖，逐项见 §3。API-1 公开 API 差异
 | AC-12 | 部分通过 | `concurrent_first_get_initializes_once`、`first_get_and_patch_converge_on_one_row`、`revoked_after_the_application_precheck_is_denied_at_commit`、Memory 并发门闩用例 | MySQL `performance_schema` 锁等待未验证 |
 | AC-13 | 通过（authority fixture） | `historical_version_zero_owner_is_accepted_only_with_compatibility`：兼容打开时旧 Owner 无需 `mine`，关闭时 403 | 真实兼容开关未联调 |
 | AC-14 | 通过（SQLite/Memory） | `public_is_only_an_initializer`、`save_before_first_get_keeps_explicit_false`、`ensure_uses_exact_visibility_once_and_never_recomputes`；T11 删除策略后 GET 补齐、显式关闭不被覆盖 | MySQL 未验证 |
-| AC-15 | 通过（SQLite） | `bot_policy_has_its_own_slot`、`save_preserves_unknown_keys_and_never_reseeds`、`a_bot_policy_row_in_the_default_slot_is_malformed`；默认/其他非默认模板保持 | MySQL 054 链未执行 |
+| AC-15 | 通过（SQLite） | 旧版共存测试、`save_preserves_unknown_keys_and_never_reseeds` 和错误默认标志测试；默认/其他非默认模板保持 | 当时未执行 MySQL 054，后续结果见 §12 |
 | AC-16 | 通过（SQLite/Memory） | `bot_policy_is_not_a_runtime_profile`、`corrupt_and_duplicate_keys_fail_every_read_and_write_without_mutation`、`escape_aliased_duplicate_keys_are_rejected`、`tombstone_policy_with_a_live_bot_is_an_integrity_error`；Store 直写重复键用例 | MySQL 未验证 |
 | AC-17 | 通过（SQLite/Memory） | `memory_agent_restart`、`authority_lifecycle` 的注销/同 UUID 复活用例、Provider 复活 HTTP 用例 | MySQL 生命周期未验证 |
 | AC-18 | 部分通过；兼容回退未演练 | 迁移 fresh/upgrade/保留名冲突/重复启动/跨批回填；T11 启动补齐、坏 JSON/末页失败阻断启动 | MySQL 054 与兼容回退未验证 |
@@ -257,3 +257,4 @@ left == right`、`expect_err` 或语句形状断言），绿灯为同命令复�
 - SQLite：全新库、050 升级、重复启动、保留名冲突、同名记录回滚均通过。名称不同的 `reader`、`writer`、`default` 和 `bot_policy` 可共存；即使另一名称带 `is_default=1`，默认模板查询也不选它。
 - 独立 MySQL 8.4.6：`full_mysql_migration_chain_applies_and_preserves_history` 四阶段通过。另以 014 建表并应用 054，验证索引列序、两种状态共存、同名同状态冲突，以及升级遇重复数据时保留旧索引与所有记录。
 - 受影响的九个 BCS 包 `cargo nextest` 通过 1,615 项、跳过 17 项；好友、公开群和迁移集成测试另通过 84 项。未连接业务数据库，未验证 OceanBase、`permission_profiles` 实时锁序或兼容回退。
+- 后续复核：`directed_friend_interop` 改用同一四列索引后 7 项通过。新增用例验证 `reader` 即使带默认标志也不会参与好友关系判定；重新授予和撤销 `default` 时，原 `reader` 授权保持不变。四个存储及迁移相关包复跑 716 项通过，14 项跳过。

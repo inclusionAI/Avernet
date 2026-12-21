@@ -730,7 +730,7 @@ let policy: Arc<dyn BotPolicyCoreService> = Arc::new(bcs_edge_permission::BotPol
 // Memory 构造函数内另用这一行：
 let policy: Arc<dyn BotPolicyCoreService> = Arc::new(bcs_edge_permission::BotPolicyCore::new(bot_repo.clone()));
 ```
-- [ ] **11.3** 在 `integration_friend_cutover/bot_policy.rs` 用文件 SQLite 直接 `boot` 升级，101 个存活 Bot 跨两批，包含 public 与非 public，另加 Human、墓碑和其他环境对照。用首次群公开和库中记录核对补齐结果，之前**不发 GET**；显式 false 与中断恢复放在已记录 050 的新库，另测第二页未补、重复启动不改值；坏 JSON、重复键和末页写失败用 `new_with_storage` 断言启动失败，修复后重启从头补缺。MySQL 启动不得自动执行维护命令。
+- [ ] **11.3** 在 `integration_friend_cutover/bot_policy.rs` 用文件 SQLite 直接 `boot` 升级，101 个存活 Bot 跨两批，包含 public 与非 public，另加 Human、墓碑和其他环境对照。用首次群公开和库中记录核对补齐结果，之前**不发 GET**；显式 false 与中断恢复放在已记录 051 的新库，另测第二页未补、重复启动不改值；坏 JSON、重复键和末页写失败用 `new_with_storage` 断言启动失败，修复后重启从头补缺。MySQL 启动不得自动执行维护命令。
 - [ ] **11.4** 使用同一 Human 控制的 A、B。显式将 A 策略设 true、B 策略设 false（不能靠改可见性建立前置），B 为 `protected + APPROVAL`。用 Human 创建两个私密群，首群 PATCH 公开失败只列 B → Owner PATCH B 的 `/policy` 为 true → 首群 200 → 非成员 POST `/groups/{group_id}/sessions` 传 `{}` → 关闭 B → 首群再开会话成功，第二群 409。C、D 均满足原邀请关系，C 策略开启、D 为 public 但策略关闭；POST `/groups/{group_id}/participants` 加 C 成功，加 D 失败只列 D。Human/Bot 好友申请仍 pending。另在启动后用故障 fixture 删除一条测试策略，再测 GET 缺失初始化、显式关闭不被回填复写、切换可见性后布尔不变，`mine` 和会话的策略查询仅允许 0 次。
 
 ```rust
@@ -741,7 +741,7 @@ assert_eq!(denial["data"]["error_code"],"non_public_participant");
 assert_eq!(denial["data"]["details"]["blocking_bot_ids"],json!([b]));
 ```
 - [ ] **11.5** AC-03：在集成 fixture 记录 `BotPolicyRepoPort::{facts,ensure,save}` 调用和 `DbPlugin` 普通/事务中的策略 SQL（匹配策略原文或授权事实查询，排除 default 和 T3 运行时保留 ID 过滤）。先通过一次真实公开验证计数器有效。B 在两个公开群，关闭后清零；逐项执行非成员新建、继续消息、恢复、临时增员、Channel 新建及失败状态机重跑，每项断言业务结果、固定名单未变和策略读写增量为零。复用 `session_launch` 的 reactivate、`participants` 的会话增员、Channel `inbound_chat_sessions_inherit_group_humans_and_preserve_membership`、`fixed_loop` 的 `rerun_inherits_historical_plan_bindings_and_ids_with_new_attempt_zero_nodes` 前置条件；不能只跑没有 B 的旧测试。另测 Provider 同 UUID 复活后旧群仍可开会话、移出重邀按新值拒绝。
-- [ ] **11.6** 在 MySQL 全链 phase 2 的已迁移库调用 `bot_policy_mysql::verify(migrated_db.clone(), global).await?;`。验证 T2 默认/自定义/策略同时存在、唯一约束、未执行 053 时保留名冲突及相同历史二次运行。保留名冲突用 phase 4 的 050 后、053 前窗口单测：在仅此测试专用 fixture 写入冲突记录，预检应失败，清掉该测试行再让原迁移继续。在真实 TEXT 列写入 T1 重复键样本，验证 `invalid`、GET/PATCH 和 Store 直写均拒绝且保留原文。复用 T1 Repo 契约、T8 真 Store，不得另建简化 DDL 或用手写 UPDATE 替代被测业务写入。100/101/256 的名单数**包含 Driver**，每组唯一 `event_id` 和 `producer_key`。
+- [ ] **11.6** 在 MySQL 全链 phase 2 的已迁移库调用 `bot_policy_mysql::verify(migrated_db.clone(), global).await?;`。验证 `default`、`reader`、`writer` 和 `bot_policy` 共存，改变 `is_default` 也不能重复插入同名同状态的记录。用独立的 054 前置测试表验证保留名冲突，清除测试行后重试预检；在迁移链验证相同历史二次运行。在真实 TEXT 列写入 T1 重复键样本，验证 `invalid`、GET/PATCH 和 Store 直写均拒绝且保留原文。复用 T1 Repo 契约、T8 真 Store，不得用手写 UPDATE 替代被测业务写入。100/101/256 的名单数**包含 Driver**，每组唯一 `event_id` 和 `producer_key`。
 - [ ] **11.7** MySQL 竞态用独立物理连接持有测试 `bcs_groups` 行锁，异步发起公开操作，观察其在取得 Bot 锁后等待群锁，再用另一个连接上的 `DbBotPolicyStore::save`（`PolicyChange.value=false`） 验证它排在后面。观察连接与池分开，测试在 `performance_schema.data_lock_waits` 关联 `data_locks` 的 `OBJECT_SCHEMA`、表、连接 ID 与测试键；有界轮询，缺观测权限标为未验证。释放群锁后先公开再关闭，已有群保持；反向在应用预检后、事务提交前先完成关闭，必须拒绝准入。另测转交前后分别发起请求、首次 GET 与显式关并发、回填与显式写入并发。待测代码使用真实事务，`sleep` 或一次 `is_finished()` 不能证明锁等待。SQLite 和 Memory 用 barrier 在提交前确定性改变授权再继续，不以它们替代 MySQL 锁证据。
 
 ```sql

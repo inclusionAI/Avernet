@@ -344,7 +344,7 @@ impl DbBotPolicyStore {
             [] => Ok(PreRead::NoPolicy),
             [row] => {
                 if required_u64(row, "policy_default")? != 0 {
-                    // The reserved name only ever carries the non-default slot.
+                    // The name identifies the policy; the default flag must be clear.
                     return Err(invalid_policy());
                 }
                 let status = required_string(row, "policy_status")?;

@@ -58,7 +58,7 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
 
     store.execute(&ab, DirectedEdgeAction::Grant).await.unwrap();
     let old_profile = db.query(DbStatement::with_params(
-        "SELECT id FROM permission_profiles WHERE bot_id=? AND env=?", vec![B.into(), ENV.into()])).await.unwrap()[0].get_i64("id").unwrap().unwrap();
+        "SELECT id FROM permission_profiles WHERE bot_id=? AND env=? AND name='default' AND is_default=1 AND status='active'", vec![B.into(), ENV.into()])).await.unwrap()[0].get_i64("id").unwrap().unwrap();
     exec(db.as_ref(), "UPDATE permission_profiles SET status='deleted' WHERE id=?", vec![old_profile.into()]).await;
     let old_profile_record = records(db.as_ref(), "permission_profiles").await;
     // Both approved and revoked history are ignored and never resurrected.
@@ -117,7 +117,7 @@ pub async fn verify(db: Arc<dyn DbPlugin>, flavor: DbSqlFlavor) {
     // Default revoke is not an all-grant revoke: retain unrelated non-default
     // permission-profile and embedded-rules grants byte for byte.
     exec(db.as_ref(), "INSERT INTO permission_profiles (bot_id,env,name,rules_template,revision,digest,is_default,status,created_by) VALUES (?,?,'custom','[]',1,'custom',0,'active','system')", vec![B.into(), ENV.into()]).await;
-    let custom = db.query(DbStatement::with_params("SELECT id FROM permission_profiles WHERE bot_id=? AND env=? AND is_default=0", vec![B.into(), ENV.into()])).await.unwrap()[0].get_i64("id").unwrap().unwrap();
+    let custom = db.query(DbStatement::with_params("SELECT id FROM permission_profiles WHERE bot_id=? AND env=? AND name='custom' AND is_default=0 AND status='active'", vec![B.into(), ENV.into()])).await.unwrap()[0].get_i64("id").unwrap().unwrap();
     for (kind, reference, rules) in [("permission_profile", custom, DbValue::Null), ("rules", 0, "[]".into())] {
         exec(db.as_ref(), "INSERT INTO edge_grants (env,from_id,to_id,grant_kind,grant_ref_id,rules,status,originator_policy_type) VALUES (?,?,?,?,?,?,'approved','any')",
             vec![ENV.into(), A.into(), B.into(), kind.into(), reference.into(), rules]).await;

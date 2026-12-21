@@ -1,8 +1,8 @@
 //! Shared runtime PermissionProfile state on the same
 //! [`MemoryBotRepo`] Arc (bot-authority plan 4.3a).
 //!
-//! The one `MemoryBotRepo` carries profile records, the
-//! `(env, bot_id)` active-default index and a u64 ID
+//! The one `MemoryBotRepo` carries profile records, separate
+//! `(env, bot_id)` indexes for `default` and `bot_policy` and a u64 ID
 //! allocator (starting at 1). The wildcard/revision/
 //! digest rules MIRROR the SQL store's
 //! `ensure_default_profile` (D12 rule 2: an existing
@@ -42,7 +42,7 @@ pub struct MemoryProfileState {
     records: BTreeMap<u64, PermissionProfile>,
     /// `(env, bot_id)` → profile id of the active default.
     active_default: HashMap<(String, String), u64>,
-    /// `(env, bot_id)` → profile id of the active `bot_policy` slot. Kept
+    /// `(env, bot_id)` → id of the active `bot_policy` profile. Kept
     /// separate from `active_default`: the reserved policy is never a runtime
     /// template and never counts as the Bot's default.
     active_policy: HashMap<(String, String), u64>,
@@ -173,7 +173,7 @@ impl MemoryProfileState {
     /// The active `bot_policy` record for one `(env, bot_id)`.
     ///
     /// A missing index is `None`. A dangling index or a record whose
-    /// identity/kind/status differs from the reserved policy slot is corrupt
+    /// identity/name/flag/status differs from the expected profile is corrupt
     /// state and stays an error.
     pub(super) fn policy_record<'a>(
         &'a self,
