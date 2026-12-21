@@ -54,6 +54,8 @@ export type ExecutableWorkflowPermissionSets = {
   targetWorkflowIds: string[];
   /** Exact Bot + owner in the server environment, independent of execute grants. */
   disabledTargetWorkflowIds: string[];
+  /** Configuration-only: effective execute + edit for both identities and a unique exact current-environment execute grant. */
+  configurationWorkflowIds?: string[];
 };
 
 export type ExecutableWorkflowPermissionReader = {
@@ -62,6 +64,7 @@ export type ExecutableWorkflowPermissionReader = {
     userId: string;
     target: ExecutableWorkflowBot;
     accessibleBots: ExecutableWorkflowBot[];
+    purpose?: "configuration";
   }): Promise<ExecutableWorkflowPermissionSets>;
 };
 
@@ -89,7 +92,7 @@ export type ExecutableWorkflowItem = {
 export type ExecutableWorkflowListInput = {
   principal: ExecutableWorkflowPrincipal;
   target: ExecutableWorkflowBot;
-  /** Include disabled bindings for configuration discovery only; grants no edit or execution rights. */
+  /** Discover only workflows eligible for configuration, including explicitly disabled bindings. */
   purpose?: "configuration";
   page: number;
   pageSize: number;

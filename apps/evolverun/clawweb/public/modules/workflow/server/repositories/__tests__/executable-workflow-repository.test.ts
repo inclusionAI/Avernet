@@ -86,6 +86,7 @@ describe("ExecutableWorkflowPermissionRepository", () => {
       "global", "target-owner-all-bots", "target-exact",
     ]));
     expect(sets.disabledTargetWorkflowIds).toEqual([]);
+    expect(sets).not.toHaveProperty("configurationWorkflowIds");
   });
 
   it("collects only exact current-environment disables, independently of additive execute grants", async () => {
@@ -115,6 +116,108 @@ describe("ExecutableWorkflowPermissionRepository", () => {
     ]));
     expect(sets.userWorkflowIds).toContain("inherited");
     expect(sets.userWorkflowIds).not.toContain("no-execute");
+  });
+
+  it("requires effective execute and edit for both identities and one exact current executable grant for configuration", async () => {
+    vi.stubEnv("SERVER_ENV", "prepub");
+    const db = fixture(true);
+    await db.exec("ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER DEFAULT NULL");
+    await db.exec(`INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, env, can_execute, can_edit, binding_enabled) VALUES
+      ('Bot', 'Owner', 'exact-enabled', 'pre', 1, 1, 1),
+      ('Bot', 'Owner', 'exact-enabled', 'prod', 1, 1, 0),
+      ('Bot', 'Owner', 'exact-disabled', 'pre', 1, 1, 0),
+      ('Bot', 'Owner', 'split-edit', 'pre', 1, 0, 0),
+      ('*', 'Owner', 'split-edit', 'prod', 0, 1, NULL),
+      ('Collab', '*', 'split-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'owner-edit', 'pre', 1, 0, NULL),
+      ('', 'Owner', 'owner-edit', 'prod', 0, 1, NULL),
+      ('Other', 'User', 'owner-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'global-edit', 'pre', 1, 0, NULL),
+      (NULL, '*', 'global-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'execute-only', 'pre', 1, 0, NULL),
+      ('Bot', 'Owner', 'user-only-edit', 'pre', 1, 0, NULL),
+      ('Other', 'User', 'user-only-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'bot-only-edit', 'pre', 1, 0, NULL),
+      (NULL, 'Owner', 'bot-only-edit', 'prod', 0, 1, NULL),
+      (NULL, 'CollabOwner', 'bot-only-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'sibling-edit', 'pre', 1, 0, NULL),
+      ('Other', 'Owner', 'sibling-edit', 'prod', 0, 1, NULL),
+      ('Other', 'User', 'sibling-edit', 'prod', 0, 1, NULL),
+      ('Bot', 'Owner', 'alias-user-edit', 'pre', 1, 0, NULL),
+      ('*', 'Owner', 'alias-user-edit', 'prod', 0, 1, NULL),
+      ('Other', 'user', 'alias-user-edit', 'prod', 0, 1, NULL),
+      ('collab', 'CollabOwner', 'alias-user-edit', 'prod', 0, 1, NULL),
+      ('*', '*', 'global-only', 'pre', 1, 1, NULL),
+      ('*', 'Owner', 'owner-only', 'pre', 1, 1, NULL),
+      ('Other', 'User', 'owner-only', 'prod', 1, 1, NULL),
+      ('Bot', 'Owner', 'other-env', 'prod', 1, 1, 0),
+      ('Bot', 'Owner', 'env-case', 'PRE', 1, 1, NULL),
+      ('*', '*', 'alias-only', 'pre', 1, 1, NULL),
+      ('bot', 'Owner', 'alias-only', 'pre', 1, 1, NULL),
+      ('Bot', 'owner', 'alias-only', 'pre', 1, 1, NULL),
+      ('*', '*', 'no-exact-execute', 'prod', 1, 1, NULL),
+      ('Bot', 'Owner', 'no-exact-execute', 'pre', 0, 1, 0),
+      ('Bot', 'Owner', 'duplicate-exact', 'pre', 1, 1, 1),
+      ('Bot', 'Owner', 'duplicate-exact', 'pre', 1, 1, 1)`);
+
+    const repo = new ExecutableWorkflowPermissionRepository(db);
+    const chat = await repo.listExecutableSets(input);
+    const configuration = await repo.listExecutableSets({ ...input, purpose: "configuration" });
+    expect(chat).not.toHaveProperty("configurationWorkflowIds");
+    expect(new Set(configuration.userWorkflowIds)).toEqual(new Set(chat.userWorkflowIds));
+    expect(new Set(configuration.targetWorkflowIds)).toEqual(new Set(chat.targetWorkflowIds));
+    expect(new Set(configuration.disabledTargetWorkflowIds)).toEqual(new Set(chat.disabledTargetWorkflowIds));
+    expect(new Set(chat.disabledTargetWorkflowIds)).toEqual(new Set([
+      "exact-disabled", "split-edit", "no-exact-execute",
+    ]));
+    // Every ineligible workflow nevertheless appears in the legacy execute
+    // intersection, so an execute-only filter cannot satisfy configuration.
+    const executeIntersection = chat.userWorkflowIds.filter(id => chat.targetWorkflowIds.includes(id));
+    expect(new Set(executeIntersection)).toEqual(new Set([
+      "exact-enabled", "exact-disabled", "split-edit", "owner-edit", "global-edit",
+      "execute-only", "user-only-edit", "bot-only-edit", "sibling-edit", "alias-user-edit",
+      "global-only", "owner-only", "other-env", "env-case", "alias-only", "no-exact-execute", "duplicate-exact",
+    ]));
+    expect(new Set(configuration.configurationWorkflowIds)).toEqual(new Set([
+      "exact-enabled", "exact-disabled", "split-edit", "owner-edit", "global-edit",
+    ]));
+  });
+
+  it("excludes configuration grants ambiguous under the binding lookup's SQL collation", async () => {
+    vi.stubEnv("SERVER_ENV", "prepub");
+    const db = fixture(true);
+    await db.exec("ALTER TABLE bot_workflow_permissions ADD COLUMN binding_enabled INTEGER DEFAULT NULL");
+    await db.exec(`INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, env, can_execute, can_edit, binding_enabled) VALUES
+      ('Bot', 'Owner', 'bot-alias', 'pre', 1, 1, 1),
+      ('bot', 'Owner', 'bot-alias', 'pre', 1, 0, 1),
+      ('Bot', 'Owner', 'owner-alias', 'pre', 1, 1, 1),
+      ('Bot', 'owner', 'owner-alias', 'pre', 1, 0, 1),
+      ('Bot', 'Owner', 'environment-alias', 'pre', 1, 1, 1),
+      ('Bot', 'Owner', 'environment-alias', 'PRE', 1, 0, 1),
+      ('Bot', 'Owner', 'workflow-alias', 'pre', 1, 1, 1),
+      ('Bot', 'Owner', 'WORKFLOW-ALIAS', 'pre', 1, 1, 1),
+      ('Bot', 'Owner', 'unambiguous', 'pre', 1, 1, 1),
+      ('bot', 'Owner', 'unambiguous', 'pre', 0, 1, 1),
+      ('Bot', 'Owner', 'unambiguous', 'prod', 1, 1, 1)`);
+
+    const repo = new ExecutableWorkflowPermissionRepository(db);
+    const chat = await repo.listExecutableSets(input);
+    const configuration = await repo.listExecutableSets({ ...input, purpose: "configuration" });
+    const executable = new Set([
+      "bot-alias", "owner-alias", "environment-alias", "workflow-alias", "WORKFLOW-ALIAS", "unambiguous",
+    ]);
+    expect(new Set(chat.userWorkflowIds)).toEqual(executable);
+    expect(new Set(chat.targetWorkflowIds)).toEqual(executable);
+    expect(chat.disabledTargetWorkflowIds).toEqual([]);
+    expect(chat).not.toHaveProperty("configurationWorkflowIds");
+    expect(new Set(configuration.userWorkflowIds)).toEqual(executable);
+    expect(new Set(configuration.targetWorkflowIds)).toEqual(executable);
+    // Although each ID has exactly one executable row under JS equality,
+    // bindingAccess would see two SQL matches for each colliding identifier.
+    // Non-executable aliases and truly different environments do not collide.
+    expect(configuration.configurationWorkflowIds).toEqual(["unambiguous"]);
   });
 
   it("does not retry a failed binding read as an unconfigured database", async () => {

@@ -145,11 +145,14 @@ describe("legacy bot workflow execute checks", () => {
     expect(await check()).toEqual(deny);
   });
 
-  it("matches chat discovery when the user inherits execute and the target has an owner grant", async () => {
+  it("keeps chat and runtime disables while configuration requires a bindable exact executable grant", async () => {
     await permissions();
-    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled) VALUES
-      ('Shared', 'Someone', 'Flow', 'prod', 1, NULL), (NULL, 'Owner', 'Flow', 'prod', 1, NULL),
-      ('Bot', 'Owner', 'Flow', 'pre', 0, 0)`);
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, can_edit, binding_enabled) VALUES
+      ('Shared', 'Someone', 'Flow', 'prod', 1, 1, NULL), (NULL, 'Owner', 'Flow', 'prod', 1, 1, NULL),
+      ('Bot', 'Owner', 'Flow', 'pre', 0, 0, 0)`);
+    const bindingRepo = new BotWorkflowPermissionRepository(db, undefined, undefined, {
+      environment: "pre", resolveTarget: async () => ({ botType: "personal", canManage: true }), serviceBots: async () => [],
+    });
     const discovery = createExecutableWorkflowService({
       target: { authorizeTarget: async () => ({ status: "authorized", configurationVerified: true, accessibleBots: [{ botId: "Shared", ownerId: "Someone" }] }) },
       permissions: new ExecutableWorkflowPermissionRepository(db),
@@ -158,11 +161,33 @@ describe("legacy bot workflow execute checks", () => {
       })) },
     });
     const input = { principal: { kind: "user" as const, userId: "Member" }, target: { botId: "Bot", ownerId: "Owner" }, page: 1, pageSize: 10 };
-    expect((await discovery.list({ ...input, purpose: "configuration" })).data).toHaveLength(1);
+    const configuration = () => discovery.list({ ...input, purpose: "configuration" });
+    const bindingAccess = () => bindingRepo.bindingAccess("Flow", "Member", input.target);
+    // Effective execute/edit access through inheritance and owner grants alone
+    // cannot supply the current exact executable row needed by bindingAccess.
+    expect((await configuration()).data).toEqual([]);
+    expect(await bindingAccess()).toBeNull();
     expect((await discovery.list(input)).data).toEqual([]);
     expect(await check()).toEqual(deny);
+
+    await db.exec("UPDATE bot_workflow_permissions SET can_execute = 1 WHERE bot_id = 'Bot'");
+    expect(await bindingAccess()).toMatchObject({ grant: { can_execute: 1, can_edit: 0, binding_enabled: 0 } });
+    expect((await configuration()).data.map(row => row.workflowId)).toEqual(["Flow"]);
+    expect((await discovery.list(input)).data).toEqual([]);
+    expect(await check()).toEqual(deny);
+
     await db.exec("UPDATE bot_workflow_permissions SET binding_enabled = 1 WHERE bot_id = 'Bot'");
-    expect((await discovery.list(input)).data).toHaveLength(1);
+    expect((await configuration()).data.map(row => row.workflowId)).toEqual(["Flow"]);
+    expect((await discovery.list(input)).data.map(row => row.workflowId)).toEqual(["Flow"]);
+    expect(await check()).toEqual(allow);
+
+    // An ambiguous executable grant (e.g. corrupt legacy data) cannot be
+    // addressed by the existing scoped binding API, even with both rights.
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled)
+      VALUES ('Bot', 'Owner', 'Flow', 'pre', 1, 1)`);
+    expect(await bindingAccess()).toBeNull();
+    expect((await configuration()).data).toEqual([]);
+    expect((await discovery.list(input)).data.map(row => row.workflowId)).toEqual(["Flow"]);
     expect(await check()).toEqual(allow);
   });
 
