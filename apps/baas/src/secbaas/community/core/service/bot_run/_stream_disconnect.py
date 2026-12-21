@@ -97,17 +97,35 @@ async def abort_stream(
     async with _abort_guard(locks, run_id) as acquired:
         if not acquired:
             repo.update_error(run_id=run_id, error="stream abort lock timeout")
+            logger.info(
+                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+                "reason=lock_timeout",
+                run_id,
+            )
             return
         run = repo.get_by_run_id(run_id)
         if run is None or run.status != "RUNNING":
+            logger.info(
+                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+                "reason=not_running status=%s",
+                run_id,
+                run.status if run is not None else None,
+            )
             return
+        abort_sent = False
         try:
             async with asyncio.timeout(60):
                 await notify()
+            abort_sent = True
         except (Exception, asyncio.CancelledError):
             logger.warning("stream abort failed run_id=%s", run_id, exc_info=True)
         repo.update_aborted(run_id, "stream interrupted")
         repo.mark_abort_dispatched(run_id)
+        logger.info(
+            "[stream_disconnect.abort_stream] run_id=%s abort_sent=%s",
+            run_id,
+            abort_sent,
+        )
 
 
 async def finish_disconnect(cleanup: Callable[[], Awaitable[None]]) -> None:

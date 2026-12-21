@@ -1,6 +1,7 @@
 """Direct SSE cancellation and durable state, using the real SQLite repository."""
 
 import asyncio
+import logging
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -54,7 +55,7 @@ def _service(kind="delta"):
 
 
 @pytest.mark.parametrize("fails", [False, True])
-async def test_close_joins_abort_before_publishing_terminal(repo, fails):
+async def test_close_joins_abort_before_publishing_terminal(repo, fails, caplog):
     service = _service()
     started, release = asyncio.Event(), asyncio.Event()
 
@@ -66,17 +67,33 @@ async def test_close_joins_abort_before_publishing_terminal(repo, fails):
 
     service.abort.side_effect = abort
     stream = _stream(repo, service)
-    assert (await anext(stream)).type == "delta"
-    closing = asyncio.create_task(stream.aclose())
-    await asyncio.wait_for(started.wait(), 2)
-    assert repo.get_by_run_id("run").status == "RUNNING"
-    assert not closing.done()
-    release.set()
-    await asyncio.wait_for(closing, 2)
+    with caplog.at_level(logging.INFO, logger="core-bot-run"):
+        assert (await anext(stream)).type == "delta"
+        closing = asyncio.create_task(stream.aclose())
+        await asyncio.wait_for(started.wait(), 2)
+        assert repo.get_by_run_id("run").status == "RUNNING"
+        assert not closing.done()
+        release.set()
+        await asyncio.wait_for(closing, 2)
     service.abort.assert_awaited_once()
     run = repo.get_by_run_id("run")
     assert run.status == "ABORTED"
     assert run.result_extra["abort_dispatched"] is True
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any(
+        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+        "run_id=run session_id=shared reason=GeneratorExit "
+        "started=True terminal=False handled=False chunks=1" in m
+        for m in infos
+    ), caplog.text
+    assert any(
+        f"[stream_disconnect.abort_stream] run_id=run abort_sent={not fails}" in m
+        for m in infos
+    ), caplog.text
 
 
 @pytest.mark.parametrize("close", [True, False])
@@ -101,14 +118,25 @@ async def test_terminal_frame_never_aborts(repo, kind, status, close):
     assert repo.get_by_run_id("run").status == status
 
 
-async def test_concurrent_terminal_wins(repo):
+async def test_concurrent_terminal_wins(repo, caplog):
     service = _service()
     stream = _stream(repo, service)
-    await anext(stream)
-    repo.update_timeout("run", "deadline")
-    await stream.aclose()
+    with caplog.at_level(logging.INFO, logger="core-bot-run"):
+        await anext(stream)
+        repo.update_timeout("run", "deadline")
+        await stream.aclose()
     assert repo.get_by_run_id("run").status == "TIME_OUT"
     service.abort.assert_not_awaited()
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any(
+        "[stream_disconnect.abort_stream] run_id=run abort_sent=False "
+        "reason=not_running status=TIME_OUT" in m
+        for m in infos
+    ), caplog.text
 
 
 async def test_heartbeat_disconnect_keeps_session_until_abort(repo):
@@ -235,7 +263,7 @@ async def test_service_failure_then_close_does_not_abort(repo):
     service.abort.assert_not_awaited()
 
 
-async def test_cancel_after_send_before_first_frame(repo):
+async def test_cancel_after_send_before_first_frame(repo, caplog):
     sent = asyncio.Event()
     transport = MagicMock(is_connected=True)
 
@@ -249,11 +277,27 @@ async def test_cancel_after_send_before_first_frame(repo):
     service.send_message_stream = lambda **kwargs: client.send_message_stream(
         "hi", session_key="shared"
     )
-    reading = asyncio.create_task(anext(_stream(repo, service)))
-    await asyncio.wait_for(sent.wait(), 2)
-    reading.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await reading
+    with caplog.at_level(logging.INFO, logger="core-bot-run"):
+        reading = asyncio.create_task(anext(_stream(repo, service)))
+        await asyncio.wait_for(sent.wait(), 2)
+        reading.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await reading
     service.abort.assert_awaited_once()
     assert repo.get_by_run_id("run").status == "ABORTED"
     assert "shared" not in client._active_sessions
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any(
+        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+        "run_id=run session_id=shared reason=CancelledError "
+        "started=False terminal=False handled=True chunks=0" in m
+        for m in infos
+    ), caplog.text
+    assert any(
+        "[stream_disconnect.abort_stream] run_id=run abort_sent=True" in m
+        for m in infos
+    ), caplog.text

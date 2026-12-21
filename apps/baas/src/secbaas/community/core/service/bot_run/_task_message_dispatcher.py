@@ -33,6 +33,27 @@ if TYPE_CHECKING:
 logger = get_logger("core-bot-run")
 
 
+def _log_stream_cancelled(
+    run_id: str,
+    session_id: str,
+    exc: BaseException,
+    direct: DirectStream | None,
+    tracker: StreamRunOutcomeTracker,
+) -> None:
+    logger.info(
+        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+        "run_id=%s session_id=%s reason=%s started=%s terminal=%s "
+        "handled=%s chunks=%d",
+        run_id,
+        session_id,
+        type(exc).__name__,
+        direct.started if direct is not None else False,
+        direct.terminal if direct is not None else False,
+        direct.handled if direct is not None else False,
+        tracker.chunk_count,
+    )
+
+
 class TaskMessageDispatcher:
     """使用 asyncio.create_task 的消息分发器实现
 
@@ -188,7 +209,8 @@ class TaskMessageDispatcher:
                 tracker.observe(chunk)
                 yield chunk
             tracker.finalize(self._run_repository, run_id, extra=extra)
-        except (GeneratorExit, asyncio.CancelledError):
+        except (GeneratorExit, asyncio.CancelledError) as exc:
+            _log_stream_cancelled(run_id, session_id, exc, direct, tracker)
             if direct is not None and direct.terminal:
                 tracker.finalize(self._run_repository, run_id, extra=extra)
             elif direct is None or (not direct.started and not direct.handled):
