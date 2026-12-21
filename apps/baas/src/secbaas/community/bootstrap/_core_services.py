@@ -709,6 +709,7 @@ class CoreServiceContainer(containers.DeclarativeContainer):
         run_repository=bot_run_repository,
         task_pool=task_concurrency_pool,
         lock_service=distributed_lock_service,
+        system_config_service=system_config_service,
         post_run_callback_factories=providers.Dict(
             {
                 "bcn_uplink": bcn_uplink_callback,
