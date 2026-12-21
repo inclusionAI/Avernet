@@ -16,6 +16,7 @@
 //! `main.rs` calls are unchanged.
 
 use std::collections::HashMap;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
@@ -37,6 +38,36 @@ impl std::fmt::Display for OAuthError {
 impl std::error::Error for OAuthError {}
 
 static STRUCTURED_MODE: AtomicBool = AtomicBool::new(false);
+
+/// Final BCS endpoint resolved from the parsed CLI for this process.
+///
+/// `main` records the value it will hand to every command, so an
+/// [`OAuthHeaderProvider`] that gates credentials on the request target can read
+/// the exact endpoint instead of re-parsing `std::env::args()`. Re-parsing argv
+/// is unsafe: it misses clap short forms (`-uVALUE`), cannot see a positional
+/// value that happens to be `--url`, and may disagree with the client after
+/// environment or session resolution.
+static RESOLVED_TARGET_URL: RwLock<Option<String>> = RwLock::new(None);
+
+/// Record the final BCS endpoint resolved from the parsed CLI.
+///
+/// The binary calls this once, after resolving the URL and before
+/// authentication. Providers that validate the request target read it through
+/// [`target_url`]. An unset value means "the caller did not go through the CLI
+/// resolver"; providers must fail closed in that case.
+pub fn set_target_url(url: &str) {
+    if let Ok(mut guard) = RESOLVED_TARGET_URL.write() {
+        *guard = Some(url.to_string());
+    }
+}
+
+/// Final BCS endpoint recorded by [`set_target_url`], if any.
+pub fn target_url() -> Option<String> {
+    RESOLVED_TARGET_URL
+        .read()
+        .ok()
+        .and_then(|guard| guard.as_ref().cloned())
+}
 
 /// Notify the office-flow module that structured (JSON) output is active.
 ///
@@ -173,6 +204,15 @@ pub async fn try_get_oauth_headers(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_url_is_the_value_the_binary_resolved() {
+        set_target_url("https://bcs-pre.alipay.com");
+        assert_eq!(
+            target_url().as_deref(),
+            Some("https://bcs-pre.alipay.com")
+        );
+    }
 
     // Public builds link no `OAuthHeaderProviderRegistration`, so the office
     // flow must fall back to the stub error. This locks the OSS behavior so an

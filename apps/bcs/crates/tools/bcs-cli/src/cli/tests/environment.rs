@@ -184,6 +184,105 @@ fn test_clap_capture_prefers_explicit_url_over_environment_urls() {
     );
 }
 
+/// CR follow-up: `-u` is the same clap `Arg` as `--url`. Every clap accepted
+/// spelling (separate value, attached value, `=`) must resolve to the same
+/// endpoint, otherwise a credential-gating provider could validate a different
+/// target than the one the client calls.
+#[test]
+#[serial]
+fn test_clap_short_url_flag_forms_resolve_identically() {
+    let _env = EnvVars::apply(&[
+        ("MOLTIS_BCS_URL", None),
+        ("BCS_API_BASE_URL", None),
+        ("BOT_DATA_DIR", None),
+        ("AGENTCLAW_ENV", None),
+    ]);
+
+    for argv in [
+        vec!["bcs-cli", "-u", "https://short.example.com", "health"],
+        vec!["bcs-cli", "-uhttps://short.example.com", "health"],
+        vec!["bcs-cli", "-u=https://short.example.com", "health"],
+        vec!["bcs-cli", "--url", "https://short.example.com", "health"],
+        vec!["bcs-cli", "--url=https://short.example.com", "health"],
+    ] {
+        let cli = Cli::try_parse_from(argv.clone()).unwrap();
+        assert_eq!(
+            resolve_bcs_url(&cli).unwrap(),
+            "https://short.example.com",
+            "argv={argv:?}"
+        );
+    }
+}
+
+/// A positional argument equal to `--url` must not be treated as the global
+/// URL flag. The old provider re-scanned `std::env::args()` and could disagree
+/// with clap; the resolved value recorded for providers must stay the real one.
+#[test]
+#[serial]
+fn test_positional_url_token_does_not_override_the_resolved_target() {
+    let _env = EnvVars::apply(&[
+        ("MOLTIS_BCS_URL", None),
+        ("BCS_API_BASE_URL", None),
+        ("BOT_DATA_DIR", None),
+    ]);
+
+    let cli = Cli::try_parse_from([
+        "bcs-cli",
+        "-u",
+        "https://trusted.example.com",
+        "get",
+        "--",
+        "--url",
+    ])
+    .unwrap();
+    assert_eq!(cli.url.as_deref(), Some("https://trusted.example.com"));
+    assert_eq!(
+        resolve_bcs_url(&cli).unwrap(),
+        "https://trusted.example.com"
+    );
+}
+
+/// `MOLTIS_BCS_URL` is captured by clap into the same `url` argument, so the
+/// env-provided target reaches the provider through the resolved value too.
+#[test]
+#[serial]
+fn test_clap_env_url_feeds_the_same_resolved_target() {
+    let _env = EnvVars::apply(&[
+        ("MOLTIS_BCS_URL", Some("https://env.example.com")),
+        ("BCS_API_BASE_URL", Some("https://base.example.com")),
+        ("BOT_DATA_DIR", None),
+    ]);
+
+    let cli = Cli::try_parse_from(["bcs-cli", "health"]).unwrap();
+    assert_eq!(resolve_bcs_url(&cli).unwrap(), "https://env.example.com");
+}
+
+/// The endpoint `main` records for credential-gating providers is byte-for-byte
+/// the endpoint handed to every command client.
+#[test]
+#[serial]
+fn test_resolved_target_url_is_recorded_for_providers() {
+    let _env = EnvVars::apply(&[
+        ("MOLTIS_BCS_URL", None),
+        ("BCS_API_BASE_URL", None),
+        ("BOT_DATA_DIR", None),
+    ]);
+
+    let cli = Cli::try_parse_from([
+        "bcs-cli",
+        "-u",
+        "https://bcs-pre.alipay.com",
+        "health",
+    ])
+    .unwrap();
+    let resolved = resolve_bcs_url(&cli).unwrap();
+    bcs_cli::oauth::set_target_url(&resolved);
+    assert_eq!(
+        bcs_cli::oauth::target_url().as_deref(),
+        Some(resolved.as_str())
+    );
+}
+
 /// clap capture layer: without `--url`, `MOLTIS_BCS_URL` is captured into
 /// `Cli::url`, so it reaches the resolver as the explicit argument and wins over
 /// `BCS_API_BASE_URL` even though the resolver alone ranks it lower.
