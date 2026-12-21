@@ -4,6 +4,7 @@ from typing import Literal
 
 from agentclaw.community.adapters.http.knowledge_management.content_schemas import (
     AutoSync,
+    SearchRequest,
     YuqueImport,
     YuqueBookImport,
     YuqueBookCancel,
@@ -13,6 +14,7 @@ from agentclaw.community.adapters.http.knowledge_management.dependencies import 
     segment,
 )
 from agentclaw.community.adapters.http.knowledge_management.errors import KnowledgeRoute
+from agentclaw.community.adapters.http.knowledge_management.router import detail
 from agentclaw.community.core.knowledge_management.content_policy import (
     MAX_UPLOAD,
     validate_upload_name,
@@ -35,6 +37,11 @@ router = APIRouter(
     tags=["knowledge-content"],
     route_class=KnowledgeRoute,
 )
+
+
+@router.post("/search", dependencies=[Depends(detail)])
+async def search(body: SearchRequest, ctx=Depends(context)):
+    return await ctx.call("search", body=body.model_dump(exclude_unset=True))
 
 
 @router.get("/data-sources")
