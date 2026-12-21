@@ -2,6 +2,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from agentclaw.community.core.agentswarm.domain.models.enums import (
+    normalize_agent_failure_policy,
+)
+
 
 # ── yaml-block parsing (the `agentswarm` user_config block) ─────────────
 #
@@ -54,6 +58,16 @@ def _as_bool(block: dict, key: str, default: bool) -> bool:
 def _as_str(block: dict, key: str, default: str = "") -> str:
     value = block.get(key, default)
     return value if isinstance(value, str) else default
+
+
+def _as_policy(block: dict, key: str, default: str) -> str:
+    """Read a closed-set policy name, defaulting on anything unrecognised.
+
+    A deployment that typos the value boots on the default rather than
+    silently adopting whichever behaviour the string resembles — the same
+    downgrade-to-tested-default rule the numeric knobs follow.
+    """
+    return normalize_agent_failure_policy(block.get(key, default)) or default
 
 
 def _as_path(block: dict, key: str, default: str) -> str:
@@ -364,6 +378,23 @@ class AgentSwarmExecutorConfig:
     # an expectation — at the default attempt budget the deadline usually binds
     # first; it protects deployments that widen the budget.
     answer_judge_max_retries: int = 5
+    # What one subagent's terminal failure does to the run it belongs to.
+    #
+    # ``fail_run`` (default) fails the run as soon as an awaited agent can
+    # never deliver a result: an unsatisfiable wait would otherwise loop the
+    # slice until the wall clock, so failing fast is the honest outcome — and
+    # the only safe one when the run's answer is meaningless unless every part
+    # of it is present.
+    #
+    # ``continue`` drops the dead ref from the wait, surfaces the failure to
+    # the orchestrator and lets it finish with the results it does have. That
+    # is the right rule for batch work — ten computed subtasks are worth more
+    # than a run that discards them because the eleventh died — and it puts
+    # the replacement decision where it belongs: the orchestrator can re-spawn
+    # the failed objective, whose dedup entry is retired with the agent.
+    #
+    # A run may override this per submit (``options.agent_failure_policy``).
+    agent_failure_policy: str = "fail_run"
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmExecutorConfig":
@@ -386,6 +417,8 @@ class AgentSwarmExecutorConfig:
                 d.answer_judge_retry_timeout_seconds),
             answer_judge_max_retries=_as_int(
                 block, "answer_judge_max_retries", d.answer_judge_max_retries, minimum=0),
+            agent_failure_policy=_as_policy(
+                block, "agent_failure_policy", d.agent_failure_policy),
         )
 
 

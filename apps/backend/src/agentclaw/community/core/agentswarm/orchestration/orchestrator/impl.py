@@ -33,6 +33,25 @@ _ORCHESTRATOR_SPAWN_DEPTH = 1
 _PROMPT_MAX_RESULTS = 20
 _PROMPT_MAX_RESULT_CHARS = 2000
 _RESULT_TRUNCATION_MARKER = "…[truncated]"
+# Failed agents are named in the prompt so the orchestrator can re-plan. The
+# list is bounded like the result window and each error is flattened to one
+# line: an error string can be a multi-KB traceback or a model reply, and this
+# prompt is re-sent every turn.
+_PROMPT_MAX_FAILED = 20
+_PROMPT_MAX_FAILED_ERROR_CHARS = 240
+
+
+def _one_line(text: Any, limit: int) -> str:
+    """Flatten untrusted text to a single bounded, fence-safe line.
+
+    A failure's error text can carry the model's own reply, so it is data, not
+    instructions: newlines would forge a prompt line and angle brackets could
+    close an untrusted block.
+    """
+    collapsed = " ".join(str("" if text is None else text).split())
+    if len(collapsed) > limit:
+        collapsed = collapsed[:limit] + _RESULT_TRUNCATION_MARKER
+    return _neutralize_fence_breaks(collapsed)
 
 
 def _now_ms() -> int:
@@ -443,13 +462,34 @@ class Orchestrator:
                 for r in rejections
             )
             rejection_line = f"recent_guard_rejections={rendered}\n"
-        in_flight = state.total_agents_spawned - state.routed_result_count
+        failed_line = "failed_agents=[]\n"
+        if state.failed_agents:
+            shown = state.failed_agents[-_PROMPT_MAX_FAILED:]
+            rendered = "; ".join(
+                f"agent={f.get('name')!r} "
+                f"objective={_one_line(f.get('objective'), 160)!r} "
+                f"error={_one_line(f.get('error'), _PROMPT_MAX_FAILED_ERROR_CHARS)!r}"
+                for f in shown
+            )
+            hidden = len(state.failed_agents) - len(shown)
+            failed_line = (
+                f"failed_agents=[{rendered}]"
+                + (f" ({hidden} earlier failure(s) not shown)" if hidden else "")
+                + "\n"
+            )
+        # A failed agent occupies no width and owes no result: subtracting the
+        # census keeps "in_flight_agents" from reading 1 forever after a
+        # failure, which is what made a failed subtask look like it was still
+        # being worked on.
+        in_flight = (state.total_agents_spawned - state.routed_result_count
+                     - state.terminal_without_result)
         return (
             f"goal={run.goal!r}\n"
             f"turns_used={state.turn_count}\n"
             f"agents_spawned={state.total_agents_spawned}\n"
             f"routed_results={state.routed_result_count}\n"
             f"in_flight_agents={in_flight}\n"
+            f"{failed_line}"
             f"available_agents={[a.name for a in run.agent_catalog]}\n"
             f"{persona_line}"
             f"{rejection_line}"
@@ -492,8 +532,14 @@ class Orchestrator:
             "into sub-tasks, spawn agents to execute them in parallel, wait for their "
             "results, and finish with a coherent answer. The user prompt reports "
             "routed_results (results delivered), in_flight_agents (spawned agents "
-            "still running), and recent_guard_rejections (spawn entries the safety "
-            "guards skipped — those agents were dropped, not scheduled). Decide "
+            "still running), failed_agents (agents that ended in failure and will "
+            "never deliver a result), and recent_guard_rejections (spawn entries "
+            "the safety guards skipped — those agents were dropped, not "
+            "scheduled). A failure does not un-ask the subtask: if the goal still "
+            "needs that part, dispatch a replacement agent for it (its objective "
+            "is free to reuse — a failed agent no longer holds one); if the "
+            "remaining results are enough, finish and say in the answer which "
+            "part is missing. Decide "
             "wait-vs-spawn from that state: when agents are in flight or recent "
             "spawns were rejected for width limits, wait for results before "
             "spawning more, and re-emit dropped agents once capacity frees. "

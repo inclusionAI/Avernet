@@ -6,6 +6,17 @@ from typing import Any
 from agentclaw.community.core.agentswarm.domain.models import Run, AgentSpec
 
 
+def normalize_objective(text: Any) -> str:
+    """The comparison key the dedup guard uses for a spawn objective.
+
+    One definition, three readers: the guard that rejects a duplicate, the
+    store that retires a failed agent's entry, and the handler that decides
+    whether a spawn pair already delivered a result. If they disagreed on
+    case or whitespace, a retry would be silently swallowed as a duplicate.
+    """
+    return ("" if text is None else str(text)).strip().lower()
+
+
 @dataclass
 class RunState:
     run: Run
@@ -19,6 +30,17 @@ class RunState:
     # subtracts them: in-flight is spawned − routed − this census, or a
     # genuinely-failed agent would occupy a width slot forever.
     terminal_without_result: int = 0
+    # Who those agents were, for the prompt: [{"name", "objective", "error"}].
+    # Rebuilt from durable rows at rehydrate and extended as in-slice
+    # completions land, so the slice that sees a failure and a resumed slice
+    # describe it identically. Excludes slice_lost rows: those are reclaim
+    # artifacts the next slice respawns, not dead branches.
+    failed_agents: list[dict[str, str]] = field(default_factory=list)
+    # Objectives owned by those dead agents, normalized (strip+lower) the way
+    # the dedup guard compares them. A dead agent's objective is NOT a
+    # duplicate of work in flight — it is work that never landed — so the
+    # orchestrator must be free to dispatch a replacement for it.
+    dead_objectives: set[str] = field(default_factory=set)
     # Every decide_turn observation, charged or not: the no-progress
     # window keys on this, while turn_count stays budgeted work only
     # (Wait/fully-deferred turns charge nothing — see orchestrator).
