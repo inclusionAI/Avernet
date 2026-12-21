@@ -63,9 +63,33 @@ for (const name of [
   }
 }
 
+const { build, loadConfigFromFile } = await import('vite');
+
+// Compare every public name and type with the same sources built without
+// literal sharing. Keep the reference in memory, outside dist and the host.
+const { config } = await loadConfigFromFile({ command: 'build', mode: 'production' });
+const [reference] = await build({
+  ...config, configFile: false, plugins: [], logLevel: 'silent',
+  build: { ...config.build, write: false },
+});
+const plain = { React, console };
+vm.runInNewContext(reference.output[0].code, plain, { timeout: 1000 });
+const amd = {};
+const define = (deps, factory) => {
+  if (deps.join() !== 'exports,react') throw new Error('Unexpected UMD dependencies');
+  factory(amd, React);
+};
+define.amd = {};
+vm.runInNewContext(code, { define, console }, { timeout: 1000 });
+const signature = api => Object.keys(api).sort().map(k => k + ' ' + typeof api[k]).join('\n');
+for (const api of [browser.bcsPanel, amd, module.exports, packageExports]) {
+  if (signature(api) !== signature(plain.bcsPanel)) throw new Error('UMD export mismatch');
+}
+console.log('UMD parity passed for %d exports across global, AMD and CommonJS loaders.',
+  Object.keys(amd).length);
+
 // Compile a tiny styled component with the same Vite config. This catches
 // accidental whitespace edits inside CSS strings and across interpolations.
-const { build } = await import('vite');
 const entry = resolve('src/quoted-style-check.ts');
 const sample = 'ROUND: NOW, NEXT';
 const repeated = 'display:flex;align-items:center;justify-content:center;'.repeat(8);
