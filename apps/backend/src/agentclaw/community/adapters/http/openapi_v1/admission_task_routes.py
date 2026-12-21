@@ -234,6 +234,14 @@ TASK_TODO_ADMISSION: dict[tuple[str, str], AdmissionMode] = {
     ("POST", "/openapi/v1/collaboration/tasks/todos"): AdmissionMode.REFUSED,
     (
         "POST",
+        "/openapi/v1/collaboration/tasks/todos/usage-events",
+    ): AdmissionMode.REFUSED,
+    (
+        "GET",
+        "/openapi/v1/collaboration/tasks/todos/usage-stats",
+    ): AdmissionMode.REFUSED,
+    (
+        "POST",
         "/openapi/v1/collaboration/tasks/todos/products/dima-imports",
     ): AdmissionMode.REFUSED,
     (

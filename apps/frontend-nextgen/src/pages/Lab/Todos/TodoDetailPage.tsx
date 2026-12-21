@@ -5,6 +5,7 @@ import { canInteractWithTodo } from '@/domain/todos/status';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { useSpaceContext } from '@/hooks/useSpaceContext';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
+import { useTodoUsageTracking } from '@/hooks/useTodoUsageTracking';
 import { useLocation, useParams } from '@umijs/max';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TodoAcceptanceActions } from './components/TodoAcceptanceActions';
@@ -55,6 +56,7 @@ export default function TodoDetailPage() {
   const interventionTargetRef = useRef<HTMLElement | null>(null);
   const interactionHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const detail = useTodoDetail(todoId || null);
+  const usage = useTodoUsageTracking();
   useTodoNotificationOpen(todoId, location.search);
   const { owners, ownerBotUserIdMap, botNameMap } = useTodoDetailParticipants(
     detail.selectedTodo?.spaceId,
@@ -135,6 +137,15 @@ export default function TodoDetailPage() {
     setReworkTransition(null);
     setInteractionHighlight(null);
   }, [todoId]);
+
+  useEffect(() => {
+    const selected = detail.selectedTodo;
+    if (!selected?.spaceId) return;
+    usage.trackPageEntry('detail_view', {
+      spaceId: selected.spaceId,
+      todoId: selected.todoId,
+    });
+  }, [detail.selectedTodo?.spaceId, detail.selectedTodo?.todoId, usage.trackPageEntry]);
 
   useEffect(() => {
     const focus = new URLSearchParams(location.search).get('focus');

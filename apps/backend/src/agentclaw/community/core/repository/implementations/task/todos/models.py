@@ -7,6 +7,7 @@ import json
 from sqlalchemy import (
     BigInteger,
     Column,
+    Date,
     DateTime,
     Index,
     Integer,
@@ -50,6 +51,10 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     TodoProductInteractionDeliveryState,
     TodoProductInteractionKind,
     TodoProductInteractionResponse,
+)
+from agentclaw.community.core.task.todos.usage_stats_models import (
+    TodoUsageAction,
+    TodoUsageEventRecord,
 )
 from agentclaw.community.utils.avernet_tenant_guard import (
     register_avernet_tenant_guard,
@@ -916,3 +921,78 @@ class TodoProgressProjectionStepModel(Base):
 
 for _model in (TodoProgressCursorModel, TodoProgressProjectionStepModel):
     register_avernet_tenant_guard(_model)
+
+
+class TodoUsageEventModel(Base):
+    """One explicit user-initiated Todo workbench action used for PV/UV.
+
+    The row is append-only: PV is ``COUNT(*)`` and UV is the distinct
+    ``user_id`` count under the requested filters. There is deliberately no
+    generic "system" event row here; automatic imports, schedulers, task runs
+    and background polling never write this table.
+    """
+
+    __tablename__ = "ac_todo_usage_event"
+
+    id = Column(
+        AutoIncrementBigInteger,
+        primary_key=True,
+        autoincrement=True,
+        nullable=False,
+    )
+    event_id = Column(String(64), nullable=False)
+    client_event_id = Column(String(128), nullable=True)
+    event_date = Column(Date, nullable=False)
+    action_type = Column(String(32), nullable=False)
+    space_id = Column(AutoIncrementBigInteger, nullable=False)
+    todo_id = Column(String(64), nullable=True)
+    user_id = Column(String(256), nullable=False)
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_create = Column(DateTime, nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "event_id",
+            name="uk_todo_usage_event_tenant_env_event",
+        ),
+        UniqueConstraint(
+            "avernet_tenant",
+            "env",
+            "client_event_id",
+            name="uk_todo_usage_event_client",
+        ),
+        Index(
+            "idx_todo_usage_event_query",
+            "avernet_tenant",
+            "env",
+            "event_date",
+            "action_type",
+            "space_id",
+            "todo_id",
+        ),
+        Index(
+            "idx_todo_usage_event_user",
+            "avernet_tenant",
+            "env",
+            "event_date",
+            "action_type",
+            "user_id",
+        ),
+    )
+
+    def to_record(self) -> TodoUsageEventRecord:
+        return TodoUsageEventRecord(
+            event_id=self.event_id,
+            action=TodoUsageAction(self.action_type),
+            space_id=self.space_id,
+            user_id=self.user_id,
+            event_date=self.event_date,
+            todo_id=self.todo_id,
+            created_at=self.gmt_create,
+        )
+
+
+register_avernet_tenant_guard(TodoUsageEventModel)

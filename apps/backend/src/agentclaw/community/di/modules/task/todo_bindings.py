@@ -15,6 +15,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
     TodoProgressProjectionRepository,
     TodoRepository,
     TodoTemplateRepository,
+    TodoUsageStatsRepository,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
@@ -34,6 +35,9 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 )
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_usage_stats import (
+    TodoUsageStatsRepositoryProtocol,
 )
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.executor import (
@@ -162,6 +166,9 @@ from agentclaw.community.core.task.todos.template_creation_protocol import (
 from agentclaw.community.core.task.todos.template_management_protocol import (
     TodoTemplateManagementServiceProtocol,
 )
+from agentclaw.community.core.task.todos.usage_stats_service_protocol import (
+    TodoUsageStatsServiceProtocol,
+)
 from agentclaw.community.core.task.todos.services.dima_source_client import (
     DimaSourceClient,
 )
@@ -208,6 +215,9 @@ from agentclaw.community.core.task.todos.services.todo_template_creation_service
 )
 from agentclaw.community.core.task.todos.services.todo_template_service import (
     TodoTemplateService,
+)
+from agentclaw.community.core.task.todos.services.todo_usage_stats_service import (
+    TodoUsageStatsService,
 )
 from agentclaw.community.di.modules.config_module import _as_bool, _as_int, _block
 from agentclaw.community.di.modules.task.todo_progress_projection_bindings import (
@@ -268,6 +278,11 @@ class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
     def configure(self, binder: Binder) -> None:
         binder.bind(TodoRepositoryProtocol, to=TodoRepository, scope=singleton)
         binder.bind(
+            TodoUsageStatsRepositoryProtocol,
+            to=TodoUsageStatsRepository,
+            scope=singleton,
+        )
+        binder.bind(
             TodoProductInteractionRepositoryProtocol,
             to=TodoProductInteractionRepository,
             scope=singleton,
@@ -293,6 +308,11 @@ class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
             scope=singleton,
         )
         binder.bind(TodoServiceProtocol, to=TodoService, scope=singleton)
+        binder.bind(
+            TodoUsageStatsServiceProtocol,
+            to=TodoUsageStatsService,
+            scope=singleton,
+        )
         binder.bind(
             TodoProductCreationServiceProtocol,
             to=TodoProductCreationService,

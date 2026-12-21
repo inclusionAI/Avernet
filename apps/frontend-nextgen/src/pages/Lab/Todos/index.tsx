@@ -3,6 +3,7 @@ import { personalizeTodoOwners } from '@/domain/todos/ownerFilter';
 import type { BotTeamRecord, TodoBotOption, TodoExecutorOption, TodoOwner } from '@/domain/todos/models';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import { initSpaceContext, useSpaceContext } from '@/hooks/useSpaceContext';
+import { useTodoUsageTracking } from '@/hooks/useTodoUsageTracking';
 import { useTodos } from '@/hooks/useTodos';
 import { loadBotTeams, loadTodoBots, loadTodoOwners } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
@@ -63,6 +64,12 @@ export default function LabTodosPage() {
       ownerId: initialListState.ownerId ?? currentUserId,
     },
   });
+  const usage = useTodoUsageTracking();
+
+  useEffect(() => {
+    if (!spaceInitialized || currentSpaceId === undefined) return;
+    usage.trackPageEntry('list_view', { spaceId: currentSpaceId });
+  }, [currentSpaceId, spaceInitialized, usage.trackPageEntry]);
 
   useEffect(() => {
     const isTeamSpace = currentSpace?.spaceType === 'TEAM';
@@ -181,9 +188,10 @@ export default function LabTodosPage() {
   }, [currentUserId, ownerFilterHydrated, todos.setOwnerId]);
 
   const handleOwnerChange = useCallback((value: string | undefined) => {
+    todos.markSearchIntent();
     setOwnerFilterHydrated(true);
     todos.setOwnerId(value);
-  }, [todos.setOwnerId]);
+  }, [todos.markSearchIntent, todos.setOwnerId]);
 
   useEffect(() => {
     if (!executorFilter || !botTeamsLoaded) return;
@@ -217,6 +225,7 @@ export default function LabTodosPage() {
 
   const changeExecutorFilter = useCallback(
     (value: string | undefined) => {
+      todos.markSearchIntent();
       setExecutorFilter(value);
       const separator = value ? value.indexOf(':') : -1;
       if (!value || separator < 0) {
@@ -237,6 +246,22 @@ export default function LabTodosPage() {
       }
     },
     [todos],
+  );
+
+  const changeKeyword = useCallback(
+    (value: string) => {
+      todos.markSearchIntent();
+      todos.setKeyword(value);
+    },
+    [todos.markSearchIntent, todos.setKeyword],
+  );
+
+  const changeStatus = useCallback(
+    (value: Parameters<typeof todos.setStatus>[0]) => {
+      todos.markSearchIntent();
+      todos.setStatus(value);
+    },
+    [todos.markSearchIntent, todos.setStatus],
   );
 
   if (view === 'bot-teams') {
@@ -291,8 +316,8 @@ export default function LabTodosPage() {
           executorFilter={executorFilter}
           ownerId={todos.ownerId}
           total={todos.total}
-          onKeywordChange={todos.setKeyword}
-          onStatusChange={todos.setStatus}
+          onKeywordChange={changeKeyword}
+          onStatusChange={changeStatus}
           onExecutorFilterChange={changeExecutorFilter}
           onOwnerChange={handleOwnerChange}
           onAutomation={() => setView('automation')}

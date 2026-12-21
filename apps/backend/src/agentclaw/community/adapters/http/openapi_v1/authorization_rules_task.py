@@ -284,6 +284,12 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("POST", "/openapi/v1/collaboration/tasks/todos"): NoCheck(
         "Todo creation validates Space membership and Bot eligibility in the service"
     ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/usage-events"): NoCheck(
+        "User-initiated usage telemetry validates Space membership in the service; no addressed bot"
+    ),
+    ("GET", "/openapi/v1/collaboration/tasks/todos/usage-stats"): NoCheck(
+        "Usage statistics inherit the verified principal and Space membership check; no addressed bot"
+    ),
     (
         "POST",
         "/openapi/v1/collaboration/tasks/todos/products/dima-imports",
