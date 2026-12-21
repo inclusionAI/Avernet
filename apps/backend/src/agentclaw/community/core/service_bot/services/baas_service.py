@@ -68,6 +68,7 @@ from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
+from agentclaw.community.core.devices.errors import safe_baas_error_code
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -3644,11 +3645,18 @@ class BaasService:  # pragma: no cover
             return True
 
         except Exception as exc:
+            # Keep ERROR for every failure, including HTTP 502
+            # DEVICE_CONNECTION_FAILED: that response also covers network loss
+            # of a live sandbox, so downgrading it would hide real outages.
+            # Never log the raw body or exception text — BaaS error payloads
+            # can echo submitted rule values; only the sanitized structured
+            # error_code is logged.
             logger.error(
                 "baas_outbound_update_failed system=baas operation=update_device_outbound_rule "
                 "paas_device_id=%s mode=%s status_code=%s result_code=%s "
-                "error_type=%s duration_ms=%s",
+                "error_type=%s error_code=%s duration_ms=%s",
                 paas_device_id, mode, status_code, result_code, type(exc).__name__,
+                safe_baas_error_code(exc),
                 int((time.perf_counter() - started) * 1000),
             )
             if isinstance(exc, httpx.HTTPStatusError):

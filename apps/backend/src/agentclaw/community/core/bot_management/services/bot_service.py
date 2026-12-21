@@ -6703,9 +6703,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 4: 调用热更新接口更新设备 header ==========
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
         try:
             update_result = service.update_device_headers(
                 device=device, agent_pass_token=token, agent_code=agent_code,
+                active_only=True,
             )
         except Exception as error:
             if passport_target and self._passport_device_update_observer:
@@ -7035,7 +7037,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 3: 调用热更新接口 ==========
-        update_result = service.update_device_headers(device=device, agent_pass_token=token, agent_code=agent_code)
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
+        update_result = service.update_device_headers(
+            device=device, agent_pass_token=token, agent_code=agent_code,
+            active_only=True,
+        )
         devices = update_result if isinstance(update_result, list) else []
         logger.info(
             f"[_hot_update_by_publish_binding] Hot-update succeeded: "

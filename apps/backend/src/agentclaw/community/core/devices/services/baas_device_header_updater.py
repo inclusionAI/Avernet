@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from agentclaw.community.core.devices.errors import DeviceHeaderUpdateFailure, DeviceServiceError
+from agentclaw.community.core.devices.errors import (
+    DeviceHeaderUpdateFailure,
+    DeviceServiceError,
+    safe_baas_error_code,
+)
 from agentclaw.community.core.devices.models import AllocatedDevice
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
@@ -25,6 +29,10 @@ logger = get_logger()
 
 class BaasDeviceHeaderUpdateError(DeviceServiceError):
     """Internal failure surfaced by the BaaS header-update module."""
+
+
+class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
+    """Bot-level fan-out failure summary, already logged by the batch loop."""
 
 
 class BaasDeviceHeaderUpdater:
@@ -151,10 +159,16 @@ class BaasDeviceHeaderUpdater:
             )
             return updated_devices
         except Exception as e:
-            logger.error(
-                f"[BaasDeviceHeaderUpdater.update] BaaS API error: "
-                f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}, error={e}"
-            )
+            # The bot-level batch summary is already logged once (as ERROR) by
+            # _update_bot_devices. For non-batch failures (single-device mode
+            # or device listing errors) keep ERROR as well: a BaaS 502
+            # DEVICE_CONNECTION_FAILED also covers network loss of a live
+            # sandbox, so downgrading it would hide real outages.
+            if not isinstance(e, _BatchDeviceHeaderUpdateFailure):
+                logger.error(
+                    f"[BaasDeviceHeaderUpdater.update] BaaS API error: "
+                    f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}, error={e}"
+                )
             raise BaasDeviceHeaderUpdateError(f"BaaS 设备 header 更新失败: {e}") from e
 
     def _update_single_device(
@@ -212,6 +226,8 @@ class BaasDeviceHeaderUpdater:
             return []
 
         updated_devices: list[dict] = []
+        failures: list[str] = []
+        first_failure: DeviceHeaderUpdateFailure | None = None
         for physical_device in devices:
             paas_device_id = physical_device.get("provider_device_id")
             device_uuid = physical_device.get("device_uuid", "")
@@ -221,7 +237,23 @@ class BaasDeviceHeaderUpdater:
                     f"device_id={device.device_id}, device_uuid={device_uuid}"
                 )
                 continue
-            self._update_physical_device(device, paas_device_id, outbound_rule)
+            try:
+                self._update_physical_device(device, paas_device_id, outbound_rule)
+            except DeviceHeaderUpdateFailure as exc:
+                # Isolate a failing physical device so remaining live siblings
+                # still receive this outbound-rule update. The batch still
+                # raises to preserve the caller's retryable failure contract;
+                # per-entry summaries keep only the structured error_code, never
+                # raw exception text or response bodies. The batch summary
+                # stays ERROR: BaaS 502 DEVICE_CONNECTION_FAILED also covers
+                # network loss of a live sandbox and must not be downgraded.
+                if first_failure is None:
+                    first_failure = exc
+                failures.append(
+                    f"paas_device_id={paas_device_id} error_type={type(exc).__name__} "
+                    f"error_code={safe_baas_error_code(exc)}"
+                )
+                continue
             updated_devices.append(
                 {
                     "device_uuid": device_uuid,
@@ -233,7 +265,20 @@ class BaasDeviceHeaderUpdater:
                 f"device_id={device.device_id}, device_uuid={device_uuid}, "
                 f"paas_device_id={paas_device_id}"
             )
-        return updated_devices
+        if not failures:
+            return updated_devices
+        summary = "; ".join(failures)
+        logger.error(
+            f"[BaasDeviceHeaderUpdater.update] device_batch_failures: "
+            f"device_id={device.device_id}, bot_uuid={bot_uuid}, "
+            f"failed={len(failures)}, updated={len(updated_devices)}, "
+            f"failures=[{summary}]"
+        )
+        outcome = "全部设备" if not updated_devices else "部分设备"
+        raise _BatchDeviceHeaderUpdateFailure(
+            f"{outcome} header 更新失败({len(failures)}/{len(devices)}): {summary}",
+            sandbox_id=first_failure.sandbox_id if first_failure is not None else "",
+        ) from first_failure
 
     def _update_physical_device(
         self, device: AllocatedDevice, paas_device_id: str, outbound_rule: object,

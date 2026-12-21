@@ -308,6 +308,100 @@ class TestServiceBotPassportRefresh(TestBotServicePassportIntegration):
             }
         ]
 
+
+class TestHotUpdateTargetsActiveDevicesOnly(TestBotServicePassportIntegration):
+    """Passport 热更的各 binding 入口必须显式 active_only=True 过滤非活跃历史设备。
+
+    BaaS 会把 DESTROYED/FAILED/INACTIVE 的历史物理设备一并返回; 不带
+    ``active_only`` 时这些死设备会进入更新循环, 触发 502 噪音并拖累同 Bot
+    存活设备。草稿/发布两个入口与 caller 入口对齐。
+    """
+
+    @staticmethod
+    def _binding(binding_id: int, status: str = "ACTIVE") -> SimpleNamespace:
+        return SimpleNamespace(
+            id=binding_id,
+            device_id="BOT-TEST-1",
+            device_provider="baas",
+            device_props={},
+            status=status,
+        )
+
+    def test_hot_update_by_device_binding_requests_active_devices_only(self, bot_service):
+        """_hot_update_by_device_binding 显式传 active_only=True。"""
+        device_service = MagicMock()
+        device_service.get_device.return_value = self._binding(20)
+        device_service.update_device_headers.return_value = [
+            {"device_uuid": "uuid-live", "paas_device_id": "LIVE@0"}
+        ]
+        bot_service._device_service_provider = lambda: device_service
+
+        result = bot_service._hot_update_by_device_binding(
+            "service-bot-1", "owner-1", "tok", 20
+        )
+
+        assert result["binding_id"] == 20
+        assert result["device_count"] == 1
+        kwargs = device_service.update_device_headers.call_args.kwargs
+        assert kwargs["device"].device_id == "BOT-TEST-1"
+        assert kwargs["active_only"] is True
+
+    def test_hot_update_by_device_binding_skips_inactive_binding_status(self, bot_service):
+        """反例: binding 本身非运行态时直接 skipped, 不发起设备更新。"""
+        device_service = MagicMock()
+        device_service.get_device.return_value = self._binding(20, status="DESTROYED")
+        bot_service._device_service_provider = lambda: device_service
+
+        result = bot_service._hot_update_by_device_binding(
+            "service-bot-1", "owner-1", "tok", 20
+        )
+
+        assert result["skipped"] is True
+        assert result["reason"] == "inactive binding status"
+        device_service.update_device_headers.assert_not_called()
+
+    def test_hot_update_by_publish_binding_requests_active_devices_only(self, bot_service):
+        """_hot_update_by_publish_binding 显式传 active_only=True。"""
+        publish_service = MagicMock()
+        publish_service.get_device_binding_by_id.return_value = self._binding(202)
+        bot_service._bot_publish_provider = lambda: publish_service
+        device_service = MagicMock()
+        device_service.update_device_headers.return_value = [
+            {"device_uuid": "uuid-live", "paas_device_id": "LIVE@0"}
+        ]
+        bot_service._device_service_provider = lambda: device_service
+
+        result = bot_service._hot_update_by_publish_binding(
+            "service-bot-1", "owner-1", "tok", 202
+        )
+
+        assert result == {
+            "binding_id": 202,
+            "devices": [{"device_uuid": "uuid-live", "paas_device_id": "LIVE@0"}],
+        }
+        kwargs = device_service.update_device_headers.call_args.kwargs
+        assert kwargs["device"].device_id == "BOT-TEST-1"
+        assert kwargs["active_only"] is True
+
+    def test_hot_update_by_publish_binding_skips_inactive_binding_status(self, bot_service):
+        """反例: 发布 binding 非运行态时直接 skipped, 不发起设备更新。"""
+        publish_service = MagicMock()
+        publish_service.get_device_binding_by_id.return_value = self._binding(
+            202, status="INACTIVE"
+        )
+        bot_service._bot_publish_provider = lambda: publish_service
+        device_service = MagicMock()
+        bot_service._device_service_provider = lambda: device_service
+
+        result = bot_service._hot_update_by_publish_binding(
+            "service-bot-1", "owner-1", "tok", 202
+        )
+
+        assert result["skipped"] is True
+        assert result["reason"] == "inactive publish binding status"
+        device_service.update_device_headers.assert_not_called()
+
+
 class TestCreateBotWithBotId(TestBotServicePassportIntegration):
     """Tests for create_bot with bot_id parameter."""
 
