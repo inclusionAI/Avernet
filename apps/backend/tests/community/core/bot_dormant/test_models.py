@@ -11,7 +11,6 @@ from agentclaw.community.plugin_api.models import Base
 from agentclaw.community.core.bot_dormant.sqlite_models import (
     DormantNotifyLog,
     DormantWhitelist,
-    DormantExternalInput,
     DormantCheckAudit,
 )
 
@@ -32,7 +31,6 @@ def test_dormant_tables_create_all():
     expected = {
         "ac_bot_dormant_notify_log",
         "ac_bot_dormant_whitelist",
-        "ac_bot_dormant_external_input",
         "ac_bot_dormant_check_audit",
     }
     assert tables == expected, f"Expected {expected}, got {tables}"
@@ -110,33 +108,6 @@ def test_dormant_whitelist_unique_constraint():
         session.add(wl3)
         with pytest.raises(IntegrityError):
             session.commit()
-    finally:
-        session.close()
-
-
-@pytest.mark.integration
-def test_dormant_external_input_insert():
-    """Test DormantExternalInput can be inserted without constraint violations."""
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-    Base.metadata.create_all(engine)
-
-    SessionLocal = sessionmaker(bind=engine)
-    session = SessionLocal()
-
-    try:
-        ext_input = DormantExternalInput(
-            bot_id="bot1",
-            owner_id="owner1",
-            governance_source="auto",
-            dt="20240101",
-            processed=0,
-        )
-        session.add(ext_input)
-        session.commit()
-
-        # Verify insertion succeeded
-        count = session.query(DormantExternalInput).filter_by(bot_id="bot1").count()
-        assert count == 1
     finally:
         session.close()
 

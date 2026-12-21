@@ -9,9 +9,10 @@ Exposes:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantWhitelist
 from agentclaw.community.plugin_api.models import BotModel
 
@@ -66,7 +67,7 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
     Returns:
         List of :class:`Candidate` after both filter stages.
     """
-    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=N)
+    cutoff = utc_now_naive() - timedelta(days=N)
 
     # Stage 1: SQL filter
     rows = (
@@ -90,8 +91,12 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
     ]
 
     # Stage 2b: Subtract whitelist.
-    # Key by (bot_id, owner_id) — bot_id='default' is per-owner, single-key
-    # set would white-list all owners' default bots in one shot.
+    # WhitelistService.batch_add() stores the Bot's stable entity_id in
+    # DormantWhitelist.owner_id (and falls back to raw owner_id for offline
+    # imports before Bot creation). Match either locator so both entity-
+    # addressed entries (including after ownership handoff) and legacy
+    # owner_id entries remain protected without widening bot_id='default'
+    # across unrelated owners.
     whitelist: set[tuple[str, str]] = {
         (r.bot_id, r.owner_id) for r in session.query(DormantWhitelist).all()
     }
@@ -99,6 +104,7 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
         r
         for r in rows
         if (r.bot_id, r.entity_id) not in whitelist
+        and (r.bot_id, r.owner_id) not in whitelist
     ]
 
     # ac_bots can contain multiple active rows for the same logical personal

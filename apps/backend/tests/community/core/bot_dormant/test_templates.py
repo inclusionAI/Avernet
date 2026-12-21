@@ -3,7 +3,6 @@ import pytest
 from agentclaw.community.core.bot_dormant.templates import (
     render_warn,
     render_recycle,
-    render_external_fallback,
 )
 
 # Neutral action-link pattern used across these tests. In production the pattern
@@ -43,38 +42,6 @@ def test_render_recycle_includes_warning_about_next_day():
     assert "激活" in out
     assert "次日" in out or "次日可能再次" in out
     assert "https://example.com/bots/bot_abc" in out
-
-
-@pytest.mark.unit
-def test_render_external_fallback_includes_all_governance_fields():
-    out = render_external_fallback(
-        bot_name="低效 bot",
-        governance_source="economy_governance",
-        governance_dimension="token_waste",
-        reason="近 30 天 token 消耗过高",
-        bot_id="bot_xyz",
-        action_link_pattern=_TEST_ACTION_LINK_PATTERN,
-    )
-    assert "低效 bot" in out
-    assert "economy_governance" in out
-    assert "token_waste" in out
-    assert "近 30 天 token 消耗过高" in out
-    assert "白名单" in out
-    assert "https://example.com/bots/bot_xyz" in out
-
-
-@pytest.mark.unit
-def test_render_external_fallback_handles_missing_fields():
-    out = render_external_fallback(
-        bot_name="x",
-        governance_source=None,
-        governance_dimension=None,
-        reason=None,
-        bot_id="x",
-        action_link_pattern=_TEST_ACTION_LINK_PATTERN,
-    )
-    assert "unknown" in out  # 缺失字段 fallback 'unknown'
-    assert "未提供原因" in out
 
 
 @pytest.mark.unit

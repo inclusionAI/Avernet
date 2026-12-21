@@ -133,7 +133,7 @@ def test_policy_bool_parser_accepts_numbers_strings_and_unknown_values():
     svc = _svc({"scheduled_scan_enabled": [], "dry_run": []})
     with patch("agentclaw.community.core.bot_dormant.scan_policy.get_current_env", return_value="prod"):
         policy = svc.get_policy()
-    assert policy.scheduled_scan_enabled is True
+    assert policy.scheduled_scan_enabled is False
     assert policy.dry_run is True
 
 

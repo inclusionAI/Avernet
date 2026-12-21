@@ -34,19 +34,6 @@ class DormantWhitelist(Base):
     __table_args__ = (UniqueConstraint("bot_id", "owner_id", name="uk_wl_bot_owner"),)
 
 
-class DormantExternalInput(Base):
-    __tablename__ = "ac_bot_dormant_external_input"
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    bot_id = Column(String(64), nullable=False)
-    owner_id = Column(String(64), nullable=False)
-    governance_source = Column(String(64))
-    governance_dimension = Column(String(64))
-    reason = Column(String(512))
-    notify_content = Column(Text)
-    dt = Column(String(8), nullable=False)
-    processed = Column(SmallInteger, default=0)
-
-
 class DormantCheckAudit(Base):
     __tablename__ = "ac_bot_dormant_check_audit"
     id = Column(Integer, primary_key=True, autoincrement=True)

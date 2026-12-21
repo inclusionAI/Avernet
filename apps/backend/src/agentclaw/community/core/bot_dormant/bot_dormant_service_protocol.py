@@ -64,6 +64,8 @@ class BotDormantRecycleOperationProtocol(Protocol):
     manual_ops retains its existing success audit/notification at completion.
     """
     def submit(self, *, bot_id: str, owner_id: str, owner_name: str | None = None,
-               request_id: str = "", source: Literal["openapi", "manual_ops"] = "openapi",
-               reason: str | None = None) -> dict: ...
+               request_id: str = "",
+               source: Literal["openapi", "manual_ops", "dormant_bot_service"] = "openapi",
+               reason: str | None = None,
+               days_inactive: int | None = None) -> dict: ...
     def get_operation(self, *, bot_id: str, owner_id: str, operation_id: str) -> dict: ...
