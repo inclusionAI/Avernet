@@ -323,21 +323,46 @@ async def activate_one(
 # Internal: manual scan trigger (test/debug only — same token, no rate limit)
 # ---------------------------------------------------------------------------
 import asyncio  # noqa: E402
+import threading  # noqa: E402
 import uuid  # noqa: E402
 
+from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant  # noqa: E402
 
-async def _run_in_background(
-    service: DormantBotService, dry_run: bool, run_id: str,
+
+def _run_scan_in_thread(
+    service: DormantBotService,
+    lock_key: str,
+    lock_token: str,
+    dry_run: bool,
+    run_id: str,
 ) -> None:
-    """Wrap process_run with a top-level catch so a background task crash
-    never crashes the worker. All real per-row error handling already lives
-    inside service.process_run — this is just the final safety net."""
+    """Execute a manual scan on a dedicated daemon thread with its own event loop.
+
+    Matches DormantBotLifecycle._run_scan so sync DB/RPC calls inside
+    process_run never block the FastAPI main event loop. Lock renewal and
+    release live inside process_run_with_lock's try/finally, with a fallback
+    release if asyncio.run fails before entering process_run_with_lock.
+    """
+    entered = False
     try:
-        await service.process_run(dry_run=dry_run, run_id=run_id)
+        async def _runner() -> None:
+            nonlocal entered
+            entered = True
+            await service.process_run_with_lock(
+                lock_key=lock_key,
+                lock_token=lock_token,
+                dry_run=dry_run,
+                run_id=run_id,
+            )
+
+        asyncio.run(_runner())
     except Exception:
         logger.exception(
             "[trigger-scan] background process_run crashed run_id=%s", run_id,
         )
+    finally:
+        if not entered:
+            service.release_scan_lock(lock_key, lock_token)
 
 
 @internal_router.post("/trigger-scan")
@@ -348,27 +373,42 @@ async def trigger_scan_now(
 ) -> dict:
     """Manually fire one dormant-bot scan (fire-and-forget).
 
-    Returns immediately with the run_id. The actual scan runs in the
-    background; poll the audit / notify_log tables (or grep log for
-    ``dormant.run=<run_id>``) to track progress.
-
-    Why fire-and-forget: a full run over 5000+ candidates takes way longer
-    than Tengine's 60s gateway timeout. Returning immediately avoids 504s
-    and double-fires when the user retries.
+    Returns immediately with the run_id. Shares the distributed scan lock
+    (``bot_dormant_scan_lock:{env}``) with the scheduled cron; returns 409
+    when another scan is already running.
 
     Query params:
       - dry_run: override ac_common_config scan_policy.dry_run for this single run only.
-                 Omit to use whatever the deployed config says.
+                 Omit to read dynamic scan_policy from ac_common_config.
 
     Auth: same Bearer token as the other /api/internal/dormant/* endpoints.
     """
+    # Resolve policy before acquiring the distributed lock so policy errors
+    # never leak the 1800s scan lease.
     effective_dry_run = service.is_dry_run() if dry_run is None else dry_run
+
+    acquired = service.acquire_scan_lock()
+    if acquired is None:
+        raise HTTPException(
+            status_code=409,
+            detail="Dormant scan is already in progress",
+        )
+    lock_key, lock_token = acquired
     run_id = str(uuid.uuid4())
 
-    # Fire-and-forget: schedule the run on the event loop without awaiting.
-    asyncio.create_task(
-        _run_in_background(service, effective_dry_run, run_id)
-    )
+    # Fire-and-forget on a dedicated daemon thread (matching lifecycle.py)
+    # so sync DB/RPC work inside process_run never blocks FastAPI's event loop.
+    try:
+        thread = threading.Thread(
+            target=bind_current_avernet_tenant(_run_scan_in_thread),
+            args=(service, lock_key, lock_token, effective_dry_run, run_id),
+            name=f"dormant-trigger-scan-{run_id[:8]}",
+            daemon=True,
+        )
+        thread.start()
+    except Exception:
+        service.release_scan_lock(lock_key, lock_token)
+        raise
     logger.info(
         "[trigger-scan] dispatched background run_id=%s dry_run=%s",
         run_id, effective_dry_run,

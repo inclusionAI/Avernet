@@ -46,7 +46,7 @@ class PendingNotification(BaseModel):
     entity_id: str | None = None
     notify_target: str | None = None
     notify_type: str          # 'warn' | 'recycle'
-    notify_source: str        # 'internal_scan' | 'external_input'
+    notify_source: str        # 'internal_scan'
     content: str
     enqueued_at: str | None = None  # ISO timestamp
 

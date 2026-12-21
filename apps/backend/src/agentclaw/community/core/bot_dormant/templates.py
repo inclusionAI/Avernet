@@ -7,8 +7,6 @@ formatting.
 """
 from __future__ import annotations
 
-from typing import Optional
-
 
 # The bot-detail link template is deployment config
 # (``dormant.action_link_pattern`` in the yaml, on ``DormantNotifyConfig``),
@@ -33,19 +31,6 @@ RECYCLE_TEMPLATE = """🗑️ Bot 已回收
 
 容器资源已释放,Bot 数据保留。您可通过「激活」按钮恢复使用。
 ⚠️ 激活后请及时使用(对话或调用),否则次日可能再次被回收。
-
-[查看详情]({action_link})"""
-
-
-EXTERNAL_FALLBACK_TEMPLATE = """🗑️ Bot 平台治理通知
-
-您的 Bot【{bot_name}】被识别为治理对象。
-
-- 治理来源: {governance_source}
-- 治理维度: {governance_dimension}
-- 原因: {reason}
-
-如需保留,请联系平台运营加入白名单。
 
 [查看详情]({action_link})"""
 
@@ -79,23 +64,5 @@ def render_warn(
 def render_recycle(*, bot_name: str, bot_id: str, action_link_pattern: str = "") -> str:
     return RECYCLE_TEMPLATE.format(
         bot_name=bot_name or bot_id,
-        action_link=action_link_pattern.format(bot_id=bot_id),
-    )
-
-
-def render_external_fallback(
-    *,
-    bot_name: str,
-    governance_source: Optional[str],
-    governance_dimension: Optional[str],
-    reason: Optional[str],
-    bot_id: str,
-    action_link_pattern: str = "",
-) -> str:
-    return EXTERNAL_FALLBACK_TEMPLATE.format(
-        bot_name=bot_name or bot_id,
-        governance_source=governance_source or "unknown",
-        governance_dimension=governance_dimension or "unknown",
-        reason=reason or "未提供原因",
         action_link=action_link_pattern.format(bot_id=bot_id),
     )

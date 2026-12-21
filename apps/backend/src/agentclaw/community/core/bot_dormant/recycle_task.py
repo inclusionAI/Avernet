@@ -97,8 +97,8 @@ class RecycleOperations:
         self.should_queue = should_queue or (lambda _bot: True)
 
     def submit(self, *, bot_id, owner_id, owner_name=None, request_id="",
-               source="openapi", reason=None):
-        if source not in {"openapi", "manual_ops"}:
+               source="openapi", reason=None, days_inactive=None):
+        if source not in {"openapi", "manual_ops", "dormant_bot_service"}:
             raise ValueError("Unsupported recycle source")
         bot = self.store.read(bot_id, owner_id)
         ensure_supported(bot, self.is_teclaw)
@@ -184,6 +184,7 @@ class RecycleOperations:
                 "source": source,
                 "reason": reason,
                 "request_id": request_id,
+                "days_inactive": days_inactive,
             }
             try:
                 task, created = self.queue.enqueue(
@@ -380,13 +381,17 @@ class RecycleHandler:
                     owner_workno=payload["owner_id"],
                     reason="dormant recycle",
                 )
-            except Exception:
+            except Exception as exc:
                 warning = record.get("warning") or {
                     "code": "PASSPORT_FREEZE_FAILED",
                     "message": "资源已释放，Passport 冻结失败",
                 }
                 record = store.update(
-                    payload, {"RELEASING"}, warning=warning, passport_warning=True
+                    payload,
+                    {"RELEASING"},
+                    warning=warning,
+                    passport_warning=True,
+                    passport_freeze_error=str(exc)[:256],
                 )
             record = store.update(payload, {"RELEASING"}, freeze_done=True)
         if record.get("freeze_done"):

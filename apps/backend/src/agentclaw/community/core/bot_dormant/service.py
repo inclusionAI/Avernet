@@ -16,8 +16,9 @@ Single-signal design (2026-06-22, limo):
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from injector import inject
@@ -26,21 +27,37 @@ from sqlalchemy import func
 from agentclaw.community.core.bot_dormant.baas_client import (
     BaasDormantClient,
 )
-from agentclaw.community.core.common_config import CommonWhiteListService
-from agentclaw.community.core.bot_dormant.datetime_utils import max_datetime, parse_dt
-from agentclaw.community.core.bot_dormant.notify_log import commit_notify_log_idempotent, recycle_notification
+from agentclaw.community.core.bot_dormant.datetime_utils import (
+    max_datetime,
+    parse_dt,
+    utc_now_naive,
+)
+from agentclaw.community.core.bot_dormant.notify_log import (
+    commit_notify_log_idempotent,
+    recycle_notification,
+)
+from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
+from agentclaw.community.core.bot_dormant.scan_lock import (
+    SCAN_LOCK_TTL,
+    ScanLeaseLostError,
+    assert_scan_lease_held,
+    run_with_scan_lock_renewal,
+    scan_lock_key,
+)
 from agentclaw.community.core.bot_dormant.scan_policy import (
     DEFAULT_INACTIVE_THRESHOLD_DAYS,
     DEFAULT_RECYCLE_GRACE_DAYS,
+    DormantScanPolicy,
     DormantScanPolicyService,
-    resolve_scan_window,
+    resolve_scan_policy,
 )
-from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
 from agentclaw.community.core.bot_dormant.sqlite_models import (
     DormantCheckAudit,
     DormantNotifyLog,
 )
+from agentclaw.community.core.common_config import CommonWhiteListService
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
@@ -48,11 +65,13 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 if TYPE_CHECKING:
     from agentclaw.community.core.bot_dormant.protocols import BotServiceProtocol
-    from agentclaw.community.core.bot_dormant.sqlite_models import DormantExternalInput
 
 # Re-export so existing callers importing from this module continue to work.
-from agentclaw.community.core.bot_dormant.candidates import (
-    Candidate, filter_candidates, owner_is_protected, partition_by_protected_owner,
+from agentclaw.community.core.bot_dormant.candidates import (  # noqa: F401
+    Candidate,
+    filter_candidates,
+    owner_is_protected,
+    partition_by_protected_owner,
 )
 
 
@@ -69,6 +88,7 @@ OWNER_PROTECTION_PARAM_CODE = "protected_owner_ids"
 @dataclass
 class RunSummary:
     """Result summary of a single DormantBotService.process_run() call."""
+
     scanned: int = 0
     warned: int = 0
     recycled: int = 0
@@ -97,8 +117,8 @@ class DormantBotService:
             cron use without holding a connection between runs.
         baas_client: Async BaaS health-checker client (/alive only).
         bot_service: BotServiceProtocol for stop_bot / update_status calls.
-        N: Dormant threshold (days). Bots inactive >= N days enter the warn window.
-        M: Recycle margin (days). Bots inactive >= N+M days are recycled.
+        N: Default dormant threshold (days) if scan_policy omits it.
+        M: Default recycle grace period (days) if scan_policy omits it.
         recycle_service: Shared personal Bot recycle operation.
     """
 
@@ -115,10 +135,11 @@ class DormantBotService:
         M: int = DEFAULT_RECYCLE_GRACE_DAYS,
         dry_run: bool | None = None,
         action_link_pattern: str = "",
+        cache: CachePlugin | None = None,
     ) -> None:
         """Construct DormantBotService.
 
-        dry_run None (test default) → module-level env helper. action_link_pattern
+        dry_run None → reads dynamic DormantScanPolicyService. action_link_pattern
         is the bot-detail link template (DormantNotifyConfig); "" ⇒ no link.
         """
         self._db = db
@@ -133,21 +154,175 @@ class DormantBotService:
         self._scan_policy = scan_policy
         self._common_whitelist_service = common_whitelist_service
         self._action_link_pattern = action_link_pattern
+        self._cache = cache
 
     # ------------------------------------------------------------------
-    # Environment helpers
+    # Environment & distributed lock helpers
     # ------------------------------------------------------------------
 
     def is_dry_run(self) -> bool:
-        """Return the active dry-run flag.
-
-        Wired in production by DI (DormantScanPolicyService from ac_common_config).
-        Falls back to module-level env helper when no override was injected
-        (this keeps existing unit tests that don't pass dry_run working).
-        """
+        """Return the active dry-run flag from dynamic scan_policy."""
         if self._dry_run_override is not None:
             return self._dry_run_override
         return self._scan_policy.dry_run()
+
+    def acquire_scan_lock(self) -> tuple[str, str] | None:
+        """Acquire the shared scan lock for the current environment.
+
+        Returns ``(lock_key, token)`` on success, or ``None`` if another scan
+        already holds the lock. When no cache is wired (isolated unit tests),
+        returns ``("", "")``.
+        """
+        if self._cache is None:
+            return ("", "")
+        lock_key = scan_lock_key(get_current_env())
+        token = self._cache.acquire_lock(lock_key, ttl=SCAN_LOCK_TTL)
+        if not token:
+            return None
+        return (lock_key, token)
+
+    def release_scan_lock(self, lock_key: str, lock_token: str) -> None:
+        """Release a previously acquired scan lock."""
+        if self._cache is None or not lock_token:
+            return
+        try:
+            self._cache.release_lock(lock_key, lock_token)
+        except Exception as exc:
+            logger.warning(
+                "[DormantBotService] release_scan_lock failed lock=%s error=%s",
+                lock_key,
+                exc,
+            )
+
+    async def process_run_with_lock(
+        self,
+        *,
+        lock_key: str,
+        lock_token: str,
+        dry_run: bool,
+        run_id: str | None = None,
+    ) -> RunSummary:
+        """Run process_run while renewing and then releasing the scan lock."""
+        if self._cache is None or not lock_token:
+            return await self.process_run(dry_run=dry_run, run_id=run_id)
+        return await run_with_scan_lock_renewal(
+            self._cache,
+            lock_key,
+            lock_token,
+            lambda: self.process_run(dry_run=dry_run, run_id=run_id),
+        )
+
+    def record_manual_recycle_error(
+        self,
+        *,
+        run_id: str,
+        bot_id: str,
+        owner_id: str,
+        error_msg: str,
+    ) -> None:
+        """Persist an error audit row for a failed manual ops recycle."""
+        with self._db.orm_session() as err_session:
+            self._write_audit(
+                err_session,
+                run_id=run_id,
+                bot_id=bot_id,
+                owner_id=owner_id,
+                check_result="error",
+                action_taken="skipped",
+                days_inactive=None,
+                dry_run=False,
+                error_msg=error_msg[:512],
+                source="manual_ops",
+            )
+
+    def record_manual_recycle(
+        self,
+        *,
+        run_id: str,
+        bot_id: str,
+        owner_id: str,
+        dry_run: bool,
+        validate_dry_run: Callable[[dict], None],
+    ) -> None:
+        """Validate (when dry_run), enqueue recycle notify, and write manual_ops audit."""
+        with self._db.orm_session() as session:
+            env = get_current_env()
+            bot = (
+                session.query(BotModel)
+                .filter(
+                    BotModel.bot_id == bot_id,
+                    BotModel.owner_id == owner_id,
+                    BotModel.is_delete == 0,
+                    BotModel.env == env,
+                )
+                .order_by(BotModel.gmt_modified.desc(), BotModel.id.desc())
+                .first()
+            )
+            if bot is None:
+                logger.warning(
+                    "[dormant.ops.recycle_one] event=missing_bot run_id=%s "
+                    "bot_id=%s owner_id=%s",
+                    run_id,
+                    bot_id,
+                    owner_id,
+                )
+                raise ValueError(f"bot not found: bot_id={bot_id} owner_id={owner_id}")
+
+            # Real submissions have already passed shared admission. Dry-run
+            # keeps the old preview validation and has no lifecycle side effects.
+            if dry_run:
+                status = getattr(bot, "status", None)
+                bot_type = getattr(bot, "bot_type", None)
+                if status != "ACTIVE":
+                    logger.warning(
+                        "[dormant.ops.recycle_one] event=invalid_status run_id=%s "
+                        "bot_id=%s owner_id=%s status=%s",
+                        run_id,
+                        bot_id,
+                        owner_id,
+                        status,
+                    )
+                    raise ValueError(
+                        f"only ACTIVE bot can be manually recycled, current: {status}"
+                    )
+                if bot_type != "personal":
+                    logger.warning(
+                        "[dormant.ops.recycle_one] event=invalid_bot_type run_id=%s "
+                        "bot_id=%s owner_id=%s bot_type=%s",
+                        run_id,
+                        bot_id,
+                        owner_id,
+                        bot_type,
+                    )
+                    raise ValueError(
+                        f"only personal bot can be manually recycled, current: {bot_type}"
+                    )
+                validate_dry_run(bot.to_dict())
+
+            now = utc_now_naive()
+            gmt_create = getattr(bot, "gmt_create", None) or now
+            candidate = Candidate(
+                bot_id=bot.bot_id,
+                entity_id=bot.entity_id,
+                owner_id=bot.owner_id,
+                bot_name=bot.bot_name,
+                gmt_create=gmt_create,
+            )
+            self._enqueue_recycle(
+                session, candidate, 0, dry_run, now=now,
+            )
+            self._write_audit(
+                session,
+                run_id=run_id,
+                bot_id=bot_id,
+                owner_id=owner_id,
+                check_result="inactive",
+                action_taken="recycled",
+                days_inactive=None,
+                dry_run=dry_run,
+                source="manual_ops",
+                now=now,
+            )
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -167,6 +342,7 @@ class DormantBotService:
         error_msg: str | None = None,
         source: str = "dormant_bot_service",
         commit: bool = True,
+        now: datetime | None = None,
     ) -> None:
         row = DormantCheckAudit(
             run_id=run_id,
@@ -178,6 +354,7 @@ class DormantBotService:
             source=source,
             error_msg=error_msg,
             dry_run=1 if dry_run else 0,
+            gmt_create=now or utc_now_naive(),
         )
         session.add(row)
         if commit:
@@ -194,7 +371,8 @@ class DormantBotService:
             owner_id,
             check_result,
             action_taken,
-            source, dry_run,
+            source,
+            dry_run,
         )
 
     def _first_warn_dt(
@@ -204,32 +382,30 @@ class DormantBotService:
         bot_id: str,
         owner_id: str,
         last_active: datetime,
+        gate_effective_from: datetime,
     ) -> datetime | None:
-        """Return the earliest warn_enqueued audit gmt_create for this bot,
-        bounded to the current governance segment.
+        """Return the earliest delivered warn gmt_create for this bot in the
+        current governance segment.
 
         Filters:
-        - action_taken='warn_enqueued' — only warn records count
-        - source='dormant_bot_service' — internal_scan only; external links
-          have their own cooldown semantics (see spec)
-        - dry_run=0 — dry_run runs are dress rehearsals; the real-mode cooldown
-          must start from the first real warn
-        - gmt_create > last_active — a user-return resets governance; only warns
-          after the last activity timestamp count
-
-        Returns None if no qualifying warn exists (→ caller should enqueue
-        a fresh warn this run).
+        - notify_type='warn' — only warn notifications count
+        - notify_source='internal_scan' — internal scan only
+        - dry_run=0 — real notifications only
+        - send_status='sent' — must be actually delivered (not pending/failed/cancelled)
+        - gmt_create > last_active — user return resets the governance segment
+        - gmt_create >= gate_effective_from — ignore pre-rollout historical rows
         """
-        from agentclaw.community.core.bot_dormant.sqlite_models import DormantCheckAudit
         return (
-            session.query(func.min(DormantCheckAudit.gmt_create))
+            session.query(func.min(DormantNotifyLog.gmt_create))
             .filter(
-                DormantCheckAudit.bot_id == bot_id,
-                DormantCheckAudit.owner_id == owner_id,
-                DormantCheckAudit.action_taken == "warn_enqueued",
-                DormantCheckAudit.source == "dormant_bot_service",
-                DormantCheckAudit.dry_run == 0,
-                DormantCheckAudit.gmt_create > last_active,
+                DormantNotifyLog.bot_id == bot_id,
+                DormantNotifyLog.owner_id == owner_id,
+                DormantNotifyLog.notify_type == "warn",
+                DormantNotifyLog.notify_source == "internal_scan",
+                DormantNotifyLog.dry_run == 0,
+                DormantNotifyLog.send_status == "sent",
+                DormantNotifyLog.gmt_create > last_active,
+                DormantNotifyLog.gmt_create >= gate_effective_from,
             )
             .scalar()
         )
@@ -241,24 +417,27 @@ class DormantBotService:
         days_inactive: int,
         cooldown_days: int,
         dry_run: bool,
+        *,
+        grace_days: int | None = None,
+        now: datetime | None = None,
     ) -> None:
         """Insert a DormantNotifyLog row with notify_type='warn' and status='pending'.
 
-        content 字段渲染完整模板（含动态 remaining_days）, bot 容器侧拉到直接发,
-        不再二次加工。
-
-        cooldown_days = today - first_warn_dt (0 for the first warn of a
-        governance segment, up to M-1 for the last warn before recycle).
-        remaining_days = M - cooldown_days is computed inside the template.
+        When a warn is enqueued, any older pending warn rows for the same
+        ``(bot_id, owner_id)`` are collapsed to ``cancelled`` (reason:
+        ``superseded``) so each Bot has at most one pending warn. Dry-run scans
+        only collapse prior ``dry_run=1`` rows and never cancel real rows.
         """
         from agentclaw.community.core.bot_dormant.templates import render_warn
 
-        dt_str = date.today().strftime("%Y%m%d")
+        effective_now = now or utc_now_naive()
+        effective_m = self._default_M if grace_days is None else grace_days
+        dt_str = effective_now.strftime("%Y%m%d")
         content = render_warn(
             bot_name=candidate.bot_name or candidate.bot_id,
             days_inactive=days_inactive,
             cooldown_days=cooldown_days,
-            M=self._M,
+            M=effective_m,
             bot_id=candidate.bot_id,
             action_link_pattern=self._action_link_pattern,
         )
@@ -273,31 +452,57 @@ class DormantBotService:
             dt=dt_str,
             send_status="pending",
             dry_run=1 if dry_run else 0,
+            gmt_create=effective_now,
         )
         log_row, created = commit_notify_log_idempotent(session, log_row)
+
+        if log_row is not None:
+            superseded_q = session.query(DormantNotifyLog).filter(
+                DormantNotifyLog.bot_id == candidate.bot_id,
+                DormantNotifyLog.owner_id == candidate.owner_id,
+                DormantNotifyLog.notify_type == "warn",
+                DormantNotifyLog.send_status == "pending",
+                DormantNotifyLog.id != log_row.id,
+            )
+            if dry_run:
+                superseded_q = superseded_q.filter(DormantNotifyLog.dry_run == 1)
+            superseded_rows = superseded_q.all()
+            if superseded_rows:
+                for old_row in superseded_rows:
+                    old_row.send_status = "cancelled"
+                    old_row.error_msg = "superseded by newer warn"
+                session.commit()
+
         logger.info(
             "[dormant.enqueue] event=%s notify_log_id=%s "
             "notify_type=warn notify_source=internal_scan "
             "bot_id=%s owner_id=%s days=%d cooldown=%d dry_run=%s",
             "notify_enqueued" if created else "notify_already_exists",
             log_row.id if log_row is not None else None,
-            candidate.bot_id, candidate.owner_id,
-            days_inactive, cooldown_days, dry_run,
+            candidate.bot_id,
+            candidate.owner_id,
+            days_inactive,
+            cooldown_days,
+            dry_run,
         )
 
     def _enqueue_recycle(
-        self, session, candidate: Candidate, days_inactive: int, dry_run: bool
+        self,
+        session,
+        candidate: Candidate,
+        days_inactive: int,
+        dry_run: bool,
+        *,
+        now: datetime | None = None,
     ) -> None:
-        """Insert a DormantNotifyLog row with notify_type='recycle' and status='pending'.
-
-        content 字段渲染完整模板，包含「次日可能再次被回收」提示。
-        dry_run 透传到 notify_log 字段，预发联调时也能看到「真实模式下本应发的
-        recycle 文案」，但 pending-notifications 默认不会拉到 dry_run=1 行。
-        """
+        """Insert a DormantNotifyLog row with notify_type='recycle' and status='pending'."""
         log_row = recycle_notification(
-            bot_id=candidate.bot_id, owner_id=candidate.owner_id,
+            bot_id=candidate.bot_id,
+            owner_id=candidate.owner_id,
             bot_name=candidate.bot_name,
-            action_link_pattern=self._action_link_pattern, dry_run=dry_run,
+            action_link_pattern=self._action_link_pattern,
+            dry_run=dry_run,
+            now=now or utc_now_naive(),
         )
         log_row, created = commit_notify_log_idempotent(session, log_row)
         logger.info(
@@ -306,347 +511,10 @@ class DormantBotService:
             "bot_id=%s owner_id=%s days=%d dry_run=%s",
             "notify_enqueued" if created else "notify_already_exists",
             log_row.id if log_row is not None else None,
-            candidate.bot_id, candidate.owner_id,
-            days_inactive, dry_run,
-        )
-
-    def _enqueue_external_warn(
-        self, session, row: DormantExternalInput, bot_name: str, owner_id: str,
-        dry_run: bool,
-    ) -> None:
-        """Enqueue a warn notification for an external_input row.
-
-        Content priority: row.notify_content (verbatim) → render_external_fallback.
-        dry_run 透传到 notify_log，让 pending-notifications 默认不会拉到预发数据。
-        """
-        from agentclaw.community.core.bot_dormant.templates import render_external_fallback
-
-        dt_str = date.today().strftime("%Y%m%d")
-        content = row.notify_content or render_external_fallback(
-            bot_name=bot_name or row.bot_id,
-            governance_source=row.governance_source,
-            governance_dimension=row.governance_dimension,
-            reason=row.reason,
-            bot_id=row.bot_id,
-            action_link_pattern=self._action_link_pattern,
-        )
-        log_row = DormantNotifyLog(
-            bot_id=row.bot_id,
-            owner_id=owner_id,
-            entity_id=None,
-            notify_type="warn",
-            notify_target=owner_id,
-            notify_source="external_input",
-            content=content,
-            dt=dt_str,
-            send_status="pending",
-            dry_run=1 if dry_run else 0,
-        )
-        log_row, created = commit_notify_log_idempotent(session, log_row)
-        logger.info(
-            "[dormant.enqueue] event=%s notify_log_id=%s "
-            "notify_type=warn notify_source=external_input "
-            "bot_id=%s owner_id=%s dry_run=%s",
-            "notify_enqueued" if created else "notify_already_exists",
-            log_row.id if log_row is not None else None,
-            row.bot_id, owner_id, dry_run,
-        )
-
-    def _enqueue_external_recycle(
-        self, session, row: DormantExternalInput, bot_name: str, owner_id: str,
-        dry_run: bool,
-    ) -> None:
-        """Enqueue the final recycle notification for an external_input row."""
-        from agentclaw.community.core.bot_dormant.templates import render_external_fallback
-
-        dt_str = date.today().strftime("%Y%m%d")
-        content = row.notify_content or render_external_fallback(
-            bot_name=bot_name or row.bot_id,
-            governance_source=row.governance_source,
-            governance_dimension=row.governance_dimension,
-            reason=row.reason,
-            bot_id=row.bot_id,
-            action_link_pattern=self._action_link_pattern,
-        )
-        log_row = DormantNotifyLog(
-            bot_id=row.bot_id,
-            owner_id=owner_id,
-            entity_id=None,
-            notify_type="recycle",
-            notify_target=owner_id,
-            notify_source="external_input",
-            content=content,
-            dt=dt_str,
-            send_status="pending",
-            dry_run=1 if dry_run else 0,
-        )
-        log_row, created = commit_notify_log_idempotent(session, log_row)
-        logger.info(
-            "[dormant.enqueue] event=%s notify_log_id=%s "
-            "notify_type=recycle notify_source=external_input "
-            "bot_id=%s owner_id=%s dry_run=%s",
-            "notify_enqueued" if created else "notify_already_exists",
-            log_row.id if log_row is not None else None,
-            row.bot_id, owner_id, dry_run,
-        )
-
-    def _process_external_inputs(self, session, dry_run: bool, summary: RunSummary,
-                                 run_id: str, protected_owner_ids: frozenset[str], env: str) -> None:
-        """Two-stage governance for external_input rows.
-
-        Each row triggers warns daily until days_since_input >= M, then a final
-        recycle. Per-row try/except isolates failures.
-
-        Every branch writes a DormantCheckAudit row with source='external_input'
-        so the external-input run is fully observable.
-        """
-        from datetime import date as _date
-        from datetime import datetime as _datetime
-
-        from agentclaw.community.core.bot_dormant.sqlite_models import (
-            DormantExternalInput,
-            DormantWhitelist,
-        )
-
-        # Whitelist (priority over external_input).
-        # Key by (bot_id, owner_id) — bot_id='default' is per-owner, so
-        # a bot_id alone is ambiguous.
-        whitelist = {
-            (wb.bot_id, wb.owner_id)
-            for wb in session.query(DormantWhitelist).all()
-        }
-
-        rows = (
-            session.query(DormantExternalInput)
-            .filter(DormantExternalInput.processed == 0)
-            .all()
-        )
-        logger.info(
-            "[dormant.run=%s] event=external_sweep_start rows=%d whitelist_size=%d",
-            run_id, len(rows), len(whitelist),
-        )
-
-        today = _date.today()
-        for row in rows:
-            try:
-                owner_protected = owner_is_protected(row.owner_id, protected_owner_ids)
-                is_bot_whitelisted = (row.bot_id, row.owner_id) in whitelist
-                if owner_protected or is_bot_whitelisted:
-                    reason = (
-                        "protected_owner" if owner_protected else "whitelisted"
-                    )
-                    logger.info(
-                        "[dormant.run=%s] event=external_skip reason=%s "
-                        "bot_id=%s owner_id=%s",
-                        run_id, reason, row.bot_id, row.owner_id,
-                    )
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="whitelisted",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        source="external_input",
-                    )
-                    continue
-
-                bot: BotModel | None = (
-                    session.query(BotModel)
-                    .filter(
-                        BotModel.bot_id == row.bot_id,
-                        BotModel.owner_id == row.owner_id,
-                        BotModel.env == env,
-                    )
-                    .first()
-                )
-                if bot is None:
-                    logger.warning(
-                        "[dormant.run=%s] event=external_skip reason=missing_bot "
-                        "bot_id=%s owner_id=%s",
-                        run_id, row.bot_id, row.owner_id,
-                    )
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="missing_bot",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        source="external_input",
-                    )
-                    continue
-
-                if self._bot_service.is_teclaw_bot(bot.active_engine):
-                    logger.info(
-                        "[dormant.run=%s] event=external_skip reason=teclaw "
-                        "bot_id=%s owner_id=%s",
-                        run_id,
-                        row.bot_id,
-                        row.owner_id,
-                    )
-                    row.processed = 1
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="unsupported",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        source="external_input",
-                        commit=False,
-                    )
-                    session.commit()
-                    summary.skipped += 1
-                    continue
-
-                # dt is 'YYYYMMDD' string
-                try:
-                    input_date = _datetime.strptime(row.dt, "%Y%m%d").date()
-                except (ValueError, TypeError):
-                    logger.warning(
-                        "[dormant.run=%s] event=external_skip reason=invalid_dt "
-                        "row_id=%s bot_id=%s dt=%r",
-                        run_id, row.id, row.bot_id, row.dt,
-                    )
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="error",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        error_msg=f"invalid dt={row.dt!r}",
-                        source="external_input",
-                    )
-                    continue
-
-                days_since_input = (today - input_date).days
-                if days_since_input < 0:
-                    # Future-dated row (clock skew or bad input) — leave alone
-                    logger.warning(
-                        "[dormant.run=%s] event=external_skip reason=future_dated "
-                        "bot_id=%s owner_id=%s dt=%s",
-                        run_id, row.bot_id, row.owner_id, row.dt,
-                    )
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="error",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        error_msg=f"future-dated dt={row.dt}",
-                        source="external_input",
-                    )
-                    continue
-
-                if days_since_input < self._M:
-                    # Warn phase (today is day 0..M-1)
-                    logger.info(
-                        "[dormant.run=%s] event=external_warn "
-                        "bot_id=%s owner_id=%s days_since_input=%d M=%d source=%s",
-                        run_id, row.bot_id, row.owner_id,
-                        days_since_input, self._M, row.governance_source,
-                    )
-                    self._enqueue_external_warn(
-                        session, row, bot.bot_name or bot.bot_id, bot.owner_id, dry_run
-                    )
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="inactive",
-                        action_taken="warn_enqueued",
-                        days_inactive=days_since_input,
-                        dry_run=dry_run,
-                        source="external_input",
-                    )
-                    summary.warned += 1
-                    continue
-
-                # days_since_input >= M → recycle
-                # Always enqueue notify_log (dry_run flag carried) so predict-only
-                # runs can still surface the would-be recycle message; only real
-                # side-effects (stop_bot / mark processed) gated on dry_run.
-                logger.info(
-                    "[dormant.run=%s] event=external_recycle "
-                    "bot_id=%s owner_id=%s days_since_input=%d M=%d "
-                    "dry_run=%s source=%s",
-                    run_id, row.bot_id, row.owner_id,
-                    days_since_input, self._M, dry_run, row.governance_source,
-                )
-                self._enqueue_external_recycle(
-                    session, row, bot.bot_name or bot.bot_id, bot.owner_id, dry_run
-                )
-                if not dry_run:
-                    candidate = Candidate(
-                        bot_id=bot.bot_id,
-                        entity_id=bot.entity_id,
-                        owner_id=bot.owner_id,
-                        bot_name=bot.bot_name,
-                        gmt_create=bot.gmt_create,
-                    )
-                    self._recycle_service.recycle(
-                        bot_id=candidate.bot_id,
-                        owner_id=candidate.owner_id,
-                    )
-                    # mark processed only after stop_bot returned cleanly
-                    row.processed = 1
-                    session.commit()
-                self._write_audit(
-                    session,
-                    run_id=run_id,
-                    bot_id=row.bot_id,
-                    owner_id=row.owner_id,
-                    check_result="inactive",
-                    action_taken="recycled",
-                    days_inactive=days_since_input,
-                    dry_run=dry_run,
-                    source="external_input",
-                )
-                summary.recycled += 1
-            except Exception as exc:
-                # Roll back so the session can keep going; without this any
-                # subsequent commit (audit / other rows) would raise
-                # PendingRollbackError and abort the whole run.
-                session.rollback()
-                summary.errors += 1
-                logger.exception(
-                    "[dormant.run=%s] event=external_error row_id=%s bot_id=%s",
-                    run_id, row.id, row.bot_id,
-                )
-                # Best-effort audit so the failure is observable. Wrap in
-                # try/except — if audit itself fails (e.g. DB blew up), the
-                # outer loop must keep moving.
-                try:
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=row.bot_id,
-                        owner_id=row.owner_id,
-                        check_result="error",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        error_msg=str(exc)[:512],
-                        source="external_input",
-                    )
-                except Exception:
-                    logger.exception(
-                        "[dormant.run=%s] event=audit_write_failed row_id=%s bot_id=%s",
-                        run_id, row.id, row.bot_id,
-                    )
-
-        logger.info(
-            "[dormant.run=%s] event=external_sweep_end warned_so_far=%d "
-            "recycled_so_far=%d errors_so_far=%d",
-            run_id, summary.warned, summary.recycled, summary.errors,
+            candidate.bot_id,
+            candidate.owner_id,
+            days_inactive,
+            dry_run,
         )
 
     # ------------------------------------------------------------------
@@ -661,30 +529,6 @@ class DormantBotService:
         Opens a fresh ORM session for the duration of this run; the session is
         closed (and the connection returned to the pool) before returning, making
         the service safe for long-lived cron use.
-
-        Steps:
-        1. filter_candidates(N, env) to get eligible bots.
-        2. For each candidate: check_alive (N+M window) — single-signal /alive.
-           unknown → skip; alive.result=='true' → active/none;
-           else days_inactive from max(alive.last_session_time, gmt_create):
-             < N         → active/none
-             [N, N+M)    → warn enqueue
-             >= N+M      → recycle (dry_run skips stop_bot)
-
-        /alive is the sole activity signal.  OpenAPI invocations land in session
-        records and are reflected in alive.last_session_time (limo, 2026-06-22).
-
-        Args:
-            dry_run: When True, recycle actions (stop_bot, update_status,
-                     passport.freeze_agent_passport) are skipped. Audit rows are still written
-                     with dry_run=1.
-            run_id:  Optional caller-supplied UUID for the run, so a fire-and-forget
-                     caller can hand it back to the user immediately (used by
-                     the /trigger-scan endpoint to avoid Tengine 60s timeout).
-                     None → service generates one as before.
-
-        Returns:
-            RunSummary with counts of scanned/warned/recycled/skipped/errors.
         """
         with self._db.orm_session() as session:
             return await self._process_run_inner(session, dry_run, run_id=run_id)
@@ -696,7 +540,7 @@ class DormantBotService:
         if run_id is None:
             run_id = str(uuid.uuid4())
         summary = RunSummary()
-        self._N, self._M = resolve_scan_window(
+        policy = resolve_scan_policy(
             self._scan_policy,
             default_inactive_threshold_days=self._default_N,
             default_recycle_grace_days=self._default_M,
@@ -704,18 +548,29 @@ class DormantBotService:
         env = get_current_env()
         protected_owner_ids = self._common_whitelist_service.get_owner_ids(
             business_code=OWNER_PROTECTION_BUSINESS_CODE,
-            param_code=OWNER_PROTECTION_PARAM_CODE, env=env,
+            param_code=OWNER_PROTECTION_PARAM_CODE,
+            env=env,
         )
-        logger.info("[dormant.run=%s] event=protected_owners_loaded env=%s owner_count=%d",
-                    run_id, env, len(protected_owner_ids))
+        logger.info(
+            "[dormant.run=%s] event=protected_owners_loaded env=%s owner_count=%d",
+            run_id,
+            env,
+            len(protected_owner_ids),
+        )
 
         logger.info(
-            "[dormant.run=%s] event=run_start dry_run=%s N=%d M=%d",
-            run_id, dry_run, self._N, self._M,
+            "[dormant.run=%s] event=run_start dry_run=%s N=%d M=%d gate_effective_from=%s",
+            run_id,
+            dry_run,
+            policy.inactive_threshold_days,
+            policy.recycle_grace_days,
+            policy.gate_effective_from.isoformat()
+            if policy.gate_effective_from is not None
+            else None,
         )
 
         # Step 1: gather candidates
-        candidates = filter_candidates(session, self._N, env)
+        candidates = filter_candidates(session, policy.inactive_threshold_days, env)
         protected_candidates, candidates = partition_by_protected_owner(
             candidates, protected_owner_ids
         )
@@ -730,9 +585,12 @@ class DormantBotService:
             target.append(candidate)
         candidates = managed_candidates
         summary.scanned = len(candidates)
-        logger.info("[dormant.run=%s] event=protected_owners_filtered skipped=%d sample=%s",
-                    run_id, len(protected_candidates),
-                    [f"{c.bot_id}@{c.owner_id}" for c in protected_candidates[:5]])
+        logger.info(
+            "[dormant.run=%s] event=protected_owners_filtered skipped=%d sample=%s",
+            run_id,
+            len(protected_candidates),
+            [f"{c.bot_id}@{c.owner_id}" for c in protected_candidates[:5]],
+        )
         logger.info(
             "[dormant.run=%s] event=teclaw_candidates_filtered skipped=%d sample=%s",
             run_id,
@@ -740,14 +598,12 @@ class DormantBotService:
             [f"{c.bot_id}@{c.owner_id}" for c in teclaw_candidates[:5]],
         )
 
-        # Sample a few candidate bot_ids so operators can verify filtering
-        # without dumping the whole list.
-        sample_ids = [
-            f"{c.bot_id}@{c.owner_id}" for c in candidates[:5]
-        ]
+        sample_ids = [f"{c.bot_id}@{c.owner_id}" for c in candidates[:5]]
         logger.info(
             "[dormant.run=%s] event=candidates_filtered scanned=%d sample=%s",
-            run_id, len(candidates), sample_ids,
+            run_id,
+            len(candidates),
+            sample_ids,
         )
 
         if not candidates:
@@ -756,25 +612,34 @@ class DormantBotService:
                 run_id,
             )
 
-        now = datetime.now(UTC).replace(tzinfo=None)
-        window_minutes = (self._N + self._M) * 1440
+        now = utc_now_naive()
+        window_minutes = policy.inactive_threshold_days * 1440
 
         # Step 2: per-candidate decision via /alive (single signal).
-        #
-        # Each candidate is processed in isolation: a single bot's exception
-        # (DB / BotService / external call) must NEVER abort the whole run.
-        # The catch-all writes an 'error' audit row and increments
-        # summary.errors so operators can see the failure surface; the loop
-        # continues with the next candidate.
         for c in candidates:
+            assert_scan_lease_held()
             try:
                 await self._process_one_candidate(
-                    session, c, now, window_minutes, run_id, dry_run, summary
+                    session,
+                    c,
+                    now,
+                    window_minutes,
+                    run_id,
+                    dry_run,
+                    summary,
+                    policy=policy,
+                    env=env,
                 )
+            except ScanLeaseLostError:
+                session.rollback()
+                logger.warning(
+                    "[dormant.run=%s] event=run_aborted reason=scan_lease_lost "
+                    "bot_id=%s",
+                    run_id,
+                    c.bot_id,
+                )
+                raise
             except Exception as exc:
-                # Roll back so the session can keep going; without this any
-                # subsequent commit (audit / next candidate) would raise
-                # PendingRollbackError and abort the whole run.
                 session.rollback()
                 summary.errors += 1
                 logger.exception(
@@ -783,8 +648,6 @@ class DormantBotService:
                     run_id,
                     c.bot_id,
                 )
-                # Best-effort audit so the failure is observable. If THIS
-                # itself fails, swallow — the run must keep moving.
                 try:
                     self._write_audit(
                         session,
@@ -795,6 +658,7 @@ class DormantBotService:
                         action_taken="skipped",
                         dry_run=dry_run,
                         error_msg=str(exc)[:512],
+                        now=now,
                     )
                 except Exception:
                     logger.exception(
@@ -804,23 +668,16 @@ class DormantBotService:
                         c.bot_id,
                     )
 
-        # After internal-scan loop completes, also process external_input rows.
-        try:
-            self._process_external_inputs(
-                session, dry_run, summary, run_id, protected_owner_ids, env
-            )
-        except Exception:
-            logger.exception(
-                "[DormantBotService.process_run] external_inputs sweep failed — "
-                "continuing with partial results"
-            )
-
         logger.info(
             "[dormant.run=%s] event=run_end dry_run=%s "
             "scanned=%d warned=%d recycled=%d skipped=%d errors=%d",
-            run_id, dry_run,
-            summary.scanned, summary.warned, summary.recycled,
-            summary.skipped, summary.errors,
+            run_id,
+            dry_run,
+            summary.scanned,
+            summary.warned,
+            summary.recycled,
+            summary.skipped,
+            summary.errors,
         )
         return summary
 
@@ -833,29 +690,28 @@ class DormantBotService:
         run_id: str,
         dry_run: bool,
         summary: RunSummary,
+        *,
+        policy: DormantScanPolicy,
+        env: str,
     ) -> None:
-        """Decide and act on a single candidate.
-
-        Caller wraps in try/except — this method may raise on transient
-        downstream failures (BaaS, BotService, DB); the caller will record
-        an 'error' audit row and move on.
-        """
+        """Decide and act on a single candidate."""
         alive = await self._baas_client.check_alive(
             bot_id=c.bot_id,
             entity_id=c.entity_id,
             minutes=window_minutes,
+            env=env,
         )
         logger.info(
             "[dormant.run=%s] event=alive_check bot_id=%s owner_id=%s "
             "alive_result=%s last_session_time=%s",
-            run_id, c.bot_id, c.owner_id, alive.result, alive.last_session_time,
+            run_id,
+            c.bot_id,
+            c.owner_id,
+            alive.result,
+            alive.last_session_time,
         )
 
         # Branch B1: unknown (or any unexpected value) → skip.
-        # Only 'true' and 'false' are actionable; treat everything else as
-        # unknown so we never wrongly mark a bot inactive on an unexpected
-        # signal. The defensive parsing already lives in baas_client; this
-        # is a second-line guard for forward-compat (future enum values).
         if alive.result not in ("true", "false"):
             if alive.result != "unknown":
                 logger.warning(
@@ -876,6 +732,7 @@ class DormantBotService:
                 action_taken="skipped",
                 dry_run=dry_run,
                 error_msg=error_msg,
+                now=now,
             )
             summary.skipped += 1
             return
@@ -890,6 +747,7 @@ class DormantBotService:
                 check_result="active",
                 action_taken="none",
                 dry_run=dry_run,
+                now=now,
             )
             return
 
@@ -900,8 +758,7 @@ class DormantBotService:
             last_active = c.gmt_create
         days_inactive = (now - last_active).days
 
-        if days_inactive < self._N:
-            # 未到沉寂阈值
+        if days_inactive < policy.inactive_threshold_days:
             self._write_audit(
                 session,
                 run_id=run_id,
@@ -911,21 +768,41 @@ class DormantBotService:
                 action_taken="none",
                 days_inactive=days_inactive,
                 dry_run=dry_run,
+                now=now,
             )
             return
 
-        # days_inactive >= N → 治理候选, 看冷静期
-        first_warn_dt = self._first_warn_dt(
-            session,
-            bot_id=c.bot_id,
-            owner_id=c.owner_id,
-            last_active=last_active,
-        )
+        # days_inactive >= N → check delivered warn gate
+        if policy.gate_effective_from is None:
+            logger.warning(
+                "[dormant.run=%s] event=gate_missing_fail_safe bot_id=%s owner_id=%s "
+                "— gate_effective_from is unset/invalid; skipping auto-recycle, enqueuing warn",
+                run_id,
+                c.bot_id,
+                c.owner_id,
+            )
+            first_warn_dt = None
+        else:
+            first_warn_dt = self._first_warn_dt(
+                session,
+                bot_id=c.bot_id,
+                owner_id=c.owner_id,
+                last_active=last_active,
+                gate_effective_from=policy.gate_effective_from,
+            )
 
-        if first_warn_dt is None:
-            # 本治理段内还未发过 warn → enqueue 第一次 warn
-            cooldown_days = 0
-            self._enqueue_warn(session, c, days_inactive, cooldown_days, dry_run)
+        cooldown_days = 0 if first_warn_dt is None else max(0, (now - first_warn_dt).days)
+        if first_warn_dt is None or cooldown_days < policy.recycle_grace_days:
+            assert_scan_lease_held()
+            self._enqueue_warn(
+                session,
+                c,
+                days_inactive,
+                cooldown_days,
+                dry_run,
+                grace_days=policy.recycle_grace_days,
+                now=now,
+            )
             self._write_audit(
                 session,
                 run_id=run_id,
@@ -935,47 +812,109 @@ class DormantBotService:
                 action_taken="warn_enqueued",
                 days_inactive=days_inactive,
                 dry_run=dry_run,
+                now=now,
             )
             summary.warned += 1
             return
 
-        cooldown_days = (now - first_warn_dt).days
-        if cooldown_days < self._M:
-            # 冷静期未到 → 继续 warn(每天一条, 文案 remaining_days = M - cooldown)
-            self._enqueue_warn(session, c, days_inactive, cooldown_days, dry_run)
-            self._write_audit(
-                session,
-                run_id=run_id,
-                bot_id=c.bot_id,
-                owner_id=c.owner_id,
-                check_result="inactive",
-                action_taken="warn_enqueued",
-                days_inactive=days_inactive,
-                dry_run=dry_run,
-            )
-            summary.warned += 1
-            return
-
-        # cooldown_days >= M → 冷静期到了, 正式 recycle
-        self._enqueue_recycle(session, c, days_inactive, dry_run)
+        # cooldown_days >= M → recycle via unified submit() path
         if dry_run:
             logger.info(
                 "[DormantBotService] dry_run=True, skipping recycle for bot_id=%s",
                 c.bot_id,
             )
-        else:
-            self._recycle_service.recycle(
+            self._enqueue_recycle(session, c, days_inactive, dry_run=True, now=now)
+            self._write_audit(
+                session,
+                run_id=run_id,
                 bot_id=c.bot_id,
                 owner_id=c.owner_id,
+                check_result="inactive",
+                action_taken="recycled",
+                days_inactive=days_inactive,
+                dry_run=True,
+                now=now,
             )
+            summary.recycled += 1
+            return
+
+        assert_scan_lease_held()
+        result = self._recycle_service.submit(
+            bot_id=c.bot_id,
+            owner_id=c.owner_id,
+            request_id=run_id,
+            source="dormant_bot_service",
+            reason=f"dormant_scan_inactive_{days_inactive}d",
+            days_inactive=days_inactive,
+        )
+        if result.get("operation_id") is not None:
+            if result.get("phase") == "FAILED":
+                err_parts = [
+                    str(part)
+                    for part in (result.get("error_code"), result.get("message"))
+                    if part
+                ]
+                error_msg = (
+                    ": ".join(err_parts)
+                    if err_parts
+                    else f"async recycle failed: operation_id={result['operation_id']}"
+                )
+                self._write_audit(
+                    session,
+                    run_id=run_id,
+                    bot_id=c.bot_id,
+                    owner_id=c.owner_id,
+                    check_result="error",
+                    action_taken="skipped",
+                    days_inactive=days_inactive,
+                    dry_run=False,
+                    error_msg=error_msg[:512],
+                    now=now,
+                )
+                summary.errors += 1
+                return
+            # Async path: RecycleRepository.finish() writes recycle notification
+            # and final 'recycled' audit in the completion transaction.
+            self._write_audit(
+                session,
+                run_id=run_id,
+                bot_id=c.bot_id,
+                owner_id=c.owner_id,
+                check_result="inactive",
+                action_taken="recycle_submitted",
+                days_inactive=days_inactive,
+                dry_run=False,
+                now=now,
+            )
+            summary.recycled += 1
+            return
+
+        if result.get("changed"):
+            # Sync path succeeded: enqueue recycle notification AFTER recycle.
+            self._enqueue_recycle(session, c, days_inactive, dry_run=False, now=now)
+            self._write_audit(
+                session,
+                run_id=run_id,
+                bot_id=c.bot_id,
+                owner_id=c.owner_id,
+                check_result="inactive",
+                action_taken="recycled",
+                days_inactive=days_inactive,
+                dry_run=False,
+                now=now,
+            )
+            summary.recycled += 1
+            return
+
         self._write_audit(
             session,
             run_id=run_id,
             bot_id=c.bot_id,
             owner_id=c.owner_id,
             check_result="inactive",
-            action_taken="recycled",
+            action_taken="skipped",
             days_inactive=days_inactive,
-            dry_run=dry_run,
+            dry_run=False,
+            now=now,
         )
-        summary.recycled += 1
+        summary.skipped += 1
