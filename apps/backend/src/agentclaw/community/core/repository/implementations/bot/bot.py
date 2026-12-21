@@ -63,6 +63,9 @@ from agentclaw.community.core.repository.implementations.bot.reachability import
 from agentclaw.community.core.repository.implementations.bot.quota import (
     BotQuotaQueries,
 )
+from agentclaw.community.core.repository.implementations.bot.health_scan import (
+    BotHealthScanQueries,
+)
 from agentclaw.community.core.repository.implementations.bot.explicit_env import (
     BotExplicitEnvQueries,
 )
@@ -105,6 +108,7 @@ class BotRepository(
     BotDeviceProviderQueries,
     BotReachabilityQueries,
     BotQuotaQueries,
+    BotHealthScanQueries,
     BotExplicitEnvQueries,
     BotRepositoryProtocol,
 ):

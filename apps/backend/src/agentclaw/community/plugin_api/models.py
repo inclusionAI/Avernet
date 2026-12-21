@@ -138,6 +138,23 @@ class BotModel(Base):
             "is_delete",
             "id",
         ),
+        # The create_all mirror of the operator migration
+        # core/desktop_bot/sql/2026_12_18_lifecycle_scan_index.sql: keeps the
+        # periodic health scan's bounded read (repository
+        # implementations/bot/health_scan.py) a local tail-range scan.
+        # Tenant/env/bot_type/is_delete are stamped as equality filters
+        # (tenant via the repo-wide read guard) ahead of the ordered pk,
+        # same leading-column convention as idx_bot_knowledge_candidates.
+        # Existing databases require the operator SQL; create_all only
+        # creates this index on new tables.
+        Index(
+            "idx_bots_health_scan",
+            "avernet_tenant",
+            "env",
+            "bot_type",
+            "is_delete",
+            "id",
+        ),
         UniqueConstraint(
             "bot_id",
             "entity_id",

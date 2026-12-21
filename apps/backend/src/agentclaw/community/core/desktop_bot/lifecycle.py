@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import datetime, timedelta
 from threading import Event
+from typing import Optional
 
 from injector import inject
 
@@ -35,6 +36,11 @@ _DOWNLOADING_PENDING_TIMEOUT = timedelta(minutes=60)
 _SCAN_INTERVAL_MINUTES = 2
 _SCAN_BATCH_SIZE = 50
 _SCAN_SKIP_IF_CHECKED_WITHIN_SECONDS = 240  # 4min — less than scan interval
+# Terminal statuses excluded from the scan at SQL level. RELEASED bots are
+# never health-checked; pushing the exclusion into the paged read (instead of
+# filtering in memory after fetching) keeps each page bounded to what the
+# scan will actually consider.
+_SCAN_EXCLUDE_STATUSES = ("RELEASED",)
 
 # Shared by all environments. The scan lease coordinates workers per environment.
 _SCAN_CONCURRENCY = 5
@@ -175,12 +181,27 @@ class DesktopBotLifecycle(LifecycleBase):
     # ── Phase 1: PENDING recovery ────────────────────────────────────────
 
     async def _recover_pending_bots(self) -> None:
-        _, pending_bots = self._bot_repo.search_bots(
-            bot_type="desktop",
-            bot_status="PENDING",
-            page=1,
-            page_size=100,
-        )
+        # Best-effort by design: this startup read still goes through the
+        # user-facing ``search_bots`` (join+COUNT+cross-table sort) — the
+        # same query shape the periodic scan escaped, because recovery
+        # needs a PENDING *inclusion* filter that the bounded scan read
+        # does not offer. A 4012-style timeout here must not fail-fast the
+        # whole process: skip this boot's recovery, log, and let the
+        # periodic scan / supervisor reclaim PENDING bots later.
+        try:
+            _, pending_bots = self._bot_repo.search_bots(
+                bot_type="desktop",
+                bot_status="PENDING",
+                page=1,
+                page_size=100,
+            )
+        except Exception as exc:  # startup must survive a slow query
+            logger.warning(
+                "[DesktopBotLifecycle] PENDING recovery skipped: read failed "
+                "(%r); the periodic scan will reclaim",
+                exc,
+            )
+            return
         if not pending_bots:
             return
 
@@ -562,10 +583,25 @@ class DesktopBotLifecycle(LifecycleBase):
     async def _scan_all_bots(self, stop_checks: Event) -> None:
         """Paginated, bounded-concurrency scan of all non-terminal desktop bots.
 
-        Per page: filter synchronously (_needs_check), then fan out the
-        survivors through a Semaphore-bounded gather (_check_one_bot). The
-        single-instance lock (in _guarded_scan) still serializes across
-        workers; _SCAN_CONCURRENCY caps in-flight BaaS queries per round.
+        Per page: fetch through the scan-shaped single-table repository read
+        (``search_bots_for_health_scan`` — no publish JOIN, no COUNT(*), no
+        cross-table sort; RELEASED excluded at SQL level) with keyset
+        pagination resumed from the last seen row id, filter synchronously
+        (_needs_check), then fan out the survivors through a Semaphore-bounded
+        gather (_check_one_bot). The single-instance lock (in _guarded_scan)
+        still serializes across workers; _SCAN_CONCURRENCY caps in-flight
+        BaaS queries per round.
+
+        The scan must NOT reuse the user-facing search_bots path: that query
+        JOINs ac_bot_publish and sorts by both tables' gmt_create with a
+        COUNT(*) per page, which is a full-table scan on OceanBase — in
+        production every 2-minute round hit the 10s max query timeout
+        (MySQL 4012) and the whole scan aborted.
+
+        Pagination is a keyset seek (``after_id = last row's id``), not an
+        OFFSET window: the scan itself flips bots to RELEASED mid-round, and
+        every such release left-shifted the following OFFSET pages, so one
+        round could skip bots until the next round caught them.
 
         - Skip bots recently checked by frontend polling / released / no device
         - Single bot failure → tagged 'failed', does not block others
@@ -574,19 +610,19 @@ class DesktopBotLifecycle(LifecycleBase):
         global_dry = self._scan_cfg.global_dry_run
         now = datetime.now()
         sem = asyncio.Semaphore(_SCAN_CONCURRENCY)
-        page = 1
+        after_id: Optional[int] = None
         total_checked = 0
         total_skipped = 0
         total_log_only = 0
         total_failed = 0
 
         while not stop_checks.is_set():
-            _, bots = await asyncio.to_thread(
-                self._bot_repo.search_bots,
+            bots = await asyncio.to_thread(
+                self._bot_repo.search_bots_for_health_scan,
                 bot_type="desktop",
-                bot_status=None,
-                page=page,
                 page_size=_SCAN_BATCH_SIZE,
+                exclude_status_list=list(_SCAN_EXCLUDE_STATUSES),
+                after_id=after_id,
             )
             if not bots:
                 break
@@ -617,7 +653,9 @@ class DesktopBotLifecycle(LifecycleBase):
 
             if len(bots) < _SCAN_BATCH_SIZE:
                 break
-            page += 1
+            # Rows come back ORDER BY id, so the last row is the seek key
+            # for the next page. to_dict() rows always carry "id".
+            after_id = bots[-1]["id"]
 
         if stop_checks.is_set():
             return
