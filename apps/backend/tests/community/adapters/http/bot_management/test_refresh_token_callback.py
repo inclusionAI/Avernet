@@ -135,59 +135,24 @@ async def test_http_callback_unexpected_error_keeps_exception_type_in_message():
 
 
 @pytest.mark.asyncio
-async def test_http_callback_dead_device_bot_service_error_is_classified_warning(monkeypatch):
-    """Confirmed dead-device-only BotServiceError logs WARNING while keeping retryable 500."""
-    from agentclaw.community.adapters.http.bot_management import router as router_module
-
-    test_logger = MagicMock()
-    monkeypatch.setattr(router_module, "logger", test_logger)
-    request = MagicMock()
-    request.json = AsyncMock(
-        return_value={
-            "bot_id": "service-bot-1",
-            "owner_workno": "owner-1",
-            "token": "tok-test",
-        }
-    )
-    dead_err = BotServiceError(
-        "部分设备热更新失败: verify: BaaS 设备 header 更新失败: BaaS API error: 502"
-    )
-    dead_err.all_dead_device_connection_failures = True
-    svc = MagicMock()
-    svc.hot_update_passport_token_to_device.side_effect = dead_err
-
-    response = await refresh_bot_passport_token(request=request, bot_service=svc)
-
-    # 响应契约原样(可重试 500)。
-    assert response.success is False
-    assert response.error_code == 500
-    assert response.data is None
-    assert "部分设备热更新失败" in response.message
-
-    test_logger.error.assert_not_called()
-    classified = [
-        call for call in test_logger.warning.call_args_list
-        if call.args and "Bot service error" in str(call.args[0])
-    ]
-    assert len(classified) == 1
-    assert "部分设备热更新失败" in " ".join(str(a) for a in classified[0].args)
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "error_factory",
     [
-        lambda: BotServiceError("服务 Bot 没有可用的设备 binding"),
-        lambda: _bot_service_error_with_flag(
-            "部分设备热更新失败: verify: BaaS API error: 500", False
+        # 502 死设备文案的 BotServiceError 也必须保持 ERROR: BaaS 的 502
+        # DEVICE_CONNECTION_FAILED 覆盖存活沙箱的网络断连, 降级会造成监控盲区。
+        lambda: BotServiceError(
+            "部分设备热更新失败: verify: BaaS 设备 header 更新失败: BaaS API error: 502"
         ),
+        lambda: BotServiceError("服务 Bot 没有可用的设备 binding"),
         lambda: _bot_service_error_with_http_cause(500, "INTERNAL_ERROR"),
         lambda: _bot_service_error_with_http_cause(403, "FORBIDDEN"),
         lambda: _bot_service_error_with_connect_error(),
     ],
 )
-async def test_http_callback_non_dead_bot_service_error_stays_error(monkeypatch, error_factory):
-    """Non-dead-device BotServiceError (500/403/ConnectError/missing binding/mixed) stays ERROR."""
+async def test_http_callback_bot_service_error_stays_error_with_retryable_500(
+    monkeypatch, error_factory
+):
+    """Every BotServiceError (including dead-device 502 text) logs ERROR, never WARNING."""
     from agentclaw.community.adapters.http.bot_management import router as router_module
 
     test_logger = MagicMock()
@@ -205,6 +170,7 @@ async def test_http_callback_non_dead_bot_service_error_stays_error(monkeypatch,
 
     response = await refresh_bot_passport_token(request=request, bot_service=svc)
 
+    # 响应契约原样(可重试 500)。
     assert response.success is False
     assert response.error_code == 500
     assert response.data is None
@@ -214,12 +180,6 @@ async def test_http_callback_non_dead_bot_service_error_stays_error(monkeypatch,
         if call.args and "Bot service error" in str(call.args[0])
     ]
     assert len(error_calls) == 1
-
-
-def _bot_service_error_with_flag(message: str, all_dead: bool) -> BotServiceError:
-    err = BotServiceError(message)
-    err.all_dead_device_connection_failures = all_dead
-    return err
 
 
 def _bot_service_error_with_http_cause(status_code: int, error_code: str) -> BotServiceError:
@@ -242,63 +202,3 @@ def _bot_service_error_with_connect_error() -> BotServiceError:
     err.__cause__ = httpx.ConnectError("connection refused")
     return err
 
-
-def test_service_bot_hot_update_propagates_dead_device_verdict(monkeypatch):
-    """Service-bot fan-out marks BotServiceError dead-device-only iff every binding failed with 502."""
-    import httpx
-    from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
-
-    def _dead_502() -> Exception:
-        request = httpx.Request("PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule")
-        response = MagicMock()
-        response.status_code = 502
-        response.json.return_value = {"detail": {"error_code": "DEVICE_CONNECTION_FAILED"}}
-        http_err = httpx.HTTPStatusError("502 error", request=request, response=response)
-        wrapped = RuntimeError("dead device")
-        wrapped.__cause__ = http_err
-        return wrapped
-
-    def _http_500() -> Exception:
-        request = httpx.Request("PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule")
-        response = MagicMock()
-        response.status_code = 500
-        response.json.return_value = {"detail": {"error_code": "INTERNAL_ERROR"}}
-        http_err = httpx.HTTPStatusError("500 error", request=request, response=response)
-        wrapped = RuntimeError("server error")
-        wrapped.__cause__ = http_err
-        return wrapped
-
-    def _make_service_bot_svc(draft_exc: Exception, publish_exc: Exception | None = None) -> BotService:
-        svc = BotService.__new__(BotService)
-        svc._bot_publish_repo = MagicMock()
-        if publish_exc is not None:
-            record = MagicMock()
-            record.id = 1
-            record.ext = {"binding": {"online": 202}}
-            svc._bot_publish_repo.get_by_publish_bot_id.side_effect = [record, None]
-        else:
-            svc._bot_publish_repo.get_by_publish_bot_id.return_value = None
-        svc._device_binding_repo = MagicMock()
-        svc._device_binding_repo.list_active_caller_instance_bindings.return_value = []
-        svc._hot_update_by_device_binding = MagicMock(side_effect=draft_exc)
-        if publish_exc is not None:
-            svc._hot_update_by_publish_binding = MagicMock(side_effect=publish_exc)
-        return svc
-
-    bot = {"bot_id": "svc-1", "owner_id": "owner-1", "bot_type": "service", "binding_id": 101}
-
-    # Pure dead-device 502 -> BotServiceError marked dead-device-only.
-    svc_pure = _make_service_bot_svc(_dead_502())
-    with pytest.raises(BotServiceError) as pure_exc:
-        svc_pure._hot_update_service_bot_passport_token(
-            bot_id="svc-1", user_id="owner-1", token="tok", bot=bot
-        )
-    assert is_dead_device_connection_failure(pure_exc.value) is True
-
-    # Mixed (draft dead-device 502 + online HTTP 500) -> NOT dead-device-only.
-    svc_mixed = _make_service_bot_svc(_dead_502(), publish_exc=_http_500())
-    with pytest.raises(BotServiceError) as mixed_exc:
-        svc_mixed._hot_update_service_bot_passport_token(
-            bot_id="svc-1", user_id="owner-1", token="tok", bot=bot
-        )
-    assert is_dead_device_connection_failure(mixed_exc.value) is False

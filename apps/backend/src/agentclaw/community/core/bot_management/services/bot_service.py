@@ -110,7 +110,6 @@ from agentclaw.community.core.repository.protocols.bot import CollaboratorReposi
 from agentclaw.community.core.repository.protocols.identity import (
     CallerIdentityRepositoryProtocol,
 )
-from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE, _get_engine_types
 from agentclaw.community.core.workspace.path_factory import (
     WorkspacePathFactory,
@@ -6638,16 +6637,10 @@ class BotService(BotServiceProtocol):
             )
             raise
         except Exception as e:
-            if is_dead_device_connection_failure(e):
-                logger.warning(
-                    f"[bot_service.refresh_passport_token] Device hot-update failed: "
-                    f"bot_id={bot_id}, user_id={user_id}, bot_type={bot_type}, error={e}"
-                )
-            else:
-                logger.error(
-                    f"[bot_service.refresh_passport_token] Device hot-update failed unexpectedly: "
-                    f"bot_id={bot_id}, user_id={user_id}, bot_type={bot_type}, error={e}"
-                )
+            logger.error(
+                f"[bot_service.refresh_passport_token] Device hot-update failed unexpectedly: "
+                f"bot_id={bot_id}, user_id={user_id}, bot_type={bot_type}, error={e}"
+            )
             raise BotServiceError(f"设备热更新失败: {e}") from e
 
         return {
@@ -6710,9 +6703,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 4: 调用热更新接口更新设备 header ==========
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
         try:
             update_result = service.update_device_headers(
                 device=device, agent_pass_token=token, agent_code=agent_code,
+                active_only=True,
             )
         except Exception as error:
             if passport_target and self._passport_device_update_observer:
@@ -6766,7 +6761,6 @@ class BotService(BotServiceProtocol):
         """
         updated_bindings: list[dict] = []
         errors: list[str] = []
-        dead_device_error_count = 0
         skipped_targets = 0
 
         # ========== 步骤 1: 更新草稿态 binding（和 personal bot 逻辑一致） ==========
@@ -6797,7 +6791,6 @@ class BotService(BotServiceProtocol):
                     f"[_hot_update_service_bot_passport_token] Draft binding update failed: "
                     f"bot_id={bot_id}, user_id={user_id}, binding_id={draft_binding_id}, error={e}"
                 )
-                dead_device_error_count += int(is_dead_device_connection_failure(e))
                 errors.append(f"草稿态: {e}")
         else:
             logger.info(
@@ -6866,7 +6859,6 @@ class BotService(BotServiceProtocol):
                     f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
                     f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, error={e}"
                 )
-                dead_device_error_count += int(is_dead_device_connection_failure(e))
                 errors.append(f"{binding_key}: {e}")
 
         if not has_publish_record:
@@ -6928,7 +6920,6 @@ class BotService(BotServiceProtocol):
                                 f"bot_id={bot_id}, user_id={user_id}, binding_id={binding.id}, "
                                 f"device_id={binding.device_id}, error={e}"
                             )
-                            dead_device_error_count += int(is_dead_device_connection_failure(e))
                             errors.append(
                                 f"caller(binding_id={binding.id}): {e}"
                             )
@@ -6946,9 +6937,7 @@ class BotService(BotServiceProtocol):
 
         if errors:
             error_detail = "; ".join(errors)
-            err = BotServiceError(f"部分设备热更新失败: {error_detail}")
-            err.all_dead_device_connection_failures = dead_device_error_count == len(errors)
-            raise err
+            raise BotServiceError(f"部分设备热更新失败: {error_detail}")
 
         if not updated_bindings and not skipped_targets:
             raise BotServiceError("服务 Bot 没有可用的设备 binding")
@@ -7048,7 +7037,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 3: 调用热更新接口 ==========
-        update_result = service.update_device_headers(device=device, agent_pass_token=token, agent_code=agent_code)
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
+        update_result = service.update_device_headers(
+            device=device, agent_pass_token=token, agent_code=agent_code,
+            active_only=True,
+        )
         devices = update_result if isinstance(update_result, list) else []
         logger.info(
             f"[_hot_update_by_publish_binding] Hot-update succeeded: "

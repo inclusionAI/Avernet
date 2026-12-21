@@ -274,11 +274,13 @@ class TestBaasServiceHttpMethods:
         )
         return response
 
-    def test_update_device_outbound_rule_502_logs_warning_with_baas_error_code(self, monkeypatch):
-        """Confirmed dead-device 502 (DEVICE_CONNECTION_FAILED) logs WARNING with error_code.
+    def test_update_device_outbound_rule_502_logs_error_with_baas_error_code(self, monkeypatch):
+        """Dead-device 502 (DEVICE_CONNECTION_FAILED) keeps ERROR with sanitized error_code.
 
-        Logs must carry the structured BaaS ``detail.error_code`` for triage
-        while never echoing raw response bodies or free-form exception text.
+        The 502 response also covers network loss of a live sandbox, so it must
+        not be downgraded. Logs carry the structured BaaS ``detail.error_code``
+        for triage while never echoing raw response bodies or free-form
+        exception text.
         """
         from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 
@@ -309,9 +311,9 @@ class TestBaasServiceHttpMethods:
         # 异常契约保持:消息仍携带状态码与原始响应体(上层按此聚合、响应用它重试)。
         assert str(excinfo.value) == f"BaaS API error: 502 - {baas_body}"
 
-        test_logger.error.assert_not_called()
+        test_logger.warning.assert_not_called()
         failure_calls = [
-            call for call in test_logger.warning.call_args_list
+            call for call in test_logger.error.call_args_list
             if call.args and "baas_outbound_update_failed" in str(call.args[0])
         ]
         assert len(failure_calls) == 1

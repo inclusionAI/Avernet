@@ -9,9 +9,6 @@ import re
 
 import httpx
 
-#: BaaS ``detail.error_code`` emitted on HTTP 502 when a physical sandbox is gone.
-BAAS_DEAD_DEVICE_ERROR_CODE = "DEVICE_CONNECTION_FAILED"
-
 #: Machine-readable BaaS ``detail.error_code`` tokens safe to log. BaaS error
 #: payloads can echo submitted rule values, so logs keep only this structured
 #: token — never the response body or free-form exception text.
@@ -36,30 +33,6 @@ def safe_baas_error_code(failure: BaseException) -> str:
         if cause is None:
             return ""
     return ""
-
-
-def is_dead_device_connection_failure(failure: BaseException) -> bool:
-    """Return True only when the exception chain confirms dead-device 502 loss.
-
-    Aggregated exceptions (batch device fan-out or multi-binding refresh) may
-    attach a boolean ``all_dead_device_connection_failures`` verdict so mixed
-    batches (for example one dead device plus one HTTP 500) are never
-    misclassified as dead-device-only.
-    """
-    cause: BaseException | None = failure
-    for _ in range(10):
-        verdict = getattr(cause, "all_dead_device_connection_failures", None)
-        if isinstance(verdict, bool):
-            return verdict
-        if isinstance(cause, httpx.HTTPStatusError):
-            return (
-                getattr(cause.response, "status_code", None) == 502
-                and safe_baas_error_code(cause) == BAAS_DEAD_DEVICE_ERROR_CODE
-            )
-        cause = getattr(cause, "__cause__", None)
-        if cause is None:
-            return False
-    return False
 
 
 

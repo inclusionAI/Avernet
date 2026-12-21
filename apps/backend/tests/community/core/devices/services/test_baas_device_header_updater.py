@@ -1,11 +1,12 @@
-"""BaaS 设备 header 批量更新的失败隔离与日志分级契约.
+"""BaaS 设备 header 批量更新的失败隔离与日志级别契约.
 
 当逻辑 Bot 名下存在已销毁/断连的物理设备(HTTP 502 ``DEVICE_CONNECTION_FAILED``)时,
 单个失联物理设备不应中断整批扇出循环。本文件锁定:
 1. 单设备失败不阻断同 bot 其余存活设备的更新;
-2. 仅当批次内全部失败均为确认的 502 ``DEVICE_CONNECTION_FAILED`` 时收敛为 WARNING,
-   含任意非死设备故障(500/403/ConnectError/RuntimeError 等)必须保持 ERROR;
-3. 失败仍原样抛出(上游 binding 收集 / 响应 500 可重试契约与 cause 链不变)。
+2. 任何批次失败(包括纯 502 ``DEVICE_CONNECTION_FAILED`` 批次)一律保持 ERROR——
+   BaaS 的 502 也覆盖存活沙箱的网络断连, 降级会造成监控盲区;
+3. 失败仍原样抛出(上游 binding 收集 / 响应 500 可重试契约与 cause 链不变);
+4. ``active_only=True`` 只更新 ACTIVE 物理设备, 非活跃历史设备被跳过.
 """
 
 from __future__ import annotations
@@ -70,12 +71,12 @@ def _updater() -> tuple[BaasDeviceHeaderUpdater, MagicMock]:
     return updater, baas
 
 
-def _devices(*paas_ids: str) -> list[dict]:
+def _devices(*paas_ids: str, status: str = "ACTIVE") -> list[dict]:
     return [
         {
             "device_uuid": f"uuid-{index}",
             "provider_device_id": paas_id,
-            "status": "ACTIVE",
+            "status": status,
         }
         for index, paas_id in enumerate(paas_ids)
     ]
@@ -109,8 +110,8 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
         assert baas.update_device_outbound_rule.call_count == 2
         assert baas.update_device_outbound_rule.call_args_list[1].args[0] == "LIVE@1"
 
-    def test_partial_failure_raises_with_converged_warning(self, monkeypatch):
-        """批次内有失败仍抛出(上游 500 可重试契约不变), 但日志收敛为一行 WARNING。"""
+    def test_partial_failure_raises_with_single_error_summary(self, monkeypatch):
+        """批次内有失败仍抛出(上游 500 可重试契约不变), 失败明细收敛为一行 ERROR。"""
         from agentclaw.community.core.devices.errors import DeviceHeaderUpdateFailure
         from agentclaw.community.core.devices.services.baas_device_header_updater import (
             BaasDeviceHeaderUpdateError,
@@ -133,19 +134,20 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
         assert "1/2" in message
         # 存活设备在失败设备之后仍被完成更新(见第一个用例), 汇总只列失败侧。
         assert "LIVE@1" not in message
+        # cause 链保留: 第一台失败的 sandbox_id 可用于上游观测。
         origin = excinfo.value.__cause__
         assert isinstance(origin, DeviceHeaderUpdateFailure)
         assert origin.sandbox_id == "DEAD@0"
 
-        # 收敛: 失败明细只出现一行 WARNING, 不再逐层 ERROR。
-        test_logger.error.assert_not_called()
-        failure_warnings = [
+        # 502 DEVICE_CONNECTION_FAILED 同样保持 ERROR, 不降级为 WARNING。
+        test_logger.warning.assert_not_called()
+        failure_errors = [
             call
-            for call in test_logger.warning.call_args_list
+            for call in test_logger.error.call_args_list
             if call.args and "device_batch_failures" in str(call.args[0])
         ]
-        assert len(failure_warnings) == 1
-        logged = " ".join(str(arg) for arg in failure_warnings[0].args)
+        assert len(failure_errors) == 1
+        logged = " ".join(str(arg) for arg in failure_errors[0].args)
         assert "DEAD@0" in logged
         assert "DEVICE_CONNECTION_FAILED" in logged
         assert "failed=1" in logged and "updated=1" in logged
@@ -154,7 +156,7 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
         assert "Physical provider not connected" not in logged
 
     def test_all_devices_failed_raises_with_summary(self, monkeypatch):
-        """全部设备失败时仍抛出, 汇总消息包含每台设备的原因摘要。"""
+        """全部设备失败时仍抛出, 汇总消息包含每台设备的原因摘要(保持 ERROR)。"""
         from agentclaw.community.core.devices.services.baas_device_header_updater import (
             BaasDeviceHeaderUpdateError,
         )
@@ -173,13 +175,13 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
 
         message = str(excinfo.value)
         assert "DEAD-A@0" in message and "DEAD-B@1" in message
-        test_logger.error.assert_not_called()
-        failure_warnings = [
+        test_logger.warning.assert_not_called()
+        failure_errors = [
             call
-            for call in test_logger.warning.call_args_list
+            for call in test_logger.error.call_args_list
             if call.args and "device_batch_failures" in str(call.args[0])
         ]
-        assert len(failure_warnings) == 1
+        assert len(failure_errors) == 1
 
     def test_success_path_is_unchanged(self, monkeypatch):
         """全部成功: 返回结构、既有 INFO 不变, 无任何 warning/error。"""
@@ -201,9 +203,8 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
             str(call) for call in test_logger.info.call_args_list
         )
 
-    def test_single_device_mode_failure_still_raises(self, monkeypatch):
-        """单设备模式(device_uuid 定向)502 死设备失败记 WARNING 并保持抛出语义。"""
-        from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
+    def test_single_device_mode_502_failure_logs_error(self, monkeypatch):
+        """单设备模式(device_uuid 定向)502 死设备失败必须记 ERROR 并保持抛出语义。"""
         from agentclaw.community.core.devices.services.baas_device_header_updater import (
             BaasDeviceHeaderUpdateError,
         )
@@ -223,19 +224,17 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
             device_provider="baas",
             device_props={"device_uuid": "uuid-x"},
         )
-        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+        with pytest.raises(BaasDeviceHeaderUpdateError):
             updater.update(device=device)
 
-        assert is_dead_device_connection_failure(excinfo.value) is True
-        test_logger.error.assert_not_called()
+        test_logger.warning.assert_not_called()
         assert any(
             call.args and "BaaS API error" in str(call.args[0])
-            for call in test_logger.warning.call_args_list
+            for call in test_logger.error.call_args_list
         )
 
     def test_mixed_batch_dead_device_and_500_logs_error(self, monkeypatch):
-        """混合批次(1 台 502 死设备 + 1 台 500 故障)必须保持 ERROR 且不误判为纯死设备。"""
-        from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
+        """混合批次(1 台 502 死设备 + 1 台 500 故障)保持 ERROR, 两个失败都进汇总。"""
         from agentclaw.community.core.devices.services.baas_device_header_updater import (
             BaasDeviceHeaderUpdateError,
         )
@@ -270,17 +269,17 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
             updater.update(device=_device())
 
         assert baas.update_device_outbound_rule.call_count == 3
-        assert is_dead_device_connection_failure(excinfo.value) is False
+        assert "DEAD@0" in str(excinfo.value) and "BROKEN@1" in str(excinfo.value)
+        test_logger.warning.assert_not_called()
         failure_errors = [
             call
             for call in test_logger.error.call_args_list
             if call.args and "device_batch_failures" in str(call.args[0])
         ]
         assert len(failure_errors) == 1
-        assert not any(
-            call.args and "device_batch_failures" in str(call.args[0])
-            for call in test_logger.warning.call_args_list
-        )
+        logged = " ".join(str(arg) for arg in failure_errors[0].args)
+        assert "DEVICE_CONNECTION_FAILED" in logged
+        assert "INTERNAL_ERROR" in logged
 
     @pytest.mark.parametrize(
         "exc_factory",
@@ -291,7 +290,6 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
     )
     def test_batch_non_dead_exceptions_log_error(self, monkeypatch, exc_factory):
         """批次中出现传输异常或非预期异常时必须记 ERROR。"""
-        from agentclaw.community.core.devices.errors import is_dead_device_connection_failure
         from agentclaw.community.core.devices.services.baas_device_header_updater import (
             BaasDeviceHeaderUpdateError,
         )
@@ -302,10 +300,9 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
         baas.list_devices_by_bot_uuid.return_value = _devices("BROKEN@0")
         baas.update_device_outbound_rule.side_effect = exc_factory()
 
-        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+        with pytest.raises(BaasDeviceHeaderUpdateError):
             updater.update(device=_device())
 
-        assert is_dead_device_connection_failure(excinfo.value) is False
         assert any(
             call.args and "device_batch_failures" in str(call.args[0])
             for call in test_logger.error.call_args_list
@@ -373,3 +370,72 @@ class TestBaasDeviceHeaderUpdaterBatchFailures:
             for call in test_logger.error.call_args_list
         )
         test_logger.warning.assert_not_called()
+
+
+@pytest.mark.unit
+class TestBaasDeviceHeaderUpdaterActiveOnlyFilter:
+    """active_only=True 跳过 BaaS 返回的非活跃历史设备(DESTROYED/FAILED/INACTIVE)."""
+
+    def test_active_only_skips_non_active_devices_in_batch_mode(self, monkeypatch):
+        """批量模式: 只更新 ACTIVE 设备, DESTROYED/FAILED/INACTIVE 一律跳过。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = [
+            {"device_uuid": "uuid-live", "provider_device_id": "LIVE@0", "status": "ACTIVE"},
+            {"device_uuid": "uuid-gone", "provider_device_id": "GONE@1", "status": "DESTROYED"},
+            {"device_uuid": "uuid-bad", "provider_device_id": "BAD@2", "status": "FAILED"},
+            {"device_uuid": "uuid-off", "provider_device_id": "OFF@3", "status": "INACTIVE"},
+        ]
+        baas.update_device_outbound_rule.return_value = True
+
+        result = updater.update(device=_device(), active_only=True)
+
+        attempted = [call.args[0] for call in baas.update_device_outbound_rule.call_args_list]
+        assert attempted == ["LIVE@0"]
+        assert result == [{"device_uuid": "uuid-live", "paas_device_id": "LIVE@0"}]
+        # 批量模式在过滤阶段静默丢弃非活跃设备, 不产生任何 warning/error。
+        test_logger.error.assert_not_called()
+        test_logger.warning.assert_not_called()
+
+    def test_batch_mode_without_active_only_attempts_every_device(self, monkeypatch):
+        """反例校验: 默认(active_only=False)仍尝试全部设备, 证明过滤由 active_only 驱动。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = [
+            {"device_uuid": "uuid-live", "provider_device_id": "LIVE@0", "status": "ACTIVE"},
+            {"device_uuid": "uuid-gone", "provider_device_id": "GONE@1", "status": "DESTROYED"},
+        ]
+        baas.update_device_outbound_rule.return_value = True
+
+        result = updater.update(device=_device(), active_only=False)
+
+        attempted = [call.args[0] for call in baas.update_device_outbound_rule.call_args_list]
+        assert attempted == ["LIVE@0", "GONE@1"]
+        assert len(result) == 2
+
+    def test_active_only_skips_non_active_device_in_single_device_mode(self, monkeypatch):
+        """单设备模式: 目标设备非 ACTIVE 时跳过, 不发起 outbound-rule 更新。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.get_device_by_uuid.return_value = {
+            "device_uuid": "uuid-x",
+            "provider_device_id": "SOLO@0",
+            "status": "DESTROYED",
+        }
+
+        device = AllocatedDevice(
+            device_id="BOT-TEST-1",
+            device_provider="baas",
+            device_props={"device_uuid": "uuid-x"},
+        )
+        result = updater.update(device=device, active_only=True)
+
+        assert result == []
+        baas.update_device_outbound_rule.assert_not_called()
+        assert any(
+            call.args and "Skip non-active device" in str(call.args[0])
+            for call in test_logger.info.call_args_list
+        )
