@@ -51,6 +51,7 @@ from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
 from agentclaw.community.core.spaces.models import SpaceRecord, SpaceType
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.models import TodoPage, TodoRecord, TodoStatus
@@ -303,7 +304,12 @@ class _TodoRepository:
 
 
 class _SpaceAccess:
-    def __init__(self, *, owner_id: str = _AGENT_USER) -> None:
+    def __init__(
+        self,
+        *,
+        owner_id: str = _AGENT_USER,
+        member_ids: set[str] | None = None,
+    ) -> None:
         self.space = SpaceRecord(
             id=107,
             space_code="team-107",
@@ -318,6 +324,7 @@ class _SpaceAccess:
             gmt_modified=_NOW,
         )
         self.members: list[tuple[int, str]] = []
+        self.member_ids = {owner_id} if member_ids is None else set(member_ids)
 
     def require_space(self, *, space_id: int, env: str | None = None) -> SpaceRecord:
         assert space_id == self.space.id
@@ -328,6 +335,8 @@ class _SpaceAccess:
     ) -> tuple[SpaceRecord, object]:
         assert space_id == self.space.id
         self.members.append((space_id, user_id))
+        if user_id not in self.member_ids:
+            raise SpaceAccessDeniedError("space membership required")
         return self.space, object()
 
 
@@ -467,7 +476,7 @@ def test_internal_todo_bot_viewer_requires_bot_id():
     assert todo_service.calls["list_todos"] == []
 
 
-def test_internal_todo_bot_viewer_rejects_bot_outside_space():
+def test_internal_todo_bot_viewer_allows_bot_outside_space_when_owner_is_member():
     todo_service = _TodoReadService(todo=_agent_todo())
     stage_service = _TodoStageReadService()
     app = _agent_todo_read_app(
@@ -482,6 +491,36 @@ def test_internal_todo_bot_viewer_rejects_bot_outside_space():
                 }
             ]
         ),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={
+                "space_id": 107,
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert todo_service.calls["list_todos"][0]["actor_id"] == _AGENT_USER
+
+
+def test_internal_todo_bot_viewer_rejects_when_owner_is_not_space_member():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    bot = {
+        **_bot_viewer(),
+        "owner_id": "not-a-space-member",
+        "space_id": 999,
+    }
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+        bot_repository=_BotRepository([bot]),
+        space_access=_SpaceAccess(member_ids={_AGENT_USER}),
     )
 
     with TestClient(app) as client:

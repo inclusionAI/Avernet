@@ -2,8 +2,9 @@
 
 The internal routes mirror the public Todo contracts while keeping their
 transport-specific authentication boundary. Most requests keep browser login;
-Todo list/detail reads also accept a Space-scoped BOT viewer without Cookie or
-JWT. Artifact/source reads remain owned by the execution-credential routes.
+Todo list/detail reads also accept a BOT viewer without Cookie or JWT when the
+Bot owner is a member of the addressed Space. Artifact/source reads remain
+owned by the execution-credential routes.
 """
 
 from __future__ import annotations
@@ -66,7 +67,10 @@ from agentclaw.community.core.repository.protocols.task.todos import (
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.bot_scope import (
     require_todo_bot_owner_id,
-    resolve_todo_bot,
+)
+from agentclaw.community.core.task.todos.errors import (
+    TodoBotAmbiguousError,
+    TodoBotScopeError,
 )
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
@@ -163,16 +167,14 @@ def _resolve_bot_viewer_actor(
     bot_repository: BotRepository,
     space_access: SpaceAccessServiceProtocol,
 ) -> str:
-    """Resolve a BOT viewer to its human owner without weakening Space auth."""
-    space = space_access.require_space(space_id=space_id)
-    bot = resolve_todo_bot(
-        bot_repository=bot_repository,
-        space=space,
-        # Team Spaces scope by the Bot's Space. Personal Spaces additionally
-        # require the Bot owner to be the Personal Space owner.
-        actor_id=space.personal_owner_id or space.created_by,
-        bot_id=viewer_author_id,
-    )
+    """Resolve a BOT viewer by owner membership, not Bot placement."""
+    space_access.require_space(space_id=space_id)
+    candidates = bot_repository.list_live_by_bot_id(viewer_author_id)
+    if not candidates:
+        raise TodoBotScopeError("Bot is not available in this Space")
+    if len(candidates) > 1:
+        raise TodoBotAmbiguousError("Bot id is ambiguous")
+    bot = candidates[0]
     owner_id = require_todo_bot_owner_id(bot)
     space_access.require_space_member(space_id=space_id, user_id=owner_id)
     return owner_id
@@ -206,7 +208,7 @@ def _resolve_viewer_actor(
     bot_repository: BotRepository,
     space_access: SpaceAccessServiceProtocol,
 ) -> str:
-    """Resolve either the existing signed user or a Space-scoped BOT viewer."""
+    """Resolve either the existing signed user or a member-owned BOT viewer."""
     if viewer_author_type is None and viewer_author_id is None:
         return _require_signed_user(request, user_id)
     normalized_bot_id = _normalize_bot_viewer(
