@@ -199,6 +199,11 @@ dispatcher then records ABORTED and marks the dispatch attempt. A request
 still waiting for session admission can only cancel its own local run.
 A delivered terminal frame keeps its original outcome even on immediate close.
 Only the engine can confirm cancellation and close the transcript.
+Per-engine override is controlled via `system_config` keys
+`bot_run.stream_disconnect_abort_enabled.{engine_type}` -> `.default` (default
+`"true"`); when `"false"`, disconnecting a direct SSE stream skips engine
+abort and records `FAILED` (`"stream interrupted"`) if the run is not yet
+terminal.
 
 Regression evidence: `tests/unit/core/service/bot_run/test_stream_disconnect.py`,
 `test_exact_run_abort.py`,

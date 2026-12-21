@@ -201,14 +201,19 @@ class StreamRunOutcomeTracker:
     def __init__(self) -> None:
         self.final_content: str = ""
         self.terminal_failure: ChatFailure | None = None
+        self.chunk_count: int = 0
+        self.terminal: bool = False
 
     def observe(self, chunk: StreamChunk) -> None:
+        self.chunk_count += 1
         if chunk.type == "final":
             self.final_content = chunk.content
+            self.terminal = True
             return
         failure = ChatFailure.from_stream_chunk(chunk)
         if failure is not None:
             self.terminal_failure = failure
+            self.terminal = True
 
     def finalize(
         self,
