@@ -124,6 +124,34 @@ def test_cas_retry_refused_for_terminal_statuses(copy_repo):
     assert copy_repo.cas_retry(env=ENV, operation_id="op_1", now=datetime(2026, 11, 2, 10, 0, 0)) is False
 
 
+def test_mark_converged_overwrites_status_and_is_idempotent(copy_repo):
+    # The convergence write-back: derivation answered CONVERGED, so the ledger
+    # row records it. A plain overwrite — FIRST call or a repeated one, the row
+    # just reads CONVERGED.
+    copy_repo.insert(_row())
+    copy_repo.mark_converged(env=ENV, operation_id="op_1")
+    assert (
+        copy_repo.get_by_operation_id(env=ENV, operation_id="op_1").status
+        == BotCopyStatus.CONVERGED
+    )
+    copy_repo.mark_converged(env=ENV, operation_id="op_1")
+    assert (
+        copy_repo.get_by_operation_id(env=ENV, operation_id="op_1").status
+        == BotCopyStatus.CONVERGED
+    )
+
+
+def test_mark_converged_scoped_by_env_and_misses_absent_rows(copy_repo):
+    copy_repo.insert(_row())
+    # Absent operation / other env — the UPDATE matches nothing, no error.
+    copy_repo.mark_converged(env=ENV, operation_id="absent")
+    copy_repo.mark_converged(env="prod", operation_id="op_1")
+    assert (
+        copy_repo.get_by_operation_id(env=ENV, operation_id="op_1").status
+        == BotCopyStatus.INITIAL
+    )
+
+
 def test_update_progress_ext_persists_json(copy_repo):
     copy_repo.insert(_row())
     copy_repo.update_progress_ext(
