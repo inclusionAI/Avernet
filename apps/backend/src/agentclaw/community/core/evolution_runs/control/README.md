@@ -38,8 +38,9 @@ internal_dependencies:
 ## Change impact
 
 A [logical strategy version](catalog.py) can select a new immutable release by
-conditional update. Runs freeze the release, inputs, repository or Bot revision
-and evaluation conditions at submission. Author code executes in the sandbox.
+conditional update. Runs freeze the release, inputs, Bot revision and evaluation conditions at
+submission. A trusted resolver can bind an allowed repository ref before
+sandbox startup. Author code executes in the sandbox.
 [Appended evaluations](submissions.py) reuse the frozen candidate. [Reviews](review.py)
 bind exact paired evidence, which [delivery](delivery.py) verifies again.
 An execution Bot is distinct from the source identity and target Bot.
@@ -50,3 +51,24 @@ evaluation notification destination and authorized repository scope.
 Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
 when changing persistence, dispatch or recovery.
+
+## Repository snapshots and reference results
+
+[Snapshot resolution](snapshots.py) uses an environment-scoped request and
+result per run. A deployment selects the repository names and the allowed
+moving ref. A full commit ID requests an exact version. The resolver must
+verify ancestry and any nested repository links before publishing a result.
+A request has 900 seconds to resolve. The checkpoint moves from
+`snapshot_pending` to `snapshot_ready` with the entire set of pins persisted
+before any sandbox is started. Recovery preserves the original deadline.
+A retry after resolution and an appended evaluation reuse those pins.
+A clone submitted against the moving ref resolves again.
+
+A deployment may publish a complete reference receipt per evaluation
+conditions digest. `GET /evaluation-profiles` reports the reference as
+`baseline` or null. Pass its `baseline_id` for a paired repository evaluation.
+The receiver must verify the exact request, repositories and registered scores,
+then publish `eval/baseline-check.json` with the request and score digests.
+Missing evidence cannot promote a result. The driver checks the final report's
+identity again and the review binds the same receipt. Bot evaluations retain
+their own case and revision semantics.

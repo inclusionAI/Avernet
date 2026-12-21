@@ -122,6 +122,7 @@ class StrategySubagents(Protocol):
         skill: str | None = None,
         inputs: dict[str, Any] | None = None,
         files: dict[str, str] | None = None,
+        workspace: dict[str, Path] | None = None,
         role: str = "agent",
         workdir: Path | None = None,
         read_only: bool = True,

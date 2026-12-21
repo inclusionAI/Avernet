@@ -1,5 +1,6 @@
 """Pre-stage frozen files for both consumers and fork evaluations without a sandbox."""
 
+import json
 import logging
 import time
 from dataclasses import replace
@@ -11,6 +12,7 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
 
 from .objects import digest, encode, require, safe_path, segment
 from .protocols import Failure
+from .snapshots import resolve_job
 
 
 class ApiMountDriver(MountRunDriver):
@@ -32,6 +34,29 @@ class ApiMountDriver(MountRunDriver):
             )
         if api.get("parent_run_id"):
             return self._fork(spec, p, time.time() if now is None else now)
+        if api.get("snapshot_request") and not spec.repo_pins:
+            ts = time.time() if now is None else now
+            deadline = (p.get("mount_state") or {}).get("deadline_ts", ts + 900)
+            if ts >= deadline:
+                raise ValueError("snapshot_timeout")
+            pins, deadline = resolve_job(self._store, spec, api, deadline, ts)
+            if not pins:
+                return MountRunState(
+                    run_id=spec.run_id, phase="snapshot_pending", deadline_ts=deadline
+                )
+            repos = {
+                name: {"sha": sha, "bundle": f"repos/{name}/{sha}.bundle"}
+                for name, sha in (pin.split("=") for pin in pins)
+            }
+            self._check_baseline(spec, repos)
+            return MountRunState(
+                run_id=spec.run_id,
+                phase="snapshot_ready",
+                deadline_ts=deadline,
+                frozen_repos=repos,
+            )
+        if spec.baseline:
+            self._check_baseline(spec, self._freeze_repos(spec))
         root = f"rsi/registry/{segment(api['environment'])}/control/{segment(api['tenant'])}/{segment(api['owner'])}/blobs/"
         for entry in api["manifest"]:
             data = self._store.read_bytes(root + segment(entry["sha256"]))
@@ -51,10 +76,21 @@ class ApiMountDriver(MountRunDriver):
             )
         return super().start_strategy(spec, now=now, prior_evaluation=None)
 
+    @staticmethod
+    def _check_baseline(spec, frozen):
+        if spec.baseline:
+            require(
+                spec.baseline["pins"] == {k: v["sha"] for k, v in frozen.items()}
+                and spec.conditions_sha256 == spec.baseline["conditions_sha256"],
+                "baseline_snapshot_mismatch",
+                Failure.CONFLICT,
+            )
+
     def _fork(self, spec, p, ts):
         parent = segment(p["spec"]["api"]["parent_run_id"])
         root = spec.run_oss_prefix()
         frozen = p["source_frozen"]
+        self._check_baseline(spec, frozen)
         if spec.paired_bot_eval:
             for path in (
                 "input/parent_genome/manifest.json",
@@ -93,6 +129,8 @@ class ApiMountDriver(MountRunDriver):
                 "output_prefix": root + "/eval/output",
                 "strategy_output_prefix": root + "/output",
             }
+            if spec.baseline:
+                request["baseline"] = spec.baseline
             self._store.write_bytes(root + "/eval/request.json", encode(request))
         state = MountRunState(
             run_id=spec.run_id,
@@ -143,6 +181,34 @@ class ApiMountDriver(MountRunDriver):
         elif api:
             self._notify(spec, result[0])
         return result
+
+    def poll_evaluation(self, state, spec, repo_patches, *, now=None):
+        if spec.baseline:
+            root = spec.run_oss_prefix() + "/eval/"
+            published = self._store.read_bytes(root + "output/result.json")
+            raw = self._store.read_bytes(root + "baseline-check.json")
+            if raw is not None:
+                proof = json.loads(raw)
+                require(
+                    proof.get("request_sha256")
+                    == digest(self._store.read_bytes(root + "request.json"))
+                    and proof.get("status") == "verified"
+                    and proof.get("scores_sha256") == spec.baseline["scores_sha256"],
+                    "baseline_identity_mismatch",
+                    Failure.CONFLICT,
+                )
+            elif published is not None:
+                raise ValueError("baseline_proof_missing")
+            elif (
+                state.eval_deadline_ts is None
+                or (time.time() if now is None else now) < state.eval_deadline_ts
+            ):
+                return state, None
+            else:
+                return replace(
+                    state, phase="failed", error="eval_deadline_exceeded"
+                ), None
+        return super().poll_evaluation(state, spec, repo_patches, now=now)
 
     def reap_failed(self, scope):
         # When a poll raises before the normal destroy, the loop journals the

@@ -41,6 +41,12 @@ def review_evidence(ctx, row, evaluation):
             Failure.CONFLICT,
         )
         report = views.read(ctx, evaluation, "eval/output/evaluation/comparison.json")
+        if api.get("baseline"):
+            require(
+                report.get("baseline_id") == api["baseline"]["baseline_id"],
+                "baseline_identity_mismatch",
+                Failure.CONFLICT,
+            )
         count = ctx.cfg.profiles[ctx.cfg.approval_profiles["repo"]]["total"]
         require(
             report.get("scope_mode") == "full"
@@ -66,6 +72,7 @@ def review_evidence(ctx, row, evaluation):
                 spec.get("repo_pins"),
                 spec.get("bot_experience"),
                 p.get("candidate_revision"),
+                *([api["baseline"]] if api.get("baseline") else []),
                 config,
                 report,
                 p["gate"],

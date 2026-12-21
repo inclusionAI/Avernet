@@ -316,9 +316,11 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
     if "sid" in ids:
         return strategy(ctx, op, ids, body, q, etag)
     if op == "profiles":
+        from .snapshots import baseline
+
         return page(
             [
-                dict(profile_ref=k, mode="paired", **v)
+                dict(profile_ref=k, mode="paired", baseline=baseline(ctx, v), **v)
                 for k, v in ctx.cfg.profiles.items()
             ],
             q,

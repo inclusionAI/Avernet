@@ -42,6 +42,23 @@ def public(value):
     return value
 
 
+def _failure_code(payload, state):
+    # Free-form exceptions can contain storage keys or execution details.
+    code = str(payload.get("error", "")).split(": ")[-1]
+    if code in {
+        "snapshot_timeout",
+        "snapshot_unavailable",
+        "snapshot_resolution_failed",
+        "snapshot_request_mismatch",
+        "target_changed",
+        "baseline_snapshot_mismatch",
+        "baseline_identity_mismatch",
+        "baseline_proof_missing",
+    }:
+        return code
+    return "execution_" + state
+
+
 def summary(row):
     p = row["payload"]
     api = p["spec"]["api"]
@@ -83,7 +100,7 @@ def summary(row):
         "delivery_status": (p.get("delivery") or {}).get("status", "not_started"),
         "error": {
             "stage": p.get("phase"),
-            "code": "execution_" + row["state"],
+            "code": _failure_code(p, row["state"]),
             "retryable": row["state"] == "expired",
         }
         if row["state"] in ("expired", "failed")
@@ -289,6 +306,7 @@ def progress(ctx, row):
         "raw": side_totals,
         "paired": paired,
         "conditions_sha256": p["spec"]["conditions_sha256"],
+        "baseline_id": config.get("baseline_id"),
     }
     return result, cases
 
@@ -400,6 +418,7 @@ def query_run(ctx, op, ids, q, row):
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],
             "repo_pins": spec["repo_pins"],
+            "snapshot_request": api.get("snapshot_request"),
             "parent_revision": (spec.get("bot_experience") or {}).get("revision_ref"),
         }
     if op == "strategy_output":

@@ -9,6 +9,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from agentclaw.community.core.evolution_runs.experience_exporter import (
+    BotExperienceSnapshotSpec,
+    ExperienceExporterProtocol,
+)
+from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
+    EvaluationSettlement,
+    MountRunCoordinator,
+    StrategySettlement,
+)
 from avernet_evolution.core.evolution_strategy.models import (
     RepoMutationScope,
     RepoPatch,
@@ -19,18 +28,10 @@ from avernet_evolution.core.evolution_verify.rsi_gate import (
     PromotionCeiling,
 )
 
-from agentclaw.community.core.evolution_runs.experience_exporter import (
-    BotExperienceSnapshotSpec,
-    ExperienceExporterProtocol,
-)
-from agentclaw.community.core.evolution_runs.mount_run_coordinator import (
-    EvaluationSettlement,
-    MountRunCoordinator,
-    StrategySettlement,
-)
-
 MountPhase = Literal[
     "pending",
+    "snapshot_pending",
+    "snapshot_ready",
     "strategy_running",
     "eval_queued",
     "await_human_pr_approval",
@@ -98,6 +99,8 @@ class MountRunSpec:
     attempt: int = 1
     auto_bootstrap: bool = True
     paired_bot_eval: bool = False
+    pinned_snapshot: bool = False
+    baseline: dict[str, Any] | None = None
 
     def run_remote_dir(self) -> str:
         return f"{self.runs_remote_root.rstrip('/')}/{self.run_id}"
@@ -181,7 +184,7 @@ class MountRunDriver:
 
     def _freeze_repos(self, spec: MountRunSpec) -> dict[str, dict[str, str]]:
         latest_rel = f"{spec.shared_remote_dir.strip('/')}/repos/latest.json"
-        raw = self._store.read_bytes(latest_rel)
+        raw = None if spec.pinned_snapshot else self._store.read_bytes(latest_rel)
         frozen: dict[str, dict[str, str]] = {}
         if raw is not None:
             data = json.loads(raw.decode("utf-8"))
@@ -469,6 +472,8 @@ class MountRunDriver:
             "output_prefix": f"{run_prefix}/eval/output",
             "strategy_output_prefix": f"{run_prefix}/output",
         }
+        if spec.baseline:
+            eval_request["baseline"] = spec.baseline
         self._store.write_bytes(
             f"{run_prefix}/eval/request.json",
             (
@@ -523,6 +528,24 @@ class MountRunDriver:
             eval_dir = Path(tmp) / "eval_output"
             eval_dir.mkdir(parents=True, exist_ok=True)
             self._store.download_prefix(f"{run_prefix}/eval/output", eval_dir)
+            if spec.baseline:
+                marker = json.loads((eval_dir / "result.json").read_bytes())
+                if (
+                    marker.get("evaluation_kind") != "comparison"
+                    or marker.get("report_file") != "evaluation/comparison.json"
+                ):
+                    raise ValueError("expected a paired comparison")
+                report = json.loads(
+                    (eval_dir / "evaluation/comparison.json").read_bytes()
+                )
+                if (
+                    report.get("baseline_id") != spec.baseline["baseline_id"]
+                    or report.get("conditions_sha256") != spec.conditions_sha256
+                    or report.get("comparison_mode") != "paired"
+                    or {k: v["sha"] for k, v in state.frozen_repos.items()}
+                    != spec.baseline["pins"]
+                ):
+                    raise ValueError("baseline_identity_mismatch")
             if spec.paired_bot_eval:
                 marker = json.loads((eval_dir / "result.json").read_bytes())
                 if marker.get("evaluation_kind") != "comparison":

@@ -26,3 +26,5 @@ class MountedPolicy:
     mount_id: str
     temporary_bots: bool
     pr_delivery: bool
+    snapshot_ref: str = ""
+    snapshot_repositories: tuple[str, ...] = ()

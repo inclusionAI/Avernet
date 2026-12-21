@@ -200,7 +200,7 @@ async def execute_mounted(
                 raise ValueError("host agents require a pinned plugin with agents.isolated@1")
             resolved_subagents = MountedSubagents(
                 resolved_subagents,
-                storage=storage,
+                storage=storage if "storage@1" in manifest.needs else None,
                 max_calls=job.params.get("max_agent_calls", 32),
                 output=output_dir,
                 plugin=Path(job.paths.plugin_dir),
