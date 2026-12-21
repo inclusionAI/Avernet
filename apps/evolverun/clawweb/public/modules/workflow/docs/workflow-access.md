@@ -211,10 +211,17 @@ another matching grant is a wildcard. Other Bots and environments are unaffected
 Legacy rows without a binding flag retain their previous behavior.
 
 Bot configuration uses the same endpoint with `purpose=configuration` to
-show disabled workflows that can be re-enabled. The target directory must
-positively attest to current configuration membership (`configurationVerified`)
-for both the target and its inherited grant sources. This does not add grants or
-confer permission to edit a binding or start a run. No other purpose is valid.
+return only workflows for which **both the verified user and the target Bot**
+have effective execute and edit permissions. The target must also have one exact
+Bot/Owner execute grant in the server environment, as required by scoped binding
+management. Effective grants remain additive; an owner or wildcard grant can
+contribute permissions but cannot replace that physical binding row. A disabled
+exact binding is still included so it can be re-enabled. All eligibility checks
+run before metadata, search and pagination. The target directory must positively
+attest to current configuration membership (`configurationVerified`) for both
+the target and its inherited grant sources. This discovery filter does not add
+grants or confer permission to edit a binding or start a run. Chat discovery
+without `purpose` retains its existing execute-only scope. No other purpose is valid.
 Deploy the reader before the editor; an old reader rejects the new parameter.
 The editor must not fall back to the unrestricted list on failure. Neither
 purpose is execution authorization: check the current grant at launch.
