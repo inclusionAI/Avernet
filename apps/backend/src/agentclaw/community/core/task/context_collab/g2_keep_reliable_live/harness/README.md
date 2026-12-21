@@ -4,8 +4,9 @@ Owner: `context_collab/g2_keep_reliable_live/harness`.
 
 Sidecar supervision of the durable five-table Product runtime, not the legacy
 TaskGraph harness or the Bot diagnostics harness. It proposes recovery through
-the existing Product interaction authority; it never forces lifecycle states,
-changes artifacts, reassigns workers or fabricates execution evidence.
+the existing Product interaction authority. It never fabricates successful
+execution evidence, changes artifacts or reassigns workers; only the bounded
+three-attempt recovery path may atomically mark an unchanged execution blocked.
 
 ## Context Boundary
 
@@ -20,12 +21,17 @@ provides:
   - creation_window
   - due_action
   - intervention_id
+  - LongRunningRecoverySupervisor
+  - RecoveryHealthAnalyzer
+  - ColletRecoveryRepository
 consumes:
   - ProductProfileServiceProtocol
   - PendingModeRecovery
   - OpenApiBotDeliveryPort
   - ColletHarnessRepository
   - CollaborationSchedulerReadiness
+  - OpenApiBotDeliveryPort session runtime and message observations
+  - BbsLLMProtocol summarize capability
 internal_dependencies:
   - agentclaw.community.core.task.context_collab.collaboration
   - agentclaw.community.core.task.context_collab.errors
@@ -175,6 +181,55 @@ Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
 type), in addition to the existing claim/result audit and send/failure logs.
 Neither message bodies nor provider exception text are logged or persisted.
+
+## One-hour intelligent recovery and verified follow-up
+
+Independently of the coarse two-hour and six-hour idle nudges, each scheduler
+tick scans authoritative `RUNNING` Stages whose latest committed dispatch or
+resume state-entry is **strictly more than one hour old**. The SQL adapter
+applies that age and current rollout/Stage filtering before pagination, then
+reads the persisted provider
+route. It never reconstructs a route from current Bot configuration. An active
+intelligent-recovery incident suppresses the older idle rules so two recovery
+loops do not intervene in the same execution concurrently.
+
+`LLMRecoveryHealthAnalyzer` observes the routed Session runtime status and a
+bounded recent message window, creates a non-sensitive checkpoint, and asks the
+configured LLM to classify the execution as progressing, a valid long run,
+waiting on an external dependency, stalled, requiring replanning, or a finished
+Session whose Stage is still `RUNNING`. The model only classifies evidence; it
+never writes lifecycle state. Provider failures, disabled model responses,
+invalid JSON and insufficient evidence become `INCONCLUSIVE`. They consume no
+intervention attempt and are checked again after five minutes. Message bodies
+and provider exception text are neither logged nor persisted; the durable
+checkpoint contains only run identity, runtime state, event sequence, a digest
+and an assistant/tool work-message count.
+
+For an anomalous assessment the supervisor calls the existing governed
+`ProductProfileService.interactive` authority. A planner result such as
+`DO_NOTHING`, `OPTIMIZE` or `RE_DO`, provider acceptance, or creation of a
+successor rollout is only an acknowledgement: none proves recovery. Each
+intervention persists its Session checkpoint and a follow-up due five minutes
+later. The follow-up succeeds only when the logical Stage has advanced normally,
+committed a new Stage progress fact, or the current Session has credible new work
+evidence: a new run with work, or a same-run sequence increase accompanied by
+both a changed digest and a larger
+assistant/tool work-message count. A still-`RUNNING` state or message-digest-only
+change is insufficient.
+
+If the first follow-up finds no new work, it immediately reserves attempt two;
+the second failed follow-up reserves attempt three. Every attempt, including the
+third, receives the complete five-minute observation window. If the third
+follow-up still has no credible work, one locked transaction changes the current
+Stage, rollout and Collet to `RUN_BLOCKED`, increments the Collet context
+revision, appends the normal Stage transition audit and closes the recovery
+incident. A successor rollout for the same logical Stage retains the incident ID
+and next attempt number rather than starting again at attempt one.
+
+Probe and follow-up claims use bounded durable leases in the existing Event
+ledger, so process restarts can resume observations without sleeping in a worker
+or adding a database table. Claims and final transitions are revalidated under
+the Collet lock; provider and LLM IO remain outside SQL transactions.
 
 ## Human activity and trusted identity
 

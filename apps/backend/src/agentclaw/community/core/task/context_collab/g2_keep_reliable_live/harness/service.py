@@ -23,6 +23,8 @@ from .contracts import (
     HarnessActionKind,
 )
 
+from .recovery_service import LongRunningRecoverySupervisor
+
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
@@ -37,6 +39,7 @@ class ColletHarness:
         delivery: OpenApiBotDeliveryPort | None,
         *,
         mode_recovery: PendingModeRecovery | None = None,
+        recovery: LongRunningRecoverySupervisor | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
         self._repository, self._products, self._delivery = (
@@ -46,6 +49,7 @@ class ColletHarness:
         )
         self._clock = clock
         self._mode_recovery = mode_recovery
+        self._recovery = recovery
         self._after_ids: dict[tuple[str, str], int] = {}
         self._tick_lock = asyncio.Lock()
 
@@ -55,6 +59,14 @@ class ColletHarness:
             raise ValueError("harness limit must be an integer in 1..1000")
         async with self._tick_lock:
             with actor_context_scope(HARNESS_ACTOR):
+                if self._recovery is not None:
+                    try:
+                        await self._recovery.run_once(limit=limit)
+                    except Exception as exc:
+                        logger.warning(
+                            "CONTEXT_COLLAB_ERROR, harness.recovery_failed error_type=%s",
+                            type(exc).__name__,
+                        )
                 if self._mode_recovery is not None:
                     try:
                         await self._mode_recovery.recover_due(self._clock(), limit)

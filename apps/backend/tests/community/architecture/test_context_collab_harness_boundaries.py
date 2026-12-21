@@ -44,7 +44,7 @@ def test_g2_harness_imports_product_contracts_not_storage_or_service_implementat
 
 def test_g2_policy_and_values_have_no_product_runtime_or_io_dependencies():
     forbidden = (f"{_PREFIX}.l6_products", "sqlalchemy", "asyncio", "httpx")
-    for filename in ("policy.py", "contracts.py"):
+    for filename in ("policy.py", "recovery.py", "contracts.py"):
         for module in imports(_HARNESS / filename):
             assert not any(
                 module == prefix or module.startswith(prefix + ".")

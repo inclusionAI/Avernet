@@ -25,6 +25,7 @@ from .product_relational_models import (
 )
 from .product_relational_repository import SqlProductBusinessRepository
 from .runtime_event_writer import product_stopped
+from .collet_recovery import has_active_recovery_incident
 from .runtime_provider_routes import read_provider_routes
 
 _BEIJING = timezone(timedelta(hours=8))
@@ -135,6 +136,8 @@ class SqlColletHarnessRepository:
         if root.status not in (S.CREATE.value, S.RUNNING.value) or product_stopped(
             session, axes, root
         ):
+            return None
+        if has_active_recovery_incident(session, repo, axes, root):
             return None
         rollout = (
             repo._query(session, ColletRolloutRow, axes)

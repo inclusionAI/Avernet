@@ -3,11 +3,14 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from ...g1_secure_govern.actor_context import ActorContext
 from ...l2_agent_network.network_refs import PrincipalRef
 from ...l5_methods.rollout_contracts import SessionRoute
+
+if TYPE_CHECKING:
+    from .recovery import SessionCheckpoint
 
 HARNESS_ACTOR = ActorContext(
     PrincipalRef("system", "context-collab-harness"), "product_harness"
@@ -94,3 +97,107 @@ class PendingModeRecovery(Protocol):
     """
 
     async def recover_due(self, now: datetime, limit: int) -> int: ...
+
+
+@dataclass(frozen=True)
+class RecoveryTarget:
+    """One authoritative long-running logical Stage and its current route."""
+
+    collet_id: int
+    rollout_id: int
+    stage_id: int
+    stage_key: str
+    stage_name: str
+    state_entry_id: str
+    state_entered_at: datetime
+    route: SessionRoute
+
+
+@dataclass(frozen=True)
+class RecoveryScanBatch:
+    """One bounded SQL page plus the keyset cursor for the next scheduler tick."""
+
+    targets: tuple[RecoveryTarget, ...]
+    next_after_id: int
+
+
+@dataclass(frozen=True)
+class RecoveryProbe:
+    claim_id: str
+    target: RecoveryTarget
+
+
+@dataclass(frozen=True)
+class RecoveryAssessment:
+    verdict: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class RecoveryIntervention:
+    incident_id: str
+    intervention_id: str
+    action_id: str
+    attempt: int
+    target: RecoveryTarget
+    baseline: "SessionCheckpoint"
+    followup_due_at: datetime
+
+
+@dataclass(frozen=True)
+class RecoveryFollowup:
+    collet_id: int
+    incident_id: str
+    intervention_id: str
+    attempt: int
+    claim_id: str
+    baseline: "SessionCheckpoint"
+    target: RecoveryTarget | None
+    stage_progressed: bool
+
+
+class RecoveryHealthAnalyzer(Protocol):
+    async def checkpoint_and_assess(
+        self, target: RecoveryTarget
+    ) -> tuple["SessionCheckpoint", RecoveryAssessment]: ...
+
+
+class ColletRecoveryRepository(Protocol):
+    """L6 persistence port for leased probes and five-minute follow-ups."""
+
+    def scan_recovery(
+        self, after_id: int, limit: int, now: datetime
+    ) -> RecoveryScanBatch: ...
+
+    def claim_probe(
+        self, target: RecoveryTarget, now: datetime
+    ) -> RecoveryProbe | None: ...
+
+    def finish_probe(
+        self,
+        probe: RecoveryProbe,
+        assessment: RecoveryAssessment,
+        checkpoint: "SessionCheckpoint",
+        now: datetime,
+    ) -> RecoveryIntervention | None: ...
+
+    def claim_due_followups(
+        self, now: datetime, limit: int
+    ) -> list[RecoveryFollowup]: ...
+
+    def finish_followup(
+        self,
+        followup: RecoveryFollowup,
+        assessment: RecoveryAssessment,
+        checkpoint: "SessionCheckpoint",
+        decision: str,
+        now: datetime,
+    ) -> RecoveryIntervention | None: ...
+
+    def finish_intervention(
+        self,
+        intervention: RecoveryIntervention,
+        outcome: str,
+        detail: str,
+        now: datetime,
+    ) -> None: ...
