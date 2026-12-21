@@ -54,6 +54,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.adapters.http.task.product_body_limits import (
     ProductBodyLimitRoute,
 )
+from . import goal_entry
 from .product_rollout_schemas import RolloutQueryResponse
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
@@ -518,6 +519,7 @@ async def create_collet(
         raise ContextCollabValidationError("required candidate scope mismatch")
     binding = _trusted_initiator_binding(private_body)
     selection = private_body.collaboration
+    registered = selection is not None and goal_entry.formal(selection.request_id)
     if selection is not None and (
         private_body.candidate_scope_hook or "target_bot" in selection.parameters
     ):
@@ -534,12 +536,20 @@ async def create_collet(
             selection.model_copy(update={"parameters": parameters})
         )
         with task_admission_scope(admission):
+            if registered:
+                result = await goal_entry.create_registered(request, service, private_body, options, binding)
+                return envelope(asdict(result), request)
             result = await service.create_product_collet(
                 None,
                 private_body.content,
                 collaboration=options,
                 **binding,
             )
+        return envelope(asdict(result), request)
+    if registered:
+        result = await goal_entry.create_registered(
+            request, service, private_body, collaboration_options(selection), binding
+        )
         return envelope(asdict(result), request)
     result = await service.create_product_collet(
         private_body.profile_id,

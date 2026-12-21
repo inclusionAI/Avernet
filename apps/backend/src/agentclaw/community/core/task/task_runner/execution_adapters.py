@@ -368,7 +368,7 @@ class CentralizedExecutionAdapter:
         return (
             self._task_type(task_id) in {"workflow", "yaml"}
             or self._graph._execution_config(task_id).get("orchestration_mode")
-            == "relay"
+            in {"relay", "context_collab"}
         )
 
     def _is_graph_terminal(self, task_id: str) -> bool:
@@ -473,6 +473,8 @@ class CentralizedExecutionAdapter:
             patch.exec_error,
             patch.acceptance_result.verdict if patch.acceptance_result else "fold-only",
         )
+        if self._graph._execution_config(patch.task_id).get("orchestration_mode") == "context_collab":
+            raise TaskStateError("collaboration execution cannot consume legacy callbacks")
         with self._lock_for(patch.task_id):
             logger.info(
                 "[task_callback][on_report] begin update task node info, task=%s,",

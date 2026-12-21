@@ -23,6 +23,43 @@ The [task commission product boundary](context_collab/products/task_commission/R
 also documents its generic G3 step/metric/outcome reporting, bounded signed-Bot
 A2A Work ingress and executor-only compatibility progress enforcement.
 
+## Goal 与 Context Collaboration 的产品适配
+
+[产品适配器](task_center/collab_entry.py) 将正式建单与模式创建分为两个事务。启用前先安装
+[独立绑定表](sql/2026_12_21_task_collet_binding.sql)，与 task_info 和 DSL 表使用同一数据库。
+第一步走 `TaskService.execute`，原子保存任务根和待绑定记录，不启动旧执行器。第二步由 Entry 选择
+模式，使用同一个 request_id 创建 Collet；产品适配器在创建事务内填入 collet_id。第二步失败时保留
+待绑定记录，原请求重试，不换 ID、不重复建单。下一轮先检查旧轮版本和终态，再使旧轮失效。
+request_id 只用于关联和幂等，不是凭证。调用方需独立核验用户、原会话及 Bot 身份，不能信任正文、
+Hook 或自报归属。普通模式执行不建产品图。
+
+[内部 HTTP 入口](../../adapters/http/task/goal_entry.py) 在 `/api/v1/collaboration/tasks/execute`
+识别 `execution_config.orchestration_mode=context_collab`，仅接受动态 Bot 任务。Entry 每轮使用
+`goal-` 加小写 UUIDv4 作为 `request_id`；`/api/v1/collaboration/task/products/collets` 使用相同
+请求标识，保留显式选模、发起方和原候选范围约束，未登记的保留标识拒绝创建。新轮在执行配置中
+携带 `task_id`、`collet_id` 和 `collet_revision`，复用原目标和验收条件，仅更新本轮委托。
+部署须为正式登记、创建、节点更新与停止提供可验签的单一 Bot 网关身份，匹配当前租户和完整
+Bot 地址。自有会话核验 Bot 运行观测，其他访问者核验授权会话索引；无法证实时拒绝，公开面
+不接收该模式。原会话键来自运行环境的当前会话，不从执行正文推断。
+
+[产品监听器](task_center/collab_sync.py) 消费提交后信号，按租户、环境、执行应用过滤，
+以授权快照为准；在启动作用域每 30 秒按版本对账，补偿丢失信号和未确认通知。原会话投递使用
+稳定 message_id；接收方仍须按当前轮次和版本核实，不假定传输层恰好一次。
+
+[图谱投影](task_context/collab_projection.py) 以 Collet + Stage 定位节点，同 Stage 的重试和修订
+不增棒。技术等待不挂起；人工审核阻断全部工作时挂起，审核通过由 Runtime 事实驱动恢复。
+执行者主动受阻或本轮结束时通知原会话，由 Entry 通过原节点更新口提交根验收或带原因的挂起。
+`/nodes/update` 和 `/{task_id}/stop` 通过查询参数携带 `main_session_id`、`collet_id` 和
+`collet_revision`；未绑定前停止改用 `request_id`。用户补充 `user_replied=true` 只恢复
+`waiting_for_user_input`，不代替审核或直接重启 Worker。副屏停止仍走原用户认证，限任务本人。
+
+副屏沿用原 dashboard、by_session、节点产物和最终结论。已通过验收的执行节点通过
+[产物适配](task_context/collab_artifacts.py) 读取经来源校验的本次派发文本，随图事务写入产品
+manifest；不改写下层原始产物。会话下钻使用实际派发的会话、Bot 或群标识；通知链接使用现有
+前端地址配置，缺少地址或实际派发信息时不生成。
+回滚时先停止新请求、排空在途绑定并停监听器，保留绑定表和历史任务，不将已建任务转给旧调度器。
+验证见[集成用例](../../../../../tests/community/core/task/context_collab/collaboration_dsl/test_goal_projection.py)。
+
 ## 任务副屏资产
 
 展示、声明恢复与导航编排由独立的 [task-panel 资产](../../../../../../frontend-nextgen/assets/task-panel/README.md) 持有；
