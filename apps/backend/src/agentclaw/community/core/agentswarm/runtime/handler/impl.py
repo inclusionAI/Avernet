@@ -388,8 +388,24 @@ class SwarmRunHandler:
                     return await self._finalize(run_id, tenant, term, outcome, claim_epoch)
 
                 if outcome.get("wait_refs") is not None:
+                    wait_refs = outcome["wait_refs"]
+                    if not wait_refs:
+                        # Empty refs mean "everything still running" — the
+                        # reply a wave-based body earns right after its
+                        # cohort returned. Resolve it against the live
+                        # cohort rather than waiting on nothing (a hot
+                        # re-decide loop) or failing the turn (the old
+                        # parser behaviour that killed whole runs).
+                        wait_refs = await self.store.in_flight_agent_names(
+                            run_id, tenant)
+                        if not wait_refs:
+                            # Nothing is in flight, so there is nothing to
+                            # wait for: yield the turn and let the next
+                            # decision spawn or finish. no_progress bounds a
+                            # run that keeps saying this.
+                            continue
                     failed_ref = await self._await_refs(
-                        run_id, tenant, outcome["wait_refs"],
+                        run_id, tenant, wait_refs,
                         outcome.get("wait_mode") or WaitMode.ALL, deadline, state,
                     )
                     if (isinstance(failed_ref, dict)

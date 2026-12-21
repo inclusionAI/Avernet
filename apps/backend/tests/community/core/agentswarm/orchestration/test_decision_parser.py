@@ -53,6 +53,38 @@ class TestUnhashableEnumInputs:
         assert parse.error is not None and "mode" in parse.error
 
 
+class TestEmptyWaitRefs:
+    """An empty ref list is what a wave-based body says when its cohort has
+    just returned and nothing is left to name. Rejecting it burned the turn,
+    the repair re-ask produced the same shape, and two measured runs died
+    NO_DECISION with their cohort's answers already routed."""
+
+    def test_empty_refs_accepted(self):
+        parse = DecisionParser().parse(json.dumps({"kind": "wait", "refs": []}))
+        assert isinstance(parse.decision, WaitDecision)
+        assert parse.decision.refs == ()
+        assert parse.decision.mode.value == "all"
+        assert parse.error is None
+
+    def test_missing_refs_means_all_in_flight(self):
+        parse = DecisionParser().parse(json.dumps({"kind": "wait"}))
+        assert isinstance(parse.decision, WaitDecision)
+        assert parse.decision.refs == ()
+        assert parse.error is None
+
+    def test_empty_refs_keeps_an_explicit_mode(self):
+        raw = json.dumps({"kind": "wait", "refs": [], "mode": "any"})
+        parse = DecisionParser().parse(raw)
+        assert isinstance(parse.decision, WaitDecision)
+        assert parse.decision.refs == ()
+        assert parse.decision.mode.value == "any"
+
+    def test_non_list_refs_rejected(self):
+        parse = DecisionParser().parse(json.dumps({"kind": "wait", "refs": "a1"}))
+        assert parse.decision is None
+        assert parse.error is not None and "refs" in parse.error
+
+
 class TestStringAwareExtraction:
     """Fix 2a: braces inside JSON string values must not break extraction."""
 
