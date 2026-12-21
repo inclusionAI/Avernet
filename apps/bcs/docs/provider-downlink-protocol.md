@@ -254,7 +254,11 @@ actor id(人类消息 = canonical sender;任务委派 = 委派 Bot),`actor_name`
 `actor_id` 为空时行直接 fail-closed(发送前拒绝),不会以 `from: null`
 撞 Provider 的必填校验 400。`message` 必须满足 DownlinkMessage 契约
 (`role` + `content` 块列表或字符串;裸 `{text}` 同样是必填字段 400)。
-`identity_forwarding` 保持关闭,发送方身份不会前置进消息正文。
+钉钉单 Bot 绑定显式开启 `forward_sender_identity: true` 时，受保护的
+Caller 投递使用入队时记录的普通发送人身份，在发给 Provider 的首个文本块前加
+`{"sender":{"id":"410025","name":"张三"}}` JSON 行和一个空行。缺少钉钉昵称时，name
+使用用户 ID。未开启的绑定和任务委派不加此前缀。前缀只在发送时生成，
+原始任务正文、信封 `from` 和 Caller 凭证扩展沿用各自的来源。
 
 发送前 BCS 侧硬校验(不满足即拒绝发送):`attempt≥1`、run/session/
 dispatch/environment/target 非空、caller subject 非空、文本非空、

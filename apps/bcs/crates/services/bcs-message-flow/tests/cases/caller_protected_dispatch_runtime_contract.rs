@@ -104,6 +104,12 @@ impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
             return None;
         }
         Some(bcs_service_api::CallerDispatchContext {
+            channel_sender_identity: self.use_native_caller.then(|| bcs_service_api::ChannelSenderIdentity {
+                channel_type: "dingtalk".into(),
+                user_id: "S12345".into(),
+                actor_id: "human_alice".into(),
+                display_name: "钉钉花名".into(),
+            }),
             native_credential: self.use_native_caller.then(|| {
                 bcs_service_api::application::caller_execution::NativeCallerCredential {
                     proof: CallerExecutionToken::new(
@@ -260,6 +266,10 @@ impl CallerExecutionSendPort for StubSender {
         command: bcs_service_api::port::SendCallerExecutionCommand,
     ) -> Result<CallerDispatchAck, bcs_service_api::port::CallerSendError> {
         assert_eq!(command.channel_supplied_proof, self.expect_native);
+        assert_eq!(
+            command.channel_sender_identity.as_ref().map(|identity| (identity.user_id.as_str(), identity.display_name.as_str())),
+            self.expect_native.then_some(("S12345", "钉钉花名"))
+        );
         if self.expect_native {
             assert_eq!(command.proof_type, "channel-proof");
             assert_eq!(command.execution_token.expose(), "native-value");

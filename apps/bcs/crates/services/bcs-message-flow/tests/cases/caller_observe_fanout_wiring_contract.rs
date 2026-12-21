@@ -214,6 +214,7 @@ fn group_facts(kind: Option<SharedContentKind>) -> CommittedDispatchFacts {
         caller_task: "group chat text".into(),
         channel_actor_id: "human_alice".into(),
         channel_actor_name: "Alice".into(),
+        channel_sender_identity: None,
         control_revision: 0,
         history: None,
         shared_content_kind: kind,
