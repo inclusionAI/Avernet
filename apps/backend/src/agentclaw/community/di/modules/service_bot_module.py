@@ -253,6 +253,7 @@ class ServiceBotModule(Module):
             injector.get(BotRepository), injector.get(RuntimeBindingResolutionService),
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(PublishIgnoreRuntime), env_utils.get_current_env(),
+            injector.get(BotPublishRepositoryProtocol),
         )
 
     @singleton

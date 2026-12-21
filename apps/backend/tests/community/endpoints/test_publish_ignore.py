@@ -5,6 +5,8 @@ from tests.community.factories.publish_ignore import (
     assert_ignore_engine_called,
     seed_publish_ignore_query,
     assert_ignore_query_called,
+    seed_publish_symlinks,
+    assert_symlink_conflict,
 )
 from tests.community.framework import (
     CaseInput,
@@ -95,3 +97,33 @@ def publish_ignore_query_happy():
 )
 def publish_ignore_query_engine_rejected():
     """A failed read is not presented as an empty successful list."""
+
+
+_SYMLINK_PATH = "/api/service-bot/publish/ops/publish-symlinks"
+_SYMLINK_INPUT = CaseInput(
+    headers={"x-user-id": "ignore_owner"},
+    query_params={"bot_id": "ignore-bot", "entity_id": "ignore_owner", "stage": "online", "version": 3},
+)
+
+
+@endpoint_test(
+    method="GET", path=_SYMLINK_PATH, scenario="happy",
+    input=_SYMLINK_INPUT,
+    seed=seed_publish_symlinks,
+    expect=ExpectSuccess(status=200, json_contains={"success": True}),
+    extra_assertions=(assert_symlink_conflict,),
+)
+def publish_symlinks_happy():
+    """A completed check can report a conflict on a pinned target."""
+
+
+@endpoint_test(
+    method="GET", path=_SYMLINK_PATH, scenario="artifact_unavailable",
+    input=_SYMLINK_INPUT,
+    seed=seed_publish_ignore,
+    expect=ExpectError(status=200, json_contains={
+        "success": False, "error_code": 409, "message": "artifact_unavailable", "data": None,
+    }),
+)
+def publish_symlinks_missing_artifact():
+    """A release without a frozen artifact must not appear conflict-free."""

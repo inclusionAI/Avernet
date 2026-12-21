@@ -67,6 +67,10 @@ def app_with_testing_modules(request) -> FastAPI:
 
     monkeypatch = request.getfixturevalue("monkeypatch")
     tmp_path = request.getfixturevalue("tmp_path")
+    case = getattr(getattr(request.node, "callspec", None), "params", {}).get("case")
+    if getattr(case, "path", None) == "/api/service-bot/publish/ops/publish-symlinks":
+        # Keep the versioned artifact written by the preflight seed inside this test.
+        monkeypatch.setenv("AIDESKTOP_ROOT", str(tmp_path))
     monkeypatch.setattr(json_config_utils, "_get_local_base_dir", lambda: tmp_path / "openclaw")
 
     # Lazy imports so this module stays import-light: pulling in

@@ -201,3 +201,45 @@ class HttpPublishIgnoreRuntime:
                 },
             )
         return result
+
+    async def symlinks(self, binding, target, query, operator_id, engine, paths, cli_paths):
+        endpoint = "/api/bot/publish-symlinks"
+        result = {"target_id": target, "binding_id": binding.id, "provider": binding.device_provider}
+        payload = {
+            "expected_target": {k: getattr(query, k) for k in ("bot_id", "entity_id", "stage")},
+            "engine": engine, "paths": paths, "cli_paths": cli_paths, "request_id": query.request_id,
+        }
+        try:
+            ctx = await asyncio.to_thread(
+                self.resolver.resolve_for_binding_invoke,
+                binding.id, operator_id, bot_id=query.bot_id,
+                device_uuid=target if binding.device_provider == "baas" else None,
+            )
+            if binding.device_provider == "baas":
+                response = await self.transport.invoke(ctx.conn_info, "POST", endpoint, body=payload, timeout=30)
+            else:
+                raw = await asyncio.to_thread(
+                    self.http.post, ctx.conn_info["url"].rstrip("/") + endpoint,
+                    json=payload, headers=ctx.conn_info.get("headers", {}), timeout=30,
+                )
+                raw.raise_for_status()
+                response = raw.json()
+            if response.get("success") is not True:
+                raise PublishIgnoreError("engine_rejected")
+            conflicts = response["data"]["conflicts"]
+            # The installer also checks Skill roots and their parents for absent slices.
+            allowed = set(paths) | {"workspace", "workspace/skills", "workspace/skills-pool"}
+            if engine == "claude_code":
+                allowed.add("claude/skills")
+            if cli_paths:
+                allowed.update(cli_paths, {".local", ".local/bin"})
+            if not isinstance(conflicts, list) or any(item not in allowed for item in conflicts):
+                raise PublishIgnoreError("invalid_engine_response")
+            result.update(status="success", conflicts=conflicts)
+            logger.info("publish_symlinks.engine_checked request_id=%s target=%s count=%d",
+                        query.request_id, target, len(conflicts))
+        except Exception as exc:
+            logger.warning("publish_symlinks.engine_failed request_id=%s target=%s error_type=%s",
+                           query.request_id, target, type(exc).__name__)
+            result.update(status="failed", error_code="engine_check_failed")
+        return result
