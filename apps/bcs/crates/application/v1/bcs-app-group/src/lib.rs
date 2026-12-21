@@ -809,6 +809,102 @@ pub(crate) fn non_public_participant_detail(
     message
 }
 
+/// One blocked member on the Group publicity PATCH path, enriched with the
+/// member's role and the member-removal rule verdict so the resolution hint
+/// is per member instead of one uniform (sometimes impossible) instruction.
+#[derive(Debug, Clone)]
+pub(crate) struct PublicityBlocker {
+    pub bot_uuid: String,
+    pub name: Option<String>,
+    pub visibility: String,
+    pub role: &'static str,
+    pub removable: bool,
+}
+
+/// Role label for a publicity blocker. The Group coordinator identity
+/// (driver, then originator) wins over the stored participant role so the
+/// message names the structural position that removal actually protects.
+/// In a ManagerWorker Group the driver holds the Manager role
+/// (`GroupStrategy::lead_role`), so it is reported as the manager.
+pub(crate) fn publicity_blocker_role(
+    group: &DomainGroup,
+    participant: &bcs_service_api::Participant,
+) -> &'static str {
+    if participant.bot_uuid == group.driver_bot {
+        if group.group_strategy == GroupStrategy::ManagerWorker {
+            "manager"
+        } else {
+            "driver"
+        }
+    } else if participant.bot_uuid == group.originator() {
+        "originator"
+    } else {
+        match participant.role {
+            bcs_service_api::ParticipantRole::Driver => "driver",
+            bcs_service_api::ParticipantRole::Consultant => "consultant",
+            bcs_service_api::ParticipantRole::Manager => "manager",
+            bcs_service_api::ParticipantRole::Worker => "worker",
+            bcs_service_api::ParticipantRole::Observer => "observer",
+        }
+    }
+}
+
+/// Mirror of the member-removal rules in `bcs-group`
+/// (`application/management/operations.rs`): the driver, the originator and
+/// the Manager of a ManagerWorker Group can never be removed, so the
+/// publicity hint must not tell the owner to remove them.
+pub(crate) fn publicity_blocker_removable(
+    group: &DomainGroup,
+    participant: &bcs_service_api::Participant,
+) -> bool {
+    participant.bot_uuid != group.driver_bot
+        && participant.bot_uuid != group.originator()
+        && !(group.group_strategy == GroupStrategy::ManagerWorker
+            && participant.role == bcs_service_api::ParticipantRole::Manager)
+}
+
+/// Format the role-aware `non_public_participant` conflict for the PATCH
+/// publicity path: every blocking Bot keeps its id/visibility/expected
+/// state, gains its role, and its resolution hint matches the
+/// member-removal rules — removable members may be removed when the caller
+/// has permission, structurally protected members are told the removal
+/// restriction and pointed at the visibility owner instead.
+pub(crate) fn publicity_blocker_detail(blockers: &[PublicityBlocker]) -> String {
+    let mut message = format!(
+        "All Bot participants must be public before Group visibility is public; {n} participant Bot(s) block publicity",
+        n = blockers.len()
+    );
+    if !blockers.is_empty() {
+        let members = blockers
+            .iter()
+            .map(|blocker| {
+                let head = format!(
+                    "'{name}' (id: {bot_uuid}, role: {role}, visibility: '{visibility}', expected: 'public')",
+                    name = blocker.name.as_deref().unwrap_or(&blocker.bot_uuid),
+                    bot_uuid = blocker.bot_uuid,
+                    role = blocker.role,
+                    visibility = blocker.visibility,
+                );
+                if blocker.removable {
+                    format!(
+                        "{head}: switch it to public visibility, or remove it from the Group if you have permission"
+                    )
+                } else {
+                    format!(
+                        "{head}: the {role} of this Group cannot be removed; switch it to public visibility or contact its owner to change visibility",
+                        role = blocker.role,
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        message.push_str(": ");
+        message.push_str(&members);
+        message.push_str(". Resolve every listed Bot, then retry");
+    }
+    message
+}
+
 fn map_runtime_error(error: CollaborationRuntimeError) -> ApplicationError {
     match error {
         CollaborationRuntimeError::DefinitionNotFound(id, version) => ApplicationError::not_found(
