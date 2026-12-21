@@ -44,7 +44,7 @@ async fn insert_bot(db: &dyn DbPlugin, id: &str, visibility: &str) {
 
 async fn cleanup(db: &dyn DbPlugin) -> Result<()> {
     for sql in [
-        "DROP TABLE IF EXISTS test_pre053_permission_profiles",
+        "DROP TABLE IF EXISTS test_pre054_permission_profiles",
         "DELETE FROM permission_profiles WHERE env='policy-mysql-contract'",
         "DELETE FROM bcs_group_participants WHERE env='policy-mysql-contract'",
         "DELETE FROM bcs_groups WHERE env='policy-mysql-contract'",
@@ -57,7 +57,7 @@ async fn cleanup(db: &dyn DbPlugin) -> Result<()> {
     Ok(())
 }
 
-/// 11.6 — T2/T1/T8 coexistence, uniqueness, TEXT integrity and the 050→053
+/// 11.6 — T2/T1/T8 coexistence, uniqueness, TEXT integrity and the 050→054
 /// reserved-name pre-check on the real migrated schema.
 async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
     insert_bot(db.as_ref(), "coexist-bot", "protected").await;
@@ -84,7 +84,7 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
         .await?;
     assert_eq!(db_get_column::<i64>(&rows[0], "n")?, 3, "default/custom/policy coexist");
 
-    // Every duplicate shape is rejected by the real 053 unique key.
+    // Every duplicate shape is rejected by the real 054 unique key.
     for (name, is_default) in [("bot_policy", 0), ("reader", 0), ("default", 1)] {
         let error = db
             .execute(DbStatement::with_params(
@@ -103,34 +103,34 @@ async fn verify_schema_contract(db: Arc<dyn DbPlugin>) -> Result<()> {
         assert!(error.is_duplicate_key(), "{name}: expected duplicate-key, got {error}");
     }
 
-    // 050→053 reserved-name conflict pre-check. The ALTER already ran in the
+    // 050→054 reserved-name conflict pre-check. The ALTER already ran in the
     // chain and cannot be rewound, so the exact predicate runs against a
-    // test-only pre-053-shaped fixture table: insert a reserved row, observe
+    // test-only pre-054-shaped fixture table: insert a reserved row, observe
     // the pre-check fail, clear only that test row, observe it pass. T2's
-    // migration tests own the real pre-053 window.
+    // migration tests own the real pre-054 window.
     db.execute(statement(
-        "CREATE TABLE test_pre053_permission_profiles (\
+        "CREATE TABLE test_pre054_permission_profiles (\
            id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(64) NOT NULL)",
     ))
     .await?;
     db.execute(statement(
-        "INSERT INTO test_pre053_permission_profiles (name) VALUES ('bot_policy')",
+        "INSERT INTO test_pre054_permission_profiles (name) VALUES ('bot_policy')",
     ))
     .await?;
     let reserved = db
         .query(statement(
-            "SELECT id FROM test_pre053_permission_profiles \
+            "SELECT id FROM test_pre054_permission_profiles \
              WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1",
         ))
         .await?;
     anyhow::ensure!(!reserved.is_empty(), "reserved-name pre-check must detect bot_policy");
     db.execute(statement(
-        "DELETE FROM test_pre053_permission_profiles WHERE name='bot_policy'",
+        "DELETE FROM test_pre054_permission_profiles WHERE name='bot_policy'",
     ))
     .await?;
     let reserved = db
         .query(statement(
-            "SELECT id FROM test_pre053_permission_profiles \
+            "SELECT id FROM test_pre054_permission_profiles \
              WHERE CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) LIMIT 1",
         ))
         .await?;
