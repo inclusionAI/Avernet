@@ -91,6 +91,10 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     marked: searchMarked,
   } = useConversationInstanceRow(bot, sessionKey !== '');
   // 显隐与让位布局（2026-11-04 重构）拆至 ConversationBotItemLayout（TC-G005）：hover 三档让位+激活标记常显。
+  // 选中行操作组常驻（2026-12-21，产品反转 #3614 展开态不钉住、收窄到唯一选中行）：
+  // 当前会话所在 Bot 行常显操作组，过滤/检索/跳转入口不依赖 hover 即可发现；
+  // 不可用行不参与（走既有「Bot 管理」常驻链路），未选中行维持 hover 显隐不变。
+  const actionsPinned = botSelected && !unavailable;
   const {
     filterActive,
     searchActive,
@@ -100,6 +104,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     showRemoveFriend,
     stripVisible,
     hoverActionsPadding,
+    pinnedActionsPadding,
     pinnedMarked,
     pinnedMarkPadding,
   } = resolveBotRowLayout({
@@ -176,6 +181,10 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
             stripVisible
               ? unavailable
                 ? 'pr-9'
+                : actionsPinned
+                ? // 选中行常驻让位(2026-12-21):操作组常显,静态 pr 与 hover 三档同宽;
+                  // 常显指示器让位被整组让位包含,不再单独叠加。
+                  pinnedActionsPadding
                 : pinnedMarked
                 ? // 常显指示器静态让位 + hover 全组让位叠加(hover 类特异性高,非 hover
                   // 态落在常显宽度;漏叠会让展开态 hover 出现的整组按钮压名称——同日修正)。
@@ -203,6 +212,9 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               // 仅不可用「更多」常驻时 badge 恒让位。展开态收起按钮现在只在 hover/键盘/
               // 触屏/菜单打开时出现,由下方 group 变体按需让位,静默态不再为保留空间隐藏 badge。
               stripVisible && unavailable && 'hidden',
+              // 选中行操作组常驻(2026-12-21):badge 恒让位给常驻操作组(拍板:让位隐藏,
+              // 与不可用行同款;#3614 曾以此为由移除钉住,本次收窄到唯一选中行承担该代价)。
+              stripVisible && actionsPinned && 'hidden',
             )}
           />
         </div>
@@ -213,6 +225,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
           expanded={expanded}
           isOthers={isOthers}
           unavailable={unavailable}
+          pinned={actionsPinned}
           filterActive={filterActive}
           searchVisible={searchVisible}
           searchMarked={searchMarked}

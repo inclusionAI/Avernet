@@ -204,6 +204,49 @@ describe('ConversationBotItem 操作区', () => {
   });
 });
 
+describe('ConversationBotItem 选中行操作组常驻(2026-12-21 反转 #3614 收窄版)', () => {
+  it('选中行操作 icon 常显(不依赖 hover),名称行走同宽静态让位', () => {
+    const { container } = renderBotItem({ botSelected: true, expanded: true });
+    // 收起/新建/检索/筛选四按钮整组常显:tailwind-merge 下 opacity-100 顶掉 opacity-0。
+    const collapse = screen.getByRole('button', { name: '收起会话列表' });
+    const create = screen.getByRole('button', { name: '新建会话' });
+    expect(collapse.className).toContain('opacity-100');
+    expect(collapse.className).not.toContain('opacity-0');
+    expect(create.className).toContain('opacity-100');
+    expect(create.className).not.toContain('opacity-0');
+    // 静态让位与 hover 三档同宽(展开+选中 4 按钮 → 112px),hover 让位类不再出现。
+    const title = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.className.includes('truncate'),
+    ) as HTMLElement;
+    const column = title?.parentElement as HTMLElement;
+    expect(column).toHaveClass('pr-[112px]');
+    expect(column.className).not.toContain('group-hover:pr-');
+  });
+
+  it('选中行徽章恒让位隐藏(拍板:与不可用行同款,空位代价收敛到唯一选中行)', () => {
+    const { container } = renderBotItem({ botSelected: true, bot: { engine: 'openclaw' } });
+    const badge = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.textContent === 'OpenClaw',
+    ) as HTMLElement;
+    expect(badge).toHaveClass('hidden');
+  });
+
+  it('不可用行不参与选中钉住:让位与常驻链路维持 #3614 语义', () => {
+    const { container } = renderBotItem({
+      botSelected: true,
+      bot: { status: 'FAILED', spaceId: '101' },
+      onOpenBotManagement: noop,
+    });
+    const title = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.className.includes('truncate'),
+    ) as HTMLElement;
+    // 不可用行走既有单按钮几何(pr-9),不套用选中静态让位。
+    expect(title.parentElement).toHaveClass('pr-9');
+    // 「Bot 管理」常驻来自不可用运维直达,与选中钉住无关。
+    expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toHaveClass('opacity-100');
+  });
+});
+
 describe('ConversationBotItem 右侧操作组收起按钮', () => {
   it('仅展开的 Bot 渲染独立收起按钮，并与其他操作位于同一按钮组', () => {
     const { onToggle } = renderBotItem({ expanded: true });
