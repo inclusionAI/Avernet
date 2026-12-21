@@ -458,7 +458,12 @@ manifest document limit (`422`).
 `stuck`, `error`, `guard`.
 
 **Agent status** (in detail + SSE): `QUEUED`, `RUNNING`, `COMPLETED`,
-`FAILED`, `KILLED`.
+`FAILED`, `KILLED`. An agent is `QUEUED` from spawn until its executor exists —
+for a bot-kind agent, until its persona is provisioned and `bot_state` reads
+`READY` — and `RUNNING` from then on, with `started_at` stamped once, at the
+first attempt. So a bot that has finished starting is never still reported as
+`QUEUED`; use `bot_state` for the provisioning detail and `status` for whether
+the agent is working.
 
 **Bot state** (bot-kind agents, in detail's `agents[].bot_state`):
 `PROVISIONING`, `AWAITING_AUTHORIZATION`, `READY`, `AUTHORIZATION_REJECTED`,
