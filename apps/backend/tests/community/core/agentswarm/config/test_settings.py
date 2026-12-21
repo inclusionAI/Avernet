@@ -227,6 +227,23 @@ class TestDefensiveParsing:
         assert cfg.executor.max_platform_workers == \
             bare.executor.max_platform_workers
 
+    def test_agent_failure_policy_defaults_to_fail_run(self):
+        # The tolerant policy is opt-in at BOTH layers: a bare deployment, an
+        # unrecognised deployment value and an unreadable run value must all
+        # land on fail_run, never on continue.
+        assert AgentSwarmConfig().executor.agent_failure_policy == "fail_run"
+        assert AgentSwarmConfig.from_block(
+            {"executor": {"agent_failure_policy": "ignore"}}
+        ).executor.agent_failure_policy == "fail_run"
+
+    def test_agent_failure_policy_parses_both_spellings(self):
+        for raw, expected in (("continue", "continue"),
+                              (" CONTINUE ", "continue"),
+                              ("fail_run", "fail_run")):
+            cfg = AgentSwarmConfig.from_block(
+                {"executor": {"agent_failure_policy": raw}})
+            assert cfg.executor.agent_failure_policy == expected, raw
+
     def test_malformed_maintenance_knobs_take_defaults(self):
         bare = AgentSwarmConfig()
         cfg = AgentSwarmConfig.from_block({

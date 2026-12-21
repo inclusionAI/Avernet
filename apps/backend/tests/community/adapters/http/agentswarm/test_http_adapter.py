@@ -418,6 +418,24 @@ class TestSyncRunRoundTrip:
         assert body["run_id"] == "run-1"
         assert stub.calls == ["submit_async"]
 
+    def test_agent_failure_policy_rides_the_submit_body(self, client, stub):
+        body = _spec_body()
+        body["options"] = {"agent_failure_policy": "continue"}
+        assert client.post("/openapi/v1/agentswarm/runs", json=body).status_code == 200
+        (req,) = stub.submitted
+        assert req.run_options.agent_failure_policy == "continue"
+        # The policy survives the metadata round trip the worker reads.
+        md = dm.RequestMetadata()
+        req.run_options.to_metadata(md)
+        assert dm.RunOptions.from_metadata(
+            {"extend": md.extend}).agent_failure_policy == "continue"
+
+    def test_unknown_agent_failure_policy_is_refused(self, client, stub):
+        body = _spec_body()
+        body["options"] = {"agent_failure_policy": "ignore"}
+        assert client.post("/openapi/v1/agentswarm/runs", json=body).status_code == 422
+        assert stub.submitted == []
+
     def test_wait_true_uses_sync_path_and_returns_summary(self, client, stub):
         resp = client.post(
             "/openapi/v1/agentswarm/runs", params={"wait": "true"}, json=_spec_body()

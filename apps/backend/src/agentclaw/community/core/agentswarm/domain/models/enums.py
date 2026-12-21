@@ -176,6 +176,32 @@ SPAWN_NAME_SUFFIX_CHARS = 13
 MAX_CATALOG_NAME_CHARS = SPAWN_NAME_MAX_CHARS - SPAWN_NAME_SUFFIX_CHARS
 
 
+#: What one subagent's terminal failure does to the run that spawned it.
+#:
+#: ``fail_run`` — an awaited ref whose agent can never produce a result fails
+#: the whole run. The default, and the only safe answer when the run's output
+#: is meaningless unless every part of it is present.
+#: ``continue`` — the dead ref is dropped from the wait, the failure is
+#: surfaced to the orchestrator, and the run proceeds with the results it has.
+#: Right for batch work where one lost item must not discard the others.
+AGENT_FAILURE_FAIL_RUN = "fail_run"
+AGENT_FAILURE_CONTINUE = "continue"
+AGENT_FAILURE_POLICIES = (AGENT_FAILURE_FAIL_RUN, AGENT_FAILURE_CONTINUE)
+
+
+def normalize_agent_failure_policy(value: object) -> str | None:
+    """Canonical policy name, or None when ``value`` names no policy.
+
+    Shared by the metadata reader, the deployment-config reader and submit
+    validation so one spelling is accepted everywhere and a typo can never
+    change a run's tolerance silently.
+    """
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    return text if text in AGENT_FAILURE_POLICIES else None
+
+
 def _as_bool(value: object) -> bool | None:
     """Read a boolean from run metadata, which stores everything as text.
 
@@ -215,6 +241,7 @@ class RunOptions:
     max_total_agents: int | None = None
     max_width: int | None = None
     max_attempts: int | None = None
+    agent_failure_policy: str | None = None
 
     @classmethod
     def from_dto(cls, dto) -> "RunOptions":
@@ -234,6 +261,7 @@ class RunOptions:
             max_total_agents=dto.max_total_agents,
             max_width=dto.max_width,
             max_attempts=getattr(dto, "max_attempts", None),
+            agent_failure_policy=getattr(dto, "agent_failure_policy", None),
         )
 
     @classmethod
@@ -266,6 +294,8 @@ class RunOptions:
             max_total_agents=val("max_total_agents", int),
             max_width=val("max_width", int),
             max_attempts=val("max_attempts", int),
+            agent_failure_policy=val("agent_failure_policy",
+                                     normalize_agent_failure_policy),
         )
 
     def to_metadata(self, md) -> None:
@@ -282,6 +312,7 @@ class RunOptions:
             "max_total_agents": self.max_total_agents,
             "max_width": self.max_width,
             "max_attempts": self.max_attempts,
+            "agent_failure_policy": self.agent_failure_policy,
         }.items():
             if v is not None:
                 md.extend[f"agentswarm.options.{key}"] = str(v)
@@ -384,3 +415,25 @@ class RunOptions:
             return int(config_value)
         return max(0, min(int(self.answer_judge_max_retries),
                           WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP))
+
+    def resolved_agent_failure_policy(self, config_value: str) -> str:
+        """What a subagent's terminal failure does to this run.
+
+        ``fail_run`` (default) fails the run when an awaited agent can never
+        produce a result; ``continue`` drops that ref, surfaces the failure to
+        the orchestrator and lets the run finish with what the other agents
+        produced. A value this run did not set falls to the deployment's,
+        which itself falls back to ``fail_run`` — never to ``continue``, since
+        a mis-typed request must not widen a run's tolerance.
+        """
+        if self.agent_failure_policy is not None:
+            policy = normalize_agent_failure_policy(self.agent_failure_policy)
+            if policy is not None:
+                return policy
+        return (normalize_agent_failure_policy(config_value)
+                or AGENT_FAILURE_FAIL_RUN)
+
+    def continues_on_agent_failure(self, config_value: str) -> bool:
+        """Predicate form of :meth:`resolved_agent_failure_policy`."""
+        return (self.resolved_agent_failure_policy(config_value)
+                == AGENT_FAILURE_CONTINUE)

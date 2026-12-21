@@ -245,6 +245,7 @@ multi-pod deployments).
 | `maintenance.enabled` | true | reaper loop switch (single-knob disable) |
 | `maintenance.reaper_interval_seconds` | 300 | reaper sweep cadence, jittered |
 | `executor.max_platform_workers` | 4 | platform-bridge thread pool size per pod |
+| `executor.agent_failure_policy` | `fail_run` | a failed agent fails the run, or `continue` keeps the results it has |
 | `enabled` | true | worker startup switch |
 
 ## Operations runbook
