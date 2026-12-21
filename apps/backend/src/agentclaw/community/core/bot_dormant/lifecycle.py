@@ -21,7 +21,6 @@ from injector import inject
 
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.core.bot_dormant.scan_lock import (
-    SCAN_LOCK_KEY_PREFIX as _SCAN_LOCK_KEY,
     SCAN_LOCK_TTL as _LOCK_TTL,
     run_with_scan_lock_renewal,
     scan_lock_key,

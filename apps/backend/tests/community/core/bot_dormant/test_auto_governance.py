@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager, nullcontext
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -674,7 +674,6 @@ async def test_scan_uses_submit_async_and_defers_recycle_notification_to_finish(
         )
 
     # Now run the async worker handler to completion.
-    task = queue.find_by_idempotency_key("bot.recycle", operations.store.read("b_async", "u1")["ext"] and "")
     with factory() as s:
         bot_row = s.query(BotModel).filter_by(bot_id="b_async", owner_id="u1").one()
         recycle_record = json.loads(bot_row.ext)["recycle"]

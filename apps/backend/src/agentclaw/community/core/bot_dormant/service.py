@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from agentclaw.community.core.bot_dormant.protocols import BotServiceProtocol
 
 # Re-export so existing callers importing from this module continue to work.
-from agentclaw.community.core.bot_dormant.candidates import (
+from agentclaw.community.core.bot_dormant.candidates import (  # noqa: F401
     Candidate,
     filter_candidates,
     owner_is_protected,
