@@ -258,7 +258,7 @@ async def _list_todos_with_bot_viewer(
         bot_repository=bot_repository,
         space_access=space_access,
     )
-    result = await run_in_threadpool(
+    result = await run_in_threadpool(  # allow-run-in-threadpool
         service.list_todos,
         space_id=space_id,
         actor_id=actor_id,
@@ -296,7 +296,9 @@ async def _get_todo_with_bot_viewer(
             viewer_author_type=viewer_author_type,
             viewer_author_id=viewer_author_id,
         )
-        todo = await run_in_threadpool(todo_repository.get_todo, todo_id=todo_id)
+        todo = await run_in_threadpool(  # allow-run-in-threadpool
+            todo_repository.get_todo, todo_id=todo_id
+        )
         actor_id = await run_in_threadpool(
             _resolve_viewer_actor,
             request=request,
@@ -309,7 +311,7 @@ async def _get_todo_with_bot_viewer(
         )
     else:
         actor_id = _require_signed_user(request, user_id)
-    result = await run_in_threadpool(
+    result = await run_in_threadpool(  # allow-run-in-threadpool
         service.get_todo, todo_id=todo_id, actor_id=actor_id
     )
     can_cancel = await run_in_threadpool(
