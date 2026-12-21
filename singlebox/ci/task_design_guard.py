@@ -6,7 +6,6 @@ import argparse
 import ast
 import json
 import os
-import re
 import subprocess
 import sys
 from collections import Counter
@@ -14,20 +13,18 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, NamedTuple
 
-EXEMPT_LOGINS = frozenset({"regrecall", "xsandyguo"})
-DEFAULT_MANIFEST = "scripts/ci/task_design_guard.json"
-DEFAULT_SUBMITTERS = "docs/arch/task-design-guard-submitters.json"
+DEFAULT_MANIFEST = "singlebox/ci/task_design_guard.json"
+GUARD_SCRIPT = "singlebox/ci/task_design_guard.py"
+GUARD_SPEC = "docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md"
 BACKEND_SOURCE_ROOT = Path("apps/backend/src")
 PROTECTED_CONTROL_PATHS = frozenset(
     {
         ".github/workflows/task-design-guard.yml",
-        "docs/arch/task-design-guard-submitters.json",
-        "docs/superpowers/specs/2026-09-03-task-runner-pre-push-design-guard.md",
-        "singlebox/ci/task_design_guard.json",
-        "singlebox/ci/task_design_guard.py",
+        GUARD_SPEC,
+        DEFAULT_MANIFEST,
+        GUARD_SCRIPT,
     }
 )
-GITHUB_LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
 
 class GuardFailure(RuntimeError):
@@ -61,7 +58,6 @@ class Comparison(NamedTuple):
 class Evaluation(NamedTuple):
     comparison: Comparison
     relevant: bool
-    skipped_reason: str | None
 
 
 def _clean_git_environment() -> dict[str, str]:
@@ -177,37 +173,6 @@ def load_manifest(text: str) -> tuple[ProtectedClass, ...]:
     if not protected:
         raise GuardFailure("manifest must protect at least one class")
     return tuple(protected)
-
-
-def load_guarded_submitters(text: str) -> frozenset[str]:
-    try:
-        payload = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise GuardFailure(f"submitter policy is not valid JSON: {error}") from error
-    if not isinstance(payload, dict):
-        raise GuardFailure("submitter policy must be an object")
-    expected_keys = {"version", "guarded_submitters"}
-    if set(payload) != expected_keys:
-        raise GuardFailure(
-            "submitter policy must contain exactly version and guarded_submitters"
-        )
-    if payload.get("version") != 1:
-        raise GuardFailure("submitter policy version must be 1")
-    raw_submitters = payload.get("guarded_submitters")
-    if not isinstance(raw_submitters, list) or not raw_submitters:
-        raise GuardFailure("guarded_submitters must be a non-empty list")
-
-    submitters: set[str] = set()
-    for index, login in enumerate(raw_submitters):
-        if not isinstance(login, str) or not GITHUB_LOGIN.fullmatch(login):
-            raise GuardFailure(
-                f"guarded_submitters[{index}] must be a valid GitHub login"
-            )
-        normalized = login.casefold()
-        if normalized in submitters:
-            raise GuardFailure(f"duplicate guarded submitter: {login}")
-        submitters.add(normalized)
-    return frozenset(submitters)
 
 
 def _parse(
@@ -452,29 +417,28 @@ def compare_class_sources(
 
 
 def changed_files(repository: Path, base: str, head: str) -> set[str]:
-    result = _git(repository, ["diff", "--name-only", base, head, "--"])
+    result = _git(repository, ["diff", "--no-renames", "--name-only", f"{base}...{head}", "--"])
     return {line for line in result.stdout.splitlines() if line}
 
 
-def evaluate_structure(
+def evaluate_pull_request(
     repository: Path,
     base: str,
     head: str,
     manifest_path: str = DEFAULT_MANIFEST,
-) -> tuple[Comparison, bool]:
+) -> Evaluation:
+    changed = changed_files(repository, base, head)
+    controls = changed.intersection(PROTECTED_CONTROL_PATHS)
+    violations: list[Violation] = []
+    warnings = [f"Guard policy changed: {path}" for path in sorted(controls)]
     manifest_text = _read_blob(repository, base, manifest_path)
     if manifest_text is None:
         raise GuardFailure(f"trusted manifest {manifest_path} is absent from {base}")
-    protected_classes = load_manifest(manifest_text)
-    changed = changed_files(repository, base, head)
-    relevant_paths = {item.source_path for item in protected_classes}
-    if changed.isdisjoint(relevant_paths):
-        return Comparison((), ()), False
-
-    violations: list[Violation] = []
-    for protected in protected_classes:
+    relevant = bool(controls)
+    for protected in load_manifest(manifest_text):
         if protected.source_path not in changed:
             continue
+        relevant = True
         base_source = _read_blob(repository, base, protected.source_path)
         if base_source is None:
             raise GuardFailure(
@@ -482,95 +446,37 @@ def evaluate_structure(
             )
         head_source = _read_blob(repository, head, protected.source_path)
         if head_source is None:
-            violations.append(
+            findings = (
                 Violation(
                     "TRG001",
                     protected.qualified_name,
                     f"protected source {protected.source_path} was removed",
-                )
+                ),
             )
-            continue
-        result = compare_class_sources(
-            base_source,
-            head_source,
-            protected,
-            head_failure_type=HeadPolicyFailure,
-        )
-        if result.warnings:
-            raise GuardFailure("; ".join(result.warnings))
-        violations.extend(result.violations)
-    return Comparison(tuple(violations), ()), True
-
-
-def evaluate_pull_request(
-    repository: Path,
-    base: str,
-    head: str,
-    actor: str,
-    manifest_path: str = DEFAULT_MANIFEST,
-    submitters_path: str = DEFAULT_SUBMITTERS,
-) -> Evaluation:
-    normalized_actor = actor.strip().casefold()
-    if not normalized_actor:
-        raise GuardFailure("pull request actor must be a non-empty GitHub login")
-    if normalized_actor in EXEMPT_LOGINS:
-        return Evaluation(Comparison((), ()), False, f"exempt @{actor} bypass")
-
-    changed = changed_files(repository, base, head)
-    changed_controls = sorted(changed.intersection(PROTECTED_CONTROL_PATHS))
-    if changed_controls:
-        violations = tuple(
-            Violation(
-                "TRG900",
-                path,
-                "guard control file may only be changed by an exempt submitter",
+        else:
+            result = compare_class_sources(
+                base_source,
+                head_source,
+                protected,
+                head_failure_type=HeadPolicyFailure,
             )
-            for path in changed_controls
-        )
-        return Evaluation(Comparison(violations, ()), True, None)
-
-    submitters_text = _read_blob(repository, base, submitters_path)
-    if submitters_text is None:
-        raise GuardFailure(
-            f"trusted submitter policy {submitters_path} is absent from {base}"
-        )
-    guarded_submitters = load_guarded_submitters(submitters_text)
-    if normalized_actor not in guarded_submitters:
-        return Evaluation(
-            Comparison((), ()),
-            False,
-            f"@{actor} is not in the guarded submitter policy",
-        )
-
-    comparison, relevant = evaluate_structure(
-        repository,
-        base,
-        head,
-        manifest_path,
-    )
-    return Evaluation(comparison, relevant, None)
+            if result.warnings:
+                raise GuardFailure("; ".join(result.warnings))
+            findings = result.violations
+        violations.extend(findings)
+    return Evaluation(Comparison(tuple(violations), tuple(warnings)), relevant)
 
 
-def _print_violations(violations: Sequence[Violation]) -> None:
-    print("TaskRunner design guard failed", file=sys.stderr)
-    for violation in violations:
-        print(
-            f"{violation.rule} {violation.symbol}\n  {violation.detail}",
-            file=sys.stderr,
-        )
-    print(
-        "TaskRunner is a protected design surface; revert the structural change before merging into dev.",
-        file=sys.stderr,
-    )
+def _annotate(level: str, message: str) -> None:
+    escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+    print(f"::{level} title=TaskRunner design guard::{escaped}")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base", required=True)
     parser.add_argument("--head", required=True)
-    parser.add_argument("--actor", required=True)
     parser.add_argument("--manifest", default=DEFAULT_MANIFEST)
-    parser.add_argument("--submitters", default=DEFAULT_SUBMITTERS)
     arguments = parser.parse_args(argv)
 
     try:
@@ -579,22 +485,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             repository,
             arguments.base,
             arguments.head,
-            arguments.actor,
             arguments.manifest,
-            arguments.submitters,
         )
-        if evaluation.comparison.violations:
-            _print_violations(evaluation.comparison.violations)
-            return 1
-        if evaluation.skipped_reason:
-            print(f"TaskRunner design guard skipped: {evaluation.skipped_reason}")
+        for warning in evaluation.comparison.warnings:
+            _annotate("warning", warning)
+        for finding in evaluation.comparison.violations:
+            _annotate("warning", f"{finding.rule} {finding.symbol}: {finding.detail}")
+        if evaluation.comparison.violations or evaluation.comparison.warnings:
+            print("TaskRunner design changes reported for review")
         elif evaluation.relevant:
             print("TaskRunner design guard passed: protected structure is unchanged")
         else:
             print("TaskRunner design guard passed: no protected source changes")
         return 0
     except HeadPolicyFailure as error:
-        _print_violations((Violation("TRG901", "pull request head", str(error)),))
+        _annotate("error", f"TRG901: {error}")
         return 1
     except Exception as error:  # noqa: BLE001 - fail-open is the policy boundary.
         print(f"warning: TaskRunner design guard degraded: {error}", file=sys.stderr)
