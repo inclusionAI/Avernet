@@ -22,6 +22,9 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     BotNotFoundError,
     BotOperationNotAllowedError,
 )
+from agentclaw.community.core.repository.protocols.bot.recycle import (
+    BotRecycleRepositoryProtocol,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.passport import PassportError, PassportPlugin
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
@@ -53,7 +56,7 @@ class ActivateBotService:
         self,
         bot_service: BotServiceProtocol,
         passport_plugin: PassportPlugin,
-        activation_control=None,
+        activation_control: BotRecycleRepositoryProtocol | None = None,
     ):
         self._bot_service = bot_service
         self._passport = passport_plugin
@@ -82,8 +85,11 @@ class ActivateBotService:
 
         validate_activation(bot, self._bot_service.is_teclaw_bot)
         status = bot.get("status")
+        claim_id: str | None = None
         if self._activation_control is not None:
-            status, claimed = self._activation_control.claim_activation(bot_id, owner_id)
+            status, claimed, claim_id = self._activation_control.claim_activation(
+                bot_id, owner_id
+            )
             if not claimed:
                 return BotLifecycleResult(bot_id=bot_id, owner_id=owner_id, status=status, changed=False)
             # The atomic claim, not the earlier service read, owns admission.
@@ -121,12 +127,12 @@ class ActivateBotService:
         try:
             thread = threading.Thread(
                 target=bind_current_avernet_tenant(self._reactivate_async),
-                args=(bot_id, owner_id, owner_name or owner_id),
+                args=(bot_id, owner_id, owner_name or owner_id, claim_id),
                 daemon=True,
             )
             thread.start()
         except Exception:
-            self._rollback(bot_id, owner_id, freeze=False)
+            self._rollback(bot_id, owner_id, freeze=False, claim_id=claim_id)
             raise
         logger.info(
             "[activate] background reactivation dispatched bot_id=%s user_id=%s",
@@ -139,8 +145,50 @@ class ActivateBotService:
             changed=True,
         )
 
-    def _reactivate_async(self, bot_id: str, user_id: str, nick_name: str) -> None:
+    def _owns_live_claim(
+        self,
+        bot_id: str,
+        user_id: str,
+        claim_id: str | None,
+    ) -> bool:
+        if self._activation_control is None:
+            return True
+        if claim_id is None:
+            return False
+        return self._activation_control.verify_activation_claim(
+            bot_id, user_id, claim_id
+        )
+
+    def _begin_start_fenced(
+        self,
+        bot_id: str,
+        user_id: str,
+        claim_id: str | None,
+    ) -> bool:
+        if self._activation_control is None:
+            return True
+        if claim_id is None:
+            return False
+        return self._activation_control.begin_activation_start(
+            bot_id, user_id, claim_id
+        )
+
+    def _reactivate_async(
+        self,
+        bot_id: str,
+        user_id: str,
+        nick_name: str,
+        claim_id: str | None = None,
+    ) -> None:
         """Background task: unfreeze passport then start the bot."""
+        if not self._owns_live_claim(bot_id, user_id, claim_id):
+            logger.warning(
+                "[activate] claim superseded or expired before unfreeze "
+                "bot_id=%s user_id=%s",
+                bot_id, user_id,
+            )
+            return
+
         try:
             logger.info(
                 "[activate] passport unfreeze start bot_id=%s user_id=%s",
@@ -155,11 +203,30 @@ class ActivateBotService:
                 "[activate] passport unfreeze success bot_id=%s user_id=%s",
                 bot_id, user_id,
             )
+            if not self._owns_live_claim(bot_id, user_id, claim_id):
+                logger.warning(
+                    "[activate] claim superseded or expired after unfreeze "
+                    "bot_id=%s user_id=%s",
+                    bot_id, user_id,
+                )
+                return
+            if self._activation_control is not None:
+                try:
+                    self._activation_control.clear_passport_freeze_marker(
+                        bot_id, user_id
+                    )
+                except Exception:
+                    logger.warning(
+                        "[activate] failed to clear passport freeze marker "
+                        "bot_id=%s user_id=%s",
+                        bot_id,
+                        user_id,
+                    )
         except Exception as e:
             logger.error(
                 "[activate] passport unfreeze failed bot_id=%s: %s", bot_id, e
             )
-            self._rollback(bot_id, user_id, freeze=False)
+            self._rollback(bot_id, user_id, freeze=False, claim_id=claim_id)
             return
 
         try:
@@ -179,6 +246,13 @@ class ActivateBotService:
                 bot_id,
                 user_id,
             )
+            if not self._begin_start_fenced(bot_id, user_id, claim_id):
+                logger.warning(
+                    "[activate] claim superseded or expired before start_bot "
+                    "bot_id=%s user_id=%s",
+                    bot_id, user_id,
+                )
+                return
             # start_bot internally calls apply_device; on success sets status=ACTIVE.
             logger.info(
                 "[activate] start_bot start bot_id=%s user_id=%s nick_name=%s",
@@ -195,12 +269,24 @@ class ActivateBotService:
             logger.error(
                 "[activate] start_bot failed bot_id=%s: %s", bot_id, e
             )
-            self._rollback(bot_id, user_id, freeze=True)
+            self._rollback(bot_id, user_id, freeze=True, claim_id=claim_id)
 
-    def _rollback(self, bot_id, user_id, *, freeze):
+    def _rollback(
+        self,
+        bot_id: str,
+        user_id: str,
+        *,
+        freeze: bool,
+        claim_id: str | None = None,
+    ) -> None:
         from contextlib import nullcontext
         control = self._activation_control
-        guard = control.activation_rollback(bot_id, user_id) if control is not None else nullcontext(True)
+        if control is not None:
+            if claim_id is None:
+                return
+            guard = control.activation_rollback(bot_id, user_id, claim_id=claim_id)
+        else:
+            guard = nullcontext(True)
         with guard as allowed:
             if not allowed:
                 return

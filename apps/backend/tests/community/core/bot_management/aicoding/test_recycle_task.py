@@ -357,8 +357,9 @@ def test_activation_claim_supports_legacy_and_deduplicates(case):
     with case.db.orm_session() as session:
         row = session.query(BotModel).one()
         row.status, row.binding_id, row.device_id = "RECYCLED", None, None
-    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", True)
-    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", False)
+    status1, claimed1, claim_id1 = case.store.claim_activation("b1", "u1")
+    assert (status1, claimed1) == ("REACTIVATING", True) and claim_id1
+    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", False, None)
 
 
 def test_worker_disabled_refuses_to_accept(case):
@@ -407,7 +408,7 @@ def test_lost_finalizer_fails_task_without_changing_bot_or_repeating_freeze(case
     assert journal(bot)["phase"] == "FAILED" and bot["status"] == "ACTIVE"
     assert journal(bot)["error_code"] == "FINALIZATION_FAILED"
     case.passport.freeze_agent_passport.assert_not_called()
-    assert case.store.claim_activation("b1", "u1") == ("ACTIVE", False)
+    assert case.store.claim_activation("b1", "u1") == ("ACTIVE", False, None)
 
 
 def test_passport_failure_is_warning_not_failed_recycle(case):
@@ -426,7 +427,7 @@ def test_old_activation_rollback_cannot_freeze_a_new_binding(case):
     with case.db.orm_session() as session:
         row = session.query(BotModel).one()
         row.status = "REACTIVATING"  # but a replacement binding has been assigned
-    with case.store.activation_rollback("b1", "u1") as allowed:
+    with case.store.activation_rollback("b1", "u1", claim_id="stale-claim") as allowed:
         assert allowed is False
     assert case.store.read("b1", "u1")["status"] == "REACTIVATING"
 
@@ -448,7 +449,8 @@ def test_terminal_queue_with_stale_releasing_journal_is_not_reenqueued(case):
 def test_success_record_is_preserved_by_activation(case):
     _, payload = submit(case)
     case.handler.handle(payload)
-    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", True)
+    status, claimed, claim_id = case.store.claim_activation("b1", "u1")
+    assert (status, claimed) == ("REACTIVATING", True) and claim_id
     result = case.service.get_operation(
         bot_id="b1", owner_id="u1", operation_id=payload["operation_id"]
     )
@@ -713,8 +715,9 @@ def test_all_personal_engines_share_recycle_query_and_activation(case):
     assert isinstance(case.handler.handle(payload), Complete)
     public = case.service.get_operation(bot_id="b1", owner_id="u1", operation_id=result["operation_id"])
     assert public["phase"] == "SUCCEEDED" and public["bot_status"] == "RECYCLED"
-    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", True)
-    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", False)
+    status1, claimed1, claim_id1 = case.store.claim_activation("b1", "u1")
+    assert (status1, claimed1) == ("REACTIVATING", True) and claim_id1
+    assert case.store.claim_activation("b1", "u1") == ("REACTIVATING", False, None)
     assert isinstance(case.handler.handle(payload), Complete)
     case.runtime.submit_release.assert_called_once()
     with case.db.orm_session() as session:
