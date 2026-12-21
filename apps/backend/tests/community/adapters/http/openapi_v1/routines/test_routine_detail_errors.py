@@ -23,6 +23,15 @@ class FailingCronDetail:
     ("failure", "status"),
     [
         (DeviceAdapterEndpointNotFoundError('{"detail":"Task not found"}'), 404),
+        # The engine's delete-missing marker (engine/adapter cron router
+        # delete_task) also certifies the job is gone, so a GET that ever sees
+        # it classifies the same confirmed absence.
+        (
+            DeviceAdapterEndpointNotFoundError(
+                '{"detail":"Task not found or delete failed"}'
+            ),
+            404,
+        ),
         (DeviceAdapterEndpointNotFoundError('{"detail":"Not Found"}'), 502),
         (DeviceAdapterEndpointNotFoundError("Non-JSON upstream response"), 502),
         (DeviceAdapterHTTPStatusError(503, "Unavailable"), 502),
