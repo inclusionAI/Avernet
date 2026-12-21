@@ -269,10 +269,9 @@ def _assert_signed_owner(headers: list[bytes], *, audience: str) -> None:
     import jwt
 
     assert len(headers) == 1
-    token = headers[0].decode()
-    assert token != "forged-by-caller"
+    assert headers[0] != b"forged-by-caller"
     decoded = jwt.decode(
-        token, _TEST_KEY, algorithms=["HS256"], audience=audience, issuer="gateway"
+        headers[0], _TEST_KEY, algorithms=["HS256"], audience=audience, issuer="gateway"
     )
     assert decoded["principals"][0]["subject"]["id"] == "owner-1"
 
