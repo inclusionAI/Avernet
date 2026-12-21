@@ -254,10 +254,10 @@ def _seed_binding_service_bot_missing_stage_binding(world) -> None:
     ],
 )
 @pytest.mark.asyncio
-async def test_stage_publish_missing_returns_404_at_warning(
+async def test_stage_publish_missing_returns_404_at_error(
     world, async_client, caplog, stage, missing_wording
 ):
-    """Draft-only service bot stage misses return error_code=404 and log WARNING only."""
+    """Draft-only service bot specific-stage misses return error_code=404 and log ERROR."""
     _seed_binding_service_bot_draft_only(world)
 
     with caplog.at_level(logging.WARNING, logger="start"):
@@ -272,16 +272,25 @@ async def test_stage_publish_missing_returns_404_at_warning(
     assert body["error_code"] == 404
     assert missing_wording in body["message"], body["message"]
 
+    errors = [
+        r
+        for r in caplog.records
+        if r.levelno >= logging.ERROR
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and f"stage={stage}" in r.getMessage()
+        and missing_wording in r.getMessage()
+    ]
+    assert errors, (
+        f"Expected ERROR log for specific stage={stage} publish miss, "
+        f"got {[r.getMessage() for r in caplog.records]}"
+    )
     warnings = [
         r
         for r in caplog.records
         if r.levelno == logging.WARNING
-        and "[get_bot_stage_binding_info]" in r.getMessage()
-        and missing_wording in r.getMessage()
+        and "Publish not found" in r.getMessage()
     ]
-    assert warnings, f"Expected WARNING log for stage={stage}, got {[r.getMessage() for r in caplog.records]}"
-    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
-    assert not errors, f"Stage publish miss must not emit ERROR logs: {[r.getMessage() for r in errors]}"
+    assert not warnings, f"Specific stage miss must not emit WARNING logs: {[r.getMessage() for r in warnings]}"
 
 
 @pytest.mark.asyncio

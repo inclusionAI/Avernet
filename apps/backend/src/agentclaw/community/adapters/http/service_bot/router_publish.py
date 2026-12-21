@@ -304,7 +304,13 @@ async def get_bot_stage_binding_info(
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except PublishNotFoundError as e:
-        logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
+        # 仅“按全阶段探测”语义（stage=all）的缺失属于预期内试探，
+        # 可降级为 WARNING；调用方明确指定的具体 stage（online/verify 等）
+        # 缺失是真实错误，必须打 ERROR，避免被日志告警忽略。
+        if stage == "all":
+            logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
+        else:
+            logger.error(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except BotPublishServiceError as e:

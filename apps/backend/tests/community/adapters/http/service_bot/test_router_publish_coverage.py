@@ -161,6 +161,20 @@ async def test_get_bot_stage_binding_info_paths(caplog):
         )
     assert_error(resp, 404, "No validating publish found for service bot")
     assert any(
+        r.levelno == logging.ERROR
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and "stage=verify" in r.getMessage()
+        and "No validating publish found for service bot" in r.getMessage()
+        for r in caplog.records
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="start"):
+        resp = await router_publish.get_bot_stage_binding_info(
+            "bot", "owner-1", "all", publish_service=service,
+        )
+    assert_error(resp, 404, "No validating publish found for service bot")
+    assert any(
         r.levelno == logging.WARNING
         and "[get_bot_stage_binding_info]" in r.getMessage()
         and "No validating publish found for service bot" in r.getMessage()
