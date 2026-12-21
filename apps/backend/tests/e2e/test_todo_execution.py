@@ -434,7 +434,10 @@ def test_cancel_inflight_interaction_stops_todo(
     suite="backend-todo-usage-events",
     layer="service-api",
     state="draft",
-    covers=["POST /openapi/v1/collaboration/tasks/todos/user-action-events"],
+    covers=[
+        "POST /api/v1/collaboration/tasks/todos/user-action-events",
+        "POST /openapi/v1/collaboration/tasks/todos/user-action-events",
+    ],
     summary="Record one Todo user-action metrics event idempotently",
 )
 def test_todo_user_action_event_idempotency(
@@ -458,9 +461,10 @@ def test_todo_user_action_event_idempotency(
         "event_name": "todo_list_view",
         "space_id": sid,
     }
-    path = "/openapi/v1/collaboration/tasks/todos/user-action-events"
-    first = call("POST", path, body=body)
-    second = call("POST", path, body=body)
+    openapi_path = "/openapi/v1/collaboration/tasks/todos/user-action-events"
+    internal_path = "/api/v1/collaboration/tasks/todos/user-action-events"
+    first = call("POST", internal_path, body=body)
+    second = call("POST", openapi_path, body=body)
 
     e2e_recorder.expect(
         "created event",
