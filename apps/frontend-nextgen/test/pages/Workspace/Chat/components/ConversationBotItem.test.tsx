@@ -826,6 +826,43 @@ describe('ConversationBotItem 非运行中好友服务 Bot', () => {
   });
 });
 
+describe('ConversationBotItem 好友 Bot 详情解析失败(2026-12-21 统一判定补齐)', () => {
+  it('详情未解析好友 Bot:整行置灰禁用,悬停提示通用原因,不叠加按钮级 opacity-50', async () => {
+    const { onToggle } = renderBotItem({
+      section: 'friend',
+      expanded: true,
+      bot: { detailsResolved: false, chatable: false },
+    });
+    const row = document.querySelector('div[aria-disabled="true"]') as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(row).toHaveClass('opacity-60');
+    // 灰度统一:unavailable 行只走行级 opacity-60 单档,主按钮不再叠加 opacity-50。
+    const mainButton = screen.getByRole('button', { name: '测试 Bot' });
+    expect(mainButton).not.toHaveClass('opacity-50');
+    fireEvent.click(mainButton);
+    expect(onToggle).not.toHaveBeenCalled();
+    fireEvent.pointerMove(row, { pointerType: 'mouse' });
+    fireEvent.focusIn(row);
+    await waitFor(() =>
+      expect(screen.getByText('该 Bot 详情暂时无法获取，可能已下线或被删除，可刷新重试')).toBeInTheDocument(),
+    );
+  });
+
+  it('detailsResolved 缺省(undefined)不触发详情失败分支,行为保持可展开', () => {
+    const { onToggle } = renderBotItem({ section: 'friend', bot: { detailsResolved: undefined } });
+    fireEvent.click(screen.getByRole('button', { name: '测试 Bot' }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('div[aria-disabled="true"]')).toBeNull();
+  });
+
+  it('仅 chatable=false(无判定命中)的行维持按钮级 opacity-50 灰档与无提示不变', () => {
+    renderBotItem({ bot: { chatable: false } });
+    const mainButton = screen.getByRole('button', { name: '测试 Bot' });
+    expect(mainButton).toHaveClass('opacity-50');
+    expect(document.querySelector('div[aria-disabled="true"]')).toBeNull();
+  });
+});
+
 describe('ConversationBotItem「移除好友」入口(移除好友 PRD R6/R17)', () => {
   it('好友分组提供「移除好友」入口,点击透传该 Bot', () => {
     const onRemoveFriend = jest.fn();

@@ -147,7 +147,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
         className={cn(
           'flex h-auto min-h-10 min-w-0 flex-1 items-center justify-start gap-2 rounded-none px-0 py-0.5 text-left hover:bg-transparent',
           (!interactive || unavailable) && 'cursor-not-allowed',
-          !interactive && 'opacity-50',
+          // 灰度统一(2026-12-21):unavailable 行只走行级 opacity-60 单档,不再叠加按钮级 opacity-50。
+          !interactive && !unavailable && 'opacity-50',
         )}
       >
         {/* 头像 24px(2026-10-26 回退 #2990 紧凑单行形态):槽位保持 36px 不动 →

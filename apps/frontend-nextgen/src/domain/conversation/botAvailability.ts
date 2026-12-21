@@ -11,14 +11,20 @@ export const BOT_UNAVAILABLE_REASONS: Record<string, string> = {
   RELEASED: '该 Bot 已回收，暂时无法发起会话',
 };
 
+/** 详情解析失败(metadata 查询异常或未知 Bot)的通用原因;合并覆盖两类失败来源,不区分细分场景。 */
+export const BOT_UNAVAILABLE_DETAIL_REASON =
+  '该 Bot 详情暂时无法获取，可能已下线或被删除，可刷新重试';
+
 /** resolveBotUnavailable 只依赖的结构面；ChatBotView 等视图天然满足，避免 domain 反向依赖 services。 */
 export interface ConversationAvailabilityBot {
   status?: string;
   botType?: string;
   onlineAvailable?: boolean | null;
+  /** metadata 详情解析结果;仅失败兜底视图显式置 false,缺省(undefined)视为已解析。 */
+  detailsResolved?: boolean;
 }
 
-/** 好友服务 Bot 无 online 发布时优先提示；其他情况按 Bot 生命周期判定（缺省状态视为可用）。 */
+/** 好友服务 Bot 无 online 发布时优先提示;详情解析失败次之;其他情况按 Bot 生命周期判定（缺省状态视为可用）。 */
 export function resolveBotUnavailable(
   bot: ConversationAvailabilityBot,
   section: ConversationBotSection,
@@ -26,8 +32,10 @@ export function resolveBotUnavailable(
   const reason =
     section === 'friend' && bot.botType === 'service' && bot.onlineAvailable === false
       ? '该服务 Bot 尚未处于正式运行状态'
-      : bot.status
-        ? BOT_UNAVAILABLE_REASONS[bot.status.toUpperCase()] ?? null
-        : null;
+      : bot.detailsResolved === false
+        ? BOT_UNAVAILABLE_DETAIL_REASON
+        : bot.status
+          ? BOT_UNAVAILABLE_REASONS[bot.status.toUpperCase()] ?? null
+          : null;
   return { reason, unavailable: reason !== null };
 }

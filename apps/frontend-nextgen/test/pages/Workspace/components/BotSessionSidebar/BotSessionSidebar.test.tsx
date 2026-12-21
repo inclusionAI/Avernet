@@ -920,3 +920,136 @@ describe('BotSessionSidebar', () => {
     expect(screen.queryByRole('button', { name: 'AgentCoding Bot 请前往 Bot 管理使用' })).not.toBeInTheDocument();
   });
 });
+
+describe('BotSessionSidebar 好友 Bot 不可用统一判定(2026-12-21 对话菜单对齐)', () => {
+  const renderWithFriendBots = (friendBots: ChatBotView[], onToggleBotExpanded: () => void) => {
+    render(
+      <BotSessionSidebar
+        chatBots={[]}
+        friendBots={friendBots}
+        isMyBotsLoading={false}
+        isFriendBotsLoading={false}
+        expandedBotSectionKey={{}}
+        expandedBotIds={{}}
+        sessionsByBotId={{}}
+        isSessionsLoading={false}
+        selectedBotSessionId={null}
+        onToggleBotExpanded={onToggleBotExpanded}
+        onSelectSession={noop}
+        onCreateSession={noop}
+        onDeleteSession={noopBool}
+        onRenameSession={noopBool}
+        onClearSessionContext={noopBool}
+        onToggleFavorite={noopBool}
+        onLoadFavorites={noopAsync}
+        onOpenPublicBots={noop}
+      />,
+    );
+  };
+
+  it('详情解析失败的好友 Bot:行禁用点击拦截,悬停提示通用原因', async () => {
+    const onToggleBotExpanded = jest.fn();
+    renderWithFriendBots(
+      [
+        {
+          botId: 'friend-missing:900003',
+          realBotId: 'friend-missing',
+          ownerId: '900003',
+          displayName: '详情失败好友Bot',
+          online: false,
+          chatable: false,
+          detailsResolved: false,
+          isFriendBot: true,
+        },
+      ],
+      onToggleBotExpanded,
+    );
+    const row = screen.getByRole('button', { name: '不可用 Bot' });
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(row);
+    expect(onToggleBotExpanded).not.toHaveBeenCalled();
+    expect(screen.getByText('状态异常')).toBeInTheDocument();
+    await userEvent.setup().hover(screen.getByText('详情失败好友Bot'));
+    expect(
+      await screen.findByText('该 Bot 详情暂时无法获取，可能已下线或被删除，可刷新重试'),
+    ).toBeInTheDocument();
+  });
+
+  it('无 online 发布的好友服务 Bot:行禁用,悬停提示正式运行状态', async () => {
+    const onToggleBotExpanded = jest.fn();
+    renderWithFriendBots(
+      [
+        {
+          botId: 'friend-service:900003',
+          realBotId: 'friend-service',
+          ownerId: '900003',
+          displayName: '好友服务Bot',
+          online: false,
+          chatable: false,
+          botType: 'service',
+          onlineAvailable: false,
+          isFriendBot: true,
+        },
+      ],
+      onToggleBotExpanded,
+    );
+    const row = screen.getByRole('button', { name: '不可用 Bot' });
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(row);
+    expect(onToggleBotExpanded).not.toHaveBeenCalled();
+    await userEvent.setup().hover(screen.getByText('好友服务Bot'));
+    expect(await screen.findByText('该服务 Bot 尚未处于正式运行状态')).toBeInTheDocument();
+  });
+
+  it('FAILED 好友 Bot:整行禁用(2026-12-21 新对齐),悬停提示生命周期原因', async () => {
+    const onToggleBotExpanded = jest.fn();
+    renderWithFriendBots(
+      [
+        {
+          botId: 'friend-failed:900003',
+          realBotId: 'friend-failed',
+          ownerId: '900003',
+          displayName: '失败好友Bot',
+          online: false,
+          chatable: true,
+          status: 'FAILED',
+          isFriendBot: true,
+        },
+      ],
+      onToggleBotExpanded,
+    );
+    // chatable=true 但生命周期异常:统一判定接管后整行禁用,不再是可点行。
+    const row = screen.getByRole('button', { name: '不可用 Bot' });
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(row);
+    expect(onToggleBotExpanded).not.toHaveBeenCalled();
+    await userEvent.setup().hover(screen.getByText('失败好友Bot'));
+    expect(
+      await screen.findByText('该 Bot 因创建或运行异常暂时无法使用；可在 Bot 管理中尝试运维恢复'),
+    ).toBeInTheDocument();
+  });
+
+  it('可用好友 Bot 行为不变:悬停仍显示名称,点击触发展开', async () => {
+    const onToggleBotExpanded = jest.fn();
+    renderWithFriendBots(
+      [
+        {
+          botId: 'friend-ok:900003',
+          realBotId: 'friend-ok',
+          ownerId: '900003',
+          displayName: '健康好友Bot',
+          online: true,
+          chatable: true,
+          isFriendBot: true,
+        },
+      ],
+      onToggleBotExpanded,
+    );
+    const row = screen.getByRole('button', { name: '健康好友Bot' });
+    fireEvent.click(row);
+    expect(onToggleBotExpanded).toHaveBeenCalledWith('friend-ok:900003', 'friend');
+    await userEvent.setup().hover(screen.getByText('健康好友Bot'));
+    // 悬停后行内名称与 tooltip 文案同文本,按 tooltip 角色断言避免双匹配。
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('健康好友Bot');
+  });
+});
