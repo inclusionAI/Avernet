@@ -24,12 +24,9 @@ from ..product_profile_service.snapshot_codec import load
 
 def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]:
     # Inherited CREATE sessions are pending continuations, not delivered runs.
-    bound = {
-        stage.id: stage
-        for stage in stages
-        if stage.session_id and stage.status != S.CREATE.value
-    }
-    if not bound:
+    stages = {stage.id: stage for stage in stages if stage.status != S.CREATE.value}
+    bound = {stage.id: stage for stage in stages.values() if stage.session_id}
+    if not stages:
         return {}
     events = (
         session.query(ContextCollabEventModel)
@@ -45,7 +42,7 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
                     "product_runtime.stage.carried",
                 )
             ),
-            ContextCollabEventModel.collet_stage_rollout_id.in_(bound),
+            ContextCollabEventModel.collet_stage_rollout_id.in_(stages),
         )
         .order_by(ContextCollabEventModel.id.asc())
         .all()
@@ -53,9 +50,20 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
     result: dict[int, SessionRoute] = {}
     revisions: dict[int, int] = {}
     for event in events:
-        stage = bound[event.collet_stage_rollout_id]
-        payload = load(event.payload)
+        stage = stages[event.collet_stage_rollout_id]
         kind = event.event_kind.rsplit(".", 1)[-1]
+        if not stage.session_id and kind != "carried":
+            continue
+        payload = load(event.payload)
+        carried = kind == "carried" and not stage.session_id
+        if carried and (
+            stage.status != S.ACCEPTANCE_SUCCEED.value
+            or stage.assignee_type
+            or stage.assignee_uuid
+            or type(payload) is not dict
+            or payload.get("assignee_type") != "bot"
+        ):
+            raise Invalid("carried audit disagrees with the persisted stage")
         if (
             any(
                 getattr(event, axis) != axes[axis] for axis in ("avernet_tenant", "env")
@@ -67,12 +75,15 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             not in ("product-runtime-stage-audit@1", "product-runtime-stage-audit@2")
             or type(payload.get("stage_rollout_id")) is not int
             or payload.get("stage_rollout_id") != stage.id
-            or payload.get("session_id") != stage.session_id
+            or (not carried and payload.get("session_id") != stage.session_id)
             or type(payload.get("revision")) is not int
         ):
             raise Invalid("dispatch audit disagrees with the persisted stage")
-        if kind == "resumed" and payload["schema"] != "product-runtime-stage-audit@2":
-            raise Invalid("resume audit lacks the actual provider route")
+        if (
+            kind in {"resumed", "carried"}
+            and payload["schema"] != "product-runtime-stage-audit@2"
+        ):
+            raise Invalid("resume/carry audit lacks the actual provider route")
         if (
             payload["schema"] == "product-runtime-stage-audit@2"
             and not {"route", "run_id"} <= payload.keys()
@@ -100,8 +111,9 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             )
         if (
             route.provider != "openapi_bot"
-            or route.session_id != stage.session_id
-            or route.bot_id != stage.assignee_uuid
+            or route.session_id != payload.get("session_id")
+            or route.bot_id
+            != (payload.get("assignee_uuid") if carried else stage.assignee_uuid)
             or route.lifecycle_stage != "online"
             or route.run_id != run_id
         ):
@@ -134,7 +146,7 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
                 raise Conflict("stage has conflicting provider route identities")
         result[stage.id] = route
         revisions[stage.id] = payload["revision"]
-    if result.keys() != bound.keys():
+    if not bound.keys() <= result.keys():
         raise Invalid("bound stage has no dispatch audit")
     return result
 

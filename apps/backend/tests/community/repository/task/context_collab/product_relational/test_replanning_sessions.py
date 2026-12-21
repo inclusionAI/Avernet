@@ -558,11 +558,16 @@ async def test_successor_carries_accepted_do_nothing_stage_with_artifacts(runtim
         "acceptances",
         "artifacts",
         "error_msg",
-        "assignee_type",
-        "assignee_uuid",
-        "session_id",
     ):
         assert successor[column] == predecessor[column], column
+    assert (
+        successor["session_id"]
+        == successor["assignee_type"]
+        == successor["assignee_uuid"]
+        == ""
+    )
+    assert current.rollout.stages[0].session_id == predecessor["session_id"]
+    assert current.rollout.stages[0].assignee_uuid == predecessor["assignee_uuid"]
     assert "设计产物内容" in successor["artifacts"]
     dispatched = dispatched_stage_ids(h, current.current_rollout_id)
     # The carried design never goes back to the Bot; the build does.
@@ -669,3 +674,176 @@ async def test_uncarryable_do_nothing_stage_is_not_carried(runtime):
     assert fresh["status"] == S.RUNNING.value
     assert fresh["id"] in dispatched
     assert stage_columns(h, old.rollout_id, "z_design")["status"] == S.RUNNING.value
+
+
+@pytest.mark.asyncio
+async def test_cascade_keeps_explicit_downstream_requirement_in_actual_send(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[0])
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        plan(h)
+        payload = h.bot.get_run.return_value["result"]["content"]
+        payload["stages"][0].update(action="RE_DO", adjustment="重新计算设计")
+        payload["stages"][1]["adjustment"] = "增加CSV导出能力"
+        await h.service.interactive(
+            old.rollout_id, "preserve-business-change", "重算设计，同时增加CSV导出能力"
+        )
+        current = h.adapter.get_collet(h.collet.id).current()
+        decisions = load(current.content)["stage_adjustments"]
+        assert decisions[1] == {
+            "stage": "a_build",
+            "type": "RE_DO",
+            "adjustment": "增加CSV导出能力",
+        }
+        await accept(h, current.stages[0])
+        call = h.bot.send_message.await_args.kwargs
+        assert "Stage a_build：本阶段重做要求：\n增加CSV导出能力" in call["message"]
+        assert "session_id" not in call["metadata"]
+        assert "重算设计，同时增加CSV导出能力" not in call["message"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("carry_count", [1, 2])
+async def test_carry_history_is_readable_and_advanceable_by_legacy_reader(
+    runtime, monkeypatch, carry_count
+):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence import (
+        product_relational_repository as storage,
+    )
+    from tests.community.repository.task.context_collab.legacy_product_route_reader import (
+        read_provider_routes as legacy_routes,
+    )
+
+    h = runtime
+    with actor_context_scope(h.owner):
+        initial = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, initial.stages[0])
+        for index in range(carry_count):
+            old = h.adapter.get_collet(h.collet.id).current()
+            await accept(h, old.stages[1])
+            carry_plan(h)
+            await h.service.interactive(
+                old.rollout_id, f"compat-carry-{index}", "仅优化构建"
+            )
+        current = h.adapter.get_collet(h.collet.id).current()
+        carried = current.stages[0]
+        assert carried.session_id == initial.stages[0].session_id
+        assert carried.assignee_uuid == initial.stages[0].assignee_uuid
+        assert h.adapter.get_current_collet(h.collet.id).rollout == current
+        with monkeypatch.context() as legacy:
+            legacy.setattr(storage, "read_provider_routes", legacy_routes)
+            restored = h.adapter.get_collet(h.collet.id)
+            legacy_stage = restored.current().stages[0]
+            record = next(
+                r for r in restored.records if r.stage_id == carried.stage_rollout_id
+            )
+            # Old versions see accepted evidence with no new execution binding,
+            # not an unknown dispatch that would block the whole workflow.
+            assert legacy_stage.status is S.ACCEPTANCE_SUCCEED
+            assert (
+                legacy_stage.session_id
+                == legacy_stage.assignee_type
+                == legacy_stage.assignee_uuid
+                == ""
+            )
+            assert record.dispatch_state == "pending" and record.route is None
+            await h.driver.advance(h.collet.id, h.owner)
+            assert (
+                h.adapter.get_collet(h.collet.id).current().stages[1].status
+                is S.RUN_FINISHED
+            )
+        restored = h.adapter.get_collet(h.collet.id).current()
+        assert restored.stages[0].session_id == carried.session_id
+    raw = stage_columns(h, current.rollout_id, "z_design")
+    assert raw["session_id"] == raw["assignee_type"] == raw["assignee_uuid"] == ""
+    assert raw["id"] not in dispatched_stage_ids(h, current.rollout_id)
+
+
+@pytest.mark.asyncio
+async def test_optimize_after_repeated_carry_recovers_the_original_session(
+    runtime, monkeypatch
+):
+    from agentclaw.community.core.task.context_collab.l6_products.persistence import (
+        product_relational_repository as storage,
+    )
+    from tests.community.repository.task.context_collab.legacy_product_route_reader import (
+        read_provider_routes as legacy_routes,
+    )
+
+    h = runtime
+    with actor_context_scope(h.owner):
+        initial = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, initial.stages[0])
+        for index in range(2):
+            old = h.adapter.get_collet(h.collet.id).current()
+            await accept(h, old.stages[1])
+            carry_plan(h)
+            await h.service.interactive(
+                old.rollout_id, f"repeat-carry-{index}", "仅优化构建"
+            )
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        plan(h)
+        fail_only_worker_send(h)
+        with pytest.raises(TimeoutError):
+            await h.service.interactive(
+                old.rollout_id, "optimize-carried", "现在优化设计"
+            )
+        reserved = h.adapter.get_collet(h.collet.id)
+        stage = reserved.current().stages[0]
+        record = next(
+            r for r in reserved.records if r.stage_id == stage.stage_rollout_id
+        )
+        assert record.continuation.session_id == initial.stages[0].session_id
+        assert (
+            stage_columns(h, reserved.current_rollout_id, "z_design")["session_id"]
+            == ""
+        )
+        with monkeypatch.context() as legacy:
+            legacy.setattr(storage, "read_provider_routes", legacy_routes)
+            assert (
+                h.adapter.get_collet(h.collet.id).current_rollout_id
+                == reserved.current_rollout_id
+            )
+        h.bot.send_message.side_effect = h.bot._send_message
+        await h.driver.advance(h.collet.id, h.owner, retry_unknown_delivery=True)
+        call = h.bot.send_message.await_args.kwargs
+        assert call["metadata"]["session_id"] == initial.stages[0].session_id
+        assert "Stage z_design：本阶段调整优化要求：\n只修改设计部分" in call["message"]
+        with monkeypatch.context() as legacy:
+            legacy.setattr(storage, "read_provider_routes", legacy_routes)
+            assert (
+                h.adapter.get_collet(h.collet.id).current().stages[0].status
+                is S.RUNNING
+            )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["session_id", "bot_id"])
+async def test_carried_route_must_match_its_audited_identity(runtime, field):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[0])
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        carry_plan(h)
+        await h.service.interactive(old.rollout_id, "bad-carry-audit", "仅优化构建")
+        with h.db.orm_session() as session:
+            event = (
+                session.query(EventRow)
+                .filter_by(event_kind="product_runtime.stage.carried")
+                .one()
+            )
+            payload = load(event.payload)
+            payload["route"][field] = "unrelated-provider-identity"
+            from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+                canonical,
+            )
+
+            event.payload = canonical(payload)
+        with pytest.raises(Invalid, match="route disagrees"):
+            h.adapter.get_collet(h.collet.id)

@@ -118,9 +118,10 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   execution key. `get_current_collet` is the focused query used by
   `query_collet_rollout(..., all_rollout=False)`: in one transaction it selects
   the persisted current rollout and only its stages, checks G1 read access, then returns the revision,
-  stop fact and `CurrentColletView`. It intentionally does not reconstruct
-  `RuntimeSnapshot` records or provider routes; those integrity paths remain
-  behind `get_collet`. Dispatch audits store the actual provider
+  stop fact and `CurrentColletView`. It does not reconstruct `RuntimeSnapshot`
+  records or ordinary dispatch routes; those integrity paths remain behind
+  `get_collet`. Only carry audits for current unbound rows are decoded to keep
+  inherited identity projections consistent with the complete read. Dispatch audits store the actual provider
   `run_id` and complete
   `route` alongside the session in `product-runtime-stage-audit@2`. Missing or
   malformed new-format routes fail closed, rather than falling back to the Collet
@@ -132,11 +133,17 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   their original same-owner interpretation; dispatches without a provider ID
   retain the original stage-derived run identity. A successor rollout that carries
   an `ACCEPTANCE_SUCCEED` DO_NOTHING stage copies the predecessor row's status,
-  evidence, assignee and session and appends a private
-  `product_runtime.stage.carried` audit binding the predecessor's validated route
-  to the new row instead of any dispatch audit; the Bot never receives a send for
-  a carried stage, and the successor-created Event records the carried names under
-  `carried_stages`.
+  evidence and input. For a predecessor with a validated provider route, the new
+  row leaves assignee/session columns empty and appends a private
+  `product_runtime.stage.carried` audit retaining that complete original identity.
+  This is not a dispatch: the Bot receives no send, old readers see accepted
+  evidence without an unknown/bound run, and current readers project the inherited
+  assignee/session from the audit. Ordinary saves keep those stored columns empty
+  and never synthesize dispatch Events. Repeated carries and later OPTIMIZE
+  continuations resolve the same original route. The successor-created Event
+  records carried names under `carried_stages`. Earlier bound-format carry audits
+  remain readable but are not silently rewritten; existing experimental rows in
+  that format need explicit normalization before pre-carry rollback.
   Requirement-clarification results reuse `RolloutExecutionPort` to resume the
   frozen original Session. The returned same-Session/new-run route is committed
   with the clarification close and Stage `REVIEWING → RUNNING` transition as a
@@ -298,16 +305,18 @@ control/route facts merely because the business graph has been inserted.
    predecessor rows/receipts. This avoids exponential JSON escaping at hundreds
    of rollouts without changing old rows or the envelope shape. For `OPTIMIZE`,
    corresponding predecessor sessions are inherited at Stage creation, except
-   explicit per-Stage `RE_DO` and stages without a prior session. A CREATE Stage's
+   explicit per-Stage `RE_DO` and stages without a prior session. An inherited
+   route from a carried predecessor remains audit-backed, not a stored binding on
+   the undispatched Stage. A CREATE Stage's
    inherited session is a validated pending continuation target, not the new
    run's route. Empty assignee means pending; a reserved assignee means unknown
    delivery. Only route attachment changes it to RUNNING and appends a dispatch
    audit. Reconstruction follows real predecessor Stage identities and verifies
    original worker ownership; retry keeps the frozen text, same inherited session
    and new Stage-derived business correlation key. Explicit resends still get
-   new provider run IDs and require prior-delivery reconciliation. `RE_DO` retains fresh sessions. Every workflow Stage
-   still reruns with fresh evidence; this does not introduce selective reuse or
-   new control columns. See [worker message semantics](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
+   new provider run IDs and require prior-delivery reconciliation. `RE_DO` retains
+   fresh sessions. Accepted unaffected DO_NOTHING evidence is carried; only the
+   other Stages rerun with fresh evidence, without new control columns. See [worker message semantics](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 5. Cross-context feedback UUID arbitration, durable MultiRollout budget/deadline
    control beyond successor count, target MySQL/OceanBase migration and locking
    validation, and live provider integration remain explicit external boundaries.

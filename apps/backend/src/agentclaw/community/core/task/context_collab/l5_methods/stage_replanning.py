@@ -86,6 +86,8 @@ def parse_replanning_result(
             "replanning decision must cover every existing stage exactly once"
         )
     stages = tuple(by_name[spec.name] for spec in snapshot.specs)
+    for stage in stages:
+        _validate_adjustment(stage.type, stage.adjustment)
     require_shutdown_request(action, stages, feedback=feedback)
     if action in {A.OPTIMIZE, A.RE_DO}:
         stages, _repairs = repair_stage_cascade(snapshot, stages)
@@ -205,7 +207,9 @@ def repair_stage_cascade(
         if target is stage.type:
             continue
         cause = "carry_unavailable" if floor is not stage.type else "cascade"
-        replaced[name] = StageAdjustment(name, target, _CASCADE_TEXT[target])
+        # Escalate execution strength, not the requested business change.
+        adjustment = stage.adjustment or _CASCADE_TEXT[target]
+        replaced[name] = StageAdjustment(name, target, adjustment)
         repairs.append(CascadeRepair(name, stage.type, target, cause))
         logger.info(
             "CONTEXT_COLLAB， product.interactive.cascade_repaired"
