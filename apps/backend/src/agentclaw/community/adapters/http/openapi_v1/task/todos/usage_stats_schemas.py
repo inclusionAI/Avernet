@@ -7,6 +7,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.task.todos.usage_stats_models import (
     DEFAULT_USAGE_DIMENSIONS,
     MAX_USAGE_CLIENT_EVENT_ID_LENGTH,
@@ -16,6 +17,7 @@ from agentclaw.community.core.task.todos.usage_stats_models import (
     TodoUsageEventRecord,
     TodoUsageQueryResult,
     TodoUsageStat,
+    canonicalize_usage_dimensions,
 )
 
 
@@ -50,10 +52,12 @@ def parse_usage_dimensions(raw: str | None) -> tuple[TodoUsageDimension, ...]:
         dimension = _DIMENSION_ALIASES.get(key)
         if dimension is None:
             allowed = ", ".join(sorted(_DIMENSION_ALIASES))
-            raise ValueError(f"unknown group_by dimension {token!r}; allowed: {allowed}")
+            raise ValidationError(
+                f"unknown group_by dimension {token!r}; allowed: {allowed}"
+            )
         if dimension not in dimensions:
             dimensions.append(dimension)
-    return tuple(dimensions)
+    return canonicalize_usage_dimensions(dimensions)
 
 
 class RecordTodoUsageEventRequest(BaseModel):

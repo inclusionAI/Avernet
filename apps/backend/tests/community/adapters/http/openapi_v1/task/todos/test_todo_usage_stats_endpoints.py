@@ -13,6 +13,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.usage_stats_schemas
     RecordTodoUsageEventRequest,
     parse_usage_dimensions,
 )
+from agentclaw.community.core.errors import ValidationError
 from agentclaw.community.core.task.todos.usage_stats_models import (
     TodoUsageAction,
     TodoUsageDimension,
@@ -68,11 +69,11 @@ def test_parse_usage_dimensions_supports_aliases_and_module_summary():
     assert parse_usage_dimensions("") == ()
     assert parse_usage_dimensions("date, space_id,todo,action_type") == (
         TodoUsageDimension.DATE,
+        TodoUsageDimension.ACTION,
         TodoUsageDimension.SPACE,
         TodoUsageDimension.TODO,
-        TodoUsageDimension.ACTION,
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValidationError):
         parse_usage_dimensions("user")
 
 

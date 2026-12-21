@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 import jwt
@@ -19,6 +19,9 @@ from agentclaw.community.api.task.todo_artifact_service import (
 )
 from agentclaw.community.api.task.todo_source_service import (
     TodoSourceServiceProtocol,
+)
+from agentclaw.community.api.task.todo_usage_stats_service import (
+    TodoUsageStatsServiceProtocol,
 )
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.repository.protocols.task.todos import (
@@ -62,6 +65,12 @@ from agentclaw.community.core.task.todos.source_models import (
     TodoSourceSnapshot,
 )
 from agentclaw.community.core.task.todos.stage_models import TodoStageRecord
+from agentclaw.community.core.task.todos.usage_stats_models import (
+    TodoUsageAction,
+    TodoUsageEventRecord,
+    TodoUsageQueryResult,
+    TodoUsageStat,
+)
 from agentclaw.community.core.task.todos.collaboration.protocol import (
     TodoCollaborationContextRequest,
     TodoCollaborationEventRequest,
@@ -1338,3 +1347,245 @@ def upload_todo_artifact_file_ok():
 )
 def upload_todo_artifact_file_requires_execution_id():
     """A file upload cannot be accepted without an execution generation."""
+
+
+class _FixedTodoUsageStats:
+    """Deterministic usage service for the endpoint coverage contract."""
+
+    def record_event(self, **kwargs: Any) -> TodoUsageEventRecord:
+        return TodoUsageEventRecord(
+            event_id="todouse_endpoint_1",
+            action=kwargs["action"],
+            space_id=kwargs["space_id"],
+            user_id=kwargs["user_id"],
+            event_date=date(2026, 12, 21),
+            todo_id=kwargs.get("todo_id"),
+        )
+
+    def query(self, **_kwargs: Any) -> TodoUsageQueryResult:
+        return TodoUsageQueryResult(
+            buckets=(
+                TodoUsageStat(
+                    pv=2,
+                    uv=1,
+                    event_date=date(2026, 12, 21),
+                    action=TodoUsageAction.LIST_VIEW,
+                ),
+            ),
+            total_pv=2,
+            total_uv=1,
+        )
+
+
+def _bind_usage_world(world) -> None:
+    _enable_public_auth(world)
+    world.injector.binder.bind(
+        TodoUsageStatsServiceProtocol,
+        to=_FixedTodoUsageStats(),
+        scope=singleton,
+    )
+
+
+_USAGE_EVENT_BODY = {
+    "action": "list_view",
+    "space_id": _SPACE_ID,
+    "client_event_id": "client_endpoint_1",
+}
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/collaboration/tasks/todos/usage-events",
+    scenario="record_list_view",
+    input=CaseInput(
+        query_params={"user_id": _USER_ID},
+        headers=_principal_headers(),
+        json_body=_USAGE_EVENT_BODY,
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectSuccess(
+        status=201,
+        json_contains={
+            "code": 201000,
+            "data": {
+                "event_id": "todouse_endpoint_1",
+                "action": "list_view",
+                "space_id": _SPACE_ID,
+            },
+        },
+    ),
+)
+def record_public_usage_event_ok():
+    """A verified Human records one explicit Todo usage action."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/openapi/v1/collaboration/tasks/todos/usage-events",
+    scenario="invalid_action",
+    input=CaseInput(
+        query_params={"user_id": _USER_ID},
+        headers=_principal_headers(),
+        json_body={"action": "unknown_action", "space_id": _SPACE_ID},
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectError(status=422),
+)
+def record_public_usage_event_invalid_action():
+    """Unknown usage actions are rejected at the public schema boundary."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/collaboration/tasks/todos/usage-stats",
+    scenario="grouped_stats",
+    input=CaseInput(
+        query_params={
+            "user_id": _USER_ID,
+            "date_from": "2026-12-21",
+            "date_to": "2026-12-21",
+            "group_by": "action,date",
+        },
+        headers=_principal_headers(),
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "group_by": ["date", "action"],
+                "totals": {"pv": 2, "uv": 1},
+                "buckets": [
+                    {
+                        "date": "2026-12-21",
+                        "action": "list_view",
+                        "pv": 2,
+                        "uv": 1,
+                    }
+                ],
+            },
+        },
+    ),
+)
+def get_public_usage_stats_ok():
+    """Out-of-order group_by is normalized and decoded into the right fields."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/openapi/v1/collaboration/tasks/todos/usage-stats",
+    scenario="invalid_group_by",
+    input=CaseInput(
+        query_params={
+            "user_id": _USER_ID,
+            "date_from": "2026-12-21",
+            "date_to": "2026-12-21",
+            "group_by": "user",
+        },
+        headers=_principal_headers(),
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectError(status=400),
+)
+def get_public_usage_stats_invalid_group_by():
+    """An unsupported group_by dimension is a 400 validation error, not a 500."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/api/v1/collaboration/tasks/todos/usage-events",
+    scenario="record_list_view",
+    input=CaseInput(
+        query_params={"user_id": _USER_ID},
+        headers={"x-user-id": _USER_ID},
+        json_body=_USAGE_EVENT_BODY,
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectSuccess(
+        status=201,
+        json_contains={
+            "code": 201000,
+            "data": {
+                "event_id": "todouse_endpoint_1",
+                "action": "list_view",
+                "space_id": _SPACE_ID,
+            },
+        },
+    ),
+)
+def record_internal_usage_event_ok():
+    """The authenticated browser mirror records the same usage action."""
+
+
+@endpoint_test(
+    method="POST",
+    path="/api/v1/collaboration/tasks/todos/usage-events",
+    scenario="invalid_action",
+    input=CaseInput(
+        query_params={"user_id": _USER_ID},
+        headers={"x-user-id": _USER_ID},
+        json_body={"action": "unknown_action", "space_id": _SPACE_ID},
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectError(status=422),
+)
+def record_internal_usage_event_invalid_action():
+    """The browser mirror rejects an unknown usage action with 422."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/collaboration/tasks/todos/usage-stats",
+    scenario="grouped_stats",
+    input=CaseInput(
+        query_params={
+            "user_id": _USER_ID,
+            "date_from": "2026-12-21",
+            "date_to": "2026-12-21",
+            "group_by": "action,date",
+        },
+        headers={"x-user-id": _USER_ID},
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "code": 200000,
+            "data": {
+                "group_by": ["date", "action"],
+                "totals": {"pv": 2, "uv": 1},
+                "buckets": [
+                    {
+                        "date": "2026-12-21",
+                        "action": "list_view",
+                        "pv": 2,
+                        "uv": 1,
+                    }
+                ],
+            },
+        },
+    ),
+)
+def get_internal_usage_stats_ok():
+    """The browser mirror normalizes and decodes grouped usage stats."""
+
+
+@endpoint_test(
+    method="GET",
+    path="/api/v1/collaboration/tasks/todos/usage-stats",
+    scenario="invalid_group_by",
+    input=CaseInput(
+        query_params={
+            "user_id": _USER_ID,
+            "date_from": "2026-12-21",
+            "date_to": "2026-12-21",
+            "group_by": "user",
+        },
+        headers={"x-user-id": _USER_ID},
+    ),
+    seed=_bind_usage_world,
+    expect=ExpectError(status=400),
+)
+def get_internal_usage_stats_invalid_group_by():
+    """The browser mirror returns 400 for an unsupported group_by dimension."""

@@ -271,3 +271,55 @@ flowchart TD
   J --> K[GET usage-stats]
   K --> L[日期/行为/空间/待办/模块汇总 PV+UV]
 ```
+
+---
+
+## 10. CR 修复记录（stage 2867，node_2 返工）
+
+针对 review-report `task-art-be58396a33884162` 的两项阻断缺陷与端点评测缺口，本轮修复如下：
+
+### 10.1 聚合维度顺序错位
+
+- **根因**：`aggregate()` 按调用方传入的 `dimensions` 顺序构造 SQL 列，而 `_stat_from_row()` 按固定 `date→action→space→todo` 顺序解码；`group_by=action,date` 会把 `action_type` 填进日期字段并抛 500，`group_by=space,date` 会字段互换后触发响应校验 500。
+- **修复**：在 `usage_stats_models.py` 新增唯一规范顺序 `USAGE_DIMENSION_ORDER` 与 `canonicalize_usage_dimensions()`；service、repository 与 schema parser 统一先规范化，再按同一顺序构造 SQL 列与解码结果行。HTTP 响应 `group_by` 也回显规范化后的顺序。
+- **回归测试**：`test_todo_usage_stats_repository.py::test_aggregate_decodes_out_of_order_dimensions_correctly` 覆盖 `(ACTION, DATE)` 与 `(SPACE, DATE)`，断言日期、行为、空间字段位置全部正确。
+
+### 10.2 非法 group_by 返回 500
+
+- **根因**：`parse_usage_dimensions()` 抛 plain `ValueError`，没有进入域错误映射。
+- **修复**：改为抛 `agentclaw.community.core.errors.ValidationError`，由 `@envelope_errors` 的域错误映射稳定返回 400 与明确错误信息（`unknown group_by dimension ...`）。
+- **回归测试**：公开 / 内部两套 `usage-stats` 的 error endpoint case 均以 `group_by=user` 断言 HTTP 400。
+
+### 10.3 4 个新端点的 happy + error endpoint case
+
+在 `apps/backend/tests/community/endpoints/test_todo_workbench.py` 补齐：
+
+| 前缀 | 端点 | happy | error |
+| --- | --- | --- | --- |
+| `/openapi/v1` | `POST …/usage-events` | 201 + 事件回显 | 非法 action → 422 |
+| `/openapi/v1` | `GET …/usage-stats` | 200 + `group_by=action,date` 规范化结果 | 非法 group_by → 400 |
+| `/api/v1` | `POST …/usage-events` | 201 + 事件回显 | 非法 action → 422 |
+| `/api/v1` | `GET …/usage-stats` | 200 + 规范化分组结果 | 非法 group_by → 400 |
+
+### 10.4 本轮验证记录
+
+```text
+# 新增仓储/服务/路由单测（含乱序维度回归）
+11 passed, exit 0
+
+# 端点框架 usage 用例
+18 passed, exit 0
+
+# Todo 相关端点回归（/api/v1 + /openapi/v1）
+162 passed, exit 0
+
+# Backend unit tests 的端点覆盖门禁
+tests/community/framework/test_coverage_gate.py
+17 passed, exit 0
+
+# 代码风格
+ruff check <changed backend files>
+All checks passed
+```
+
+CI 的 `Backend unit tests`、`Singlebox coverage` 以 PR 最新 HEAD 的平台结果为准；本记录只陈述本地已取得的退出码，不替代平台门禁。

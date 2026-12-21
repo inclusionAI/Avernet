@@ -20,6 +20,7 @@ from agentclaw.community.core.task.todos.usage_stats_models import (
     TodoUsageQuery,
     TodoUsageQueryResult,
     TodoUsageStat,
+    canonicalize_usage_dimensions,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
@@ -115,7 +116,9 @@ class TodoUsageStatsRepository(TodoUsageStatsRepositoryProtocol):
                 return existing.to_record()
 
     def aggregate(self, *, query: TodoUsageQuery) -> TodoUsageQueryResult:
-        dimensions = tuple(dict.fromkeys(query.dimensions))
+        # Canonical order is the single contract shared with _stat_from_row:
+        # SQL columns and row decoding must never depend on caller argument order.
+        dimensions = canonicalize_usage_dimensions(query.dimensions)
         columns = [_DIMENSION_COLUMNS[dimension] for dimension in dimensions]
         pv_column = func.count(TodoUsageEventModel.id)
         uv_column = func.count(func.distinct(TodoUsageEventModel.user_id))

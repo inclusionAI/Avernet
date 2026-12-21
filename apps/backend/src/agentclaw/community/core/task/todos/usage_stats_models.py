@@ -65,6 +65,27 @@ DEFAULT_USAGE_DIMENSIONS: tuple[TodoUsageDimension, ...] = (
     TodoUsageDimension.ACTION,
 )
 
+# One canonical order shared by SQL column construction, row decoding and the
+# HTTP response. Callers may submit dimensions in any order; normalizing here
+# keeps every layer aligned instead of relying on incidental argument order.
+USAGE_DIMENSION_ORDER: tuple[TodoUsageDimension, ...] = (
+    TodoUsageDimension.DATE,
+    TodoUsageDimension.ACTION,
+    TodoUsageDimension.SPACE,
+    TodoUsageDimension.TODO,
+)
+
+
+def canonicalize_usage_dimensions(
+    dimensions: tuple[TodoUsageDimension, ...] | list[TodoUsageDimension] | set[TodoUsageDimension],
+) -> tuple[TodoUsageDimension, ...]:
+    """Return the requested dimensions in the fixed date→action→space→todo order."""
+
+    requested = set(dimensions)
+    return tuple(
+        dimension for dimension in USAGE_DIMENSION_ORDER if dimension in requested
+    )
+
 
 @dataclass(frozen=True)
 class TodoUsageEventRecord:
@@ -134,6 +155,7 @@ __all__ = [
     "MAX_USAGE_QUERY_SPAN_DAYS",
     "MAX_USAGE_TODO_ID_LENGTH",
     "MAX_USAGE_USER_ID_LENGTH",
+    "USAGE_DIMENSION_ORDER",
     "TodoUsageAction",
     "TodoUsageDimension",
     "TodoUsageEventRecord",
@@ -142,4 +164,5 @@ __all__ = [
     "TodoUsageQueryResult",
     "TodoUsageStat",
     "business_today",
+    "canonicalize_usage_dimensions",
 ]

@@ -26,6 +26,7 @@ from agentclaw.community.core.task.todos.usage_stats_models import (
     TodoUsageQuery,
     TodoUsageQueryResult,
     business_today,
+    canonicalize_usage_dimensions,
 )
 from agentclaw.community.core.task.todos.usage_stats_service_protocol import (
     TodoUsageStatsServiceProtocol,
@@ -103,8 +104,8 @@ class TodoUsageStatsService(TodoUsageStatsServiceProtocol):
             raise ValidationError(
                 f"usage query span must be at most {MAX_USAGE_QUERY_SPAN_DAYS} days"
             )
-        normalized_dimensions = tuple(
-            dict.fromkeys(TodoUsageDimension(dimension) for dimension in dimensions)
+        normalized_dimensions = canonicalize_usage_dimensions(
+            tuple(TodoUsageDimension(dimension) for dimension in dimensions)
         )
         normalized_action = TodoUsageAction(action) if action is not None else None
         normalized_todo_id = self._normalize_todo_id(todo_id)

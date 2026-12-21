@@ -204,3 +204,54 @@ def test_aggregate_supports_filters_and_module_summary(db):
     )
     assert module.total_pv == 4
     assert module.total_uv == 3
+
+
+def test_aggregate_decodes_out_of_order_dimensions_correctly(db):
+    repo = TodoUsageStatsRepository(db)
+    repo.add_event(
+        event=_event(
+            event_id="e1",
+            action=TodoUsageAction.LIST_VIEW,
+            user_id="user_1",
+            space_id=7,
+        )
+    )
+    repo.add_event(
+        event=_event(
+            event_id="e2",
+            action=TodoUsageAction.DETAIL_VIEW,
+            user_id="user_2",
+            space_id=8,
+            todo_id="todo_b",
+        )
+    )
+
+    action_then_date = repo.aggregate(
+        query=TodoUsageQuery(
+            date_from=DAY,
+            date_to=DAY,
+            dimensions=(TodoUsageDimension.ACTION, TodoUsageDimension.DATE),
+        )
+    )
+    assert {
+        (bucket.event_date, bucket.action, bucket.pv, bucket.uv)
+        for bucket in action_then_date.buckets
+    } == {
+        (DAY, TodoUsageAction.LIST_VIEW, 1, 1),
+        (DAY, TodoUsageAction.DETAIL_VIEW, 1, 1),
+    }
+
+    space_then_date = repo.aggregate(
+        query=TodoUsageQuery(
+            date_from=DAY,
+            date_to=DAY,
+            dimensions=(TodoUsageDimension.SPACE, TodoUsageDimension.DATE),
+        )
+    )
+    assert {
+        (bucket.event_date, bucket.space_id, bucket.pv, bucket.uv)
+        for bucket in space_then_date.buckets
+    } == {
+        (DAY, 7, 1, 1),
+        (DAY, 8, 1, 1),
+    }
