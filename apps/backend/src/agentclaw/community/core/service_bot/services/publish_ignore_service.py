@@ -186,8 +186,12 @@ class PublishIgnoreService:
             raise PublishIgnoreError("no_current_instances")
         return runtime_binding, targets, bot
 
-    async def symlinks(self, query, version, operator_id, *, is_admin):
+    async def symlinks(self, query, version, operator_id, *, is_admin, progress=None):
         binding, targets, bot = await self._resolve_targets(query, operator_id, is_admin)
+        # A precheck can time out before gather returns. Keep its completed
+        # slots visible to the caller without intercepting cancellation.
+        if progress is not None:
+            progress.extend({"status": "pending"} for _ in targets)
         if not self.publishes:
             raise PublishIgnoreError("artifact_unavailable")
         publication = await asyncio.to_thread(
@@ -204,10 +208,16 @@ class PublishIgnoreService:
         if root / str(version) / engine != Path(ext["build_target_path"]):
             raise PublishIgnoreError("artifact_mismatch")
         paths, cli_paths = await asyncio.to_thread(_artifact_paths, root, version, engine)
-        results = [
-            await self.runtime.symlinks(binding, target, query, operator_id, engine, paths, cli_paths)
-            for target in targets
-        ]
+        slots = asyncio.Semaphore(2)
+
+        async def scan(index, target):
+            async with slots:
+                row = await self.runtime.symlinks(binding, target, query, operator_id, engine, paths, cli_paths)
+                if progress is not None:
+                    progress[index] = row
+                return row
+
+        results = await asyncio.gather(*(scan(i, target) for i, target in enumerate(targets)))
         success = all(result["status"] == "success" for result in results)
         logger.info("publish_symlinks.checked request_id=%s version=%s targets=%d paths=%d success=%s",
                     query.request_id, version, len(targets), len(paths), success)
