@@ -236,6 +236,7 @@ override the deployment's orchestrator budgets.
 | `answer_judge_max_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 means no retry, not "no judge") |
 | `answer_judge_retry_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt) |
 | `bot_chat_timeout_seconds` | (0, 3600] | Deadline for one engine chat round trip |
+| `agent_failure_policy` | `fail_run` \| `continue` | What one subagent's terminal failure does to the run (default `fail_run`) |
 
 **The answer judge and its retry.** A bot agent's answer is graded before it is
 accepted, unless the run sets `answer_judge_enabled: false` — then the first
@@ -247,6 +248,25 @@ before a retry once `answer_judge_max_retries` is spent *or* the attempt's deadl
 (`per_attempt_timeout_seconds`) has passed; either ends the agent's turn as a
 failure whose recorded error carries the judge's reason. A retry is a message,
 not a spawn, so it consumes no agent or decision budget — only wall time.
+
+**When one agent fails.** `agent_failure_policy` decides what a subagent's
+terminal failure does to the run that spawned it:
+
+- `fail_run` (**default**) — as soon as an awaited agent can never deliver a
+  result, the run fails with `termination_reason: error`, carrying that agent's
+  name, attempt count and error. The safe answer when the run's output is
+  meaningless unless every part of it is present.
+- `continue` — the dead agent is dropped from the wait and reported to the
+  orchestrator as `failed_agents` in its next prompt, together with its
+  objective and error. The run then finishes with the results it does have, or
+  re-dispatches the failed objective, whose dedup entry is retired with the
+  agent (a failed agent is not work in flight). Right for batch work — ten
+  computed items are worth more than a run that discards them because the
+  eleventh died — and the caller decides per submit.
+
+The policy is read from the run's own options, falling back to
+`agentswarm.executor.agent_failure_policy`; an unrecognised value never means
+`continue`, so a typo cannot widen a run's tolerance.
 
 Responses:
 
