@@ -28,6 +28,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum,
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
@@ -107,7 +110,10 @@ from agentclaw.community.core.task.todos.stage_outcome_protocol import (
 from agentclaw.community.log import get_logger
 
 _PRODUCT_SOURCE = "todo_product"
-_STOP_MESSAGE = "请停止当前待办执行。"
+# Delivered verbatim as interactive feedback by ``_deliver``, so this message
+# carries the explicit-stop consent grammar (see feedback_shutdown); the
+# product runtime evaluates it exactly like a human stop request.
+_STOP_MESSAGE = EXPLICIT_STOP_COMMAND
 _INTERACTION_TIMEOUT_SECONDS = 5 * 60
 _INTERACTION_WATCHDOG_SECONDS = 6 * 60
 

@@ -25,6 +25,9 @@ from agentclaw.community.core.task.todos.product_interaction_models import (
     build_stop_request_id,
     build_todo_stop_request_id,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -110,7 +113,7 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
         stop_interaction_id=build_stop_request_id(target_id),
         actor_id="human_1",
         actor_name=None,
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
     repeated = repository.request_cancel_and_create_stop(
@@ -119,7 +122,7 @@ def test_cancel_uses_one_deterministic_stop_request_and_is_idempotent(
         stop_interaction_id=build_stop_request_id(target_id),
         actor_id="human_1",
         actor_name=None,
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
 
@@ -159,7 +162,7 @@ def test_todo_stop_request_is_durable_idempotent_and_due(db, repository) -> None
         interaction_id=interaction_id,
         actor_id="owner_1",
         actor_name="Owner One",
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
     repeated = repository.get_or_create_todo_stop_request(
@@ -167,7 +170,7 @@ def test_todo_stop_request_is_durable_idempotent_and_due(db, repository) -> None
         interaction_id=interaction_id,
         actor_id="owner_1",
         actor_name="Owner One",
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
 
@@ -189,7 +192,7 @@ def test_todo_stop_request_is_not_expired_by_interaction_watchdog(db, repository
         interaction_id=interaction_id,
         actor_id="owner_1",
         actor_name="Owner One",
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
     now = datetime.now(timezone.utc) + timedelta(minutes=10)
@@ -498,7 +501,7 @@ def test_watchdog_includes_cancel_requested_target(db, repository) -> None:
         stop_interaction_id=stop_id,
         actor_id="human_1",
         actor_name=None,
-        message="请停止当前待办执行。",
+        message=EXPLICIT_STOP_COMMAND,
         product_collet_id=22,
     )
     repository.claim_interaction_execution(
