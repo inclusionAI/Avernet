@@ -46,11 +46,19 @@ entry:
   authorizes it through `validate_policy`, then asks the admission service. A
   confirmed rejection becomes the existing 429 + `Retry-After` envelope before
   the handler (and therefore before `BotRunner`) runs.
-- **Provider** — `plugins/message_rate_limiter/` ships `noop` (default,
-  unlimited) and `tbase`. `tbase` is a self-contained RESP client selected by
-  `plugins.message_rate_limiter`; endpoint and secret name are deployment
+- **Provider** — the community `plugins/message_rate_limiter/` ships only
+  `noop` (default, unlimited). The production `tbase` provider is an
+  **enterprise implementation in OCB**
+  (`apps/baas/src/secbaas/enterprise/plugins/message_rate_limiter/tbase/`),
+  registered as an extra selector option by
+  `register_plugin_option("message_rate_limiter_plugin", "tbase", ...)` in
+  OCB's `enterprise/bootstrap/_register.py`. This is the same seam as
+  `CachePlugin` (`cache_plugin`/`real` in OCB, SPI in Avernet); the community
+  build never imports enterprise code. Endpoint and secret name are deployment
   config, and the secret is resolved through the existing `SecretStorePlugin`.
   Command retries are disabled; a timeout is `ambiguous=True` and fails open.
+  The wire contract (`RATELIMITER <key> <burst> 1 PX <window>`, reply decode)
+  is pinned in OCB's `tbase/_protocol.py` and mirrors the OCB gateway provider.
 - **Config** — `message_rate_limit` is disabled by default and carries
   `namespace`, `default` and per-`bot_id` `overrides`; `message_rate_limit_tbase`
   carries connection parameters. Enabling the feature with `noop`, or without a
@@ -80,12 +88,19 @@ control plane is future work and must preserve this contract.
 
 - community: `src/secbaas/community/spi/message_rate_limiter/`
 - community: `src/secbaas/community/core/service/message_rate_limit/`
-- community: `src/secbaas/community/plugins/message_rate_limiter/{noop,tbase}/`
+- community: `src/secbaas/community/plugins/message_rate_limiter/noop/`
+- OCB: `apps/baas/src/secbaas/enterprise/plugins/message_rate_limiter/tbase/`
+- OCB: `apps/baas/src/secbaas/enterprise/bootstrap/_register.py`
+  (`register_plugin_option("message_rate_limiter_plugin", "tbase", ...)`)
+- OCB: `apps/baas/src/secbaas/enterprise/plugins/cache/real/_real_cache.py`
+  (the `CachePlugin` seam this provider mirrors)
 - community: `src/secbaas/community/adapters/web/routers/open_api/dependencies.py`
 - community: `src/secbaas/community/adapters/web/routers/open_api/message_router.py`
 - community: `src/secbaas/community/bootstrap/_message_rate_limit_configs.py`
 - OCB: `apps/gateway/src/gateway/enterprise/plugins/rate_limiter/tbase/_plugin.py`
   (the existing `RATELIMITER` mapping this provider mirrors)
 - community tests: `tests/unit/core/service/message_rate_limit/`,
-  `tests/unit/plugins/message_rate_limiter/`,
+  `tests/unit/plugins/message_rate_limiter/test_noop.py`,
   `tests/unit/adapters/web/open_api/test_message_rate_limit_wiring.py`
+- OCB tests: `apps/baas/tests/unit/plugins/message_rate_limiter/`,
+  `apps/baas/tests/unit/bootstrap/test_register.py`
