@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
@@ -12,9 +13,8 @@ from agentclaw.community.adapters.http.openapi_v1.responses import mapped_error_
 from agentclaw.community.api.cron_relay_service import CronRelayServiceProtocol
 from agentclaw.community.core.cron.errors import CronApiTimeoutError, CronRelayError
 from agentclaw.community.core.cron.services.cron_relay import CronRelayService
-from agentclaw.community.plugin_api.device_adapter_transport import (
-    DeviceAdapterEndpointNotFoundError,
-    DeviceAdapterHTTPStatusError,
+from agentclaw.community.plugins.community.device_adapter_transport import (
+    CommunityDeviceAdapterTransport,
 )
 from tests.community.endpoints.test_openapi_skill_sets import (
     _BOT_ID,
@@ -98,7 +98,12 @@ def test_public_patch_exercises_real_cron_device_state_check(
         service._forward_runtime_target_request.assert_awaited_once()
 
 
-def _make_wired_cron_service(transport_exc: Exception) -> CronRelayService:
+def _make_wired_cron_service(
+    *,
+    status_code: int,
+    payload: object,
+    path: str = "/api/cron/t1/runs",
+) -> CronRelayService:
     bots = MagicMock()
     bots.get_bot.return_value = {
         "bot_id": _BOT_ID,
@@ -111,8 +116,18 @@ def _make_wired_cron_service(transport_exc: Exception) -> CronRelayService:
     devices.get_device.return_value = {"status": "ACTIVE"}
     resolver = MagicMock()
     resolver.resolve_for_bot.return_value = MagicMock(conn_info={"binding_id": 1})
-    transport = MagicMock()
-    transport.invoke = AsyncMock(side_effect=transport_exc)
+    baas = MagicMock()
+    response = httpx.Response(
+        status_code,
+        json=payload,
+        request=httpx.Request("GET", f"https://proxy.example{path}"),
+    )
+    baas.invoke_http.side_effect = httpx.HTTPStatusError(
+        f"HTTP {status_code}",
+        request=response.request,
+        response=response,
+    )
+    transport = CommunityDeviceAdapterTransport(baas)
     return CronRelayService(
         bot_repository=MagicMock(),
         bot_provider=bots,
@@ -131,10 +146,8 @@ def test_public_routine_runs_maps_adapter_504_to_http_504(
 ):
     _seed_inactive(world)
     service = _make_wired_cron_service(
-        DeviceAdapterHTTPStatusError(
-            504,
-            '{"detail":"Cron history request timed out"}',
-        )
+        status_code=504,
+        payload={"detail": "Cron history request timed out"},
     )
     world.injector.binder.bind(CronRelayServiceProtocol, to=service, scope=None)
     client = TestClient(app_with_testing_modules, raise_server_exceptions=False)
@@ -156,7 +169,8 @@ def test_public_routine_runs_keeps_non_504_adapter_errors_as_502(
 ):
     _seed_inactive(world)
     service = _make_wired_cron_service(
-        DeviceAdapterHTTPStatusError(upstream_status, "upstream error")
+        status_code=upstream_status,
+        payload={"detail": "upstream error"},
     )
     world.injector.binder.bind(CronRelayServiceProtocol, to=service, scope=None)
     client = TestClient(app_with_testing_modules, raise_server_exceptions=False)
@@ -176,7 +190,9 @@ def test_public_routine_detail_preserves_404_not_found(
 ):
     _seed_inactive(world)
     service = _make_wired_cron_service(
-        DeviceAdapterEndpointNotFoundError('{"detail":"Task not found"}')
+        status_code=404,
+        payload={"detail": "Task not found"},
+        path="/api/cron/t1",
     )
     world.injector.binder.bind(CronRelayServiceProtocol, to=service, scope=None)
     client = TestClient(app_with_testing_modules, raise_server_exceptions=False)

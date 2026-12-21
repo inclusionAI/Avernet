@@ -16,9 +16,6 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
 )
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.device_adapter_transport import (
-    DeviceAdapterHTTPStatusError,
-)
 
 logger = get_logger()
 
@@ -494,10 +491,6 @@ class CronRuntimeTargetMixin:
             )
         except TimeoutError as e:
             raise CronApiTimeoutError(path, timeout) from e
-        except DeviceAdapterHTTPStatusError as e:
-            if e.status_code == 504:
-                raise CronApiTimeoutError(path, timeout) from e
-            raise
 
     async def _forward_runtime_target_request(
         self,
