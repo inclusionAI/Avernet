@@ -1,6 +1,7 @@
 /** @jest-environment jsdom */
 
 import TaskEscortFlowConfig from '@/components/BotWorkshop/TaskEscortFlowConfig';
+import WorkflowDagView from '@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView';
 import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
 import { BackendRequestError, backendRequest } from '@/services/backendApi/httpClient';
 import { useExternalAuthStore } from '@/stores/externalAuthStore';
@@ -14,7 +15,7 @@ jest.mock('@/services/backendApi/httpClient', () => ({
   ...jest.requireActual('@/services/backendApi/httpClient'),
   backendRequest: jest.fn(),
 }));
-jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView', () => () => null);
+jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView', () => jest.fn(() => null));
 
 const mockedUseTaskEscortFlowConfig = useTaskEscortFlowConfig as jest.MockedFunction<typeof useTaskEscortFlowConfig>;
 
@@ -24,13 +25,14 @@ beforeEach(() => {
   useIdentityStore.getState().reset();
   useExternalAuthStore.getState().reset();
   jest.mocked(backendRequest).mockReset();
+  jest.mocked(WorkflowDagView).mockClear();
   HTMLElement.prototype.hasPointerCapture = jest.fn(() => false);
   HTMLElement.prototype.setPointerCapture = jest.fn();
   HTMLElement.prototype.releasePointerCapture = jest.fn();
   HTMLElement.prototype.scrollIntoView = jest.fn();
 });
 
-test('executable workflows feed both the binding cards and selector without changing DAG saves', async () => {
+test('executable workflows feed both binding cards and the selector with a read-only definition preview', async () => {
   const request = jest.mocked(backendRequest);
   const dag = '/openapi/v1/harnessflow/api/workflows';
   const workflowId = 'risk-processor';
@@ -48,7 +50,7 @@ test('executable workflows feed both the binding cards and selector without chan
     }
     if (path === `${binding}/permissions` || path === `${binding}/releases`)
       throw new BackendRequestError('denied', { apiPath: path, status: 403 });
-    if (path === `${dag}/${workflowId}` || path === `${dag}/save`) return spec;
+    if (path === `${dag}/${workflowId}`) return spec;
     throw new Error(`Unexpected request: ${path}`);
   });
   mockedUseTaskEscortFlowConfig.mockImplementation(
@@ -71,9 +73,14 @@ test('executable workflows feed both the binding cards and selector without chan
   expect(screen.queryByRole('button', { name: '从 YAML 创建工作流' })).not.toBeInTheDocument();
   picker.focus();
   await user.keyboard('{ArrowDown}{Enter}');
-  await user.click(await screen.findByRole('button', { name: 'YAML' }));
+  const yaml = await screen.findByRole('button', { name: 'YAML' });
+  const dagProps = jest.mocked(WorkflowDagView).mock.lastCall?.[0];
+  expect(dagProps).toMatchObject({ spec });
+  expect(dagProps).not.toHaveProperty('onNodeClick');
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
+  await user.click(yaml);
   expect(screen.getByText(/id: risk-processor/)).toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: '保存' }));
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   expect(request.mock.calls).toEqual([
     [executable, expect.objectContaining({
       method: 'GET', injectUserId: false,
@@ -81,7 +88,6 @@ test('executable workflows feed both the binding cards and selector without chan
     })],
     [`${binding}/permissions`, expect.objectContaining({ method: 'GET', params: { botRef: 'bot-1:owner-1' } })],
     [`${dag}/${workflowId}`, { method: 'GET' }],
-    [`${dag}/save`, { method: 'POST', data: { workflowId, spec, ...scope } }],
   ]);
 });
 
@@ -178,7 +184,7 @@ test('an authorized empty list explains why no workflows appear', async () => {
   expect(request.mock.calls.map(([path]) => path)).toEqual(['/api/workflows/executable']);
 });
 
-test('read-only Bot details allow inspection, not binding changes or DAG saves', async () => {
+test('only editable Bot details allow binding changes, while the definition is always read-only', async () => {
   const workflowId = 'risk';
   const request = jest.mocked(backendRequest);
   request.mockImplementation(async (path) =>
@@ -211,20 +217,18 @@ test('read-only Bot details allow inspection, not binding changes or DAG saves',
   const { rerender } = render(<TaskEscortFlowConfig {...props} editable />);
   expect(await screen.findByText(/此工作流从未发布/)).toBeInTheDocument();
   expect(screen.getByRole('switch')).toBeEnabled();
-  expect(screen.getByRole('button', { name: '保存' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   rerender(<TaskEscortFlowConfig {...props} editable={false} />);
   expect(await screen.findByText('已启用 1 / 1 个流程')).toBeInTheDocument();
   expect(screen.getByRole('switch')).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'YAML' }));
   expect(screen.getByText(/id: risk/)).toBeInTheDocument();
-  const save = screen.getByRole('button', { name: '保存' });
-  expect(save).toBeDisabled();
-  fireEvent.click(save);
+  expect(screen.queryByRole('button', { name: '保存' })).not.toBeInTheDocument();
   expect(state.saveSpec).not.toHaveBeenCalled();
   expect(request.mock.calls.every(([, options]) => options?.method === 'GET')).toBe(true);
 });
 
-test('selects a workflow without a binding and shows its existing YAML editor view', async () => {
+test('selects a workflow without a binding and shows its YAML preview', async () => {
   const workflows = [{ workflowId: 'risk-processor', title: '风险处理器', packId: null, updatedAt: 1 }];
   const spec = { id: 'risk-processor', title: '风险处理器', version: 'draft-7', nodes: [] };
   const request = jest.mocked(backendRequest);
