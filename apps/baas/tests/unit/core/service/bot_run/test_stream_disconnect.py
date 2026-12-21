@@ -18,6 +18,9 @@ from secbaas.community.core.service.bot_run._baas_service import (
     BaasBotService,
     BaasBotServiceConfig,
 )
+from secbaas.community.core.service.bot_run._stream_disconnect import (
+    should_abort_on_disconnect,
+)
 from secbaas.community.core.service.bot_run._task_message_dispatcher import (
     TaskMessageDispatcher,
 )
@@ -27,7 +30,14 @@ from .test_worker import db as db
 from .test_worker import repo as repo
 
 
-def _stream(repo, service, run_id="run", locks=None):
+def _stream(
+    repo,
+    service,
+    run_id="run",
+    locks=None,
+    system_config_service=None,
+    engine_type="openclaw",
+):
     repo.insert_run(
         run_id=run_id,
         bot_id="bot",
@@ -35,12 +45,17 @@ def _stream(repo, service, run_id="run", locks=None):
         message_long="hello",
         metadata={"session_id": "shared"},
     )
-    return TaskMessageDispatcher(repo, lock_service=locks).dispatch_send_stream(
+    binding = MagicMock(engine_type=engine_type)
+    return TaskMessageDispatcher(
+        repo,
+        lock_service=locks,
+        system_config_service=system_config_service,
+    ).dispatch_send_stream(
         bot_service=service,
         run_id=run_id,
         session_id="shared",
         message="hello",
-        binding_info=MagicMock(),
+        binding_info=binding,
         timeout=30,
     )
 
@@ -301,3 +316,192 @@ async def test_cancel_after_send_before_first_frame(repo, caplog):
         "[stream_disconnect.abort_stream] run_id=run abort_sent=True" in m
         for m in infos
     ), caplog.text
+
+
+def _fake_config_service(values: dict[str, str | Exception]):
+    def _get(key: str):
+        val = values.get(key)
+        if isinstance(val, Exception):
+            raise val
+        if val is None:
+            return None
+        return SimpleNamespace(conf_value=val)
+
+    return SimpleNamespace(get_config=_get)
+
+
+def test_should_abort_on_disconnect_config_resolution():
+    assert should_abort_on_disconnect(None, "openclaw") is True
+
+    cfg = _fake_config_service(
+        {
+            "bot_run.stream_disconnect_abort_enabled.openclaw": "false",
+            "bot_run.stream_disconnect_abort_enabled.default": "true",
+        }
+    )
+    assert should_abort_on_disconnect(cfg, "openclaw") is False
+    assert should_abort_on_disconnect(cfg, "teclaw") is True
+
+    cfg_default_off = _fake_config_service(
+        {
+            "bot_run.stream_disconnect_abort_enabled.teclaw": "TRUE",
+            "bot_run.stream_disconnect_abort_enabled.default": "False",
+        }
+    )
+    assert should_abort_on_disconnect(cfg_default_off, "openclaw") is False
+    assert should_abort_on_disconnect(cfg_default_off, "teclaw") is True
+    assert should_abort_on_disconnect(cfg_default_off, None) is False
+
+    cfg_fallback = _fake_config_service(
+        {
+            "bot_run.stream_disconnect_abort_enabled.openclaw": RuntimeError("db down"),
+            "bot_run.stream_disconnect_abort_enabled.hermes": "invalid",
+            "bot_run.stream_disconnect_abort_enabled.default": "false",
+        }
+    )
+    assert should_abort_on_disconnect(cfg_fallback, "openclaw") is False
+    assert should_abort_on_disconnect(cfg_fallback, "hermes") is False
+
+
+async def test_disconnect_abort_disabled_skips_abort_and_marks_failed(repo, caplog):
+    cfg = _fake_config_service(
+        {"bot_run.stream_disconnect_abort_enabled.openclaw": "false"}
+    )
+    service = _service()
+    stream = _stream(
+        repo,
+        service,
+        run_id="run-disabled",
+        system_config_service=cfg,
+        engine_type="openclaw",
+    )
+    with caplog.at_level(logging.INFO, logger="core-bot-run"):
+        assert (await anext(stream)).type == "delta"
+        await stream.aclose()
+
+    service.abort.assert_not_awaited()
+    run = repo.get_by_run_id("run-disabled")
+    assert run.status == "FAILED"
+    assert run.error == "stream interrupted"
+    assert not (run.result_extra or {}).get("abort_dispatched")
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any(
+        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+        "run_id=run-disabled session_id=shared reason=GeneratorExit "
+        "started=True terminal=False handled=False chunks=1 abort_enabled=False" in m
+        for m in infos
+    ), caplog.text
+
+
+async def test_disconnect_abort_disabled_skips_inline_heartbeat_abort(repo, caplog):
+    cfg = _fake_config_service(
+        {"bot_run.stream_disconnect_abort_enabled.openclaw": "false"}
+    )
+    transport = MagicMock(is_connected=True)
+    client = AsyncChatClient(transport=transport)
+
+    async def send(**kwargs):
+        client._sessions["shared"].stream_queue.put_nowait(
+            StreamChunk(type="delta", content="hi")
+        )
+        return {"ok": True}
+
+    transport.send = AsyncMock(side_effect=send)
+    transport.abort = AsyncMock()
+    service = BaasBotService(
+        config=BaasBotServiceConfig(),
+        client_pool=MagicMock(get=AsyncMock(return_value=client)),
+        wss_resolver=MagicMock(
+            dispatch_bot_ws_conn_info=AsyncMock(return_value=MagicMock())
+        ),
+        session_service=MagicMock(),
+        engine_adapter_registry=MagicMock(),
+        eval_consistency_check=MagicMock(),
+    )
+    converter = MagicMock()
+    converter.convert.return_value.to_sse.return_value = "data"
+    heartbeat = with_sse_heartbeat(
+        convert_chunks_to_sse(
+            _stream(
+                repo,
+                service,
+                run_id="run-hb-off",
+                system_config_service=cfg,
+                engine_type="openclaw",
+            ),
+            converter,
+            "run-hb-off",
+        )
+    )
+    with caplog.at_level(logging.INFO, logger="core-bot-run"):
+        assert await asyncio.wait_for(anext(heartbeat), 2) == "data"
+        await asyncio.wait_for(heartbeat.aclose(), 2)
+
+    transport.abort.assert_not_awaited()
+    run = repo.get_by_run_id("run-hb-off")
+    assert run.status == "FAILED"
+    assert run.error == "stream interrupted"
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+    ]
+    assert any(
+        "run_id=run-hb-off session_id=shared reason=CancelledError "
+        "started=True terminal=False handled=False chunks=1 abort_enabled=False" in m
+        for m in infos
+    ), caplog.text
+
+
+async def test_disconnect_abort_disabled_preserves_terminal_and_concurrent_timeout(
+    repo,
+):
+    cfg = _fake_config_service(
+        {"bot_run.stream_disconnect_abort_enabled.openclaw": "false"}
+    )
+    # 1. Terminal frame delivered before immediate close stays COMPLETED
+    final_service = _service("final")
+    final_stream = _stream(
+        repo,
+        final_service,
+        run_id="run-final-off",
+        system_config_service=cfg,
+        engine_type="openclaw",
+    )
+    assert (await anext(final_stream)).type == "final"
+    await final_stream.aclose()
+    assert repo.get_by_run_id("run-final-off").status == "COMPLETED"
+    final_service.abort.assert_not_awaited()
+
+    # 2. Concurrent TIME_OUT before close is not overwritten by FAILED
+    delta_service = _service("delta")
+    delta_stream = _stream(
+        repo,
+        delta_service,
+        run_id="run-timeout-off",
+        system_config_service=cfg,
+        engine_type="openclaw",
+    )
+    await anext(delta_stream)
+    repo.update_timeout("run-timeout-off", "deadline")
+    await delta_stream.aclose()
+    assert repo.get_by_run_id("run-timeout-off").status == "TIME_OUT"
+    delta_service.abort.assert_not_awaited()
+
+    # 3. Other engine not disabled still aborts as before
+    other_service = _service("delta")
+    other_stream = _stream(
+        repo,
+        other_service,
+        run_id="run-teclaw-on",
+        system_config_service=cfg,
+        engine_type="teclaw",
+    )
+    await anext(other_stream)
+    await other_stream.aclose()
+    other_service.abort.assert_awaited_once()
+    assert repo.get_by_run_id("run-teclaw-on").status == "ABORTED"

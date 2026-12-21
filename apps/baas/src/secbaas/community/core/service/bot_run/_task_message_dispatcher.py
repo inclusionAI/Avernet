@@ -18,40 +18,28 @@ from typing import TYPE_CHECKING, Any
 
 from secbaas.community.api.bot_runtime import BotBindingInfo, BotChatContext
 from secbaas.community.api.sse import StreamChunk
-from secbaas.community.core.repository.bot_run import BotRunRepository
+from secbaas.community.core.repository.bot_run import (
+    TERMINAL_STATUSES,
+    BotRunRepository,
+)
 from secbaas.community.logger import get_logger
 
 from ._chat_errors import exception_ws_error_code
 from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
-from ._stream_disconnect import DirectStream, abort_stream
+from ._stream_disconnect import (
+    DirectStream,
+    abort_stream,
+    log_stream_cancelled,
+    should_abort_on_disconnect,
+)
 
 if TYPE_CHECKING:
+    from secbaas.community.api.config_manage import SystemConfigManageService
     from secbaas.community.core.service.distributed_lock import DistributedLockService
 
     from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
 
 logger = get_logger("core-bot-run")
-
-
-def _log_stream_cancelled(
-    run_id: str,
-    session_id: str,
-    exc: BaseException,
-    direct: DirectStream | None,
-    tracker: StreamRunOutcomeTracker,
-) -> None:
-    logger.info(
-        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
-        "run_id=%s session_id=%s reason=%s started=%s terminal=%s "
-        "handled=%s chunks=%d",
-        run_id,
-        session_id,
-        type(exc).__name__,
-        direct.started if direct is not None else False,
-        direct.terminal if direct is not None else False,
-        direct.handled if direct is not None else False,
-        tracker.chunk_count,
-    )
 
 
 class TaskMessageDispatcher:
@@ -67,10 +55,12 @@ class TaskMessageDispatcher:
         task_pool: TaskConcurrencyPool | None = None,
         post_run_callback_factories: dict[str, Any] | None = None,
         lock_service: DistributedLockService | None = None,
+        system_config_service: SystemConfigManageService | None = None,
     ):
         self._run_repository = run_repository
         self._task_pool = task_pool
         self._lock_service = lock_service
+        self._system_config_service = system_config_service
         self._callback_factories = post_run_callback_factories or {}
         self._tasks: dict[str, asyncio.Task[None]] = {}
 
@@ -181,18 +171,10 @@ class TaskMessageDispatcher:
             return
         tracker = StreamRunOutcomeTracker()
         extra = {"session_id": session_id}
-        direct = None
-
-        async def disconnect() -> None:
-            await abort_stream(
-                self._run_repository,
-                self._lock_service,
-                run_id,
-                lambda: bot_service.abort(
-                    session_id=session_id, binding_info=binding_info, context=context
-                ),
-            )
-
+        abort_on_disconnect = should_abort_on_disconnect(
+            self._system_config_service, binding_info.engine_type
+        )
+        direct: DirectStream | None = None
         try:
             stream = bot_service.send_message_stream(
                 session_id=session_id,
@@ -204,24 +186,87 @@ class TaskMessageDispatcher:
                 attachments=attachments,
                 session_pending=session_pending,
             )
-            direct = DirectStream(stream, disconnect)
-            async for chunk in direct:
+            if abort_on_disconnect:
+                direct = self._build_direct_stream(
+                    stream, bot_service, run_id, session_id, binding_info, context
+                )
+            async for chunk in direct if direct is not None else stream:
                 tracker.observe(chunk)
                 yield chunk
             tracker.finalize(self._run_repository, run_id, extra=extra)
         except (GeneratorExit, asyncio.CancelledError) as exc:
-            _log_stream_cancelled(run_id, session_id, exc, direct, tracker)
-            if direct is not None and direct.terminal:
-                tracker.finalize(self._run_repository, run_id, extra=extra)
-            elif direct is None or (not direct.started and not direct.handled):
-                # A waiting request does not own the session.
-                self._run_repository.update_aborted(run_id, "stream interrupted")
-            elif not direct.handled:
-                await direct.disconnect()
+            await self._handle_stream_cancelled(
+                run_id=run_id,
+                session_id=session_id,
+                exc=exc,
+                direct=direct,
+                tracker=tracker,
+                extra=extra,
+                abort_on_disconnect=abort_on_disconnect,
+            )
             raise
         except Exception as e:
             record_run_failure(self._run_repository, run_id, e)
             yield StreamChunk(type="error", content=str(e))
+
+    def _build_direct_stream(
+        self,
+        stream: AsyncIterator[StreamChunk],
+        bot_service: Any,
+        run_id: str,
+        session_id: str,
+        binding_info: BotBindingInfo,
+        context: BotChatContext | None,
+    ) -> DirectStream:
+        async def disconnect() -> None:
+            await abort_stream(
+                self._run_repository,
+                self._lock_service,
+                run_id,
+                lambda: bot_service.abort(
+                    session_id=session_id, binding_info=binding_info, context=context
+                ),
+            )
+
+        return DirectStream(stream, disconnect)
+
+    async def _handle_stream_cancelled(
+        self,
+        *,
+        run_id: str,
+        session_id: str,
+        exc: BaseException,
+        direct: DirectStream | None,
+        tracker: StreamRunOutcomeTracker,
+        extra: dict[str, Any],
+        abort_on_disconnect: bool,
+    ) -> None:
+        log_stream_cancelled(
+            run_id=run_id,
+            session_id=session_id,
+            exc=exc,
+            direct=direct,
+            chunk_count=tracker.chunk_count,
+            tracker_terminal=tracker.terminal,
+            abort_on_disconnect=abort_on_disconnect,
+        )
+        if not abort_on_disconnect:
+            if tracker.terminal:
+                tracker.finalize(self._run_repository, run_id, extra=extra)
+            else:
+                run = self._run_repository.get_by_run_id(run_id)
+                if run is None or run.status not in TERMINAL_STATUSES:
+                    self._run_repository.update_error(
+                        run_id=run_id, error="stream interrupted"
+                    )
+            return
+        if direct is not None and direct.terminal:
+            tracker.finalize(self._run_repository, run_id, extra=extra)
+        elif direct is None or (not direct.started and not direct.handled):
+            # A waiting request does not own the session.
+            self._run_repository.update_aborted(run_id, "stream interrupted")
+        elif not direct.handled:
+            await direct.disconnect()
 
     async def dispatch_inject(
         self,
