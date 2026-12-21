@@ -210,25 +210,28 @@
   /* 浏览器原生控件（滚动条、表单控件）跟随暗色主题。 */
   color-scheme: dark;
 
-  --background: 240 10% 3.9%;
-  --foreground: 0 0% 98%;
-  --card: 240 10% 3.9%;
-  --card-foreground: 0 0% 98%;
-  --popover: 240 10% 3.9%;
-  --popover-foreground: 0 0% 98%;
+  /* IDE 暗色阅读基线（VS Code Dark+ #d4d4d4 / GitHub Dark #c9d1d9）：正文不再用近白，
+     统一为带蓝灰色相的柔和灰。--foreground 215 15% 85% 在 --background 240 6% 9%
+     上对比度约 12.6:1，仍远高于 WCAG AA 4.5:1；纯黑底同步抬到 9% 降低底-文反差。 */
+  --background: 240 6% 9%;
+  --foreground: 215 15% 85%;
+  --card: 240 5% 11%;
+  --card-foreground: 215 15% 85%;
+  --popover: 240 5% 12%;
+  --popover-foreground: 215 15% 85%;
 
   --primary: 221.7 100% 62%; /* D2: #165dff 暗色提亮 L≈62 达 AA */
   --primary-foreground: 0 0% 98%; /* D2: 暗色品牌蓝底配白字 */
 
   --secondary: 240 3.7% 15.9%;
-  --secondary-foreground: 0 0% 98%;
+  --secondary-foreground: 215 12% 78%;
 
   --muted: 240 3.7% 15.9%;
   --muted-foreground: 240 5% 64.9%;
   --page-canvas: 240 3.7% 15.9%;
 
-  --accent: 240 3.7% 15.9%;
-  --accent-foreground: 0 0% 98%;
+  --accent: 240 4% 18%;
+  --accent-foreground: 215 12% 78%;
 
   --destructive: 0 72.2% 50.6%;
   --destructive-foreground: 0 0% 98%;
@@ -247,10 +250,15 @@
   --content-hint: 215 9% 45%;
   --content-icon: 240 5% 45%;
 
-  --border: 240 3.7% 15.9%;
-  --input: 240 3.7% 15.9%;
+  /* 边框/输入框对齐 GitHub Dark #30363d 档（约 19% 中性灰），对话/卡片不再出现亮白描边；
+     分割线略亮一阶保持可见。 */
+  --border: 240 4% 19%;
+  --input: 240 4% 19%;
   --ring: 221.7 100% 62%; /* D2: follow --primary */
-  --divider: 240 3.7% 20%; /* 分割线暗色态：较 --border 亮一阶保持可见 */
+  --divider: 240 4% 22%; /* 分割线暗色态：较 --border 亮一阶保持可见 */
+
+  /* 系统消息长文本详情：暗色下跟随柔和正文，亮色仍保持原 98% 白字（固定深灰底）。 */
+  --color-system-message-tooltip-foreground: hsl(var(--foreground));
 
   /* 业务蓝（admin 品牌蓝 / Button primary）暗色覆盖：亮色态值无自动暗色适配，
      这里补暗色值，使 var(--color-primary) 系在暗色下对比度不掉。

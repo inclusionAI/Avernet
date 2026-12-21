@@ -75,7 +75,7 @@ function DagNodeComponent({ id, data, selected }: DagNodeComponentProps) {
       )}
       style={{ borderColor: colors.border, backgroundColor: colors.bg }}
     >
-      <Handle type="target" position={Position.Top} className="!h-2 !w-2 !bg-muted-foreground !border-white" />
+      <Handle type="target" position={Position.Top} className="!h-2 !w-2 !bg-muted-foreground !border-background" />
       <div className="text-center">
         <div className="text-[11px] font-medium leading-tight" style={{ color: colors.text }}>
           {data.label}
@@ -87,7 +87,7 @@ function DagNodeComponent({ id, data, selected }: DagNodeComponentProps) {
           <div className="mt-0.5 truncate font-mono text-[8px] text-muted-foreground">{data.executorDetail}</div>
         )}
       </div>
-      <Handle type="source" position={Position.Bottom} className="!h-2 !w-2 !bg-muted-foreground !border-white" />
+      <Handle type="source" position={Position.Bottom} className="!h-2 !w-2 !bg-muted-foreground !border-background" />
     </Card>
   );
 }

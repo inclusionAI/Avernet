@@ -146,7 +146,7 @@ const TooltipContent = React.forwardRef<
           sideOffset={sideOffset}
           className={cn(
             // 观感基线见组件头注释；gap（sideOffset 6px）由下方 Arrow 完整桥接。
-            'tooltip-anim z-[var(--z-tooltip)] max-w-[250px] overflow-visible rounded-md bg-[var(--color-tooltip)] px-2 py-1.5 text-sm leading-normal [word-wrap:break-word] text-white',
+            'tooltip-anim z-[var(--z-tooltip)] max-w-[250px] overflow-visible rounded-md bg-[var(--color-tooltip)] px-2 py-1.5 text-sm leading-normal [word-wrap:break-word] text-white dark:text-foreground',
             // 层叠 drop-shadow 取自 antd dropShadowPopover 原值（colorBgSpotlight 深底
             // 上的阴影观感按 antd 的 filter 方案复刻，非 box-shadow）。
             '[filter:drop-shadow(0_6px_16px_rgba(0,0,0,0.08))_drop-shadow(0_3px_6px_rgba(0,0,0,0.12))_drop-shadow(0_9px_28px_rgba(0,0,0,0.05))]',
