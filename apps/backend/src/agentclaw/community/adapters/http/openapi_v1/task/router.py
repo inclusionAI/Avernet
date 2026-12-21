@@ -147,6 +147,8 @@ async def execute_task(
     """提交执行任务。task_id 服务端生成;持久化 task_info(PENDING)→ initialize_graph → on_execute 首帧。
 
     幂等:同 task_id 已建图(GraphAlreadyInitializedError)→ @envelope_errors 映射 409。"""
+    if getattr(body.execution_config, "orchestration_mode", None) == "context_collab":
+        raise HTTPException(403, "context collaboration requires authenticated internal Entry")
     logger.info(
         "[task_execute_openapi] request params=%s",
         task_info_request_params_to_dict(body),

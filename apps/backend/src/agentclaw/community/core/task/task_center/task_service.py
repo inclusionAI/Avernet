@@ -139,6 +139,7 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         ``None`` 跳过持久化,纯内核/单测路径)。``task_id_provider``:task_id 生成器(默认 uuid4)。``task_context_service``(可选,REQ-11):轨迹
         旁路采集的外部入口(spec 2026-09-18 重构);``None`` 时 ``_log_trajectory`` 静默 no-op(与 ``task_action_log`` 解耦,不读不写 action log)。"""
         self._graph = graph
+        self._collaboration_sync = None
         self._harness = harness
         self._harness_registry: HarnessLeaseCoordinator | None = None
         self._bcn = bcn
@@ -450,6 +451,12 @@ class TaskService(TaskServiceControlMixin, TaskServiceIntakeMixin, TaskServiceDe
         长编排(owner bot ``send_and_wait_async`` 分钟级 + dispatch 投递)异步进行,
         调用方经 ``get_task_dashboard`` 轮询观察推进。后台任务异常经 done_callback 记 log
         (不向调用方抛;图停在中间态由 harness 旁路巡检兜底复位)。"""
+        from .collab_entry import current_submission
+        submission = current_submission.get()
+        if submission is not None and submission.request is request:
+            return await submission.execute(self)
+        if request.execution_config.get("orchestration_mode") == "context_collab":
+            raise TaskStateError("authenticated Entry registration required")
         self._wire_semantic_dispatcher()
         intake_session_id = str(request.execution_config.get("intake_session_id") or "").strip()
         if intake_session_id:

@@ -37,6 +37,7 @@ from .candidate_scope import PRODUCT_COLLET_CANDIDATE_HOOK
 from ...g1_secure_govern.candidate_scope import snapshot_binding
 from .settings import CollaborationSettings
 from .state import RuntimeState
+from .observation import observe
 from ..persistence.product_relational_models import (
     ProductProfileRow,
     ColletRow,
@@ -60,6 +61,7 @@ def _json_list(value, field):
 class CollaborationStorage:
     def __init__(self, db: DatabasePlugin, authorization):
         self.db, self.authorization = db, authorization
+        self.on_commit = None
 
     @staticmethod
     def axes():
@@ -662,6 +664,7 @@ class CollaborationStorage:
             )
         session.flush()
         state.collet["revision"] = revision
+        observe(session, state, expected == 1, self.on_commit)
 
     def pending(self, limit, *, after_id=0):
         if type(limit) is not int or not 1 <= limit <= 100:
