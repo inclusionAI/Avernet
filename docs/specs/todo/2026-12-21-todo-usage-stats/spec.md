@@ -307,11 +307,14 @@ flowchart TD
 # 新增仓储/服务/路由单测（含乱序维度回归）
 11 passed, exit 0
 
-# 端点框架 usage 用例
-18 passed, exit 0
+# openapi_v1 适配层全量
+3263 passed, 2 skipped, exit 0
 
-# Todo 相关端点回归（/api/v1 + /openapi/v1）
-162 passed, exit 0
+# 端点框架 Todo 相关回归（/api/v1 + /openapi/v1）
+518 passed, 2410 deselected, exit 0
+
+# architecture 全量
+535 passed, exit 0
 
 # Backend unit tests 的端点覆盖门禁
 tests/community/framework/test_coverage_gate.py
@@ -321,5 +324,11 @@ tests/community/framework/test_coverage_gate.py
 ruff check <changed backend files>
 All checks passed
 ```
+
+### 10.5 路由抽取后的路径遮蔽缺陷（本轮复验发现并修复）
+
+- **根因**：为满足 `test_no_oversized_modules` 的 1000 行上限，把两个 usage 路由从 `task/todos/router.py` 抽到 `usage_stats_router.py` 后，新 router 在 `build_public_router()` / `internal_router.py` 中被排在主 Todo router **之后**。FastAPI 按注册顺序匹配，`/usage-stats` 命中先注册的 `/todos/{todo_id}`，端点用例表现为 404（`Todo usage-stats not found`）而非预期的 200/400。
+- **修复**：在 `openapi_v1/__init__.py` 与 `task/todos/internal_router.py` 中把 `todo_usage_stats_router` 调整到主 `todo_router` **之前** 注册，保持与抽取前同一路由优先级；`test_internal_router.py` 的 `_PUBLIC_ROUTERS` 同步纳入该 router。
+- **回归验证**：`tests/community/endpoints -k "usage-stats or usage-events"` 12 passed；抽取后全量 openapi_v1、architecture、endpoints、coverage gate 均以 exit 0 复验（见 10.4）。
 
 CI 的 `Backend unit tests`、`Singlebox coverage` 以 PR 最新 HEAD 的平台结果为准；本记录只陈述本地已取得的退出码，不替代平台门禁。
