@@ -1,7 +1,7 @@
 """Helpers for writing dormant notification rows."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 
 from sqlalchemy.exc import IntegrityError
 
@@ -109,6 +109,7 @@ def recycle_notification(
     """The existing manual/scan copy and daily recipient key."""
     from agentclaw.community.core.bot_dormant.templates import render_recycle
 
+    effective_now = now or utc_now_naive()
     return DormantNotifyLog(
         bot_id=bot_id,
         owner_id=owner_id,
@@ -121,8 +122,8 @@ def recycle_notification(
             bot_id=bot_id,
             action_link_pattern=action_link_pattern,
         ),
-        dt=date.today().strftime("%Y%m%d"),
+        dt=effective_now.strftime("%Y%m%d"),
         send_status="pending",
         dry_run=1 if dry_run else 0,
-        gmt_create=now or utc_now_naive(),
+        gmt_create=effective_now,
     )

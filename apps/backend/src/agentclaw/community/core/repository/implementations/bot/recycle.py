@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
@@ -290,16 +291,20 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                 row.ext = json.dumps(ext, ensure_ascii=False)
 
     def claim_activation(self, bot_id, owner_id):
-        """Atomically claim RECYCLED, or reclaim stale REACTIVATING without binding."""
+        """Atomically claim RECYCLED, or reclaim stale REACTIVATING without binding.
+
+        Returns ``(status, claimed, claim_id)``. ``claim_id`` is a unique holder
+        token when ``claimed`` is True, and ``None`` otherwise.
+        """
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
             self.validate_activation(row.to_dict())
             now = utc_now_naive()
             if row.status == "ACTIVE":
-                return "ACTIVE", False
+                return "ACTIVE", False, None
             if row.status == "REACTIVATING":
                 if row.binding_id is not None:
-                    return "REACTIVATING", False
+                    return "REACTIVATING", False, None
                 ext = _ext(row)
                 claimed_at = parse_dt(
                     (ext.get("dormant_reactivation") or {}).get("claimed_at")
@@ -309,26 +314,42 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                     or (now - claimed_at).total_seconds()
                     < REACTIVATING_CLAIM_LEASE_SECONDS
                 ):
-                    return "REACTIVATING", False
-                ext["dormant_reactivation"] = {"claimed_at": now.isoformat()}
+                    return "REACTIVATING", False, None
+                claim_id = uuid.uuid4().hex
+                ext["dormant_reactivation"] = {
+                    "claimed_at": now.isoformat(),
+                    "claim_id": claim_id,
+                }
                 row.ext = json.dumps(ext, ensure_ascii=False)
-                return "REACTIVATING", True
+                return "REACTIVATING", True, claim_id
             row.status = "REACTIVATING"
             ext = _ext(row)
-            ext["dormant_reactivation"] = {"claimed_at": now.isoformat()}
+            claim_id = uuid.uuid4().hex
+            ext["dormant_reactivation"] = {
+                "claimed_at": now.isoformat(),
+                "claim_id": claim_id,
+            }
             row.ext = json.dumps(ext, ensure_ascii=False)
-            return "REACTIVATING", True
+            return "REACTIVATING", True, claim_id
 
     @contextmanager
-    def activation_rollback(self, bot_id, owner_id):
+    def activation_rollback(self, bot_id, owner_id, claim_id):
         """Keep a new activation from interleaving with a Passport rollback.
 
-        Only a pre-allocation REACTIVATING record may be rolled back. Late
-        allocation failures cannot freeze a new/serving binding.
+        Only the current pre-allocation REACTIVATING claim holder (matching
+        ``claim_id``) may roll back. Late failures from an expired worker or
+        after allocation cannot freeze a new/serving binding or steal a newer
+        claim.
         """
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
-            allowed = row.status == "REACTIVATING" and row.binding_id is None
+            ext = _ext(row)
+            current_claim_id = (ext.get("dormant_reactivation") or {}).get("claim_id")
+            allowed = (
+                row.status == "REACTIVATING"
+                and row.binding_id is None
+                and current_claim_id == claim_id
+            )
             if allowed:
                 self.validate_activation(row.to_dict())
             yield allowed

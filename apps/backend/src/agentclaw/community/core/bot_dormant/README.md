@@ -71,9 +71,11 @@ A successful release call proceeds directly to completion; there is no additiona
 physical-status polling. In-flight operations veto conflicting lifecycle operations
 for every engine. Completion/audit atomicity belongs to the recycle repository, not
 HTTP adapters. All three Bot types use the same activation claim/rollback while
-preserving existing provisioning; `claim_activation` records `ext["dormant_reactivation"]["claimed_at"]`
-and permits reclaim of stale `REACTIVATING` bots with `binding_id is None` after
-the 15-minute lease expires.
+preserving existing provisioning; `claim_activation` records
+`ext["dormant_reactivation"] = {"claimed_at": ..., "claim_id": ...}` and
+permits reclaim of stale `REACTIVATING` bots with `binding_id is None` after
+the 15-minute lease expires, while `activation_rollback` guards rollback by
+matching `claim_id` so an expired worker cannot overwrite a newer claim.
 
 ### Internal manual recycle
 

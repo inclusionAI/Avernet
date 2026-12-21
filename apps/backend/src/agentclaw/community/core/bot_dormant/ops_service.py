@@ -5,16 +5,13 @@ import uuid
 
 from injector import inject
 
-from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
-from agentclaw.community.core.bot_dormant.service import Candidate, DormantBotService
+from agentclaw.community.core.bot_dormant.service import DormantBotService
 from agentclaw.community.core.bot_dormant.recycle_service import (
     RecycleBotService,
     RecycleReleaseFailed,
 )
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.plugin_api.passport import PassportPlugin
-from agentclaw.community.utils.env_utils import get_current_env
 
 
 logger = get_logger()
@@ -96,19 +93,12 @@ class DormantOpsService:
                 )
             except RecycleReleaseFailed as exc:
                 try:
-                    with self._dormant_service._db.orm_session() as err_session:
-                        self._dormant_service._write_audit(
-                            err_session,
-                            run_id=run_id,
-                            bot_id=bot_id,
-                            owner_id=owner_id,
-                            check_result="error",
-                            action_taken="skipped",
-                            days_inactive=None,
-                            dry_run=False,
-                            error_msg=str(exc)[:512],
-                            source="manual_ops",
-                        )
+                    self._dormant_service.record_manual_recycle_error(
+                        run_id=run_id,
+                        bot_id=bot_id,
+                        owner_id=owner_id,
+                        error_msg=str(exc),
+                    )
                 except Exception:
                     logger.exception(
                         "[dormant.ops.recycle_one] failed to write release error audit "
@@ -133,74 +123,13 @@ class DormantOpsService:
             "owner_id=%s dry_run=%s reason=%s",
             run_id, bot_id, owner_id, dry_run, reason,
         )
-        with self._dormant_service._db.orm_session() as session:
-            env = get_current_env()
-            bot = (
-                session.query(BotModel)
-                .filter(
-                    BotModel.bot_id == bot_id,
-                    BotModel.owner_id == owner_id,
-                    BotModel.is_delete == 0,
-                    BotModel.env == env,
-                )
-                .order_by(BotModel.gmt_modified.desc(), BotModel.id.desc())
-                .first()
-            )
-            if bot is None:
-                logger.warning(
-                    "[dormant.ops.recycle_one] event=missing_bot run_id=%s "
-                    "bot_id=%s owner_id=%s",
-                    run_id, bot_id, owner_id,
-                )
-                raise ValueError(f"bot not found: bot_id={bot_id} owner_id={owner_id}")
-
-            # Real submissions have already passed shared admission. Dry-run
-            # keeps the old preview validation and has no lifecycle side effects.
-            if dry_run:
-                status = getattr(bot, "status", None)
-                bot_type = getattr(bot, "bot_type", None)
-                if status != "ACTIVE":
-                    logger.warning(
-                        "[dormant.ops.recycle_one] event=invalid_status run_id=%s "
-                        "bot_id=%s owner_id=%s status=%s",
-                        run_id, bot_id, owner_id, status,
-                    )
-                    raise ValueError(
-                        f"only ACTIVE bot can be manually recycled, current: {status}"
-                    )
-                if bot_type != "personal":
-                    logger.warning(
-                        "[dormant.ops.recycle_one] event=invalid_bot_type run_id=%s "
-                        "bot_id=%s owner_id=%s bot_type=%s",
-                        run_id, bot_id, owner_id, bot_type,
-                    )
-                    raise ValueError(
-                        f"only personal bot can be manually recycled, current: {bot_type}"
-                    )
-                self._recycle_service.ensure_supported(bot.to_dict())
-            now = utc_now_naive()
-            gmt_create = getattr(bot, "gmt_create", None) or now
-            candidate = Candidate(
-                bot_id=bot.bot_id,
-                entity_id=bot.entity_id,
-                owner_id=bot.owner_id,
-                bot_name=bot.bot_name,
-                gmt_create=gmt_create,
-            )
-            self._dormant_service._enqueue_recycle(
-                session, candidate, 0, dry_run, now=now,
-            )
-            self._dormant_service._write_audit(
-                session,
-                run_id=run_id,
-                bot_id=bot_id,
-                owner_id=owner_id,
-                check_result="inactive",
-                action_taken="recycled",
-                days_inactive=None,
-                dry_run=dry_run,
-                source="manual_ops",
-            )
+        self._dormant_service.record_manual_recycle(
+            run_id=run_id,
+            bot_id=bot_id,
+            owner_id=owner_id,
+            dry_run=dry_run,
+            validate_dry_run=self._recycle_service.ensure_supported,
+        )
         result = {
             **(recycle_result or {}),
             "run_id": run_id,

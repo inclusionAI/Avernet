@@ -16,8 +16,9 @@ Single-signal design (2026-06-22, limo):
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from injector import inject
@@ -56,6 +57,7 @@ from agentclaw.community.core.common_config import CommonWhiteListService
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 
 
@@ -208,6 +210,118 @@ class DormantBotService:
             lambda: self.process_run(dry_run=dry_run, run_id=run_id),
         )
 
+    def record_manual_recycle_error(
+        self,
+        *,
+        run_id: str,
+        bot_id: str,
+        owner_id: str,
+        error_msg: str,
+    ) -> None:
+        """Persist an error audit row for a failed manual ops recycle."""
+        with self._db.orm_session() as err_session:
+            self._write_audit(
+                err_session,
+                run_id=run_id,
+                bot_id=bot_id,
+                owner_id=owner_id,
+                check_result="error",
+                action_taken="skipped",
+                days_inactive=None,
+                dry_run=False,
+                error_msg=error_msg[:512],
+                source="manual_ops",
+            )
+
+    def record_manual_recycle(
+        self,
+        *,
+        run_id: str,
+        bot_id: str,
+        owner_id: str,
+        dry_run: bool,
+        validate_dry_run: Callable[[dict], None],
+    ) -> None:
+        """Validate (when dry_run), enqueue recycle notify, and write manual_ops audit."""
+        with self._db.orm_session() as session:
+            env = get_current_env()
+            bot = (
+                session.query(BotModel)
+                .filter(
+                    BotModel.bot_id == bot_id,
+                    BotModel.owner_id == owner_id,
+                    BotModel.is_delete == 0,
+                    BotModel.env == env,
+                )
+                .order_by(BotModel.gmt_modified.desc(), BotModel.id.desc())
+                .first()
+            )
+            if bot is None:
+                logger.warning(
+                    "[dormant.ops.recycle_one] event=missing_bot run_id=%s "
+                    "bot_id=%s owner_id=%s",
+                    run_id,
+                    bot_id,
+                    owner_id,
+                )
+                raise ValueError(f"bot not found: bot_id={bot_id} owner_id={owner_id}")
+
+            # Real submissions have already passed shared admission. Dry-run
+            # keeps the old preview validation and has no lifecycle side effects.
+            if dry_run:
+                status = getattr(bot, "status", None)
+                bot_type = getattr(bot, "bot_type", None)
+                if status != "ACTIVE":
+                    logger.warning(
+                        "[dormant.ops.recycle_one] event=invalid_status run_id=%s "
+                        "bot_id=%s owner_id=%s status=%s",
+                        run_id,
+                        bot_id,
+                        owner_id,
+                        status,
+                    )
+                    raise ValueError(
+                        f"only ACTIVE bot can be manually recycled, current: {status}"
+                    )
+                if bot_type != "personal":
+                    logger.warning(
+                        "[dormant.ops.recycle_one] event=invalid_bot_type run_id=%s "
+                        "bot_id=%s owner_id=%s bot_type=%s",
+                        run_id,
+                        bot_id,
+                        owner_id,
+                        bot_type,
+                    )
+                    raise ValueError(
+                        f"only personal bot can be manually recycled, current: {bot_type}"
+                    )
+                validate_dry_run(bot.to_dict())
+
+            now = utc_now_naive()
+            gmt_create = getattr(bot, "gmt_create", None) or now
+            candidate = Candidate(
+                bot_id=bot.bot_id,
+                entity_id=bot.entity_id,
+                owner_id=bot.owner_id,
+                bot_name=bot.bot_name,
+                gmt_create=gmt_create,
+            )
+            self._enqueue_recycle(
+                session, candidate, 0, dry_run, now=now,
+            )
+            self._write_audit(
+                session,
+                run_id=run_id,
+                bot_id=bot_id,
+                owner_id=owner_id,
+                check_result="inactive",
+                action_taken="recycled",
+                days_inactive=None,
+                dry_run=dry_run,
+                source="manual_ops",
+                now=now,
+            )
+
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
@@ -316,7 +430,7 @@ class DormantBotService:
 
         effective_now = now or utc_now_naive()
         effective_m = self._default_M if grace_days is None else grace_days
-        dt_str = date.today().strftime("%Y%m%d")
+        dt_str = effective_now.strftime("%Y%m%d")
         content = render_warn(
             bot_name=candidate.bot_name or candidate.bot_id,
             days_inactive=days_inactive,
@@ -665,33 +779,8 @@ class DormantBotService:
                 gate_effective_from=policy.gate_effective_from,
             )
 
-        if first_warn_dt is None:
-            cooldown_days = 0
-            self._enqueue_warn(
-                session,
-                c,
-                days_inactive,
-                cooldown_days,
-                dry_run,
-                grace_days=policy.recycle_grace_days,
-                now=now,
-            )
-            self._write_audit(
-                session,
-                run_id=run_id,
-                bot_id=c.bot_id,
-                owner_id=c.owner_id,
-                check_result="inactive",
-                action_taken="warn_enqueued",
-                days_inactive=days_inactive,
-                dry_run=dry_run,
-                now=now,
-            )
-            summary.warned += 1
-            return
-
-        cooldown_days = max(0, (now - first_warn_dt).days)
-        if cooldown_days < policy.recycle_grace_days:
+        cooldown_days = 0 if first_warn_dt is None else max(0, (now - first_warn_dt).days)
+        if first_warn_dt is None or cooldown_days < policy.recycle_grace_days:
             self._enqueue_warn(
                 session,
                 c,
@@ -745,6 +834,31 @@ class DormantBotService:
             days_inactive=days_inactive,
         )
         if result.get("operation_id") is not None:
+            if result.get("phase") == "FAILED":
+                err_parts = [
+                    str(part)
+                    for part in (result.get("error_code"), result.get("message"))
+                    if part
+                ]
+                error_msg = (
+                    ": ".join(err_parts)
+                    if err_parts
+                    else f"async recycle failed: operation_id={result['operation_id']}"
+                )
+                self._write_audit(
+                    session,
+                    run_id=run_id,
+                    bot_id=c.bot_id,
+                    owner_id=c.owner_id,
+                    check_result="error",
+                    action_taken="skipped",
+                    days_inactive=days_inactive,
+                    dry_run=False,
+                    error_msg=error_msg[:512],
+                    now=now,
+                )
+                summary.errors += 1
+                return
             # Async path: RecycleRepository.finish() writes recycle notification
             # and final 'recycled' audit in the completion transaction.
             self._write_audit(
