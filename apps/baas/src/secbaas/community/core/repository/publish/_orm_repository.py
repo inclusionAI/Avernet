@@ -246,6 +246,38 @@ class OrmPublishRepository(OrmConnectionMixin, PublishRepository):
         return items
 
     @with_orm_session
+    def list_non_terminal(
+        self,
+        *,
+        env: str,
+        after_id: int = 0,
+        limit: int = 200,
+    ) -> list[PublishRecord]:
+        log.info(
+            "list_non_terminal: env=%s, after_id=%s, limit=%s", env, after_id, limit
+        )
+        if limit <= 0:
+            log.info("[publish:list_non_terminal] result: 0 rows")
+            return []
+        rows = (
+            self._session.query(PublishModel)
+            .filter(
+                PublishModel.env == env,
+                PublishModel.id > after_id,
+                PublishModel.status.notin_(
+                    ["SUCCESS", "FAILED", "REJECTED", "REVOKED"]
+                ),
+                PublishModel.is_deleted == 0,
+            )
+            .order_by(PublishModel.id.asc())
+            .limit(limit)
+            .all()
+        )
+        items = [r.to_record() for r in rows]
+        log.info("[publish:list_non_terminal] result: %s rows", len(items))
+        return items
+
+    @with_orm_session
     def soft_delete(
         self, *, publish_id: int, tenant: str, env: str, modifier: str
     ) -> None:

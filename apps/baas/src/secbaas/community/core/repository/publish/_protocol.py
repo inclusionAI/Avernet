@@ -1,5 +1,6 @@
 """Publish repository protocol."""
 
+from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from ._record import PublishRecord
@@ -36,6 +37,15 @@ class PublishRepository(Protocol):
     def get_by_id(
         self, publish_id: int, tenant: str, env: str
     ) -> PublishRecord | None: ...
+
+    def now(self) -> datetime:
+        """Return the DB server datetime (``func.now()``).
+
+        Implemented by the shared ORM base; declared here because timeout
+        comparisons against ``gmt_modified`` must use DB time, not the
+        process clock.
+        """
+        ...
 
     def update_status(
         self,
@@ -85,6 +95,24 @@ class PublishRepository(Protocol):
         SUCCESS/FAILED/REJECTED/REVOKED, kept in lockstep with
         ``get_active_by_bot_id``), ordered id descending. An empty
         ``bot_ids`` returns an empty list without querying.
+        """
+        ...
+
+    def list_non_terminal(
+        self,
+        *,
+        env: str,
+        after_id: int = 0,
+        limit: int = 200,
+    ) -> list[PublishRecord]:
+        """List non-terminal publishes across ALL tenants, ascending by id.
+
+        Same non-terminal status filter as ``get_active_by_bot_id``, without
+        a bot scope. Exists for the waiting-publish sweeper: a publish queued
+        behind another one is found by its ``extra_config.wait_for_publish_id``
+        marker, which is not indexed, so the sweep pages the (naturally small)
+        set of in-flight publishes and filters in Python. ``after_id`` is the
+        keyset cursor.
         """
         ...
 

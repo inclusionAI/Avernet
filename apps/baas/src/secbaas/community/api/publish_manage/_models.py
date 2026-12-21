@@ -166,6 +166,13 @@ class PublishConfig(BaseModel):
     # verify/draft publishes (no CF change created for those).
     publish_stage: str | None = None
 
+    # Queueing: id of the publish whose terminal status must be observed
+    # before this one may execute. Set by the service layer when a DESTROY is
+    # accepted while another publish for the same Bot is still in flight.
+    # Operators cannot choose it (the create path overwrites it), and an
+    # absent key means "no queue" — a plain publish.
+    wait_for_publish_id: int | None = None
+
     @classmethod
     def get_defaults_for_type(cls, publish_type: PublishType) -> dict[str, Any]:
         """Get default stage configuration for publish type per D-01a.
