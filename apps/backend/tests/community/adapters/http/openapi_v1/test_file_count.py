@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from agentclaw.community.api.publish_ignore_service import PublishIgnoreServiceProtocol, PublishIgnoreError
 
 import pytest
 from fastapi import FastAPI
@@ -50,6 +53,7 @@ class Counts:
 @pytest.fixture
 def world():
     counts = Counts()
+    links = AsyncMock()
     collaborators = SeamCollaborators(PermissionLevel.ADMIN)
     grants = SimpleNamespace(record=None, calls=[])
 
@@ -61,6 +65,7 @@ def world():
 
     class Bindings(Module):
         def configure(self, binder):
+            binder.bind(PublishIgnoreServiceProtocol, to=InstanceProvider(links))
             binder.bind(FileCountServiceProtocol, to=InstanceProvider(counts))
             binder.bind(BotAppGrantServiceProtocol, to=InstanceProvider(grants))
             bind_bot_access_seam(binder, bots=Bots(), collaborators=collaborators)
@@ -71,7 +76,7 @@ def world():
     attach_injector(app, Injector([Bindings()]))
     mount_public_error_handlers(app)
     return SimpleNamespace(app=app, client=user_scoped_client(app, OWNER, raise_server_exceptions=False),
-                           counts=counts, collaborators=collaborators, grants=grants)
+                           counts=counts, links=links, collaborators=collaborators, grants=grants)
 
 
 def test_default_query_uses_the_resolved_entity_not_the_owner(world):
@@ -228,3 +233,36 @@ def test_application_needs_addressed_bot_grant_and_retains_admin_service_check(w
     denied = world.client.get(URL, params={"path": ".", "entity_id": "other-owner"})
     assert denied.status_code == 404
     assert not world.counts.calls
+
+
+PRECHECK = f"/openapi/v1/bots/{BOT}/publish/precheck"
+DEPLOY = {"phase": "BEFORE_DEPLOY", "version": 3, "stage": "verify"}
+
+
+def test_precheck_resolves_stable_entity_and_service_denial(world):
+    world.counts.result["ignore_revision"] = 1
+    world.links.symlinks.return_value = {"results": [{"status": "success", "conflicts": []}]}
+    response = world.client.post(PRECHECK, json=DEPLOY)
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["decision"] == "CAN_RUN"
+    assert world.counts.calls[0][0].entity_id == ENTITY
+    args = world.links.symlinks.await_args
+    assert (args.args[0].entity_id, args.args[0].stage, *args.args[1:]) == (ENTITY, "verify", 3, OWNER)
+    assert args.kwargs == {"is_admin": False, "progress": []}
+    world.links.symlinks.side_effect = PublishIgnoreError("permission_denied")
+    assert world.client.post(PRECHECK, json=DEPLOY).status_code == 403
+
+
+def test_member_cannot_precheck(world):
+    world.collaborators.level = PermissionLevel.MEMBER
+    world.app.dependency_overrides[require_principal] = lambda: {"user_id": "member"}
+    response = world.client.post(PRECHECK, params={"user_id": "member", "entity_id": OWNER}, json=DEPLOY)
+    assert response.status_code == 404
+    assert not world.counts.calls and not world.links.symlinks.called
+
+
+@pytest.mark.parametrize("bad", [{"version": None}, {"stage": "draft"}, {"version": 0},
+                                 {"version": True}, {"phase": "BEFORE_BUILD"}, {"target_id": "manual"}])
+def test_precheck_invalid_request_never_scans(world, bad):
+    assert world.client.post(PRECHECK, json={**DEPLOY, **bad}).status_code == 422
+    assert not world.counts.calls and not world.links.symlinks.called

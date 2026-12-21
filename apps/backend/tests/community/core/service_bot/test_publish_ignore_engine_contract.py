@@ -57,9 +57,10 @@ def contract(tmp_path, monkeypatch):
             return client.get("/api/bot/publish-ignore", params=params)
 
         def post(self, url, *, json, headers, timeout):
-            assert url == "https://device.example/api/bot/publish-ignore"
+            endpoint = url.removeprefix("https://device.example")
+            assert endpoint in {"/api/bot/publish-ignore", "/api/bot/publish-symlinks"}
             captured.append(json)
-            return client.post("/api/bot/publish-ignore", json=json)
+            return client.post(endpoint, json=json)
 
     baas = Mock(list_devices_by_bot_uuid=Mock(return_value=[{"uuid": "replica-a"}]))
     resolver = Mock(resolve_for_binding_invoke=Mock(return_value=NS(conn_info={
@@ -156,3 +157,135 @@ async def test_query_across_real_engine_without_writes(contract, provider, stage
     assert result["entry_count"] == len(result["paths"])
     assert result["revision"] == sha256(contents or b"").hexdigest()
     assert before == {path.name: path.read_bytes() for path in ctx.ignore.parent.iterdir()}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["baas", "arca"])
+async def test_publish_symlink_preflight(contract, tmp_path, monkeypatch, provider):
+    from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+    from agentclaw.community.adapters.http.service_bot.router_publish import query_publish_symlinks
+    from agentclaw.community.core.service_bot.services import publish_ignore_service as module
+    from agentclaw.community.core.bot_collaborator.models import PermissionLevel
+    from engine.community.plugins import publish_ignore
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(publish_ignore, "HOME", home)
+    monkeypatch.setattr(module, "get_bot_dir", lambda *args: tmp_path)
+    src = tmp_path / "4/openclaw"
+    dst = home / ".openclaw"
+    (src / "workspace/dir").mkdir(parents=True)
+    (src / "workspace/skills/item").mkdir(parents=True)
+    (src / "ignored").mkdir()
+    (src / "file").touch()
+    (src / "link").symlink_to("missing")
+    (dst / "workspace/skills").mkdir(parents=True)
+    (dst / "workspace/skills/item").symlink_to("missing")
+    (dst / "ignored").symlink_to("missing")
+    (dst / "unrelated").symlink_to("missing")
+    contract.ignore.write_text("ignored\n")
+    contract.binding.device_provider = provider
+    bot = dict(id=1, owner_id="owner", bot_type="service", bot_id="bot", entity_id="entity")
+    publication = NS(ext={"migration_path": "/mount/4/openclaw", "build_target_path": str(src)})
+    service = module.PublishIgnoreService(
+        Mock(get_by_id_and_entity=Mock(return_value=bot)),
+        Mock(resolve=Mock(return_value=NS(binding_id=44))),
+        Mock(get_by_id=Mock(return_value=contract.binding)),
+        Mock(get_operable_permission_level=Mock(return_value=PermissionLevel.ADMIN)),
+        contract.runtime, "test", Mock(get_by_source_bot_and_version=Mock(return_value=publication)),
+    )
+
+    async def check():
+        return await query_publish_symlinks(
+            "bot", "entity", "online", 4, AuthenticatedUser("id", "actor", "name"), service
+        )
+
+    response = await check()
+    assert response.success and response.data["results"][0]["conflicts"] == []
+    service.publishes.get_by_source_bot_and_version.assert_called_once_with(1, 4, "test")
+    # Only the managed config file is exempt, not its parents or namesakes.
+    (src / "workspace/config").mkdir()
+    (src / "workspace/config/mcporter.json").touch()
+    (src / "mcporter.json").touch()
+    (dst / "workspace/config").mkdir()
+    (dst / "workspace/config/mcporter.json").symlink_to("missing")
+    (dst / "mcporter.json").symlink_to("missing")
+    assert (await check()).data["results"][0]["conflicts"] == ["mcporter.json"]
+    assert "workspace/config/mcporter.json" not in contract.captured[-1]["paths"]
+    (dst / "mcporter.json").unlink()
+    (dst / "workspace/config").rename(dst / "saved-config")
+    (dst / "workspace/config").symlink_to("missing")
+    assert (await check()).data["results"][0]["conflicts"] == ["workspace/config"]
+    (dst / "workspace/config").unlink()
+    (dst / "workspace/dir").symlink_to(src)
+    (dst / "file").symlink_to("missing")
+    response = await check()
+    result = response.data["results"][0]
+    assert response.success and result["conflicts"] == ["file", "workspace/dir"]
+    assert result["target_id"] == ("replica-a" if provider == "baas" else "runtime-binding")
+    assert (dst / "workspace/dir").readlink() == src
+    assert (dst / "file").is_symlink()
+    assert str(tmp_path) not in response.model_dump_json()
+    (tmp_path / "4/.local/bin").mkdir(parents=True)
+    (tmp_path / "4/.local/bin/run").touch()
+    (home / ".local").symlink_to("missing")
+    assert (await check()).data["results"][0]["conflicts"] == [".local", "file", "workspace/dir"]
+    (tmp_path / "4/claude_code/claude").mkdir(parents=True)
+    (tmp_path / "4/claude_code/claude/config").touch()
+    (home / ".claude").mkdir()
+    (home / ".claude/config").symlink_to("missing")
+    publication.ext["build_target_path"] = str(tmp_path / "4/claude_code")
+    publication.ext["migration_path"] = "/mount/4/claude_code"
+    contract.ignore.write_text(".local/bin\n")
+    assert (await check()).data["results"][0]["conflicts"] == ["claude/config"]
+    # Skill roots are checked before ignore processing even for absent slices.
+    contract.ignore.write_text(".local/bin\nworkspace\nskills\n")
+    (home / ".claude/skills").symlink_to("missing")
+    (home / ".claude_code/workspace").mkdir(parents=True)
+    (home / ".claude_code/workspace/skills-pool").symlink_to("missing")
+    assert (await check()).data["results"][0]["conflicts"] == [
+        "claude/config", "claude/skills", "workspace/skills-pool"
+    ]
+    publication.ext["build_target_path"] = str(src)
+    publication.ext["migration_path"] = "/mount/4/openclaw"
+    contract.ignore.write_text(".local/bin\nworkspace/skills\nignored\n")
+    (dst / "workspace/skills").rename(dst / "moved")
+    (dst / "workspace/skills").symlink_to("moved")
+    assert (await check()).data["results"][0]["conflicts"] == ["file", "workspace/dir", "workspace/skills"]
+    contract.credentials.write_text("BOT_ID=wrong\nENTITY_ID=entity\nSTAGE=online\n")
+    response = await check()
+    assert not response.success and "conflicts" not in response.data["results"][0]
+    service.permissions.get_operable_permission_level.return_value = PermissionLevel.NONE
+    assert (await check()).error_code == 403
+    assert len(contract.captured) == 9
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("location,expected", [
+    (None, "artifact_unavailable"),
+    ("4/other", "unsupported_engine"),
+    ("3/openclaw", "artifact_mismatch"),
+    ("4/openclaw", "empty_artifact"),
+    ("4/claude_code", "preflight_failed"),
+])
+async def test_preflight_invalid_artifact_stops_before_transport(tmp_path, monkeypatch, location, expected):
+    from unittest.mock import AsyncMock
+
+    from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
+    from agentclaw.community.adapters.http.service_bot.router_publish import query_publish_symlinks
+    from agentclaw.community.core.service_bot.services import publish_ignore_service as module
+
+    monkeypatch.setattr(module, "get_bot_dir", lambda *args: tmp_path)
+    (tmp_path / "4/openclaw").mkdir(parents=True)
+    publication = NS(ext={"migration_path": "/mount", "build_target_path": str(tmp_path / location)}) if location else None
+    runtime = AsyncMock()
+    service = module.PublishIgnoreService(
+        Mock(), Mock(), Mock(), Mock(), runtime, "test", Mock(get_by_source_bot_and_version=Mock(return_value=publication))
+    )
+    bot = dict(id=1, bot_id="bot", entity_id="entity")
+    monkeypatch.setattr(service, "_resolve_targets", AsyncMock(return_value=(Mock(), ["target"], bot)))
+    response = await query_publish_symlinks(
+        "bot", "entity", "online", 4, AuthenticatedUser("id", "actor", "name"), service
+    )
+    assert not response.success and response.message == expected
+    assert str(tmp_path) not in response.model_dump_json()
+    runtime.symlinks.assert_not_awaited()

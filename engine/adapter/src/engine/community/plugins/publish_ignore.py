@@ -15,8 +15,9 @@ import time
 from pathlib import Path
 
 from engine.community.shared.credentials import get_credentials_service
-from engine.community.core.publish_ignore.models import ExpectedTarget, PublishIgnoreQuery, PublishIgnoreRequest, PublishIgnoreError
+from engine.community.core.publish_ignore.models import ExpectedTarget, PublishSymlinkQuery, PublishIgnoreQuery, PublishIgnoreRequest, PublishIgnoreError
 
+HOME = Path("/home/admin")
 IGNORE_FILE = Path("/home/admin/.service_bot_publish_ignore")
 MAX_BYTES = 1024 * 1024
 
@@ -171,3 +172,53 @@ class FilePublishIgnoreService:
                 paths.append(normalize_path(rule))
         return {"paths": paths, "entry_count": len(paths),
                 "revision": hashlib.sha256(original).hexdigest()}
+
+    def symlinks(self, request: PublishSymlinkQuery) -> dict:
+        ignored = set(self.query(request)["paths"])
+        conflicts = set()
+        # replace_service_skill_roots validates these before applying ignore
+        # rules, even if the frozen version has no corresponding Skill slice.
+        required = {"workspace/skills", "workspace/skills-pool"}
+        if request.engine == "claude_code":
+            required.add("claude/skills")
+        main_paths = [*required, *(path for path in request.paths if path not in required)]
+        for i_path, path in enumerate(main_paths + request.cli_paths):
+            parts = path.split("/")
+            # COSEC: only literal descendants of fixed installer roots are allowed.
+            if any(part in ("", ".", "..") for part in parts):
+                raise PublishIgnoreError(422, "INVALID_ARTIFACT_PATH")
+            if i_path >= len(main_paths):
+                if not path.startswith(".local/bin/"):
+                    raise PublishIgnoreError(422, "INVALID_CLI_PATH")
+                root = None
+            elif request.engine == "claude_code" and parts[0] == "claude":
+                root, parts = ".claude", parts[1:]
+            else:
+                root = "." + request.engine
+            if path not in required and any(
+                "/".join(parts[:i]) in ignored for i in range(1, len(parts) + 1)
+            ):
+                continue
+            # Never traverse a link, including a parent swapped during a scan.
+            fd = os.open(HOME, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                components = [root, *parts] if root else parts
+                for i, part in enumerate(components):
+                    try:
+                        info = os.stat(part, dir_fd=fd, follow_symlinks=False)
+                    except FileNotFoundError:
+                        break
+                    if stat.S_ISLNK(info.st_mode):
+                        if root and i == 0:
+                            raise PublishIgnoreError(409, "UNSAFE_INSTALL_ROOT")
+                        conflicts.add(path.rsplit("/", len(components) - i - 1)[0])
+                        break
+                    if i + 1 < len(components):
+                        if not stat.S_ISDIR(info.st_mode):
+                            break
+                        child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                        os.close(fd)
+                        fd = child
+            finally:
+                os.close(fd)
+        return {"conflicts": sorted(conflicts)}

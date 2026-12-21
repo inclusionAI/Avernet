@@ -29,3 +29,9 @@ class PublishIgnoreQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_target: ExpectedTarget
     request_id: str = Field(min_length=1, max_length=128)
+
+
+class PublishSymlinkQuery(PublishIgnoreQuery):
+    engine: Literal["openclaw", "claude_code"]
+    paths: list[str] = Field(min_length=1, max_length=50000)
+    cli_paths: list[str] = Field(max_length=50000)
