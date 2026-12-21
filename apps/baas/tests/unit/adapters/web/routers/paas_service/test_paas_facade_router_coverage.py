@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
 from secbaas.community.adapters.web.routers.paas_service.paas_facade_router import (
     ERROR_CODE_TO_HTTP_STATUS,
@@ -219,6 +220,54 @@ class TestExecuteCommand:
         with pytest.raises(HTTPException) as exc_info:
             await execute_command("dev-001", req, facade=facade)
         assert exc_info.value.status_code == 500
+
+    @pytest.mark.asyncio
+    async def test_default_timeout_passthrough(self):
+        """Omitting timeout_seconds must keep the 30s service default."""
+        facade = AsyncMock()
+        facade.execute_command.return_value = CommandResult(
+            exit_code=0,
+            stdout="ok",
+            stderr="",
+            execution_time_ms=10,
+            command="ls",
+            env=None,
+        )
+        req = ExecuteCommandRequest(cmd="ls")
+        await execute_command("dev-001", req, facade=facade)
+        facade.execute_command.assert_called_once_with(
+            paas_device_id="dev-001", cmd="ls", env=None, timeout_seconds=30
+        )
+
+    @pytest.mark.asyncio
+    async def test_explicit_timeout_passthrough(self):
+        """A caller-stated budget must reach the facade layer unchanged."""
+        facade = AsyncMock()
+        facade.execute_command.return_value = CommandResult(
+            exit_code=0,
+            stdout="ok",
+            stderr="",
+            execution_time_ms=10,
+            command="ls",
+            env=None,
+        )
+        req = ExecuteCommandRequest(cmd="ls", timeout_seconds=120)
+        await execute_command("dev-001", req, facade=facade)
+        facade.execute_command.assert_called_once_with(
+            paas_device_id="dev-001", cmd="ls", env=None, timeout_seconds=120
+        )
+
+    @pytest.mark.parametrize("bad_timeout", [0, 301])
+    def test_timeout_bounds_rejected(self, bad_timeout):
+        """Out-of-range budgets are rejected at request validation (422)."""
+        with pytest.raises(ValidationError):
+            ExecuteCommandRequest(cmd="ls", timeout_seconds=bad_timeout)
+
+    @pytest.mark.parametrize("edge_timeout", [1, 300])
+    def test_timeout_bounds_inclusive(self, edge_timeout):
+        """The documented 1-300 bounds are inclusive at both edges."""
+        req = ExecuteCommandRequest(cmd="ls", timeout_seconds=edge_timeout)
+        assert req.timeout_seconds == edge_timeout
 
 
 # ── get_ws_connection_info ──
