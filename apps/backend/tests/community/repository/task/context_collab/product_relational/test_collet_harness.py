@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -29,13 +30,28 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum as A,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    EventTypeEnum as E,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     StatusEnum as S,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
+    ProgressEvent,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    ReportContext,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_engine import (
+    RolloutEngine,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.collet_harness import (
     SqlColletHarnessRepository,
 )
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
+    ColletRolloutRow,
+    ColletRow,
     EventRow,
+    StageRolloutRow,
 )
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     InteractiveResult,
@@ -559,6 +575,69 @@ async def test_successor_rollout_does_not_renew_creation_window(supervised):
     h.interactive.assert_not_awaited()
     h.bot.send_message.assert_not_awaited()
     assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
+async def test_wedged_carried_successor_in_create_state_is_escalated(supervised):
+    h = supervised
+    engine = h.injector.get(RolloutEngine)
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await engine.advance(h.collet.id, h.owner)
+        await engine.report(
+            ProgressEvent(
+                E.ACCEPTANCE_SUCCEED, old.stages[0].stage_rollout_id, [], [], ""
+            ),
+            ReportContext(
+                replace(h.owner, source="product_progress"),
+                f"accept-{old.stages[0].stage_rollout_id}",
+            ),
+        )
+        old = h.adapter.get_collet(h.collet.id).current()
+        proposal = json.loads(h.bot.get_run.return_value["result"]["content"])
+        proposal["action"] = "OPTIMIZE"
+        proposal["adjustment"] = "只调整构建阶段"
+        proposal["stages"] = [
+            {"stage": "z_design", "action": "DO_NOTHING", "adjustment": ""},
+            {"stage": "a_build", "action": "OPTIMIZE", "adjustment": "只修改构建部分"},
+        ]
+        h.bot.get_run.return_value["result"]["content"] = json.dumps(proposal)
+        await h.products.interactive(
+            old.rollout_id, "carry", "用户反馈：设计无需重做"
+        )
+    with h.db.orm_session() as session:
+        wedged_id = session.get(ColletRow, h.collet.id).current_rollout_id
+        # Rewind the post-commit advance to its pre-fence wedge: the successor
+        # commit exists, but no dispatch audit ever moved the build out of CREATE.
+        build = (
+            session.query(StageRolloutRow)
+            .filter_by(collet_rollout_id=wedged_id, name="a_build")
+            .one()
+        )
+        session.query(EventRow).filter_by(
+            event_kind="product_runtime.stage.dispatched",
+            collet_rollout_id=wedged_id,
+            collet_stage_rollout_id=build.id,
+        ).delete()
+        build.status = S.CREATE.value
+        session.get(ColletRolloutRow, wedged_id).status = S.CREATE.value
+        session.get(ColletRow, h.collet.id).status = S.CREATE.value
+        carried = (
+            session.query(StageRolloutRow)
+            .filter_by(collet_rollout_id=wedged_id, name="z_design")
+            .one()
+        )
+        assert carried.status == S.ACCEPTANCE_SUCCEED.value
+    age_state(h, timedelta(seconds=901))
+    age_activity(h, timedelta(seconds=901), timedelta(seconds=901))
+    # The wedged successor mixes the carried design's ACCEPTANCE_SUCCEED row
+    # with CREATE rows; it must still earn the 15-minute start intervention.
+    with actor_context_scope(HARNESS_ACTOR):
+        action = h.store.claim(h.collet.id, NOW)
+    assert action is not None
+    assert action.kind is K.START_INTERVENTION
+    assert action.stage_name == "a_build"
+    assert len(audit(h, "product_runtime.harness.claimed")) == 1
 
 
 @pytest.mark.asyncio

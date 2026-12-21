@@ -155,16 +155,22 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
     assert "Stage z_design：" in after[1].stages[0].input
     assert "repair the failed step" in after[1].stages[0].input
     assert "resolve the reported failure" not in after[1].stages[0].input
-    assert "please retry" in after[1].stages[0].input
+    assert "please retry" not in after[1].stages[0].input
     assert after[1].stages[0].session_id == rollouts[0].stages[0].session_id
     assert (
         bot.send_message.await_args.kwargs["metadata"]["session_id"]
         == rollouts[0].stages[0].session_id
     )
     actions = json.loads(after[1].content)["stage_adjustments"]
-    assert [s["type"] for s in actions] == [
-        "OPTIMIZE",
-        "RE_DO" if mixed else "DO_NOTHING",
+    # a_build has not passed acceptance, so the cascade repair floors its
+    # DO_NOTHING verdict to RE_DO with the fixed fallback text even when the
+    # planner itself left it untouched.
+    assert [(s["type"], s["adjustment"]) for s in actions] == [
+        ("OPTIMIZE", "repair the failed step"),
+        (
+            "RE_DO",
+            "repeat build under unchanged instructions" if mixed else "重做",
+        ),
     ]
     assert "Stage a_build：" not in json.loads(after[1].content)["instruction"]
 
@@ -264,9 +270,15 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
         2 if rerun else 1
     )
     if rerun:
-        # Fresh workflow, not unsupported selective evidence reuse.
-        assert after[1].stages[0].status is StatusEnum.RUNNING
-        assert after[1].stages[1].status is StatusEnum.CREATE
+        # The accepted design keeps its carried evidence and session instead
+        # of a fresh dispatch, so the downstream build runs on it immediately.
+        assert after[1].stages[0].status is StatusEnum.ACCEPTANCE_SUCCEED
+        assert after[1].stages[0].session_id == before[0].stages[0].session_id
+        assert after[1].stages[0].input == before[0].stages[0].input
+        assert after[1].stages[1].status is StatusEnum.RUNNING
+        call = bot.send_message.await_args.kwargs
+        assert "Stage a_build" in call["message"]
+        assert "Stage z_design" not in call["message"]
         iteration = json.loads(after[1].content)
         assert iteration["stage_adjustments"] == expected
         assert iteration["previous_context"] == "build a feature"
@@ -425,7 +437,7 @@ async def test_active_product_feedback_can_replan_and_dispatch_a_successor(
     )
     call = bot.send_message.await_args.kwargs
     assert "message_id" not in call
-    assert "请补充新的回归测试" in call["message"]
+    assert "请补充新的回归测试" not in call["message"]
     if action == "OPTIMIZE" and stage.session_id:
         assert call["metadata"]["session_id"] == stage.session_id
         assert after[1].stages[0].session_id == stage.session_id

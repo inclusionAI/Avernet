@@ -534,9 +534,13 @@ remains in predecessor rollout rows and receipts, not recursively escaped JSON.
 Existing versioned envelopes remain readable and are compacted when used to build
 a new successor; no historical row is rewritten.
 `OPTIMIZE` inherits corresponding old worker sessions (unless a Stage explicitly
-chooses `RE_DO`); `RE_DO` starts fresh. Continued messages contain current feedback
-and only the current Stage's adjustment. Fresh redo messages contain original
-Collet text and current feedback. Both are flattened text, not iteration JSON;
+chooses `RE_DO`); `RE_DO` starts fresh. Continued messages contain only the current
+Stage's concrete adjustment. Fresh redo messages contain original Collet text and
+that Stage's adjustment; dependency escalation never discards a nonblank business
+requirement. Raw feedback remains audit history. Accepted unaffected DO_NOTHING
+Stages carry evidence without a send, with legacy-readable empty execution columns
+and current identity projections restored from the carry audit. Both worker
+message forms are flattened text, not iteration JSON;
 new Stage/run IDs and report reminders remain mandatory. See
 [successor execution](../../l5_methods/REPLANNING.md#successor-execution-and-worker-messages).
 Shutdown also
