@@ -2,12 +2,25 @@
 import { DebugChatPanel } from '@/components/BotWorkshop/Editor/DebugChatPanel';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { useBotChat } from '@/pages/Workspace/hooks/useBotChat';
+import { useBotSessionFilesFeature } from '@/pages/Workspace/hooks/useBotSessionFilesFeature';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 jest.mock('@/pages/Workspace/hooks/useBotChat');
+jest.mock('@/pages/Workspace/hooks/useBotSessionFilesFeature');
+const mockOpenFileDrawer = jest.fn();
+const mockCloseFileDrawer = jest.fn();
+const mockCancelUploads = jest.fn();
+const mockFileFeature = {
+  filesSupported: true,
+  fileDrawerOpen: false,
+  openFileDrawer: mockOpenFileDrawer,
+  closeFileDrawer: mockCloseFileDrawer,
+  cancelUploads: mockCancelUploads,
+  featureNode: <div data-testid="session-files-feature" />,
+};
 jest.mock('@umijs/max', () => ({ history: { push: jest.fn(), replace: jest.fn() } }));
 jest.mock('@/services/workspace/botSessionService', () => ({
   ...jest.requireActual('@/services/workspace/botSessionService'),
@@ -22,13 +35,22 @@ jest.mock('@/pages/Workspace/hooks/useBotModels', () => ({
 
 const bot = {
   id: 'default', name: 'Default Bot', ownerId: '197262',
-  lifecycle: 'running', serviceMode: 'non-service',
+  lifecycle: 'running', serviceMode: 'non-service', runtime: { engine: 'openclaw' },
 } as BotDomain;
 const sessions = jest.mocked(botSessionService.listSessions);
 const models = jest.mocked(botSessionService.listModels);
+const debugSessions = [
+  { sessionId: 'dingtalk:bot:g:cidABC/DEF==:user', botId: 'default', title: '钉钉会话', messageCount: 1, gmtModified: '', gmtCreate: '' },
+  { sessionId: 'next', botId: 'default', title: '剩余会话', messageCount: 0, gmtModified: '', gmtCreate: '' },
+];
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(useBotSessionFilesFeature).mockImplementation((target) => ({
+    ...mockFileFeature,
+    filesSupported: target?.engine !== 'teclaw' && target?.botType !== 'desktop',
+    featureNode: target?.engine === 'teclaw' || target?.botType === 'desktop' ? null : mockFileFeature.featureNode,
+  } as unknown as ReturnType<typeof useBotSessionFilesFeature>));
   sessions.mockResolvedValue({ ok: true, data: [] });
   models.mockResolvedValue({ ok: true, data: [] });
   jest.mocked(useBotChat).mockReturnValue({
@@ -60,7 +82,8 @@ test('调试对话标题区:无下边框、无 Human-to-Agent 副标题', async 
   expect(screen.queryByText(/草稿环境|线上环境/)).not.toBeInTheDocument();
 });
 
-test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → 删除会话 → 任务护航 → 关闭,关闭前有短分割线', async () => {
+test('工具栏顺序:新建会话 → 刷新 → 资源管理 → 全屏 → 历史会话 → 删除会话 → 任务护航 → 关闭', async () => {
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
   render(
     <DebugChatPanel
       bot={bot}
@@ -71,7 +94,7 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   );
   await waitFor(() => expect(sessions).toHaveBeenCalled());
 
-  const labels = ['新建会话', '刷新调试会话', '全屏调试对话窗口', '历史会话', '删除当前会话', '任务护航', '关闭调试对话'];
+  const labels = ['新建会话', '刷新调试会话', '资源管理', '全屏调试对话窗口', '历史会话', '删除当前会话', '任务护航', '关闭调试对话'];
   const nodes = labels.map((label) => screen.getByLabelText(label));
   for (let index = 0; index < nodes.length - 1; index += 1) {
     expect(
@@ -86,6 +109,55 @@ test('工具栏顺序:新建会话 → 刷新 → 全屏 → 历史会话 → �
   expect(divider?.className).toContain('h-5');
 });
 
+test('支持会话文件的引擎在选中会话后可从右上角打开会话资源', async () => {
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
+  render(<DebugChatPanel bot={bot} authenticatedUserId="197262" runtimeStage="draft" />);
+  const trigger = await screen.findByRole('button', { name: '资源管理' });
+  expect(screen.getByTestId('session-files-feature')).toBeInTheDocument();
+  fireEvent.click(trigger);
+  expect(mockOpenFileDrawer).toHaveBeenCalledTimes(1);
+  expect(useBotSessionFilesFeature).toHaveBeenLastCalledWith(
+    expect.objectContaining({ engine: 'openclaw', runtimeStage: 'draft' }),
+    expect.objectContaining({ sessionId: debugSessions[0].sessionId }),
+    '197262',
+    expect.any(Function),
+    undefined,
+    { subjectScoped: false },
+  );
+});
+
+test('TeClaw、桌面 Bot 与正式运行只读调试不展示会话资源入口', async () => {
+  sessions.mockResolvedValue({ ok: true, data: debugSessions });
+  const view = render(
+    <DebugChatPanel
+      bot={{ ...bot, runtime: { ...bot.runtime, engine: 'teclaw' } }}
+      authenticatedUserId="197262"
+      runtimeStage="draft"
+    />,
+  );
+  await waitFor(() => expect(sessions).toHaveBeenCalled());
+  expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
+
+  view.rerender(
+    <DebugChatPanel bot={{ ...bot, deployment: 'local' }} authenticatedUserId="197262" runtimeStage="draft" />,
+  );
+  await waitFor(() => expect(useBotSessionFilesFeature).toHaveBeenLastCalledWith(
+    expect.objectContaining({ botType: 'desktop' }),
+    expect.any(Object),
+    '197262',
+    expect.any(Function),
+    undefined,
+    { subjectScoped: false },
+  ));
+  expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
+
+  view.rerender(
+    <DebugChatPanel bot={bot} authenticatedUserId="197262" runtimeStage="online" composerDisabled />,
+  );
+  await waitFor(() => expect(screen.getByLabelText('历史会话')).toBeInTheDocument());
+  expect(screen.queryByRole('button', { name: '资源管理' })).not.toBeInTheDocument();
+});
+
 test('任务护航入口与主对话共用盾牌图标和抽屉关联', async () => {
   render(<DebugChatPanel bot={bot} authenticatedUserId="197262" />);
   await waitFor(() => expect(sessions).toHaveBeenCalled());
@@ -97,11 +169,6 @@ test('任务护航入口与主对话共用盾牌图标和抽屉关联', async ()
   expect(trigger).toHaveAttribute('aria-controls', 'task-escort-panel');
   expect(trigger).toHaveAttribute('data-task-escort-trigger');
 });
-
-const debugSessions = [
-  { sessionId: 'dingtalk:bot:g:cidABC/DEF==:user', botId: 'default', title: '钉钉会话', messageCount: 1, gmtModified: '', gmtCreate: '' },
-  { sessionId: 'next', botId: 'default', title: '剩余会话', messageCount: 0, gmtModified: '', gmtCreate: '' },
-];
 
 async function openDeleteDialog(items = debugSessions) {
   sessions.mockResolvedValue({ ok: true, data: items });
