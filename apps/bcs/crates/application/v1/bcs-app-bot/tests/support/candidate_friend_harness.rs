@@ -729,7 +729,7 @@ async fn create_schema(db: &Arc<dyn DbPlugin>) {
             updated_by VARCHAR(128), \
             gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
             gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-            UNIQUE (bot_id, env, is_default, status))",
+            UNIQUE (bot_id, env, name, status))",
     ))
     .await
     .expect("create permission_profiles");

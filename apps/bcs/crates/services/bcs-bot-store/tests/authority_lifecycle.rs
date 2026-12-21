@@ -35,6 +35,15 @@ use bcs_service_api::port::repo::{
 };
 
 use lifecycle::{SCHEMA,resolve_env,retire_mutation_provider,retire_mutation_human};
+/// Plan 6.2: EVERY new registration entry point seeds exactly one policy row
+/// from its own visibility inside the physical-Bot-insert transaction, before
+/// any first group-eligibility read.
+#[tokio::test]
+async fn register_public_has_policy_before_owner_get() {
+    let fixture = lifecycle::new_sqlite_fixture().await;
+    lifecycle::register_public_has_policy_before_owner_get(&fixture).await;
+}
+
 #[tokio::test]
 async fn trusted_v1_registration_commits_the_whole_state() {
     let fixture = lifecycle::new_sqlite_fixture().await;
@@ -57,6 +66,12 @@ async fn trusted_v1_tombstoned_bot_id_never_resurrects() {
 async fn provider_reactivation_replaces_registration_and_authority() {
     let fixture = lifecycle::new_sqlite_fixture().await;
     lifecycle::provider_reactivation_replaces_registration_and_authority(&fixture).await;
+}
+
+#[tokio::test]
+async fn provider_reactivation_toggles_policy_and_keeps_stray_edges_inert() {
+    let fixture = lifecycle::new_sqlite_fixture().await;
+    lifecycle::provider_reactivation_toggles_policy_and_keeps_stray_edges_inert(&fixture).await;
 }
 
 #[tokio::test]

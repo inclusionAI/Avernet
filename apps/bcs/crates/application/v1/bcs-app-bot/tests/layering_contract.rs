@@ -27,6 +27,7 @@ fn production_bot_application_depends_on_core_services_not_repository_ports() {
             .expect("read bcs-app-bot production source");
         for forbidden in [
             "BotControlPlaneRepoPort",
+            "BotPolicyRepoPort",
             "ProviderRepoPort",
             "ProviderBotBindingRepoPort",
         ] {

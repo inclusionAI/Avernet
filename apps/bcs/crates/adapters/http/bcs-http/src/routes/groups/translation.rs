@@ -44,6 +44,13 @@ pub(crate) fn group_application_error_response(error: ApplicationError) -> Respo
         ApplicationError::Unavailable { code, message } => {
             legacy_group_error_response(StatusCode::SERVICE_UNAVAILABLE, &code, message)
         }
+        // The legacy Group protocol never receives the V1 blocking detail;
+        // only the stable error code crosses this boundary.
+        ApplicationError::NonPublicParticipants { .. } => legacy_group_error_response(
+            StatusCode::CONFLICT,
+            "non_public_participant",
+            "Bot is not eligible for this public group",
+        ),
         // COSEC: keep persistence and infrastructure details out of the legacy response.
         ApplicationError::Internal(error) => {
             tracing::error!(request_id = %bcs_observability::CurrentRequestId, error = %error, "legacy Group application request failed");

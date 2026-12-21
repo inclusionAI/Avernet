@@ -147,8 +147,15 @@ impl BcsServer {
         let event_repo = crate::eventing_wiring::memory_event_repo();
         let group_event_factory =
             crate::eventing_wiring::event_record_factory(&config, event_repo.clone());
+        // The ONE policy core for this composition: the same memory Bot
+        // repository serves write-gate, facts and authenticated operations.
+        // Group admission shares the registration write gate.
+        let bot_policy: Arc<dyn BotPolicyCoreService> =
+            Arc::new(bcs_edge_permission::BotPolicyCore::new(bot_repo.clone()));
         let group_repo = Arc::new(
-            MemoryGroupRepo::new().with_event_store(event_repo.clone(), crate::env::resolve_env()),
+            MemoryGroupRepo::new()
+                .with_event_store(event_repo.clone(), crate::env::resolve_env())
+                .with_registered_group_admission(bot_repo.policy_write_gate(), bot_repo.clone()),
         );
         if let Some(store) = &provider_repos.memory_store {
             store.bind_group_scope_source(group_repo.clone(), Arc::downgrade(&provider_repos.bot_providers));
@@ -431,6 +438,7 @@ impl BcsServer {
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
+            bot_policy.clone(),
         ).expect("valid in-memory provider configuration");
         let (message_flow, channel_slot) =
             finalize_message_flow(message_flow_builder, use_cases.system_message.clone());
@@ -582,6 +590,7 @@ impl BcsServer {
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
             edge_grants.clone(),
+            bot_policy,
         );
 
         // Build services bundle

@@ -38,6 +38,23 @@ pub async fn run_permission_profile_repo_contract<T: PermissionProfileRepoPort +
     assert_eq!(p.status, ProfileStatus::Active);
     assert_eq!(p.created_by, "system", "default profile created_by = system");
 
+    // Policy classification uses stored rows only: an ordinary default (and
+    // an unknown id) is never reported as the reserved `bot_policy` profile.
+    assert!(
+        repo.policy_profile_ids(&[p.permission_profile_id])
+            .await
+            .expect("policy classification")
+            .is_empty(),
+        "the default profile is not a reserved policy"
+    );
+    assert!(
+        repo.policy_profile_ids(&[9_999_999_999])
+            .await
+            .expect("policy classification")
+            .is_empty(),
+        "unknown ids are not policies"
+    );
+
     // rules_template is the wildcard-allow seed (spec §5.1.1). Stored as JSON;
     // compare against the parsed form so impls may round-trip either as text
     // or object.

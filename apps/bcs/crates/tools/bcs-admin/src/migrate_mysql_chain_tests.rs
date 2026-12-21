@@ -12,6 +12,10 @@ mod group_notify_contract;
 #[cfg(test)]
 use bcs_db_migrations as migration_chain_migrations;
 
+// Shared policy storage contract; MySQL-only checks use the exclusive database.
+#[path = "bot_policy_mysql.rs"]
+mod bot_policy_mysql;
+
 #[path = "../../../services/bcs-bot-store/tests/support/a2a_mysql_cases.rs"]
 mod a2a_store_contract;
 
@@ -72,13 +76,13 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     let prefix = records.iter().filter(|record| record.version <= 20).cloned().collect();
     let before = build_mysql_migration_report("bcs".into(), plans.clone(), prefix, true)?;
     assert_eq!(before.current_version, Some(20));
-    assert_eq!(before.target_version, Some(53));
+    assert_eq!(before.target_version, Some(55));
     assert_eq!(before.pending_versions.iter().map(|plan| plan.version).collect::<Vec<_>>(),
-        (21..=53).collect::<Vec<_>>());
+        (21..=55).collect::<Vec<_>>());
 
     let after = build_mysql_migration_report("bcs".into(), plans, records, true)?;
     let report = format_mysql_apply_report(&after, &before.pending_versions);
-    assert!(report.contains("applied_versions=33\npending_versions=0"), "{report}");
+    assert!(report.contains("applied_versions=35\npending_versions=0"), "{report}");
     assert!(report.contains("- 044 actor_identity_no_pad checksum="), "{report}");
     assert!(report.contains("- 045 delivery_session_lookup checksum="), "{report}");
     assert!(report.contains("- 046 group_context_preset checksum="), "{report}");
@@ -89,6 +93,8 @@ fn mysql_v20_prefix_upgrade_reports_the_complete_pending_tail() -> Result<()> {
     assert!(report.contains("- 051 retire_legacy_friendship_etl_views checksum="), "{report}");
     assert!(report.contains("- 052 collaboration_checkpoint_progress_version checksum="), "{report}");
     assert!(report.contains("- 053 chat_dist_sessions checksum="), "{report}");
+    assert!(report.contains("- 054 bot_policy_profile checksum="), "{report}");
+    assert!(report.contains("- 055 profile_audit_user_ids checksum="), "{report}");
     let repeated = format_mysql_apply_report(&after, &[]);
     assert!(repeated.contains("applied_versions=0\npending_versions=0"), "{repeated}");
     Ok(())
@@ -219,9 +225,9 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
     let result: Result<()> = async {
         println!("[phase 1/4] applying the fresh MySQL migration chain");
         let report = apply_mysql_migrations(&args, global).await?;
-        assert!(report.contains("applied_versions=53\npending_versions=0"), "{report}");
+        assert!(report.contains("applied_versions=55\npending_versions=0"), "{report}");
         let versions = load_applied_mysql_migrations(db).await?.into_iter().map(|record| record.version).collect::<Vec<_>>();
-        assert_eq!(versions, (1..=53).collect::<Vec<_>>());
+        assert_eq!(versions, (1..=55).collect::<Vec<_>>());
         // The 001 baseline replays the legacy friendship tables into
         // existence on the full-chain path; the tail migration must retire
         // them on a fresh deployment.
@@ -247,6 +253,12 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         ).await;
 
         a2a_store_contract::verify(migrated_db.clone()).await;
+
+        // Task 11.6/11.7: dedicated bot-policy coexistence, uniqueness, TEXT
+        // integrity, the reserved-name pre-check, the T1/T8 contracts and the
+        // real-transaction admission ordering on the migrated schema.
+        assert!(!bot_policy::needs_ddl(db).await?, "054 must recognize its installed schema");
+        bot_policy_mysql::verify(migrated_db.clone(), global).await?;
 
         // The SAME existing-only bot profile/avatar contract the Memory and
         // SQLite conformance runs use, on the fully migrated MySQL schema
@@ -350,9 +362,12 @@ async fn check_full_mysql_chain(db: Arc<dyn DbPlugin>, global: &MigrateGlobalArg
         retire_chain_contract::verify_predecessor_upgrade_interrupt_and_mirroring_gap(migrated_db.clone(), global).await?;
         retire_chain_contract::verify_mysql_decision_fencing(migrated_db.clone()).await?;
         retire_chain_contract::verify_retained_collation_friend_exactness(migrated_db.clone()).await?;
-        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 3, async {
+        // The retirement predecessor stops at 050, so this apply records the
+        // 051 ETL cleanup, the 052 checkpoint version, the 053 chat dist
+        // sessions, the 054 name key and 055 audit widths.
+        etl_views_contract::verify_cleanup(db, bcs_db_api::DbSqlFlavor::Mysql, 5, async {
             let report = apply_mysql_migrations(&args, global).await?;
-            assert!(report.contains("applied_versions=3\npending_versions=0"), "{report}");
+            assert!(report.contains("applied_versions=5\npending_versions=0"), "{report}");
             Ok(())
         }).await?;
         assert!(apply_mysql_migrations(&args, global).await?.contains("applied_versions=0\npending_versions=0"));

@@ -3,7 +3,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use bcs_service_api::application::v1::ApplicationError;
 
-use super::{Envelope, ErrorData, RequestId};
+use super::{BlockingBotDetails, Envelope, ErrorData, RequestId};
 
 pub struct ErrorResponse {
     status: StatusCode,
@@ -11,6 +11,7 @@ pub struct ErrorResponse {
     error_code: String,
     message: String,
     request_id: String,
+    details: Option<BlockingBotDetails>,
 }
 
 impl ErrorResponse {
@@ -26,6 +27,7 @@ impl ErrorResponse {
             error_code: "unauthenticated".to_string(),
             message: "Authentication is required".to_string(),
             request_id: request_id.into(),
+            details: None,
         }
     }
 
@@ -40,6 +42,7 @@ impl ErrorResponse {
             error_code: "auth_dependency_unavailable".to_string(),
             message: "Authentication dependency is unavailable".to_string(),
             request_id: request_id.into(),
+            details: None,
         }
     }
 }
@@ -53,6 +56,7 @@ impl IntoResponse for ErrorResponse {
                 self.message,
                 ErrorData {
                     error_code: self.error_code,
+                    details: self.details,
                 },
                 self.request_id,
             )),
@@ -68,6 +72,7 @@ pub fn invalid_request(request_id: &RequestId, message: impl Into<String>) -> Er
         error_code: "invalid_request".to_string(),
         message: message.into(),
         request_id: request_id.0.clone(),
+        details: None,
     }
 }
 
@@ -80,6 +85,7 @@ pub fn application_error_response(
     request_id: &RequestId,
     error: ApplicationError,
 ) -> ErrorResponse {
+    let mut details = None;
     let (status, code, error_code, message) = match error {
         ApplicationError::InvalidInput { code, message } => {
             (StatusCode::BAD_REQUEST, 40_000, code, message)
@@ -125,6 +131,19 @@ pub fn application_error_response(
         ApplicationError::Unavailable { code, message } => {
             (StatusCode::SERVICE_UNAVAILABLE, 50_300, code, message)
         }
+        // V1 Group admission denial: the ids are already restricted to the
+        // caller-visible check set by the application layer. Other protocols
+        // must translate this variant WITHOUT the list (see the legacy/A2A
+        // adapters), never by forwarding this response.
+        ApplicationError::NonPublicParticipants { blocking_bot_ids } => {
+            details = Some(BlockingBotDetails { blocking_bot_ids });
+            (
+                StatusCode::CONFLICT,
+                40_900,
+                "non_public_participant".to_string(),
+                "Bot is not eligible for this public group".to_string(),
+            )
+        }
         ApplicationError::Internal(detail) => {
             tracing::error!(
                 request_id = %request_id.0,
@@ -145,6 +164,7 @@ pub fn application_error_response(
         error_code,
         message,
         request_id: request_id.0.clone(),
+        details,
     }
 }
 
@@ -299,6 +319,40 @@ mod tests {
             assert_eq!(response.message, message);
             assert_eq!(response.request_id, request_id.0);
         }
+    }
+
+    #[test]
+    fn maps_non_public_participants_with_the_visible_blocking_details() {
+        let request_id = RequestId("request-123".to_string());
+        let response = application_error_response(
+            &request_id,
+            ApplicationError::non_public_participants(vec!["d:2".to_string()]),
+        );
+
+        assert_eq!(response.status, StatusCode::CONFLICT);
+        assert_eq!(response.code, 40_900);
+        assert_eq!(response.error_code, "non_public_participant");
+        assert_eq!(response.message, "Bot is not eligible for this public group");
+        assert_eq!(response.request_id, "request-123");
+        assert_eq!(
+            response.details,
+            Some(BlockingBotDetails {
+                blocking_bot_ids: vec!["d:2".to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn generic_conflicts_omit_details() {
+        let request_id = RequestId("request-123".to_string());
+        let response = application_error_response(
+            &request_id,
+            ApplicationError::conflict("non_public_participant", "Bot is not eligible"),
+        );
+
+        assert_eq!(response.status, StatusCode::CONFLICT);
+        assert_eq!(response.code, 40_900);
+        assert!(response.details.is_none());
     }
 
     #[test]

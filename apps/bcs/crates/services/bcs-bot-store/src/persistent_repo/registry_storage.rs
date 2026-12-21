@@ -7,7 +7,11 @@
 use tracing::{info, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
-use bcs_db_api::{DbRow, DbValue as Value, db_get_column, db_get_column_opt};
+use bcs_db_api::{
+    DbRow, DbStatement, DbTransactionStep, DbValue as Value,
+    db_get_column, db_get_column_opt,
+};
+use bcs_edge_permission_store::bot_policy_sql::seed_statement;
 use bcs_service_api::{BotCapabilities, ServiceError, ServiceResult};
 
 use super::PersistentBotRepo;
@@ -202,27 +206,56 @@ impl PersistentBotRepo {
             // on the column default). UPSERT-style updates above intentionally
             // leave `status` untouched so a hidden actor stays hidden across
             // re-onboards (Requirement 3.16#7).
+            //
+            // The first INSERT is a NEW registration: its policy initializes
+            // from the visibility this row carries in the SAME transaction.
+            // The UPDATE branch above (ordinary save/reconnect) never seeds.
             let sql = "INSERT INTO bcs_bots (bot_uuid, name, bot_info, session_token, created_by, visibility, status, actor_kind, agent_code, is_deleted, env, registered_at, updated_at, connection_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)";
-            self.db_execute_affected(sql, vec![
-                Value::from(bot_uuid),
-                Value::from(columns.name.as_str()),
-                Value::from(columns.bot_info_json.as_str()),
-                match session_token {
-                    Some(t) => Value::from(t),
-                    None => Value::Null,
+            let steps = vec![
+                DbTransactionStep::ExecuteChecked {
+                    statement: DbStatement::with_params(sql, vec![
+                        Value::from(bot_uuid),
+                        Value::from(columns.name.as_str()),
+                        Value::from(columns.bot_info_json.as_str()),
+                        match session_token {
+                            Some(t) => Value::from(t),
+                            None => Value::Null,
+                        },
+                        match created_by.as_deref() {
+                            Some(cb) => Value::from(cb),
+                            None => Value::Null,
+                        },
+                        Value::from(columns.visibility.as_str()),
+                        Value::from("online"),
+                        Value::from("bot"),
+                        columns.agent_code.clone(),
+                        Value::from(0_i64),
+                        Value::from(env.as_str()),
+                        Value::from(bcs_service_api::bot_provider::BotConnectionMode::Plugin.as_str()),
+                    ]),
+                    expected_affected_rows: 1,
                 },
-                match created_by.as_deref() {
-                    Some(cb) => Value::from(cb),
-                    None => Value::Null,
+                DbTransactionStep::ExecuteChecked {
+                    statement: seed_statement(
+                        self.flavor,
+                        &env,
+                        &[bot_uuid.to_string()],
+                    ),
+                    expected_affected_rows: 1,
                 },
-                Value::from(columns.visibility.as_str()),
-                Value::from("online"),
-                Value::from("bot"),
-                columns.agent_code.clone(),
-                Value::from(0_i64),
-                Value::from(env.as_str()),
-                Value::from(bcs_service_api::bot_provider::BotConnectionMode::Plugin.as_str()),
-            ]).await
+            ];
+            match self.db.transaction(steps).await {
+                Ok(results) => Ok(results
+                    .first()
+                    .map(|result| match result {
+                        bcs_db_api::DbTransactionStepResult::Executed(executed) => {
+                            executed.affected_rows
+                        }
+                        bcs_db_api::DbTransactionStepResult::Rows(_) => 0,
+                    })
+                    .unwrap_or(0)),
+                Err(error) => Err(error),
+            }
         }.map_err(|e| {
             warn!(request_id = %bcs_observability::CurrentRequestId, bot_uuid = %bot_uuid, error = %e, "save_to_db: failed");
             ServiceError::InternalError(e.to_string())

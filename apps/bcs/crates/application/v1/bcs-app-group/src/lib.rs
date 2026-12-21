@@ -25,6 +25,7 @@ use bcs_service_api::application::v1::{
 };
 use bcs_service_api::core::{GroupMutationCommand, GroupMutationKind};
 use bcs_service_api::core::bot_authority::BotAuthorityCoreService;
+use bcs_service_api::core::bot_policy::BotPolicyCoreService;
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
 use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
@@ -90,6 +91,9 @@ pub struct GroupServiceImpl {
     /// (design D1/D4). Optional: an unwired facade degrades to
     /// the `created_at` fallback instead of failing.
     group_message_history: Option<Arc<dyn GroupMessageHistoryService>>,
+    /// Owner-controlled public-Group admission policy. The V1 PATCH path
+    /// consults it directly; a required check with no wiring fails closed.
+    bot_policy: Option<Arc<dyn BotPolicyCoreService>>,
 }
 
 /// Map one authority read to application errors: a strict
@@ -444,7 +448,14 @@ impl GroupServiceImpl {
             bot_authority: None,
             bot_authority_core: None,
             group_message_history: None,
+            bot_policy: None,
         }
+    }
+
+    /// Wire the Owner-controlled public-Group admission policy.
+    pub fn with_bot_policy(mut self, policy: Arc<dyn BotPolicyCoreService>) -> Self {
+        self.bot_policy = Some(policy);
+        self
     }
 
     /// Wire the batched message activity source for the recent-activity
@@ -736,6 +747,63 @@ fn map_delete_group_error(error: GroupUseCaseError) -> ApplicationError {
     }
 }
 
+/// Restrict blocking Bot ids to the exact check set this request was
+/// authorized to observe.
+fn visible_blocking_ids(
+    bots: Vec<(String, Option<String>)>,
+    visible: &[String],
+) -> Vec<String> {
+    let visible: HashSet<&str> = visible.iter().map(String::as_str).collect();
+    let mut blocking = bots
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| visible.contains(id.as_str()))
+        .collect::<Vec<_>>();
+    blocking.sort();
+    blocking.dedup();
+    blocking
+}
+
+/// Build the V1 admission denial. When the store's blocking set cannot be
+/// tied to this request's visible check set (concurrent membership/policy
+/// drift), the detail is omitted and the generic conflict is returned.
+fn non_public_participants_application_error(
+    blocking_bot_ids: Vec<String>,
+) -> ApplicationError {
+    if blocking_bot_ids.is_empty() {
+        ApplicationError::conflict(
+            "non_public_participant",
+            "Bot is not eligible for this public group",
+        )
+    } else {
+        ApplicationError::NonPublicParticipants { blocking_bot_ids }
+    }
+}
+
+fn map_service_error_with_visible_bots(
+    error: ServiceError,
+    visible: &[String],
+) -> ApplicationError {
+    match error {
+        ServiceError::ExistNonPublicBots { bots } => {
+            non_public_participants_application_error(visible_blocking_ids(bots, visible))
+        }
+        other => map_service_error(other),
+    }
+}
+
+fn map_group_error_with_visible_bots(
+    error: GroupUseCaseError,
+    visible: &[String],
+) -> ApplicationError {
+    match error {
+        GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
+            non_public_participants_application_error(visible_blocking_ids(bots, visible))
+        }
+        other => map_group_error(other),
+    }
+}
+
 fn map_service_error(error: ServiceError) -> ApplicationError {
     match error {
         ServiceError::GroupNotFound(id) => {
@@ -755,9 +823,12 @@ fn map_service_error(error: ServiceError) -> ApplicationError {
         | ServiceError::SessionInvalidParams(message) => {
             ApplicationError::invalid("invalid_request", message)
         }
+        // Generic mapping: never disclose the blocking participant list.
+        // The authorized update/member-add branches convert this into a
+        // caller-scoped `NonPublicParticipants` instead.
         ServiceError::ExistNonPublicBots { .. } => ApplicationError::conflict(
             "non_public_participant",
-            "All Bot participants must be public for this operation",
+            "Bot is not eligible for this public group",
         ),
         ServiceError::BotHidden(id) => {
             ApplicationError::forbidden(format!("Bot '{id}' is hidden and cannot collaborate"))

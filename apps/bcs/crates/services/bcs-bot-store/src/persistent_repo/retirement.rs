@@ -244,6 +244,17 @@ impl PersistentBotRepo {
                 });
             }
 
+            // 3a: invalidate the dedicated policy in the SAME
+            // transaction. The retained row ID keeps stray
+            // historical references inert; an idempotent retry
+            // (changed = false) simply changes nothing, while
+            // still cleaning a residual active row.
+            steps.push(DbTransactionStep::Execute(
+                lifecycle::retire_bot_policy_statement(
+                    self.flavor, &env, bot_id,
+                ),
+            ));
+
             // 4: owner/manager revocation + pending closure
             // (spec §3.2.7) with the fixed system marker.
             steps.push(DbTransactionStep::Execute(

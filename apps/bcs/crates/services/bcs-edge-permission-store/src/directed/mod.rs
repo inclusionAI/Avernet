@@ -75,7 +75,7 @@ impl DbDirectedEdgeStore {
                  FROM bcs_bots b LEFT JOIN bcs_provider_bot_bindings x ON x.bot_uuid = b.bot_uuid AND x.env = b.env{binding_exact} \
                  WHERE b.env = ? AND b.bot_uuid IN (?, ?){bot_exact} ORDER BY b.bot_uuid LIMIT 3"), bot_params)),
             Step::Query(DbStatement::with_params(format!(
-                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active'{profile_exact} LIMIT 2"), profile_params)),
+                "SELECT * FROM permission_profiles WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active'{profile_exact} LIMIT 2"), profile_params)),
             // Select the current active default, but keep broken references visible
             // even when the referenced profile is deleted or non-default.
             Step::Query(DbStatement::with_params(format!(
@@ -84,7 +84,7 @@ impl DbDirectedEdgeStore {
                     p.bot_id AS profile_bot, p.env AS profile_env, p.status AS profile_status \
                  FROM edge_grants g LEFT JOIN permission_profiles p ON p.id = g.grant_ref_id \
                  WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_kind = 'permission_profile'{edge_exact} \
-                   AND ({invalid_ref} OR (p.is_default = 1 AND p.status = 'active')) LIMIT 2"), edge_params)),
+                   AND ({invalid_ref} OR (p.name = 'default' AND p.is_default = 1 AND p.status = 'active')) LIMIT 2"), edge_params)),
         ];
         let results = self.db.transaction(steps).await.map_err(|e| self.db_error(c, "read", action, &e))?;
         let bots = rows(&results, 0)?;

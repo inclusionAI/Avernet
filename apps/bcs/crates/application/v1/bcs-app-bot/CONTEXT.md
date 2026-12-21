@@ -2,6 +2,11 @@
 
 ## Provides
 
+- `BotPolicyServiceImpl` snapshots the registration before its one Owner check.
+  It passes that same epoch to `ensure_at` / `save_at`. An ordinary transfer
+  may complete during a request; retiring and restoring the same UUID instead
+  invalidates the old operation. The epoch is never accepted from HTTP.
+
 - `BotSelfServiceImpl` authenticates an Agent identity token through the injected
   `AgentIdentityPort`, then asks the registry Core for persisted registration.
   Invalid/non-Agent identities, verifier unavailability, ambiguous registration,

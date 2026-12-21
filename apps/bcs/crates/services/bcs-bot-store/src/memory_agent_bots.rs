@@ -128,15 +128,21 @@ impl MemoryBotRepo {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error.into()),
         };
-        let persisted: super::PersistedCapabilities = serde_json::from_str(&content)
+        let stored: super::profile::StoredBotProfile = serde_json::from_str(&content)
             .map_err(|_| ServiceError::InternalError("invalid persisted Bot metadata".into()))?;
-        if persisted.bot_id != id { return Err(ServiceError::InternalError("persisted Bot id mismatch".into())); }
+        if stored.record.bot_id != id { return Err(ServiceError::InternalError("persisted Bot id mismatch".into())); }
         let env = bcs_config::resolve_env_str();
-        if persisted.registration_env.as_deref() != Some(env.as_str()) { return Ok(None); }
-        let mut capabilities = bcs_service_api::BotCapabilities::from(&persisted);
+        // A record from another environment (or without positive registration
+        // evidence) is not a cold registration for this store.
+        if stored.record.registration_env.as_deref() != Some(env.as_str()) { return Ok(None); }
+        if let Some(policy) = &stored.bot_policy {
+            super::profile::validate_stored_policy(&stored.record, policy)?;
+        }
+        let persisted = &stored.record;
+        let mut capabilities = bcs_service_api::BotCapabilities::from(persisted);
         capabilities.agent_token = None;
         Ok(Some(RegisteredBot { bot_uuid:id.into(), capabilities,
-            env:Some(env), created_by:persisted.created_by,
+            env:Some(env), created_by:persisted.created_by.clone(),
             actor_kind:ActorKind::Bot, status:bcs_service_api::ActorStatus::Online }))
     }
 }

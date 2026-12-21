@@ -1,7 +1,10 @@
 //! Core service contract harnesses.
 
 pub mod a2a_delivery;
+pub mod bot_policy;
 pub mod message_delivery;
+
+pub use bot_policy::bot_policy_core_service_contract_tests;
 
 use std::collections::BTreeMap;
 

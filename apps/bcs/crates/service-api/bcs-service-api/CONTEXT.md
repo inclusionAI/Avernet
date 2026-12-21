@@ -1,5 +1,36 @@
 # bcs-service-api Context
 
+## Version 17.0.0 — public-group Bot policy contracts
+
+The dedicated [`bot_policy` profile](src/types/bot_policy.rs) lets a Bot's
+Owner independently control public-Group usage. [`BotPolicyRepoPort`](src/port/repo/bot_policy.rs)
+and [`BotPolicyCoreService`](src/core/bot_policy.rs) each bind one environment at
+construction; callers never pass `env` from the frontend. Owner use cases call
+`registration_epoch` **before** `require_owner`, then `ensure_at` or `save_at`
+with the original epoch, including on retry. An epoch change returns conflict;
+ordinary transfers do not change it. GET seeds usage from the legacy visibility
+exactly once (`public` → `true`, everything else → `false`); PATCH records
+`actor` for audit only, so the repository does not decide Owner authority.
+`facts` never writes and yields no row for a missing policy, and no
+visibility field joins the eligibility types.
+
+Stored policy JSON is read by parsing the named boolean field directly from raw
+text so Serde rejects duplicate keys (including escape-aliased duplicates) and
+non-boolean values; only `merge_policy` converts to `Value`, after validation,
+to preserve unknown future keys. `admission_ids` and `blocking_ids` compute
+incremental public-Group admission. The shared
+[repository](../../test-support/bcs-test-support/src/contract/repo/bot_policy.rs)
+and [core](../../test-support/bcs-test-support/src/contract/core/bot_policy.rs)
+contract harnesses propagate to every SQL and in-memory implementation.
+
+The major version moves to 17.0.0 because a following change adds an
+`ApplicationError` variant that breaks exhaustive matches; every consumer of
+`bcs-service-api` must recompile against 17.0.0.
+
+Local acceptance covers the contract harnesses, SQLite/Memory stores, BCS HTTP
+admission and Gateway forwarding; it is recorded with the remaining MySQL and
+rollback gaps in the [public-group policy verification](../../../specs/2026-12-16-public-group-bot-usage/verification.md).
+
 ## Version 16.0.0 — caller-provided Chat Gateway contexts
 
 `ChatGatewayConfig` adds `context_mode` (`downstream_assigned` by default, or
@@ -55,7 +86,6 @@ The caller supplies the validated current interface for cancellation.
 Only [eligible Direct Chat](../../services/bcs-message-flow/CONTEXT.md#chat-gateway-routing)
 can use the configured gateway. Card administration, HTTP endpoints and
 explicit distributed Connector routing retain their contracts.
-
 ## Version 12.0.0 — generated profile Cards
 
 [AgentCardTemplate](src/types/generated_agent_card.rs) takes a runtime URL template

@@ -105,3 +105,124 @@ async fn cold_registration_needs_positive_current_environment_evidence() {
     tokio::fs::write(&path, b"malformed").await.unwrap();
     assert!(repo.registered_bot_ids(&ids).await.is_err());
 }
+
+use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+use bcs_service_api::types::bot_policy::{BotPolicyFact, PolicyChange, PolicyWrite};
+use bcs_service_api::{BotControlPlanePatch, BotControlPlaneRepoPort};
+
+fn scope() -> serde_json::Map<String, serde_json::Value> {
+    serde_json::from_value(serde_json::json!({
+        "view_scope_agent_friend_deps": ["department-a"]
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn true_value_survives_plain_scoped_and_streaming_reconnect_rebuilds() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = bcs_config::resolve_env_str();
+
+    // Plain registration: the registration's own visibility seeds true.
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    repo.register_with_owner_and_token("plain".into(), BotCapabilities {
+        name: Some("plain".into()), visibility: "public".into(), ..Default::default()
+    }, "owner", "plain-token").await.unwrap();
+    assert_eq!(repo.ensure("plain").await.unwrap(), PolicyWrite::Saved(true));
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert_eq!(
+        repo.facts(&["plain".into()]).await.unwrap(),
+        vec![BotPolicyFact { id: "plain".into(), granted: true }],
+    );
+
+    // Organization-scoped protected Bot: an explicit true is preserved on
+    // disk and does not follow the scope or visibility.
+    repo.register_with_owner_and_token("scoped".into(), BotCapabilities {
+        name: Some("scoped".into()), visibility: "protected".into(), ..Default::default()
+    }, "owner", "scoped-token").await.unwrap();
+    repo.patch_control_plane("scoped", &env, BotControlPlanePatch {
+        visibility: Some("protected".into()),
+        friend_ext: Some(scope()),
+        ..Default::default()
+    }).await.unwrap().unwrap();
+    assert_eq!(repo.save(&PolicyChange {
+        id: "scoped".into(), actor: "alice".into(), value: true,
+    }).await.unwrap(), PolicyWrite::Saved(true));
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert_eq!(repo.ensure("scoped").await.unwrap(), PolicyWrite::Saved(true));
+    let bytes = std::fs::read(dir.path().join("scoped/bot.json")).unwrap();
+    let on_disk: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(on_disk["visibility"], serde_json::json!("protected"));
+
+    // Streaming reconnect after a restart restores the durable policy instead
+    // of initializing from the reconnection's default capabilities.
+    repo.register_with_owner_and_token("stream".into(), BotCapabilities {
+        name: Some("stream".into()), visibility: "public".into(), ..Default::default()
+    }, "owner", "stream-token").await.unwrap();
+    assert_eq!(repo.ensure("stream").await.unwrap(), PolicyWrite::Saved(true));
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    repo.register_streaming_connection("stream".into()).await.unwrap();
+    assert_eq!(repo.ensure("stream").await.unwrap(), PolicyWrite::Saved(true));
+    assert!(!repo.facts(&["stream".into()]).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn explicit_revocation_survives_plain_scoped_and_streaming_reconnect_rebuilds() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = bcs_config::resolve_env_str();
+    let revoke = |id: &str| PolicyChange {
+        id: id.into(), actor: "alice".into(), value: false,
+    };
+
+    // Plain public Bot, then an explicit false after the seeded true.
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    repo.register_with_owner_and_token("plain".into(), BotCapabilities {
+        name: Some("plain".into()), visibility: "public".into(), ..Default::default()
+    }, "owner", "plain-token").await.unwrap();
+    assert_eq!(repo.ensure("plain").await.unwrap(), PolicyWrite::Saved(true));
+    assert_eq!(repo.save(&revoke("plain")).await.unwrap(), PolicyWrite::Saved(false));
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert_eq!(repo.ensure("plain").await.unwrap(), PolicyWrite::Saved(false));
+    assert_eq!(
+        repo.facts(&["plain".into()]).await.unwrap(),
+        vec![BotPolicyFact { id: "plain".into(), granted: false }],
+    );
+
+    // Organization-scoped Bot: explicit true then explicit false.
+    repo.register_with_owner_and_token("scoped".into(), BotCapabilities {
+        name: Some("scoped".into()), visibility: "protected".into(), ..Default::default()
+    }, "owner", "scoped-token").await.unwrap();
+    repo.patch_control_plane("scoped", &env, BotControlPlanePatch {
+        visibility: Some("protected".into()),
+        friend_ext: Some(scope()),
+        ..Default::default()
+    }).await.unwrap().unwrap();
+    assert_eq!(repo.save(&PolicyChange {
+        id: "scoped".into(), actor: "alice".into(), value: true,
+    }).await.unwrap(), PolicyWrite::Saved(true));
+    assert_eq!(repo.save(&revoke("scoped")).await.unwrap(), PolicyWrite::Saved(false));
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    assert_eq!(repo.ensure("scoped").await.unwrap(), PolicyWrite::Saved(false));
+    assert!(!repo.facts(&["scoped".into()]).await.unwrap()[0].granted);
+
+    // Streaming reconnect after a restart keeps the revoked value.
+    repo.register_with_owner_and_token("stream".into(), BotCapabilities {
+        name: Some("stream".into()), visibility: "public".into(), ..Default::default()
+    }, "owner", "stream-token").await.unwrap();
+    assert_eq!(repo.save(&revoke("stream")).await.unwrap(), PolicyWrite::Saved(false));
+    let bytes = std::fs::read(dir.path().join("stream/bot.json")).unwrap();
+    let on_disk: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        on_disk["bot_policy"]["rules_template"]["allow_public_workflow_usage"],
+        serde_json::json!(false),
+        "explicit revocation is persisted with the registration: {on_disk}",
+    );
+    drop(repo);
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    repo.register_streaming_connection("stream".into()).await.unwrap();
+    assert_eq!(repo.ensure("stream").await.unwrap(), PolicyWrite::Saved(false));
+}

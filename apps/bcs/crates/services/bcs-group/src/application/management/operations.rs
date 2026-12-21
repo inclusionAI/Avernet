@@ -103,13 +103,25 @@ impl GroupManagementService for GroupManagement {
         if bot.actor_kind == ActorKind::Bot {
             self.ensure_reachable(&group.driver_bot, &cmd.bot_id)
                 .await?;
-            if group.visibility == "public" && bot.capabilities.visibility != "public" {
-                return Err(GroupUseCaseError::InvalidProposal(format!(
-                    "Cannot add non-public bot '{}' to a public group",
-                    cmd.bot_id
-                )));
+            // Only a genuinely NEW fixed Bot admitted into an already-public
+            // Group is newly affected: an existing member needs no read, and a
+            // private Group performs ZERO policy calls.
+            let new_bot = group.visibility == "public"
+                && !group
+                    .participants
+                    .iter()
+                    .any(|p| p.bot_uuid == cmd.bot_id);
+            if new_bot {
+                self.ensure_bots_allowed_in_public_group(std::slice::from_ref(&cmd.bot_id))
+                    .await?;
             }
         }
+
+        // Carries the POLICY pre-check conclusion for the synchronous commit
+        // guard — never the Bot's `capabilities.visibility`. The guard only
+        // applies to a new Bot joining a public Group, and reaching this point
+        // means the pre-check admitted it (or no check was needed).
+        let actor_is_public = true;
 
         let bot_name = bot.capabilities.name.clone();
         let mode = if bot.actor_kind == ActorKind::Human {
@@ -142,8 +154,7 @@ impl GroupManagementService for GroupManagement {
                 &caller,
                 GroupMutationKind::AddParticipant {
                     participant: participant.clone(),
-                    actor_is_public: bot.actor_kind != ActorKind::Bot
-                        || bot.capabilities.visibility == "public",
+                    actor_is_public,
                 },
             ))
             .await?;
@@ -425,13 +436,21 @@ impl GroupManagementService for GroupManagement {
                 return Err(GroupUseCaseError::Forbidden("same_owner groups must remain private".into()));
             }
         }
-        if visibility == "public" {
+        if visibility == "public" && group.visibility != "public" {
             if group.group_kind == GroupKind::Dm {
                 return Err(GroupUseCaseError::InvalidProposal(
                     "DM groups cannot be set to public".to_string(),
                 ));
             }
-            self.ensure_all_bots_public(&group.participants).await?;
+            // A real private→public transition newly admits every fixed Bot;
+            // an already-public Group performs ZERO further reads.
+            let bot_ids = group
+                .participants
+                .iter()
+                .filter(|participant| participant.actor_kind == ActorKind::Bot)
+                .map(|participant| participant.bot_uuid.clone())
+                .collect::<Vec<_>>();
+            self.ensure_bots_allowed_in_public_group(&bot_ids).await?;
         }
 
         let updated = self

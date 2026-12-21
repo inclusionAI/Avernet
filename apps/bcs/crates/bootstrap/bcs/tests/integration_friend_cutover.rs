@@ -2,6 +2,8 @@
 //! never create the retired legacy friendship tables, a pre-cutover upgrade
 //! drops them, and the running write path needs only edge-permission tables.
 mod helpers;
+#[path = "integration_friend_cutover/bot_policy.rs"]
+mod bot_policy;
 
 use std::net::SocketAddr;
 use std::path::Path;

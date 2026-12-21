@@ -457,15 +457,25 @@ impl BotRepoPort for MemoryBotRepo {
 
     async fn soft_delete(&self, bot_id: &str) -> bool {
         let _write_guard = self.record_write_lock.lock().await;
+        // Lock order (T5): record gate -> profiles -> bots -> deleted.
+        let mut profiles = self.profiles.write().await;
         let mut bots = self.bots.write().await;
         let mut tokens = self.token_to_bot.write().await;
         let mut deleted = self.deleted_bot_ids.write().await;
         let mut bindings = self.binding_channel_index.write().await;
+        // Stage the inert policy marker (same row ID, status deleted, empty
+        // object) and publish it only after the durable revocation succeeds.
+        let mut staged_profiles = profiles.clone();
+        if let Err(error) = staged_profiles.stage_policy_retire(&resolve_env(), bot_id) {
+            warn!(bot_id, %error, "Bot retirement could not invalidate the in-memory policy");
+            return false;
+        }
         if let Err(error) = self.revoke_disk_registration(bot_id).await {
             warn!(bot_id, %error, "Bot retirement could not revoke persisted registration");
             return false;
         }
         // No await after durable revocation: publish all local indexes together.
+        *profiles = staged_profiles;
         deleted.insert(bot_id.to_string());
         let memory_removed = bots.remove(bot_id).is_some();
         tokens.retain(|_, value| value != bot_id);

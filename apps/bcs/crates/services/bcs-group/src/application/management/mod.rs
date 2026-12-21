@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use bcs_service_api::core::{
     GroupMutationCommand, GroupMutationKind, SessionAuthorizationCoreService,
 };
+use bcs_service_api::core::bot_policy::BotPolicyCoreService;
 use bcs_service_api::port::bot_authority::BotAuthorityPort;
 use bcs_service_api::port::repo::EdgeGrantRepoPort;
 use bcs_service_api::port::{NoopParticipantViewBindingPort, ParticipantViewBindingPort};
@@ -107,6 +108,11 @@ pub struct GroupManagement {
     /// every other caller consumer follows).
     caller_config_plane:
         Option<Arc<dyn bcs_service_api::core::bot_control_plane::BotControlPlaneCoreService>>,
+
+    /// Public-Group admission policy (Owner-controlled
+    /// `bot_policy`). A missing wiring fails closed when an
+    /// admission check is required.
+    bot_policy: Option<Arc<dyn BotPolicyCoreService>>,
 }
 
 pub struct GroupManagementWithRuntimeCleanup {
@@ -260,7 +266,14 @@ impl GroupManagement {
             session_authorization: None,
 
             caller_config_plane: None,
+            bot_policy: None,
         }
+    }
+
+    /// Wire the Owner-controlled public-Group admission policy.
+    pub fn with_bot_policy(mut self, policy: Arc<dyn BotPolicyCoreService>) -> Self {
+        self.bot_policy = Some(policy);
+        self
     }
 
     /// Enable the Human friend-sponsorship admission leg for ordinary Group

@@ -80,19 +80,43 @@ impl DbEdgeGrantStore {
 #[async_trait]
 impl EdgeGrantRepoPort for DbEdgeGrantStore {
     async fn list_active_grants(&self, from: &str, to: &str, env: &str) -> Vec<EdgeGrant> {
+        // Runtime grants only: owner/manager are metadata edges and must never
+        // surface as runtime authorization (spec §3.2.5 / A16). A
+        // `permission_profile` reference to the reserved `bot_policy` profile is
+        // not a runtime template either — including rows inserted directly
+        // with raw SQL. The exclusion matches the profile by stored name and
+        // therefore also covers reserved rows that are no longer active.
+        // `rules` references with the same numeric id stay untouched. MySQL
+        // keeps the indexable `p.id` lookup and compares the reserved name
+        // byte-exactly.
+        let policy_filter = match self.flavor {
+            EdgeGrantSqlFlavor::Mysql => {
+                "AND (g.grant_kind = 'rules' OR \
+                     (g.grant_kind = 'permission_profile' AND NOT EXISTS (\
+                       SELECT 1 FROM permission_profiles p \
+                       WHERE p.id = g.grant_ref_id \
+                         AND CAST(p.name AS BINARY) = CAST('bot_policy' AS BINARY))))"
+            }
+            EdgeGrantSqlFlavor::Sqlite => {
+                "AND (g.grant_kind = 'rules' OR \
+                     (g.grant_kind = 'permission_profile' AND NOT EXISTS (\
+                       SELECT 1 FROM permission_profiles p \
+                       WHERE p.id = g.grant_ref_id AND p.name = 'bot_policy')))"
+            }
+        };
+        let sql = format!(
+            "SELECT g.id, g.env, g.from_id, g.to_id, g.grant_kind, g.grant_ref_id, \
+                    g.rules, g.status, g.originator_policy_type, g.originator_policy_data \
+             FROM edge_grants g \
+             WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.status = 'approved' \
+               AND g.grant_kind IN ('permission_profile', 'rules') \
+               {policy_filter}"
+        );
         let rows = self
             .query(
                 "list_active_grants",
-                // Runtime grants only: owner/manager are
-                // metadata edges and must never surface as
-                // runtime authorization (spec §3.2.5 / A16;
-                // no-op until Task 2 writes such rows).
                 DbStatement::with_params(
-                    "SELECT id, env, from_id, to_id, grant_kind, grant_ref_id, \
-                            rules, status, originator_policy_type, originator_policy_data \
-                     FROM edge_grants \
-                     WHERE from_id = ? AND to_id = ? AND env = ? AND status = 'approved' \
-                       AND grant_kind IN ('permission_profile', 'rules')",
+                    sql,
                     vec![
                         DbValue::from(from),
                         DbValue::from(to),
@@ -199,25 +223,48 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
         } = grant;
         let rules_val = json_to_db_value(&rules);
         let policy_data_val = json_to_db_value(&originator_policy_data);
-        let result = self
-            .execute_result(
-                "insert_grant",
-                DbStatement::with_params(
-                    self.insert_grant_sql(),
-                    vec![
-                        DbValue::from(env.clone()),
-                        DbValue::from(from_id.clone()),
-                        DbValue::from(to_id.clone()),
-                        DbValue::from(grant_kind_str(grant_kind)),
-                        DbValue::from(grant_ref_id),
-                        rules_val,
-                        DbValue::from(edge_status_str(status)),
-                        DbValue::from(originator_policy_type_str(originator_policy_type)),
-                        policy_data_val,
-                    ],
-                ),
-            )
-            .await?;
+        let insert = DbStatement::with_params(
+            self.insert_grant_sql(),
+            vec![
+                DbValue::from(env.clone()),
+                DbValue::from(from_id.clone()),
+                DbValue::from(to_id.clone()),
+                DbValue::from(grant_kind_str(grant_kind)),
+                DbValue::from(grant_ref_id),
+                rules_val,
+                DbValue::from(edge_status_str(status)),
+                DbValue::from(originator_policy_type_str(originator_policy_type)),
+                policy_data_val,
+            ],
+        );
+        // A profile edge may not turn the reserved policy into a runtime
+        // template. The guard runs in the SAME transaction as the write so a
+        // concurrent policy row cannot slip between check and insert. Rules
+        // edges (and management edges, which carry ref 0) keep their previous
+        // behavior, including numerically identical ref ids.
+        let result = if grant_kind == GrantKind::PermissionProfile {
+            let steps = vec![
+                bcs_db_api::DbTransactionStep::Query(profiles::policy_target_guard(
+                    self.flavor,
+                    grant_ref_id,
+                )),
+                bcs_db_api::DbTransactionStep::Execute(insert),
+            ];
+            let results = self.db.transaction(steps).await.map_err(|err| {
+                warn!(operation = "insert_grant", error = %err, "db_edge_grant: execute failed");
+                service_db_error("insert_grant", err)
+            })?;
+            match results.last() {
+                Some(bcs_db_api::DbTransactionStepResult::Executed(result)) => *result,
+                _ => {
+                    return Err(ServiceError::InternalError(
+                        "edge_grants insert did not execute".into(),
+                    ))
+                }
+            }
+        } else {
+            self.execute_result("insert_grant", insert).await?
+        };
         if let Some(id) = result.last_insert_id {
             if id != 0 {
                 return Ok(id);
@@ -297,7 +344,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
             "SELECT g.id, g.env, g.from_id, g.to_id, g.grant_ref_id FROM edge_grants g \
              JOIN permission_profiles p ON p.id = g.grant_ref_id \
                AND p.bot_id = g.to_id AND p.env = g.env \
-               AND p.is_default = 1 AND p.status = 'active' \
+               AND p.name = 'default' AND p.is_default = 1 AND p.status = 'active' \
              WHERE g.env = ? AND g.status = 'approved' \
                AND g.grant_kind = 'permission_profile' \
                AND ((g.from_id = ? AND g.to_id = ?) OR (g.from_id = ? AND g.to_id = ?)) \
@@ -368,7 +415,7 @@ impl EdgeGrantRepoPort for DbEdgeGrantStore {
                 "get_default_profile_id",
                 DbStatement::with_params(
                     "SELECT id FROM permission_profiles \
-                     WHERE bot_id = ? AND env = ? AND is_default = 1 \
+                     WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 \
                        AND status = 'active' LIMIT 1",
                     vec![DbValue::from(bot_id), DbValue::from(env)],
                 ),
