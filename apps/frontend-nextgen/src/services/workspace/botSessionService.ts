@@ -56,6 +56,9 @@ export interface ChatBotView {
   botType?: string;
   /** 服务 Bot 是否有可用的 online 发布；旧接口缺省不触发禁用。 */
   onlineAvailable?: boolean | null;
+  /** metadata 详情解析结果;查询失败/未知 Bot 的兜底视图显式置 false,缺省视为已解析。
+   *  false 时行级禁用,悬停原因走 resolveBotUnavailable 统一判定。 */
+  detailsResolved?: boolean;
   /** Inventory-backed lifecycle for service engine checks; request stage is not lifecycle proof. */
   serviceLifecycle?: BotLifecycle;
   isAgentCodingBot?: boolean;
