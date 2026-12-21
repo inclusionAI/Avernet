@@ -23,6 +23,12 @@ from agentclaw.community.core.task.context_collab.l6_products.operations.collabo
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
+from agentclaw.community.core.task.todos.bot_team_review_notify_protocol import (
+    TodoBotTeamReviewNotifyServiceProtocol,
+)
+from agentclaw.community.core.task.todos.bot_team_review_notify_scheduler import (
+    TodoBotTeamReviewNotifyScheduler,
+)
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
@@ -88,6 +94,7 @@ from agentclaw.community.core.task.todos.source_service_protocol import (
     TodoSourceServiceProtocol,
 )
 from agentclaw.community.di import todo_config
+from agentclaw.community.di.modules.task import bot_team_review_notify_config
 from agentclaw.community.di.modules.task import todo_bindings
 from agentclaw.community.di.modules.task.todo_bindings import (
     TaskTodoBindings,
@@ -100,6 +107,7 @@ from agentclaw.community.di.todo_config import (
     TodoStateSyncConfig,
     TodoGateFailureSchedulerConfig,
     TodoProductCancellationSchedulerConfig,
+    TodoBotTeamReviewNotifySchedulerConfig,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
@@ -455,6 +463,30 @@ def test_task_todo_bindings_expose_product_cancellation_scheduler_to_lifecycle()
     )
 
 
+
+def test_task_todo_bindings_resolve_bot_team_review_notify_scheduler():
+    notifications, cache = object(), object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoBotTeamReviewNotifyServiceProtocol: notifications,
+                    CachePlugin: cache,
+                    TodoBotTeamReviewNotifySchedulerConfig: (
+                        TodoBotTeamReviewNotifySchedulerConfig()
+                    ),
+                }
+            ),
+        ]
+    )
+
+    scheduler = injector.get(TodoBotTeamReviewNotifyScheduler)
+
+    assert isinstance(scheduler, TodoBotTeamReviewNotifyScheduler)
+    assert scheduler._service is notifications
+    assert scheduler._cache is cache
+
 def test_task_todo_bindings_resolve_template_repository_and_service():
     repository_module = _InstanceModule({DatabasePlugin: object()})
     repository_injector = Injector([TaskTodoBindings(), repository_module])
@@ -623,3 +655,44 @@ def test_task_todo_bindings_wire_scheduler_resource_control(monkeypatch):
     assert scheduler._resources._env == "test"
     assert scheduler._creation is creation
     assert scheduler._cache is cache
+
+
+def test_task_todo_bindings_parse_bot_team_review_notify_config() -> None:
+    assert bot_team_review_notify_config.parse_todo_bot_team_review_notify_config({
+        "bot_team_review_notify": {
+            "enabled": False,
+            "interval": "10",
+            "interval_jitter": "1",
+            "batch_size": "20",
+            "lock_ttl": "420",
+        }
+    }) == (
+        TodoBotTeamReviewNotifySchedulerConfig(
+            enabled=False,
+            interval=10,
+            interval_jitter=1,
+            batch_size=20,
+            lock_ttl=420,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "block,match",
+    [
+        (
+            {"bot_team_review_notify": {"lock_ttl": 1, "interval_jitter": 2}},
+            "todo.bot_team_review_notify.lock_ttl must be greater than interval_jitter",
+        ),
+        (
+            {"bot_team_review_notify": {"typo": 1}},
+            "unknown todo.bot_team_review_notify key",
+        ),
+    ],
+)
+def test_task_todo_bindings_reject_invalid_bot_team_review_notify_config(
+    block: Any,
+    match: str,
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        bot_team_review_notify_config.parse_todo_bot_team_review_notify_config(block)

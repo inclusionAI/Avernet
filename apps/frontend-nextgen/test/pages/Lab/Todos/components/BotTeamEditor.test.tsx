@@ -89,3 +89,43 @@ describe('BotTeamEditor（创建 Bot 小队）', () => {
     expect(screen.getByText('已选择 0 个 Bot；该节点会把全部候选 Bot 写入小队协议。')).toBeInTheDocument();
   });
 });
+
+describe('BotTeamEditor（审核通知 Bot）', () => {
+  function ReviewNotifyHarness() {
+    const [editor, setEditor] = useState<BotTeamEditorState>({
+      mode: 'create',
+      name: '新小队',
+      description: '',
+      nodes: [],
+    });
+    return (
+      <BotTeamEditor
+        editor={editor}
+        bots={bots}
+        loading={false}
+        onChange={setEditor}
+        onBack={() => undefined}
+        onEdit={() => undefined}
+        onSave={async () => undefined}
+      />
+    );
+  }
+
+  it('开启审批后单选通知 Bot，关闭审批时清空配置，默认不通知', () => {
+    render(<ReviewNotifyHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '添加首个节点' }));
+    const approvalSwitch = screen.getByRole('switch');
+    expect(screen.queryByRole('combobox', { name: '审核通知 Bot' })).not.toBeInTheDocument();
+
+    fireEvent.click(approvalSwitch);
+    const reviewNotify = screen.getByRole('combobox', { name: '审核通知 Bot' });
+    expect(reviewNotify).toHaveTextContent('不通知');
+
+    fireEvent.click(reviewNotify);
+    fireEvent.click(screen.getByRole('option', { name: '写作助手' }));
+    expect(screen.getByRole('combobox', { name: '审核通知 Bot' })).toHaveTextContent('写作助手');
+
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    expect(screen.queryByRole('combobox', { name: '审核通知 Bot' })).not.toBeInTheDocument();
+  });
+});

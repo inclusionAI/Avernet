@@ -79,6 +79,22 @@ that Stage, a nonempty instruction is prepended to the readable task description
 Completion reporting, acceptance verification and the prerequisite-skill message
 do not consume it.
 
+An approval-required BotTeam node may additionally configure one
+`review_notify_bot_id`. The Bot must be live in the same Space, is validated when the
+immutable revision is created, and the ID/pair participates in the template definition.
+This is notification configuration only: it is not an executor candidate, changes no
+Todo permission model, and historical revisions without the field remain unchanged. The
+dedicated `TodoBotTeamReviewNotifyScheduler` scans active manual Product Todos under its
+own distributed lease, not the state-synchronizer lease. When a pinned revision node
+requires approval and its matching Protocol Stage reaches the true manual-review wait
+(`RUN_FINISHED`), the scheduler sends one `bot_team_review_required` event through
+OpenApiBotPort to the configured Bot. The event carries the Todo title, description,
+source binding URL, team/revision identity, current stage and artifacts, and a bounded
+review deep link; its deterministic message ID makes duplicate扫描 retries idempotent.
+A missing configured Bot or transport failure is isolated and retried by later
+scheduler ticks without changing the Todo or Protocol state. If OpenApiBotPort is not
+available, the scheduler resolves to a fail-closed no-op instead of inventing delivery.
+
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
 published revision, expands its stages, and stores the responsible Human as the

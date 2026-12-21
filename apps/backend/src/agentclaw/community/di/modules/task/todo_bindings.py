@@ -229,6 +229,9 @@ from agentclaw.community.di.modules.task.gate_failure_config import (
 from agentclaw.community.di.modules.task.product_cancellation_config import (
     parse_todo_product_cancellation_config,
 )
+from agentclaw.community.di.modules.task.bot_team_review_notify_bindings import (
+    TaskTodoBotTeamReviewNotifyBindings,
+)
 from agentclaw.community.di.todo_config import (
     TodoAutoImportSchedulerConfig,
     TodoDimaSourceConfig,
@@ -253,6 +256,7 @@ _TODO_KEYS = frozenset(
         "product_interaction_retry",
         "gate_failure_retry",
         "product_cancellation",
+        "bot_team_review_notify",
         "dima_source",
     }
 )
@@ -272,7 +276,11 @@ _GATE_FAILURE_RETRY_KEYS = frozenset(
 )
 
 
-class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
+class TaskTodoBindings(
+    TaskTodoProgressProjectionBindings,
+    TaskTodoBotTeamReviewNotifyBindings,
+    Module,
+):
     """Compose Todo persistence, services, runtime adapter, and scheduler."""
 
     def configure(self, binder: Binder) -> None:

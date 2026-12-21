@@ -48,6 +48,7 @@ export interface BotTeamNodeDto extends BackendUnknownRecord {
   completion_gate?: string | { required_artifacts?: Array<BackendUnknownRecord> };
   gate_failure_action?: string;
   stage_instruction?: string;
+  review_notify_bot_id?: string | null;
 }
 
 export interface BotTeamRecordDto extends BackendUnknownRecord {
@@ -730,6 +731,7 @@ function botTeamDefinitionData(input: SaveBotTeamInput): BackendUnknownRecord {
       completion_gate: node.completionGate,
       gate_failure_action: node.gateFailureAction,
       stage_instruction: node.stageInstruction,
+      review_notify_bot_id: node.approvalRequired ? node.reviewNotifyBotId || null : null,
     })),
   };
 }
