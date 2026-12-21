@@ -16,6 +16,8 @@ from agentclaw.community.plugin_api.http_client import (
 )
 from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
+    is_no_active_devices_response,
+    is_structured_offline_response,
 )
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
@@ -60,28 +62,6 @@ _MCP_PATH = "/api/mcp"
 _MCP_RETRY_DELAYS_SECONDS = (1, 2, 4)
 _RETRYABLE_MCP_STATUS_CODES = frozenset({500, 502, 503, 504})
 
-# Structured device-offline markers carried in the BaaS error envelope
-# (``detail.error`` / ``detail.error_code``). Their presence proves the
-# target device cannot answer, so retrying within the transient window only
-# multiplies doomed device writes; they short-circuit to the provider-neutral
-# ``DeviceOfflineError`` instead.
-_DEVICE_OFFLINE_RESPONSE_MARKERS: tuple[str, ...] = (
-    "MACHINE_OFFLINE",
-    "MACHINE_NOT_CONNECTED",
-    "MACHINE_NOT_FOUND",
-    "INSTANCE_NOT_ASSIGNED",
-    "DEVICE_OFFLINE",
-)
-
-
-def _is_device_offline_response(response: Any) -> bool:
-    """A non-2xx envelope that identifies the target machine/device itself."""
-    status_code = getattr(response, "status_code", None)
-    if status_code is not None and 200 <= status_code < 300:
-        return False
-    text = getattr(response, "text", "") or ""
-    return any(marker in text for marker in _DEVICE_OFFLINE_RESPONSE_MARKERS)
-
 
 def _request_with_transient_retry(
         request: Callable[[], Any],
@@ -120,7 +100,7 @@ def _request_with_transient_retry(
                 ) from None
             error_detail = f"request_error={type(error).__name__}"
         else:
-            if _is_no_active_devices_response(response) or _is_device_offline_response(response):
+            if is_structured_offline_response(response):
                 # 404 NO_ACTIVE_DEVICES 说明设备根本不在线,重试不会成功;
                 # MACHINE_OFFLINE 等结构化离线标记同义。0 次重试直接终止。
                 raise DeviceOfflineError("Device is offline")
@@ -155,18 +135,6 @@ def _request_with_transient_retry(
         time.sleep(delay_seconds)
 
     raise AssertionError("MCP retry loop must return or raise")
-
-
-def _is_no_active_devices_response(response: Any) -> bool:
-    """``404 NO_ACTIVE_DEVICES`` = bot 当前没有任何活跃设备（稳态，非瞬时故障）。
-
-    与启动窗口内的 ``503 NO_ACTIVE_DEVICES``（由
-    ``_request_with_transient_retry`` 重试消化）不同：404 说明设备根本不在线，
-    重试不会成功。BaaS 侧把「无活跃设备」按 404 detail.error=NO_ACTIVE_DEVICES
-    返回，属可空投的期望状态，不应按 ERROR 级故障处理。
-    """
-    text = response.text or ""
-    return response.status_code == 404 and "NO_ACTIVE_DEVICES" in text
 
 
 def probe_mcp(
@@ -211,7 +179,7 @@ def filter_servers(
                 logger.error("[mcp_transport] filter-servers failed: %s", result.get("message"))
                 return False
         else:
-            if _is_no_active_devices_response(response):
+            if is_no_active_devices_response(response):
                 # 无活跃设备是稳态而非故障：没有在线引擎可接收声明，白名单空投
                 # 即已满足期望状态。降为 warning 避免污染 ERROR 级告警（CDO
                 # ONLINE_ERROR 误报），并返回 True 防止上游 MCPSyncService 把

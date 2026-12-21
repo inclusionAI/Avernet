@@ -242,7 +242,7 @@ class SkillSetRuntimeProjection:
             return await self._sync_mcp_delivery(
                 claimed=claimed, released=released, device_sync=device_sync,
             )
-        except McpProjectionNotDispatchedError:
+        except (McpProjectionNotDispatchedError, DeviceOfflineError):
             return False
 
     async def _sync_mcp_delivery(
