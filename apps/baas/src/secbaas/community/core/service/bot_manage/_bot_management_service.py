@@ -296,6 +296,7 @@ class DefaultBotManagementService(BotManageService):
             auto_approve=bot_config.auto_approve_publish,
             publish_max_retry_times=bot_config.publish_max_retry_times or 0,
             publish_stage=bot_config.publish_stage,
+            trigger_source=bot_config.trigger_source,
         )
         publish = await self._publish_service.create_publish(
             tenant=tenant,
@@ -883,6 +884,8 @@ class DefaultBotManagementService(BotManageService):
                 existing_config.publish_max_retry_times = (
                     bot_config.publish_max_retry_times
                 )
+            if bot_config.trigger_source is not None:
+                existing_config.trigger_source = bot_config.trigger_source
             existing_config.callback_timeout_seconds = (
                 bot_config.callback_timeout_seconds
             )
@@ -901,6 +904,7 @@ class DefaultBotManagementService(BotManageService):
             publish_max_retry_times=existing_config.publish_max_retry_times or 0,
             target_device_uuids=unique_device_uuids,
             publish_stage=existing_config.publish_stage,
+            trigger_source=existing_config.trigger_source,
         )
         publish = await self._publish_service.create_publish(
             tenant=tenant,

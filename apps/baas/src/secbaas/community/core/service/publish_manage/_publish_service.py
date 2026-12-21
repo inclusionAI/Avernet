@@ -1477,7 +1477,17 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # skip themselves.
         try:
             publish_stage = (publish_record.extra_config or {}).get("publish_stage")
-            if publish_stage == "online" and publish_type.value in (
+            trigger_source = (publish_record.extra_config or {}).get("trigger_source")
+            if trigger_source == "bot_self_heal":
+                logger.info(
+                    "[cf] changeflow_skipped publish=%s trigger_source=%s",
+                    publish_id, trigger_source,
+                )
+                logger.info(
+                    "[notify] notification_skipped publish=%s trigger_source=%s reason=self_heal",
+                    publish_id, trigger_source,
+                )
+            elif publish_stage == "online" and publish_type.value in (
                 "CREATE",
                 "UPDATE",
                 "RESTART",
