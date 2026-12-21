@@ -517,6 +517,23 @@ class SliceStore:
         # name it spawned must still bind to the composite row.
         return name == ref or name.startswith(ref + "_")
 
+    async def in_flight_agent_names(self, run_id: RunId,
+                                    tenant: TenantId) -> tuple[str, ...]:
+        """Names still occupying a width slot (QUEUED or RUNNING).
+
+        This is what an empty-ref WAIT means: "wait for whatever is still
+        running". Terminal agents are excluded on purpose — the width
+        census treats a FAILED/KILLED agent as retired, so naming one in
+        this resolved set would make a dead agent abort a wait it was never
+        meant to block (``first_failed_wait_ref``). A COMPLETED agent that
+        has not routed yet is likewise not in flight: its result is the
+        thing the next turn reads."""
+        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
+        return tuple(
+            a.name for a in agents
+            if a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
+        )
+
     async def unsatisfied_refs(self, run_id: RunId, tenant: TenantId,
                                 refs: tuple[str, ...]) -> tuple[str, ...]:
         result_names = set()

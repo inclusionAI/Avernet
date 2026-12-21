@@ -498,7 +498,7 @@ class Orchestrator:
             f"\n"
             f"Respond with one JSON decision only.\n"
             f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}} or\n'
-            f'{{"kind":"wait","refs":["agent_name"],"mode":"all"}} or\n'
+            f'{{"kind":"wait","refs":["agent_name"],"mode":"all"}} (or "refs":[] to wait for every agent still in flight) or\n'
             f'{{"kind":"handoff","target":"agent_role"}} or\n'
             f'{{"kind":"finish","answer":"..."}}'
         )
@@ -511,7 +511,7 @@ class Orchestrator:
             f"Error: {error}\n\n"
             f"Please respond with exactly one JSON object matching one of:\n"
             f'{{"kind":"spawn_agent","agents":[{{"name":"...","objective":"..."}}]}}\n'
-            f'{{"kind":"wait","refs":["..."],"mode":"all"}}\n'
+            f'{{"kind":"wait","refs":["..."],"mode":"all"}}  (or "refs":[] for all in flight)\n'
             f'{{"kind":"handoff","target":"..."}}\n'
             f'{{"kind":"finish","answer":"..."}}\n\n'
             f"{base}"

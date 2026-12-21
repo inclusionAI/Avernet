@@ -456,6 +456,63 @@ class TestEndToEndSlice:
         assert outcome == "complete"
         assert env.run_repo.get(run.run_id, TENANT).final_answer == "any done"
 
+    def test_empty_refs_wait_covers_the_whole_in_flight_cohort(self, db):
+        # The reply a wave-based body earns right after its cohort returned:
+        # nothing left to name, so it says "wait" with an empty ref list.
+        # That must wait for every agent still in flight, not for nothing.
+        script = [
+            _spawn_decision("a1", "goal-empty-1"),
+            _spawn_decision("a2", "goal-empty-2"),
+            _wait_decision(),
+            _finish_decision("cohort settled"),
+        ]
+        env = _build_env(db, script, FakeFactory())
+        run = _mk_run()
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "cohort settled"
+        # Both results were routed BEFORE the finish: the wait really blocked.
+        assert len(env.result_repo.list_by_run(run.run_id, TENANT)) == 2
+
+    def test_empty_refs_wait_with_nothing_in_flight_yields_the_turn(self, db):
+        # Nothing to wait for must not abort the run and must not spin: the
+        # turn is yielded so the next decision can spawn or finish, and the
+        # run's own no-progress breaker bounds a body that keeps saying it.
+        script = [
+            _wait_decision(),
+            _spawn_decision("a1", "goal-after-yield"),
+            _wait_decision(),
+            _finish_decision("spawned after the yield"),
+        ]
+        env = _build_env(db, script, FakeFactory())
+        run = _mk_run()
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "spawned after the yield"
+        decisions = [
+            m.content for m in env.message_repo.list_by_agent(
+                run.run_id, dm.AgentId(run.run_id), TENANT,
+            )
+            if m.role == dm.MessageRole.DECISION
+        ]
+        assert [d["kind"] for d in decisions] == [
+            "wait", "spawn_agent", "wait", "finish",
+        ]
+
 
 def _wait_decision_shorthand_any(*refs) -> str:
     return json.dumps({"kind": "wait", "refs": list(refs), "mode": "any"})
