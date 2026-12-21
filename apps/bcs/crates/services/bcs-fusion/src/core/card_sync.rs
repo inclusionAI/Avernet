@@ -232,10 +232,19 @@ async fn publish(
                 .map_err(|error| PublishError::Permanent(error))?.flatten(),
         ),
     };
+    // A rejected publish self-heals: the next change to the resource rebuilds
+    // the request. A rejected delete does not: once the resource is gone from
+    // BCS no later change republishes it, and by contract there is no startup
+    // or master-switch scan to clean the stale Fuse Card. So an auth-class
+    // verdict (401/403) on a delete — which can be a transient server-side
+    // auth configuration switch — stays retryable and keeps the bounded
+    // backoff window instead of abandoning the residue.
+    let delete = card.is_none();
     match card {
         Some(card) => client.put_card(id, &card).await.map(|_| ()),
         None => client.delete_card(id).await,
-    }.map_err(|error| if error.is_permanent_rejection() {
+    }.map_err(|error| if error.is_permanent_rejection()
+        && !(delete && error.is_auth_class_rejection()) {
         PublishError::Permanent(error.to_string())
     } else {
         PublishError::Retryable(error.to_string())

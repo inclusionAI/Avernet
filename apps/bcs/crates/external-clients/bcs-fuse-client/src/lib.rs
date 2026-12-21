@@ -61,6 +61,10 @@ impl FuseClientError {
     /// failures stay retryable. Variants without a structured status —
     /// notably `HttpError`, which carries 5xx text from worker operations —
     /// are deliberately kept retryable.
+    ///
+    /// Operation-aware callers combine this with [`Self::is_auth_class_rejection`]:
+    /// a rejected delete whose failure would leave uncorrected remote residue
+    /// keeps a bounded retry window for auth-class verdicts.
     pub fn is_permanent_rejection(&self) -> bool {
         match self {
             Self::HttpRequest(error) => match error.status() {
@@ -69,6 +73,21 @@ impl FuseClientError {
                 }
                 None => false,
             },
+            _ => false,
+        }
+    }
+
+    /// Whether the verdict is an auth-class rejection (HTTP 401/403).
+    ///
+    /// Content-class 4xx rejections are deterministic, but 401/403 can be
+    /// transient on the server side, for example while Fuse switches its
+    /// authentication configuration.
+    pub fn is_auth_class_rejection(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => matches!(
+                error.status().map(|status| status.as_u16()),
+                Some(401 | 403)
+            ),
             _ => false,
         }
     }
