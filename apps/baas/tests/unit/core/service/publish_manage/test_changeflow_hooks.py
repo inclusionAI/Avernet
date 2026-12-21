@@ -1237,32 +1237,46 @@ class TestRegisterHookNonBlocking:
             assert resp is not None
 
     @pytest.mark.asyncio
-    @pytest.mark.asyncio
-    async def test_self_heal_trigger_skips_changeflow_register(self):
+    @pytest.mark.parametrize(
+        "publish_type", [PublishType.CREATE, PublishType.UPDATE, PublishType.RESTART]
+    )
+    @pytest.mark.parametrize("trigger_source", [None, "bot_self_heal"])
+    async def test_self_heal_trigger_skips_changeflow_register(
+        self, publish_type, trigger_source
+    ):
         svc = _make_service()
         with (
             patch.object(svc, "_collect_publish_batches", MagicMock(return_value=[])),
             patch.object(svc, "_fire_on_register", AsyncMock()) as register,
         ):
             pub = _publish_stub(
-                extra_config={"publish_stage": "online", "trigger_source": "bot_self_heal"}
+                extra_config={
+                    "publish_stage": "online",
+                    "trigger_source": trigger_source,
+                }
             )
             _wire_create_publish_min(
-                svc, bot=_bot_stub(), publish=pub, publish_type=PublishType.CREATE
+                svc, bot=_bot_stub(), publish=pub, publish_type=publish_type
             )
             resp = await svc.create_publish(
                 tenant=TENANT,
                 bot_id=BOT_ID,
-                publish_type=PublishType.CREATE,
+                publish_type=publish_type,
                 operator=OPERATOR,
                 request_id="req-self-heal-no-changeflow",
                 config=PublishConfig(
-                    publish_stage="online", trigger_source="bot_self_heal"
+                    publish_stage="online", trigger_source=trigger_source
                 ),
             )
             assert resp is not None
-            register.assert_not_awaited()
+            if trigger_source is None:
+                register.assert_awaited_once()
+            else:
+                register.assert_not_awaited()
+            inserted = svc._publish_repo.insert_publish.call_args.kwargs["extra_config"]
+            assert inserted.get("trigger_source") == trigger_source
 
+    @pytest.mark.asyncio
     async def test_fire_on_register_raise_does_not_block_publish(self):
         """The except at L1392-1393 catches a register hook raise.
 

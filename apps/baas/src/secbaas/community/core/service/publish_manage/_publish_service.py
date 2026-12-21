@@ -76,6 +76,7 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.core.utils.provision_retry import attempt_started_at
 from secbaas.community.logger import get_logger
 
+from ._changeflow_registration import register_publish_observer
 from ._publish_retry_orchestrator import (
     DEFAULT_MAX_MANUAL_RETRIES,
     PublishAttemptOrchestrator,
@@ -1469,48 +1470,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if publish_record is None:
             raise PublishNotFoundError(publish_id)
 
-        # ChangeFlow observe-only register hook (P1 W2).
-        # Register an online Create/Update publish so ChangeFlow opens a change
-        # to observe it. Fire-and-await (change_id is needed by later batch/
-        # terminal hooks), but never block the publish on a failure: an observer
-        # error leaves extra_config without a cf.change_id and the later hooks
-        # skip themselves.
-        try:
-            publish_stage = (publish_record.extra_config or {}).get("publish_stage")
-            trigger_source = (publish_record.extra_config or {}).get("trigger_source")
-            if trigger_source == "bot_self_heal":
-                logger.info(
-                    "[cf] changeflow_skipped publish=%s trigger_source=%s",
-                    publish_id, trigger_source,
-                )
-                logger.info(
-                    "[notify] notification_skipped publish=%s trigger_source=%s reason=self_heal",
-                    publish_id, trigger_source,
-                )
-            elif publish_stage == "online" and publish_type.value in (
-                "CREATE",
-                "UPDATE",
-                "RESTART",
-            ):
-                # Build the frozen release plan (stages/batches/targets) from
-                # the just-persisted batch + record rows so the observer sees the
-                # real device mapping, not an empty placeholder.
-                cf_batches = self._collect_publish_batches(
-                    tenant=tenant, env=env, publish_id=publish_id
-                )
-                await self._fire_on_register(
-                    tenant=tenant,
-                    env=env,
-                    publish_record=publish_record,
-                    publish_type_str=publish_type.value,
-                    batches=cf_batches,
-                    operator=operator,
-                )
-        except Exception:
-            logger.warning(
-                f"[cf] on_register failed for publish {publish_id}",
-                exc_info=True,
-            )
+        await register_publish_observer(
+            tenant=tenant,
+            env=env,
+            publish_record=publish_record,
+            publish_type=publish_type,
+            operator=operator,
+            collect_batches=self._collect_publish_batches,
+            fire_register=self._fire_on_register,
+        )
 
         current_stage = self._get_current_stage(tenant, publish_id)
         return PublishResponse(
