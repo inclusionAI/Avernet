@@ -256,7 +256,7 @@ data: {"event":"terminal","run_id":"…","data":{"status":"COMPLETED"}}
 
 **终止原因（`termination_reason`）**：`finish`、`no_decision`、`no_progress`、`turn_budget`、`max_agents`、`wall_clock`、`cancelled`、`stuck`、`error`、`guard`。
 
-**Agent 状态**（明细与 SSE 中）：`QUEUED`、`RUNNING`、`COMPLETED`、`FAILED`、`KILLED`。
+**Agent 状态**（明细与 SSE 中）：`QUEUED`、`RUNNING`、`COMPLETED`、`FAILED`、`KILLED`。从派发到执行器就绪期间为 `QUEUED`（bot 类 Agent 即人格 Bot 创建完成、`bot_state` 变为 `READY` 之前），之后就绪为 `RUNNING`，`started_at` 只在该 Agent 首次尝试时写入一次。因此「Bot 已启动完成」不会仍显示为 `QUEUED`：`bot_state` 描述创建过程，`status` 描述该 Agent 是否在工作。
 
 **Bot 状态**（bot 类 Agent，明细的 `agents[].bot_state`）：
 `PROVISIONING`、`AWAITING_AUTHORIZATION`、`READY`、`AUTHORIZATION_REJECTED`、`AUTHORIZATION_EXPIRED`、`CREATE_FAILED`、`APPLY_FAILED` —— 即人格 Bot 自身的创建生命周期（见 §8.5）。
