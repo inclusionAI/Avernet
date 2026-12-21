@@ -90,11 +90,18 @@ class RecordTodoUsageEventRequest(BaseModel):
 class TodoUsageEventResponse(BaseModel):
     """The persisted fact; returning it makes retries observable."""
 
-    event_id: str
-    action: TodoUsageAction
-    space_id: int
-    todo_id: str | None
-    event_date: date
+    event_id: str = Field(description="Server-generated usage event identifier.")
+    action: TodoUsageAction = Field(
+        description="Recorded user-initiated behaviour."
+    )
+    space_id: int = Field(description="Product Space where the action happened.")
+    todo_id: str | None = Field(
+        default=None,
+        description="Todo identifier for detail_view; null for other actions.",
+    )
+    event_date: date = Field(
+        description="Business natural day (Asia/Shanghai) used by PV/UV."
+    )
 
     @classmethod
     def from_record(cls, record: TodoUsageEventRecord) -> "TodoUsageEventResponse":
@@ -117,12 +124,24 @@ class TodoUsageTotalsResponse(BaseModel):
 class TodoUsageStatResponse(BaseModel):
     """One dimensional bucket; dimensions that were not grouped stay null."""
 
-    date: dt.date | None = None
-    action: TodoUsageAction | None = None
-    space_id: int | None = None
-    todo_id: str | None = None
-    pv: int
-    uv: int
+    date: dt.date | None = Field(
+        default=None,
+        description="Bucket natural day when date is grouped; null otherwise.",
+    )
+    action: TodoUsageAction | None = Field(
+        default=None,
+        description="Bucket behaviour when action is grouped; null otherwise.",
+    )
+    space_id: int | None = Field(
+        default=None,
+        description="Bucket Space when space is grouped; null otherwise.",
+    )
+    todo_id: str | None = Field(
+        default=None,
+        description="Bucket Todo when todo is grouped; null otherwise.",
+    )
+    pv: int = Field(description="Number of matching user actions in this bucket.")
+    uv: int = Field(description="Distinct users who performed them in this bucket.")
 
     @classmethod
     def from_record(cls, record: TodoUsageStat) -> "TodoUsageStatResponse":
@@ -139,11 +158,21 @@ class TodoUsageStatResponse(BaseModel):
 class TodoUsageStatsResponse(BaseModel):
     """Aggregate result for date/action/space/todo/module dimensions."""
 
-    date_from: date
-    date_to: date
-    group_by: list[str]
-    totals: TodoUsageTotalsResponse
-    buckets: list[TodoUsageStatResponse]
+    date_from: date = Field(
+        description="First natural day (inclusive) covered by the query."
+    )
+    date_to: date = Field(
+        description="Last natural day (inclusive) covered by the query."
+    )
+    group_by: list[str] = Field(
+        description="Canonical dimension order used for the returned buckets."
+    )
+    totals: TodoUsageTotalsResponse = Field(
+        description="Module-level PV/UV under the same filters."
+    )
+    buckets: list[TodoUsageStatResponse] = Field(
+        description="Dimensional PV/UV buckets requested by group_by."
+    )
 
     @classmethod
     def from_result(

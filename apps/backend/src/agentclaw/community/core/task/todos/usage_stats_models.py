@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from enum import StrEnum
+from typing import Any
 
 
 MAX_USAGE_EVENT_ID_LENGTH = 64
@@ -37,6 +38,28 @@ class TodoUsageAction(StrEnum):
     SEARCH = "search"
     CREATE = "create"
     DIMA_IMPORT = "dima_import"
+
+    __descriptions__ = {
+        "list_view": "Entering one Space's Todo list (reload, pagination and polling excluded).",
+        "detail_view": "Opening one Todo detail (auto-refresh and polling excluded).",
+        "search": "One explicit search or filter submission whose list load succeeded.",
+        "create": "One successfully created manual Todo.",
+        "dima_import": "One manual Dima import batch with at least one successful item.",
+    }
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema: Any, handler: Any) -> Any:
+        """Publish per-member meanings beside the OpenAPI enum values."""
+
+        schema = handler(core_schema)
+        values = list(schema.get("enum", []))
+        schema["x-enum-descriptions"] = [
+            cls.__descriptions__.get(value, "") for value in values
+        ]
+        names = {member.value: member.name for member in cls}
+        schema["x-enum-varnames"] = [names.get(value, str(value)) for value in values]
+        schema["x-enumNames"] = list(schema["x-enum-varnames"])
+        return schema
 
 
 # Every metric is keyed by an explicit action, which is also the value stored on
