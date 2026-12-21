@@ -64,6 +64,14 @@ class RemoteKnowledgeContentService(KnowledgeContentServiceProtocol):
             headers=access.credentials,
         )
 
+    async def search(self, *, kb_id: str, access: ContentAccess, body: dict):
+        return await self.client.call(
+            "POST",
+            self.path(kb_id, "/search"),
+            headers=access.credentials,
+            body=body,
+        )
+
     async def data_sources(
         self, *, kb_id: str, access: ContentAccess, offset: int, limit: int
     ):
