@@ -136,6 +136,7 @@ class PublishConfig(BaseModel):
             "attempt; 0 disables retry"
         ),
     )
+    trigger_source: str | None = Field(default=None, max_length=64)
 
     # Caller-specific keys (injected per publish type)
     bot_name: str | None = None
