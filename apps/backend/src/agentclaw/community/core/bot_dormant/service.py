@@ -39,6 +39,8 @@ from agentclaw.community.core.bot_dormant.notify_log import (
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
 from agentclaw.community.core.bot_dormant.scan_lock import (
     SCAN_LOCK_TTL,
+    ScanLeaseLostError,
+    assert_scan_lease_held,
     run_with_scan_lock_renewal,
     scan_lock_key,
 )
@@ -615,6 +617,7 @@ class DormantBotService:
 
         # Step 2: per-candidate decision via /alive (single signal).
         for c in candidates:
+            assert_scan_lease_held()
             try:
                 await self._process_one_candidate(
                     session,
@@ -627,6 +630,15 @@ class DormantBotService:
                     policy=policy,
                     env=env,
                 )
+            except ScanLeaseLostError:
+                session.rollback()
+                logger.warning(
+                    "[dormant.run=%s] event=run_aborted reason=scan_lease_lost "
+                    "bot_id=%s",
+                    run_id,
+                    c.bot_id,
+                )
+                raise
             except Exception as exc:
                 session.rollback()
                 summary.errors += 1
@@ -781,6 +793,7 @@ class DormantBotService:
 
         cooldown_days = 0 if first_warn_dt is None else max(0, (now - first_warn_dt).days)
         if first_warn_dt is None or cooldown_days < policy.recycle_grace_days:
+            assert_scan_lease_held()
             self._enqueue_warn(
                 session,
                 c,
@@ -825,6 +838,7 @@ class DormantBotService:
             summary.recycled += 1
             return
 
+        assert_scan_lease_held()
         result = self._recycle_service.submit(
             bot_id=c.bot_id,
             owner_id=c.owner_id,

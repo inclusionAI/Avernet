@@ -313,6 +313,113 @@ async def test_scan_lock_acquire_renew_and_release(monkeypatch):
 
 
 @pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "renew_effect",
+    [
+        [False],
+        [RuntimeError("redis timeout")],
+    ],
+)
+async def test_scan_aborts_immediately_when_lease_renewal_fails(
+    monkeypatch, renew_effect
+):
+    """Lease loss (False or exception) cancels the scan and stops further recycles."""
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+    from agentclaw.community.core.bot_dormant.baas_client import AliveResult
+
+    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.01)
+
+    cache = MagicMock()
+    cache.renew_lock_strict.side_effect = renew_effect
+
+    db, factory = _make_db()
+    now = datetime(2026, 12, 21, 10, 0, 0)
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.service.utc_now_naive",
+        lambda: now,
+    )
+    monkeypatch.setattr(
+        "agentclaw.community.core.bot_dormant.candidates.utc_now_naive",
+        lambda: now,
+    )
+    with factory() as s:
+        from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
+        from agentclaw.community.plugin_api.models import BotModel
+        from agentclaw.community.utils.env_utils import get_current_env
+
+        for bid, eid in (("b1", "1001"), ("b2", "1002")):
+            s.add(
+                BotModel(
+                    bot_id=bid,
+                    entity_id=eid,
+                    entity_type="staff",
+                    creator_id="u1",
+                    owner_id="u1",
+                    bot_name=bid,
+                    bot_type="personal",
+                    active_engine="openclaw",
+                    status="ACTIVE",
+                    is_delete=0,
+                    env=get_current_env(),
+                    gmt_create=now - timedelta(days=20),
+                    gmt_modified=now,
+                )
+            )
+            s.add(
+                DormantNotifyLog(
+                    bot_id=bid,
+                    owner_id="u1",
+                    entity_id=eid,
+                    notify_type="warn",
+                    notify_target="u1",
+                    notify_source="internal_scan",
+                    content="warn",
+                    dt="20261217",
+                    send_status="sent",
+                    dry_run=0,
+                    gmt_create=now - timedelta(days=4),
+                )
+            )
+        s.commit()
+
+    async def _slow_alive(**_kw):
+        await asyncio.sleep(0.05)
+        return AliveResult(result="false", last_session_time=None)
+
+    baas = AsyncMock(spec=BaasDormantClient)
+    baas.check_alive.side_effect = _slow_alive
+    recycle_svc = MagicMock(spec=RecycleBotService)
+    wl = MagicMock(spec=CommonWhiteListService)
+    wl.get_owner_ids.return_value = frozenset()
+    bot_svc = MagicMock()
+    bot_svc.is_teclaw_bot.return_value = False
+
+    svc = DormantBotService(
+        db=db,
+        baas_client=baas,
+        bot_service=bot_svc,
+        recycle_service=recycle_svc,
+        scan_policy=_make_policy(dry_run=False),
+        common_whitelist_service=wl,
+        cache=cache,
+    )
+
+    with pytest.raises(scan_lock_mod.ScanLeaseLostError):
+        await svc.process_run_with_lock(
+            lock_key="bot_dormant_scan_lock:test",
+            lock_token="tok-lost",
+            dry_run=False,
+            run_id="r-lost",
+        )
+
+    recycle_svc.submit.assert_not_called()
+    cache.release_lock.assert_called_once_with(
+        "bot_dormant_scan_lock:test", "tok-lost"
+    )
+
+
+@pytest.mark.unit
 def test_trigger_scan_returns_409_when_scan_lock_busy():
     """D.5: trigger-scan shares bot_dormant_scan_lock:{env} and returns 409 when busy."""
     bot_svc = MagicMock(spec=DormantBotService)
