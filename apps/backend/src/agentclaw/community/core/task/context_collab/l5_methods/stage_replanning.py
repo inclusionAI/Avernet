@@ -87,6 +87,12 @@ def parse_replanning_result(
         )
     stages = tuple(by_name[spec.name] for spec in snapshot.specs)
     require_shutdown_request(action, stages, feedback=feedback)
+    if action in {A.OPTIMIZE, A.RE_DO}:
+        stages, _repairs = repair_stage_cascade(snapshot, stages)
+        if _repairs:
+            action = next(
+                a for a in reversed(ACTION_PRIORITY) if any(s.type is a for s in stages)
+            )
     validate_stage_adjustments(snapshot, action, stages)
     conclusion = {
         A.DO_NOTHING: "无需调整，保持当前方案。",

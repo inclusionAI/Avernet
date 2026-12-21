@@ -162,9 +162,15 @@ async def test_hosted_replan_feedback_creates_and_dispatches_a_successor(
         == rollouts[0].stages[0].session_id
     )
     actions = json.loads(after[1].content)["stage_adjustments"]
-    assert [s["type"] for s in actions] == [
-        "OPTIMIZE",
-        "RE_DO" if mixed else "DO_NOTHING",
+    # a_build has not passed acceptance, so the cascade repair floors its
+    # DO_NOTHING verdict to RE_DO with the fixed fallback text even when the
+    # planner itself left it untouched.
+    assert [(s["type"], s["adjustment"]) for s in actions] == [
+        ("OPTIMIZE", "repair the failed step"),
+        (
+            "RE_DO",
+            "repeat build under unchanged instructions" if mixed else "重做",
+        ),
     ]
     assert "Stage a_build：" not in json.loads(after[1].content)["instruction"]
 
