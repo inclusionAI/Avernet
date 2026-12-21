@@ -82,3 +82,32 @@ def _assert_invalid_budget_never_calls_engine(response, world):
                extra_assertions=(_assert_invalid_budget_never_calls_engine,))
 def public_file_count_invalid_timeout():
     """Reject an invalid scan budget before invoking any Engine instance."""
+
+
+_PREFLIGHT = "/openapi/v1/bots/{bot_id}/publish/precheck"
+
+
+def _preflight_input(phase):
+    return CaseInput(headers=_HEADERS, query_params={"user_id": "ignore_owner"},
+                     path_params={"bot_id": "ignore-bot"}, json_body={"phase": phase, "stage": "verify"})
+
+
+def _assert_preflight(response, world):
+    data = response.json()["data"]
+    count, links = data["items"]
+    assert data["decision"] == "CAN_RUN"
+    assert count["result"]["file_count"] == 4
+    assert links["status"] == "SKIPPED"
+
+
+@endpoint_test(method="POST", path=_PREFLIGHT, scenario="happy", input=_preflight_input("BEFORE_BUILD"),
+               seed=lambda world: _seed(world, mode="effective"), expect=ExpectSuccess(status=200),
+               extra_assertions=(_assert_preflight,))
+def public_precheck():
+    """Preflight reads effective draft counts without requiring a deployed instance."""
+
+
+@endpoint_test(method="POST", path=_PREFLIGHT, scenario="missing_version", input=_preflight_input("BEFORE_DEPLOY"),
+               seed=_seed, expect=ExpectError(status=422))
+def public_precheck_requires_version():
+    """Deployment preflight requires the frozen version."""
