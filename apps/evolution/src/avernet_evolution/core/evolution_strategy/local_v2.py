@@ -381,6 +381,13 @@ class LocalTaskArchive:
             )
         return sorted(summaries, key=lambda item: item.task_key)
 
+    def task_tree(self) -> Path:
+        """Expose only the explicit mounted task tree, including unindexed context."""
+        root = self._root / "tasks"
+        if root.is_symlink() or not root.is_dir() or root.resolve() != root:
+            raise ValueError("missing or unsafe task tree")
+        return root
+
     def task_dir(self, task_key: str) -> Path:
         clean = _safe_rel(task_key)
         resolved = (self._tasks_root / clean).resolve()
