@@ -317,12 +317,18 @@ The Interactions endpoint is actor/content-centric and richer: it includes the H
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
 The `/api/v1/collaboration/tasks/todos` list read and
-`/api/v1/collaboration/tasks/todos/{todo_id}` detail read are also callable by
-an Agent without a browser Cookie. They require the gateway-signed
-`X-Avernet-Principal` header naming the same end user as the `user_id` request
-field. They are not anonymous: signature, user identity, Todo ownership, and
-Space-membership checks still use the reused public read handlers. Other
-`/api/v1` Todo mirrors keep the browser-login requirement.
+`/api/v1/collaboration/tasks/todos/{todo_id}` detail read support two access
+paths. The existing signed-user path remains available and continues to
+require the gateway-signed `X-Avernet-Principal` header naming the same end
+user as the `user_id` request field. A Bot/Agent may instead use
+`viewer_author_type=BOT` and `viewer_author_id=<bot_id>` without a browser
+Cookie, JWT, or Gateway signing key. This BOT path is not anonymous: the Bot
+must exist uniquely and have a valid owner, and that owner must be a member of
+the addressed Space. The Bot itself does not need to belong to that Space.
+Todo ownership and Space checks remain enforced. Other `/api/v1` Todo routes,
+including writes and execution-credential reads, keep their existing
+authentication requirements; `/openapi/v1` Human reads retain their verified
+principal and named-user checks.
 
 The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
 its `/{artifact_id}/content` file read support the active Agent execution
