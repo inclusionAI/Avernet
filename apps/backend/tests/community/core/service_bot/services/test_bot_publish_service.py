@@ -4626,3 +4626,85 @@ def test_first_publish_records_authenticated_actor():
     inserted = repo.insert.call_args.args[0]
     assert inserted["owner_id"] == "stable-entity"
     assert inserted["audit_operator_id"] == "current-owner"
+
+
+@pytest.mark.parametrize(
+    ("stage", "expected_message"),
+    [
+        (
+            "verify",
+            "No validating publish found for service bot: bot_id=bot_001, owner_id=user_001",
+        ),
+        (
+            "online",
+            "No success publish found for service bot: bot_id=bot_001, owner_id=user_001",
+        ),
+    ],
+)
+def test_service_bot_stage_publish_miss_raises_publish_not_found_error(
+    stage, expected_message
+):
+    """Missing validating/success publish rows raise PublishNotFoundError."""
+    mock_repo = Mock()
+    mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = None
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(PublishNotFoundError) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", stage)
+
+    assert type(excinfo.value) is PublishNotFoundError
+    assert str(excinfo.value) == expected_message
+
+
+def test_service_bot_missing_stage_binding_raises_exact_service_error():
+    """Data-integrity fault (publish record missing stage binding) stays BotPublishServiceError."""
+    mock_repo = Mock()
+    mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+        _create_mock_record(
+            record_id=26,
+            status=PublishStatus.SUCCESS,
+            ext={},
+        )
+    )
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(
+        BotPublishServiceError,
+        match="Service bot missing online stage binding: publish_id=26",
+    ) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+
+    assert type(excinfo.value) is BotPublishServiceError
+
+
+def test_service_bot_unsupported_stage_raises_exact_service_error():
+    """Unsupported stage lookup remains exact BotPublishServiceError (not PublishNotFoundError)."""
+    mock_repo = Mock()
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(
+        BotPublishServiceError,
+        match="Unsupported stage for service bot binding lookup: canary",
+    ) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", "canary")
+
+    assert type(excinfo.value) is BotPublishServiceError
+
