@@ -149,6 +149,7 @@ async fn send(transport: &HttpProviderTransport, target: &BotDeliveryTarget, dow
                 channel_supplied_proof: matches!(downlink, Downlink::ChannelCallerSend),
                 not_after_ms: deadline, request_digest: DIGEST.into(),
                 channel_actor_id: "actor-1".into(), channel_actor_name: "Test actor".into(),
+                channel_sender_identity: None,
                 cross_group_lineage: None, callback_timeout_ms: 3_000, now_ms: 1, history: None,
             }).await.unwrap();
             assert!(matches!(ack, CallerDispatchAck::Accepted { .. }));

@@ -102,6 +102,7 @@ fn command(now: i64) -> SendCallerExecutionCommand {
         // `caller_channel` row projection — the envelope `from` source.
         channel_actor_id: "human_alice".into(),
         channel_actor_name: "Alice".into(),
+        channel_sender_identity: None,
         cross_group_lineage: None,
         callback_timeout_ms: 3_000,
         now_ms: now,
@@ -173,6 +174,41 @@ async fn accepted_ack_round_trips_and_the_wire_carries_the_protected_zone() {
     assert_eq!(body["to_bot"]["provider_id"], "provider-a");
     for key in ["provider_id", "provider_bot_ref", "session_id", "run_id", "attempt", "dispatch_id"] {
         assert!(zone["execution"].get(key).is_none(), "duplicate execution field: {key}");
+    }
+}
+
+#[tokio::test]
+async fn protected_dingtalk_sender_attribution_is_rendered_once_per_request() {
+    let state = default_ack_server();
+    let target = target_at(serve(state.clone()).await);
+    let transport = HttpProviderTransport::allowing_private_networks_for_tests();
+    let credential = RedactedToken::new("svc-token");
+
+    // The channel has already chosen the staff ID as the display-name
+    // fallback when the callback has no nickname.
+    for name in ["钉钉\"花\n名", "410025"] {
+        let mut command = command(now());
+        command.channel_sender_identity = Some(bcs_service_api::ChannelSenderIdentity {
+            channel_type: "dingtalk".into(),
+            user_id: "410025".into(),
+            actor_id: command.channel_actor_id.clone(),
+            display_name: name.into(),
+        });
+
+        for _ in 0..2 {
+            transport.send_caller_execution(&target, &credential, command.clone()).await.unwrap();
+            let body = state.last_request.lock().await.take().expect("recorded request");
+            let message = body["message"]["content"][0]["text"].as_str().unwrap();
+            let (prefix, original) = message.split_once("\n\n").expect("sender prefix");
+            assert_eq!(
+                serde_json::from_str::<Value>(prefix).unwrap(),
+                json!({"sender": {"id": "410025", "name": name}})
+            );
+            assert_eq!(original, command.text);
+            assert_eq!(body["from"]["name"], "Alice");
+            assert_eq!(body["extensions"]["caller_context"]["subject"]["ref"], "subject-1");
+            assert_eq!(body["extensions"]["caller_execution_token"]["token"], "execution-token-1");
+        }
     }
 }
 

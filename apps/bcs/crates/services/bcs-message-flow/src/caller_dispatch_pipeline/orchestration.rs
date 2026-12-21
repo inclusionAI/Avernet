@@ -316,6 +316,7 @@ impl bcs_service_api::port::OrchestrationCallerDispatchPort for CallerDispatchPi
             // envelope `from` zone's source, never the protected subject.
             channel_actor_id: d.channel_actor_id.clone(),
             channel_actor_name: d.channel_actor_name.clone(),
+            channel_sender_identity: None,
             request_digest,
             history: None,
             cross_group_lineage: None,

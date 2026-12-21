@@ -148,6 +148,7 @@ pub struct CommittedDispatchFacts {
     /// `caller_context` extension zone.
     pub channel_actor_id: String,
     pub channel_actor_name: String,
+    pub channel_sender_identity: Option<bcs_service_api::ChannelSenderIdentity>,
     pub control_revision: u64,
     /// Shared-history header for group caller work (spec §6.8
     /// `execution.history`): fixed by the runtime from the row's cutoff and
@@ -758,6 +759,7 @@ impl CallerDispatchPipeline {
             // envelope `from` 的唯一来源；受保护 subject 永不进入普通区。
             channel_actor_id: facts.channel_actor_id.clone(),
             channel_actor_name: facts.channel_actor_name.clone(),
+            channel_sender_identity: facts.channel_sender_identity.clone(),
             history: facts.history.clone(),
             cross_group_lineage: None,
             callback_timeout_ms: 30_000,

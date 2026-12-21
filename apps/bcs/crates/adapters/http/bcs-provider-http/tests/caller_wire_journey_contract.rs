@@ -172,6 +172,7 @@ async fn the_whole_protocol_journey_rides_one_transport_and_one_webhook() {
         // `caller_channel` row projection — the envelope `from` source.
         channel_actor_id: "human_alice".into(),
         channel_actor_name: "Alice".into(),
+        channel_sender_identity: None,
         cross_group_lineage: None,
         callback_timeout_ms: 3_000,
         now_ms: now(),
