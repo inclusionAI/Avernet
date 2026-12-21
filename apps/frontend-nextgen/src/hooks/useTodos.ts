@@ -1,12 +1,14 @@
 import { notifySuccess } from '@/components/ui/notify';
 import type { CreateTodoInput, TodoStatus } from '@/domain/todos/models';
 import { addTodo, loadTodos } from '@/services/todos/todoService';
+import { reportTodoUsage } from '@/services/todos/todoUsageService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_PAGE_SIZE = 10;
+const SEARCH_SETTLE_MS = 400;
 
 interface UseTodosInitialState {
   page?: number;
@@ -33,6 +35,9 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
   const [templateId, setTemplateIdState] = useState<string | undefined>(initialState?.templateId);
   const [ownerId, setOwnerIdState] = useState<string | undefined>(initialState?.ownerId);
   const requestId = useRef(0);
+  const pendingSearch = useRef(false);
+  const searchSeq = useRef(0);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const todos = useTodoStore((state) => state.todos);
   const total = useTodoStore((state) => state.total);
@@ -64,7 +69,20 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
         page,
         pageSize,
       });
-      if (currentRequestId === requestId.current) setTodos(result.items, result.total);
+      if (currentRequestId === requestId.current) {
+        setTodos(result.items, result.total);
+        // A search/filter is one user action even when typing produces several
+        // intermediate loads: wait for the query to settle, then report once.
+        if (pendingSearch.current && currentSpaceId !== undefined) {
+          pendingSearch.current = false;
+          const seq = ++searchSeq.current;
+          if (searchTimer.current) clearTimeout(searchTimer.current);
+          searchTimer.current = setTimeout(() => {
+            if (searchSeq.current !== seq) return;
+            void reportTodoUsage('search', { spaceId: currentSpaceId });
+          }, SEARCH_SETTLE_MS);
+        }
+      }
     } catch (cause) {
       if (currentRequestId === requestId.current) {
         setError(cause instanceof Error ? cause.message : '待办加载失败');
@@ -86,6 +104,18 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     status,
     templateId,
   ]);
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current) clearTimeout(searchTimer.current);
+    },
+    [],
+  );
+
+  const markSearchIntent = useCallback(() => {
+    pendingSearch.current = true;
+    searchSeq.current += 1;
+  }, []);
 
   useEffect(() => {
     if (!initialized || currentSpaceId === undefined) {
@@ -134,6 +164,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
       setMutationLoading(true);
       try {
         const todo = await addTodo({ ...input, spaceId: currentSpaceId });
+        void reportTodoUsage('create', { spaceId: currentSpaceId });
         notifySuccess('待办已创建，将等待系统自动调度');
         await refresh();
         return todo;
@@ -161,8 +192,12 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     loading,
     mutationLoading,
     error,
-    setPage,
+    setPage: (value: number) => {
+      pendingSearch.current = false;
+      setPage(value);
+    },
     setPageSize: (value: number) => {
+      pendingSearch.current = false;
       setPageSize(value);
       setPage(DEFAULT_PAGE);
     },
@@ -171,6 +206,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     setBotId,
     setTemplateId,
     setOwnerId,
+    markSearchIntent,
     refresh,
     create,
   };

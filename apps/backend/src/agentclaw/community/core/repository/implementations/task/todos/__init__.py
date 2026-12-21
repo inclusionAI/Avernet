@@ -18,6 +18,9 @@ from agentclaw.community.core.repository.implementations.task.todos.todo_reposit
 from agentclaw.community.core.repository.implementations.task.todos.todo_template_repository import (
     TodoTemplateRepository,
 )
+from agentclaw.community.core.repository.implementations.task.todos.todo_usage_stats_repository import (
+    TodoUsageStatsRepository,
+)
 
 __all__ = [
     "TodoArtifactRepository",
@@ -26,4 +29,5 @@ __all__ = [
     "TodoAutoImportRepository",
     "TodoRepository",
     "TodoTemplateRepository",
+    "TodoUsageStatsRepository",
 ]

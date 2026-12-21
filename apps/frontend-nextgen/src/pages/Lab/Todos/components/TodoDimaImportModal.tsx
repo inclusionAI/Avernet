@@ -13,6 +13,7 @@ import {
   loadTodoSourceProjects,
   loadTodoSourceWorkItems,
 } from '@/services/todos/todoService';
+import { reportTodoUsage } from '@/services/todos/todoUsageService';
 import { safeReportError } from '@/utils/errorToast';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTodoDimaDrafts } from './useTodoDimaDrafts';
@@ -253,6 +254,8 @@ export function TodoDimaImportModal({
       const duplicateCount = imported.filter((item) => item.status === 'duplicate').length;
       const failedCount = imported.filter((item) => item.status === 'failed').length;
       if (importedCount > 0) {
+        // One batch is one import action regardless of how many items succeeded.
+        void reportTodoUsage('dima_import', { spaceId });
         notifySuccess(`已导入 ${importedCount} 个 Dima 工作项，待办列表已刷新`);
         await onImported();
       }

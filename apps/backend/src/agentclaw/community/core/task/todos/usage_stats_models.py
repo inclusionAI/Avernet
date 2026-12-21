@@ -1,0 +1,145 @@
+"""Stable models for user-initiated Todo usage PV/UV statistics.
+
+Only explicit, user-initiated actions recorded through the usage-events endpoint
+enter this domain. Automatic imports, schedulers, task runs, background polling
+and failed operations never call that endpoint, so they cannot contribute PV/UV.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+from enum import StrEnum
+
+
+MAX_USAGE_EVENT_ID_LENGTH = 64
+MAX_USAGE_CLIENT_EVENT_ID_LENGTH = 128
+MAX_USAGE_TODO_ID_LENGTH = 64
+MAX_USAGE_USER_ID_LENGTH = 256
+MAX_USAGE_QUERY_SPAN_DAYS = 366
+
+# Product users read "today" in China Standard Time. A UTC day boundary would
+# shift evening traffic into the previous day and break daily UV semantics.
+BUSINESS_TIMEZONE = timezone(timedelta(hours=8))
+
+
+def business_today() -> date:
+    """Return the current natural day in the product's business timezone."""
+
+    return datetime.now(timezone.utc).astimezone(BUSINESS_TIMEZONE).date()
+
+
+class TodoUsageAction(StrEnum):
+    """The five user-initiated Todo workbench behaviours in scope."""
+
+    LIST_VIEW = "list_view"
+    DETAIL_VIEW = "detail_view"
+    SEARCH = "search"
+    CREATE = "create"
+    DIMA_IMPORT = "dima_import"
+
+
+# Every metric is keyed by an explicit action, which is also the value stored on
+# the event row. Keeping this tuple in one place prevents callers from silently
+# omitting an in-scope behaviour from dashboards/tests.
+ALL_USAGE_ACTIONS: tuple[TodoUsageAction, ...] = (
+    TodoUsageAction.LIST_VIEW,
+    TodoUsageAction.DETAIL_VIEW,
+    TodoUsageAction.SEARCH,
+    TodoUsageAction.CREATE,
+    TodoUsageAction.DIMA_IMPORT,
+)
+
+
+class TodoUsageDimension(StrEnum):
+    """Dimensions supported by the aggregate query surface."""
+
+    DATE = "date"
+    ACTION = "action"
+    SPACE = "space"
+    TODO = "todo"
+
+
+DEFAULT_USAGE_DIMENSIONS: tuple[TodoUsageDimension, ...] = (
+    TodoUsageDimension.DATE,
+    TodoUsageDimension.ACTION,
+)
+
+
+@dataclass(frozen=True)
+class TodoUsageEventRecord:
+    """One persisted user-initiated usage fact."""
+
+    event_id: str
+    action: TodoUsageAction
+    space_id: int
+    user_id: str
+    event_date: date
+    todo_id: str | None = None
+    created_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class TodoUsageEventWrite:
+    """Write payload; ``client_event_id`` makes retries idempotent."""
+
+    event_id: str
+    action: TodoUsageAction
+    space_id: int
+    user_id: str
+    event_date: date
+    todo_id: str | None = None
+    client_event_id: str | None = None
+
+
+@dataclass(frozen=True)
+class TodoUsageStat:
+    """One aggregated PV/UV bucket; ungrouped dimensions stay ``None``."""
+
+    pv: int
+    uv: int
+    event_date: date | None = None
+    action: TodoUsageAction | None = None
+    space_id: int | None = None
+    todo_id: str | None = None
+
+
+@dataclass(frozen=True)
+class TodoUsageQuery:
+    """Filtered aggregate query across the selected dimensions."""
+
+    date_from: date
+    date_to: date
+    dimensions: tuple[TodoUsageDimension, ...] = DEFAULT_USAGE_DIMENSIONS
+    action: TodoUsageAction | None = None
+    space_id: int | None = None
+    todo_id: str | None = None
+
+
+@dataclass(frozen=True)
+class TodoUsageQueryResult:
+    """Module totals plus the requested dimensional buckets."""
+
+    buckets: tuple[TodoUsageStat, ...]
+    total_pv: int
+    total_uv: int
+
+
+__all__ = [
+    "ALL_USAGE_ACTIONS",
+    "BUSINESS_TIMEZONE",
+    "DEFAULT_USAGE_DIMENSIONS",
+    "MAX_USAGE_CLIENT_EVENT_ID_LENGTH",
+    "MAX_USAGE_EVENT_ID_LENGTH",
+    "MAX_USAGE_QUERY_SPAN_DAYS",
+    "MAX_USAGE_TODO_ID_LENGTH",
+    "MAX_USAGE_USER_ID_LENGTH",
+    "TodoUsageAction",
+    "TodoUsageDimension",
+    "TodoUsageEventRecord",
+    "TodoUsageEventWrite",
+    "TodoUsageQuery",
+    "TodoUsageQueryResult",
+    "TodoUsageStat",
+    "business_today",
+]

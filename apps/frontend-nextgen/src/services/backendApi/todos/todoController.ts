@@ -11,6 +11,7 @@ import type {
   TodoListQuery,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
+import type { TodoUsageAction } from '@/domain/todos/usageTracking';
 import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { userScopedParams as buildUserScopedParams } from '../bots/botController';
 import { backendRequest } from '../httpClient';
@@ -96,6 +97,21 @@ export interface DimaImportResultDto extends BackendUnknownRecord {
 
 export interface DimaImportResponseDto extends BackendUnknownRecord {
   items?: DimaImportResultDto[];
+}
+
+export interface TodoUsageEventDto extends BackendUnknownRecord {
+  event_id?: string;
+  action?: string;
+  space_id?: number | string;
+  todo_id?: string | null;
+  event_date?: string;
+}
+
+export interface RecordTodoUsageEventInput {
+  action: TodoUsageAction;
+  spaceId: number | string;
+  todoId?: string;
+  clientEventId: string;
 }
 
 export interface TodoDto extends BackendUnknownRecord {
@@ -334,6 +350,7 @@ export const TODO_ENDPOINTS = {
   dimaAutoImportRule: (ruleId: string) =>
     `${TODO_API_BASE}/sources/dima/auto-import-rules/${encodeURIComponent(ruleId)}`,
   dimaImports: `${TODO_API_BASE}/products/dima-imports`,
+  usageEvents: `${TODO_API_BASE}/usage-events`,
   botTeams: BOT_TEAM_API_BASE,
   botTeam: (botTeamId: string) => `${BOT_TEAM_API_BASE}/${encodeURIComponent(botTeamId)}`,
   botTeamArchive: (botTeamId: string) => `${BOT_TEAM_API_BASE}/${encodeURIComponent(botTeamId)}/archive`,
@@ -458,6 +475,22 @@ export function createTodo(input: CreateTodoInput) {
     params: userScopedParams(),
     data,
     operation: 'create-todo',
+  });
+}
+
+export function recordTodoUsageEvent(input: RecordTodoUsageEventInput) {
+  const data: BackendUnknownRecord = {
+    action: input.action,
+    space_id: input.spaceId,
+    client_event_id: input.clientEventId,
+  };
+  if (input.todoId) data.todo_id = input.todoId;
+  return backendRequest<BackendApiEnvelope<TodoUsageEventDto>>(TODO_ENDPOINTS.usageEvents, {
+    method: 'POST',
+    params: userScopedParams(),
+    data,
+    operation: 'record-todo-usage-event',
+    suppressErrorNotification: true,
   });
 }
 
