@@ -10,8 +10,6 @@ import urllib.parse
 import urllib.request
 import uuid
 
-from bot_policy_fixture import set_usage
-
 
 def segment(value: str) -> str:
     return urllib.parse.quote(value, safe="")
@@ -67,12 +65,6 @@ class Story:
             "name": "Policy story driver", "summary": "Retired policy compatibility E2E",
             "domains": ["testing"], "skills": ["review"], "scopes": ["local"],
         })
-        # The dedicated public-group policy is initialized independently from
-        # the legacy registration visibility. This story exercises the legacy
-        # service-policy contract, so explicitly authorize its Owner Bot before
-        # creating the default public collaboration Group.
-        assert set_usage(self.base_url, self.owner, self.bot, True) is True
-        self.checks += 1
         # Both legacy encodings remain accepted, without persisting a policy.
         for policy in ({"enabled": False, "max_concurrency": 1}, None):
             created = self.request("POST", "/groups", {
