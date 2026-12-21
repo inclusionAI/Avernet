@@ -83,7 +83,7 @@ def encode_evidence(
     return encoded, artifact_json, error_msg
 
 
-def stage_from_row(row) -> StageRollout:
+def stage_from_row(row, provider_routes) -> StageRollout:
     raw_acceptances, raw_artifacts = load(row.acceptances), load(row.artifacts)
     if type(raw_acceptances) is not list or type(raw_artifacts) is not list:
         raise Invalid("stored evidence must be JSON arrays")
@@ -101,14 +101,16 @@ def stage_from_row(row) -> StageRollout:
     text(row.assignee_type, empty=True, maximum=64)
     text(row.assignee_uuid, empty=True, maximum=256)
     text(row.session_id, empty=True, maximum=512)
+    route = provider_routes.get(row.id)
+    inherited = route is not None and not row.session_id
     return StageRollout(
         row.name,
         row.id,
         status(row.status),
-        row.assignee_type,
-        row.assignee_uuid,
+        "bot" if inherited else row.assignee_type,
+        route.bot_id if inherited else row.assignee_uuid,
         row.input,
-        row.session_id,
+        route.session_id if inherited else row.session_id,
         artifacts,
         acceptances,
         row.error_msg,

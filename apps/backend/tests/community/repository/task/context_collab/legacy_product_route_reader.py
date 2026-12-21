@@ -1,0 +1,139 @@
+"""Frozen pre-carry reader from REL20261222@ad484e6c3f.
+
+Keep this independent of the current reader: rollback tests must exercise the
+accepted dispatched/resumed-only persistence contract, not a mock of it.
+"""
+
+from dataclasses import asdict, fields
+
+from agentclaw.community.core.task.context_collab.errors import (
+    ContextCollabValidationError as Invalid,
+    ContextCollabVersionConflict as Conflict,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.persistence.models import (
+    ContextCollabEventModel,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    StatusEnum as S,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.product_values import (
+    shape,
+    text,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    SessionRoute,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+    load,
+)
+
+
+def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]:
+    # Inherited CREATE sessions are pending continuations, not delivered runs.
+    bound = {
+        stage.id: stage
+        for stage in stages
+        if stage.session_id and stage.status != S.CREATE.value
+    }
+    if not bound:
+        return {}
+    events = (
+        session.query(ContextCollabEventModel)
+        .filter(
+            ContextCollabEventModel.avernet_tenant == axes["avernet_tenant"],
+            ContextCollabEventModel.env == axes["env"],
+            ContextCollabEventModel.event_kind.in_(
+                ("product_runtime.stage.dispatched", "product_runtime.stage.resumed")
+            ),
+            ContextCollabEventModel.collet_stage_rollout_id.in_(bound),
+        )
+        .order_by(ContextCollabEventModel.id.asc())
+        .all()
+    )
+    result: dict[int, SessionRoute] = {}
+    revisions: dict[int, int] = {}
+    for event in events:
+        stage = bound[event.collet_stage_rollout_id]
+        payload = load(event.payload)
+        kind = event.event_kind.rsplit(".", 1)[-1]
+        if (
+            any(
+                getattr(event, axis) != axes[axis] for axis in ("avernet_tenant", "env")
+            )
+            or event.collab_context_id != root.collab_context_id
+            or event.collet_rollout_id != stage.collet_rollout_id
+            or type(payload) is not dict
+            or payload.get("schema")
+            not in ("product-runtime-stage-audit@1", "product-runtime-stage-audit@2")
+            or type(payload.get("stage_rollout_id")) is not int
+            or payload.get("stage_rollout_id") != stage.id
+            or payload.get("session_id") != stage.session_id
+            or type(payload.get("revision")) is not int
+        ):
+            raise Invalid("dispatch audit disagrees with the persisted stage")
+        if kind == "resumed" and payload["schema"] != "product-runtime-stage-audit@2":
+            raise Invalid("resume audit lacks the actual provider route")
+        if (
+            payload["schema"] == "product-runtime-stage-audit@2"
+            and not {"route", "run_id"} <= payload.keys()
+        ):
+            raise Invalid("dispatch audit lacks the actual provider route")
+        # Before provider-generated IDs, the immutable stage key was the run ID.
+        # Legacy records have no run_id field and are never rewritten on read.
+        run_id = payload.get("run_id", f"stage-execution:{stage.id}")
+        text(run_id)
+        if "route" in payload:
+            raw_route = payload["route"]
+            shape(raw_route, {field.name for field in fields(SessionRoute)})
+            route = SessionRoute(**raw_route)
+        else:
+            # Old dispatches only supported same-owner execution. Never resolve
+            # historical routes from a Bot's potentially changed current owner.
+            owner = load(root.actor_ref)["principal_id"]
+            route = SessionRoute(
+                "openapi_bot",
+                stage.session_id,
+                stage.assignee_uuid,
+                owner,
+                "online",
+                run_id,
+            )
+        if (
+            route.provider != "openapi_bot"
+            or route.session_id != stage.session_id
+            or route.bot_id != stage.assignee_uuid
+            or route.lifecycle_stage != "online"
+            or route.run_id != run_id
+        ):
+            raise Invalid("dispatch route disagrees with the persisted stage")
+        for value in asdict(route).values():
+            text(value)
+        previous = result.get(stage.id)
+        if previous is None:
+            if kind != "dispatched":
+                raise Invalid("bound stage has no initial dispatch audit")
+        else:
+            if (
+                kind != "resumed"
+                or payload["revision"] <= revisions[stage.id]
+                or (
+                    route.provider,
+                    route.session_id,
+                    route.bot_id,
+                    route.owner_id,
+                    route.lifecycle_stage,
+                )
+                != (
+                    previous.provider,
+                    previous.session_id,
+                    previous.bot_id,
+                    previous.owner_id,
+                    previous.lifecycle_stage,
+                )
+            ):
+                raise Conflict("stage has conflicting provider route identities")
+        result[stage.id] = route
+        revisions[stage.id] = payload["revision"]
+    if result.keys() != bound.keys():
+        raise Invalid("bound stage has no dispatch audit")
+    return result
