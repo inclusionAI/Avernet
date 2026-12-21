@@ -3849,6 +3849,38 @@ class TestInvokeHttpInDevice:
         assert result["body"] == "eyJoZWxsbyI6IndvcmxkIn0="
 
     @pytest.mark.asyncio
+    async def test_connection_error_maps_to_machine_offline(
+        self, local_paas_service, mock_repository, mock_connection_manager
+    ):
+        """ConnectionError from ConnectionManager is wrapped, not propagated.
+
+        An unreachable mng daemon maps to DeviceCreationError(MACHINE_OFFLINE)
+        — aligned with get_device_info / get_machine_info — instead of
+        surfacing to the router as an unhandled 500.
+        """
+        mock_record = MagicMock()
+        mock_record.connected_server_instance = "test-instance"
+        mock_repository.get_by_machine_id.return_value = mock_record
+
+        mock_connection_manager.send_command.side_effect = ConnectionError(
+            "Machine not connected"
+        )
+
+        with pytest.raises(DeviceCreationError) as exc_info:
+            await local_paas_service.invoke_http_in_device(
+                paas_device_id="container--machine-001--user-001",
+                method="GET",
+                port=8080,
+                path="/api/test",
+                query_string=None,
+                headers={},
+                body=b"",
+            )
+
+        assert exc_info.value.error_code == "MACHINE_OFFLINE"
+        assert "machine-001" in exc_info.value.message
+
+    @pytest.mark.asyncio
     async def test_machine_not_found_raises_error(
         self, local_paas_service, mock_repository
     ):

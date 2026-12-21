@@ -70,6 +70,45 @@ class DeviceOfflineError(ConnInfoBuildError):
     """The provider confirms that the current device is offline."""
 
 
+# Structured device-offline markers carried in BaaS error envelopes
+# (``detail.error`` / ``detail.error_code``). Their presence proves the target
+# device cannot answer, so retrying within a transient startup window only
+# multiplies doomed device writes.
+DEVICE_OFFLINE_RESPONSE_MARKERS: tuple[str, ...] = (
+    "MACHINE_OFFLINE",
+    "MACHINE_NOT_CONNECTED",
+    "MACHINE_NOT_FOUND",
+    "INSTANCE_NOT_ASSIGNED",
+    "DEVICE_OFFLINE",
+)
+
+
+def is_no_active_devices_response(response: Any) -> bool:
+    """``404 NO_ACTIVE_DEVICES`` = bot currently has no active devices (steady state).
+
+    Unlike ``503 NO_ACTIVE_DEVICES`` during the startup window (which transient
+    retry loops still absorb), 404 means the device is offline and retrying will
+    not succeed.
+    """
+    status_code = getattr(response, "status_code", None)
+    text = getattr(response, "text", "") or ""
+    return status_code == 404 and "NO_ACTIVE_DEVICES" in text
+
+
+def is_device_offline_response(response: Any) -> bool:
+    """Return True for a non-2xx envelope identifying an offline machine/device."""
+    status_code = getattr(response, "status_code", None)
+    if status_code is not None and 200 <= status_code < 300:
+        return False
+    text = getattr(response, "text", "") or ""
+    return any(marker in text for marker in DEVICE_OFFLINE_RESPONSE_MARKERS)
+
+
+def is_structured_offline_response(response: Any) -> bool:
+    """Return True when a BaaS HTTP response confirms the target device is offline."""
+    return is_no_active_devices_response(response) or is_device_offline_response(response)
+
+
 class DeviceConnectionUnavailableError(ConnInfoBuildError):
     """A transient provider connection failure with unknown device state."""
 

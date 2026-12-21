@@ -219,6 +219,99 @@ class TestCreateMcpNoRetryOnAlreadyExists:
         sleep.assert_not_called()
 
 
+class TestOfflineShortCircuit:
+    """Structured BaaS offline envelopes raise DeviceOfflineError with 0 retries.
+
+    Offline is a steady provider state (the machine/device cannot answer), so
+    the transient window must not multiply doomed device writes; the caller
+    degrades the whole batch to PENDING instead.
+    """
+
+    @pytest.mark.parametrize(
+        ("status_code", "body"),
+        [
+            (502, '{"detail":{"error":"MACHINE_OFFLINE"}}'),
+            (502, '{"detail":{"error":"MACHINE_NOT_CONNECTED"}}'),
+            (504, '{"detail":{"error_code":"MACHINE_OFFLINE"}}'),
+            (404, '{"detail":{"error":"MACHINE_NOT_FOUND"}}'),
+            (409, '{"detail":{"error_code":"INSTANCE_NOT_ASSIGNED"}}'),
+            (503, '{"detail":{"error":"DEVICE_OFFLINE"}}'),
+            (404, '{"detail":{"error":"NO_ACTIVE_DEVICES"}}'),
+        ],
+    )
+    def test_offline_envelope_raises_immediately_with_one_call(self, status_code, body):
+        t = FakeTransport(_resp(status_code, text=body))
+
+        with patch("time.sleep") as sleep:
+            with pytest.raises(mcp_transport.DeviceOfflineError) as exc_info:
+                mcp_transport._create_mcp(t, _make_config())
+
+        assert len(t.calls) == 1, "offline is steady state: zero transient retries"
+        sleep.assert_not_called()
+        # Fixed message only — the upstream envelope never leaks into logs.
+        assert str(exc_info.value) == "Device is offline"
+
+    def test_genuine_502_without_offline_marker_still_retries(self):
+        t = FakeTransport(_resp(502, text='{"detail":"upstream failed"}'))
+
+        with patch("time.sleep") as sleep:
+            with pytest.raises(
+                mcp_transport.McpDeliveryReasonError,
+                match="Create MCP failed after 4 attempts: HTTP_502",
+            ) as exc_info:
+                mcp_transport._create_mcp(t, _make_config())
+
+        assert exc_info.value.safe_reason == "HTTP_502"
+        assert len(t.calls) == 4
+        assert [call.args[0] for call in sleep.call_args_list] == [1, 2, 4]
+
+    def test_push_single_mcp_offline_propagates_without_error_log(self, caplog):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        with patch.object(mcp_transport, "convert_to_device_format", return_value=_make_config()), \
+                patch.object(mcp_transport, "_create_mcp", side_effect=DeviceOfflineError("Device is offline")):
+            with caplog.at_level("INFO"):
+                with pytest.raises(DeviceOfflineError):
+                    mcp_transport.push_single_mcp(FakeTransport(None), {"server_code": "x"})
+
+        assert not [
+            r for r in caplog.records if r.levelno >= logging.ERROR
+        ], "offline is a steady state: the per-MCP path must not reach ERROR level"
+        assert any(
+            r.levelno == logging.WARNING and "Device offline" in r.getMessage()
+            for r in caplog.records
+        )
+
+    def test_remove_mcp_offline_returns_false_without_error_log(self, caplog):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        with patch.object(mcp_transport, "_delete_mcp", side_effect=DeviceOfflineError("Device is offline")):
+            with caplog.at_level("INFO"):
+                assert mcp_transport.remove_mcp(FakeTransport(None), "x") is False
+
+        assert not [
+            r for r in caplog.records if r.levelno >= logging.ERROR
+        ], "offline removal replays on the next full convergence: no ERROR noise"
+
+    def test_offline_never_disables_the_transient_startup_window(self):
+        # 503 NO_ACTIVE_DEVICES during the publish/startup window stays a
+        # transient retry, then converges — preserved contract.
+        t = FakeTransport([
+            _resp(503, '{"detail":{"error":"NO_ACTIVE_DEVICES"}}'),
+            _resp(201),
+        ])
+
+        with patch("time.sleep") as sleep:
+            mcp_transport._create_mcp(t, _make_config())
+
+        assert len(t.calls) == 2
+        sleep.assert_called_once_with(1)
+
+
 class TestProbeMcp:
     def test_present(self):
         assert mcp_transport.probe_mcp(FakeTransport(_resp(200)), "x") is True
@@ -264,8 +357,9 @@ class TestFilterServers:
         assert [call.args[0] for call in sleep.call_args_list] == [1, 2, 4]
 
     def test_no_active_devices_404_is_expected_steady_state(self, caplog):
-        # 404 NO_ACTIVE_DEVICES = bot 无活跃设备的稳态：白名单空投即满足期望
-        # 状态——成功返回、不重试、不产生 ERROR 级日志（CDO ONLINE_ERROR 误报根因）。
+        # 404 NO_ACTIVE_DEVICES = bot 无活跃设备的稳态：重试层短路成
+        # DeviceOfflineError（0 次重试）,filter-servers 按期望状态处理——
+        # 成功返回、不产生 ERROR 级日志。
         t = FakeTransport(
             _resp(
                 404,
@@ -289,10 +383,30 @@ class TestFilterServers:
             assert mcp_transport.filter_servers(t, []) is True
         assert any(
             r.levelno == logging.WARNING
-            and "no active devices" in r.getMessage()
+            and "device offline" in r.getMessage()
             and "expected steady state" in r.getMessage()
             for r in caplog.records
         )
+
+    def test_machine_offline_502_is_steady_state_not_retried(self, caplog):
+        # 502 MACHINE_OFFLINE（BaaS 结构化离线信封）= 稳态：0 次重试,
+        # filter-servers 空投即满足期望状态,不产生 ERROR 级日志。
+        t = FakeTransport(
+            _resp(
+                502,
+                text='{"detail":{"error":"MACHINE_OFFLINE",'
+                     '"message":"Machine is registered but not connected"}}',
+            )
+        )
+        with patch("time.sleep") as sleep, \
+                caplog.at_level(logging.ERROR, logger="start"):
+            assert mcp_transport.filter_servers(t, [{"server_code": "a"}]) is True
+        assert len(t.calls) == 1
+        sleep.assert_not_called()
+        assert not [
+            r for r in caplog.records
+            if r.levelno >= logging.ERROR and "filter-servers" in r.getMessage()
+        ]
 
     def test_other_404_still_logs_error_and_fails(self, caplog):
         # 回归护栏：非 NO_ACTIVE_DEVICES 的 404 维持失败 + ERROR 日志。

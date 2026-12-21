@@ -11,7 +11,9 @@ import time
 from typing import Any, Optional
 
 from agentclaw.community.core.devices.services.baas_invoke_transport import BaasTransport
-
+from agentclaw.community.core.devices.services.device_context import (
+    is_structured_offline_response,
+)
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.http_client import (
@@ -89,10 +91,16 @@ class BaasDeviceSyncService(DeviceSync):
                 "data": response.json(),
             }
         except HttpClientStatusError as e:
-            logger.error(
-                "[BaasDeviceSyncService.sync_symlinks] HTTP %d: %s",
-                e.response.status_code, e.response.text,
-            )
+            if is_structured_offline_response(e.response):
+                logger.warning(
+                    "[BaasDeviceSyncService.sync_symlinks] device offline HTTP %d: %s",
+                    e.response.status_code, e.response.text,
+                )
+            else:
+                logger.error(
+                    "[BaasDeviceSyncService.sync_symlinks] HTTP %d: %s",
+                    e.response.status_code, e.response.text,
+                )
             return {"success": False, "message": f"HTTP 错误: {e.response.status_code}"}
         except HttpClientRequestError as e:
             logger.error("[BaasDeviceSyncService.sync_symlinks] request failed: %s", e)
@@ -112,7 +120,8 @@ class BaasDeviceSyncService(DeviceSync):
                 return response
             except HttpClientStatusError as error:
                 if (
-                    error.response.status_code not in _RETRYABLE_SYMLINK_STATUS_CODES
+                    is_structured_offline_response(error.response)
+                    or error.response.status_code not in _RETRYABLE_SYMLINK_STATUS_CODES
                     or delay_seconds is None
                 ):
                     raise

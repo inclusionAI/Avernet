@@ -432,3 +432,77 @@ class TestResolverErrorsMapToMissingDevice:
         assert result["sync_results"][0]["reason"] == "设备离线"
         assert result["sync_results"][0]["error"] == "offline"
         dispatcher.dispatch.assert_not_called()
+
+
+class TestResolverOfflineMapsToQuietFailure:
+    """resolve_detail_device 抛 DeviceOfflineError 时,单条/批量链路以
+    「设备离线」的 quiet failure 收口(不上抛裸异常),不再 ERROR 级告警。"""
+
+    @pytest.mark.asyncio
+    async def test_sync_mcp_detail_maps_offline_to_failure_dict(self):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        resolver = MagicMock()
+        resolver.resolve_for_bot.side_effect = DeviceOfflineError("offline")
+        dispatcher = MagicMock()
+
+        service = _make_service(resolver=resolver, dispatcher=dispatcher)
+        result = await service.sync_mcp_detail(
+            user_id="u1", mcp_data={"server_code": "mcp.x"}, bot_id="bot1",
+        )
+        assert result["success"] is False
+        assert "设备离线" in result["error"]
+        dispatcher.dispatch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_sync_mcp_details_for_bot_maps_offline_to_failure_dict(self):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        resolver = MagicMock()
+        resolver.resolve_for_bot.side_effect = DeviceOfflineError("offline")
+        dispatcher = MagicMock()
+
+        service = _make_service(resolver=resolver, dispatcher=dispatcher)
+        result = await service.sync_mcp_details_for_bot(
+            user_id="u1",
+            mcp_entries=[{"server_code": "mcp.x"}],
+            bot_id="bot1",
+        )
+        assert result["success"] is False
+        assert "设备离线" in result["error"]
+        dispatcher.dispatch.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_bulk_sync_degrades_offline_fanout_to_quiet_failure(self):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        resolver = MagicMock()
+        resolver.resolve_for_bot.return_value = _make_ctx()
+        plugin = _make_plugin()
+        plugin.sync_single_mcp = MagicMock(
+            side_effect=DeviceOfflineError("Device is offline")
+        )
+        dispatcher = MagicMock()
+        dispatcher.dispatch.return_value = plugin
+
+        service = _make_service(
+            resolver=resolver,
+            dispatcher=dispatcher,
+            mcp_provider=_make_mcp_provider(all_mcps=[{"server_code": "mcp.t.1"}]),
+        )
+        result = await service.sync_mcp_details(
+            user_id="u1",
+            entity_id="100",
+            bot_id="bot1",
+            entity_type="staff",
+            engine_type="teclaw",
+        )
+        assert result["success"] is False
+        assert "设备离线" in result["error"]
+        plugin.sync_single_mcp.assert_called_once()

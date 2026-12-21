@@ -65,7 +65,10 @@ class LocalConnectionEndpoint:
         return {"engine_type": "moltis"}
 
 
-def connected_sync_service(world, device, *, provider=unused_provider, passport=None):
+def connected_sync_service(
+    world, device, *, provider=unused_provider, passport=None,
+    binding_status="ACTIVE", bot_update=None, endpoint=None,
+):
     from types import SimpleNamespace
 
     from agentclaw.community.core.devices.services.conn_info_builders.arca_builder import ArcaConnInfoBuilder
@@ -78,10 +81,13 @@ def connected_sync_service(world, device, *, provider=unused_provider, passport=
     bindings = DeviceRepository(world.db)
     binding = bindings.insert_binding(
         entity_id="entity-1", entity_type=world.bots.get_by_id_and_owner("bot-1", "owner")["entity_type"], device_id="review-device", device_provider="local",
-        env=get_current_env(), device_props={}, status="ACTIVE", apply_reason=None, applied_by="owner",
+        env=get_current_env(), device_props={}, status=binding_status, apply_reason=None, applied_by="owner",
     )
-    world.bots.update_by_owner("bot-1", "owner", {"binding_id": binding})
-    endpoint = LocalConnectionEndpoint()
+    patch = {"binding_id": binding}
+    if bot_update:
+        patch.update(bot_update)
+    world.bots.update_by_owner("bot-1", "owner", patch)
+    endpoint = endpoint or LocalConnectionEndpoint()
     resolver = DeviceContextResolver(
         bindings, world.bots, ArcaConnInfoBuilder(endpoint),
         BaasConnInfoBuilder(endpoint, world.bots, bindings), TeclawConnInfoBuilder(endpoint),
@@ -171,6 +177,47 @@ async def test_ambiguous_account_target_is_a_failed_fanout_without_delivery():
     assert result["sync_results"][0]["synced"] is False
     assert "ambiguous" in result["sync_results"][0]["error"]
     assert device.deliveries == []
+
+
+class CountingConnectionEndpoint:
+    """``LocalConnectionEndpoint`` double counting provider HTTP round trips."""
+
+    def __init__(self):
+        self.http_calls = 0
+
+    def get_device_connection_v2(self, **kwargs):
+        self.http_calls += 1
+        return {"engine_type": "moltis"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["bot_offline", "binding_offline"])
+async def test_offline_state_short_circuits_before_any_device_http(state):
+    """A persisted OFFLINE bot/binding answers from the row, not the provider.
+
+    ``resolve_detail_device`` must raise ``DeviceOfflineError`` before
+    ``resolve_for_binding`` opens a provider round trip, and the sync layer
+    must map it to a quiet failure answer instead of a raw exception.
+    """
+    world = McpWorld()
+    await world.apply_manifest([{"server_code": "mcp.test", "config": {"headers": {"X-Bot": "saved"}}}])
+    device = RecordingDevice()
+    endpoint = CountingConnectionEndpoint()
+    service = connected_sync_service(
+        world, device,
+        binding_status="OFFLINE" if state == "binding_offline" else "ACTIVE",
+        bot_update={"status": "OFFLINE"} if state == "bot_offline" else None,
+        endpoint=endpoint,
+    )
+
+    result = await service.sync_mcp_detail(
+        user_id="owner", bot_id="bot-1", mcp_data=world.center.get_mcp_detail("mcp.test"),
+    )
+
+    assert result["success"] is False
+    assert "设备离线" in result["error"]
+    assert device.deliveries == [], "offline is decided statically: no device write"
+    assert endpoint.http_calls == 0, "short-circuit precedes every provider HTTP round trip"
 
 
 @pytest.mark.asyncio
