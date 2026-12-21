@@ -31,6 +31,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.state_sync_router i
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_capability_router import (
     router as public_template_capability_router,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.user_action_event_router import (
+    router as public_user_action_event_router,
+)
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router import (
     router as public_template_router,
 )
@@ -74,6 +77,7 @@ _PUBLIC_ROUTERS = (
     public_auto_import_agent_router,
     public_todo_router,
     public_todo_state_sync_router,
+    public_user_action_event_router,
 )
 _EXECUTION_CREDENTIAL_READS = {
     (
