@@ -541,6 +541,32 @@ class TestContinuePolicy:
         assert "objective='objective-a1'" in after[0]
         assert "boom forever" in after[0]
 
+    def test_empty_refs_wait_survives_a_dead_cohort_member(self, db):
+        """An empty-ref wait resolves to the live cohort; one of them dying
+        mid-wait must yield the turn, not fail the run — otherwise the
+        wave-shaped body that needs this decision would always die at its
+        first agent failure."""
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision(),
+            _finish_decision("finished with what survived"),
+        ]
+        llm = _PromptRecordingLLM(script)
+        factory = _AlwaysFailsFactory({"a1"})
+        env = _build_env(db, script, factory, llm=llm)
+        run = _with_policy(_mk_run(goal="continue past a dead cohort"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "finished with what survived"
+        assert stored.error is None
+
     def test_failed_objective_can_be_respawned(self, db):
         """The dedup guard must not refuse a retry of work that never landed."""
         script = [

@@ -137,7 +137,9 @@ engine leg with the pre-seam behavior.
    creates `agent` rows + one `round` row per cohort → completions persist
    agent status + `result_shard` (payload XOR artifact_key, D31) + messages
    (exactly-once D24).
-4. **Converge** — waiting blocks on shard visibility (`all`/`any` refs);
+4. **Converge** — waiting blocks on shard visibility (`all`/`any` refs;
+   an empty ref list means every agent still in flight, which is what a
+   wave-based body answers once its cohort has returned);
    slice budget exhaustion reschedules the job (D34 resumable slices).
 5. **Terminal** — status + termination reason published through the fenced
    write, per-agent message retention applied (D13), job SUCCEEDED. Guard

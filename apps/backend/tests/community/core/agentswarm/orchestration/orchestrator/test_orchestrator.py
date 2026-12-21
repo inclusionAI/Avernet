@@ -148,10 +148,31 @@ class TestDecisionParser:
         assert isinstance(result.decision, FinishDecision)
         assert result.decision.answer == "ok"
 
-    def test_wait_empty_refs_returns_none(self):
+    def test_wait_empty_refs_means_all_in_flight(self):
+        # Contract change (measured): the wave-shaped bodies reply
+        # {"kind":"wait","refs":[]} the moment their cohort returns and
+        # nothing is left to name. Rejecting it made the repair loop repeat
+        # the same shape and ended two runs NO_DECISION with 2 of 13 answers
+        # already routed. Empty refs now mean "every agent still in flight";
+        # the handler resolves them against the live cohort.
         p = DecisionParser()
         result = p.parse(json.dumps({"kind": "wait", "refs": []}))
+        assert isinstance(result.decision, WaitDecision)
+        assert result.decision.refs == ()
+        assert result.error is None
+
+    def test_wait_missing_refs_means_all_in_flight(self):
+        p = DecisionParser()
+        result = p.parse(json.dumps({"kind": "wait"}))
+        assert isinstance(result.decision, WaitDecision)
+        assert result.decision.refs == ()
+        assert result.error is None
+
+    def test_wait_non_list_refs_returns_none(self):
+        p = DecisionParser()
+        result = p.parse(json.dumps({"kind": "wait", "refs": "a1"}))
         assert result.decision is None
+        assert result.error is not None
 
     def test_handoff_missing_target_returns_none(self):
         p = DecisionParser()
