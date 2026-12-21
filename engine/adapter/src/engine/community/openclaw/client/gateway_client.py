@@ -158,9 +158,11 @@ class OpenClawGatewayClient(GatewayConnection):
         idempotency_key: Optional[str] = None,
         attachments: Optional[list[dict[str, Any]]] = None,
         on_ack: Callable[[ResponseFrame], Awaitable[None]] | None = None,
+        strict_approval_binding: bool = False,
     ) -> AsyncIterator[Dict[str, Any]]:
         async with aclosing(chat_stream_events(
             self, session_key, message, timeout_ms, idempotency_key, attachments, on_ack,
+            strict_approval_binding=strict_approval_binding,
         )) as events:
             async for event in events:
                 yield event

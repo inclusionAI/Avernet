@@ -70,6 +70,7 @@ class OpenClawChatPort(Protocol):
         attachments: list[Any] | None = None,
         token: str | None = None,
         on_ack: ChatAckCallback | None = None,
+        strict_approval_binding: bool = False,
     ) -> AsyncGenerator[EventFrame, None]:
         """Stream chat events from the OpenClaw gateway as EventFrames.
 
@@ -90,6 +91,8 @@ class OpenClawChatPort(Protocol):
         Yields:
             EventFrame instances matching the OpenClaw event vocabulary.
 
+        With strict_approval_binding, require upstream routing evidence
+        before adding any fallback session/run fields to approval events.
         If on_ack is supplied, await it before yielding events. Failed ACKs
         end the stream without events; successful status=ok replays yield an adapter
         notice as chat delta + final, without waiting for new upstream events.
