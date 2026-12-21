@@ -81,6 +81,28 @@ def test_render_redo_includes_stage_redo_requirement():
     assert "当前用户反馈" not in message
 
 
+def test_render_continuing_with_redo_decision_uses_optimize_semantics():
+    """An OLD envelope's per-stage RE_DO must not undo a live continuation."""
+    context = ReplanningContext(
+        A.OPTIMIZE,
+        "原始任务内容",
+        "用户反馈原文",
+        "",
+        (StageAdjustment("d2", A.RE_DO, "补齐边界"),),
+    )
+    assert context.reuses_session("d2") is False
+
+    message = context.render("d2", continuing=True)
+
+    assert message == (
+        "继续在当前会话中优化本阶段任务。\n"
+        "Stage d2：本阶段调整优化要求：\n"
+        "补齐边界"
+    )
+    assert "本阶段重做要求" not in message
+    assert "不沿用历史会话" not in message
+
+
 def test_render_old_envelope_with_feedback_never_surfaces_it():
     envelope = json.dumps(
         {

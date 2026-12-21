@@ -558,6 +558,8 @@ async def test_successor_carries_accepted_do_nothing_stage_with_artifacts(runtim
         "acceptances",
         "artifacts",
         "error_msg",
+        "assignee_type",
+        "assignee_uuid",
         "session_id",
     ):
         assert successor[column] == predecessor[column], column
@@ -585,6 +587,61 @@ async def test_successor_created_event_records_carried_stages(runtime):
     payload = successor_created_event(h)
     assert payload["carried_stages"] == ["z_design"]
     assert payload["affected_stages"] == ["a_build"]
+
+
+@pytest.mark.asyncio
+async def test_unbound_accepted_predecessor_row_copies_without_carry_audit(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept_with_evidence(
+            h,
+            old.stages[0],
+            [AcceptanceResult("design accepted", True, "")],
+            [Artifact("text", "design", ArtifactContentText("设计产物内容"))],
+        )
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        old = h.adapter.get_collet(h.collet.id).current()
+        assert old.status is S.ACCEPTANCE_SUCCEED
+        with h.db.orm_session() as session:
+            (
+                session.query(StageRolloutRow)
+                .filter_by(collet_rollout_id=old.rollout_id, name="z_design")
+                .one()
+            ).session_id = ""
+        carry_plan(h)
+        # The successor commits, but the post-commit advance fails closed on
+        # the unbound carried row: without a session there is no carried
+        # provider identity, so the copy can never be reconciled as delivered.
+        with pytest.raises(Conflict, match="dispatch outcome unknown"):
+            await h.service.interactive(
+                old.rollout_id, "unbound-carry", "用户反馈：设计无需重做"
+            )
+        successor_id = h.adapter.get_current_collet(h.collet.id).current_rollout_id
+        assert successor_id != old.rollout_id
+    predecessor = stage_columns(h, old.rollout_id, "z_design")
+    successor = stage_columns(h, successor_id, "z_design")
+    assert predecessor["session_id"] == ""
+    assert successor["session_id"] == ""
+    assert successor["status"] == S.ACCEPTANCE_SUCCEED.value
+    assert successor["artifacts"] == predecessor["artifacts"]
+    # An unbound predecessor has no provider identity to bind, so its copied
+    # row is never audited as a carry.
+    with h.db.orm_session() as session:
+        assert (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.carried")
+            .count()
+            == 0
+        )
+    assert successor_created_event(h)["carried_stages"] == ["z_design"]
+    dispatched = dispatched_stage_ids(h, successor_id)
+    assert successor["id"] not in dispatched
+    # Nothing binds the unbound carry, so the history stays fully readable.
+    with actor_context_scope(h.owner):
+        current = h.adapter.get_collet(h.collet.id).current()
+    assert current.stages[0].status is S.ACCEPTANCE_SUCCEED
 
 
 @pytest.mark.asyncio
