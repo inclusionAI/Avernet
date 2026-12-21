@@ -327,7 +327,10 @@ async def test_continuation_forwards_old_session_with_new_key_and_readable_text(
         assert body["message_id"] == "stage-execution:next"
         assert body["metadata"]["session_id"] == "original-session"
         assert body["metadata"]["sender_options"]["from"] == "owner"
-        assert body["message"] == "当前用户反馈：补齐遗漏\n本阶段调整：补充边界测试"
+        assert (
+            body["message"]
+            == "继续在当前会话中优化本阶段任务。\nStage d2：本阶段调整优化要求：\n补充边界测试"
+        )
         return httpx.Response(
             200,
             json={
@@ -341,7 +344,7 @@ async def test_continuation_forwards_old_session_with_new_key_and_readable_text(
 
     result = await delivery(handler).send_message(
         bot_id="worker:owner",
-        message="当前用户反馈：补齐遗漏\n本阶段调整：补充边界测试",
+        message="继续在当前会话中优化本阶段任务。\nStage d2：本阶段调整优化要求：\n补充边界测试",
         metadata={
             "sender_options": {"from": "owner"},
             "session_id": "original-session",

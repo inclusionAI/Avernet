@@ -11,6 +11,14 @@ from .readable_task_text import readable_lines
 
 SCHEMA = "todo-iteration@1"
 
+# Unreachable after upstream validation; kept only as a defensive floor so a
+# legacy envelope with an empty adjustment still renders an executable ask.
+_EMPTY_ADJUSTMENT = {
+    A.OPTIMIZE: "按原有要求重新执行本阶段。",
+    A.DO_NOTHING: "按原有要求重新执行本阶段。",
+    A.RE_DO: "重做",
+}
+
 
 @dataclass(frozen=True)
 class ReplanningContext:
@@ -32,8 +40,14 @@ class ReplanningContext:
         return self.action is A.OPTIMIZE and self.decision(name).type is not A.RE_DO
 
     def render(self, name: str, *, continuing: bool) -> str:
+        """Dispatch the per-stage adjustment only; feedback stays in the envelope.
+
+        The persisted feedback field is audit history, never worker input: the
+        worker must act on the concrete staged adjustment, not re-litigate the
+        user's raw wording.
+        """
         decision = self.decision(name)
-        optimizing = self.reuses_session(name)
+        optimizing = continuing or self.reuses_session(name)
         lines = [
             "继续在当前会话中优化本阶段任务。" if continuing else "执行本阶段任务。"
         ]
@@ -44,19 +58,28 @@ class ReplanningContext:
                     *readable_lines(self.original_content),
                 ]
             )
-        lines.extend(["当前用户反馈：", *readable_lines(self.feedback)])
         if optimizing:
             lines.extend(
                 [
                     f"Stage {name}：本阶段调整优化要求：",
                     *readable_lines(
                         decision.adjustment
-                        or "保持本阶段既有要求，结合当前反馈重新执行。"
+                        or _EMPTY_ADJUSTMENT.get(
+                            decision.type, _EMPTY_ADJUSTMENT[A.OPTIMIZE]
+                        )
                     ),
                 ]
             )
         else:
-            lines.append("请基于原始任务和当前反馈重新执行，不沿用历史会话。")
+            lines.extend(
+                [
+                    f"Stage {name}：本阶段重做要求：",
+                    *readable_lines(
+                        decision.adjustment or _EMPTY_ADJUSTMENT[A.RE_DO]
+                    ),
+                    "不沿用历史会话，请基于原始任务内容重新执行。",
+                ]
+            )
         return "\n".join(lines)
 
 

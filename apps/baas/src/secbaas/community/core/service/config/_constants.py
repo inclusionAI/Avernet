@@ -81,6 +81,17 @@ class SystemConfigKey(StrEnum):
 
     DISPATCHER_ROUTE = "bot_run.dispatcher_route"
 
+    STREAM_DISCONNECT_ABORT_ENABLED = "bot_run.stream_disconnect_abort_enabled"
+    """Whether disconnecting a direct SSE stream automatically aborts the engine.
+
+    Lookup order:
+    ``bot_run.stream_disconnect_abort_enabled.{engine_type}`` ->
+    ``bot_run.stream_disconnect_abort_enabled.default``.
+    Value: "true" or "false" (default: "true").
+    When "false", direct SSE disconnect skips engine abort and records
+    ``update_error(run_id, error="stream interrupted")`` if not yet terminal.
+    """
+
     BCN_QUEUE_DISPATCHER_ENABLED = "bot_run.bcn_queue_dispatcher_enabled"
     """Whether BCN requests default to QueueTaskMessageDispatcher.
 

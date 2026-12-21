@@ -52,17 +52,34 @@ pinned release runtime. Neutral journal/contracts live in the existing
 Only the backup precondition dispatches an engine strategy. AICoding owns the
 existing live-mount probe, helper, failure switch, receipt policy and backup budget;
 default engines do none of those operations. Shared dormant code must not import
-`engines.aicoding` or interpret its backup configuration. Scheduled scans retain
-the existing synchronous `recycle()` path. Real internal ops and OpenAPI requests
-share `submit()`, which selects synchronous recycle or durable async admission;
-dry-run remains a preview without queued work.
+`engines.aicoding` or interpret its backup configuration. Scheduled scans, real
+internal ops, and OpenAPI requests all share `submit()`, which selects synchronous
+recycle or durable async admission; dry-run remains a preview without queued work.
+Recycle notifications are written only after recycle succeeds (post-`recycle()` for
+the sync path, and inside the `RecycleRepository.finish()` completion transaction
+for the async path). External governance input (`ac_bot_dormant_external_input`)
+processing has been removed; the table itself is untouched.
 
 Blocking backup failure or release failure changes only the operation to FAILED,
-not the serving Bot state. A successful release call proceeds directly to completion;
-there is no additional physical-status polling. In-flight operations veto
-conflicting lifecycle operations for every engine. Completion/audit atomicity
-belongs to the recycle repository, not HTTP adapters. All three Bot types use the
-same activation claim/rollback while preserving existing provisioning.
+not the serving Bot state. On synchronous release failure (`stop_bot` returning
+`False`), `RecycleBotService` logs and includes the pre-call `binding_id`/`device_id`
+in `RecycleReleaseFailed` without modifying `BotService.stop_bot`. Passport freeze
+failures do not revert a completed `RECYCLED` transition; instead they record
+`ext["dormant_passport_freeze"]` and a `PASSPORT_FREEZE_FAILED` error audit (no
+automatic retry), and activation clears the marker after a successful unfreeze.
+A successful release call proceeds directly to completion; there is no additional
+physical-status polling. In-flight operations veto conflicting lifecycle operations
+for every engine. Completion/audit atomicity belongs to the recycle repository, not
+HTTP adapters. All three Bot types use the same activation claim/rollback while
+preserving existing provisioning; `claim_activation` records
+`ext["dormant_reactivation"] = {"claimed_at": ..., "claim_id": ..., "phase": "CLAIMED"}`
+and permits reclaim of stale pre-start `REACTIVATING` bots (`binding_id is None`,
+`phase != "STARTED"`) after the 15-minute lease expires. Before unfreezing
+Passport or calling `start_bot`, the activation worker verifies live claim
+ownership (`verify_activation_claim`) and crosses an atomic row-locked fence
+(`begin_activation_start`, marking `phase = "STARTED"`), while
+`activation_rollback` guards rollback by matching `claim_id` so an expired
+worker cannot trigger duplicate allocations or overwrite a newer claim.
 
 ### Internal manual recycle
 
@@ -85,11 +102,31 @@ same activation claim/rollback while preserving existing provisioning.
   but are not replayed or repaired. The GET never advances
   work. Only the latest handle is retained; missing, replaced or out-of-scope
   Bot/owner/environment/tenant handles return `404`.
-- Manual success audit and recycle notification are inserted in the completion
-  transaction, only after the release call succeeds. Existing content and daily
-  suppression are preserved, including suppression by dry-run/cancelled rows.
+- `GET /api/internal/dormant/pending-notifications` returns pending real (`dry_run=0`)
+  notifications ordered by `gmt_create ASC`. Before returning rows:
+  - Pending `warn` rows older than 24 hours are marked `send_status='cancelled'`
+    (`stale`) and omitted.
+  - `scan_policy.push_scope` (`"allowlist"` default | `"all"`) and
+    `push_allowlist_owners` gate delivery. Under `"allowlist"`, only allowlisted
+    owners are returned and an empty list returns `[]`; non-allowlisted rows remain
+    `pending` until superseded by a newer warn or expired by the 24h TTL.
+  - Pending `recycle` rows whose Bot is no longer `RECYCLED` are cancelled.
+- Recycle cooldown timing uses the earliest delivered warn in `ac_bot_dormant_notify_log`
+  (`notify_type='warn'`, `notify_source='internal_scan'`, `dry_run=0`,
+  `send_status='sent'`, `gmt_create > last_active`, `gmt_create >= gate_effective_from`)
+  on a unified naive UTC clock. When `gate_effective_from` is missing or invalid,
+  auto-recycle fails safe (enqueues warn only). `ac_bot_dormant_check_audit` is
+  audit-only and no longer participates in recycle gating.
+- `POST /api/internal/dormant/trigger-scan` shares the distributed scan lock
+  (`bot_dormant_scan_lock:{env}`, renewed via `CachePlugin.renew_lock_strict`)
+  with the 03:00 cron and returns `409` if a scan is already in progress. When
+  `dry_run` is omitted, it reads dynamic `scan_policy.dry_run` from `ac_common_config`.
+- Manual and scheduled-scan async success audits and recycle notifications are
+  inserted in the completion transaction, only after the release call succeeds.
+  `manual_ops` records `days_inactive=None`, while `dormant_bot_service` carries
+  the scan's computed `days_inactive` and upgrades same-day `dry_run=1` rows in-place.
   Duplicate submissions retain the first submission's source/reason; an
-  OpenAPI-started operation does not acquire a manual notification on retry.
+  OpenAPI-started operation does not acquire a recycle notification on retry.
 - Admission failures are synchronous: missing Bot `404`, incompatible/busy
   lifecycle `409`, unavailable durable acceptance `503`, unsupported Bot `400`.
   After `202`, use the operation's phase/error/warning instead of the HTTP code.

@@ -66,18 +66,12 @@ def test_real_recycle_submits_shared_task_without_early_success():
     kwargs = recycle.submit.call_args.kwargs
     assert kwargs["source"] == "manual_ops" and kwargs["reason"] == "manual test"
     recycle.recycle.assert_not_called()
-    dormant._enqueue_recycle.assert_not_called()
-    dormant._write_audit.assert_not_called()
+    dormant.record_manual_recycle.assert_not_called()
+    dormant.record_manual_recycle_error.assert_not_called()
 
 
 def test_recycle_default_preserves_preview_without_submitting_task():
-    from datetime import UTC, datetime
     dormant = MagicMock(spec=DormantBotService)
-    dormant._db = MagicMock()
-    bot = MagicMock(status="ACTIVE", bot_type="personal", bot_id="b1", owner_id="u1",
-                    entity_id="u1", bot_name="Preview", gmt_create=datetime.now(UTC).replace(tzinfo=None))
-    session = dormant._db.orm_session.return_value.__enter__.return_value
-    session.query.return_value.filter.return_value.order_by.return_value.first.return_value = bot
     recycle = MagicMock(spec=RecycleBotService)
     service = DormantOpsService(dormant, MagicMock(spec=PassportPlugin), recycle)
     result = service.recycle_one(bot_id="b1", owner_id="u1")
@@ -85,5 +79,9 @@ def test_recycle_default_preserves_preview_without_submitting_task():
     assert result["run_id"].startswith("manual-recycle-")
     recycle.submit.assert_not_called()
     recycle.recycle.assert_not_called()
-    dormant._enqueue_recycle.assert_called_once()
-    assert dormant._write_audit.call_args.kwargs["dry_run"] is True
+    dormant.record_manual_recycle.assert_called_once()
+    call_kwargs = dormant.record_manual_recycle.call_args.kwargs
+    assert call_kwargs["bot_id"] == "b1"
+    assert call_kwargs["owner_id"] == "u1"
+    assert call_kwargs["dry_run"] is True
+    assert call_kwargs["validate_dry_run"] is recycle.ensure_supported
