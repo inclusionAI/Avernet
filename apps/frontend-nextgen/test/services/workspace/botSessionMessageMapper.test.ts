@@ -1,3 +1,4 @@
+import type { ToolExecutionBlock } from '@tc-chat/core';
 import type { BotMessageDto } from '@/services/backendApi/bots/privateBotSessionController';
 import { mapBotSessionMessages } from '@/services/workspace/botSessionMessageMapper';
 import { describe, expect, it } from '@jest/globals';
@@ -111,7 +112,7 @@ describe('mapBotSessionMessages', () => {
         metadata: { tool_call_id: 'call-3', tool_name: 'exec', result: 'clock skew' },
       },
     ]);
-    const steps = (out[1].blocks?.[0] as { steps: { id: string; duration?: number }[] }).steps;
+    const steps = (out[1].blocks?.[0] as ToolExecutionBlock).steps;
     expect(steps.find((step) => step.id === 'call-1')?.duration).toBe(2_000);
     expect(steps.find((step) => step.id === 'call-2')?.duration).toBeUndefined();
     expect(steps.find((step) => step.id === 'call-3')?.duration).toBeUndefined();
