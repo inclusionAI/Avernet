@@ -166,7 +166,7 @@ bots_dynamic_check_profile_configs() {
             else
                 log_error "${name} profile exists but does not match this --profile-dir group: ${profile_dir}"
                 log_error "Expected port=${port}, BCS URL=ws://127.0.0.1:${BCS_PORT}/ws/bot, workspace=$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
-                log_error "Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} after confirming this group is disposable."
+                log_error "Check STANDALONE_OPENCLAW_ROOT and use an isolated root for a different group."
                 has_error=true
             fi
         fi

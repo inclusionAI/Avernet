@@ -2,6 +2,7 @@
 # Start BCS and 5 OpenClaw demo bots: CEO, Product, Engineering, Verification, Customer
 # 使用 OpenClaw 的 BCN plugin 连接到 BCS
 
+set +x  # Never trace gateway or session credentials.
 set -euo pipefail
 
 # ============================================================================
@@ -16,7 +17,6 @@ BCS_PORT="${BCS_PORT:-21000}"
 BCS_URL="ws://127.0.0.1:${BCS_PORT}/ws/bot"
 BCS_API_BASE_URL="${BCS_API_BASE_URL:-http://127.0.0.1:${BCS_PORT}}"
 BCS_CONFIG_DIR="${BCS_CONFIG_DIR:-$PROJECT_ROOT/configs}"
-BCS_BOTS_PRESERVE_FILES="${BCS_BOTS_PRESERVE_FILES:-1}"
 BCS_BOTS_DETACHED="${BCS_BOTS_DETACHED:-0}"
 BCS_BOT_PORT_AUTO="${BCS_BOT_PORT_AUTO:-0}"
 OPENCLAW_MODEL_CONFIG_SOURCE="${OPENCLAW_MODEL_CONFIG_SOURCE:-$HOME/.openclaw/openclaw.json}"
@@ -58,10 +58,6 @@ if [ "$BCN_PLUGIN_SOURCE" = "npm" ]; then
             break
         fi
     done
-    if [ -z "$BCN_PLUGIN_LOAD_DIR" ]; then
-        echo "ERROR: BCN plugin (npm mode) not installed under extensions root; run singlebox setup first" >&2
-        exit 1
-    fi
 elif [ -f "$BCN_PLUGIN_SRC_DIR/openclaw.plugin.json" ] && [ -f "$BCN_PLUGIN_SRC_DIR/dist/esm/index.js" ]; then
     BCN_PLUGIN_LOAD_DIR="$BCN_PLUGIN_SRC_DIR"
 elif [ -f "$BCN_PLUGIN_PACKAGE_DIR/openclaw.plugin.json" ] && [ -f "$BCN_PLUGIN_PACKAGE_DIR/dist/esm/index.js" ]; then
@@ -235,6 +231,10 @@ singlebox_cmd() {
     local action="$1"
     local target="$2"
     echo "./singlebox/singlebox.sh ${action} ${target}"
+}
+
+resident_purge_hint() {
+    echo "Explicit resident deletion (matching Singlebox profile only): $(singlebox_cmd purge bots) --bot-profile NAME --allow-resident"
 }
 
 health_ready() {
@@ -425,7 +425,7 @@ source "$SCRIPT_DIR/bots_trusted_seed.sh" || exit $?
 
 
 # ============================================================================
-# Clean Profile Directories
+# BCN Plugin
 # ============================================================================
 
 source "$SCRIPT_DIR/bcs_bots/plugin.sh" || exit $?
@@ -483,6 +483,10 @@ check_prerequisites() {
     pass "jq command found"
 
     # Check BCN plugin
+    if [ -z "$BCN_PLUGIN_LOAD_DIR" ]; then
+        fail "BCN plugin (npm mode) not installed under extensions root; run singlebox setup first"
+        return 1
+    fi
     if [ ! -d "$BCN_PLUGIN_SRC_DIR" ]; then
         fail "BCN plugin source not found: $BCN_PLUGIN_SRC_DIR"
         return 1
@@ -543,13 +547,14 @@ check_prerequisites() {
         local profile_source="${rest#*:}"
         local profile_dir
         profile_dir="$(profile_dir_for "$profile")"
+        check_resident_session "$profile" || return 1
         if [ -f "$profile_dir/openclaw.json" ] && ! bot_config_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             if bot_config_base_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
                 info "$bot_id profile will be refreshed with current BCN plugin path or BCS session bot identity: $profile_dir"
             else
                 fail "$bot_id profile exists but does not match this singlebox local stack: $profile_dir"
                 info "Expected port=$port, BCS URL=$BCS_URL, workspace=$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
-                info "Use matching local settings, clean the owning stack after confirming ownership, or choose an isolated standalone root."
+                info "Use matching local settings or choose an isolated standalone root."
                 profile_mismatch=true
             fi
         fi
@@ -729,15 +734,8 @@ case "${1:-start}" in
         # Link BCN plugin to system extensions
         link_bcn_plugin
 
-        if [ "${START_BOTS_ONLY:-0}" = "1" ] && [ "$(effective_server_env)" = "dev" ] && [ "$BCS_BOTS_PRESERVE_FILES" != "1" ]; then
-            BCS_BOTS_PRESERVE_FILES=1
-            info "SERVER_ENV=dev start-bots preserves existing bot profile/session files"
-        fi
-
-        if [ "$BCS_BOTS_PRESERVE_FILES" = "1" ]; then
-            info "Preserving existing bot profile and workspace files"
-        else
-            clean_profiles
+        if [ "${BCS_BOTS_PRESERVE_FILES:-1}" != "1" ]; then
+            warn "Ignoring BCS_BOTS_PRESERVE_FILES: resident profiles, sessions and workspaces are preserved"
         fi
         mkdir -p "$LOG_DIR"
 
@@ -912,26 +910,29 @@ case "${1:-start}" in
         exec bash "$SCRIPT_DIR/start_bcs_bots.sh" start
         ;;
 
-    stop)
+    stop|clean)
         load_bot_ports
         stop_all false
+        if [ "$1" = clean ]; then
+            clean_bot_logs
+            rm -f -- "$BCS_LOG"
+        fi
         ;;
 
-    stop-bots)
+    stop-bots|clean-bots)
         load_bot_ports
         stop_bots false
+        if [ "$1" = clean-bots ]; then clean_bot_logs; fi
         ;;
 
-    force-stop|clean)
+    force-stop)
         load_bot_ports
         stop_all true
-        clean_profiles
         ;;
 
-    force-stop-bots|clean-bots)
+    force-stop-bots)
         load_bot_ports
         stop_bots true
-        clean_profiles
         ;;
 
     status)
@@ -963,23 +964,26 @@ case "${1:-start}" in
         ;;
 
     *)
-        echo "Usage: $0 {start|start-bots|start-bots-onboard|stop|force-stop|clean|status|onboard|build|test-friend|test-visibility|test-human-group}"
+        echo "Usage: $0 COMMAND"
+        echo "All five bots are resident. Start, stop, force-stop and clean preserve profiles, sessions, workspaces and the BCS database."
+        resident_purge_hint
         echo ""
         echo "Commands:"
         echo "  start            - Setup and start BCS + all 5 OpenClaw bots"
-        echo "  start-bots       - Setup/start 5 bots; SERVER_ENV=local onboards, SERVER_ENV=dev preserves profile/session and skips onboard"
-        echo "  start-bots-onboard - Compatibility alias for start-bots"
+        echo "  start-bots       - Setup/start 5 bots against an existing BCS"
+        echo "  start-bots-onboard, start-bots+onboard - Start bots and run onboarding"
         echo "  stop             - Stop all services by port"
-        echo "  force-stop       - Force stop ALL processes and clean profiles"
+        echo "  force-stop       - Force stop all BCS and OpenClaw gateway processes"
         echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways"
-        echo "  clean-bots       - Stop bot gateways and clean bot profiles/workspaces"
-        echo "  clean            - Alias for force-stop"
+        echo "  force-stop-bots  - Force stop bot gateways by port"
+        echo "  clean-bots       - Stop bot gateways and remove only their launcher logs"
+        echo "  clean            - Stop all services and remove only bot and BCS launcher logs"
         echo "  status           - Show service status"
         echo "  onboard          - Complete bot onboarding with BCS"
         echo "  build            - Build BCS, BCS CLI, and BCS Admin binaries"
         echo "  test-friend      - Test friend request flow (requires BCS running)"
         echo "  test-visibility  - Test visibility management (requires BCS running)"
         echo "  test-human-group - Onboard, friend, create 5-bot group, and self-join HUMAN_USER_ID"
-        exit 1
+        case "$1" in help|-h|--help) exit 0 ;; *) exit 1 ;; esac
         ;;
 esac

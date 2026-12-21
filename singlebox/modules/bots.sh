@@ -14,6 +14,7 @@ bots_stack_script() {
 
 source "$(dirname "${BASH_SOURCE[0]}")/bots_manifest.sh" || return $?
 source "$(dirname "${BASH_SOURCE[0]}")/bots_openclaw.sh" || return $?
+source "$(dirname "${BASH_SOURCE[0]}")/bots_lifecycle.sh" || return $?
 
 bots_bcn_plugin_load_dir() {
     if [ "$(bcn_plugin_mode)" = "npm" ]; then
@@ -80,12 +81,16 @@ bots_dynamic_wait_ready() {
 }
 
 bots_dynamic_onboard() {
+    set +x  # Never trace session tokens.
     local bcs_cli; bcs_cli="$(bcs_cli_path)"
     local name profile port source summary domains skills scopes runtime lifecycle profile_dir session_file token
 
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         session_file="${profile_dir}/.bcs/session.json"
+        if [ "${1:-}" = existing ] && [ "$lifecycle" = ephemeral ] && [ ! -e "$session_file" ]; then
+            continue
+        fi
         token="$(bots_session_token "$session_file")"
         if [ -z "$token" ]; then
             log_error "Cannot onboard ${name}: session token not found at ${session_file}"
@@ -102,7 +107,6 @@ bots_dynamic_onboard() {
                 --skills "$skills" \
                 --scopes "$scopes" >> "$(bots_dynamic_log_file)" 2>&1; then
             log_error "${name} onboard failed; check $(bots_dynamic_log_file)"
-            log_error "Refusing to clear session token automatically. Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} if you intend to reset this group."
             return 1
         fi
 
@@ -181,8 +185,7 @@ bots_dynamic_capture_session_uuids() {
     sessions_dir="$(bots_session_snapshot_dir "$snapshot")"
 
     : > "$snapshot"
-    rm -rf "$sessions_dir"
-    mkdir -p "$sessions_dir"
+    mkdir -m 700 "$sessions_dir" || return 1
 
     local name profile port source summary domains skills scopes runtime lifecycle session_file bot_uuid token_present
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
@@ -195,7 +198,7 @@ bots_dynamic_capture_session_uuids() {
         fi
         printf '%s|%s|%s|%s\n' "$name" "$profile" "$bot_uuid" "$token_present" >> "$snapshot"
         if [ -f "$session_file" ]; then
-            cp "$session_file" "${sessions_dir}/${profile}.session.json"
+            cp "$session_file" "${sessions_dir}/${profile}.session.json" || return 1
         fi
     done < <(bots_dynamic_specs)
 }
@@ -203,14 +206,20 @@ bots_dynamic_capture_session_uuids() {
 bots_dynamic_preflight_existing_sessions() {
     local token_count=0
     local missing_count=0
-    local name profile port source summary domains skills scopes runtime lifecycle session_file token
+    local name profile port source summary domains skills scopes runtime lifecycle session_file
 
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
-        token="$(bots_session_token "$session_file")"
-        if [ -n "$token" ]; then
+        if [ -e "${session_file%/*}/purge-pending.json" ] || [ -L "${session_file%/*}/purge-pending.json" ]; then
+            log_error "${profile} (${lifecycle}): pending purge; retry purge before starting"
+            return 1
+        fi
+        if session_has_token "$session_file"; then
             token_count=$((token_count + 1))
-        else
+        elif [ -e "$session_file" ] || [ -L "$session_file" ]; then
+            log_error "${profile} (${lifecycle}): refusing to replace an unusable session"
+            return 1
+        elif [ "$lifecycle" = resident ]; then
             missing_count=$((missing_count + 1))
         fi
     done < <(bots_dynamic_specs)
@@ -221,12 +230,11 @@ bots_dynamic_preflight_existing_sessions() {
     if [ "$missing_count" -ne 0 ]; then
         log_error "Partial dynamic bot sessions detected: ${token_count} profile(s) have tokens, ${missing_count} do not."
         log_error "Refusing to start because that would create missing bot identities implicitly."
-        log_error "Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} if you intend to reset this group."
         return 1
     fi
 
     log_info "Validating existing dynamic bot session tokens before starting gateways..."
-    bots_dynamic_onboard
+    bots_dynamic_onboard existing
 }
 
 bots_dynamic_validate_session_uuids() {
@@ -249,7 +257,6 @@ bots_dynamic_validate_session_uuids() {
     if [ "$changed" = true ]; then
         log_error "Refusing to onboard newly generated bot identities."
         log_error "This usually means BCS data was cleaned while bot session tokens were kept."
-        log_error "Run $(singlebox_cmd clean bots) --profile-dir ${BOTS_PROFILE_DIR} if you intend to reset this group."
         return 1
     fi
 
@@ -319,7 +326,7 @@ bots_dynamic_start() {
         log_error "Failed to create temporary session snapshot"
         return 1
     fi
-    bots_dynamic_capture_session_uuids "$snapshot"
+    bots_dynamic_capture_session_uuids "$snapshot" || return 1
 
     local rule_host_started=false
     if bots_dynamic_has_runtime rule; then
@@ -385,12 +392,12 @@ bots_dynamic_stop() {
     local name profile port source summary domains skills scopes runtime lifecycle
     log_info "Stopping dynamic bot runtime(s) from ${BOTS_PROFILE_DIR}..."
     if bots_dynamic_has_runtime rule; then
-        bots_dynamic_stop_rule_host
+        bots_dynamic_stop_rule_host || return 1
     fi
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         [ "$runtime" = "openclaw" ] || continue
         if bots_dynamic_runtime_matches "$name" "$profile" "$port" "$source"; then
-            stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" || true
+            stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" || return 1
         elif port_is_listening "$port"; then
             log_warn "Skipping ${name} port ${port}: listener does not match this --profile-dir bot config"
         fi
@@ -399,24 +406,16 @@ bots_dynamic_stop() {
 }
 
 bots_dynamic_clean() {
-    bots_dynamic_validate_manifest || return 1
-    bots_dynamic_stop || true
-
-    local name profile port source summary domains skills scopes runtime lifecycle profile_dir workspace_dir
-    log_info "Cleaning dynamic bot runtime data from ${BOTS_PROFILE_DIR}..."
+    bots_dynamic_stop || return 1
+    local name profile port source summary domains skills scopes runtime lifecycle
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
-        profile_dir="$(bcs_bot_profile_dir "$profile")"
-        if [ "$runtime" = "openclaw" ]; then
-            workspace_dir="$(bots_dynamic_workspace_dir "$name" "$profile" "$source")"
-            rm -rf "$profile_dir" "$workspace_dir"
-            rm -f "$(dirname "$(bots_dynamic_log_file)")/${profile}.log"
-        else
-            rm -rf "$profile_dir"
+        if [ "$runtime" = openclaw ]; then
+            rm -f -- "${LOG_DIR}/${profile}.log" || return 1
         fi
     done < <(bots_dynamic_specs)
-    rm -f "$(bots_dynamic_log_file)" "$(bots_dynamic_rule_log_file)" \
-        "$(bots_dynamic_rule_status_file)" "$(bots_dynamic_rule_pid_file)"
-    log_info "Dynamic bot runtime data cleaned"
+    rm -f -- "$(bots_dynamic_log_file)" "$(bots_dynamic_rule_log_file)" \
+        "$(bots_dynamic_rule_status_file)" "$(bots_dynamic_rule_pid_file)" || return 1
+    log_info "Dynamic bot runtime files cleaned; workspaces and identities preserved"
 }
 
 bots_dynamic_status() {
@@ -573,8 +572,7 @@ bots_capture_session_uuids() {
     sessions_dir="$(bots_session_snapshot_dir "$snapshot")"
 
     : > "$snapshot"
-    rm -rf "$sessions_dir"
-    mkdir -p "$sessions_dir"
+    mkdir -m 700 "$sessions_dir" || return 1
 
     local spec name profile port session_file bot_uuid token_present
     while IFS='|' read -r name profile port; do
@@ -587,7 +585,7 @@ bots_capture_session_uuids() {
         fi
         printf '%s|%s|%s|%s\n' "$name" "$profile" "$bot_uuid" "$token_present" >> "$snapshot"
         if [ -f "$session_file" ]; then
-            cp "$session_file" "${sessions_dir}/${profile}.session.json"
+            cp "$session_file" "${sessions_dir}/${profile}.session.json" || return 1
         fi
     done < <(bots_specs)
 }
@@ -606,9 +604,7 @@ bots_restore_session_snapshot() {
         if [ -f "$backup_file" ]; then
             mkdir -p "$(dirname "$session_file")"
             cp "$backup_file" "$session_file"
-        else
-            rm -f "$session_file"
-        fi
+        fi  # Keep new sessions: remote registration may already have succeeded.
     done < "$snapshot"
 }
 
@@ -638,8 +634,6 @@ bots_validate_session_uuids() {
     if [ "$changed" = true ]; then
         log_error "Refusing to onboard newly generated bot identities."
         log_error "This usually means BCS data was cleaned while bot session tokens were kept."
-        log_error "If you intend to reset bot identities, run: $(singlebox_cmd clean bots)"
-        log_error "Or reset BCS and bots together: $(singlebox_cmd clean bcs_bots)"
         return 1
     fi
 
@@ -668,8 +662,6 @@ bots_preflight_existing_sessions() {
     if [ "$missing_count" -ne 0 ]; then
         log_error "Partial bot sessions detected: ${token_count} profile(s) have tokens, ${missing_count} do not."
         log_error "Refusing to start because that would create missing bot identities implicitly."
-        log_error "If you intend to reset bot identities, run: $(singlebox_cmd clean bots)"
-        log_error "Or reset BCS and bots together: $(singlebox_cmd clean bcs_bots)"
         return 1
     fi
 
@@ -679,8 +671,6 @@ bots_preflight_existing_sessions() {
     fi
 
     log_error "Existing bot session token was rejected by BCS; refusing to start gateways or create replacement bot identities."
-    log_error "If you intend to reset bot identities, run: $(singlebox_cmd clean bots)"
-    log_error "Or reset BCS and bots together: $(singlebox_cmd clean bcs_bots)"
     return 1
 }
 
@@ -769,7 +759,7 @@ bots_start() {
         log_error "Failed to create temporary session snapshot"
         return 1
     fi
-    bots_capture_session_uuids "$snapshot"
+    bots_capture_session_uuids "$snapshot" || return 1
 
     log_info "Starting 5 local OpenClaw bots..."
     if ! bots_run_stack_script start-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1; then
@@ -807,7 +797,7 @@ bots_start() {
 
 bots_stop() {
     if bots_dynamic_enabled; then
-        bots_dynamic_stop
+        bots_dynamic_stop || return 1
         return
     fi
 
@@ -816,36 +806,33 @@ bots_stop() {
 
     if [ -f "${BCS_BOTS_STACK_PID_FILE}" ]; then
         local stack_pid
-        stack_pid="$(cat "${BCS_BOTS_STACK_PID_FILE}" 2>/dev/null || true)"
+        stack_pid="$(cat "${BCS_BOTS_STACK_PID_FILE}")" || return 1
         if [ -n "$stack_pid" ] && kill -0 "$stack_pid" 2>/dev/null; then
             log_info "Stopping old BCS local 5bot stack wrapper (PID: ${stack_pid})"
-            stop_process_if_owned "$stack_pid" "${PROJECT_ROOT}" "BCS local 5bot stack wrapper" || true
+            stop_process_if_owned "$stack_pid" "${PROJECT_ROOT}" "BCS local 5bot stack wrapper" || return 1
         fi
         rm -f "${BCS_BOTS_STACK_PID_FILE}"
     fi
 
     log_info "Stopping 5 local OpenClaw bots..."
-    bots_run_stack_script stop-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || true
+    bots_run_stack_script stop-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
     log_info "5 local OpenClaw bots stopped"
 }
 
 bots_restart() {
     if bots_dynamic_enabled; then
-        bots_dynamic_stop
+        bots_dynamic_stop || return 1
         sleep 2
         bots_dynamic_start
         return
     fi
 
-    bots_stop
+    bots_stop || return 1
     sleep 2
     bots_start
 }
 
 bots_clean() {
-    if type -t hybrid_clean_attached_claude_runtime >/dev/null; then
-        hybrid_clean_attached_claude_runtime || return 1
-    fi
     if bots_dynamic_enabled; then
         bots_dynamic_clean
         return
@@ -855,11 +842,9 @@ bots_clean() {
     bcs_load_bot_ports
 
     log_info "Cleaning 5 local OpenClaw bot runtime data..."
-    bots_run_stack_script clean-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || \
-        log_warn "5bot clean reported warnings; check ${BCS_BOTS_STACK_LOG}"
-    rm -f "${BCS_BOTS_STACK_PID_FILE}"
-    remove_owned_bcn_plugin_symlink
-    log_info "5 local OpenClaw bot runtime data cleaned"
+    bots_run_stack_script clean-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
+    rm -f -- "${BCS_BOTS_STACK_PID_FILE}" || return 1
+    log_info "5 local OpenClaw bot logs cleaned; workspaces and identities preserved"
 }
 
 bots_status() {
