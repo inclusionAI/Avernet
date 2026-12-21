@@ -47,6 +47,7 @@ from secbaas.community.api.health_check.bot import (
 from secbaas.community.api.publish_manage import (
     DEFAULT_CALLBACK_TIMEOUT_SECONDS,
     PublishConfig,
+    PublishResponse,
     PublishService,
     PublishStatus,
     PublishType,
@@ -416,6 +417,47 @@ class DefaultBotManagementService(BotManageService):
                 f"[auto_approve] publish_id={publish_id} background auto-approve failed"
             )
 
+    def _mark_destroy_started(
+        self,
+        bot: BotResponse,
+        publish: PublishResponse,
+        *,
+        tenant: str,
+        env: str,
+        operator: str,
+    ) -> None:
+        """Stamp DESTROYING on the Bot — unless the DESTROY is queued.
+
+        A DELETE that had to be queued behind a publish still running (a
+        CREATE/UPDATE/SCALE) leaves the Bot in its current status: it is still
+        being started/updated, so stamping DESTROYING now would misrepresent it,
+        and the in-flight publish's completion would race this write. The queue
+        release in PublishService stamps DESTROYING right before the teardown
+        actually begins.
+        """
+        queued_behind = getattr(publish.extra_config, "wait_for_publish_id", None)
+        # Strict int check: the config object is optional (absent config means
+        # "not queued"), so a truthiness test would also fire on unrelated or
+        # partially-mocked attributes.
+        if isinstance(queued_behind, int):
+            logger.info(
+                f"[destroy_bot] publish_id={publish.id} queued behind in-flight "
+                f"publish {queued_behind}; bot_id={bot.id} keeps status "
+                f"{bot.status} until the queue releases"
+            )
+            return
+        self._bot_repo.update_status(
+            bot_id=bot.id,
+            tenant=tenant,
+            env=env,
+            status=BotStatus.DESTROYING.value,
+            modifier=operator,
+        )
+        logger.info(
+            f"[destroy_bot] status → DESTROYING: bot_id={bot.id} "
+            f"publish_id={publish.id}"
+        )
+
     async def destroy_bot(
         self,
         tenant: str,
@@ -478,17 +520,8 @@ class DefaultBotManagementService(BotManageService):
             config=destroy_config,
         )
 
-        # Set bot status to DESTROYING immediately after publish creation
-        self._bot_repo.update_status(
-            bot_id=bot.id,
-            tenant=tenant,
-            env=env,
-            status=BotStatus.DESTROYING.value,
-            modifier=operator,
-        )
-        logger.info(
-            f"[destroy_bot] status → DESTROYING: bot_id={bot.id} "
-            f"publish_id={publish.id}"
+        self._mark_destroy_started(
+            bot, publish, tenant=tenant, env=env, operator=operator
         )
 
         # Auto-approve publish stage gates when requested
