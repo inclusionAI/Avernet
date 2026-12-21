@@ -247,3 +247,25 @@ class PublishService(Protocol):
         self,
         callback: DeviceCallbackRequest,
     ) -> dict[str, str]: ...
+
+    async def sweep_waiting_publishes(
+        self,
+        *,
+        env: str,
+        limit: int = 200,
+        operator: str = "publish_queue_sweep",
+    ) -> dict[str, int]:
+        """Release publishes queued behind a now-terminal blocker.
+
+        A DESTROY accepted while another publish of the same Bot was still
+        running is created with ``extra_config["wait_for_publish_id"]`` and must
+        not execute until that blocker is terminal. The terminal write wakes the
+        queue in-process; this sweep is the recovery path for a process that
+        restarted (or raised) between the two, and force-resolves a blocker that
+        stayed non-terminal past the publish timeout.
+
+        Returns counters: ``scanned`` (queued publishes inspected),
+        ``dispatched`` (released this tick), ``resolved_blockers`` (stalled
+        blockers forced to FAILED).
+        """
+        ...
