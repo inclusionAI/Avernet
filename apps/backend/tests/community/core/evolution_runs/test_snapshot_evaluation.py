@@ -233,3 +233,53 @@ def test_fork_requires_proof_for_exact_request_before_settlement(run):
         poll()
     run.driver._coordinator.settle_evaluation_output.assert_not_called()
     run.driver._sandbox.start.assert_not_called()
+
+
+def test_strategy_only_keeps_verified_patch_when_baseline_service_is_unavailable(
+    tmp_path, monkeypatch
+):
+    from agentclaw.community.core.evolution_runs import (
+        mount_run_coordinator as coordinator,
+    )
+    from agentclaw.community.core.evolution_runs.mount_driver import MountRunState
+
+    baselines = Mock()
+    baselines.get_active.side_effect = RuntimeError("reference offline")
+    candidate = {"kind": "repo"}
+    patch = Mock()
+    verify = Mock(
+        return_value=dict(
+            repo_patches=[patch], candidate=candidate, state=None, summary={}
+        )
+    )
+    monkeypatch.setattr(coordinator, "verify_mounted_strategy_output", verify)
+    service = coordinator.MountRunCoordinator(Mock(), baselines)
+    storage = Mock(read_bytes=Mock(return_value=b'{"status":"completed"}'))
+    row = {"state": "running", "payload": {"spec": {"api": {"mode": "strategy_only"}}}}
+    driver = Driver(
+        journal=Mock(get=Mock(return_value=row)),
+        coordinator=service,
+        store=storage,
+        sandbox=Mock(),
+    )
+    state = MountRunState(
+        run_id="run", phase="strategy_running", sandbox_id="instance", deadline_ts=100
+    )
+    spec = _spec_from_payload(
+        "run",
+        dict(
+            scope="demo",
+            profile="demo",
+            strategy_ref="example/demo@1",
+            strategy_image="",
+            evaluator_ref="example/eval@1",
+            oss_mount_id="mount",
+            requested_mode="paired",
+        ),
+    )
+    completed, settlement = driver.poll_strategy(state, spec, now=50)
+    verify.assert_called_once()
+    assert completed.phase == "completed"
+    assert settlement.repo_patches == (patch,) and settlement.candidate == candidate
+    baselines.get_active.assert_not_called()
+    storage.write_bytes.assert_not_called()
