@@ -326,55 +326,49 @@ _story_platform_entrypoints() {
     fi
 }
 
-_story_register_and_onboard_owned_agent() {
-    api_get "/register/token"
-    require_status "human obtains a register token" "200" || return
-    local register_token expires_at
-    register_token=$(json_path "$RESPONSE" "token")
-    expires_at=$(json_path "$RESPONSE" "expires_at")
-    assert_not_empty "register token is present" "$register_token"
-    assert_not_empty "register token expiry is present" "$expires_at"
-    [[ -n "$register_token" ]] || return
+# Unlike require_status and assert_json_eq, never print a fixture response or
+# mismatched field: even an error can echo a token, header or onboarding URL.
+_story_fixture_require_ok() {
+    assert_status "$1" "200"
+    [[ "$HTTP_STATUS" = "200" ]]
+}
 
-    local bot_name="story-agent-$$-$(date +%s)"
-    local register_path="/register?token=$(urlencode "$register_token")&bot-name=$(urlencode "$bot_name")"
-    api_post "$register_path"
-    require_status "human registers a new agent" "200" || return
-    local bot_uuid bot_token
-    bot_uuid=$(json_path "$RESPONSE" "bot_uuid")
-    bot_token=$(json_path "$RESPONSE" "bot_token")
-    assert_not_empty "registration returns bot UUID" "$bot_uuid"
-    assert_not_empty "registration returns bot token" "$bot_token"
-    [[ -n "$bot_uuid" && -n "$bot_token" ]] || return
+_story_fixture_field_eq() {
+    local desc="$1" json="$2" path="$3" expected="$4"
+    assert_ok "$desc" test "$(json_path "$json" "$path")" = "$expected"
+}
+
+_story_register_and_onboard_owned_agent() {
+    local bot_name="story-agent-$$-$(date +%s)" BOT_FIXTURE_TOKEN=""
+    bot_fixture_create "$bot_name" || return 1
+    local bot_uuid="$BOT_FIXTURE_UUID"
 
     api_request_headers POST "/bots/onboard" \
         "{\"name\":\"${bot_name}\",\"summary\":\"Story-owned support agent\",\"domains\":[\"support\"],\"skills\":[\"triage\"],\"scopes\":[\"local\"]}" \
-        "X-BCS-Bot-Token: ${bot_token}"
-    require_status "new agent onboards its capabilities" "200" || return
-    assert_json_eq "onboard response identifies the new agent" "$RESPONSE" "bot_uuid" "$bot_uuid"
-    assert_json_eq "onboard response confirms persistence" "$RESPONSE" "onboarded" "true"
-    assert_json_eq "onboard response keeps the chosen name" "$RESPONSE" "name" "$bot_name"
+        "X-BCS-Bot-Token: ${BOT_FIXTURE_TOKEN}"
+    _story_fixture_require_ok "new agent onboards its capabilities" || return 1
+    _story_fixture_field_eq "onboard response identifies the new agent" "$RESPONSE" "bot_uuid" "$bot_uuid"
+    _story_fixture_field_eq "onboard response confirms persistence" "$RESPONSE" "onboarded" "True"
+    _story_fixture_field_eq "onboard response keeps the chosen name" "$RESPONSE" "name" "$bot_name"
 
-    api_get "/onboard/url?token=$(urlencode "$bot_token")&name=$(urlencode "$bot_name")&summary=$(urlencode "Story-owned support agent")"
-    require_status "user can obtain the browser onboarding URL" "200" || return
-    assert_json_not_empty "browser onboarding URL is present" "$RESPONSE" "onboard_url"
-    assert_contains "browser onboarding URL contains the registration path" "$RESPONSE" "/bcn/register"
+    api_get "/onboard/url?token=$(urlencode "$BOT_FIXTURE_TOKEN")&name=$(urlencode "$bot_name")&summary=$(urlencode "Story-owned support agent")"
+    _story_fixture_require_ok "user can obtain the browser onboarding URL" || return 1
+    local onboard_url
+    onboard_url=$(json_path "$RESPONSE" "onboard_url")
+    assert_not_empty "browser onboarding URL is present" "$onboard_url"
+    assert_contains "browser onboarding URL contains the registration path" "$onboard_url" "/bcn/register"
 
     local admin_name="${bot_name}-admin"
     api_post "/admin/bots/onboard" \
         "{\"bot_id\":\"${bot_uuid}\",\"name\":\"${admin_name}\",\"summary\":\"Admin-reviewed agent\",\"domains\":[\"support\"],\"skills\":[\"triage\"],\"scopes\":[\"local\"]}"
-    require_status "administrator can re-onboard the owned agent" "200" || return
-    assert_json_eq "admin onboard targets the same bot" "$RESPONSE" "bot_uuid" "$bot_uuid"
-    assert_json_eq "admin onboard persists the reviewed name" "$RESPONSE" "name" "$admin_name"
+    _story_fixture_require_ok "administrator can re-onboard the owned agent" || return 1
+    _story_fixture_field_eq "admin onboard targets the same bot" "$RESPONSE" "bot_uuid" "$bot_uuid"
+    _story_fixture_field_eq "admin onboard persists the reviewed name" "$RESPONSE" "name" "$admin_name"
 
     api_get "/bots/${bot_uuid}"
-    require_status "onboarded agent is queryable" "200" || return
-    assert_json_eq "stored capability name matches admin review" "$RESPONSE" "capabilities.name" "$admin_name"
-
-    api_delete "/bots/${bot_uuid}"
-    require_status "owner can remove the temporary agent" "200" || return
-    api_get "/bots/${bot_uuid}"
-    require_status "removed agent is no longer visible" "404" || return
+    _story_fixture_require_ok "onboarded agent is queryable" || return 1
+    _story_fixture_field_eq "stored capability name matches admin review" "$RESPONSE" "capabilities.name" "$admin_name"
+    bot_fixture_delete "$bot_uuid" || return 1
 }
 
 # User story: Agents establish and manage trusted collaboration relationships.

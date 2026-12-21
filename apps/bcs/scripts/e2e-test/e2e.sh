@@ -19,6 +19,7 @@
 #   ./e2e.sh --skip-setup     # Skip BCS health check and ensure-human
 #   ./e2e.sh --help           # Show usage
 
+set +x # Credentials are passed between helpers, never trace expanded arguments.
 set -euo pipefail
 
 # Explicit deployment contracts. Never infer expectations from a response.
@@ -30,6 +31,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Source shared library
 source "$SCRIPT_DIR/common.sh"
+source "$SCRIPT_DIR/bot_fixture.sh"
+bot_fixture_install_traps
 
 # Pair the two Principal key aliases exactly as the launchers do, so client
 # stories (recent-activity / invitation / provider managers) sign against the
@@ -67,7 +70,7 @@ while [[ $# -gt 0 ]]; do
             echo "Usage: $0 [options]"
             echo ""
             echo "Options:"
-            echo "  -t <suite...>    Run specific test suites (stories)"
+            echo "  -t <suite...>    Run specific test suites (stories, edge_permission, register)"
             echo "  -l, --list       List available tests"
             echo "  --skip-setup     Skip BCS health check and ensure-human"
             echo "  --help           Show this help"
@@ -184,7 +187,7 @@ fi
 # Collect All Tests (Bash 3.2 compatible — no associative arrays)
 # ============================================================================
 
-ALL_SUITES=(stories edge_permission)
+ALL_SUITES=(stories edge_permission register)
 ALL_TESTS=()
 
 for test_name in "${E2E_TESTS_STORIES[@]}"; do
@@ -193,6 +196,10 @@ done
 
 for test_name in "${E2E_TESTS_EDGE_PERMISSION[@]}"; do
     ALL_TESTS+=("edge_permission:$test_name")
+done
+
+for test_name in "${E2E_TESTS_REGISTER[@]}"; do
+    ALL_TESTS+=("register:$test_name")
 done
 
 # ============================================================================
@@ -207,6 +214,10 @@ if [ "$LIST_ONLY" = true ]; then
     done
     echo "  edge_permission:"
     for test_name in "${E2E_TESTS_EDGE_PERMISSION[@]}"; do
+        echo "    - $test_name"
+    done
+    echo "  register:"
+    for test_name in "${E2E_TESTS_REGISTER[@]}"; do
         echo "    - $test_name"
     done
     exit 0
@@ -253,12 +264,16 @@ else
     resolve_all_bot_uuids || exit 2
 fi
 
-# Always clean up leftover groups driven by the test bots before running tests.
+# Registration alone does not use groups and must not delete existing ones.
 # The BCS enforces a per-driver active-group cap; without this, repeated e2e
 # runs accumulate groups and `POST /groups` starts returning 400.
 # Clean CEO (default driver) and PM (CLI group tests driver) to ensure a clean state.
-cleanup_driver_groups "$BOT_CEO_UUID"
-cleanup_driver_groups "$BOT_PM_UUID"
+for entry in "${RUN_TESTS[@]}"; do
+    [[ ${entry%%:*} == register ]] && continue
+    cleanup_driver_groups "$BOT_CEO_UUID"
+    cleanup_driver_groups "$BOT_PM_UUID"
+    break
+done
 
 # ============================================================================
 # Run Tests
@@ -274,6 +289,7 @@ for entry in "${RUN_TESTS[@]}"; do
     test_name="${entry#*:}"
     echo ""
     info "[$suite] $test_name"
+    bot_fixture_begin "$test_name"
     failures_before=$TESTS_FAILED
     if $test_name; then
         : # test function handles its own assertions
@@ -286,6 +302,8 @@ for entry in "${RUN_TESTS[@]}"; do
             warn "$test_name stopped after a failed assertion"
         fi
     fi
+    # Cleanup records failures in the suite counters; continue with later cases.
+    bot_fixture_end || :
 done
 
 END_TIME=$(date +%s)

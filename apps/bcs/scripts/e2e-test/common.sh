@@ -249,7 +249,27 @@ summary() {
 # Temp file for response body (persists across subshell boundaries).
 _RESPONSE_FILE=$(mktemp)
 _RESPONSE_HEADERS_FILE=$(mktemp)
-trap 'rm -f "$_RESPONSE_FILE" "$_RESPONSE_HEADERS_FILE"' EXIT
+_cleanup_response_files() { rm -f "$_RESPONSE_FILE" "$_RESPONSE_HEADERS_FILE"; }
+trap _cleanup_response_files EXIT
+
+# A failed curl may not open the output files. Never reuse a previous
+# response (especially a registration token) or expose a partial body.
+_clear_response() {
+    RESPONSE='' RESPONSE_HEADERS=''
+    : > "$_RESPONSE_FILE"
+    : > "$_RESPONSE_HEADERS_FILE"
+}
+
+_capture_response() {
+    _clear_response
+    if HTTP_STATUS=$(curl "$@" 2>/dev/null); then
+        RESPONSE=$(cat "$_RESPONSE_FILE")
+        RESPONSE_HEADERS=$(cat "$_RESPONSE_HEADERS_FILE")
+    else
+        HTTP_STATUS=000
+        _clear_response
+    fi
+}
 
 # Generic request helper. Sets globals:
 #   HTTP_STATUS — the HTTP status code (e.g. "200")
@@ -262,12 +282,11 @@ _api_request() {
         -H "X-Mock-User-Id: $BCS_MOCK_USER_ID"
         -H "X-Mock-Nick-Name: $BCS_MOCK_USER_NICK_NAME"
         -H "Content-Type: application/json")
+    if [[ -n "${_API_TIMEOUT:-}" ]]; then curl_args+=(--max-time "$_API_TIMEOUT"); fi
     if [ -n "$body" ]; then
         curl_args+=(-d "$body")
     fi
-    HTTP_STATUS=$(curl "${curl_args[@]}" "$url" 2>/dev/null) || HTTP_STATUS="000"
-    RESPONSE=$(cat "$_RESPONSE_FILE")
-    RESPONSE_HEADERS=$(cat "$_RESPONSE_HEADERS_FILE")
+    _capture_response "${curl_args[@]}" "$url"
 }
 
 # Request with caller-supplied headers. The usual mock-human headers are still
@@ -286,9 +305,7 @@ api_request_headers() {
         shift
     done
     [[ -n "$body" ]] && curl_args+=(-d "$body")
-    HTTP_STATUS=$(curl "${curl_args[@]}" "$url" 2>/dev/null) || HTTP_STATUS="000"
-    RESPONSE=$(cat "$_RESPONSE_FILE")
-    RESPONSE_HEADERS=$(cat "$_RESPONSE_HEADERS_FILE")
+    _capture_response "${curl_args[@]}" "$url"
 }
 
 api_get() {
@@ -324,9 +341,7 @@ bot_request() {
         -H "X-BCS-Bot-Token: $BCS_CLI_TOKEN"
         -H "Content-Type: application/json")
     [ -n "$body" ] && curl_args+=(-d "$body")
-    HTTP_STATUS=$(curl "${curl_args[@]}" "$url" 2>/dev/null) || HTTP_STATUS="000"
-    RESPONSE=$(cat "$_RESPONSE_FILE")
-    RESPONSE_HEADERS=$(cat "$_RESPONSE_HEADERS_FILE")
+    _capture_response "${curl_args[@]}" "$url"
 }
 
 bot_get()    { bot_request GET    "$1" "$2"; }
