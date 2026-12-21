@@ -270,9 +270,15 @@ async def test_product_replanning_actions_commit_stage_intent_and_replay(
         2 if rerun else 1
     )
     if rerun:
-        # Fresh workflow, not unsupported selective evidence reuse.
-        assert after[1].stages[0].status is StatusEnum.RUNNING
-        assert after[1].stages[1].status is StatusEnum.CREATE
+        # The accepted design keeps its carried evidence and session instead
+        # of a fresh dispatch, so the downstream build runs on it immediately.
+        assert after[1].stages[0].status is StatusEnum.ACCEPTANCE_SUCCEED
+        assert after[1].stages[0].session_id == before[0].stages[0].session_id
+        assert after[1].stages[0].input == before[0].stages[0].input
+        assert after[1].stages[1].status is StatusEnum.RUNNING
+        call = bot.send_message.await_args.kwargs
+        assert "Stage a_build" in call["message"]
+        assert "Stage z_design" not in call["message"]
         iteration = json.loads(after[1].content)
         assert iteration["stage_adjustments"] == expected
         assert iteration["previous_context"] == "build a feature"

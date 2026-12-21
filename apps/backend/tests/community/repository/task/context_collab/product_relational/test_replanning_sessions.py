@@ -28,6 +28,13 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     StatusEnum as S,
     EventTypeEnum as E,
 )
+from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
+    AcceptanceResult,
+)
+from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
+    Artifact,
+    ArtifactContentText,
+)
 from agentclaw.community.core.task.context_collab.l4_context_primitives.progress_event import (
     ProgressEvent,
 )
@@ -49,6 +56,9 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 )
 from agentclaw.community.core.task.task_discovery.notify_messages_provider import (
     NotifyMessagesProvider,
+)
+from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.snapshot_codec import (
+    load,
 )
 from agentclaw.community.di.modules.task.product_profile_runtime import (
     ProductProfileRuntimeModule,
@@ -110,7 +120,7 @@ def plan(h, action="OPTIMIZE", second="OPTIMIZE"):
                     )
                 ],
             }
-        }
+        },
     }
 
 
@@ -146,6 +156,102 @@ def assert_text(message):
     ):
         assert wrapper not in message
     assert "总体计划不应泄露" not in message
+
+
+def carry_plan(h):
+    """Planner keeps one accepted stage and reworks its downstream stage.
+
+    The overall action must agree with the strongest per-stage decision, so
+    z_design carries a DO_NOTHING decision under an OPTIMIZE envelope.
+    """
+    h.bot.get_run.return_value = {
+        "status": "COMPLETED",
+        "result": {
+            "content": {
+                "schema_version": "todo-replan@1",
+                "action": "OPTIMIZE",
+                "reason": "用户反馈需要处理",
+                "adjustment": "总体计划不应泄露给每个阶段",
+                "stages": [
+                    {"stage": "z_design", "action": "DO_NOTHING", "adjustment": ""},
+                    {
+                        "stage": "a_build",
+                        "action": "OPTIMIZE",
+                        "adjustment": "只修改构建部分",
+                    },
+                ],
+            }
+        },
+    }
+
+
+async def accept_with_evidence(h, stage, acceptances, artifacts=()):
+    await h.driver.advance(
+        h.collet.id, h.owner
+    )  # real provider observation -> RUN_FINISHED
+    await h.driver.report(
+        ProgressEvent(
+            E.ACCEPTANCE_SUCCEED,
+            stage.stage_rollout_id,
+            list(artifacts),
+            acceptances,
+            "",
+        ),
+        ReportContext(
+            replace(h.owner, source="product_progress"),
+            f"accept-{stage.stage_rollout_id}",
+        ),
+    )
+
+
+def stage_columns(h, rollout_id, name):
+    with h.db.orm_session() as session:
+        row = (
+            session.query(StageRolloutRow)
+            .filter_by(collet_rollout_id=rollout_id, name=name)
+            .one()
+        )
+        return {
+            column: getattr(row, column)
+            for column in (
+                "id",
+                "status",
+                "input",
+                "acceptances",
+                "artifacts",
+                "error_msg",
+                "session_id",
+                "assignee_type",
+                "assignee_uuid",
+            )
+        }
+
+
+def dispatched_stage_ids(h, rollout_id):
+    with h.db.orm_session() as session:
+        return {
+            event.collet_stage_rollout_id
+            for event in (
+                session.query(EventRow)
+                .filter_by(
+                    event_kind="product_runtime.stage.dispatched",
+                    collet_rollout_id=rollout_id,
+                )
+                .all()
+            )
+        }
+
+
+def successor_created_event(h):
+    with h.db.orm_session() as session:
+        payload = (
+            session.query(EventRow)
+            .filter_by(event_kind="product_runtime.stage.successor_created")
+            .order_by(EventRow.id.desc())
+            .first()
+            .payload
+        )
+    return load(payload)
 
 
 @pytest.mark.asyncio
@@ -410,9 +516,99 @@ async def test_optimize_dispatches_never_executed_stage_fresh_with_readable_cont
         assert "session_id" not in call["metadata"]
         assert "最初的任务\n保留原始要求" in call["message"]
         assert "补齐用户需求" not in call["message"]
-        assert (
-            "Stage a_build：本阶段调整优化要求：\n只修改构建部分"
-            in call["message"]
-        )
+        assert "Stage a_build：本阶段调整优化要求：\n只修改构建部分" in call["message"]
         assert "只修改设计部分" not in call["message"]
         assert_text(call["message"])
+
+
+@pytest.mark.asyncio
+async def test_successor_carries_accepted_do_nothing_stage_with_artifacts(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept_with_evidence(
+            h,
+            old.stages[0],
+            [AcceptanceResult("design accepted", True, "")],
+            [Artifact("text", "design", ArtifactContentText("设计产物内容"))],
+        )
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        old = h.adapter.get_collet(h.collet.id).current()
+        assert old.status is S.ACCEPTANCE_SUCCEED
+        carry_plan(h)
+        sent = h.bot.send_message.await_count
+        await h.service.interactive(old.rollout_id, "carry", "用户反馈：设计无需重做")
+        # Only the planner handoff and the a_build dispatch talk to a Bot.
+        assert h.bot.send_message.await_count == sent + 2
+        call = h.bot.send_message.await_args.kwargs
+        assert call["bot_id"] == "worker:creator"
+        assert call["metadata"]["session_id"] == old.stages[1].session_id
+        assert "Stage a_build：本阶段调整优化要求：\n只修改构建部分" in call["message"]
+        assert "Stage z_design" not in call["message"]
+        assert "用户反馈：设计无需重做" not in call["message"]
+        current = h.adapter.get_current_collet(h.collet.id)
+        assert current.current_rollout_id != old.rollout_id
+    predecessor = stage_columns(h, old.rollout_id, "z_design")
+    successor = stage_columns(h, current.current_rollout_id, "z_design")
+    assert successor["status"] == S.ACCEPTANCE_SUCCEED.value
+    for column in (
+        "status",
+        "input",
+        "acceptances",
+        "artifacts",
+        "error_msg",
+        "session_id",
+    ):
+        assert successor[column] == predecessor[column], column
+    assert "设计产物内容" in successor["artifacts"]
+    dispatched = dispatched_stage_ids(h, current.current_rollout_id)
+    # The carried design never goes back to the Bot; the build does.
+    assert successor["id"] not in dispatched
+    build = stage_columns(h, current.current_rollout_id, "a_build")
+    assert build["id"] in dispatched
+    assert build["status"] == S.RUNNING.value
+
+
+@pytest.mark.asyncio
+async def test_successor_created_event_records_carried_stages(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[0])
+        old = h.adapter.get_collet(h.collet.id).current()
+        await accept(h, old.stages[1])
+        carry_plan(h)
+        await h.service.interactive(
+            old.rollout_id, "carry-events", "用户反馈：设计无需重做"
+        )
+    payload = successor_created_event(h)
+    assert payload["carried_stages"] == ["z_design"]
+    assert payload["affected_stages"] == ["a_build"]
+
+
+@pytest.mark.asyncio
+async def test_uncarryable_do_nothing_stage_is_not_carried(runtime):
+    h = runtime
+    with actor_context_scope(h.owner):
+        old = h.adapter.get_collet(h.collet.id).current()
+        # Rollout one is still running: the design is neither accepted nor
+        # carryable, so its DO_NOTHING decision cannot be honoured.
+        assert old.stages[0].status is S.RUNNING
+        carry_plan(h)
+        await h.service.interactive(
+            old.rollout_id, "uncarryable", "用户反馈：补齐遗漏场景"
+        )
+        current = h.adapter.get_current_collet(h.collet.id)
+        # The cascade repair floored the uncarryable DO_NOTHING to RE_DO.
+        call = h.bot.send_message.await_args.kwargs
+        assert "Stage z_design：本阶段重做要求：" in call["message"]
+        assert "不沿用历史会话，请基于原始任务内容重新执行。" in call["message"]
+        assert "session_id" not in call["metadata"]
+        dispatched = dispatched_stage_ids(h, current.current_rollout_id)
+    payload = successor_created_event(h)
+    assert payload["carried_stages"] == []
+    fresh = stage_columns(h, current.current_rollout_id, "z_design")
+    assert fresh["status"] == S.RUNNING.value
+    assert fresh["id"] in dispatched
+    assert stage_columns(h, old.rollout_id, "z_design")["status"] == S.RUNNING.value

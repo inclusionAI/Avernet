@@ -130,7 +130,13 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   the Collet creator for another user's Bot owner. Existing bound routes cannot
   change owner/session/run on save. Historical audits without `route` retain
   their original same-owner interpretation; dispatches without a provider ID
-  retain the original stage-derived run identity.
+  retain the original stage-derived run identity. A successor rollout that carries
+  an `ACCEPTANCE_SUCCEED` DO_NOTHING stage copies the predecessor row's status,
+  evidence, assignee and session and appends a private
+  `product_runtime.stage.carried` audit binding the predecessor's validated route
+  to the new row instead of any dispatch audit; the Bot never receives a send for
+  a carried stage, and the successor-created Event records the carried names under
+  `carried_stages`.
   Requirement-clarification results reuse `RolloutExecutionPort` to resume the
   frozen original Session. The returned same-Session/new-run route is committed
   with the clarification close and Stage `REVIEWING → RUNNING` transition as a

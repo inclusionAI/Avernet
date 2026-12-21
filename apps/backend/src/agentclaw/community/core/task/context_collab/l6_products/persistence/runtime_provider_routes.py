@@ -37,7 +37,13 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             ContextCollabEventModel.avernet_tenant == axes["avernet_tenant"],
             ContextCollabEventModel.env == axes["env"],
             ContextCollabEventModel.event_kind.in_(
-                ("product_runtime.stage.dispatched", "product_runtime.stage.resumed")
+                (
+                    "product_runtime.stage.dispatched",
+                    "product_runtime.stage.resumed",
+                    # A carried stage never receives a send in this rollout;
+                    # its audit binds the predecessor's route to the new row.
+                    "product_runtime.stage.carried",
+                )
             ),
             ContextCollabEventModel.collet_stage_rollout_id.in_(bound),
         )
@@ -104,7 +110,7 @@ def read_provider_routes(session, axes, root, stages) -> dict[int, SessionRoute]
             text(value)
         previous = result.get(stage.id)
         if previous is None:
-            if kind != "dispatched":
+            if kind not in {"dispatched", "carried"}:
                 raise Invalid("bound stage has no initial dispatch audit")
         else:
             if (

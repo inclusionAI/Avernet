@@ -1,12 +1,15 @@
 """Atomic bounded human-successor creation for the five-table repository."""
 
+from dataclasses import asdict
+
 from ...errors import ContextCollabValidationError as Invalid
-from ...l4_context_primitives.product_status import StatusEnum as S
+from ...l4_context_primitives.product_status import AdjustTypeEnum as A, StatusEnum as S
 from ...l4_context_primitives.product_values import text
 from ...l5_methods.replanning_context import decode_replanning_context
 from ..product_profile_service.configuration import multi_policy
 from .product_relational_models import ColletRolloutRow, StageRolloutRow
 from .runtime_event_writer import append_stage_event
+from .runtime_provider_routes import read_provider_routes
 
 
 def append_successor(
@@ -46,32 +49,99 @@ def append_successor(
     session.add(rollout)
     session.flush()
     iteration = decode_replanning_context(content)
+    predecessors = (
+        {
+            row.name: row
+            for row in (
+                repository._query(session, StageRolloutRow, axes)
+                .filter(StageRolloutRow.collet_rollout_id == last.id)
+                .all()
+            )
+        }
+        if iteration is not None
+        else {}
+    )
     previous = {stage.name: stage for stage in snapshot.current().stages}
     successor_stage = None
+    carried = []
+    carried_rows = []
     for spec in snapshot.specs:
-        stage = StageRolloutRow(
-            **axes,
-            collet_rollout_id=rollout.id,
-            name=spec.name,
-            status=S.CREATE.value,
-            input=content,
-            acceptances="[]",
-            artifacts="[]",
-            error_msg="",
-            assignee_type="",
-            assignee_uuid="",
-            session_id=(
-                previous[spec.name].session_id
-                if iteration is not None and iteration.reuses_session(spec.name)
-                else ""
-            ),
-        )
+        predecessor = predecessors.get(spec.name)
+        if (
+            iteration is not None
+            and iteration.decision(spec.name).type is A.DO_NOTHING
+            and predecessor is not None
+            and predecessor.status == S.ACCEPTANCE_SUCCEED.value
+        ):
+            # The accepted result is carried forward untouched; the cascade
+            # repair already floored uncarryable DO_NOTHING decisions to
+            # RE_DO, so a persisted carry decision always has evidence here.
+            stage = StageRolloutRow(
+                **axes,
+                collet_rollout_id=rollout.id,
+                name=spec.name,
+                status=predecessor.status,
+                input=predecessor.input,
+                acceptances=predecessor.acceptances,
+                artifacts=predecessor.artifacts,
+                error_msg=predecessor.error_msg,
+                assignee_type=predecessor.assignee_type,
+                assignee_uuid=predecessor.assignee_uuid,
+                session_id=predecessor.session_id,
+            )
+            carried.append(spec.name)
+            carried_rows.append((stage, predecessor))
+        else:
+            stage = StageRolloutRow(
+                **axes,
+                collet_rollout_id=rollout.id,
+                name=spec.name,
+                status=S.CREATE.value,
+                input=content,
+                acceptances="[]",
+                artifacts="[]",
+                error_msg="",
+                assignee_type="",
+                assignee_uuid="",
+                session_id=(
+                    previous[spec.name].session_id
+                    if iteration is not None and iteration.reuses_session(spec.name)
+                    else ""
+                ),
+            )
         session.add(stage)
         session.flush()
         if successor_stage is None:
             successor_stage = stage
     root.current_rollout_id = rollout.id
     root.status = S.CREATE.value
+    for stage, predecessor in carried_rows:
+        if predecessor.session_id:
+            # A carried stage keeps its accepted evidence and the predecessor's
+            # provider identity, but the Bot never sees a new send for it, so
+            # the inherited route is audited as a carry, never as a dispatch.
+            route = read_provider_routes(session, axes, root, [predecessor])[
+                predecessor.id
+            ]
+            append_stage_event(
+                session,
+                axes,
+                root,
+                rollout,
+                stage,
+                "carried",
+                {
+                    "revision": revision,
+                    "status": predecessor.status,
+                    "assignee_type": predecessor.assignee_type,
+                    "assignee_uuid": predecessor.assignee_uuid,
+                    "session_id": predecessor.session_id,
+                    "run_id": route.run_id,
+                    "route": asdict(route),
+                    "reused_from": predecessor.id,
+                    "schema": "product-runtime-stage-audit@2",
+                },
+            )
     append_stage_event(
         session,
         axes,
@@ -84,5 +154,6 @@ def append_successor(
             "ordinal": rollout.ordinal,
             "predecessor_id": last.id,
             "affected_stages": sorted(set(affected)),
+            "carried_stages": sorted(carried),
         },
     )
