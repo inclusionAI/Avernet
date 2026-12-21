@@ -66,24 +66,30 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
     expect(query.mock.calls[0][0]).not.toMatch(/config_yaml|LIMIT/i);
   });
 
-  it('uses only two scans for 350 sequential empty polls in one second, including inactive owners', async () => {
+  it('uses one scan for 350 sequential empty polls in one second and rescans at 30s, including inactive owners', async () => {
     const { poll, query } = remote(dbType, [row(watchFixture({ ownerBotId: 'bot:0', phase: 'resolved' }))]);
     for (let tick = 0; tick < 50; tick++) {
       for (let i = 0; i < 7; i++) expect(await poll(`bot:${tick * 7 + i}`)).toEqual([]);
       vi.advanceTimersByTime(20);
     }
+    expect(query).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(29_000);
+    expect(await poll('bot:0')).toEqual([]);
     expect(query).toHaveBeenCalledTimes(2);
     for (const [sql] of query.mock.calls) expect(sql).not.toContain('config_yaml');
   });
 
   it('never lets a stale negative hide a leased or future watch from one-shot MCP discovery', async () => {
-    const { reader, poll, rows, headers } = remote(dbType);
+    const { reader, poll, rows, headers, query } = remote(dbType);
     expect(await poll()).toEqual([]);
+    vi.advanceTimersByTime(29_999);
     const pending = watchFixture({ leaseOwner: 'peer', leaseExpiresAt: 950, nextPollAt: 900 });
     rows.push(row(pending)); // Another ClawWeb process committed inside our TTL.
     expect(await reader.findDue('bot:owner', MAX_WATCH_EPOCH_SECONDS, 1)).toEqual([pending]);
     expect(headers).toHaveBeenCalledTimes(2);
+    query.mockClear();
     expect(await poll()).toEqual([]);
+    expect(query).not.toHaveBeenCalled();
   });
 
   it('isolates DB handles and case-sensitive owners; never caches active JSON or run liveness', async () => {
@@ -109,17 +115,19 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
     expect(query.mock.calls.filter(([sql]) => sql.includes('BINARY flow_id = BINARY ?'))).toHaveLength(2);
   });
 
-  it('expires 500ms from scan start, not completion or last access', async () => {
+  it('expires 30s from scan start, not completion or last access', async () => {
     const { poll, headers, rows } = remote(dbType);
     const scan = pendingScan();
     headers.mockReturnValueOnce(scan.promise);
     const first = poll();
-    vi.advanceTimersByTime(400);
+    const scanMs = 4_000;
+    vi.advanceTimersByTime(scanMs);
     scan.resolve([]);
     expect(await first).toEqual([]);
     rows.push(row()); // External writer, no local invalidation.
-    vi.advanceTimersByTime(99);
+    vi.advanceTimersByTime(29_999 - scanMs);
     expect(await poll()).toEqual([]);
+    expect(headers).toHaveBeenCalledTimes(1);
     vi.advanceTimersByTime(1);
     expect(await poll()).toEqual([watchFixture()]);
     expect(headers).toHaveBeenCalledTimes(2);
@@ -130,13 +138,16 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
     const scan = pendingScan();
     headers.mockReturnValueOnce(scan.promise);
     const first = poll();
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(29_999);
+    const shared = poll();
+    vi.advanceTimersByTime(1);
     rows.push(row());
     const waiting = Promise.all([poll(), poll('bot:other')]);
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(30_000);
     expect(headers).toHaveBeenCalledTimes(1);
     scan.resolve([]);
     expect(await first).toEqual([]);
+    expect(await shared).toEqual([]);
     expect(await waiting).toEqual([[watchFixture()], []]);
     expect(await poll()).toEqual([watchFixture()]);
     expect(headers).toHaveBeenCalledTimes(2);
@@ -145,7 +156,7 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
   it('retries shared SQL failures and validates every header before serving any owner', async () => {
     const { poll, headers, query, rows } = remote(dbType);
     expect(await poll()).toEqual([]);
-    vi.advanceTimersByTime(500);
+    vi.advanceTimersByTime(30_000);
     rows.push(row());
     headers.mockRejectedValueOnce(new Error('scan failed'));
     await Promise.all([expect(poll()).rejects.toThrow('scan failed'), expect(poll('bot:other')).rejects.toThrow('scan failed')]);
@@ -171,6 +182,7 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
     const { poll, headers, writer, commit, rows, exec } = remote(dbType);
     const w = watchFixture();
     expect(await poll()).toEqual([]);
+    vi.advanceTimersByTime(29_999);
     commit.mockImplementationOnce(async () => {
       expect(await poll()).toEqual([]);
       expect(headers).toHaveBeenCalledTimes(1);
@@ -182,6 +194,8 @@ describe.each(['mysql', 'zdas'] as const)('%s AIStudio due owner scan', dbType =
     const manual = { ...w, version: 2, manualRequestedAt: 600, lastManualRequestedAt: 600, manualRequestedBy: 'owner' };
     exec.mockResolvedValueOnce({ affectedRows: 0 });
     expect(await writer.compareAndSwap(1, manual)).toBe(false);
+    expect(await poll()).toEqual([w]);
+    expect(headers).toHaveBeenCalledTimes(2);
     commit.mockRejectedValueOnce(new Error('commit failed'));
     await expect(writer.requestManualPoll(1, manual)).rejects.toThrow('commit failed');
     expect(await poll()).toEqual([w]);

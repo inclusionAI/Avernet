@@ -27,7 +27,7 @@ function validateWatchHeader(row: WatchHeader): string | null {
 
 const readHeaders = (db: IDatabase) => db.query<WatchHeader>(
   "SELECT config_key,version,enabled,description FROM cm_app_config WHERE config_key LIKE 'aisw:%'");
-const OWNER_SCAN_TTL_MS = 500;
+const OWNER_SCAN_TTL_MS = 30_000;
 const ownerScans = new WeakMap<IDatabase, { expiresAt: number; owners: Promise<ReadonlySet<string>> }>();
 
 async function activeOwners(db: IDatabase): Promise<ReadonlySet<string>> {
