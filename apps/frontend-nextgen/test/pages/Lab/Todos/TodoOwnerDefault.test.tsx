@@ -26,6 +26,7 @@ jest.mock('@/services/todos/todoService', () => ({
   loadBotTeams: jest.fn(),
   loadTodoOwners: jest.fn(),
   loadTodos: jest.fn(),
+  reportTodoUserActionInBackground: jest.fn(),
 }));
 
 jest.mock('@/utils/errorToast', () => ({ safeReportError: jest.fn() }));

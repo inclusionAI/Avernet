@@ -278,6 +278,9 @@ TASK_TODO_AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ): NoCheck(
         "Todo template activation is Space Admin-enforced in the service; no addressed bot"
     ),
+    ("POST", "/openapi/v1/collaboration/tasks/todos/user-action-events"): NoCheck(
+        "product action metadata, not a bot; the service resolves the actor from the verified principal and revalidates Todo or Space access"
+    ),
     ("GET", "/openapi/v1/collaboration/tasks/todos"): NoCheck(
         "Todo list is Space-scoped and service-enforced; no addressed bot"
     ),

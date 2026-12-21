@@ -309,6 +309,7 @@ provides:
   - TodoTemplateRepositoryProtocol
   - TodoArtifactRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
+  - TodoUserActionEventRepositoryProtocol
   - TodoProgressProjectionRepositoryProtocol
   - TodoArtifactRepository
   # publishing
@@ -417,6 +418,7 @@ provides:
   - TodoAutoImportRepository
   - TodoTemplateRepository
   - TodoProductInteractionRepository
+  - TodoUserActionEventRepository
   - TodoProgressProjectionRepository
 consumes:
   - DatabasePlugin                # the per-profile session seam, injected into every implementation

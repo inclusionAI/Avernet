@@ -10,6 +10,7 @@ from injector import Binder, Injector, Module, inject, provider, singleton
 
 from agentclaw.community.core.repository.implementations.task.todos import (
     TodoProductInteractionRepository,
+    TodoUserActionEventRepository,
     TodoArtifactRepository,
     TodoAutoImportRepository,
     TodoProgressProjectionRepository,
@@ -22,6 +23,9 @@ from agentclaw.community.core.repository.protocols.task.todo_artifacts import (
 )
 from agentclaw.community.core.repository.protocols.task.todo_auto_imports import (
     TodoAutoImportRepositoryProtocol,
+)
+from agentclaw.community.core.repository.protocols.task.todo_user_action_events import (
+    TodoUserActionEventRepositoryProtocol,
 )
 from agentclaw.community.core.repository.protocols.task.todo_product_interactions import (
     TodoProductInteractionRepositoryProtocol,
@@ -123,6 +127,9 @@ from agentclaw.community.core.task.todos.notification_publisher_protocol import 
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.user_action_event_protocol import (
+    TodoUserActionEventServiceProtocol,
+)
 from agentclaw.community.core.task.todos.product_interaction_protocol import (
     TodoProductInteractionServiceProtocol,
 )
@@ -186,6 +193,9 @@ from agentclaw.community.core.task.todos.services.todo_product_creation_service 
 )
 from agentclaw.community.core.task.todos.services.todo_notification_publisher import (
     TodoNotificationPublisher,
+)
+from agentclaw.community.core.task.todos.services.todo_user_action_event_service import (
+    TodoUserActionEventService,
 )
 from agentclaw.community.core.task.todos.services.todo_product_interaction_service import (
     TodoProductInteractionService,
@@ -273,6 +283,11 @@ class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
             scope=singleton,
         )
         binder.bind(
+            TodoUserActionEventRepositoryProtocol,
+            to=TodoUserActionEventRepository,
+            scope=singleton,
+        )
+        binder.bind(
             TodoAutoImportRepositoryProtocol,
             to=TodoAutoImportRepository,
             scope=singleton,
@@ -316,6 +331,11 @@ class TaskTodoBindings(TaskTodoProgressProjectionBindings, Module):
         binder.bind(
             TodoProductInteractionServiceProtocol,
             to=TodoProductInteractionService,
+            scope=singleton,
+        )
+        binder.bind(
+            TodoUserActionEventServiceProtocol,
+            to=TodoUserActionEventService,
             scope=singleton,
         )
         binder.bind(TodoStageServiceProtocol, to=TodoStageService, scope=singleton)

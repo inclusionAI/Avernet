@@ -11,6 +11,7 @@ import type {
   TodoListQuery,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
+import type { TodoUserActionEventInput } from '@/domain/todos/userActionEvents';
 import { TASK_READ_API_BASE } from '@/services/tasks/taskConfig';
 import { userScopedParams as buildUserScopedParams } from '../bots/botController';
 import { backendRequest } from '../httpClient';
@@ -152,6 +153,23 @@ export interface TodoArtifactDto extends BackendUnknownRecord {
   content?: BackendUnknownRecord;
   created_at?: string;
   stage_code?: string | null;
+}
+
+export interface TodoUserActionEventRequestDto {
+  event_id: string;
+  event_name: string;
+  space_id?: number;
+  todo_id?: string;
+}
+
+export interface TodoUserActionEventResponseDto {
+  event_id?: string;
+  event_name?: string;
+  created?: boolean;
+}
+
+export interface TodoUserActionEventPayloadDto extends TodoUserActionEventInput {
+  eventId: string;
 }
 
 export interface TodoPageDto {
@@ -309,6 +327,7 @@ export const TODO_ENDPOINTS = {
   bots: TODO_BOTS_API_PATH,
   list: TODO_API_BASE,
   detail: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}`,
+  userActionEvents: `${TODO_API_BASE}/user-action-events`,
   cancel: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/cancel`,
   progress: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/progress`,
   productInteractions: (todoId: string) => `${TODO_API_BASE}/${encodeURIComponent(todoId)}/product-interactions`,
@@ -397,6 +416,26 @@ export function getTodo(todoId: string) {
     operation: 'get-todo',
     retryOnTransient: true,
   });
+}
+
+export function createTodoUserActionEvent(input: TodoUserActionEventPayloadDto) {
+  const data: TodoUserActionEventRequestDto = {
+    event_id: input.eventId,
+    event_name: input.eventName,
+  };
+  if (input.spaceId !== undefined) data.space_id = input.spaceId;
+  if (input.todoId !== undefined) data.todo_id = input.todoId;
+
+  return backendRequest<BackendApiEnvelope<TodoUserActionEventResponseDto>>(
+    TODO_ENDPOINTS.userActionEvents,
+    {
+      method: 'POST',
+      params: userScopedParams(),
+      data,
+      operation: 'record-todo-user-action',
+      retryOnTransient: true,
+    },
+  );
 }
 
 export function cancelTodo(todoId: string, reason?: string) {

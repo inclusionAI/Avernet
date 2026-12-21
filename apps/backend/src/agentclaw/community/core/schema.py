@@ -73,6 +73,7 @@ def import_all_models() -> None:
     import agentclaw.community.core.task.task_config.orm  # noqa: F401  task_config
     import agentclaw.community.core.task.forum.repository.models  # noqa: F401  ac_forum_topic / ac_forum_post
     import agentclaw.community.core.repository.implementations.task.todos.models  # noqa: F401  ac_todo / ac_todo_acceptance
+    import agentclaw.community.core.repository.implementations.task.todos.user_action_event_models  # noqa: F401  ac_todo_user_action_event
     import agentclaw.community.core.task.task_discovery.discovered_task_models  # noqa: F401  ac_discovered_tasks
     import agentclaw.community.core.task.task_discovery.lock_models  # noqa: F401  ac_task_discovery_lock
     import agentclaw.community.core.skills_pool.repository.models  # noqa: F401  ac_bot_skill_layout_state
