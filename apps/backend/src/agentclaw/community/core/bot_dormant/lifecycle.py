@@ -20,6 +20,12 @@ from datetime import time as dtime
 from injector import inject
 
 from agentclaw.community.kernel.lifecycle import LifecycleBase
+from agentclaw.community.core.bot_dormant.scan_lock import (
+    SCAN_LOCK_KEY_PREFIX as _SCAN_LOCK_KEY,
+    SCAN_LOCK_TTL as _LOCK_TTL,
+    run_with_scan_lock_renewal,
+    scan_lock_key,
+)
 from agentclaw.community.core.bot_dormant.scan_policy import DormantScanPolicyService
 from agentclaw.community.core.bot_dormant.service import DormantBotService
 from agentclaw.community.plugin_api.cache import CachePlugin
@@ -28,8 +34,6 @@ from agentclaw.community.utils.env_utils import get_current_env
 
 logger = get_logger()
 
-_SCAN_LOCK_KEY = "bot_dormant_scan_lock"
-_LOCK_TTL = 1800  # 30 min — upper bound for a single scan round
 _SCAN_HOUR = 3    # 03:00 daily
 
 
@@ -50,7 +54,7 @@ class DormantBotLifecycle(LifecycleBase):
         self._scan_thread: threading.Thread | None = None
         env = get_current_env()
         self._env = env
-        self._scan_lock = f"{_SCAN_LOCK_KEY}:{env}"
+        self._scan_lock = scan_lock_key(env)
 
     async def startup(self) -> None:
         self._stop_event.clear()
@@ -98,9 +102,11 @@ class DormantBotLifecycle(LifecycleBase):
         if not token:
             logger.info("[dormant] scan lock not acquired, skip")
             return
-        try:
-            asyncio.run(
-                self._service.process_run(dry_run=policy.dry_run)
+        asyncio.run(
+            run_with_scan_lock_renewal(
+                self._cache,
+                self._scan_lock,
+                token,
+                lambda: self._service.process_run(dry_run=policy.dry_run),
             )
-        finally:
-            self._cache.release_lock(self._scan_lock, token)
+        )

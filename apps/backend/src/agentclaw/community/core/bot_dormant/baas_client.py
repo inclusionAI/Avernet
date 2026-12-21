@@ -141,13 +141,18 @@ class BaasDormantClient:
     # ------------------------------------------------------------------
 
     async def check_alive(
-        self, *, bot_id: str, entity_id: str, minutes: int
+        self,
+        *,
+        bot_id: str,
+        entity_id: str,
+        minutes: int,
+        env: str | None = None,
     ) -> AliveResult:
         """Query whether a bot has had recent session activity.
 
         Sends (via the injected HttpClient with base_url=BaaS gateway):
             GET /internal/bot-health-checker/alive
-                ?bot_id=...&entity_id=...&minutes=...
+                ?bot_id=...&entity_id=...&minutes=...&env=...
 
         No Authorization header — the internal endpoint is MOSN-secured.
 
@@ -159,11 +164,18 @@ class BaasDormantClient:
             bot_id: The bot to check.
             entity_id: The entity (user/group) context.
             minutes: Look-back window in minutes.
+            env: Optional runtime environment passed to BaaS ``env`` query param.
 
         Returns:
             AliveResult with result in {'true', 'false', 'unknown'}.
         """
-        params = {"bot_id": bot_id, "entity_id": entity_id, "minutes": minutes}
+        params: dict[str, Any] = {
+            "bot_id": bot_id,
+            "entity_id": entity_id,
+            "minutes": minutes,
+        }
+        if env:
+            params["env"] = env
         last_exc: Optional[Exception] = None
 
         for attempt, delay in enumerate(_RETRY_DELAYS, start=1):

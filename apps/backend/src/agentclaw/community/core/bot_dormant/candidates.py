@@ -9,9 +9,10 @@ Exposes:
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantWhitelist
 from agentclaw.community.plugin_api.models import BotModel
 
@@ -66,7 +67,7 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
     Returns:
         List of :class:`Candidate` after both filter stages.
     """
-    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(days=N)
+    cutoff = utc_now_naive() - timedelta(days=N)
 
     # Stage 1: SQL filter
     rows = (
@@ -98,7 +99,7 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
     rows = [
         r
         for r in rows
-        if (r.bot_id, r.entity_id) not in whitelist
+        if (r.bot_id, r.owner_id) not in whitelist
     ]
 
     # ac_bots can contain multiple active rows for the same logical personal
