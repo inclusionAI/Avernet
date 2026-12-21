@@ -37,11 +37,11 @@ pub(super) async fn handle_bot_connect(
     params: Value,
     tx: &mpsc::Sender<String>,
     registered_bot_id: &mut Option<String>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     // Parse params
     if registered_bot_id.is_some() {
         send_error(tx, req_id, "already_connected", "This socket already has a Bot identity").await?;
-        return Ok(());
+        return Ok(None);
     }
     let params: WireBotConnectParams = serde_json::from_value(params).map_err(|e| {
         BotWsDispatchError::InvalidFrameFormat(format!("Invalid connect params: {}", e))
@@ -62,12 +62,12 @@ pub(super) async fn handle_bot_connect(
             ),
         )
         .await?;
-        return Ok(());
+        return Ok(None);
     }
 
     if let Some(bot_id) = params.bot_id.as_deref() {
         if reject_provider_delivery_websocket(state, tx, req_id, bot_id).await? {
-            return Ok(());
+            return Ok(None);
         }
     }
 
@@ -92,7 +92,7 @@ pub(super) async fn handle_bot_connect(
             })
             .await
             .map_err(map_bot_use_case_error)?;
-        return Ok(());
+        return Ok(None);
     }
 
     // Update registered_bot_id
@@ -100,7 +100,7 @@ pub(super) async fn handle_bot_connect(
 
     let negotiated_client_kind = result.negotiated_client_kind.clone();
 
-    state
+    let connection_identity = state
         .bot_connections
         .connect_with_protocol(
             result.bot_uuid.clone(),
@@ -109,7 +109,6 @@ pub(super) async fn handle_bot_connect(
             negotiated_client_kind.clone(),
         )
         .await;
-
     // Send response with env for child processes
     let mut env_map = HashMap::new();
     env_map.insert("BCN_BOT_UUID".to_string(), result.bot_uuid.clone());
@@ -130,7 +129,7 @@ pub(super) async fn handle_bot_connect(
     };
     send_ok(tx, req_id, serde_json::to_value(response)?).await?;
 
-    Ok(())
+    Ok(Some(connection_identity))
 }
 
 async fn reject_provider_delivery_websocket(

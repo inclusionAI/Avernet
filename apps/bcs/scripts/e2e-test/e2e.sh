@@ -143,6 +143,18 @@ story_provider_operator_manages_subbots() {
 
 E2E_TESTS_STORIES+=("story_provider_operator_manages_subbots")
 
+# Bot streaming-slot ownership contract over the live bot WebSocket: a live
+# occupant is never displaced and its slot survives refused duplicates.
+story_bot_stream_slot_ownership() {
+    info "Story: duplicate bot.connect and same-token live reconnect keep the streaming slot contract"
+    local result=0
+    python3 "$SCRIPT_DIR/bot_stream_slot_story.py" \
+        --base-url "$BCS_API_BASE_URL" --human "$BCS_MOCK_USER_ID" || result=$?
+    assert_eq "bot streaming-slot ownership journey" "$result" "0"
+}
+
+E2E_TESTS_STORIES+=(story_bot_stream_slot_ownership)
+
 story_chat_a2a_gray_policy() {
     info "Story: operators hot-update and clear the chat A2A gray rollout lists"
     local result=0

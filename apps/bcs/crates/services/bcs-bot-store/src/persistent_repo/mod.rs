@@ -48,6 +48,10 @@ mod actor_ops;
 #[path = "../../tests/unit/heartbeat.rs"]
 mod heartbeat_tests;
 
+#[cfg(test)]
+#[path = "../../tests/unit/reconnect_takeover.rs"]
+mod reconnect_takeover_tests;
+
 /// Mine-union candidate read (bot-authority plan
 /// Task 4.5, spec §8.0 point 1): the SQL companions
 /// of the `list_controllable` implementation in
