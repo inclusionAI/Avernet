@@ -214,9 +214,10 @@ class BotDormantModule(Module):
         bot_service: _DormantBotServiceProtocol,
         passport: PassportPlugin,
         services: RecycleServices,
+        db: DatabasePlugin,
     ) -> RecycleBotService:
         return RecycleBotService(
-            bot_service, passport, recycle_services=services
+            bot_service, passport, recycle_services=services, db=db
         )
 
     @singleton
@@ -350,6 +351,7 @@ class BotDormantModule(Module):
         common_whitelist_service: CommonWhiteListService,
         config: DormantConfig,
         notify_config: DormantNotifyConfig,
+        cache: CachePlugin,
     ) -> DormantBotService:
         """Construct DormantBotService with explicit BotServiceProtocol injection.
 
@@ -363,8 +365,9 @@ class BotDormantModule(Module):
             recycle_service=recycle_service,
             scan_policy=scan_policy,
             common_whitelist_service=common_whitelist_service,
-            dry_run=config.dry_run,
+            dry_run=None,
             action_link_pattern=notify_config.action_link_pattern,
+            cache=cache,
         )
 
     @singleton
@@ -383,14 +386,15 @@ class BotDormantModule(Module):
         Resolution rules:
           - name is empty (community / singlebox / test — no corp secret name)
               → ``.value = _SINGLEBOX_FALLBACK_TOKEN`` (local fallback, so本地
-                联调可调接口; unchanged from the previous None-resolver path)
+                联调可调接口)
           - Mist returns a secret with non-empty ``secret_value``
               → ``.value = secret.secret_value`` (prod / pre normal path)
-          - Mist returns ``None`` or empty ``secret_value``
-              → ``.value = _SINGLEBOX_FALLBACK_TOKEN``
+          - Mist returns ``None`` or empty ``secret_value`` when a secret name
+            is configured
+              → ``.value = ""`` (fail-closed: 401 all requests; never fall back
+                to the public singlebox token when a real secret was configured)
           - resolver raises (transient Mist outage / network)
-              → ``.value = ""`` (failure-closed: 401 all requests,
-                 don't authorize garbage)
+              → ``.value = ""`` (fail-closed: 401 all requests)
         """
         secret_name = secret_names.dormant_internal_token
         if not secret_name:
@@ -411,21 +415,21 @@ class BotDormantModule(Module):
             return DormantInternalToken(value="")
 
         if secret is None:
-            logger.info(
-                "[bot_dormant_module] SecretResolver returned None for %r — "
-                "singlebox/local fallback token in use",
+            logger.warning(
+                "[bot_dormant_module] SecretResolver returned None for configured "
+                "secret %r — returning empty token (fail-closed)",
                 secret_name,
             )
-            return DormantInternalToken(value=_SINGLEBOX_FALLBACK_TOKEN)
+            return DormantInternalToken(value="")
 
         value = getattr(secret, "secret_value", None)
         if not value:
             logger.warning(
                 "[bot_dormant_module] secret %r resolved but secret_value "
-                "empty — falling back to singlebox token",
+                "empty — returning empty token (fail-closed)",
                 secret_name,
             )
-            return DormantInternalToken(value=_SINGLEBOX_FALLBACK_TOKEN)
+            return DormantInternalToken(value="")
 
         return DormantInternalToken(value=str(value))
 

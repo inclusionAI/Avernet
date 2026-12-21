@@ -155,6 +155,20 @@ class ActivateBotService:
                 "[activate] passport unfreeze success bot_id=%s user_id=%s",
                 bot_id, user_id,
             )
+            if self._activation_control is not None and hasattr(
+                self._activation_control, "clear_passport_freeze_marker"
+            ):
+                try:
+                    self._activation_control.clear_passport_freeze_marker(
+                        bot_id, user_id
+                    )
+                except Exception:
+                    logger.warning(
+                        "[activate] failed to clear passport freeze marker "
+                        "bot_id=%s user_id=%s",
+                        bot_id,
+                        user_id,
+                    )
         except Exception as e:
             logger.error(
                 "[activate] passport unfreeze failed bot_id=%s: %s", bot_id, e

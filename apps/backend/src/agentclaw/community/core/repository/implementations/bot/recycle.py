@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Callable
+
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 
 from agentclaw.community.core.bot_management.engines.restart_contract import (
     BLOCKING,
@@ -190,7 +192,10 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             ):
                 raise RecycleTargetChanged("Recycle completion no longer owns target")
             source = record.get("source", "openapi")
-            manual = source == "manual_ops"
+            is_manual = source == "manual_ops"
+            is_dormant_scan = source == "dormant_bot_service"
+            emit_recycle_notify = is_manual or is_dormant_scan
+            now = utc_now_naive()
             if row.binding_id is not None:
                 binding = (
                     session.query(EntityDeviceBinding)
@@ -201,7 +206,9 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                     .one()
                 )
                 binding.status = "RELEASED"
-                binding.release_reason = "dormant_recycle" if manual else "openapi recycle"
+                binding.release_reason = (
+                    "dormant_recycle" if emit_recycle_notify else "openapi recycle"
+                )
                 binding.released_by = row.owner_id
                 binding.released_at = datetime.now()
             # This transaction is the sole async recycle audit writer. A retry
@@ -211,22 +218,49 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                     run_id=payload["operation_id"],
                     bot_id=row.bot_id,
                     owner_id=row.owner_id,
-                    check_result="inactive" if manual else "manual",
-                    days_inactive=max((datetime.now(UTC).replace(tzinfo=None) - row.gmt_create).days, 0)
-                    if manual and row.gmt_create else None,
+                    check_result="inactive" if emit_recycle_notify else "manual",
+                    days_inactive=(
+                        record.get("days_inactive") if is_dormant_scan else None
+                    ),
                     action_taken="recycled",
                     source=source,
                     dry_run=0,
+                    gmt_create=now,
                 )
             )
-            if manual:
-                # Keep notification insertion in this completion transaction. Existing
-                # dry-run/cancelled daily rows still suppress a new notification.
+            if record.get("passport_warning"):
+                freeze_err = record.get("passport_freeze_error") or "passport freeze failed"
+                session.add(
+                    DormantCheckAudit(
+                        run_id=payload["operation_id"],
+                        bot_id=row.bot_id,
+                        owner_id=row.owner_id,
+                        check_result="error",
+                        days_inactive=None,
+                        action_taken="recycled",
+                        source=source,
+                        error_msg=f"PASSPORT_FREEZE_FAILED: {freeze_err}"[:512],
+                        dry_run=0,
+                        gmt_create=now,
+                    )
+                )
+            if emit_recycle_notify:
+                # Keep notification insertion in this completion transaction.
+                # For manual_ops, existing dry-run/cancelled daily rows suppress
+                # a new notification. For dormant_bot_service real scans, a
+                # same-day dry_run=1 row is upgraded in-place to dry_run=0.
                 session.flush()
-                enqueued = flush_notify_log_idempotent(session, recycle_notification(
-                    bot_id=row.bot_id, owner_id=row.owner_id, bot_name=row.bot_name,
-                    action_link_pattern=self.action_link_pattern,
-                ))
+                enqueued = flush_notify_log_idempotent(
+                    session,
+                    recycle_notification(
+                        bot_id=row.bot_id,
+                        owner_id=row.owner_id,
+                        bot_name=row.bot_name,
+                        action_link_pattern=self.action_link_pattern,
+                        now=now,
+                    ),
+                    upgrade_dry_run=is_dormant_scan,
+                )
                 record["notification_enqueued"] = enqueued
                 if not enqueued:
                     record["notification_suppressed_reason"] = "daily_duplicate"
@@ -234,7 +268,23 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             record.update(phase="SUCCEEDED", finished_at=datetime.now().isoformat())
             ext = _ext(row)
             ext["recycle"] = record
+            if record.get("passport_warning"):
+                ext["dormant_passport_freeze"] = {
+                    "status": "failed",
+                    "at": now.isoformat(),
+                    "source": source,
+                    "error": record.get("passport_freeze_error") or "PASSPORT_FREEZE_FAILED",
+                }
             row.ext = json.dumps(ext, ensure_ascii=False)
+
+    def clear_passport_freeze_marker(self, bot_id: str, owner_id: str) -> None:
+        """Clear any prior dormant_passport_freeze failure marker after unfreeze."""
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            ext = _ext(row)
+            if "dormant_passport_freeze" in ext:
+                ext.pop("dormant_passport_freeze", None)
+                row.ext = json.dumps(ext, ensure_ascii=False)
 
     def claim_activation(self, bot_id, owner_id):
         """Atomically claim RECYCLED; all activation entrypoints share this claim."""

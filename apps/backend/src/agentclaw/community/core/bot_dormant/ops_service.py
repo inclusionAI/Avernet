@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 
 from injector import inject
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.service import Candidate, DormantBotService
-from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
+from agentclaw.community.core.bot_dormant.recycle_service import (
+    RecycleBotService,
+    RecycleReleaseFailed,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.plugin_api.passport import PassportPlugin
@@ -86,10 +89,34 @@ class DormantOpsService:
         run_id = f"manual-recycle-{uuid.uuid4()}"
         recycle_result = None
         if not dry_run:
-            recycle_result = self._recycle_service.submit(
-                bot_id=bot_id, owner_id=owner_id, request_id=run_id,
-                source="manual_ops", reason=reason,
-            )
+            try:
+                recycle_result = self._recycle_service.submit(
+                    bot_id=bot_id, owner_id=owner_id, request_id=run_id,
+                    source="manual_ops", reason=reason,
+                )
+            except RecycleReleaseFailed as exc:
+                try:
+                    with self._dormant_service._db.orm_session() as err_session:
+                        self._dormant_service._write_audit(
+                            err_session,
+                            run_id=run_id,
+                            bot_id=bot_id,
+                            owner_id=owner_id,
+                            check_result="error",
+                            action_taken="skipped",
+                            days_inactive=None,
+                            dry_run=False,
+                            error_msg=str(exc)[:512],
+                            source="manual_ops",
+                        )
+                except Exception:
+                    logger.exception(
+                        "[dormant.ops.recycle_one] failed to write release error audit "
+                        "run_id=%s bot_id=%s",
+                        run_id,
+                        bot_id,
+                    )
+                raise
             if recycle_result["operation_id"] is not None:
                 logger.info(
                     "[dormant.ops.recycle_one] event=accepted operation_id=%s "
@@ -151,9 +178,8 @@ class DormantOpsService:
                         f"only personal bot can be manually recycled, current: {bot_type}"
                     )
                 self._recycle_service.ensure_supported(bot.to_dict())
-            now = datetime.now(UTC).replace(tzinfo=None)
+            now = utc_now_naive()
             gmt_create = getattr(bot, "gmt_create", None) or now
-            days_inactive = max((now - gmt_create).days, 0)
             candidate = Candidate(
                 bot_id=bot.bot_id,
                 entity_id=bot.entity_id,
@@ -162,7 +188,7 @@ class DormantOpsService:
                 gmt_create=gmt_create,
             )
             self._dormant_service._enqueue_recycle(
-                session, candidate, days_inactive, dry_run
+                session, candidate, 0, dry_run, now=now,
             )
             self._dormant_service._write_audit(
                 session,
@@ -171,7 +197,7 @@ class DormantOpsService:
                 owner_id=owner_id,
                 check_result="inactive",
                 action_taken="recycled",
-                days_inactive=days_inactive,
+                days_inactive=None,
                 dry_run=dry_run,
                 source="manual_ops",
             )

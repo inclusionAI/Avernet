@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import uuid
+
 from injector import inject
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
+from agentclaw.community.core.bot_dormant.sqlite_models import DormantCheckAudit
 from agentclaw.community.core.bot_management.engines.registry import (
     resolve_restart_strategy,
 )
@@ -19,7 +24,11 @@ from agentclaw.community.core.bot_management.services.bot_service import (
     BotOperationNotAllowedError,
 )
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.plugin_api.passport import PassportPlugin
+from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
 
 
 logger = get_logger()
@@ -38,13 +47,15 @@ class RecycleBotService:
         bot_service: BotServiceProtocol,
         passport_plugin: PassportPlugin,
         recycle_services: RecycleServices | None = None,
+        db: DatabasePlugin | None = None,
     ) -> None:
         self._bot_service = bot_service
         self._passport = passport_plugin
         self._recycle_services = recycle_services
+        self._db = db
 
     def submit(self, *, bot_id, owner_id, owner_name=None, request_id="",
-               source="openapi", reason=None):
+               source="openapi", reason=None, days_inactive=None):
         bot = self._bot_service.get_bot(bot_id=bot_id, user_id=owner_id)
         if not bot:
             raise BotNotFoundError("Bot not found")
@@ -52,16 +63,22 @@ class RecycleBotService:
         if self._recycle_services is None:
             from agentclaw.community.core.bot_management.engines.restart_contract import RecycleUnavailable
             raise RecycleUnavailable("Recycle queue unavailable")
-        metadata = {} if source == "openapi" and reason is None else {
+        metadata = {} if source == "openapi" and reason is None and days_inactive is None else {
             "source": source, "reason": reason,
         }
+        if days_inactive is not None:
+            metadata["days_inactive"] = days_inactive
         result = self._recycle_services.operations().submit(
             bot_id=bot_id, owner_id=owner_id, owner_name=owner_name, request_id=request_id,
             **metadata,
         )
         if result.pop("_synchronous", False):
-            completed = self.recycle(
-                bot_id=bot_id, owner_id=owner_id, owner_name=owner_name,
+            completed = self._recycle_inner(
+                bot_id=bot_id,
+                owner_id=owner_id,
+                owner_name=owner_name,
+                source=source,
+                request_id=request_id,
             )
             return {
                 **completed.__dict__,
@@ -83,6 +100,23 @@ class RecycleBotService:
         bot_id: str,
         owner_id: str,
         owner_name: str | None = None,
+    ) -> BotLifecycleResult:
+        return self._recycle_inner(
+            bot_id=bot_id,
+            owner_id=owner_id,
+            owner_name=owner_name,
+            source="dormant_bot_service",
+            request_id="",
+        )
+
+    def _recycle_inner(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        owner_name: str | None = None,
+        source: str = "dormant_bot_service",
+        request_id: str = "",
     ) -> BotLifecycleResult:
         bot = self._bot_service.get_bot(bot_id=bot_id, user_id=owner_id)
         if not bot:
@@ -108,6 +142,8 @@ class RecycleBotService:
                 current_status=status or "UNKNOWN",
             )
 
+        binding_id = bot.get("binding_id")
+        device_id = bot.get("device_id")
         stop_kwargs = {
             "bot_id": bot_id,
             "user_id": owner_id,
@@ -117,8 +153,17 @@ class RecycleBotService:
             stop_kwargs["nick_name"] = owner_name
         release_ok = self._bot_service.stop_bot(**stop_kwargs)
         if release_ok is False:
+            logger.error(
+                "[RecycleBotService.recycle] stop_bot reported release failure "
+                "bot_id=%s owner_id=%s binding_id=%s device_id=%s",
+                bot_id,
+                owner_id,
+                binding_id,
+                device_id,
+            )
             raise RecycleReleaseFailed(
-                f"stop_bot reported release failure for bot_id={bot_id}"
+                f"stop_bot reported release failure for bot_id={bot_id} "
+                f"binding_id={binding_id} device_id={device_id}"
             )
 
         self._bot_service.update_status(
@@ -140,6 +185,13 @@ class RecycleBotService:
                 owner_id,
                 exc,
             )
+            self._record_passport_freeze_failure(
+                bot_id=bot_id,
+                owner_id=owner_id,
+                source=source,
+                request_id=request_id,
+                error=exc,
+            )
 
         return BotLifecycleResult(
             bot_id=bot_id,
@@ -147,6 +199,64 @@ class RecycleBotService:
             status="RECYCLED",
             changed=True,
         )
+
+    def _record_passport_freeze_failure(
+        self,
+        *,
+        bot_id: str,
+        owner_id: str,
+        source: str,
+        request_id: str,
+        error: Exception,
+    ) -> None:
+        """Persist observable marker in bot.ext and error audit (no retry)."""
+        if self._db is None:
+            return
+        now = utc_now_naive()
+        try:
+            with self._db.transactional_orm_session() as session:
+                row = (
+                    session.query(BotModel)
+                    .filter(
+                        BotModel.bot_id == bot_id,
+                        BotModel.owner_id == owner_id,
+                        BotModel.env == get_current_env(),
+                        BotModel.is_delete == 0,
+                        BotModel.avernet_tenant == get_current_avernet_tenant(),
+                    )
+                    .with_for_update()
+                    .first()
+                )
+                if row is not None:
+                    ext = json.loads(row.ext) if row.ext else {}
+                    ext["dormant_passport_freeze"] = {
+                        "status": "failed",
+                        "at": now.isoformat(),
+                        "source": source,
+                        "error": str(error)[:256],
+                    }
+                    row.ext = json.dumps(ext, ensure_ascii=False)
+                session.add(
+                    DormantCheckAudit(
+                        run_id=request_id or f"passport-freeze-{uuid.uuid4()}",
+                        bot_id=bot_id,
+                        owner_id=owner_id,
+                        check_result="error",
+                        action_taken="recycled",
+                        days_inactive=None,
+                        source=source,
+                        error_msg=f"PASSPORT_FREEZE_FAILED: {error}"[:512],
+                        dry_run=0,
+                        gmt_create=now,
+                    )
+                )
+        except Exception:
+            logger.exception(
+                "[RecycleBotService._record_passport_freeze_failure] "
+                "failed to persist freeze marker bot_id=%s owner_id=%s",
+                bot_id,
+                owner_id,
+            )
 
     def ensure_supported(self, bot: dict) -> None:
         """Reject Bot kinds outside the dormant lifecycle boundary."""
