@@ -16,6 +16,8 @@ from agentclaw.community.core.service_bot.services.publish_flow.tasks import (
     PublishRestartHandler,
     PublishRestartPollHandler,
     PublishVerifyFlowHandler,
+    RESTART_TASK,
+    enqueue_restart,
 )
 
 
@@ -341,9 +343,10 @@ class _FakeRestartFlow:
     def has_unreconciled_restart(self, publish_id, stage):
         return self._unreconciled
 
-    async def execute_restart(self, *, publish_id, stage, operator, in_place=False):
+    async def execute_restart(self, *, publish_id, stage, operator, in_place=False, trigger_source=None):
         self.calls.append("execute_restart")
         self.in_place = in_place
+        self.trigger_source = trigger_source
         if not self._restart_succeeds:
             return {"success": False, "message": "restart boom"}
         return {"success": True, "message": "Restart submitted", "stage": stage}
@@ -407,6 +410,21 @@ def test_restart_task_preserves_in_place_mode(mode):
         payload["in_place"] = mode
     assert isinstance(restart.handle(payload), Complete)
     assert flow.in_place is (mode is True)
+
+
+@pytest.mark.parametrize("trigger_source", [None, "bot_self_heal"])
+def test_restart_source_survives_queue_delivery(trigger_source):
+    flow = _FakeRestartFlow()
+    restart, _poll, queue = _restart_handlers(flow)
+    enqueue_restart(queue, publish_id=1, stage="online", operator="op", trigger_source=trigger_source)
+    task_type, payload = queue.enqueue.call_args.args
+    assert task_type == RESTART_TASK
+    if trigger_source is None:
+        assert "trigger_source" not in payload
+    else:
+        assert payload["trigger_source"] == trigger_source
+    assert isinstance(restart.handle(payload), Complete)
+    assert flow.trigger_source == trigger_source
 
 
 def test_restart_redelivery_enqueues_poll_without_reissuing():
