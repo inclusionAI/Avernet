@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from agentclaw.community.adapters.http.openapi_v1.bots import precheck
+from agentclaw.community.core.service_bot.services import publish_precheck as precheck
 from agentclaw.community.core.service_bot.services import publish_ignore_service as service
 from agentclaw.community.kernel.publish_ignore import PublishIgnoreError
 

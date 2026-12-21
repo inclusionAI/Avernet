@@ -72,7 +72,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.core.services.engine_config import (
     engine_config_coords_from_bot,
 )
-from . import precheck
+from agentclaw.community.core.service_bot.services import publish_precheck as precheck
 from .startup_script_support import (
     _startup_script_payload,
     _startup_script_target,
