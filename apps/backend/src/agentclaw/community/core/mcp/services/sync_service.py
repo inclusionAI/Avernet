@@ -43,6 +43,9 @@ from agentclaw.community.core.mcp.services.passport_scope_sync import (
 )
 from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
+from agentclaw.community.core.devices.services.mcp_device_payload import (
+    format_safe_mcp_error_digest,
+)
 from agentclaw.community.core.repository.protocols.bot import UserMCPConfigRepository
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
 from agentclaw.community.plugin_api.passport import PassportPlugin
@@ -347,7 +350,7 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 raise
             logger.warning(
                 "[MCPSyncService] failed to prepare MCP detail batch: bot_id=%s, error=%s",
-                _bot, type(exc).__name__,
+                _bot, format_safe_mcp_error_digest(exc),
             )
             return failed("Bot or device could not be resolved before MCP projection")
 
@@ -738,7 +741,10 @@ class MCPSyncService(MCPSyncServiceProtocol):
                         item["conflict_context"] = exc.conflict_context.to_dict()
                     return item
                 except Exception as e:
-                    logger.error("[MCPSyncService] 同步到 bot=%s 异常: %s", bot_id, type(e).__name__)
+                    logger.error(
+                        "[MCPSyncService] 同步到 bot=%s 异常: %s",
+                        bot_id, format_safe_mcp_error_digest(e),
+                    )
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))

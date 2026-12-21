@@ -16,7 +16,10 @@ from agentclaw.community.plugin_api.http_client import (
 )
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
+    McpDeliveryReasonError,
     convert_to_device_format,
+    format_safe_mcp_error_digest,
+    http_status_safe_reason,
     is_already_exists_error,
 )
 
@@ -76,8 +79,14 @@ def _request_with_transient_retry(
             response = request()
         except HttpClientRequestError as error:
             if delay_seconds is None:
-                raise Exception(
-                    f"{operation} MCP failed after {attempt} attempts: {type(error).__name__}"
+                safe_reason = (
+                    "TIMEOUT"
+                    if "timeout" in type(error).__name__.lower()
+                    else "NETWORK_ERROR"
+                )
+                raise McpDeliveryReasonError(
+                    safe_reason,
+                    f"{operation} MCP failed after {attempt} attempts: {type(error).__name__}",
                 ) from None
             error_detail = f"request_error={type(error).__name__}"
         else:
@@ -94,7 +103,10 @@ def _request_with_transient_retry(
                 else f"HTTP_{response.status_code}"
             )
             if delay_seconds is None:
-                raise Exception(f"{operation} MCP failed after {attempt} attempts: {reason}")
+                raise McpDeliveryReasonError(
+                    reason,
+                    f"{operation} MCP failed after {attempt} attempts: {reason}",
+                )
             error_detail = f"reason={reason}"
 
         logger.warning(
@@ -221,11 +233,22 @@ def push_single_mcp(
         return True
 
     except HttpClientRequestError as e:
-        logger.error("[mcp_transport] Failed to sync single MCP: %s", type(e).__name__)
+        # Log only the credential-safe digest (never raw exception text, which
+        # may carry sensitive URLs or auth material), and raise a typed reason.
+        logger.error(
+            "[mcp_transport] Failed to sync single MCP: %s",
+            format_safe_mcp_error_digest(e),
+        )
+        safe_reason = (
+            "TIMEOUT" if "timeout" in type(e).__name__.lower() else "NETWORK_ERROR"
+        )
         sc = mcp_data.get("server_code") or mcp_data.get("serverCode")
-        raise Exception(f"Network error syncing {sc}") from None
+        raise McpDeliveryReasonError(safe_reason, f"Network error syncing {sc}") from None
     except Exception as e:
-        logger.error("[mcp_transport] Unexpected error during sync single: %s", type(e).__name__)
+        logger.error(
+            "[mcp_transport] Unexpected error during sync single: %s",
+            format_safe_mcp_error_digest(e),
+        )
         raise
 
 
@@ -256,7 +279,10 @@ def _create_mcp(transport: Any, config: DeviceMCPConfig):
     error = Exception(f"Create failed: {response.status_code}, {response.text}")
     if is_already_exists_error(error):
         raise Exception(f"Create failed: {response.status_code}, MCP server already exists")
-    raise Exception(f"Create failed: {response.status_code}")
+    raise McpDeliveryReasonError(
+        http_status_safe_reason(response.status_code),
+        f"Create failed: {response.status_code}",
+    )
 
 
 def _update_mcp(transport: Any, config: DeviceMCPConfig):
@@ -269,7 +295,10 @@ def _update_mcp(transport: Any, config: DeviceMCPConfig):
     )
     if response.status_code in [200, 201]:
         return
-    raise Exception(f"Update failed: {response.status_code}")
+    raise McpDeliveryReasonError(
+        http_status_safe_reason(response.status_code),
+        f"Update failed: {response.status_code}",
+    )
 
 
 def _delete_mcp(transport: Any, server_code: str):
