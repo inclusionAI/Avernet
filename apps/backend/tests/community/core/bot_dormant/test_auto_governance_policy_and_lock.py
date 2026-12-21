@@ -158,14 +158,15 @@ async def test_scan_passes_n_times_1440_and_env_and_preserves_singleton_defaults
 
 
 @pytest.mark.unit
-def test_whitelist_matches_owner_id_not_entity_id():
-    """D.2: DormantWhitelist matches (bot_id, owner_id), NOT (bot_id, entity_id)."""
+def test_whitelist_matches_both_entity_id_and_owner_id():
+    """DormantWhitelist protects both entity_id (post-handoff) and legacy owner_id entries."""
     _, factory = _make_db()
     with factory() as s:
-        _seed_bot(s, bot_id="b_keep", owner_id="owner_real", entity_id="111", days_old=40)
-        _seed_bot(s, bot_id="b_skip", owner_id="owner_wl", entity_id="222", days_old=40)
-        s.add(DormantWhitelist(bot_id="b_keep", owner_id="111"))
-        s.add(DormantWhitelist(bot_id="b_skip", owner_id="owner_wl"))
+        _seed_bot(s, bot_id="b_entity_wl", owner_id="owner_new", entity_id="111", days_old=40)
+        _seed_bot(s, bot_id="b_owner_wl", owner_id="owner_wl", entity_id="222", days_old=40)
+        _seed_bot(s, bot_id="b_keep", owner_id="owner_other", entity_id="333", days_old=40)
+        s.add(DormantWhitelist(bot_id="b_entity_wl", owner_id="111"))
+        s.add(DormantWhitelist(bot_id="b_owner_wl", owner_id="owner_wl"))
         s.commit()
 
         candidates = filter_candidates(s, 14, env=get_current_env())

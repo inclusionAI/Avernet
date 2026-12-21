@@ -91,15 +91,20 @@ def filter_candidates(session: Session, N: int, env: str) -> list[Candidate]:
     ]
 
     # Stage 2b: Subtract whitelist.
-    # Key by (bot_id, owner_id) — bot_id='default' is per-owner, single-key
-    # set would white-list all owners' default bots in one shot.
+    # WhitelistService.batch_add() stores the Bot's stable entity_id in
+    # DormantWhitelist.owner_id (and falls back to raw owner_id for offline
+    # imports before Bot creation). Match either locator so both entity-
+    # addressed entries (including after ownership handoff) and legacy
+    # owner_id entries remain protected without widening bot_id='default'
+    # across unrelated owners.
     whitelist: set[tuple[str, str]] = {
         (r.bot_id, r.owner_id) for r in session.query(DormantWhitelist).all()
     }
     rows = [
         r
         for r in rows
-        if (r.bot_id, r.owner_id) not in whitelist
+        if (r.bot_id, r.entity_id) not in whitelist
+        and (r.bot_id, r.owner_id) not in whitelist
     ]
 
     # ac_bots can contain multiple active rows for the same logical personal
