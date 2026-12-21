@@ -108,7 +108,7 @@ async fn reserved_bot_policy_name_refuses_the_migration_and_keeps_the_old_shape(
 
     assert!(
         run_sqlite_migrations(&db).await.is_err(),
-        "a pre-existing bot_policy profile must refuse migration 050"
+        "a pre-existing bot_policy profile must refuse migration 051"
     );
     assert!(!has_version(&db, BOT_POLICY_PROFILE_VERSION).await?);
     assert_eq!(

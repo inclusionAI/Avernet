@@ -397,9 +397,9 @@ swap itself needs no data backfill; the separate initialization of missing
 **The MySQL ALTER must run in a write-stop window.** It swaps the unique key
 in one atomic `ALTER TABLE`; do not run it while older writers still insert
 profiles. `bcs-admin migrate --apply` guards the version: it executes the ALTER
-only when the live table has the complete pre-053 shape (4-column unique key,
+only when the live table has the complete pre-054 shape (4-column unique key,
 no `bot_policy_slot`), records the version without replaying DDL when the
-complete post-053 shape is already present, and refuses a half-applied shape or
+complete post-054 shape is already present, and refuses a half-applied shape or
 a reserved-name conflict. A version already recorded goes through the ordinary
 checksum validation.
 
@@ -417,15 +417,15 @@ WHERE table_schema=DATABASE() AND table_name='permission_profiles'
 ```
 
 The second query must return exactly `bot_id`, `env`, `is_default`, `status`
-(all `non_unique=0`) for a pre-053 table, or the same four plus
+(all `non_unique=0`) for a pre-054 table, or the same four plus
 `bot_policy_slot` for a completed table. Anything else is a half-applied shape:
 do not import the ALTER; reconcile the index manually and record the version
 with the file checksum.
 
-SQLite startup applies 050 automatically after 049. The migration body runs in
+SQLite startup applies 051 automatically after 050. The migration body runs in
 one transaction: a guard `SELECT` rejects a pre-existing reserved-name row
 before the `DROP INDEX`/`CREATE UNIQUE INDEX` pair, and a failed body leaves
-the old index and all rows in place with no version-50 history record. If the
+the old index and all rows in place with no version-51 history record. If the
 body completes but the version row is not written, retrying the same index swap
 converges. Historical migration bodies and checksums are frozen; only the new
 version is registered.
@@ -437,7 +437,7 @@ Real MySQL/OceanBase evidence is required before claiming the chain applies.
 
 ### Initializing missing `bot_policy` rows
 
-Migration 050/053 only makes room for the dedicated profile; it does not create
+Migrations 051/054 only make room for the dedicated profile; they do not create
 policy rows. Existing Bots get their missing row from the maintenance backfill
 (MySQL write-stop window) or the SQLite startup helper, both of which use the
 same store implementation:

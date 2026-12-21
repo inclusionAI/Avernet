@@ -83,7 +83,8 @@ pub(super) async fn needs_ddl(db: &dyn DbPlugin) -> Result<bool> {
 async fn index_shape(db: &dyn DbPlugin) -> Result<IndexShape> {
     let rows = db
         .query(DbStatement::new(
-            "SELECT index_name, non_unique, seq_in_index, column_name \
+            "SELECT index_name AS index_name, non_unique AS non_unique, \
+                    seq_in_index AS seq_in_index, column_name AS column_name \
              FROM information_schema.statistics \
              WHERE table_schema=DATABASE() AND table_name='permission_profiles' \
                AND index_name='uk_profile_bot_env_default' ORDER BY seq_in_index",

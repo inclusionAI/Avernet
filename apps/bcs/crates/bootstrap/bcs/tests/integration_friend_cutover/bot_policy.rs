@@ -547,7 +547,9 @@ async fn send_session_message(
     session_id: &str,
     message: &str,
 ) -> reqwest::StatusCode {
-    http.post(format!("http://{addr}/sessions/{session_id}/chat"))
+    http.post(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway session IDs
+        "http://{addr}/sessions/{session_id}/chat"
+    ))
         .bearer_auth(token)
         .json(&json!({"message": message}))
         .send()
@@ -563,7 +565,7 @@ async fn add_session_participant(
     session_id: &str,
     bot_uuid: &str,
 ) -> reqwest::StatusCode {
-    http.post(format!(
+    http.post(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway session IDs
         "http://{addr}/openapi/v1/collaboration/sessions/{session_id}/participants"
     ))
     .header("x-avernet-principal", principal_header(owner))
@@ -1063,7 +1065,7 @@ async fn ordinary_flows_never_read_the_policy() {
     // reading zero policy rows.
     let mut b_ws = helpers::MockBot::reconnect(addr, &b_token).await;
     let started = http
-        .post(format!(
+        .post(format!( // codeql[rust/cleartext-transmission] test-only loopback URL with throwaway session IDs
             "http://{addr}/sessions/{session_id}/state-machine-runs"
         ))
         .bearer_auth(&a_token)
