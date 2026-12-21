@@ -666,3 +666,60 @@ class TestConstructor:
         repo = OrmPublishRepository(database=mock_database)
 
         assert repo._database is mock_database
+
+
+# ==================== list_non_terminal ====================
+
+
+class TestListNonTerminal:
+    """The waiting-publish sweeper's page query (env-wide, keyset by id)."""
+
+    class _Column:
+        """Stand-in for a SQLAlchemy column: eager ``>`` plus ``.asc()``."""
+
+        def __gt__(self, other: object) -> bool:
+            return True
+
+        def asc(self) -> "TestListNonTerminal._Column":
+            return self
+
+    @staticmethod
+    def _patch_model():
+        """Replace PublishModel with a stand-in whose columns accept ``>``.
+
+        The autouse fixture patches the class with a MagicMock, and
+        ``MagicMock > int`` raises; only ``id`` is used eagerly.
+        """
+        return patch(
+            "secbaas.community.core.repository.publish._orm_repository.PublishModel"
+        )
+
+    def test_returns_records_from_the_query_chain(self, repo, mock_session):
+        model_a, _ = _make_mock_publish_model(id_val=5, status="ACTIVE")
+        model_b, _ = _make_mock_publish_model(id_val=6, status="PENDING")
+        chain = mock_session.query.return_value.filter.return_value
+        chain.order_by.return_value.limit.return_value.all.return_value = [
+            model_a,
+            model_b,
+        ]
+
+        with self._patch_model() as publish_model:
+            publish_model.id = self._Column()
+            result = repo.list_non_terminal(env="dev", after_id=4, limit=50)
+
+        assert [r.id for r in result] == [5, 6]
+        model_a.to_record.assert_called_once()
+        model_b.to_record.assert_called_once()
+        chain.order_by.return_value.limit.assert_called_once_with(50)
+
+    def test_empty_page(self, repo, mock_session):
+        chain = mock_session.query.return_value.filter.return_value
+        chain.order_by.return_value.limit.return_value.all.return_value = []
+
+        with self._patch_model() as publish_model:
+            publish_model.id = self._Column()
+            assert repo.list_non_terminal(env="dev") == []
+
+    def test_non_positive_limit_short_circuits(self, repo, mock_session):
+        assert repo.list_non_terminal(env="dev", limit=0) == []
+        mock_session.query.assert_not_called()
