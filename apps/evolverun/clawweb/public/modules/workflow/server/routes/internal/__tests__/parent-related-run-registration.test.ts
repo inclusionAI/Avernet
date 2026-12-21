@@ -252,3 +252,23 @@ it('keeps the persisted single-subworkflow invocation immutable', async () => {
   const persisted = JSON.parse((await f.repo.findFullByFlowId('parent'))!.state_json!).subworkflowFanouts.call;
   expect(persisted.invocation).toEqual(current.invocation);
 });
+
+it('rejects an independent launch reconciling over a child-registered flow id', async () => {
+  // The child registers with empty engine-reported lineage (both lineage fields
+  // omitted), leaving parent_flow_id/root_flow_id null while flow_run_links owns
+  // the association. A later registration of the same flow id and workflow id
+  // without parent_relation must answer 409, never reconcile the child row as
+  // if the independent workflow had registered successfully.
+  const f = await fixture();
+  expect((await f.post()).status).toBe(201);
+  expect(f.links()).toEqual([expectedLink]);
+  const { parent_relation: _relation, ...independentChild } = f.body;
+  expect((await f.post(independentChild)).status).toBe(409);
+  expect(f.child()).toMatchObject({ flow_id: 'native-child' });
+  expect(f.links()).toEqual([expectedLink]);
+  // The same independent root run still replays to 200: ordinary at-least-once
+  // retries of a run without a child association keep reconciling.
+  const parentReplay = { flow_id: 'parent', workflow_id: 'parent-wf', status: 'running' };
+  expect((await f.post(parentReplay)).status).toBe(200);
+  expect((await f.post(parentReplay)).status).toBe(200);
+});

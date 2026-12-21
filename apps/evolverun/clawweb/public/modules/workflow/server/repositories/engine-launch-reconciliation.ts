@@ -22,10 +22,20 @@ export type EngineLaunchOutcome =
  * change; there is no separate persisted-identity migration to backfill. An
  * origin drift is a diagnostic, not part of the verdict: launch evidence is
  * still captured only by the first INSERT and can never be rewritten by a
- * replay. */
+ * replay.
+ *
+ * Lineage columns are engine-reported metadata only: a child registered via
+ * parent_relation can hold null parent_flow_id/root_flow_id while the
+ * authority for the relationship lives in flow_run_links. The caller's
+ * `registeredAsChild` probe must reject an independent launch that would
+ * reconcile over a flow id owned by a child registration — the reconciled row
+ * would answer the caller's independent launch with the child run. A read
+ * that cannot observe the link table state is uncertain, exactly like an
+ * unobservable row read-back: retryable, never a verdict. */
 export async function reconcileEngineLaunch(
   run: FlowRunInsert,
   readBack: (flowId: string) => Promise<FlowRunRow | null>,
+  registeredAsChild: (flowId: string) => Promise<boolean>,
 ): Promise<EngineLaunchOutcome> {
   // One full-row read-back now serves both the replay verdict and the route's
   // response payload, instead of a six-column verdict SELECT followed by the
@@ -45,6 +55,18 @@ export async function reconcileEngineLaunch(
   const lineage = normalizeFlowRunLineage(run);
   if (row.workflow_id !== run.workflowId || row.parent_flow_id !== lineage.parent_flow_id
     || row.root_flow_id !== lineage.root_flow_id) return { status: 'conflict' };
+  let childOwned: boolean;
+  try {
+    childOwned = await registeredAsChild(run.flowId);
+  } catch (error) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn(`[db] FlowRunRepository.insertEngineLaunch child-association read failed: flow_id=${run.flowId} ${msg}`);
+    return { status: 'readback-unavailable' };
+  }
+  // The flow_runs duplicate proves some row exists; a durable child link
+  // proves this flow id is owned by a child registration, so an independent
+  // launch can never reconcile over it.
+  if (childOwned) return { status: 'conflict' };
   if (row.origin_bot_id !== (run.originBotId ?? null) || row.origin_session_id !== (run.originSessionId ?? null)
     || row.origin_session_key !== (run.originSessionKey ?? null)) {
     // Expected after updateSessionInfo rewrote the routing columns: reconcile
