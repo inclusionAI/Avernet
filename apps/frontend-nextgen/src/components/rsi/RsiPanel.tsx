@@ -30,7 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const field = 'w-full rounded-md border border-input bg-background p-2 text-sm';
 // Radix reserves the empty string, and whitespace alone is not a valid binding ID or catalog reference.
 const EMPTY_SELECTION = ' ';
-const nativeStrategies = new Set(['clawevolve/bot-evolution@2.1.1', 'clawevolve/bot-evolution@2.1.2']);
+const nativeProfile = 'clawevolve-delegate@1';
 const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 function RsiPanelBody({ scope }: { scope: RsiScope }) {
@@ -44,7 +44,8 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
   const [chosenEvaluator, setChosenEvaluator] = useState('');
   const [meetingBudget, setMeetingBudget] = useState('');
   const [goal, setGoal] = useState('');
-  const native = nativeStrategies.has(chosenStrategy);
+  const chosen = strategies.find((item) => `${item.id}@${item.version}` === chosenStrategy);
+  const native = chosen?.conformance === 'native';
   const meeting = !native && chosenEvaluator.startsWith('examples/meeting-ifeval@');
   const validMeeting = chosenStrategy.startsWith('examples/meeting-llm@') && Number.isFinite(Number(meetingBudget)) && Number(meetingBudget) > 0;
   const [bindingId, setBindingId] = useState('');
@@ -275,12 +276,12 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             </Button>
             <Button
               variant="outline"
-              disabled={!loaded || busy || dirty || Boolean(pending) || !chosenStrategy || (native ? !goal.trim() : !chosenEvaluator || (meeting && !validMeeting))}
+              disabled={!loaded || busy || dirty || Boolean(pending) || !chosenStrategy || (native ? !chosen.enabled || !goal.trim() : !chosenEvaluator || (meeting && !validMeeting))}
               onClick={() => {
                 if (!document) return;
                 setDraft(pretty([...document.bindings, native ? {
                   id: `manual-${Date.now()}`, strategy: chosenStrategy, evaluator: 'clawevolve/native-bench@1.0.0',
-                  allowed_genes: ['persona/SOUL.md'], verification_profile: 'clawevolve-delegate@1',
+                  allowed_genes: ['persona/SOUL.md'], verification_profile: nativeProfile,
                   params: { goal: goal.trim(), max_rounds: 1 },
                   budget: { max_wall_clock_s: 10800, max_usd: 0 },
                 } : {
@@ -322,7 +323,7 @@ function RsiPanelBody({ scope }: { scope: RsiScope }) {
             onChange={setRunParams}
             disabled={busy || Boolean(pending)}
           />
-          {document?.bindings.some((item) => item.id === bindingId && nativeStrategies.has(item.strategy)) && (
+          {activeBinding?.verification_profile === nativeProfile && (
             <p className="text-sm">此绑定会直接修改目标测试 Bot，原生评测通过后立即保留。</p>
           )}
           <Button disabled={!loaded || busy || (!pending && (!bindingId || dirty))} onClick={() => void act(submit)}>

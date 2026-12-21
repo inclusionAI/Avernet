@@ -30,16 +30,7 @@ async def execute(job):
         manifest = StrategyImageManifest.model_validate_json(
             Path(os.environ["EVOLUTION_STRATEGY_MANIFEST"]).read_bytes()
         )
-        if (
-            job["stage"] != "strategy"
-            or manifest.ref != job["ref"]
-            or manifest.ref
-            not in (
-                "clawevolve/bot-evolution@2.1.1",
-                "clawevolve/bot-evolution@2.1.2",
-            )
-            or manifest.needs
-        ):
+        if job["stage"] != "strategy" or manifest.ref != job["ref"] or manifest.needs:
             raise ValueError("unsupported delegated assignment")
         ctx = build_context(
             parent=StaticRevision(id=job["run_id"], seq="1", files={}),
