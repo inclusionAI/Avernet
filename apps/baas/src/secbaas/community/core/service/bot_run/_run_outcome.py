@@ -128,8 +128,10 @@ class StreamRunOutcomeTracker:
         self.error_chunk: StreamChunk | None = None
         self.rate_limit_chunk: StreamChunk | None = None
         self.aborted_chunk: StreamChunk | None = None
+        self.chunk_count: int = 0
 
     def observe(self, chunk: StreamChunk) -> None:
+        self.chunk_count += 1
         if chunk.type == "aborted":
             self.aborted_chunk = chunk
         elif chunk.type == "rate_limit":
