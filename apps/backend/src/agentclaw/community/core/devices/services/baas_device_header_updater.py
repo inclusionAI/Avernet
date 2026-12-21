@@ -10,6 +10,9 @@ from agentclaw.community.core.devices.errors import (
     safe_baas_error_code,
 )
 from agentclaw.community.core.devices.models import AllocatedDevice
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+)
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
 )
@@ -158,6 +161,15 @@ class BaasDeviceHeaderUpdater:
                 f"updated_count={len(updated_devices)}"
             )
             return updated_devices
+        except BaasBotNotFoundError:
+            # The BaaS logical Bot is gone (released/expired/unpublished).
+            # Let the typed contract pass through so callers can treat it as
+            # a non-retryable skip instead of a generic header-update failure.
+            logger.info(
+                f"[BaasDeviceHeaderUpdater.update] BaaS bot not found: "
+                f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}"
+            )
+            raise
         except Exception as e:
             # The bot-level batch summary is already logged once (as ERROR) by
             # _update_bot_devices. For non-batch failures (single-device mode

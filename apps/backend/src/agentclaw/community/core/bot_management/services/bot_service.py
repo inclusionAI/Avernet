@@ -22,6 +22,9 @@ from agentclaw.community.core.bot_management.passport_lifecycle import (
     PASSPORT_RUNTIME_STATUSES,
     skipped_passport_target,
 )
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+)
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
@@ -6596,11 +6599,28 @@ class BotService(BotServiceProtocol):
                     f"[bot_service.refresh_passport_token] Routing to personal bot: "
                     f"bot_id={bot_id}, user_id={user_id}"
                 )
-                personal_result = self._hot_update_by_device_binding(
-                    bot_id=bot_id, user_id=user_id, token=new_token,
-                    binding_id=bot.get("binding_id"), agent_code=agent_code,
-                    passport_target=bot,
-                )
+                try:
+                    personal_result = self._hot_update_by_device_binding(
+                        bot_id=bot_id, user_id=user_id, token=new_token,
+                        binding_id=bot.get("binding_id"), agent_code=agent_code,
+                        passport_target=bot,
+                    )
+                except BaasBotNotFoundError:
+                    # The personal bot's BaaS logical Bot is gone; the target
+                    # can never be hot-updated again. Treat it as an inactive
+                    # target instead of failing the whole token refresh.
+                    logger.warning(
+                        f"[bot_service.refresh_passport_token] Personal bot BaaS bot deleted; "
+                        f"skip hot-update: bot_id={bot_id}, user_id={user_id}, "
+                        f"binding_id={bot.get('binding_id')}"
+                    )
+                    personal_result = skipped_passport_target(
+                        bot_id=bot_id, user_id=user_id,
+                        binding_id=bot.get("binding_id"),
+                        bot_status=bot.get("status", "UNKNOWN"),
+                        binding_status="not_checked",
+                        reason="personal baas bot deleted",
+                    )
                 if personal_result.get("skipped"):
                     return {"token_prefix": token_prefix, **personal_result}
                 devices = personal_result.get("devices", [])
@@ -6786,6 +6806,15 @@ class BotService(BotServiceProtocol):
                         "device_count": draft_result.get("device_count", len(devices)),
                         "devices": devices,
                     })
+            except BaasBotNotFoundError:
+                # The draft binding's BaaS logical Bot is gone; the target can
+                # never be hot-updated again, so this is a skip, not a failure
+                # that should block the whole token refresh.
+                logger.warning(
+                    f"[_hot_update_service_bot_passport_token] Draft binding BaaS bot deleted; "
+                    f"skip hot-update: bot_id={bot_id}, user_id={user_id}, binding_id={draft_binding_id}"
+                )
+                skipped_targets += 1
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Draft binding update failed: "
@@ -6854,6 +6883,14 @@ class BotService(BotServiceProtocol):
                         "device_count": len(devices),
                         "devices": devices,
                     })
+            except BaasBotNotFoundError:
+                # Same non-retryable state as the draft branch: the published
+                # binding's BaaS logical Bot is gone.
+                logger.warning(
+                    f"[_hot_update_service_bot_passport_token] {binding_key} binding BaaS bot deleted; "
+                    f"skip hot-update: bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}"
+                )
+                skipped_targets += 1
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
@@ -6914,6 +6951,18 @@ class BotService(BotServiceProtocol):
                                 skipped_targets += 1
                             else:
                                 updated_bindings.append(caller_result)
+                        except BaasBotNotFoundError:
+                            # The caller binding's BaaS logical Bot is gone
+                            # (e.g. deleted on the BaaS side while the local
+                            # binding record is still ACTIVE). One permanently
+                            # dead target must not fail the whole refresh or
+                            # the other callers' token rollout.
+                            logger.warning(
+                                f"[_hot_update_service_bot_passport_token] Caller binding BaaS bot deleted; "
+                                f"skip hot-update: bot_id={bot_id}, user_id={user_id}, "
+                                f"binding_id={binding.id}, device_id={binding.device_id}"
+                            )
+                            skipped_targets += 1
                         except Exception as e:
                             logger.warning(
                                 f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
