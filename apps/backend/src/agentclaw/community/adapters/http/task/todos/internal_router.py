@@ -42,11 +42,15 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.template_capability
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router import (
     router as public_template_router,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.user_action_event_router import (
+    router as public_user_action_event_router,
+)
 from agentclaw.community.core.gateway_principal import (
     GatewayUser,
     UserPrincipal,
     VerifiedCaller,
 )
+
 _PUBLIC_PREFIX = "/openapi/v1/collaboration/tasks"
 _PUBLIC_CALLER_STATE_ATTR = "avernet_public_caller"
 _AGENT_PRINCIPAL_READ_PATHS = frozenset(
@@ -196,6 +200,7 @@ for _public_router in (
     public_auto_import_agent_router,
     public_todo_router,
     public_todo_state_sync_router,
+    public_user_action_event_router,
 ):
     _add_router(router, _public_router)
 
