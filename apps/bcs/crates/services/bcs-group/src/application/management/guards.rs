@@ -250,19 +250,51 @@ impl GroupManagement {
         &self,
         bot_ids: &[String],
     ) -> Result<(), GroupUseCaseError> {
-        if bot_ids.is_empty() {
+        // The participant row predates the actor-kind discriminator and may
+        // deserialize a Human as Bot. Resolve the registry actor kind before
+        // consulting bot_policy so legacy Human members keep the existing
+        // publish exemption; absent registry rows likewise remain outside the
+        // Bot admission set.
+        let mut physical_bots = Vec::new();
+        let mut legacy_human_present = false;
+        for bot_id in bot_ids {
+            if let Some(actor) = self.registry.try_get(bot_id).await? {
+                match actor.actor_kind {
+                    ActorKind::Bot => {
+                        physical_bots.push((bot_id.clone(), actor.capabilities.name.clone()));
+                    }
+                    ActorKind::Human => legacy_human_present = true,
+                }
+            }
+        }
+        if physical_bots.is_empty() {
             return Ok(());
         }
         let policy = self.bot_policy.as_ref().ok_or_else(|| {
             ServiceError::InternalError("public group policy unavailable".into())
         })?;
-        let denied = policy.blocking(bot_ids).await?;
+        let physical_bot_ids = physical_bots
+            .iter()
+            .map(|(id, _)| id.clone())
+            .collect::<Vec<_>>();
+        let denied = policy.blocking(&physical_bot_ids).await?;
         if denied.is_empty() {
             Ok(())
         } else {
             Err(GroupUseCaseError::Service(
                 ServiceError::ExistNonPublicBots {
-                    bots: denied.into_iter().map(|id| (id, None)).collect(),
+                    bots: denied
+                        .into_iter()
+                        .map(|id| {
+                            let name = legacy_human_present.then(|| {
+                                physical_bots
+                                    .iter()
+                                    .find(|(candidate, _)| candidate == &id)
+                                    .and_then(|(_, name)| name.clone())
+                            }).flatten();
+                            (id, name)
+                        })
+                        .collect(),
                 },
             ))
         }
