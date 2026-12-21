@@ -241,8 +241,10 @@ export function PublishProgressModal({
   const isTerminal = !!progressStatus && TERMINAL_STATUSES.has(progressStatus);
   const endAt = isTerminal ? formatTime(timeline?.gmt_modified) : null;
   // The rollback button is shown for 正式运行 (internal_status === SUCCESS, BaaS
-  // progress SUCCESS) or 灰度在线失败 (internal_status === FAILED, BaaS progress
-  // FAILED). 试运行/部署中 never surfaces it.
+  // progress SUCCESS) or FAILED terminal (internal_status === FAILED, BaaS progress
+  // FAILED — covers 灰度在线失败 and 成功发布后重启失败; both are gated server-side
+  // by can_rollback's source_status + predecessor-pairing checks). 试运行/部署中
+  // never surfaces it.
   // - 成功回滚:露出后由后端 can_rollback 决定 enabled/disabled(false → disabled +
   //   tooltip,因为成功态只有"无前驱"等条件性拒绝,用户应看到为何不可)。
   // - 失败回滚:只有后端 can_rollback===true 才露;false 不露(verify 环境失败也落
