@@ -2,8 +2,8 @@
 
 | | |
 | --- | --- |
-| 状态 | Design draft / pending review; documentation only, no implementation yet |
-| 范围 | 产品运行时（非代理模式）interactive 干预链路；不涉及 collaboration 代理模式、HTTP API 形状、信封 schema |
+| 状态 | **本地实现与隔离验证通过，未部署**；planner skill 契约已同步增强，见下方验证结论与已知边界 |
+| 范围 | 产品运行时（非代理模式）interactive 干预链路与 successor 持久化读端路由审计；不涉及 collaboration 代理模式、HTTP API 形状、信封 schema |
 | 关联 | [2026-12-13-context-collab-scoped-interaction](../2026-12-13-context-collab-scoped-interaction/spec.md)、planner skill `context-collab-replan`（skills 仓库） |
 
 ## 背景与意图
@@ -93,3 +93,11 @@
 | 承接 stage 行 + 事件 | `core/task/context_collab/l6_products/persistence/product_successor_writer.py` |
 | 派发消息渲染 | `core/task/context_collab/l5_methods/replanning_context.py` |
 | planner 契约与要求 | skills 仓库 `task-context-collab/context-collab-replan/SKILL.md`、`references/output-contract.md` |
+
+## 验证结论与已知边界
+
+以下均为**本地隔离验证**结论：未部署、未做线上切换，不声称任何环境可用性。
+
+- **回归结果（2026-12-21，分支 feat/todo-cascade-replan@5bafbef2da）**：`uv run pytest tests/community/core/task/context_collab tests/community/core/task/todos tests/community/repository/task/context_collab -q` 全绿 — 3563 passed（core 2361、todos 517、repository 685），0 failed。单一职责新增断言随各变更提交（级联修复器、render 形状、承接行字段/审计）。
+- **已知边界：planner 读端不含依赖边**。planner 侧的 replanning 读工具（replan_context）当前不向 planner 暴露 stage 的 `depends_on` 依赖边，planner 无法在输出前完整自查 D1 级联力度。因此 planner skill 的契约级联要求只是软约束，**级联合规实际以后端修复器（D2）为准**——这符合"后端兜底为权威防线"的设计意图，残余违规会被修复并记录 `CONTEXT_COLLAB` 日志。
+- **新增读端审计 `product_runtime.stage.carried`**：承接行不产生 dispatch 审计，改以私有 `product_runtime.stage.carried` 审计把前驱已验证路由绑定到新行，路由读取端按该审计还原承接 stage 的 SessionRoute；`successor_created` 事件同时带 `carried_stages` 名单（审计面变更见 `l6_products/persistence/RELATIONAL-STORAGE.md`）。

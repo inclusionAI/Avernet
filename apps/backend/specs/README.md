@@ -12,7 +12,7 @@ Use the [repository knowledge standard](../../../docs/agents/knowledge-standard.
 
 ## Existing change records
 
-- [2026-12-21-todo-cascade-replan](2026-12-21-todo-cascade-replan/spec.md): **Design draft / pending review; documentation only, no implementation yet**. Todo 干预级联重规划：DO_NOTHING stage 承接上一轮产物（仅总体 OPTIMIZE/RE_DO 时）、派发消息只含本 stage 调整不含反馈原文、后端按 DAG 依赖边做力度级联兜底修复（不拒绝）并记录日志，planner skill 契约同步增强。
+- [2026-12-21-todo-cascade-replan](2026-12-21-todo-cascade-replan/spec.md): **本地实现与隔离验证通过，未部署**。Todo 干预级联重规划：DO_NOTHING stage 承接上一轮产物（仅总体 OPTIMIZE/RE_DO 时）、派发消息只含本 stage 调整不含反馈原文、后端按 DAG 依赖边做力度级联兜底修复（不拒绝）并记录日志，planner skill 契约同步增强；known limitations 与验证结论见 spec 尾部（planner 读端未暴露 depends_on、`product_runtime.stage.carried` 审计）。
 - [2026-12-16-handoff-task-scenario](2026-12-16-handoff-task-scenario/spec.md): **本地实现与隔离验证通过，未部署**。值班任务的目标验收、受信 HandOff 准入、候选范围与首棒指定；见[技术设计](2026-12-16-handoff-task-scenario/plan.md)、[实施证据及未验证项](2026-12-16-handoff-task-scenario/evaluation.md)。
 - [2026-12-13-context-collab-scoped-interaction](2026-12-13-context-collab-scoped-interaction/spec.md): **Design draft / pending review; documentation only, no implementation or release**. Layered task/rollout/stage interaction for ProductProfileService with typed targets, scoped stop, atomic multi-head submission, v1 compatibility, Todo/frontend integration and skill planning boundaries; includes research and implementation/validation plans.
 - [2026-12-08-todo-platform-auto](2026-12-08-todo-platform-auto/spec.md): Todo 平台代理、持久待决策 Collet、助手模式预测和五分钟 G2 兜底；本地验证与部署前提见 [实施记录](2026-12-08-todo-platform-auto/implementation.md)。
