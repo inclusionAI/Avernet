@@ -128,16 +128,23 @@ class StreamRunOutcomeTracker:
         self.error_chunk: StreamChunk | None = None
         self.rate_limit_chunk: StreamChunk | None = None
         self.aborted_chunk: StreamChunk | None = None
+        self.chunk_count: int = 0
+        self.terminal: bool = False
 
     def observe(self, chunk: StreamChunk) -> None:
+        self.chunk_count += 1
         if chunk.type == "aborted":
             self.aborted_chunk = chunk
+            self.terminal = True
         elif chunk.type == "rate_limit":
             self.rate_limit_chunk = chunk
+            self.terminal = True
         elif chunk.type == "final":
             self.final_content = chunk.content
+            self.terminal = True
         elif chunk.type == "error":
             self.error_chunk = chunk
+            self.terminal = True
 
     def finalize(
         self,

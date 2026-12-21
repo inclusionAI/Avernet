@@ -12,9 +12,11 @@ from weakref import ReferenceType, ref
 from anyio import CancelScope
 
 from secbaas.community.api.sse import StreamChunk
+from secbaas.community.core.service.config import SystemConfigKey
 from secbaas.community.logger import get_logger
 
 if TYPE_CHECKING:
+    from secbaas.community.api.config_manage import SystemConfigManageService
     from secbaas.community.core.repository.bot_run import BotRunRepository
     from secbaas.community.core.service.distributed_lock import DistributedLockService
 
@@ -32,6 +34,79 @@ async def disconnect_current_stream() -> None:
     stream = current() if current else None
     if stream is not None and not stream.terminal:
         await stream.disconnect()
+
+
+def should_abort_on_disconnect(
+    system_config_service: SystemConfigManageService | None,
+    engine_type: str | None,
+) -> bool:
+    """Resolve per-engine direct-SSE disconnect auto-abort switch from system_config.
+
+    Lookup order:
+    ``bot_run.stream_disconnect_abort_enabled.{engine_type}`` -> ``.default``.
+    Defaults to True when unconfigured, invalid, or on read failure.
+    """
+    if system_config_service is None:
+        return True
+    keys: list[str] = []
+    normalized = (engine_type or "").strip()
+    if normalized:
+        keys.append(f"{SystemConfigKey.STREAM_DISCONNECT_ABORT_ENABLED}.{normalized}")
+    keys.append(f"{SystemConfigKey.STREAM_DISCONNECT_ABORT_ENABLED}.default")
+    for key in keys:
+        try:
+            config = system_config_service.get_config(key)
+        except Exception:
+            logger.warning(
+                "[stream_disconnect] failed to read disconnect abort config "
+                "key=%s, falling back",
+                key,
+                exc_info=True,
+            )
+            continue
+        if config is None:
+            continue
+        val = (config.conf_value or "").strip().lower()
+        if val == "true":
+            return True
+        if val == "false":
+            return False
+        if val:
+            logger.warning(
+                "[stream_disconnect] invalid disconnect abort config "
+                "key=%s value=%r, ignoring",
+                key,
+                config.conf_value,
+            )
+    return True
+
+
+def log_stream_cancelled(
+    *,
+    run_id: str,
+    session_id: str,
+    exc: BaseException,
+    direct: DirectStream | None,
+    chunk_count: int,
+    tracker_terminal: bool,
+    abort_on_disconnect: bool,
+) -> None:
+    started = direct.started if direct is not None else chunk_count > 0
+    terminal = direct.terminal if direct is not None else tracker_terminal
+    handled = direct.handled if direct is not None else False
+    logger.info(
+        "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+        "run_id=%s session_id=%s reason=%s started=%s terminal=%s "
+        "handled=%s chunks=%d abort_enabled=%s",
+        run_id,
+        session_id,
+        type(exc).__name__,
+        started,
+        terminal,
+        handled,
+        chunk_count,
+        abort_on_disconnect,
+    )
 
 
 class DirectStream:
@@ -97,17 +172,35 @@ async def abort_stream(
     async with _abort_guard(locks, run_id) as acquired:
         if not acquired:
             repo.update_error(run_id=run_id, error="stream abort lock timeout")
+            logger.info(
+                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+                "reason=lock_timeout",
+                run_id,
+            )
             return
         run = repo.get_by_run_id(run_id)
         if run is None or run.status != "RUNNING":
+            logger.info(
+                "[stream_disconnect.abort_stream] run_id=%s abort_sent=False "
+                "reason=not_running status=%s",
+                run_id,
+                run.status if run is not None else None,
+            )
             return
+        abort_sent = False
         try:
             async with asyncio.timeout(60):
                 await notify()
+            abort_sent = True
         except (Exception, asyncio.CancelledError):
             logger.warning("stream abort failed run_id=%s", run_id, exc_info=True)
         repo.update_aborted(run_id, "stream interrupted")
         repo.mark_abort_dispatched(run_id)
+        logger.info(
+            "[stream_disconnect.abort_stream] run_id=%s abort_sent=%s",
+            run_id,
+            abort_sent,
+        )
 
 
 async def finish_disconnect(cleanup: Callable[[], Awaitable[None]]) -> None:
