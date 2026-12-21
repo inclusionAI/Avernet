@@ -196,6 +196,22 @@ class BatchConfig:
     device_count: int
 
 
+_TERMINAL_PUBLISH_STATUSES: frozenset[str] = frozenset(
+    {
+        PublishStatus.SUCCESS.value,
+        PublishStatus.FAILED.value,
+        PublishStatus.REJECTED.value,
+        PublishStatus.REVOKED.value,
+    }
+)
+"""Statuses after which a publish can never execute again.
+
+Kept as an explicit set instead of a helper on the enum because the same
+literal list is what the repository filters on (``NOT IN ...``); the two must
+never drift.
+"""
+
+
 class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
     """Bot publish workflow orchestration service.
 
@@ -249,6 +265,401 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         self._template_service = template_service
         self._bot_service = bot_service
         self._device_service = device_service
+
+    # ====================================================================
+    # PUBLISH QUEUE (DESTROY accepted while another publish is in flight)
+    # ====================================================================
+    @staticmethod
+    def _is_auto_approved(publish_record: PublishRecord) -> bool:
+        """Whether this publish is meant to run without a human gate.
+
+        Only an auto-approved queued publish is released automatically. A queued
+        publish without ``auto_approve`` still requires its approval, so
+        releasing it from the sweeper would let scheduled work approve work
+        that an operator never approved; it stays PENDING and a later manual
+        approve succeeds instead of conflicting.
+        """
+        return bool((publish_record.extra_config or {}).get("auto_approve"))
+
+    def _blocking_publish(
+        self, publish_record: PublishRecord, tenant: str, env: str
+    ) -> PublishRecord | None:
+        """Return the publish this one is queued behind, while it is running.
+
+        ``extra_config["wait_for_publish_id"]`` is only ever written by
+        ``_create_publish_locked`` when a DESTROY is accepted during another
+        publish of the same Bot. ``None`` means "no queue, or the queue is
+        released" — both are permission to execute, so callers do not have to
+        distinguish them.
+        """
+        wait_for = (publish_record.extra_config or {}).get("wait_for_publish_id")
+        if not isinstance(wait_for, int):
+            return None
+        blocker = self._publish_repo.get_by_id(wait_for, tenant, env)
+        if blocker is None:
+            # The blocker was soft-deleted: nothing left to wait for. Releasing
+            # is the safe direction — the sweeper resolves genuinely stuck
+            # blockers, and a missing row is not one of them.
+            return None
+        if blocker.status in _TERMINAL_PUBLISH_STATUSES:
+            return None
+        return blocker
+
+    @staticmethod
+    def _queue_destroy_behind(active_publish: PublishRecord, age: timedelta) -> int:
+        """Accept — instead of refusing — a DESTROY during a running publish.
+
+        A delete must never be refused because another publish for the same Bot
+        is still running: the caller has no other way to remove the Bot, and
+        refusing leaves a sandbox nobody owns once the in-flight publish starts
+        it (observed on the simulator: DELETE → 409, release swallowed, CREATE
+        finished afterwards, sandbox alive forever). The DESTROY is created
+        normally and gated on this id instead.
+
+        Planning stays valid at creation time: CREATE device rows already exist
+        (create_bot materialises them) and SCALE_UP materialises its devices
+        during create_publish, so only device *status* moves while queued — and
+        every non-RELEASED status is terminal-eligible, while an already
+        released device destroys as an idempotent no-op.
+        """
+        logger.warning(
+            f"Queueing {PublishType.DESTROY.value} behind in-flight "
+            f"{active_publish.publish_type} publish {active_publish.id}: "
+            f"existing_type={active_publish.publish_type}, "
+            f"existing_id={active_publish.id}, "
+            f"age={age.total_seconds():.0f}s"
+        )
+        return active_publish.id
+
+    @staticmethod
+    def _mark_publish_queued(
+        extra_config: dict[str, Any],
+        queued_behind_publish_id: int | None,
+        bot_id: int,
+        publish_type: PublishType,
+    ) -> None:
+        """Record the queue in the config that is about to be inserted.
+
+        Service-layer key, not caller input: written here so it lands in the
+        same insert as the rest of the config, and read only by the execution
+        gate. An operator-supplied value is overwritten by this assignment on
+        the queueing path and by nothing else.
+        """
+        if queued_behind_publish_id is None:
+            return
+        extra_config["wait_for_publish_id"] = queued_behind_publish_id
+        logger.info(
+            f"Publish for bot_id={bot_id} type={publish_type.value} queued "
+            f"behind publish {queued_behind_publish_id}; it will not execute "
+            f"until that publish reaches a terminal status"
+        )
+
+    async def _hold_queued_publish(
+        self, publish_record: PublishRecord, tenant: str, env: str, origin: str
+    ) -> PublishResponse | None:
+        """Gate a queued publish, or stamp the status its release implies.
+
+        Returns the unchanged response while the blocker is still running: the
+        caller must not write a status then, because staying PENDING is what
+        lets the auto-approve loop re-check instead of burning the queue. Once
+        the blocker is terminal the queue is released and ``None`` lets the
+        caller proceed normally.
+        """
+        blocker = self._blocking_publish(publish_record, tenant, env)
+        if blocker is not None:
+            logger.info(
+                f"[{origin}] publish_id={publish_record.id} is queued behind "
+                f"publish {blocker.id} (type={blocker.publish_type}, "
+                f"status={blocker.status}); not executing yet"
+            )
+            return await self._refresh_publish_response(tenant, publish_record.id)
+        if (publish_record.extra_config or {}).get("wait_for_publish_id") is not None:
+            self._release_queue_marker(publish_record, tenant, env, origin)
+        return None
+
+    def _refuse_queued_execution(
+        self, publish_record: PublishRecord, tenant: str, env: str
+    ) -> DrainResult | None:
+        """Refuse to dispatch device work while the blocker still runs.
+
+        Defense in depth: ``_hold_queued_publish`` already gates the transition,
+        but a queued publish must never reach its batches even if it somehow
+        became ACTIVE. ``None`` means the publish may execute.
+        """
+        blocker = self._blocking_publish(publish_record, tenant, env)
+        if blocker is None:
+            return None
+        logger.warning(
+            f"[execute_stage] publish_id={publish_record.id} is queued behind "
+            f"publish {blocker.id} (type={blocker.publish_type}, "
+            f"status={blocker.status}); refusing to execute"
+        )
+        return DrainResult(
+            success=False,
+            sessions_remaining=0,
+            duration_seconds=0.0,
+            timeout_reached=False,
+        )
+
+    def _release_queue_marker(
+        self, publish_record: PublishRecord, tenant: str, env: str, origin: str
+    ) -> None:
+        """Report — and propagate the status implied by — a released queue.
+
+        ``destroy_bot`` deliberately does not stamp DESTROYING while a DESTROY
+        is queued: the Bot is still being created/updated at that point, and
+        stamping DESTROYING would let an in-flight publish's completion
+        overwrite a status that no longer reflects reality. The transition
+        happens here instead, immediately before the queued publish runs.
+        """
+        if publish_record.publish_type != PublishType.DESTROY.value:
+            return
+        try:
+            self._bot_repo.update_status(
+                bot_id=publish_record.bot_id,
+                tenant=tenant,
+                env=env,
+                status=BotStatus.DESTROYING.value,
+                modifier=publish_record.modifier or origin,
+            )
+            logger.info(
+                f"[{origin}] queued publish {publish_record.id} released; "
+                f"bot {publish_record.bot_id} → DESTROYING"
+            )
+        except Exception:
+            logger.warning(
+                f"[{origin}] failed to set bot {publish_record.bot_id} DESTROYING "
+                f"before executing queued publish {publish_record.id}",
+                exc_info=True,
+            )
+
+    def _publishes_queued_behind(
+        self, blocker_publish_id: int, *, tenant: str, env: str
+    ) -> list[PublishRecord]:
+        """Auto-approved publishes that wait on ``blocker_publish_id``.
+
+        Empty unless the blocker already reached a terminal status. Enumeration
+        never raises: it runs after the write that ended the blocker, which must
+        not fail because a follower could not be read — the sweeper re-derives
+        the same set from the database.
+
+        ``*_including_deleted``: an UPDATE publish transfers the devices to the
+        new generation and soft-deletes the source bot record, so the plain
+        lookups would find neither the blocker's own bot nor the generations a
+        waiter may live on.
+        """
+        try:
+            blocker = self._publish_repo.get_by_id(blocker_publish_id, tenant, env)
+            if blocker is None or blocker.status not in _TERMINAL_PUBLISH_STATUSES:
+                return []
+            bot = self._bot_repo.get_by_id_including_deleted(
+                blocker.bot_id, tenant, env
+            )
+            if bot is None:
+                return []
+            generation_ids = [
+                r.id
+                for r in self._bot_repo.list_by_bot_uuid_including_deleted(
+                    bot.bot_uuid, tenant, env
+                )
+            ]
+            return [
+                p
+                for p in self._publish_repo.list_active_by_bot_ids(
+                    generation_ids, tenant, env
+                )
+                if (p.extra_config or {}).get("wait_for_publish_id")
+                == blocker_publish_id
+                and self._is_auto_approved(p)
+            ]
+        except Exception:
+            logger.warning(
+                f"[publish-queue] could not enumerate publishes queued behind "
+                f"publish {blocker_publish_id}",
+                exc_info=True,
+            )
+            return []
+
+    async def _dispatch_publishes_waiting_on(
+        self, tenant: str, env: str, blocker_publish_id: int, operator: str
+    ) -> int:
+        """Release every publish queued behind ``blocker_publish_id``.
+
+        Called after a terminal status write, so a DESTROY accepted during a
+        CREATE/UPDATE/SCALE starts within seconds of the blocker finishing
+        instead of waiting for the next sweep. A follower that fails to release
+        is logged, not raised: the sweep retries it.
+        """
+        dispatched = 0
+        for waiter in self._publishes_queued_behind(
+            blocker_publish_id, tenant=tenant, env=env
+        ):
+            try:
+                await self.approve_stage(
+                    tenant=tenant,
+                    publish_id=waiter.id,
+                    operator=operator,
+                    _called_internally=True,
+                )
+                dispatched += 1
+            except Exception:
+                logger.exception(
+                    f"[publish-queue] failed to release queued publish {waiter.id} "
+                    f"(blocker={blocker_publish_id}); the sweep will retry"
+                )
+        if dispatched:
+            logger.info(
+                f"[publish-queue] released {dispatched} publish(es) queued behind "
+                f"publish {blocker_publish_id}"
+            )
+        return dispatched
+
+    async def _resolve_stalled_publish(
+        self,
+        publish_record: PublishRecord,
+        *,
+        tenant: str,
+        env: str,
+        operator: str,
+        reason: str,
+    ) -> bool:
+        """Force a non-terminal publish that outlived its timeout to FAILED.
+
+        Shared by the create-path stale classifier and the queue sweeper so a
+        stalled publish is resolved identically wherever it is noticed: timed-out
+        records first (which is what makes the device rows settle), then the
+        terminal status, then the ChangeFlow hook. Callers check staleness; this
+        only refuses a publish that already reached a terminal status. ``env``
+        is threaded in so this helper adds no environment read of its own.
+        """
+        if publish_record.status in _TERMINAL_PUBLISH_STATUSES:
+            return False
+        await self._check_and_handle_timeout(publish_record, tenant)
+        if publish_record.publish_type == PublishType.UPDATE.value:
+            # Abandon the still-PENDING clone before the terminal FAILED write
+            # (design D2), so the next publish's clone reservation cannot
+            # collide with the leaked slot. A cleanup error surfaces: the stale
+            # publish stays non-terminal.
+            self._cleanup_pending_clone_on_update_failure(
+                tenant=tenant,
+                publish_id=publish_record.id,
+                operator=operator,
+            )
+        self._publish_repo.update_status(
+            publish_id=publish_record.id,
+            tenant=tenant,
+            env=env,
+            status=PublishStatus.FAILED.value,
+            modifier=operator,
+        )
+        logger.info(
+            f"Stalled publish {publish_record.id} auto-resolved to FAILED — "
+            f"timed-out records processed and publish marked as FAILED "
+            f"(reason={reason})"
+        )
+        await self._fire_on_publish_terminal(
+            tenant=tenant,
+            env=env,
+            publish_id=publish_record.id,
+            status=PublishStatus.FAILED.value,
+            reason=reason,
+            operator=operator,
+            publish_record=publish_record,
+        )
+        return True
+
+    async def _sweep_waiter(
+        self, waiter: PublishRecord, *, env: str, operator: str
+    ) -> tuple[bool, bool]:
+        """Handle one queued publish; return ``(dispatched, blocker_resolved)``.
+
+        A blocker still non-terminal past the publish-level timeout is
+        force-FAILED first — a stuck publish would otherwise keep a delete
+        queued forever, which is the leak this queue prevents.
+        """
+        blocker = self._blocking_publish(waiter, waiter.tenant, env)
+        resolved = False
+        if blocker is not None:
+            stalled_for = self._publish_repo.now() - blocker.gmt_modified
+            if stalled_for <= timedelta(seconds=DEFAULT_PUBLISH_LEVEL_TIMEOUT_SECONDS):
+                return False, False
+            logger.warning(
+                f"[publish-queue] blocker {blocker.id} of queued publish "
+                f"{waiter.id} has been {blocker.status} for "
+                f"{stalled_for.total_seconds():.0f}s "
+                f"(threshold={DEFAULT_PUBLISH_LEVEL_TIMEOUT_SECONDS}s); "
+                f"auto-resolving it to FAILED"
+            )
+            try:
+                resolved = await self._resolve_stalled_publish(
+                    blocker,
+                    tenant=waiter.tenant,
+                    env=env,
+                    operator=operator,
+                    reason="queued publish blocker auto-resolved",
+                )
+            except Exception:
+                logger.exception(
+                    f"[publish-queue] failed to resolve stalled blocker "
+                    f"{blocker.id} of queued publish {waiter.id}"
+                )
+                return False, False
+        if not self._is_auto_approved(waiter):
+            return False, resolved
+        try:
+            await self.approve_stage(
+                tenant=waiter.tenant,
+                publish_id=waiter.id,
+                operator=operator,
+                _called_internally=True,
+            )
+        except Exception:
+            logger.exception(
+                f"[publish-queue] failed to release queued publish {waiter.id}"
+            )
+            return False, resolved
+        return True, resolved
+
+    async def sweep_waiting_publishes(
+        self,
+        *,
+        env: str,
+        limit: int = 200,
+        operator: str = "publish_queue_sweep",
+    ) -> dict[str, int]:
+        """Release queued publishes whose blocker is done (or hopelessly stuck).
+
+        Safety net for ``_dispatch_publishes_waiting_on``: the in-process wake-up
+        is lost if the process restarts between the blocker's terminal write and
+        the dispatch, so the periodic sweep re-derives the same set from the
+        database. ``env`` is threaded in so the sweep adds no environment read.
+        """
+        scanned = dispatched = resolved = 0
+        after_id = 0
+        while True:
+            page = self._publish_repo.list_non_terminal(
+                env=env, after_id=after_id, limit=limit
+            )
+            if not page:
+                break
+            after_id = page[-1].id
+            for waiter in page:
+                wait_for = (waiter.extra_config or {}).get("wait_for_publish_id")
+                if not isinstance(wait_for, int):
+                    continue
+                scanned += 1
+                was_dispatched, was_resolved = await self._sweep_waiter(
+                    waiter, env=env, operator=operator
+                )
+                dispatched += int(was_dispatched)
+                resolved += int(was_resolved)
+            if len(page) < limit:
+                break
+        return {
+            "scanned": scanned,
+            "dispatched": dispatched,
+            "resolved_blockers": resolved,
+        }
 
     # ====================================================================
     # UTILITY METHODS
@@ -980,6 +1391,11 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # unresolved repeat later surfaces at the classifier's conflict or
         # idempotent branches.
         processed_active_ids: set[int] = set()
+        # Set when a DESTROY is accepted while another publish is still in
+        # flight: the new publish is created normally (batches and device
+        # records included) but must not execute before that publish reaches a
+        # terminal status. Persisted as extra_config["wait_for_publish_id"].
+        queued_behind_publish_id: int | None = None
         while True:
             generation_ids = [
                 r.id for r in self._bot_repo.list_by_bot_uuid(bot.bot_uuid, tenant, env)
@@ -1070,40 +1486,19 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                         f"Auto-resolving to FAILED to allow "
                         f"{publish_type.value} publish to proceed."
                     )
-                    await self._check_and_handle_timeout(active_publish, tenant)
-                    if active_publish.publish_type == PublishType.UPDATE.value:
-                        # Abandon the still-PENDING clone before the terminal
-                        # FAILED write (design D2), mirroring the orphan branch
-                        # above, so the new publish's own clone reservation
-                        # cannot collide with the leaked slot. A cleanup
-                        # error surfaces: the stale publish stays non-terminal.
-                        self._cleanup_pending_clone_on_update_failure(
-                            tenant=tenant,
-                            publish_id=active_publish.id,
-                            operator=operator,
-                        )
-                    publish_repo.update_status(
-                        publish_id=active_publish.id,
+                    await self._resolve_stalled_publish(
+                        active_publish,
                         tenant=tenant,
                         env=env,
-                        status=PublishStatus.FAILED.value,
-                        modifier=operator,
-                    )
-                    logger.info(
-                        f"Stale publish {active_publish.id} auto-resolved to "
-                        f"FAILED — timed-out records processed and publish marked "
-                        f"as FAILED"
-                    )
-                    await self._fire_on_publish_terminal(
-                        tenant=tenant,
-                        env=env,
-                        publish_id=active_publish.id,
-                        status=PublishStatus.FAILED.value,
-                        reason="stale publish auto-resolved",
                         operator=operator,
-                        publish_record=active_publish,
+                        reason="stale publish auto-resolved",
                     )
                 elif active_publish.publish_type != publish_type.value:
+                    if publish_type == PublishType.DESTROY:
+                        queued_behind_publish_id = self._queue_destroy_behind(
+                            active_publish, time_since_modified
+                        )
+                        break
                     # Case A: Different publish type, not stale — conflict
                     logger.warning(
                         f"Concurrent publish type mismatch: "
@@ -1316,6 +1711,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         # Snapshot config after replica_desired inference (must be AFTER
         # the elif needs_device_count block so corrected values are captured)
         extra_config = config.model_dump(exclude_none=True) if config else {}
+        self._mark_publish_queued(
+            extra_config, queued_behind_publish_id, bot_id, publish_type
+        )
         if publish_type in (PublishType.UPDATE, PublishType.UPDATE_DEVICE):
             from secbaas.community.core.service.bot_manage import merge_deploy_config
 
@@ -2408,6 +2806,12 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             )
             return await self._refresh_publish_response(tenant, publish_id)
 
+        blocked = await self._hold_queued_publish(
+            publish_record, tenant, env, "approve_stage"
+        )
+        if blocked is not None:
+            return blocked
+
         current_status = publish_record.status
 
         if current_status == PublishStatus.SUCCESS.value:
@@ -2591,6 +2995,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             operator=operator,
             publish_record=publish_record,
         )
+        # A DESTROY queued behind this publish can proceed now.
+        await self._dispatch_publishes_waiting_on(tenant, env, publish_id, operator)
 
         return await self._refresh_publish_response(tenant, publish_id)
 
@@ -2659,6 +3065,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             operator=operator,
             publish_record=publish_record,
         )
+        # A DESTROY queued behind this publish can proceed now.
+        await self._dispatch_publishes_waiting_on(tenant, env, publish_id, operator)
 
         return await self._refresh_publish_response(tenant, publish_id)
 
@@ -3387,6 +3795,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         if publish_record is None:
             raise PublishNotFoundError(publish_id)
 
+        queued_result = self._refuse_queued_execution(publish_record, tenant, env)
+        if queued_result is not None:
+            return queued_result
+
         if publish_record.status != PublishStatus.ACTIVE.value:
             raise ValueError(
                 f"Cannot execute stage in status '{publish_record.status}'. "
@@ -3678,6 +4090,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 operator=operator,
                 publish_record=publish_record,
             )
+            # A DESTROY queued behind this publish can proceed now.
+            await self._dispatch_publishes_waiting_on(tenant, env, publish_id, operator)
 
             return DrainResult(
                 success=False,
@@ -3869,6 +4283,41 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 error_message=f"Unknown publish type: {publish_type}",
             )
 
+    def _abandon_undispatched_records(
+        self,
+        records: list[Any],
+        tenant: str,
+        env: str,
+        publish_id: int,
+        operator: str,
+    ) -> int:
+        """Fail records whose publish ended before their device was started.
+
+        A publish that reached a terminal status (rejected, failed, swept as
+        stale, superseded) must not dispatch any more sandboxes: the device it
+        starts would belong to a publish nobody finishes, and a delete queued
+        behind it would have to chase that sandbox later. Returns the number of
+        records failed — zero while the publish is still running.
+        """
+        current = self._publish_repo.get_by_id(publish_id, tenant, env)
+        if current is not None and current.status not in _TERMINAL_PUBLISH_STATUSES:
+            return 0
+        logger.warning(
+            f"[create_batch] publish_id={publish_id} is no longer running "
+            f"(status={getattr(current, 'status', 'missing')}); "
+            f"failing {len(records)} undispatched device record(s)"
+        )
+        for undispatched in records:
+            self._publish_record_repo.update_result(
+                record_id=undispatched.id,
+                tenant=tenant,
+                env=env,
+                result_status=PublishRecordResult.FAILED.value,
+                result_message="Publish is no longer running; device was not started",
+                modifier=operator,
+            )
+        return len(records)
+
     async def _execute_create_batch(
         self,
         tenant: str,
@@ -3926,7 +4375,15 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         processed = 0
         failed = 0
 
-        for record in pending_records:
+        for position, record in enumerate(pending_records):
+            # A publish that already ended must not dispatch more sandboxes.
+            ended = self._abandon_undispatched_records(
+                pending_records[position:], tenant, env, publish_id, operator
+            )
+            if ended:
+                failed += ended
+                break
+
             device = device_map.get(record.device_id) if record.device_id else None
             if not device:
                 logger.warning(
@@ -5632,6 +6089,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                 operator="callback",
                 publish_record=publish_record,
             )
+            # A DESTROY queued behind this publish can proceed now.
+            await self._dispatch_publishes_waiting_on(
+                tenant, env, publish_id, "callback"
+            )
             return
 
         # Check if all batches in the current stage are complete.
@@ -6023,6 +6484,44 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
         )
         return False
 
+    def _restore_bot_active(
+        self,
+        publish_record: PublishRecord,
+        bot_record: Any,
+        bot_repo: Any,
+        tenant: str,
+        env: str,
+        operator: str,
+    ) -> None:
+        """Set the Bot ACTIVE after a successful publish, unless it moved on.
+
+        A DESTROY accepted while this publish was still running stamps
+        DESTROYING just before it executes, and a late ACTIVE here would erase
+        that intent (the Bot would read ACTIVE while its sandbox is being torn
+        down, or after the teardown row was already RELEASED).
+        """
+        if bot_record.status in (
+            BotStatus.DESTROYING.value,
+            BotStatus.RELEASED.value,
+        ):
+            logger.warning(
+                f"Bot {publish_record.bot_id} left at status "
+                f"{bot_record.status} after {publish_record.publish_type} "
+                f"publish {publish_record.id}: not reverting it to ACTIVE"
+            )
+            return
+        try:
+            bot_repo.update_status(
+                bot_id=publish_record.bot_id,
+                tenant=tenant,
+                env=env,
+                status=BotStatus.ACTIVE,
+                modifier=operator,
+            )
+            logger.info(f"Bot {publish_record.bot_id} status set to ACTIVE")
+        except Exception:
+            logger.exception(f"Failed to set bot {publish_record.bot_id} ACTIVE")
+
     async def complete_publish(
         self,
         tenant: str,
@@ -6208,6 +6707,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                                 device_uuids=[],
                                 domain=bot_record.domain,
                             )
+                            # A DESTROY queued behind this publish can proceed now.
+                            await self._dispatch_publishes_waiting_on(
+                                tenant, env, publish_id, operator
+                            )
                             return await self._refresh_publish_response(
                                 tenant, publish_id
                             )
@@ -6226,6 +6729,10 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                             f"UPDATE publish {publish_id}: transferred "
                             f"{len(device_uuids)} devices from old bot "
                             f"{publish_record.bot_id} to new bot {target_bot_id}"
+                        )
+                        # A DESTROY queued behind this publish can proceed now.
+                        await self._dispatch_publishes_waiting_on(
+                            tenant, env, publish_id, operator
                         )
                     except Exception:
                         logger.exception(
@@ -6252,19 +6759,9 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
                     and bot_record
                     and bot_repo is not None
                 ):
-                    try:
-                        bot_repo.update_status(
-                            bot_id=publish_record.bot_id,
-                            tenant=tenant,
-                            env=env,
-                            status=BotStatus.ACTIVE,
-                            modifier=operator,
-                        )
-                        logger.info(f"Bot {publish_record.bot_id} status set to ACTIVE")
-                    except Exception:
-                        logger.exception(
-                            f"Failed to set bot {publish_record.bot_id} ACTIVE"
-                        )
+                    self._restore_bot_active(
+                        publish_record, bot_record, bot_repo, tenant, env, operator
+                    )
 
                 if publish_record.publish_type in (
                     PublishType.SCALE_UP.value,
@@ -6298,6 +6795,8 @@ class DefaultPublishService(PublishAttemptOrchestrator, PublishService):
             operator=operator,
             publish_record=publish_record,
         )
+        # A DESTROY queued behind this publish can proceed now.
+        await self._dispatch_publishes_waiting_on(tenant, env, publish_id, operator)
 
         return PublishResponse(
             id=publish_record.id,

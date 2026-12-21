@@ -169,6 +169,31 @@ class TestNoDuplicateAttempts:
         assert set(kwargs.keys()) == {"record", "tenant"}
 
 
+class TestQueuedPublishSweep:
+    """The same tick releases publishes queued behind another publish."""
+
+    async def test_queue_sweep_runs_on_every_tick(self):
+        task = _make_task(stale=[])
+        task._publish_service.sweep_waiting_publishes = AsyncMock(
+            return_value={"scanned": 2, "dispatched": 2, "resolved_blockers": 1}
+        )
+        with _patch_env():
+            await task.run()
+        task._publish_service.sweep_waiting_publishes.assert_awaited_once_with(
+            env="test", limit=100
+        )
+
+    async def test_queue_sweep_failure_does_not_fail_the_tick(self):
+        task = _make_task(stale=[])
+        task._publish_service.sweep_waiting_publishes = AsyncMock(
+            side_effect=RuntimeError("boom")
+        )
+        # A failed queue sweep is retried next tick; it must not kill the pass
+        # that also retries stale publish records.
+        with _patch_env():
+            await task.run()
+
+
 class TestNoPublishAgeFilter:
     async def test_stale_record_on_days_old_publish_still_swept(self):
         rec = MagicMock()
