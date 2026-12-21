@@ -282,9 +282,13 @@ class SliceStore:
         if self._lost_probe() or self._agent_repo is None:
             return
         try:
+            # status=None: this write speaks about the gate, not about the
+            # attempt. A parked setup is still QUEUED, and a verdict that
+            # lands after the persona is bound must not drag a RUNNING agent
+            # back to queued.
             updated = await run_blocking(
                 self._agent_repo.update_status,
-                run.run_id, agent_id, run.tenant, AgentStatus.QUEUED.value,
+                run.run_id, agent_id, run.tenant, None,
                 bot_id=bot_id, bot_state=bot_state, claim_epoch=claim_epoch,
             )
         except Exception:
@@ -338,12 +342,21 @@ class SliceStore:
                 claim_epoch,
             )
             raise SliceLost()
-        if executor_kind != AgentKind.BOT.value:
-            return
+        # The agent is RUNNING from here, and that is the whole meaning of this
+        # point in the attempt: an executor exists, so it is no longer queued.
+        # Nothing used to promote the row — it was created QUEUED and stayed
+        # QUEUED until its result landed, so the run surface showed "queued"
+        # for the entire attempt, including after the bot reported READY and
+        # the model was already answering. The bot columns stay a bot-only
+        # convenience (an llm agent has no persona), but the status and the
+        # start timestamp belong to every kind.
+        is_bot = executor_kind == AgentKind.BOT.value
         updated = await run_blocking(
             self._agent_repo.update_status,
-            run.run_id, agent_id, run.tenant, AgentStatus.QUEUED.value,
-            bot_id=executor_id, bot_state=BotState.READY.value,
+            run.run_id, agent_id, run.tenant, AgentStatus.RUNNING.value,
+            bot_id=executor_id if is_bot else None,
+            bot_state=BotState.READY.value if is_bot else None,
+            started_at=_now_ms(),
             claim_epoch=claim_epoch,
         )
         if not updated:
@@ -352,7 +365,7 @@ class SliceStore:
             # claim epoch moved on. The ledger row is the authoritative
             # destroy record; the legacy column is a LATEST convenience.
             logger.info(
-                "[agentswarm][swarm] legacy persona columns not updated "
+                "[agentswarm][swarm] agent row not promoted to RUNNING "
                 "agent=%s executor=%s (row absent or fenced)",
                 agent_id, executor_id,
             )
