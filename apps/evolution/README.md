@@ -42,7 +42,10 @@ reply = await ctx.subagents.run(
 ```
 
 - [运行存储](src/avernet_evolution/core/evolution_strategy/storage.py)只接受本次运行的逻辑键。`input/x` 对应只读的 `run_input_dir/storage/x`，`output/x` 对应可读写的 `output_dir/storage/x`。用 `await ctx.storage.read(key, offset=0, limit=4096)` 按字节读取。写入的对象纳入结果摘要。跨轮增量仍用 `ctx.state`，提交候选仍用 `ctx.candidates`。
+
 ### 分片交付工作区快照
+
+可用 `avernet_evolution.workspace.workspace_usage(archives)` 预检压缩后的总字节数、分片数、限额与余量。余量为负时，SDK 在写入任何分片前拒绝整个批次。选择哪些数据由策略决定。
 
 支持 `workspace_v1` 的挂载宿主允许 prompt 策略携带二进制资料。策略需要
 `agents.isolated@1` 和 `storage@1`。只在拥有读取授权的运行中导出已冻结的仓库。

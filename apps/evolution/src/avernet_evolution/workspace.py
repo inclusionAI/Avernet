@@ -45,20 +45,32 @@ def validate_workspace(items: Any) -> None:
         remaining -= size
 
 
-def stage_workspace(directory: Path, archives: dict[str, Path]) -> list[dict[str, Any]]:
-    """Copy bounded chunks from sandbox-local snapshots before publishing the request."""
+def workspace_usage(archives: dict[str, Path]) -> dict[str, int]:
+    """Measure compressed inputs without creating any slot objects or choosing a sampling policy."""
     if not 1 <= len(archives) <= MAX_ARCHIVES:
         raise ValueError("invalid workspace archive count")
+    names: set[str] = set()
+    total = parts = 0
+    for name, path in archives.items():
+        if not _name(name) or name.lower() in names or path.is_symlink() or not path.is_file():
+            raise ValueError("invalid workspace source")
+        names.add(name.lower())
+        size = path.stat().st_size
+        if not size:
+            raise ValueError("empty workspace source")
+        total += size
+        parts += (size + PART_BYTES - 1) // PART_BYTES
+    return {"bytes": total, "parts": parts, "limit_bytes": MAX_BYTES, "remaining_bytes": MAX_BYTES - total}
+
+
+def stage_workspace(directory: Path, archives: dict[str, Path]) -> list[dict[str, Any]]:
+    """Check the whole batch before copying, and enforce the bound again while streaming."""
+    usage = workspace_usage(archives)
+    if usage["remaining_bytes"] < 0:
+        raise ValueError(f"workspace exceeds budget: {usage['bytes']} bytes, limit {MAX_BYTES}")
     items = []
     remaining = MAX_BYTES
     for index, (name, path) in enumerate(archives.items()):
-        if (
-            not _name(name)
-            or path.is_symlink()
-            or not path.is_file()
-            or not 0 < path.stat().st_size <= remaining
-        ):
-            raise ValueError("invalid workspace source")
         parts = []
         digest = hashlib.sha256()
         size = 0

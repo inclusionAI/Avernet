@@ -247,3 +247,29 @@ def test_workspace_parts_are_binary_slot_local_and_bounded(tmp_path: Path) -> No
         assert (await task).text == "done"
 
     asyncio.run(check())
+
+
+def test_workspace_usage_rejects_whole_batch_before_writing(tmp_path: Path, monkeypatch):
+    from avernet_evolution import workspace
+
+    monkeypatch.setattr(workspace, "MAX_BYTES", 10)
+    monkeypatch.setattr(workspace, "PART_BYTES", 4)
+    first, second = tmp_path / "a", tmp_path / "b"
+    first.write_bytes(b"12345")
+    second.write_bytes(b"abcdef")
+    sources = {"first.zip": first, "second.zip": second}
+    target = tmp_path / "slot"
+    assert workspace.workspace_usage(sources) == {
+        "bytes": 11,
+        "limit_bytes": 10,
+        "parts": 4,
+        "remaining_bytes": -1,
+    }
+    with pytest.raises(ValueError, match="exceeds budget"):
+        workspace.stage_workspace(target, sources)
+    with pytest.raises(ValueError, match="invalid workspace source"):
+        workspace.stage_workspace(target, {"first.zip": first, "FIRST.zip": second})
+    assert not target.exists()
+    second.write_bytes(b"abcde")
+    assert workspace.workspace_usage(sources)["remaining_bytes"] == 0
+    assert [entry["size"] for entry in workspace.stage_workspace(target, sources)] == [5, 5]
