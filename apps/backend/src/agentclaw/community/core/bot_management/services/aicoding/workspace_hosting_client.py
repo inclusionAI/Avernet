@@ -66,6 +66,17 @@ class WorkspaceHostingClient:
         self.session.mount("http://", adapter)
         self.session.mount("https://", adapter)
 
+        # Staff-info lookup is a best-effort auxiliary call: on any failure the
+        # caller falls back to the default department, so it must neither share
+        # the main-API ``timeout`` (the online incident was one 30s read that
+        # stalled the calling web worker) nor retry through the session above:
+        # the locked urllib3 (2.7.0) replays *connection* errors even for POST
+        # requests, multiplying the stall whenever the failure is a connect
+        # error (a read timeout on a POST is raised, not replayed). A plain
+        # session + a short dedicated timeout fail fast instead.
+        self.staff_info_timeout = config.staff_info_timeout
+        self.staff_info_session = requests.Session()
+
     def _make_request(
         self,
         method: str,
@@ -165,11 +176,15 @@ class WorkspaceHostingClient:
         try:
             logger.info(f"[workspace_hosting_client] Querying staff department: work_no={work_no}")
 
-            response = self.session.request(
+            # Explicit (connect, read) bounds: a bare scalar would apply the
+            # same value to both phases without saying so — the worst case is
+            # connect + read ≈ 2×staff_info_timeout before the fallback. Both
+            # phases share the single overlay-tunable value.
+            response = self.staff_info_session.request(
                 method="POST",
                 url=url,
                 json=data,
-                timeout=self.timeout,
+                timeout=(self.staff_info_timeout, self.staff_info_timeout),
                 verify=False,
             )
 
@@ -225,7 +240,7 @@ class WorkspaceHostingClient:
         Args:
             staff_id: 用户工号
             workspace_name: 空间名称
-            department_id: 部门 ID，默认 F4858
+            department_id: 部门 ID，默认 52146
             workspace_desc: 空间描述
             template_id: 空间模板 ID
             public_level: 公开级别 ALL/TEAM/PRIVATE
