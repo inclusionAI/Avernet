@@ -84,7 +84,7 @@
     "core/service/paas/_facade.py": 2293,
     "core/service/paas/_factory.py": 658,
     "core/service/paas/_k8s_paas_service.py": 971,
-    "core/service/paas/_local_paas_service.py": 2604,
+    "core/service/paas/_local_paas_service.py": 2608,
     "core/service/paas/_standalone_paas_service.py": 558,
     "core/service/paas/_start_hook_dispatcher.py": 544,
     "core/service/paas/desktop/_connection_manager.py": 944,

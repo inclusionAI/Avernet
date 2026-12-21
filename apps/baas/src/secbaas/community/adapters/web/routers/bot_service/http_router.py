@@ -29,7 +29,12 @@ from secbaas.community.api.bot_runtime import (
     NoActiveDevicesError,
     NoDevicesFoundError,
 )
-from secbaas.community.api.device_manage import DeviceFacadeException
+from secbaas.community.api.device_manage import (
+    DEVICE_CREATION_ERROR_TO_HTTP_STATUS,
+    DeviceCreationError,
+    DeviceFacadeException,
+    ErrorCode,
+)
 from secbaas.community.bootstrap import ApplicationContainer
 from secbaas.community.logger import get_logger
 
@@ -50,6 +55,111 @@ HOP_BY_HOP_HEADERS: set[str] = {
     "proxy-connection",
     "host",
 }
+
+# DeviceCreationError codes that prove the target machine/device is offline
+# or not reachable — a steady provider state, never an internal error. The
+# status per code follows the repo-wide DEVICE_CREATION_ERROR_TO_HTTP_STATUS
+# table (MACHINE_OFFLINE/NOT_CONNECTED → 502, MACHINE_NOT_FOUND → 404,
+# INSTANCE_NOT_ASSIGNED → 409).
+DEVICE_OFFLINE_ERROR_CODES: frozenset[str] = frozenset(
+    {
+        "MACHINE_OFFLINE",
+        "MACHINE_NOT_CONNECTED",
+        "MACHINE_NOT_FOUND",
+        "INSTANCE_NOT_ASSIGNED",
+    }
+)
+
+# DeviceFacadeException entries whose original PaasError confirms the device
+# is offline/unavailable (as opposed to the invocation itself being broken).
+_FACADE_DEVICE_OFFLINE_CODES: frozenset[ErrorCode] = frozenset(
+    {
+        ErrorCode.DEVICE_NOT_ACTIVE,
+        ErrorCode.DEVICE_UNAVAILABLE,
+        ErrorCode.DEVICE_CONNECTION_FAILED,
+    }
+)
+
+
+def _device_creation_http_exception(
+    e: DeviceCreationError, bot_uuid: str
+) -> HTTPException:
+    """Translate one DeviceCreationError into its structured HTTP answer.
+
+    Offline/unavailable machine codes are a steady provider state that must
+    not surface as an unhandled 500; their HTTP status comes from the
+    repo-wide ``DEVICE_CREATION_ERROR_TO_HTTP_STATUS`` table so every router
+    answers with the same machine-readable envelope. Anything else stays a
+    500 as before.
+    """
+    status_code = DEVICE_CREATION_ERROR_TO_HTTP_STATUS.get(
+        str(e.error_code), status.HTTP_500_INTERNAL_SERVER_ERROR
+    )
+    if str(e.error_code) in DEVICE_OFFLINE_ERROR_CODES:
+        logger.warning(
+            f"Bot device offline invoking HTTP for bot {bot_uuid}: "
+            f"[{e.error_code}] {e.message}"
+        )
+        return HTTPException(
+            status_code=status_code,
+            detail={
+                "error": str(e.error_code),
+                "message": e.message,
+                "bot_uuid": bot_uuid,
+            },
+        )
+    logger.error(f"Device creation error invoking HTTP for bot {bot_uuid}: {e}")
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail={
+            "error": str(e.error_code),
+            "message": e.message,
+            "bot_uuid": bot_uuid,
+        },
+    )
+
+
+def _facade_http_exception(e: DeviceFacadeException, bot_uuid: str) -> HTTPException:
+    """Translate one DeviceFacadeException into its structured HTTP answer.
+
+    When the original PaasError positively identifies the device as offline or
+    unavailable, answer 503 with a machine-readable offline code instead of
+    a 500, so callers stop hammering a device that cannot answer.
+    """
+    original_code = e.original_error.code if e.original_error else None
+    if original_code in _FACADE_DEVICE_OFFLINE_CODES:
+        logger.warning(
+            f"Bot device offline invoking HTTP for bot {bot_uuid}: "
+            f"[{original_code.value if original_code else 'FACADE_ERROR'}] "
+            f"{e.message}"
+        )
+        return HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={
+                "error": "DEVICE_OFFLINE",
+                "message": str(e),
+                "context": {
+                    "operation": e.operation,
+                    "platform_type": e.platform_type,
+                    "paas_device_id": e.paas_device_id,
+                },
+            },
+        )
+    logger.error(f"Facade error invoking HTTP for bot {bot_uuid}: {e.message}")
+    return HTTPException(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        detail={
+            "error": e.original_error.code.value
+            if e.original_error
+            else "FACADE_ERROR",
+            "message": str(e),
+            "context": {
+                "operation": e.operation,
+                "platform_type": e.platform_type,
+                "paas_device_id": e.paas_device_id,
+            },
+        },
+    )
 
 
 def _filter_headers(headers: dict[str, str]) -> dict[str, str]:
@@ -99,6 +209,11 @@ async def invoke_http_in_bot(
     Raises:
         HTTPException 404: Bot not found or no devices found
         HTTPException 404: No active devices available
+        HTTPException 404/409/502: Machine/device offline per
+            DEVICE_CREATION_ERROR_TO_HTTP_STATUS (MACHINE_NOT_FOUND,
+            INSTANCE_NOT_ASSIGNED, MACHINE_OFFLINE, MACHINE_NOT_CONNECTED)
+        HTTPException 503: Provider confirms the bot's device is
+            offline/unavailable (DEVICE_OFFLINE)
         HTTPException 500: Internal error or PaaS error
     """
     method = request.method
@@ -178,22 +293,11 @@ async def invoke_http_in_bot(
             },
         )
 
+    except DeviceCreationError as e:
+        raise _device_creation_http_exception(e, bot_uuid)
+
     except DeviceFacadeException as e:
-        logger.error(f"Facade error invoking HTTP for bot {bot_uuid}: {e.message}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail={
-                "error": e.original_error.code.value
-                if e.original_error
-                else "FACADE_ERROR",
-                "message": str(e),
-                "context": {
-                    "operation": e.operation,
-                    "platform_type": e.platform_type,
-                    "paas_device_id": e.paas_device_id,
-                },
-            },
-        )
+        raise _facade_http_exception(e, bot_uuid)
 
     except Exception as e:
         logger.error(f"Unexpected error invoking HTTP for bot {bot_uuid}: {e}")

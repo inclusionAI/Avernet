@@ -12,6 +12,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     format_safe_mcp_error_digest,
 )
@@ -63,8 +66,14 @@ async def deliver_mcp_detail_batch(
 
     ``return_exceptions=True``:单条失败不能把兄弟任务留成 orphan——否则它们会在
     本函数返回后继续往设备投递。``CancelledError`` 来自上层,必须向上抛。
+
+    ``DeviceOfflineError`` 是稳态而非逐条故障:同一台设备的剩余 MCP 不再继续
+    投递(事件门保持后入项不发出),异常原样上抛,由上层投影
+    (``PerDomainRuntimeProjection._apply_mcp_projection``)降级为 PENDING,
+    全程不落 ERROR 级日志。
     """
     semaphore = asyncio.Semaphore(concurrency)
+    offline_seen = asyncio.Event()
 
     async def deliver(mcp: dict[str, Any]) -> bool:
         async with semaphore:
@@ -75,9 +84,26 @@ async def deliver_mcp_detail_batch(
                     bot_id, mcp,
                 )
                 raise McpDetailNotDispatchedError()
+            if offline_seen.is_set():
+                # 设备已被兄弟任务证实离线:不再向同一台设备发出剩余写请求。
+                # 结果分类不会到达——下方 gather 后统一上抛离线异常。
+                logger.info(
+                    "[MCPSyncService] 设备离线,跳过剩余 MCP 投递: bot_id=%s, server_code=%s",
+                    bot_id, server_code,
+                )
+                return False
             try:
                 return await push_one(mcp)
             except (McpDetailNotDispatchedError, SkillSetControlPlaneConflictError):
+                raise
+            except DeviceOfflineError as e:
+                offline_seen.set()
+                # 稳态:等待设备上线的正常状态,消除 ERROR 级告警噪音。
+                logger.warning(
+                    "[MCPSyncService] 设备离线,中止本 bot 剩余 MCP 投递: "
+                    "bot_id=%s, server_code=%s, error=%s",
+                    bot_id, server_code, format_safe_mcp_error_digest(e),
+                )
                 raise
             except Exception as e:
                 # Emit only the bounded safe reason for typed delivery errors
@@ -100,6 +126,11 @@ async def deliver_mcp_detail_batch(
     # Wait for siblings before returning a typed Bot-wide compose conflict.
     for result in results:
         if isinstance(result, SkillSetControlPlaneConflictError):
+            raise result
+    # A bot confirmed offline degrades the whole batch to one typed result;
+    # every remaining write to that device was already skipped above.
+    for result in results:
+        if isinstance(result, DeviceOfflineError):
             raise result
 
     successes: list[dict[str, Any]] = []

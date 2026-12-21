@@ -14,6 +14,9 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.http_client import (
     HttpClientRequestError,
 )
+from agentclaw.community.core.devices.services.device_context import (
+    DeviceOfflineError,
+)
 from agentclaw.community.core.devices.services.mcp_device_payload import (
     DeviceMCPConfig,
     McpDeliveryReasonError,
@@ -57,6 +60,28 @@ _MCP_PATH = "/api/mcp"
 _MCP_RETRY_DELAYS_SECONDS = (1, 2, 4)
 _RETRYABLE_MCP_STATUS_CODES = frozenset({500, 502, 503, 504})
 
+# Structured device-offline markers carried in the BaaS error envelope
+# (``detail.error`` / ``detail.error_code``). Their presence proves the
+# target device cannot answer, so retrying within the transient window only
+# multiplies doomed device writes; they short-circuit to the provider-neutral
+# ``DeviceOfflineError`` instead.
+_DEVICE_OFFLINE_RESPONSE_MARKERS: tuple[str, ...] = (
+    "MACHINE_OFFLINE",
+    "MACHINE_NOT_CONNECTED",
+    "MACHINE_NOT_FOUND",
+    "INSTANCE_NOT_ASSIGNED",
+    "DEVICE_OFFLINE",
+)
+
+
+def _is_device_offline_response(response: Any) -> bool:
+    """A non-2xx envelope that identifies the target machine/device itself."""
+    status_code = getattr(response, "status_code", None)
+    if status_code is not None and 200 <= status_code < 300:
+        return False
+    text = getattr(response, "text", "") or ""
+    return any(marker in text for marker in _DEVICE_OFFLINE_RESPONSE_MARKERS)
+
 
 def _request_with_transient_retry(
         request: Callable[[], Any],
@@ -71,6 +96,11 @@ def _request_with_transient_retry(
     ``503 NO_ACTIVE_DEVICES`` for the first few seconds.  Retry only transport
     failures and retryable server responses; permanent 4xx responses are
     returned immediately for the operation-specific caller to handle.
+
+    A structured offline envelope (``404 NO_ACTIVE_DEVICES``, machine-offline
+    markers) is a steady state, not a transient one: it raises
+    ``DeviceOfflineError`` with zero retries so the caller stops hammering a
+    device that cannot answer and the projection degrades to ``PENDING``.
     """
     for attempt, delay_seconds in enumerate(
         (*_MCP_RETRY_DELAYS_SECONDS, None), start=1
@@ -90,6 +120,10 @@ def _request_with_transient_retry(
                 ) from None
             error_detail = f"request_error={type(error).__name__}"
         else:
+            if _is_no_active_devices_response(response) or _is_device_offline_response(response):
+                # 404 NO_ACTIVE_DEVICES 说明设备根本不在线,重试不会成功;
+                # MACHINE_OFFLINE 等结构化离线标记同义。0 次重试直接终止。
+                raise DeviceOfflineError("Device is offline")
             response_error = Exception(
                 f"{operation} failed: {response.status_code}, {response.text}"
             )
@@ -182,6 +216,8 @@ def filter_servers(
                 # 即已满足期望状态。降为 warning 避免污染 ERROR 级告警（CDO
                 # ONLINE_ERROR 误报），并返回 True 防止上游 MCPSyncService 把
                 # 期望状态当作“声明失败”再噪一次。
+                # 注意：404 NO_ACTIVE_DEVICES 现在在重试层就被短路成
+                # DeviceOfflineError，本分支只保留给未来未走重试层的调用点。
                 logger.warning(
                     "[mcp_transport] filter-servers skipped: no active devices "
                     "(expected steady state), server_codes=%s",
@@ -190,6 +226,17 @@ def filter_servers(
                 return True
             logger.error("[mcp_transport] filter-servers error: %s, %s", response.status_code, response.text)
             return False
+
+    except DeviceOfflineError:
+        # 设备离线是稳态（无活跃设备 / 机器离线），与 404 NO_ACTIVE_DEVICES
+        # 同语义：白名单空投即满足期望状态。降为 warning，返回 True 防止
+        # 上游把期望状态当作“声明失败”再噪一次。
+        logger.warning(
+            "[mcp_transport] filter-servers skipped: device offline "
+            "(expected steady state), server_codes=%s",
+            server_codes,
+        )
+        return True
 
     except HttpClientRequestError as e:
         logger.exception("[mcp_transport] Failed to sync all MCPs: %s", e)
@@ -232,6 +279,15 @@ def push_single_mcp(
 
         return True
 
+    except DeviceOfflineError:
+        # 设备离线是稳态：上游把整批投递降级为 PENDING,等待设备上线后自动
+        # 重投。不进 ERROR 通道,避免离线设备把告警刷成噪音。
+        logger.warning(
+            "[mcp_transport] Device offline while syncing MCP %s; "
+            "delivery stays pending until the device reconnects",
+            mcp_data.get("server_code") or mcp_data.get("serverCode"),
+        )
+        raise
     except HttpClientRequestError as e:
         # Log only the credential-safe digest (never raw exception text, which
         # may carry sensitive URLs or auth material), and raise a typed reason.
@@ -261,6 +317,14 @@ def remove_mcp(
         _delete_mcp(transport, server_code)
         logger.info("[mcp_transport] Removed MCP %s from device", server_code)
         return True
+    except DeviceOfflineError:
+        # 设备离线是稳态：删除将由后续全量收敛重放。不进 ERROR 通道。
+        logger.warning(
+            "[mcp_transport] Device offline while removing MCP %s; "
+            "removal replays on the next full convergence",
+            server_code,
+        )
+        return False
     except Exception as e:
         logger.error("[mcp_transport] Failed to remove MCP %s from device: %s", server_code, e)
         return False
@@ -313,5 +377,11 @@ def _delete_mcp(transport: Any, server_code: str):
         if response.status_code in [200, 204, 404]:
             return
         raise Exception(f"Delete failed: {response.status_code}, {response.text}")
+    except DeviceOfflineError:
+        # 设备离线是稳态:让 remove_mcp 以 warning 处理，不进 ERROR 通道。
+        logger.warning(
+            "[_delete_mcp] Device offline while deleting MCP %s", server_code
+        )
+        raise
     except Exception as error:
         logger.error("[_delete_mcp] Failed: %s", error)

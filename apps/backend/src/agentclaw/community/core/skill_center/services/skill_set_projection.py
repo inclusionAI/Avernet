@@ -350,7 +350,7 @@ class SkillSetRuntimeProjection:
                     )
                     return False
             return True
-        except McpProjectionNotDispatchedError:
+        except (McpProjectionNotDispatchedError, DeviceOfflineError):
             raise
         except Exception:
             logger.warning(
