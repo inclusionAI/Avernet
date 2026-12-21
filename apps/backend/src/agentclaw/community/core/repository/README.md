@@ -310,6 +310,7 @@ provides:
   - TodoArtifactRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
   - TodoProgressProjectionRepositoryProtocol
+  - TodoUsageStatsRepositoryProtocol
   - TodoArtifactRepository
   # publishing
   - BotPublishRepositoryProtocol
@@ -418,6 +419,7 @@ provides:
   - TodoTemplateRepository
   - TodoProductInteractionRepository
   - TodoProgressProjectionRepository
+  - TodoUsageStatsRepository
 consumes:
   - DatabasePlugin                # the per-profile session seam, injected into every implementation
   - get_current_env               # environment scoping (utils.env_utils)

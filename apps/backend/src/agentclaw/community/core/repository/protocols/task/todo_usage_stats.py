@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from agentclaw.community.core.task.todos.usage_stats_models import (
-    TodoUsageEventRecord,
-    TodoUsageEventWrite,
-    TodoUsageQuery,
-    TodoUsageQueryResult,
-)
+if TYPE_CHECKING:
+    from agentclaw.community.core.task.todos.usage_stats_models import (
+        TodoUsageEventRecord,
+        TodoUsageEventWrite,
+        TodoUsageQuery,
+        TodoUsageQueryResult,
+    )
 
 
 @runtime_checkable
