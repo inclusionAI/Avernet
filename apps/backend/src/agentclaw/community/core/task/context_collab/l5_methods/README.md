@@ -121,10 +121,12 @@ Overall and each Stage distinguish `DO_NOTHING`, `OPTIMIZE`, `RE_DO` and
 Overall or per-Stage `SHUTDOWN` requires an explicit stop command in the current
 user feedback; failure or a planning Bot judgment cannot authorize it.
 Planning never implicitly selects the execution Bot. On the five-table path,
-`OPTIMIZE` continues corresponding original worker sessions with current feedback
-and that Stage's adjustment; explicit per-Stage/overall `RE_DO` starts fresh with
-original Collet content and current feedback. Both are readable text, not stored
-iteration JSON. [Successor execution](REPLANNING.md#successor-execution-and-worker-messages)
+`OPTIMIZE` continues corresponding original worker sessions with that Stage's
+adjustment; explicit per-Stage/overall `RE_DO` starts fresh with original Collet
+content and that Stage's adjustment. Dependency escalation preserves nonblank
+business requirements; accepted unaffected DO_NOTHING evidence is carried.
+Raw user feedback remains audit history. Worker messages are readable text, not
+stored iteration JSON. [Successor execution](REPLANNING.md#successor-execution-and-worker-messages)
 defines inheritance, pending targets and retry invariants.
 
 ### Stage dispatch input

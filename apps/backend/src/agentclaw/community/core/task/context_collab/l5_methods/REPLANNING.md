@@ -259,11 +259,16 @@ Existing UUID receipts replay their original message unchanged; only newly
 evaluated feedback uses the new presentation. A successful no-op creates no
 successor or dispatch.
 
-Stage dependency invalidation remains server-owned: a no-op downstream instruction
-can still require execution. The current five-table repository starts every
-successor with fresh Stage rows and reruns the workflow; per-Stage actions describe
-intent and instruction edits, **not** selective evidence reuse. Proposals cannot
-change topology, candidates, acceptance conditions, budgets or permissions.
+Stage dependency invalidation remains server-owned. Active OPTIMIZE/RE_DO
+proposals are repaired in dependency order with execution strength
+DO_NOTHING < OPTIMIZE < RE_DO; an unaccepted DO_NOTHING Stage is floored to
+RE_DO. Repair changes the execution action but preserves every existing nonblank
+Stage adjustment. Default dependency/rerun text is used only when the original
+Stage has no adjustment, and invalid original adjustments are rejected before
+repair. Overall DO_NOTHING consultations and SHUTDOWN do not enter this repair.
+The five-table repository allocates fresh Stage IDs, carries accepted unaffected
+DO_NOTHING evidence, and dispatches only the remaining ready Stages. Proposals
+cannot change topology, candidates, acceptance conditions, budgets or permissions.
 Validation completes before any accepted receipt or successor is persisted.
 
 Five-table `SHUTDOWN` commits a deterministic `product_runtime.stopped` Event
@@ -293,23 +298,31 @@ successor relationship authorizes interpreting it as iteration instructions;
 an initial task containing similar JSON cannot select a continuation session.
 Historical unversioned successors remain readable and keep fresh-session behavior.
 
-- Overall `OPTIMIZE` copies each corresponding predecessor Stage's `session_id`
-  into its new Stage row, including downstream Stages awaiting dependencies.
-  Explicit per-Stage `RE_DO` takes precedence and starts a fresh session. A Stage
-  that has never had a session also starts fresh; no session is fabricated.
+- Accepted `DO_NOTHING` Stages carry their evidence without a Bot send. Their
+  inherited provider/Bot/owner/session/run identity is retained by a private
+  `stage.carried` audit, not a dispatch. New carried rows have empty execution
+  identity columns so pre-carry readers can read and advance the workflow;
+  current read projections restore the original identity from the validated audit.
+- Overall `OPTIMIZE` retains the corresponding predecessor's validated worker
+  Session as a pending continuation, including downstream Stages awaiting
+  dependencies. When the predecessor is a carry, the target is recovered from its
+  audit rather than copied into a new undispatched row. Explicit per-Stage
+  `RE_DO` takes precedence and starts fresh. A Stage that has never had a session
+  also starts fresh; no session is fabricated.
 - A continued send targets the original Bot, owner and lifecycle via
   `metadata.session_id`. Candidate authorization is still checked. Another worker
-  or runtime cannot receive the old session. The worker message contains **current
-  user feedback and only this Stage's `adjustment`**, flattened into labeled text.
-  A workflow-rerun `DO_NOTHING` Stage keeps its existing instructions rather than
-  receiving a different Stage's optimization. A never-executed Stage also receives
-  the original task text because it has no conversation history.
-- Overall or per-Stage `RE_DO` sends **original Collet.content and current user
-  feedback** as readable text with no old session target. Repeated iterations do
-  not nest escaped history or send historical feedback as the current request.
+  or runtime cannot receive the old session. The worker message contains **only
+  this Stage's concrete adjustment**, flattened into labeled text. Raw user
+  feedback remains audit history, not worker input. A fresh execution also
+  receives the original task text because it has no conversation history.
+- Overall or per-Stage `RE_DO` sends **original Collet.content and this Stage's
+  adjustment** as readable text with no old session target. A cascaded RE_DO must
+  not discard the Stage's requested business change. Repeated iterations do not
+  nest escaped history or send historical feedback as the current request.
 - Every send still includes this new Stage's ID, frozen acceptance conditions,
   predecessor artifacts and reporting reminder. Sessions may be reused, never
-  Stage IDs, run/message keys, progress receipts or old evidence. Legacy isolated
+  Stage IDs, run/message keys or progress receipts. Only accepted unaffected
+  evidence is carried; rerun Stages start with fresh evidence. Legacy isolated
   MultiRollout candidates keep their existing fresh-session/workspace contract.
 
 An inherited session on a `CREATE` Stage is a **pending continuation**, not a
@@ -326,7 +339,13 @@ Only a successful new delivery attaches the new run and marks the Stage running.
 The dispatched audit stores the actual returned run ID even when the session was
 inherited; reads distinguish pending continuation from a delivered run and
 restore its identity after process reconstruction. Receipt replay does not send
-another message.
+another message. The carry representation is readable by the pre-carry reader
+frozen at REL20261222@ad484e6c3f: old readers see accepted evidence without a new
+execution binding; new readers additionally expose inherited Sessions and can
+continue them after repeated carries. Existing bound-format carry audits remain
+readable by the new reader, but are not rewritten on read; databases that already
+contain that earlier experimental representation need explicit normalization
+before rollback to a pre-carry binary.
 
 ## Verification
 
@@ -335,6 +354,8 @@ another message.
 - [Explicit-stop grammar and false-positive rejection tests](../../../../../../../tests/community/core/task/context_collab/test_feedback_shutdown.py)
 - [Minimal handoff, config selection and parser tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning.py)
 - [Legacy controller decision round trips](../../../../../../../tests/community/core/task/context_collab/multi_rollout/test_adaptive.py)
+- [Cascade, preserved adjustment and strict validation tests](../../../../../../../tests/community/core/task/context_collab/test_stage_replanning_cascade.py)
+- [Frozen pre-carry route reader](../../../../../../../tests/community/repository/task/context_collab/legacy_product_route_reader.py)
 - [Session continuation, stage-specific text and retry tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_replanning_sessions.py)
 - [Real SQLite/DI successor and receipt tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_hosted_runtime_di.py)
 - [HTTP progress/feedback integration tests](../../../../../../../tests/community/repository/task/context_collab/product_relational/test_event_ingress.py)

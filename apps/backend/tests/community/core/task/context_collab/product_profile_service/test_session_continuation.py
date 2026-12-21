@@ -39,7 +39,7 @@ async def test_continuation_sends_fresh_message_to_old_session(runtime):
     route = await h.execution.start(
         "openapi-bot/v1",
         AgentRef("bot", "worker-a"),
-        "用户反馈：改进边界情况\n本阶段调整：补充测试",
+        "继续在当前会话中优化本阶段任务。\nStage d2：本阶段调整优化要求：\n补充测试",
         "new-run",
         h.owner,
         continuation=OLD,

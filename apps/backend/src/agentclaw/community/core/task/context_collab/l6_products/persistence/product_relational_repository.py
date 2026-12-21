@@ -418,13 +418,14 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
         )
         if len(stages) != len(rolls) * len(specs):
             raise Invalid("missing or excessive product stages")
+        provider_routes = read_provider_routes(session, axes, root, stages)
         grouped = {rid: {} for rid in ids}
         for stage in stages:
             self._exact(stage, axes)
             by_name = grouped[stage.collet_rollout_id]
             if stage.name in by_name:
                 raise Invalid("duplicate stored stage name")
-            by_name[stage.name] = stage_from_row(stage)
+            by_name[stage.name] = stage_from_row(stage, provider_routes)
         history, parents = [], {}
         for index, rollout in enumerate(rolls):
             self._exact(rollout, axes)
@@ -448,7 +449,6 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
         raw_owner = load(root.actor_ref)
         shape(raw_owner, {"principal_type", "principal_id"})
         owner = PrincipalRef.from_dict(raw_owner)
-        provider_routes = read_provider_routes(session, axes, root, stages)
         result = ProductBusinessHistory(
             Collet(root.id, profile.id, root.content, status(root.status)),
             owner,
@@ -484,12 +484,19 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
             .filter(StageRolloutRow.collet_rollout_id == rollout.id)
             .all()
         )
+        # Only carry provenance is needed for the focused read projection.
+        routes = read_provider_routes(
+            session,
+            axes,
+            root,
+            [row for row in rows if not row.session_id and not row.assignee_uuid],
+        )
         by_name = {}
         for row in rows:
             self._exact(row, axes)
             if row.name in by_name or row.name not in {spec.name for spec in specs}:
                 raise Invalid("stored stages disagree with immutable Profile YAML")
-            by_name[row.name] = stage_from_row(row)
+            by_name[row.name] = stage_from_row(row, routes)
         if len(by_name) != len(specs):
             raise Invalid("missing or excessive current product stages")
         raw_owner = load(root.actor_ref)
@@ -718,7 +725,8 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
                 old_session_id = row.session_id
                 old_status = row.status
                 status_value = stage.status.value
-                if route is not None:
+                carried = not old_session_id and row.id in provider_routes
+                if route is not None and not carried:
                     if old_session_id and old_session_id != route.session_id:
                         raise Conflict(
                             "stage already has a different persisted session"
@@ -727,14 +735,17 @@ class SqlProductBusinessRepository(ProductClarificationRepositoryMixin):
                     if stage.status is S.CREATE:
                         status_value = S.RUNNING.value
                 row.status = status_value
-                row.assignee_type = stage.assignee_type
-                row.assignee_uuid = stage.assignee_uuid
+                if not carried:
+                    row.assignee_type = stage.assignee_type
+                    row.assignee_uuid = stage.assignee_uuid
                 row.input = stage.input
                 row.acceptances = encoded_acceptances
                 row.artifacts = encoded_artifacts
                 row.error_msg = error_msg
-                if route is not None and (
-                    not old_session_id or old_status == S.CREATE.value
+                if (
+                    route is not None
+                    and not carried
+                    and (not old_session_id or old_status == S.CREATE.value)
                 ):
                     append_stage_event(
                         session,
