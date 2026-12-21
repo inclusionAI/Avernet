@@ -29,6 +29,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   expanded,
   selectedSessionId,
   botSelected = false,
+  expandedElsewhere = false,
   origin,
   scope,
   sessionKey,
@@ -91,10 +92,13 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
     marked: searchMarked,
   } = useConversationInstanceRow(bot, sessionKey !== '');
   // 显隐与让位布局（2026-11-04 重构）拆至 ConversationBotItemLayout（TC-G005）：hover 三档让位+激活标记常显。
-  // 选中行操作组常驻（2026-12-21，产品反转 #3614 展开态不钉住、收窄到唯一选中行）：
-  // 当前会话所在 Bot 行常显操作组，过滤/检索/跳转入口不依赖 hover 即可发现；
-  // 不可用行不参与（走既有「Bot 管理」常驻链路），未选中行维持 hover 显隐不变。
-  const actionsPinned = botSelected && !unavailable;
+  // 操作组常驻（2026-12-21，产品反转 #3614 展开态不钉住）：选中行 + 展开行钉住——
+  // 「点开即操作」：用户点开的 Bot 行常显操作组，过滤/检索/跳转入口不依赖 hover 即可发现
+  // （实测取证：hover 离开行即收起被误读为"选中丢失"）。单钉互斥（产品拍板）：存在其他
+  // 展开行时选中行让位（展开行优先，避免选中行与展开行双钉并存）；收起展开行后选中行
+  // 自动回钉。不可用行不参与（走既有「Bot 管理」常驻链路），未展开未选中的行维持
+  // hover 显隐不变。
+  const actionsPinned = (botSelected || expanded) && !expandedElsewhere && !unavailable;
   const {
     filterActive,
     searchActive,
@@ -212,8 +216,8 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               // 仅不可用「更多」常驻时 badge 恒让位。展开态收起按钮现在只在 hover/键盘/
               // 触屏/菜单打开时出现,由下方 group 变体按需让位,静默态不再为保留空间隐藏 badge。
               stripVisible && unavailable && 'hidden',
-              // 选中行操作组常驻(2026-12-21):badge 恒让位给常驻操作组(拍板:让位隐藏,
-              // 与不可用行同款;#3614 曾以此为由移除钉住,本次收窄到唯一选中行承担该代价)。
+              // 选中/展开行操作组常驻(2026-12-21):badge 恒让位给常驻操作组(拍板:让位隐藏,
+              // 与不可用行同款;#3614 曾以此为由移除钉住,本次由选中+展开(至多两行)承担该代价)。
               stripVisible && actionsPinned && 'hidden',
             )}
           />

@@ -10,8 +10,8 @@
 //   收起按钮与会话操作同组显隐(2026-11-05 回归修正:鼠标移开应与其它操作一起隐藏);
 //   激活了特殊条件的单个 icon 常显(🔍 检索/实例标记、归属/范围筛选非默认项),其余 hover 才出现。
 //   容器不再整体 opacity(父子相乘会把常显 icon 一并隐藏),群发条件逐 icon 重复保持等价语义。
-// - 选中行钉住(2026-12-21,产品反转 #3614 收窄版):选中行整组常驻(pinned),空位/徽章
-//   让位代价由唯一选中行承担;未选中的展开行维持 hover 显隐不变。
+// - 操作组钉住(2026-12-21,产品反转 #3614):选中行 + 展开行整组常驻(pinned,「点开即操作」),
+//   空位/徽章让位代价由选中+展开(至多两行)承担;未展开未选中的行维持 hover 显隐不变。
 import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conversation/types';
 import { IconButton } from '@/components/ui';
 import type { ChatBotView } from '@/services/workspace/botSessionService';
@@ -31,8 +31,8 @@ export interface ConversationBotItemActionsProps {
   isOthers: boolean;
   /** Bot 非可用态(FAILED/PENDING):会话类入口不渲染;「更多操作」入口常驻显示(2026-10-21 运维直达)。 */
   unavailable?: boolean;
-  /** 选中行操作组常驻(2026-12-21,产品反转 #3614 收窄版):整组 icon 常显,
-   *  过滤/检索/跳转入口不依赖 hover 即可发现;未选中的展开行维持 hover 显隐。 */
+  /** 选中/展开行操作组常驻(2026-12-21,产品反转 #3614):整组 icon 常显,
+   *  过滤/检索/跳转入口不依赖 hover 即可发现(「点开即操作」);未展开未选中行维持 hover 显隐。 */
   pinned?: boolean;
   /** 归属/范围筛选激活(非默认项):筛选 icon 常显(2026-11-04 显隐重构,随操作组仅 hover 的例外)。 */
   filterActive: boolean;

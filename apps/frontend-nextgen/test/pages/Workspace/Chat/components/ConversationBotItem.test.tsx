@@ -21,6 +21,7 @@ const noop = () => undefined;
 function renderBotItem(
   overrides: {
     expanded?: boolean;
+    expandedElsewhere?: boolean;
     section?: 'friend' | 'managed' | 'team';
     onToggle?: () => void;
     bot?: Partial<ChatBotView>;
@@ -36,6 +37,7 @@ function renderBotItem(
       bot={{ ...bot, ...overrides.bot }}
       section={overrides.section ?? 'managed'}
       expanded={overrides.expanded ?? false}
+      expandedElsewhere={overrides.expandedElsewhere ?? false}
       selectedSessionId={null}
       botSelected={overrides.botSelected ?? false}
       origin="mine"
@@ -144,26 +146,30 @@ describe('ConversationBotItem 操作区', () => {
     expect(cover.className).toContain('mask-[linear-gradient(to_right,transparent,black_10px)]');
   });
 
-  it('展开态收起按钮随操作组显隐,静默态不再常驻让位(2026-11-05 回归修正)', () => {
+  it('展开行操作组常驻:静态让位且 icon 常显(2026-12-21 点开即操作,反转 2026-11-05 hover 收回)', () => {
     const { container } = renderBotItem({ expanded: true });
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
-    // 收起按钮只在 hover/键盘聚焦/触屏/菜单打开时出现;静默态不预留右侧按钮空间。
+    // 展开即钉住:静态让位与 hover 三档同宽(收起+新建+检索+筛选 4 按钮 → 112px),非 hover 态保留。
     const column = title?.parentElement as HTMLElement;
-    expect(column).not.toHaveClass('pr-9');
-    expect(column.className).toContain('group-hover:pr-[112px]');
+    expect(column).toHaveClass('pr-[112px]');
+    expect(column.className).not.toContain('group-hover:pr-');
     const collapse = screen.getByRole('button', { name: '收起会话列表' });
     const create = screen.getByRole('button', { name: '新建会话' });
     expect(collapse.parentElement).toBe(create.parentElement);
-    expect(collapse.className).toContain('opacity-0');
+    // 整组常显,不依赖 hover(tailwind-merge 下 opacity-100 顶掉 opacity-0)。
+    expect(collapse).toHaveClass('opacity-100');
+    expect(collapse).not.toHaveClass('opacity-0');
+    expect(create).toHaveClass('opacity-100');
+    // hover/键盘/触屏/菜单打开类保留无副作用。
     expect(collapse.className).toContain('group-hover:opacity-100');
     expect(collapse.className).toContain('group-focus-within:opacity-100');
     expect(collapse.className).toContain('group-has-[[data-state=open]]:opacity-100');
     expect(collapse.className).toContain('[@media(hover:none)]:opacity-100');
   });
 
-  it('展开且有「Bot 管理」入口时 hover 让位 5 按钮 138px（紧凑几何）', () => {
+  it('展开且有「Bot 管理」入口时静态让位 5 按钮 138px（紧凑几何,2026-12-21 展开即钉住）', () => {
     const { container } = renderBotItem({
       expanded: true,
       bot: { spaceId: '101' },
@@ -172,8 +178,9 @@ describe('ConversationBotItem 操作区', () => {
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
-    expect((title?.parentElement as HTMLElement).className).toContain('group-hover:pr-[138px]');
-    // 非钉住态(收起且无筛选/检索)走临时让位变体,筛选菜单打开期间(data-state=open)同样让位,
+    // 展开钉住:5 按钮静态让位 138px,非 hover 态保留。
+    expect((title?.parentElement as HTMLElement).className).toContain('pr-[138px]');
+    // 未展开未选中(非钉住态)走临时让位变体,筛选菜单打开期间(data-state=open)同样让位,
     // 鼠标移出行、菜单仍开时不塌缩。
     const { container: collapsed } = renderBotItem({
       bot: { spaceId: '101' },
@@ -204,7 +211,7 @@ describe('ConversationBotItem 操作区', () => {
   });
 });
 
-describe('ConversationBotItem 选中行操作组常驻(2026-12-21 反转 #3614 收窄版)', () => {
+describe('ConversationBotItem 操作组常驻(2026-12-21 反转 #3614:选中+展开行钉住)', () => {
   it('选中行操作 icon 常显(不依赖 hover),名称行走同宽静态让位', () => {
     const { container } = renderBotItem({ botSelected: true, expanded: true });
     // 收起/新建/检索/筛选四按钮整组常显:tailwind-merge 下 opacity-100 顶掉 opacity-0。
@@ -223,7 +230,50 @@ describe('ConversationBotItem 选中行操作组常驻(2026-12-21 反转 #3614 �
     expect(column.className).not.toContain('group-hover:pr-');
   });
 
-  it('选中行徽章恒让位隐藏(拍板:与不可用行同款,空位代价收敛到唯一选中行)', () => {
+  it('展开未选中行同样钉住(2026-12-21 点开即操作:hover 离开不收操作组)', () => {
+    const { container } = renderBotItem({ expanded: true });
+    const create = screen.getByRole('button', { name: '新建会话' });
+    expect(create).toHaveClass('opacity-100');
+    expect(create).not.toHaveClass('opacity-0');
+    const title = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.className.includes('truncate'),
+    ) as HTMLElement;
+    const column = title?.parentElement as HTMLElement;
+    expect(column).toHaveClass('pr-[112px]');
+    expect(column.className).not.toContain('group-hover:pr-');
+  });
+
+  it('存在其他展开行时选中行让位(单钉互斥,产品拍板):回退 hover 显隐、徽章恢复显示', () => {
+    const { container } = renderBotItem({
+      botSelected: true,
+      expandedElsewhere: true,
+      bot: { engine: 'openclaw' },
+    });
+    const create = screen.getByRole('button', { name: '新建会话' });
+    expect(create).toHaveClass('opacity-0');
+    expect(create).not.toHaveClass('opacity-100');
+    expect(create.className).toContain('group-hover:opacity-100');
+    const title = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.className.includes('truncate'),
+    ) as HTMLElement;
+    const column = title?.parentElement as HTMLElement;
+    expect(column.className).toContain('group-hover:pr-');
+    const badge = Array.from(container.querySelectorAll('span')).find((el) =>
+      el.textContent === 'OpenClaw',
+    ) as HTMLElement;
+    expect(badge).not.toHaveClass('hidden');
+    expect(badge.className).toContain('group-hover:hidden');
+  });
+
+  it('未展开未选中行维持 hover 显隐(回归锚定:钉住只覆盖选中+展开)', () => {
+    renderBotItem();
+    const create = screen.getByRole('button', { name: '新建会话' });
+    expect(create).toHaveClass('opacity-0');
+    expect(create).not.toHaveClass('opacity-100');
+    expect(create.className).toContain('group-hover:opacity-100');
+  });
+
+  it('钉住行徽章恒让位隐藏(拍板:与不可用行同款,单钉互斥下同一时刻至多一行承担)', () => {
     const { container } = renderBotItem({ botSelected: true, bot: { engine: 'openclaw' } });
     const badge = Array.from(container.querySelectorAll('span')).find((el) =>
       el.textContent === 'OpenClaw',
@@ -231,18 +281,19 @@ describe('ConversationBotItem 选中行操作组常驻(2026-12-21 反转 #3614 �
     expect(badge).toHaveClass('hidden');
   });
 
-  it('不可用行不参与选中钉住:让位与常驻链路维持 #3614 语义', () => {
+  it('不可用行不参与钉住:让位与常驻链路维持 #3614 语义', () => {
     const { container } = renderBotItem({
       botSelected: true,
+      expanded: true,
       bot: { status: 'FAILED', spaceId: '101' },
       onOpenBotManagement: noop,
     });
     const title = Array.from(container.querySelectorAll('span')).find((el) =>
       el.className.includes('truncate'),
     ) as HTMLElement;
-    // 不可用行走既有单按钮几何(pr-9),不套用选中静态让位。
+    // 不可用行走既有单按钮几何(pr-9),选中+展开均不套用静态让位。
     expect(title.parentElement).toHaveClass('pr-9');
-    // 「Bot 管理」常驻来自不可用运维直达,与选中钉住无关。
+    // 「Bot 管理」常驻来自不可用运维直达,与钉住无关。
     expect(screen.getByRole('button', { name: '跳转至 Bot 管理' })).toHaveClass('opacity-100');
   });
 });
@@ -746,17 +797,13 @@ describe('ConversationBotItem 行徽标', () => {
     expect(label.parentElement).not.toHaveClass('flex-col');
   });
 
-  it('展开态徽章静默常显:收起按钮 hover 显隐时不强制隐藏徽章(2026-11-05 回归修正)', () => {
+  it('展开行徽章恒让位:操作组常驻(2026-12-21 点开即操作,反转 2026-11-05 徽章保留)', () => {
     const { container } = renderBotItem({ expanded: true, bot: { engine: 'openclaw' } });
     const badge = Array.from(container.querySelectorAll('span')).find((el) =>
       el.textContent === 'OpenClaw',
     ) as HTMLElement;
-    // 收起按钮不再常驻,徽章静默态保留,仅在 hover/聚焦/菜单打开/触屏时让位。
-    expect(badge).not.toHaveClass('hidden');
-    expect(badge.className).toContain('group-hover:hidden');
-    expect(badge.className).toContain('group-focus-within:hidden');
-    expect(badge.className).toContain('group-has-[[data-state=open]]:hidden');
-    expect(badge.className).toContain('[@media(hover:none)]:hidden');
+    // 展开即钉住操作组,徽章恒让位隐藏(与不可用行/选中行同款,代价至多选中+展开两行)。
+    expect(badge).toHaveClass('hidden');
   });
 
   it('收起态徽章静默常显:仅悬停/聚焦/菜单开/触屏类让位,不强制 hidden', () => {
