@@ -233,7 +233,9 @@ async def _resolve_artifact_actor(
             viewer_author_type=viewer_author_type,
             viewer_author_id=viewer_author_id,
         )
-        todo = await run_in_threadpool(todo_repository.get_todo, todo_id=todo_id)
+        todo = await run_in_threadpool(  # allow-run-in-threadpool
+            todo_repository.get_todo, todo_id=todo_id
+        )
         return await run_in_threadpool(
             resolve_bot_viewer_actor,
             viewer_author_id=normalized_bot_id,
