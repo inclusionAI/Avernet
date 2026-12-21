@@ -13,7 +13,9 @@ from avernet_e2e.marker import e2e_case
     ],
     summary="Fail closed when knowledge integration is unavailable before any provider request",
 )
-def test_knowledge_search_fails_closed_when_integration_is_unavailable(backend_client, e2e_recorder):
+def test_knowledge_search_fails_closed_when_integration_is_unavailable(
+    backend_client, e2e_recorder, resource_registry
+):
     response = backend_client.post(
         "/api/knowledge/spaces/1/knowledge-bases/e2e-missing/search",
         json={"query": "question"},
