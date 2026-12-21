@@ -921,6 +921,32 @@ class TestJudgeFailuresAreFailOpen:
         assert sub._resolved_answer_judge_retry_timeout() == 600.0
         assert sub._resolved_answer_judge_max_retries() == 5
 
+    def test_a_narrowed_chat_deadline_narrows_the_retry_deadline(self):
+        # The worker leg and the revision leg are the SAME attempt, so a run
+        # that asks for a 300 s chat deadline must not get a 600 s revision
+        # leg behind it. Measured: worker_03 ended FAILED after 767 s on
+        # "did not finish within 600s" while the body set 300.
+        opts = dm.RunOptions(bot_chat_timeout_seconds=300)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_chat_timeout() == 300.0
+        assert sub._resolved_answer_judge_retry_timeout() == 300.0
+
+    def test_an_explicit_smaller_retry_deadline_is_kept(self):
+        opts = dm.RunOptions(
+            bot_chat_timeout_seconds=300,
+            answer_judge_retry_timeout_seconds=120,
+        )
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_answer_judge_retry_timeout() == 120.0
+
+    def test_a_wider_chat_deadline_does_not_widen_the_retry_deadline(self):
+        opts = dm.RunOptions(bot_chat_timeout_seconds=1800)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_answer_judge_retry_timeout() == 600.0
+
 
 class TestTheJudgeIsOptional:
     """A run may turn the answer judge off."""

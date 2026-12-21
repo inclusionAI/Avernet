@@ -512,9 +512,21 @@ class AvernetSubagent:
                 AgentSwarmExecutorConfig,
             )
             config = AgentSwarmExecutorConfig().answer_judge_retry_timeout_seconds
-        if options is None:
-            return float(config)
-        return options.resolved_answer_judge_retry_timeout(config)
+        retry = (float(config) if options is None
+                 else options.resolved_answer_judge_retry_timeout(config))
+        # A run that narrows its engine-chat deadline must narrow the
+        # revision leg with it: the two legs are the same attempt, so a
+        # 300 s worker leg followed by a 600 s revision leg means one slow
+        # subtask burns a deadline the caller never asked for (observed:
+        # worker_03 ended FAILED after 767 s on "did not finish within
+        # 600s" while the body had set bot_chat_timeout_seconds=300).
+        # Without a per-run chat deadline the deployment default stands,
+        # which keeps the deliberate 600 < 1800 headroom below the attempt
+        # budget.
+        chat = self._resolved_chat_timeout()
+        if chat is not None:
+            retry = min(retry, chat)
+        return retry
 
     def _eval_session_key(self) -> str:
         """The conversation key this attempt's legs share."""

@@ -94,8 +94,15 @@ class DecisionParser:
 
         if kind == DecisionKind.WAIT:
             refs_raw = obj.get("refs", [])
-            if not isinstance(refs_raw, list) or not refs_raw:
-                return DecisionParse(decision=None, error="wait requires non-empty refs")
+            if not isinstance(refs_raw, list):
+                return DecisionParse(decision=None, error="wait refs must be a list")
+            # An EMPTY ref list is legal and means "every agent still in
+            # flight". Once a dispatched wave has returned there is nothing
+            # left to name, so this is the natural reply at exactly the
+            # moment a wave-based body asks the orchestrator to wait —
+            # rejecting it burned the turn, the repair re-ask produced the
+            # same shape, and the run died NO_DECISION with its cohort's
+            # answers already routed (observed twice, verbatim).
             mode_raw = obj.get("mode", "all")
             try:
                 mode = WaitMode(mode_raw)
