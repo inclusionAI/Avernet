@@ -352,6 +352,7 @@ describe('useCollaborationPrivacy fixedBotId（BotWorkshop 通用配置弹窗形
         target: 'activeBot',
         botId: 'bot-2',
         external: true,
+        exactOnly: true,
       }),
     );
 
@@ -375,6 +376,80 @@ describe('useCollaborationPrivacy fixedBotId（BotWorkshop 通用配置弹窗形
       isExternalBot: true,
     });
     await waitFor(() => expect(result.current.publicationEditor).toBeNull());
+  });
+});
+
+describe('useCollaborationPrivacy 完整 ID 解析与消歧', () => {
+  const readyIdentity = () =>
+    mockedUseHumanIdentity.mockReturnValue({
+      status: 'ready',
+      identity: { userId: '900004', displayName: '真实用户', online: true },
+    });
+
+  it('同一短 ID 的多页实体只展示完整 ID 精确命中的目标', async () => {
+    readyIdentity();
+    useWorkspaceStore.setState({
+      activeIdentityId: 'bot-1:900004',
+      identities: [{ id: 'bot-1:900004', kind: 'bot', displayName: 'Bot A', online: true }],
+    });
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue({
+      ...overview,
+      bots: [makeBot('bot-1:900005', '同名其他 Bot'), makeBot('bot-1:900004', 'Bot A')],
+    });
+
+    const { result } = renderHook(() => useCollaborationPrivacy());
+
+    await waitFor(() => expect(result.current.visibleBots.map((bot) => bot.id)).toEqual(['bot-1:900004']));
+  });
+
+  it('短 ID 不再唯一时 visibleBots 为空，不猜测任意目标', async () => {
+    readyIdentity();
+    useWorkspaceStore.setState({
+      activeIdentityId: 'bot-1:900004',
+      identities: [{ id: 'bot-1:900004', kind: 'bot', displayName: 'Bot A', online: true }],
+    });
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue({
+      ...overview,
+      bots: [makeBot('bot-1', '旧平台 Bot'), makeBot('bot-1:900005', '同名其他 Bot')],
+    });
+
+    const { result } = renderHook(() => useCollaborationPrivacy());
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.visibleBots).toEqual([]);
+  });
+
+  it('外部 Bot 固定目标按 exactOnly 解析，不被同短 ID 行干扰', async () => {
+    readyIdentity();
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockResolvedValue({
+      ...overview,
+      bots: [makeBot('bot-2', '外部 Bot'), makeBot('bot-2:900004', '同名其他 Bot')],
+    });
+
+    const { result } = renderHook(() => useCollaborationPrivacy({ fixedBotId: 'bot-2', isExternalBot: true }));
+
+    await waitFor(() => expect(result.current.visibleBots.map((bot) => bot.id)).toEqual(['bot-2']));
+    expect(collaborationPrivacyService.loadOverview).toHaveBeenCalledWith('900004', expect.any(AbortSignal), {
+      target: 'activeBot',
+      botId: 'bot-2',
+      external: true,
+      exactOnly: true,
+    });
+  });
+
+  it('读取失败只写本区域错误，不伪造目标也不影响其他状态', async () => {
+    readyIdentity();
+    useWorkspaceStore.setState({
+      activeIdentityId: 'bot-1:900004',
+      identities: [{ id: 'bot-1:900004', kind: 'bot', displayName: 'Bot A', online: true }],
+    });
+    jest.spyOn(collaborationPrivacyService, 'loadOverview').mockRejectedValue(new Error('读取失败'));
+
+    const { result } = renderHook(() => useCollaborationPrivacy());
+
+    await waitFor(() => expect(result.current.error).toBe('读取失败'));
+    expect(result.current.visibleBots).toEqual([]);
+    expect(result.current.loading).toBe(false);
   });
 });
 

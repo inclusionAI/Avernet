@@ -86,6 +86,7 @@ export function GroupWorkspaceArea({
     ws.selectedGroupId,
     ws.reloadSelectedGroup,
     activePanel === 'manage' && groupAdvancedConfigEnabled,
+    ws.selectedGroup,
   );
   const sessionManage = useSessionManagement(sessions.selectedSession, sessions.applySessionUpdate);
   const createGroupDialog = useGroupCreateDialog({
