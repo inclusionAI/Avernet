@@ -2,6 +2,9 @@ import json
 from typing import Any
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
+from secbaas.community.core.repository.connector_write_guard import (
+    neutralize_mysql_script_delimiter_trigger,
+)
 from secbaas.community.logger import get_logger
 
 from ._orm_model import BotRunModel
@@ -46,13 +49,19 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             bot_id,
             api_key_prefix,
         )
+        # message/metadata 携带用户自由文本；mysql-connector 预处理器对含
+        # ``delimiter``+空白的语句文本有崩溃/静默改写缺陷（见
+        # connector_write_guard 模块说明），入库前统一阻断，正常内容逐字节不变。
+        safe_message_long = neutralize_mysql_script_delimiter_trigger(message_long)
         row = BotRunModel(
             run_id=run_id,
             bot_id=bot_id,
             api_key_prefix=api_key_prefix,
-            message=message_long[:256] if message_long else "",
-            message_long=message_long,
-            metadata_=json.dumps(metadata, ensure_ascii=False) if metadata else None,
+            message=safe_message_long[:256] if safe_message_long else "",
+            message_long=safe_message_long,
+            metadata_=neutralize_mysql_script_delimiter_trigger(
+                json.dumps(metadata, ensure_ascii=False) if metadata else None
+            ),
             status="PENDING",
         )
         self._session.add(row)
@@ -112,6 +121,7 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
         log.info("update_result: run_id=%s", run_id)
         from sqlalchemy import func
 
+        safe_content = neutralize_mysql_script_delimiter_trigger(content_long)
         updated = (
             self._session.query(BotRunModel)
             .filter(
@@ -122,11 +132,13 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                 {
                     "status": "COMPLETED",
                     "error_code": None,
-                    "result_content": content_long[:256] if content_long else "",
-                    "result_content_long": content_long,
-                    "result_extra": json.dumps(extra, ensure_ascii=False)
-                    if extra
-                    else None,
+                    # 终态结果与流式 chunk 同源，同样做 connector 触发词阻断；
+                    # 无触发词时逐字节不变（见 connector_write_guard 说明）。
+                    "result_content": safe_content[:256] if safe_content else "",
+                    "result_content_long": safe_content,
+                    "result_extra": neutralize_mysql_script_delimiter_trigger(
+                        json.dumps(extra, ensure_ascii=False) if extra else None
+                    ),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
                 },
@@ -160,7 +172,9 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             .update(
                 {
                     "status": "FAILED",
-                    "error": error,
+                    # error 可携带内容摘录，同样做 connector 触发词阻断（见
+                    # connector_write_guard 模块说明）。
+                    "error": neutralize_mysql_script_delimiter_trigger(error),
                     "error_code": _storable_error_code(error_code),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
@@ -190,7 +204,8 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                 {
                     "status": "ABORTED",
                     "error_code": None,
-                    "error": reason,
+                    # reason 可携带内容摘录，同样做 connector 触发词阻断。
+                    "error": neutralize_mysql_script_delimiter_trigger(reason),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
                 },
@@ -235,7 +250,8 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                     "status": "ABORTED",
                     "result_extra": json.dumps(extra, ensure_ascii=False),
                     "error_code": None,
-                    "error": reason,
+                    # 与 update_aborted 同口径：reason 走 connector 触发词阻断。
+                    "error": neutralize_mysql_script_delimiter_trigger(reason),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
                 },
@@ -278,7 +294,8 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
                 {
                     "status": "TIME_OUT",
                     "error_code": None,
-                    "error": error,
+                    # error 可携带内容摘录，同样做 connector 触发词阻断。
+                    "error": neutralize_mysql_script_delimiter_trigger(error),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
                 },
@@ -312,7 +329,8 @@ class OrmBotRunRepository(OrmConnectionMixin, BotRunRepository):
             .update(
                 {
                     "status": "RATE_LIMIT",
-                    "error": error,
+                    # error 可携带内容摘录，同样做 connector 触发词阻断。
+                    "error": neutralize_mysql_script_delimiter_trigger(error),
                     "error_code": _storable_error_code(error_code),
                     "completed_at": func.now(),
                     "gmt_modified": func.now(),
