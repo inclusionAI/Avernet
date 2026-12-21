@@ -549,6 +549,42 @@ describe('Agent Compute 详情页（PRD v1.7 §7 整页布局）', () => {
     }
   });
 
+  test('进行中的运行可以在详情页取消，取消后重新读取状态', async () => {
+    // The run detail page used to be read-only: the only way to stop a runaway
+    // run was the row menu on the list page, which the detail URL skips.
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRun as jest.Mock).mockResolvedValue({
+      run_id: 'run-1', status: 'RUNNING', goal_excerpt: 'g', started_at: 1794365805609, ended_at: null,
+    });
+    (svc.getRunDetail as jest.Mock).mockResolvedValue(detail({ status: 'RUNNING', ended_at: null }));
+    (svc.cancelRun as jest.Mock).mockResolvedValue({ run_id: 'run-1', status: 'RUNNING' });
+
+    render(<AgentComputeRunPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '取消运行' }));
+    fireEvent.click(await screen.findByRole('button', { name: '确认取消' }));
+
+    await waitFor(() => expect(svc.cancelRun).toHaveBeenCalledWith(expect.any(String), 'run-1'));
+    // The gateway answers with the current status (cancellation is cooperative),
+    // so the page re-reads instead of assuming the run already stopped.
+    await waitFor(() => expect((svc.getRun as jest.Mock).mock.calls.length).toBeGreaterThan(1));
+  });
+
+  test('终态运行不提供取消动作', async () => {
+    // A finished run has nothing left to cancel; the action would only offer a
+    // button that fails.
+    const svc = jest.requireMock('@/services/agentswarm/service');
+    (svc.getRun as jest.Mock).mockResolvedValue({
+      run_id: 'run-1', status: 'COMPLETED', goal_excerpt: 'g', started_at: 1794365805609,
+      ended_at: 1794365900000,
+    });
+
+    render(<AgentComputeRunPage />);
+
+    expect(await screen.findByRole('region', { name: '运行状态' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '取消运行' })).toBeNull();
+  });
+
   test('状态条展示状态、执行/完成数与起止时间', async () => {
     render(<AgentComputeRunPage />);
 
