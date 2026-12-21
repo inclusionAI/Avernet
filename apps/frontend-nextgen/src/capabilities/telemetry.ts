@@ -28,10 +28,18 @@ export interface PerfTelemetry {
    * 交互动作开始（如 'send_msg'；action 为产品语义常量）。返回动作句柄或 null。
    * dims：产品维度切分（入口/标注等，进 business_dims 只做看板切分）——与
    * sessionKey 的推断语义分开（sessionKey 参与会话视角归因）。
+   * engine/botKind：发起时已知的 Bot 引擎与服务形态（'openclaw'|'teclaw'|
+   * 'claude_code' / 'service'|'non-service'），供"按引擎/服务切分"的看板维度；
+   * 缺省不注入，实现方不作推测。
    */
   actionStart: (
     action: string,
-    context?: { sessionKey?: string; dims?: Record<string, string | number | boolean> },
+    context?: {
+      sessionKey?: string;
+      dims?: Record<string, string | number | boolean>;
+      engine?: string;
+      botKind?: 'service' | 'non-service';
+    },
   ) => string | null;
   /** 声明该动作伴随流式响应（实现方据此观测流时延；无流动作不调）。 */
   markStreamExpected: (handle: string) => void;

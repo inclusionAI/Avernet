@@ -205,7 +205,14 @@ export function useBotChat(
     const trimmed = text.trim();
     const displayContent = enrichFileRefContent(trimmed, options?.fileRefDisplay);
     // 打点在 onRequest 之前起闩：流式请求 fetch 观测随实现方绑定（null 句柄即跳过）。
-    const perfOp = perfAction ? perf.actionStart(perfAction, { sessionKey: sessionId }) : null;
+    // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
+    const perfOp = perfAction
+      ? perf.actionStart(perfAction, {
+          sessionKey: sessionId,
+          ...(bot?.engine ? { engine: bot.engine } : {}),
+          ...(bot ? { botKind: bot.botType === 'service' ? ('service' as const) : ('non-service' as const) } : {}),
+        })
+      : null;
     if (perfOp) {
       perfOpRef.current = perfOp;
       perfCountAtSend.current = chat.messages.length;

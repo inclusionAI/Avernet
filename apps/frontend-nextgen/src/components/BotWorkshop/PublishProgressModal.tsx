@@ -1,7 +1,6 @@
-import { Button } from '@/components/ui/Button';
+import { getCapabilities } from '@/capabilities';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal, ModalContent, ModalHeader, ModalTitle } from '@/components/ui/Modal';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import type { DeviceRetryFailedResult } from '@/domain/botEditor';
 import { restartPublishStageOf } from '@/domain/botWorkshop';
 import { botEditorService, isDefiniteBackendRejection } from '@/services/botWorkshop/botEditorService';
@@ -10,6 +9,7 @@ import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { PublishProgressActionsRow } from './PublishProgressActionsRow';
 import { PublishProgressDeviceRetryReport } from './PublishProgressDeviceRetryReport';
 import { PublishProgressSection } from './PublishProgressSection';
 import { deviceRetryEnabled } from './deviceRetryFeature';
@@ -282,8 +282,20 @@ export function PublishProgressModal({
   const submitRestartPublish = async () => {
     if (!bot || !restartStage || !restartPublishEnabled) return false;
     setRestartPending(true);
+    // 重启发布打点（perf-rum-ledger-completion，台账"重启发布"行）：8002 量"指令受理"
+    // 口径（点击→受理 toast）；后续部署收敛恢复归 QA 脚本（对齐单声明）。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('restart_publish', {
+      dims: { bot_id: bot.id ?? '' },
+      ...(bot.runtime?.engine ? { engine: bot.runtime.engine } : {}),
+      botKind: bot.serviceMode === 'service' ? 'service' : 'non-service',
+    });
     try {
       await botEditorService.restartLifecycle(bot.id, restartStage, bot.ownerId);
+      if (perfOp) {
+        perf.markFirstFeedback(perfOp);
+        perf.actionEnd(perfOp, 'success');
+      }
       toast.success('重新发布请求已提交');
       setRestartConfirmOpen(false);
       // 锁住弹窗,轮询直到部署中(online_pub/validate_pub)再自动解锁关闭。
@@ -291,6 +303,7 @@ export function PublishProgressModal({
       return true;
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '重新发布失败，请稍后重试');
+      if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
       return false;
     } finally {
       setRestartPending(false);
@@ -411,96 +424,28 @@ export function PublishProgressModal({
               onProgress={handleProgress}
               progressPolling={{ active: Boolean(deviceRetryWindow) }}
               rollbackSlot={
-                showRestartPublishButton || showRollbackButton || showDeviceRetryButton || deviceRetryWindow ? (
-                  <div className="flex items-center justify-end gap-1">
-                    {deviceRetryWindow ? (
-                      <span className="text-xs text-muted-foreground">
-                        {deviceRetryWindow === 'pending-confirm'
-                          ? '设备重试结果待确认，正在核实…'
-                          : '设备重试已受理，正在等待结果…'}
-                      </span>
-                    ) : showDeviceRetryButton ? (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="min-w-[64px] justify-center font-bold text-blue-600 hover:text-blue-600"
-                              disabled={deviceRetryPending}
-                              onClick={() => {
-                                setRollbackError(undefined);
-                                setDeviceRetryConfirmOpen(true);
-                              }}
-                            >
-                              重试失败设备
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            仅重试符合条件的失败设备，已成功设备保持不变
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    ) : null}
-                    {showRestartPublishButton ? (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <span tabIndex={restartPublishEnabled ? undefined : 0}>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className={`min-w-[64px] justify-center text-blue-600 hover:text-blue-600 ${
-                                  restartPublishEnabled ? 'font-bold' : ''
-                                }`}
-                                disabled={!restartPublishEnabled}
-                                onClick={() => setRestartConfirmOpen(true)}
-                              >
-                                重新发布
-                              </Button>
-                            </span>
-                          </TooltipTrigger>
-                          {restartPublishDisabledReason ? (
-                            <TooltipContent>{restartPublishDisabledReason}</TooltipContent>
-                          ) : null}
-                        </Tooltip>
-                      </TooltipProvider>
-                    ) : null}
-                    {showRollbackButton ? (
-                      <TooltipProvider>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            {/* span wrapper so the tooltip fires on a disabled button
-                                (disabled buttons swallow pointer events in some browsers). */}
-                            <span
-                              tabIndex={canRollback === undefined || !rollbackEligible ? 0 : undefined}
-                            >
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="min-w-[64px] justify-center font-bold text-destructive hover:text-destructive"
-                                disabled={!rollbackEligible || rollbackPending}
-                                onClick={() => {
-                                  setRollbackError(undefined);
-                                  setConfirmOpen(true);
-                                }}
-                              >
-                                回滚
-                              </Button>
-                            </span>
-                          </TooltipTrigger>
-                          {canRollback === undefined ? (
-                            <TooltipContent>正在检查是否可回滚…</TooltipContent>
-                          ) : !rollbackEligible ? (
-                            <TooltipContent>
-                              {rollbackDisabledReason || '当前版本不可回滚'}
-                            </TooltipContent>
-                          ) : null}
-                        </Tooltip>
-                      </TooltipProvider>
-                    ) : null}
-                  </div>
-                ) : null
+                <PublishProgressActionsRow
+                  deviceRetryWindow={deviceRetryWindow}
+                  showDeviceRetryButton={showDeviceRetryButton}
+                  deviceRetryPending={deviceRetryPending}
+                  onOpenDeviceRetry={() => {
+                    setRollbackError(undefined);
+                    setDeviceRetryConfirmOpen(true);
+                  }}
+                  showRestartPublishButton={showRestartPublishButton}
+                  restartPublishEnabled={restartPublishEnabled}
+                  restartPublishDisabledReason={restartPublishDisabledReason}
+                  onOpenRestartPublish={() => setRestartConfirmOpen(true)}
+                  showRollbackButton={showRollbackButton}
+                  rollbackEligible={rollbackEligible}
+                  rollbackPending={rollbackPending}
+                  canRollback={canRollback}
+                  rollbackDisabledReason={rollbackDisabledReason}
+                  onOpenRollback={() => {
+                    setRollbackError(undefined);
+                    setConfirmOpen(true);
+                  }}
+                />
               }
             />
           ) : (

@@ -11,6 +11,7 @@ import { collaborationSquareBotService, collaborationSquareGroupService } from '
 import { useCollaborationSquareStore } from '@/stores/collaborationSquareStore';
 import { getCollaborationSquareErrorMessage } from '@/utils/collaborationSquare';
 import { markRequestReady } from '@/tracking/perf';
+import { getCapabilities } from '@/capabilities';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useCollaborationSquarePagination } from './useCollaborationSquarePagination';
 
@@ -91,6 +92,13 @@ export function useCollaborationSquareList({
       }
       setLoading(true);
       setError(null);
+      // 发现页搜索打点（perf-rum-ledger-completion，台账"公开Bot-按名称搜索/智能搜索"）：
+      // 服务端请求链路，actionStart 起、数据上屏收口；mode dims 区分两搜索形态。
+      const searchActive = resource === 'bot' && Boolean(query.trim());
+      const perf = getCapabilities().perfTelemetry;
+      const perfOp = searchActive
+        ? perf.actionStart('search', { dims: { scope: 'discover_public_bot', mode } })
+        : null;
       try {
         if (resource === 'bot') {
           const keyword = query.trim();
@@ -105,6 +113,10 @@ export function useCollaborationSquareList({
               setBots(result.items);
               applyHasMore(false);
               setSearchResultMode(result.searchMode);
+              if (perfOp) {
+                perf.markFirstFeedback(perfOp);
+                perf.actionEnd(perfOp, 'success');
+              }
             }
           } else {
             const result = await collaborationSquareBotService.listBotPage(
@@ -122,6 +134,10 @@ export function useCollaborationSquareList({
               currentBotOffset.current = result.nextOffset;
               applyHasMore(result.hasMore);
               setSearchResultMode(null);
+              if (perfOp && keyword) {
+                perf.markFirstFeedback(perfOp);
+                perf.actionEnd(perfOp, 'success');
+              }
             }
           }
         } else if (resource === 'group') {
@@ -137,6 +153,10 @@ export function useCollaborationSquareList({
           }
         }
       } catch (error) {
+        // 搜索样本随请求失败收口（被新请求顶替的旧样本由 SDK 侧 interrupted/竞态终态自持）。
+        if (perfOp && (error as Error).name !== 'AbortError') {
+          perf.actionEnd(perfOp, 'failed', 'request');
+        }
         if (requestId === latestListRequest.current && (error as Error).name !== 'AbortError') {
           applyHasMore(false);
           setSearchResultMode(null);
