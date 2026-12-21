@@ -50,6 +50,12 @@ class TodoUserActionEventModel(Base):
         nullable=False,
         server_default=func.now(),
     )
+    gmt_modified = Column(
+        DateTime,
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
 
     __table_args__ = (
         UniqueConstraint(

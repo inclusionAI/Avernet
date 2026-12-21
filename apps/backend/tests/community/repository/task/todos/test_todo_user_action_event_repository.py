@@ -44,13 +44,15 @@ def test_append_event_is_idempotent(db) -> None:
             TodoUserActionEventModel.event_name,
             TodoUserActionEventModel.actor_id,
             TodoUserActionEventModel.gmt_create,
+            TodoUserActionEventModel.gmt_modified,
         ).all()
         assert len(rows) == 1
-        event_id, event_name, actor_id, gmt_create = rows[0]
+        event_id, event_name, actor_id, gmt_create, gmt_modified = rows[0]
         assert event_id == "evt_1"
         assert event_name == TodoUserActionEventName.DETAIL_VIEW.value
         assert actor_id == "149844"
         assert gmt_create is not None
+        assert gmt_modified is not None
 
 
 def test_event_identity_is_scoped_by_environment(db, monkeypatch) -> None:

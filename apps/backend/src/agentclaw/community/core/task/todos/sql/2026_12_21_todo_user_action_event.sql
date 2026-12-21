@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS ac_todo_user_action_event (
     env VARCHAR(20) NOT NULL,
     avernet_tenant VARCHAR(64) NOT NULL DEFAULT 'teamclaw',
     gmt_create TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    gmt_modified TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_todo_user_action_event_tenant_env_id (avernet_tenant, env, event_id),
     KEY idx_todo_user_action_event_daily (avernet_tenant, env, event_name, stat_date),
