@@ -984,3 +984,153 @@ def test_async_passport_freeze_failure_marks_ext_and_writes_error_audit():
         )
         assert len(err_audits) == 1
         assert "PASSPORT_FREEZE_FAILED" in (err_audits[0].error_msg or "")
+
+
+# ---------------------------------------------------------------------------
+# Additional coverage: scan_policy parsing, scan_lock renewal, baas env, ops error
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_scan_policy_parses_gate_push_scope_and_allowlist_valid_and_invalid():
+    """Exercise valid and invalid parsing for gate_effective_from, push_scope, allowlist."""
+    common_config = MagicMock()
+    common_config.get_config.return_value = {
+        "enable": "1",
+        "param_value": {
+            "scheduled_scan_enabled": "true",
+            "dry_run": "false",
+            "gate_effective_from": "2026-12-21T08:00:00+08:00",
+            "push_scope": "all",
+            "push_allowlist_owners": [" u1 ", "u2", "", 123],
+        },
+    }
+    svc = DormantScanPolicyService(common_config)
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        policy = svc.get_policy()
+    assert policy.gate_effective_from == datetime(2026, 12, 21, 0, 0, 0)
+    assert policy.push_scope == "all"
+    assert policy.push_allowlist_owners == frozenset({"u1", "u2"})
+
+    # Invalid values fail-safe cleanly.
+    common_config.get_config.return_value = {
+        "enable": "1",
+        "param_value": {
+            "gate_effective_from": "not-a-date",
+            "push_scope": "everyone",
+            "push_allowlist_owners": "not-a-list",
+        },
+    }
+    with patch(
+        "agentclaw.community.core.bot_dormant.scan_policy.get_current_env",
+        return_value="prod",
+    ):
+        bad = svc.get_policy()
+    assert bad.gate_effective_from is None
+    assert bad.push_scope == "allowlist"
+    assert bad.push_allowlist_owners == frozenset()
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_scan_lock_acquire_renew_and_release(monkeypatch):
+    """Exercise DormantBotService scan lock lifecycle and periodic renewal."""
+    import asyncio
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+
+    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.01)
+
+    cache = MagicMock()
+    cache.acquire_lock.side_effect = ["tok-1", None]
+    cache.renew_lock_strict.return_value = True
+
+    db, _ = _make_db()
+    wl = MagicMock(spec=CommonWhiteListService)
+    wl.get_owner_ids.return_value = frozenset()
+    svc = DormantBotService(
+        db=db,
+        baas_client=AsyncMock(spec=BaasDormantClient),
+        bot_service=MagicMock(),
+        recycle_service=MagicMock(spec=RecycleBotService),
+        scan_policy=_make_policy(),
+        common_whitelist_service=wl,
+        cache=cache,
+    )
+
+    acquired = svc.acquire_scan_lock()
+    assert acquired is not None
+    lock_key, token = acquired
+    assert token == "tok-1"
+    assert svc.acquire_scan_lock() is None  # second acquire busy
+
+    async def _slow_run(**_kw):
+        await asyncio.sleep(0.03)
+        return MagicMock()
+
+    svc.process_run = AsyncMock(side_effect=_slow_run)
+    await svc.process_run_with_lock(
+        lock_key=lock_key, lock_token=token, dry_run=True, run_id="r1"
+    )
+    assert cache.renew_lock_strict.call_count >= 1
+    cache.release_lock.assert_called_once_with(lock_key, "tok-1")
+
+    # release_scan_lock swallows release exceptions gracefully.
+    cache.release_lock.side_effect = RuntimeError("redis down")
+    svc.release_scan_lock(lock_key, "tok-1")
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_baas_client_forwards_env_query_param():
+    """D.1: BaasDormantClient.check_alive includes env in query params when supplied."""
+    http = MagicMock()
+    resp = MagicMock()
+    resp.json.return_value = {
+        "code": 0,
+        "data": {"overall_alive": False, "devices": []},
+    }
+    http.get.return_value = resp
+
+    client = BaasDormantClient(http_client=http)
+    res = await client.check_alive(
+        bot_id="b1", entity_id="123", minutes=14 * 1440, env="pre"
+    )
+    assert res.result == "false"
+    call_kwargs = http.get.call_args.kwargs
+    assert call_kwargs["params"] == {
+        "bot_id": "b1",
+        "entity_id": "123",
+        "minutes": 14 * 1440,
+        "env": "pre",
+    }
+
+
+@pytest.mark.unit
+def test_ops_recycle_one_writes_error_audit_on_release_failure():
+    """C.4: manual_ops writes error audit with binding_id/device_id when release fails."""
+    db, factory = _make_db()
+    dormant = DormantBotService(
+        db=db,
+        baas_client=AsyncMock(spec=BaasDormantClient),
+        bot_service=MagicMock(),
+        recycle_service=MagicMock(spec=RecycleBotService),
+        scan_policy=_make_policy(),
+        common_whitelist_service=MagicMock(spec=CommonWhiteListService),
+    )
+    recycle_svc = MagicMock(spec=RecycleBotService)
+    recycle_svc.submit.side_effect = RecycleReleaseFailed(
+        "stop_bot reported release failure for bot_id=b_err binding_id=77 device_id=d-77"
+    )
+    ops = DormantOpsService(dormant, MagicMock(), recycle_svc)
+    with pytest.raises(RecycleReleaseFailed):
+        ops.recycle_one(bot_id="b_err", owner_id="u1", dry_run=False)
+
+    with factory() as s:
+        audit = s.query(DormantCheckAudit).filter_by(bot_id="b_err").one()
+        assert audit.check_result == "error"
+        assert audit.source == "manual_ops"
+        assert "binding_id=77" in (audit.error_msg or "")
+        assert "device_id=d-77" in (audit.error_msg or "")
