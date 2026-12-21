@@ -1,4 +1,5 @@
 pub mod card_sync;
+pub mod http_fuse_card_catalog_write;
 pub mod card_worker_profiles;
 pub mod fuse_backed;
 pub mod fuse_backed_sync;
@@ -18,4 +19,5 @@ pub use fuse_lifecycle::FuseClientLifecycle;
 pub use local::{LlmClient, LocalFusionService, load_bot_context};
 
 pub use card_sync::{CardChangeQueue, FuseCardSyncLifecycle};
+pub use http_fuse_card_catalog_write::HttpFuseCardCatalogWritePort;
 pub use card_worker_profiles::FuseCardWorkerProfileService;

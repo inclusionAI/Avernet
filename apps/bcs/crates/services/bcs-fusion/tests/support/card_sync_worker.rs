@@ -13,6 +13,7 @@ use bcs_test_support::NoopGroupCoreService;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::{CardChangeQueue, FuseCardSyncLifecycle};
+use crate::HttpFuseCardCatalogWritePort;
 use bcs_fuse_client::FuseClient;
 use bcs_service_api::lifecycle::ServiceLifecycle;
 use bcs_service_api::port::CatalogChangePort;
@@ -81,7 +82,8 @@ async fn worker_deletes_missing_human_and_soft_deleted_even_with_stale_control_p
     });
     let queue = Arc::new(CardChangeQueue::default());
     let client = Arc::new(FuseClient::new(&BcsFuseConfig { url, ..Default::default() }).unwrap());
-    let worker = FuseCardSyncLifecycle::new(queue.clone(), client, Arc::new(ControlPlane),
+    let writer = Arc::new(HttpFuseCardCatalogWritePort::new(client));
+    let worker = FuseCardSyncLifecycle::new(queue.clone(), writer, Arc::new(ControlPlane),
         Some(Arc::new(CardRows)), Arc::new(NoopGroupCoreService), "test".into(), 1);
     worker.initialize().await.unwrap();
     for id in ["soft-deleted", "converted-human", "absent"] { queue.agent_changed(id); }
