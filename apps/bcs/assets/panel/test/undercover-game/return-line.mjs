@@ -62,12 +62,24 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
   assert.equal(find('[type=submit]').disabled, true);
   await submitForm();
   assert.equal(vote.submissions.length, 0);
+  // Recheck new clues without folding the form or persisting a ballot.
+  await check('[type=checkbox]');
+  await click('回看新增');
+  assert.match(feed(), /新公开的线索/);
+  assert.doesNotMatch(feed(), /离席前已经看过|不可显示的票向/);
+  assert.equal(find('input[value="__abstain__"]').checked, true);
+  assert.equal(find('[type=checkbox]').checked, true);
+  assert.equal(vote.submissions.length, 0);
+  await click('看全部');
+  assert.match(feed(), /离席前已经看过/);
+  await check('[type=checkbox]');
   await check('[type=checkbox]');
   await check('input[value="lin"]');
   assert.equal(find('[type=checkbox]').checked, false);
   await check('[type=checkbox]');
   await click('标记离席');
   const revote = await scene('vote', undefined, undefined, 2);
+  assert.doesNotMatch(feed(), /回看新增/);
   assert.match(line().textContent, /重新投票，旧票作废/);
   assert.doesNotMatch(flow().textContent, /重试/);
   await click('回到当前');
@@ -317,6 +329,21 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     await scene('vote', update, p => { p.groupId = 'poll'; p.autoRefresh = true; p.pollingInterval = 5100; });
     await advance(5100);
     assert.equal(next?.ms, 5100);
+    // A failed return must not consume the only read position. Simulate
+    // two observations in the same stage, without inventing any new clue.
+    await click('标记离席');
+    const normalFetch = globalThis.fetch;
+    globalThis.fetch = async () => { throw new Error('private transport detail'); };
+    await click('回到当前');
+    assert.ok(line().querySelector('.signal').textContent.includes('同步中断'));
+    assert.match(feed(), /离席标记/, 'a failed check must preserve the return point');
+    assert.equal(find('form'), null);
+    assert.doesNotMatch(frame.innerHTML, /private transport detail/);
+    globalThis.fetch = normalFetch;
+    await click('回到当前');
+    assert.ok(find('form'));
+    assert.doesNotMatch(feed(), /离席标记/);
+
     // The fresh pending read on return takes priority over an older local vote.
     await click('标记离席');
     const pending = Promise.withResolvers();
@@ -331,6 +358,32 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     window.setTimeout = timer;
     Date.now = clock;
     delete document.hidden;
+  }
+
+  // A vote can stop before any additional ballot arrives. The transition
+  // itself is a public change, even with the same round, attempt and seats.
+  let failStage = false;
+  await scene('vote', edit((route, data) => {
+    if (route === 'graph' && failStage) data.run.status = 'failed';
+  }), p => { p.groupId = 'public-transition'; });
+  await click('回到现场');
+  await click('标记离席');
+  assert.match(feed(), /新增 0 项/);
+  failStage = true;
+  await refresh();
+  assert.match(feed(), /新增 1 项.*本阶段中断/);
+  await refresh();
+  assert.match(feed(), /新增 1 项/);
+  assert.ok(!find('form'));
+
+  // Removing a node while its pending record lingers must close the same
+  // action in every theme. A theme change cannot validate a stale input.
+  await scene('vote', edit((route, data) => {
+    if (route === 'graph') data.nodes = data.nodes.filter(n => n.node_id !== 'vote_6');
+  }), p => { p.groupId = 'missing-node'; });
+  for (const name of ['回到现场', '夹页手记', '夹页手记']) {
+    await click(name);
+    assert.equal(find('form'), null, 'stale action after switching with ' + name);
   }
 
   // During a real failed vote, BCS still reported an open sibling as running.

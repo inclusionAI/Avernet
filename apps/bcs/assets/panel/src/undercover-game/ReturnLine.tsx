@@ -28,10 +28,17 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
   const voting = p.phase.includes('vot');
   const pk = p.phase.startsWith('pk_');
   const [all, setAll] = useState(false);
+  // Reread the same public delta beside the active form. Only the
+  // numeric read position survives here, scoped to this mounted attempt.
+  const [review, setReview] = useState<{ run: string; point: LineMark; open: boolean }>();
+  const run = step + '.' + p.attempt;
+  const current = !mark && review?.run === p.runId + '/' + run ? review : undefined;
+  const point = mark ?? current?.point;
+  const filtered = mark ? !all : Boolean(current?.open);
   const entries: { id: string; label: string; lines: string[]; order: number }[] = [];
   const keys = new Set<string>();
   const seenSpeakers: string[] = [];
-  const prior = new Set(mark?.keys);
+  const prior = new Set(point?.keys);
   let skipped = 0;
   let clues = 0;
   function add(id: string, label: string, facts: [string, string][], order = Infinity) {
@@ -39,10 +46,10 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
     for (const [key, text] of facts) {
       const identity = id + '/' + key;
       keys.add(identity);
-      if (all || !prior.has(identity)) lines.push(text);
+      if (!filtered || !prior.has(identity)) lines.push(text);
       if (order !== Infinity && order % 2 === 0) {
         if (!prior.has(identity)) clues++;
-        else if (order === mark?.step) skipped++;
+        else if (order === point?.step) skipped++;
       }
     }
     if (lines.length) entries.push({ id, label, lines, order });
@@ -83,7 +90,6 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
   const change = voting ? '重新投票，旧票作废' : '重新发言，旧发言作废';
   const now = stepName(step);
   const spoken = !voting && !finished && p.phase.includes('speak');
-  const run = step + '.' + p.attempt;
   const progress: [string, string][] = [];
   for (const id of p.turnOrder) {
     const actor = live.find(a => a.actor.actorId === id);
@@ -102,7 +108,10 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
   if (finished) add('1', '终局', [['0', '主持人已公布结果']]);
   const summary = halted ? '本阶段中断' : model.terminal ? (voting ? '已结束收票' : '发言结束')
     : p.attempt > 1 ? change : opening ? '准备开票' : voting ? '并行收票' : '依次发言';
-  add(run, now, [['0', summary], ...progress]);
+  // A run can stop without another ballot arriving. Its transition is
+  // independently observable, even if the seat receipts haven't changed.
+  const stateKey = halted ? '0.1' : model.terminal ? '0.2' : opening && p.attempt === 1 ? '0.3' : '0';
+  add(run, now, [[stateKey, summary], ...progress]);
   add('0', '已出局', p.players.filter(x => out.includes(x.actorId)).map(x => [String(x.seatNumber), seat(x.seatNumber)]));
   entries.sort((a, b) => a.order === b.order ? 0 : b.order - a.order);
   const count = [...keys].filter(key => !prior.has(key)).length;
@@ -115,7 +124,8 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
         {mark && voting && !model.terminal && !offline &&
           <span>{published && clues + ' 条新发言 · '}已收 {model.completedTurns} 票</span>}
       </div>
-      {(!finished || mark) && <button type="button" disabled={!mark && (offline || checking || !graph)} onClick={() => {
+      {(!finished || mark) && <button type="button" disabled={checking || (!mark && (offline || !graph))} onClick={() => {
+        setReview(mark ? { run: p.runId + '/' + run, point: mark, open: false } : undefined);
         onMark(mark ? undefined : { keys: [...keys, ...seenSpeakers], step, attempt: p.attempt });
         setAll(false);
       }}>{mark ? '回到当前' : '标记离席'}</button>}
@@ -138,15 +148,19 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
     </ol>
     <div className="tracks">
       <section aria-label="对局时间线">
-        <h3>{mark ? '新增 ' + count + ' 项' : '对局时间线'}
+        <h3>{mark || filtered ? '新增 ' + count + ' 项' : '对局时间线'}
           {mark && <button type="button" onClick={() => setAll(!all)}>{all ? '只看新增' : '看全部'}</button>}
+          {current && <button type="button" onClick={() => setReview({ ...current, open: !filtered })}>
+            {filtered ? '看全部' : '回看新增'}
+          </button>}
         </h3>
         {mark && <p>离席标记　{stepName(mark.step)}</p>}
-        {!all && skipped > 0 && <p>已收起 {skipped} 席发言，若曾重开请看全部。</p>}
+        {current?.open && <p role="status">从{stepName(current.point.step)}起{active && !offline && !expired && !checking && ' · 可继续操作'}</p>}
+        {filtered && skipped > 0 && <p>已收起 {skipped} 席发言，若曾重开请看全部。</p>}
         {!entries.length && <p>尚无新增公开记录</p>}
         {voting && !published &&
           <p>本阶段暂无公开发言记录</p>}
-        {entries.map(item => <details key={item.id} open={Boolean(mark && !all) || item.order === Infinity || (voting && item.order === step - 1)}>
+        {entries.map(item => <details key={item.id} open={filtered || item.order === Infinity || (voting && item.order === step - 1)}>
           <summary>{item.label}</summary>
           {item.id === run && voting
             ? <div>{item.lines.join('　')}</div>

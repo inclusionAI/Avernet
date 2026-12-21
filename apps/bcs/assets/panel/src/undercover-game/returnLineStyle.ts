@@ -71,7 +71,7 @@ export const lineChrome = css`
       details { border-left: 3px solid var(--blue); margin-left: 6px; padding: 0 0 12px 15px; }
       details div { margin: 4px 0; }
       p { color: #495779; margin: 4px 0 10px; }
-      h3 button { min-height: 28px; padding: 3px 9px; font-size: 12px; color: var(--blue); }
+      h3 button { min-height: 28px; padding: 3px 9px; font-size: 12px; }
       .stops span { font-size: 12px; }
       summary::before { content: ''; display: inline-block; margin: 0 9px 0 -23px; width: 13px; height: 13px; border: 3px solid var(--blue); border-radius: 50%; background: white; }
       summary { list-style: none; }
@@ -118,13 +118,6 @@ export const lineChrome = css`
       /* Leave the singlebox floating control clear of live node labels. */
       .workflow { padding-right: 32px; }
       .tracks { grid-template-columns: 1fr; gap: 0; }
-    }
-    /* Keep short client panes usable with one scrollable surface. */
-    &[data-short][data-layout][data-action-active] {
-      overflow-y: auto;
-      overscroll-behavior: contain;
-      [data-region=panel-scene] { flex: none; overflow: visible; }
-      [data-region=action-dock] { flex: none; max-height: none; }
     }
   }
 `;

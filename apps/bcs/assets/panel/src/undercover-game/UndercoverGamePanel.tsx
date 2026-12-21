@@ -35,6 +35,12 @@ const Container = styled.section`
  &[data-layout="narrow"][data-action-active="true"] [data-room-composition="narrow"]{min-height:58px;[data-room-layer="table"],[data-region="room-caption"]{display:none}}
  ${notebookChrome}
  ${lineChrome}
+ /* In very short hosts, let all themes scroll past the action dock. */
+ &[data-short][data-layout][data-panel-theme] {
+   overflow-y:auto;overscroll-behavior:contain;
+   [data-region=panel-scene] { flex:none;overflow:visible }
+   [data-region=action-dock] { flex:none;max-height:none }
+ }
  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 `;
 const Header=styled.header`flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0 14px;>div{min-width:0;flex:1}`;
@@ -91,7 +97,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const [resultError,setResultError]=useState<{message:string;blocking:boolean}|null>(null);
  const publicResultRef=useRef<PublicGameResult|undefined>(undefined); const terminalResultPolls=useRef(0);
  const resolveOutputs=useCallback(async(g:Awaited<ReturnType<typeof fetchRunGraph>>,c:AbortController)=>{await Promise.all(completedMappedNodes(g.nodes??[],params).map(async node=>{const attempt=node.attempt??1;const key=`${params.runId}:${node.node_id}:${attempt}`;if(outputCacheRef.current.has(key))return;let request=outputRequestsRef.current.get(key);if(!request){request=fetchNodeDetail(params.apiBaseUrl??'',params.runId,node.node_id,c.signal).then(d=>outputForGraphNode(d,params,node.node_id,attempt)).then(event=>{if(event&&!c.signal.aborted)outputCacheRef.current.set(key,event);return event}).catch(e=>{if(e instanceof Error&&e.name==='AbortError')throw e;throw new Error(`发言内容加载失败：${errorMessage(e)}`)}).finally(()=>outputRequestsRef.current.delete(key));outputRequestsRef.current.set(key,request)}await request}));return [...outputCacheRef.current.values()].filter(event=>event.runId===params.runId)},[params]);
- const refresh=useCallback(async(initial=false,probe=false):Promise<boolean>=>{
+ const refresh=useCallback(async(initial=false,probe=false,onReady?:()=>void):Promise<boolean>=>{
    requestRef.current?.abort();
    const c=new AbortController();
    requestRef.current=c;
@@ -130,6 +136,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
      const read=Date.now();
      snapshotRef.current={runId:params.runId,model,stamp,read,changed:stamp===last?.stamp?last.changed:read};
      setError(null);setGraph(g);setPending(p);setResolvedEvents(outputs);
+     onReady?.();
      if(!model.terminal)terminalResultPolls.current=0;
      return model.terminal&&(!params.resultFile||Boolean(finale)||++terminalResultPolls.current>=5);
    }catch(e){
@@ -193,7 +200,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    if(!node)return;
    const classify=(width:number)=>{
      setComposition(roomComposition(width));
-     setShort(line&&node.clientHeight>0&&node.clientHeight<520);
+     setShort(node.clientHeight>0&&node.clientHeight<520);
    };
    classify(node.getBoundingClientRect().width||800);
    if(typeof ResizeObserver!=='undefined'){
@@ -247,11 +254,12 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const ctx=parsed.context;
  const viewer=params.players.find(x=>x.actorId===params.currentViewerActorId);
  const eliminated=Boolean(viewer&&(viewer.alive===false||viewer.eliminated||viewer.state==='eliminated'));
- const invalid=Boolean(input && (shown.terminal || !viewer || viewer.eliminated || viewer.alive===false ||
-   (line && (eliminated || !node || !['running','ready'].includes(node.status??'') || viewer.isHuman===false ||
-     !params.turnOrder.includes(viewer.actorId) || (params.currentAction && params.currentAction.nodeId!==input.node_id))) ||
-   node?.status==='completed' || (input.run_id!=null && input.run_id!==params.runId) ||
-   (input.attempt!=null && node?.attempt!=null && input.attempt!==node.attempt) ||
+ // A theme change cannot make a stale pending item actionable.
+ const invalid=Boolean(input && (shown.terminal || !viewer || eliminated || viewer.isHuman===false ||
+   !node || !['running','ready'].includes(node.status??'') || !params.turnOrder.includes(viewer.actorId) ||
+   (params.currentAction && params.currentAction.nodeId!==input.node_id) ||
+   (input.run_id!=null && input.run_id!==params.runId) ||
+   (input.attempt!=null && node.attempt!=null && input.attempt!==node.attempt) ||
    (ctx && (ctx.round!==params.round || ctx.seatNumber!==viewer.seatNumber ||
      (ctx.action==='vote')!==params.phase.includes('vot')))));
  const action=invalid||error||returning||rejected.checking||draftKey!==actionKey?undefined:input;
@@ -304,16 +312,18 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  };
  const onMark=(next?:LineMark)=>{
    setShowWord(false);
-   setMark(next);
-   if(next)return;
+   if(next){setMark(next);return}
    // Check before remounting the input. A hidden tab may have missed
    // the deadline or an entire attempt while its timers were throttled.
-   if(params.autoRefresh&&!shown.terminal){
+   if((params.autoRefresh&&!shown.terminal)||error){
      focusedActionRef.current='';
      setReturning(true);
-     void refresh(false).finally(()=>setReturning(false));
+     // Discard the read position only after the latest full read succeeds.
+     // Failed and superseded requests leave the recap available for retry.
+     void refresh(false,false,()=>setMark(undefined)).finally(()=>setReturning(false));
      return;
    }
+   setMark(undefined);
    window.setTimeout(()=>{
     const root=rootRef.current;
     root?.querySelector('[data-region="panel-scene"]')?.scrollTo?.(0,0);
@@ -321,7 +331,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
     (dock?.querySelector<HTMLElement>('textarea, input[type=radio]:checked')??dock?.querySelector<HTMLElement>('input[type=radio],[data-result-trigger]')??root?.querySelector<HTMLElement>('.signal button'))?.focus();
    });
  };
- return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={line&&short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
+ return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
   <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
   <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具" style={{display:'flex',flexDirection:composition==='narrow'?'column':'row',gap:4}}>
    <SecondaryButton type="button" aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
