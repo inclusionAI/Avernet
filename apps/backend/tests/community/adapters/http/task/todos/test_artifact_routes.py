@@ -439,6 +439,20 @@ def test_agent_source_read_requires_complete_execution_credential(params, header
     assert auth.calls == 0
 
 
+def test_agent_source_read_requires_an_access_mode():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/source",
+        )
+
+    assert response.status_code == 422
+    assert service.calls == []
+    assert auth.calls == 0
+
+
 def test_agent_reads_artifact_file_without_browser_login():
     service = _QueryService()
     auth = _RejectingAuth()

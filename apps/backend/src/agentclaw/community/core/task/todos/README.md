@@ -346,7 +346,13 @@ import mode, bounded source metadata, and source URL. It requires no browser
 Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
 `todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
 execution must belong to the Todo in the URL. A manually created Todo returns
-`source_type="manual"` with no import mode or source URL.
+`source_type="manual"` with no import mode or source URL. The route also
+supports the BOT viewer mode used by the detail read: with
+`viewer_author_type=BOT` and `viewer_author_id=<bot_id>`, it resolves the
+unique live Bot's owner, requires that owner to be a member of the Todo Space,
+and reads the source through the resulting actor. A request with neither an
+execution credential nor a BOT viewer pair is rejected as invalid input;
+the browser `user_id` path is not a source access mode.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a

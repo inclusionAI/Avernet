@@ -262,7 +262,6 @@ async def get_todo_source_for_execution(
     request: Request,
     provided_execution_header: OptionalExecutionToken = None,
     todo_execution_id: str | None = Query(default=None, min_length=1, max_length=64),
-    user_id: str | None = Query(default=None, min_length=1),
     viewer_author_type: str | None = Query(default=None, max_length=32),
     viewer_author_id: str | None = Query(
         default=None, max_length=MAX_BOT_ID_LENGTH
@@ -275,7 +274,7 @@ async def get_todo_source_for_execution(
     todo_repository: TodoRepositoryProtocol = Injected(TodoRepositoryProtocol),
     space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
 ) -> Envelope[TodoSourceResponse]:
-    """Read source metadata using an execution credential, BOT viewer, or login."""
+    """Read source metadata using an execution credential or BOT viewer."""
     if _execution_read_requested(
         todo_execution_id=todo_execution_id,
         execution_token=provided_execution_header,
@@ -292,11 +291,11 @@ async def get_todo_source_for_execution(
             todo_execution_id=todo_execution_id,
             execution_token=provided_execution_header,
         )
-    else:
+    elif viewer_author_type is not None or viewer_author_id is not None:
         actor_id = await _resolve_artifact_actor(
             request=request,
             todo_id=todo_id,
-            user_id=user_id,
+            user_id=None,
             viewer_author_type=viewer_author_type,
             viewer_author_id=viewer_author_id,
             auth_plugin=auth_plugin,
@@ -307,6 +306,11 @@ async def get_todo_source_for_execution(
         source = await service.get_source(
             todo_id=todo_id,
             actor_id=actor_id,
+        )
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail=("todo_execution_id and X-Todo-Execution-Token are both required"),
         )
     return envelope(TodoSourceResponse.from_record(source), request)
 
