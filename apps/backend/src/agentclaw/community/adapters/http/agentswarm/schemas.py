@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -63,7 +63,10 @@ class RunOptionsDTO(BaseModel):
     max_turns and max_total_agents are the run's own budgets: a
     request value replaces the deployment default, bounded by the
     wire caps below (a run may widen its turn budget for slow
-    human-in-the-loop authorizations, or tighten its spawn ceiling)."""
+    human-in-the-loop authorizations, or tighten its spawn ceiling).
+    agent_failure_policy chooses what a subagent's terminal failure does to
+    the run — fail it (default) or continue with the results already
+    collected."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -128,6 +131,14 @@ class RunOptionsDTO(BaseModel):
         description="Per-agent retry cap for this run (fresh-context attempts). "
         "Omitted falls to the deployment default (3). Non-retryable failures "
         "(e.g. a space quota ceiling) stop at the first attempt regardless.")
+    agent_failure_policy: Literal["fail_run", "continue"] | None = Field(
+        default=None,
+        description="What one subagent's terminal failure does to the run. "
+        "'fail_run' (default) fails the run when an awaited agent can never "
+        "deliver a result. 'continue' drops that agent's wait ref, reports it "
+        "to the orchestrator as failed and lets the run finish with the "
+        "results it does have. Replaces the deployment's "
+        "executor.agent_failure_policy for this run.")
 
 
 class AgentDefinitionRefDTO(BaseModel):
