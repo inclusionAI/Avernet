@@ -283,3 +283,102 @@ def test_strategy_only_keeps_verified_patch_when_baseline_service_is_unavailable
     assert settlement.repo_patches == (patch,) and settlement.candidate == candidate
     baselines.get_active.assert_not_called()
     storage.write_bytes.assert_not_called()
+
+
+def test_linked_mutation_targets_and_patch_views(run):
+    from agentclaw.community.core.evolution_runs.control.repositories import (
+        patch_view,
+        resolve_targets,
+        verified_patches,
+    )
+
+    cfg = run.ctx.cfg
+    cfg.validate_scope = Mock()
+    first, second = (
+        {"name": name, "ref": "main", "allowlist": ["docs/**"]} for name in run.pins
+    )
+
+    def resolve(*repos):
+        return resolve_targets(cfg, {"kind": "repo", "repos": list(repos)})
+
+    assert resolve(first, second) == ("main", ("demo:docs/**", "dependency:docs/**"))
+    assert resolve(second)[1] == ("dependency:docs/**",)
+    for invalid in (
+        first,
+        second | {"name": "unknown"},
+        second | {"ref": "independent"},
+        second | {"allowlist": []},
+        None,
+    ):
+        with pytest.raises(Rejected):
+            resolve(first, invalid)
+    frozen = {name: {"sha": sha} for name, sha in run.pins.items()}
+    patches = [
+        dict(
+            repo=name,
+            base_sha=sha,
+            unified_diff=name,
+            bundle_sha256="sha256:" + digest(name.encode()),
+        )
+        for name, sha in run.pins.items()
+    ]
+    assert verified_patches(patches, frozen) == patches
+    assert patch_view(patches[:1]) == {"diff": "demo"}
+    assert [p["diff"] for p in patch_view(patches)["patches"]] == list(run.pins)
+    for change in (
+        patches[0],
+        patches[1] | {"base_sha": "0" * 40},
+        patches[1] | {"unified_diff": "changed"},
+        None,
+    ):
+        with pytest.raises(Rejected):
+            verified_patches([patches[0], change], frozen)
+
+
+def test_joint_candidate_is_forked_and_delivered_as_one_review(run, monkeypatch):
+    from agentclaw.community.core.evolution_runs.control import delivery, submissions
+
+    p = run.row["payload"]
+    run.spec["api"]["parent_run_id"] = "origin"
+    frozen = {name: {"sha": sha} for name, sha in run.pins.items()}
+    patches = [
+        dict(
+            repo=name,
+            base_sha=sha,
+            unified_diff=name,
+            bundle_sha256="sha256:" + digest(name.encode()),
+        )
+        for name, sha in run.pins.items()
+    ]
+    p.update(source_frozen=frozen, repo_patches=patches)
+    spec = _spec_from_payload("run", run.spec)
+    assert run.driver.start_strategy(spec, now=10).phase == "eval_queued"
+    assert (
+        json.loads(run.files[spec.run_oss_prefix() + "/eval/request.json"])[
+            "repo_patches"
+        ]
+        == patches
+    )
+    run.ctx.cfg.pr_delivery = True
+    run.ctx.environment = "test"
+    run.ctx.actor = SimpleNamespace(owner="user")
+    run.ctx.objects = Mock()
+    run.ctx.objects.read.return_value = None
+    run.ctx.registry.create = Mock()
+    run.ctx.row = Mock(return_value=run.row)
+    monkeypatch.setattr(delivery, "review_evidence", lambda *_: "ok")
+    row = {
+        "id": "origin",
+        "payload": {"repo_patches": patches, "mount_state": {"frozen_repos": frozen}},
+    }
+    row["payload"]["review"] = dict(
+        candidate_id=submissions.candidate_id(row),
+        operator="user",
+        evaluation_id="run",
+        decision="approve",
+        evidence_sha256="ok",
+    )
+    delivery.deliver(run.ctx, row, "pr")
+    assert (
+        json.loads(run.ctx.registry.create.call_args.args[1])["repo_patches"] == patches
+    )

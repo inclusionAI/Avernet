@@ -12,6 +12,7 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
 
 from .objects import digest, encode, require, safe_path, segment
 from .protocols import Failure
+from .repositories import verified_patches
 from .snapshots import resolve_job
 
 
@@ -109,14 +110,7 @@ class ApiMountDriver(MountRunDriver):
                     )
                 self._store.write_bytes(root + "/" + path, data)
         else:
-            (patch,) = p["repo_patches"]
-            require(
-                patch["bundle_sha256"]
-                == "sha256:" + digest(patch["unified_diff"].encode())
-                and patch["base_sha"] == frozen[patch["repo"]]["sha"],
-                "candidate_changed",
-                Failure.CONFLICT,
-            )
+            patches = verified_patches(p["repo_patches"], frozen)
             request = {
                 "io_mode": "mount_v1",
                 "run_id": spec.run_id,
@@ -125,7 +119,7 @@ class ApiMountDriver(MountRunDriver):
                 "benchmark_mode": "paired",
                 "conditions_sha256": spec.conditions_sha256,
                 "frozen_repos": frozen,
-                "repo_patches": [patch],
+                "repo_patches": patches,
                 "output_prefix": root + "/eval/output",
                 "strategy_output_prefix": root + "/output",
             }

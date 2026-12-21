@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from .objects import digest, page, require, segment
 from .protocols import Failure
+from .repositories import patch_view
 from .submissions import candidate_id
 
 
@@ -436,9 +437,7 @@ def query_run(ctx, op, ids, q, row):
         if op == "candidate":
             return candidate(row)
         if p.get("repo_patches"):
-            return {
-                "diff": "\n".join(patch["unified_diff"] for patch in p["repo_patches"])
-            }
+            return patch_view(p["repo_patches"])
         patch = read(ctx, row, "output/candidate/genome_patch.json")
         require(patch, "resource_not_found", Failure.MISSING)
         return {"genome_patch": patch}

@@ -72,3 +72,15 @@ then publish `eval/baseline-check.json` with the request and score digests.
 Missing evidence cannot promote a result. The driver checks the final report's
 identity again and the review binds the same receipt. Bot evaluations retain
 their own case and revision semantics.
+
+### Linked repository candidates
+
+Each entry in `target.repos` specifies a distinct permitted name, a non-empty
+relative allowlist and the same root snapshot ref. A dependency-only edit
+still resolves the root's linked revision. Independently moving branches are
+rejected. The [repository checks](repositories.py) preserve one patch per
+changed repository in a single candidate. The diff endpoint returns the
+original `diff` for one repository or a `patches` array with the repository,
+base, diff and digest for each member. An appended evaluation and any
+approved delivery must carry the entire verified set. A project worker must
+support that set before enabling multi-repository delivery.

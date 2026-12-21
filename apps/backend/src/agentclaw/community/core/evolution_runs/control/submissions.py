@@ -2,10 +2,11 @@
 
 from copy import deepcopy
 
+from avernet_evolution.core.evolution_strategy.params_schema import validate
+
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
 )
-from avernet_evolution.core.evolution_strategy.params_schema import validate
 
 from ..mount_loop import enqueue_mounted
 from . import snapshots
@@ -15,6 +16,7 @@ from .objects import digest, encode, require
 from .policy import MountedPolicy
 from .protocols import Failure
 from .releases import identity_owner
+from .repositories import resolve_targets
 
 
 def evaluation(config, kind, cfg: MountedPolicy):
@@ -121,16 +123,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     kwargs = {}
     snapshot_request = None
     if is_repo:
-        require(set(target) == {"kind", "repos"} and len(target["repos"]) == 1)
-        repo = target["repos"][0]
-        require(
-            set(repo) == {"name", "ref", "allowlist"}
-            and repo["name"] == cfg.repository
-            and isinstance(repo["allowlist"], list)
-        )
-        rules = [cfg.repository + ":" + p for p in repo["allowlist"]]
-        cfg.validate_scope(rules)
-        pins, snapshot_request = snapshots.resolve_source(ctx, repo["ref"])
+        source_ref, rules = resolve_targets(cfg, target)
+        pins, snapshot_request = snapshots.resolve_source(ctx, source_ref)
         kwargs.update(
             repo_pins=tuple(pins),
             repo_allowlist=tuple(rules),
