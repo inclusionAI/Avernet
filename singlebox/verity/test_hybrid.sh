@@ -43,13 +43,14 @@ hybrid_validate_profiles
 
 MANAGER_WORKSPACE="$TMP/manager-workspace"
 mkdir -p "$MANAGER_WORKSPACE"
-touch "$MANAGER_WORKSPACE/TOOLS.md"
+touch "$MANAGER_WORKSPACE/USER.md"
 bots_dynamic_copy_profile_files merchant-operations "$MANAGER_WORKSPACE"
 bots_dynamic_setup_bcs_skill "$MANAGER_WORKSPACE"
 for profile_file in AGENTS.md IDENTITY.md KNOWLEDGE.md; do
     [[ -f "$MANAGER_WORKSPACE/$profile_file" ]]
 done
-[[ ! -e "$MANAGER_WORKSPACE/TOOLS.md" ]]
+cmp "$BOTS_PROFILE_DIR/merchant-operations/TOOLS.md" "$MANAGER_WORKSPACE/TOOLS.md"
+[[ ! -e "$MANAGER_WORKSPACE/USER.md" ]]
 for reference in \
     'skills/bcs-coordination/SKILL.md' \
     'skills/bcs-coordination/references/custom-collaboration.md' \
@@ -192,11 +193,11 @@ bcsfuse_load_env
 
 export HYBRID_CLAUDE_ACTIVE=1
 bcsfuse_load_env
-[[ "$LLM_FAST_MODEL" == "glm-local" ]]
-[[ "$LLM_BALANCED_MODEL" == "glm-local" ]]
-[[ "$LLM_REASONING_MODEL" == "glm-local" ]]
-[[ "$LLM_LONG_CONTEXT_MODEL" == "glm-local" ]]
-[[ "$LLM_EXTRACTION_MODEL" == "glm-local" ]]
+[[ "$LLM_FAST_MODEL" == "$HYBRID_MODEL_ID" ]]
+[[ "$LLM_BALANCED_MODEL" == "$HYBRID_MODEL_ID" ]]
+[[ "$LLM_REASONING_MODEL" == "$HYBRID_MODEL_ID" ]]
+[[ "$LLM_LONG_CONTEXT_MODEL" == "$HYBRID_MODEL_ID" ]]
+[[ "$LLM_EXTRACTION_MODEL" == "$HYBRID_MODEL_ID" ]]
 
 unset BOTS_EXCLUDED_PROFILE_SOURCE
 [[ "$(bots_dynamic_count)" == "4" ]]

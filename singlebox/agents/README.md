@@ -23,6 +23,7 @@ singlebox/agents/
 - 命名表达稳定职责，不包含开发阶段或 Bot 数量。
 - 沿用 singlebox 现有 manifest、角色文件、端口和 Skill 复制规则。各角色只在自己的 `skills/` 中提供所需内容；bots.json 的 `skills` 字符串仅为能力描述。
 - `bots.json` 条目的 `name` 同时用于 `botId` 和 `botName`。
+- v1、v2 的每个 Bot 都可设置 `lifecycle`：`resident`（常驻，省略时的默认值）或 `ephemeral`（一次性）。`status bots` 会展示该值。它描述的是 Bot 身份，与 `runtime`、一次性协作或会话无关。
 
 ## Avernet 使用帮助
 
