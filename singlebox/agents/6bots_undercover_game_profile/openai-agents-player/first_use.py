@@ -132,6 +132,8 @@ class Trial:
             group = ask("请输入要练习的空闲群编号，按 Ctrl-C 退出。", numbers)
         self.manager = Path(env["BOT_DATA_DIR"]) / ".bcs/session.json"
         self.identities = tuple(roster)
+        if not roster_active(self.manager, self.identities):
+            raise RuntimeError("BCS 未能确认原六席全部在线。请检查网关和主持登录状态后再试。")
         return group
 
     def received(self, result):
@@ -139,7 +141,7 @@ class Trial:
         self.run = result["run"]
         self.mark("first_receipt")
         self.phase = "restore"
-        notice(f"已收到发言和投票回执，正在恢复原席并复查 {self.run}。请等到命令退出。")
+        notice("已收到发言和投票回执，正在恢复原席并复查。若出现指导情况提问，请按实际情况回答。")
 
     def restored(self, port_open):
         if not all(port_open(port) for port in self.ports):
@@ -219,7 +221,7 @@ def _guided(practice, runtime, cli, directory):
         elapsed = local_interval(report, report["receipt"]["timing"])
         on_time = elapsed <= 1_800_000 and report["receipt"]["timing"]["within_30_minutes"]
         completed = dict(report, complete=True, within_30_minutes=on_time)
-        review(completed)
+        result = review(completed)
         report.update(completed)
     finally:
         if not report["complete"]:
@@ -232,8 +234,9 @@ def _guided(practice, runtime, cli, directory):
             json.dump(report, output, ensure_ascii=False, indent=2)
             output.write("\n")
         pending.replace(path)
-        notice(f"本机记录已保存到 {path}。如需反馈，只分享该 JSON，请勿发送终端日志。")
-    notice(f"复查一致。计时至复查完成共 {elapsed / 1000:.3f} 秒。")
+        notice(f"本机记录已保存到 {path}。请勿转发 JSON、截图或日志。")
+    receipt = report["receipt"]
+    notice(f"可复制反馈｜{result}，{receipt['sdk_finals']} 条回执，发言违规 {receipt['speech_violations']} 次，原六席已恢复，复查一致。")
     print(json.dumps(report, ensure_ascii=False))
 
 
@@ -242,8 +245,8 @@ def local_interval(record, timing):
     steps = ("input_ready", "first_receipt", "restored", "verified")
     duration = interval = 0
     clocks = [record.get("elapsed_ms")]
-    if "wall_elapsed_ms" in record:  # Older exports only measured monotonic time.
-        clocks.append(record["wall_elapsed_ms"])
+    if "format" in record or "wall_elapsed_ms" in record:  # Legacy records may have only one clock.
+        clocks.append(record.get("wall_elapsed_ms"))
     for clock in clocks:
         if not isinstance(clock, dict) or set(clock) != set(steps):
             raise ValueError("Missing timing checkpoints")
@@ -298,7 +301,8 @@ def review(record):
         label += {"none": "，无指导", "assisted": "，有指导", "unknown": "，指导情况未知"}[help_used]
     else:
         raise ValueError("Inconsistent operator and help fields")
-    return f"{label}，复查用时 {elapsed / 1000:.3f} 秒，{'30 分钟内' if on_time else '超时'}"
+    ballot = "弃权，未取得有效票" if receipt["vote"] == "我弃权" else "有效票"
+    return f"{label}，复查用时 {elapsed / 1000:.3f} 秒，{'30 分钟内' if on_time else '超时'}，{ballot}"
 
 
 def summary(directory):
@@ -325,6 +329,7 @@ def summary(directory):
             continue
         counts["abstentions"] += row["receipt"]["vote"] == "我弃权"
         counts["unassisted_first"] += (row["operator"] == "first_self_report" and row["help"] == "none"
+                                       and row.get("six_active_restored") is True
                                        and row["within_30_minutes"] and row["receipt"]["vote"] != "我弃权")
     if not counts["attempts"] or counts["unassisted_first"] > 1:
         raise ValueError("Expected records from a single runtime directory")

@@ -439,6 +439,26 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("content", events[0])
         self.assertEqual(events[1]["content"], "我投2号")
 
+    async def test_pk_after_slow_ack_preserves_ballot_attribution(self):
+        from evidence.check_result import vote_source
+
+        async def decide(*args):
+            self.fail("Only delivery time remains")
+
+        for choices, speakers, expected in [((1,), (1, 4), "forced_pk_vote"), ((1, 2), (1, 2), "fallback_pk_draw")]:
+            with self.subTest(choices=choices), patch("bcn.audit") as log, patch("bcn.time", wraps=time) as clock:
+                clock.monotonic.return_value = time.monotonic()
+                bot = BotConnection(Socket(), BOT, decide, OrderedDict())
+                task = pk_task(choices=choices, snapshots=(speakers,))
+                await bot.handle(send_task("slow-ack", task, timeout_ms=5000))
+                clock.monotonic.return_value += 4.2  # The last second is reserved for delivery.
+                await bot.pending["slow-ack"].job
+                packet, = terminals(bot.socket)
+                action, = [c.kwargs for c in log.call_args_list if "event" in c.kwargs]
+                self.assertIn(action["seat"], choices)
+                self.assertEqual(packet["content"], f"我投{action['seat']}号")
+                self.assertEqual(vote_source(action, {}, choices, action["seat"], True), {"decision": expected})
+
     async def test_timeout_claims_terminal_before_cancelling_model(self):
         cancelled = asyncio.Event()
 

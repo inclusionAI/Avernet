@@ -42,7 +42,17 @@ def session_key(params: dict) -> str:
     if not isinstance(canonical, str) or not canonical.strip() or params.get("session_key") != canonical:
         raise InvalidTask("canonical_session_required")
     group = params.get("bcs_group_id")
-    if group is not None and (not isinstance(group, str) or not group.strip() or group != canonical.rpartition(":")[0]):
+    if group is None:
+        return canonical
+    parent, _, suffix = canonical.rpartition(":")
+    # BCS task.dispatch puts the session in both fields and the group in channel.thread_id.
+    if group == canonical:
+        context, channel = params.get("session_context"), params.get("channel")
+        if (not isinstance(context, dict) or context.get("session_id") != canonical
+                or not isinstance(channel, dict) or not suffix):
+            raise InvalidTask("session_group_mismatch")
+        group = channel.get("thread_id")
+    if not parent.strip() or group != parent:
         raise InvalidTask("session_group_mismatch")
     return canonical
 

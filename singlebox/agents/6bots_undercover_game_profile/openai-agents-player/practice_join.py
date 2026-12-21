@@ -179,8 +179,6 @@ def restart_environment(env, config, mixed):
 
 
 def open_practice_session(cli, group, env):
-    if not group or ":" in group:
-        raise ValueError("Use the group ID before the colon in a table session ID")
     output = subprocess.check_output(
         [cli, "--json", "session", "create", "--group", group, "--title", "小满接入练习",
          "--group-context-delivery", "inject"], env=env, timeout=25)
@@ -193,6 +191,8 @@ def open_practice_session(cli, group, env):
 
 
 def practice(session, runtime, cli, *, table_model=False, group=None, trial=None):
+    if trial is None and group is not None and (not group or ":" in group or any(c.isspace() for c in group)):
+        raise ValueError("Use the group ID before the colon in a table session ID")
     singlebox = Path.cwd() / "singlebox/singlebox.sh"
     profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
     if not singlebox.is_file() or not profile.is_file():
@@ -218,8 +218,6 @@ def practice(session, runtime, cli, *, table_model=False, group=None, trial=None
         if trial:
             group = trial.check_table(HERE.parent / "bots.json", port_open, cli, manager_env, group)
             trial.phase = "install"
-        elif group is not None:
-            session = open_practice_session(cli, group, manager_env)
         prepare(mixed, xiaoman_only=True)
         seat = mixed / "xiaoman-only"
         port = json.loads((seat / "bots.json").read_text(encoding="utf-8"))["port_start"]
@@ -232,10 +230,10 @@ def practice(session, runtime, cli, *, table_model=False, group=None, trial=None
         if trial:
             trial.phase = "preflight"
         subprocess.run([*worker, "--check-model"], check=True, stdout=sys.stderr, env=worker_env)
-        if trial:
-            # The guided path already verified membership. A failed download or model
-            # check must not create an empty BCS session on the user's table.
-            trial.phase = "create_session"
+        # Session creation may wake the referee. Both exercise modes wait for preflight.
+        if group is not None:
+            if trial:
+                trial.phase = "create_session"
             session = open_practice_session(cli, group, manager_env)
 
         def switch(action):

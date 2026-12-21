@@ -293,14 +293,15 @@ def speech_review(task: GameTask, line: str) -> SpeechReview | None:
 class ReserveVote:
     # None is an explicit abstention. PK always has an eligible target.
     seat: int | None
-    pk: bool = False
+    event: str
 
-    def submit(self, audit: Callable[..., None], reason: str, **fields) -> str:
-        if self.seat is None:
-            audit("fallback_abstain", reason=reason, **fields)
-            return "我弃权"
-        audit("fallback_pk_draw" if self.pk else "fallback_regular_draw", reason=reason, seat=self.seat, **fields)
-        return f"我投{self.seat}号"
+    def submit(self, audit: Callable[..., None], reason: str | None = None, **fields) -> str:
+        if reason is not None:
+            fields["reason"] = reason
+        if self.seat is not None:
+            fields["seat"] = self.seat
+        audit(self.event, **fields)
+        return "我弃权" if self.seat is None else f"我投{self.seat}号"
 
 
 def reserve_vote(task: GameTask, session_id: str) -> ReserveVote | None:
@@ -313,7 +314,9 @@ def reserve_vote(task: GameTask, session_id: str) -> ReserveVote | None:
     seed = f"{session_id}/{round_number}/{task.node}"
     if task.allow_abstain:
         seats = regular_draw_pool(public_clues(history), task.choices)
-        return ReserveVote(random.Random(seed).choice(seats) if seats else None)
+        if not seats:
+            return ReserveVote(None, "fallback_abstain")
+        return ReserveVote(random.Random(seed).choice(seats), "fallback_regular_draw")
     if (type(round_number) is not int or round_number < 1 or not isinstance(history, list) or not history
             or public.get("phase", "PK 投票") != "PK 投票"):
         return None
@@ -323,7 +326,9 @@ def reserve_vote(task: GameTask, session_id: str) -> ReserveVote | None:
     heard = {clue.seat for clue in latest.values() if clue.turn == f"{round_number}.pk"}
     if not seats or not heard.issuperset(seats) or len(seats) != len(task.choices):
         return None
-    return ReserveVote(random.Random(seed).choice(seats), pk=True)
+    if len(seats) == 1:
+        return ReserveVote(seats[0], "forced_pk_vote")
+    return ReserveVote(random.Random(seed).choice(seats), "fallback_pk_draw")
 
 
 def vote_request(task: GameTask) -> tuple[str, dict[str, Clue]]:
@@ -477,9 +482,8 @@ class AgentsPlayer:
         quote = eulogy_quote(task, own_seat, own_word) if task.kind == "eulogy" and own_seat and own_word else None
         pk_vote = task.kind == "vote" and not task.allow_abstain
         reserve = reserve_vote(task, session_id)
-        if pk_vote and len(task.choices) == 1 and reserve is not None:
-            audit("forced_pk_vote", seat=task.choices[0])
-            return f"我投{task.choices[0]}号"
+        if reserve is not None and reserve.event == "forced_pk_vote":
+            return reserve.submit(audit)
         agent = self.speaker if task.kind in ("speech", "eulogy") else self.agent
         if clues:
             agent = self.card_matcher if sparse_turn(clues) else self.voter

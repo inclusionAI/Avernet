@@ -46,7 +46,7 @@ class FirstUseTests(unittest.TestCase):
         participants.insert(0, {"actor_kind": "human", "bot_uuid": "user", "role": "worker"})
         self.group = {"group_id": "private-group", "coordinator_bot": "undercover-referee", "participants": participants}
         self.groups = [self.group]
-        self.active = True
+        self.ready = self.active = True
 
     def invoke(self, responses, *, tty=True, reread=None, restart=True, port=True, restored=True,
                fail_at=None):
@@ -78,7 +78,7 @@ class FirstUseTests(unittest.TestCase):
               patch.object(practice_join, "table_model_settings", return_value={}),
               patch.object(practice_join, "open_practice_session", return_value="private-group:practice") as create,
               patch.object(practice_join, "port_open", side_effect=[port] * 6 + [True, False, True] + [restored] * 6),
-              patch.object(first_use, "roster_active", return_value=self.active) as online,
+              patch.object(first_use, "roster_active", side_effect=lambda *_: self.active if "start" in self.actions else self.ready) as online,
               patch.object(practice_join, "connected_worker"),
               patch.object(practice_join.subprocess, "run", side_effect=command),
               patch.object(practice_join.subprocess, "check_output", side_effect=check)):
@@ -100,6 +100,12 @@ class FirstUseTests(unittest.TestCase):
         extra = {"actor_kind": "bot", "bot_uuid": "another", "role": "worker"}
         self.groups.append(dict(self.group, group_id="extra", participants=[*self.group["participants"], extra]))
         self.invoke("1\n\n1\n1\n")
+        self.assertNotIn("请等到命令退出", self.log.getvalue())
+        feedback, = (s for s in self.log.getvalue().splitlines() if s.startswith("可复制反馈"))
+        self.assertIn("原六席已恢复，复查一致", feedback)
+        self.assertIn("30 分钟内", feedback)
+        for private in (str(self.root), "private", sample()["run"]):
+            self.assertNotIn(private, feedback)
         self.assertNotIn("extra", self.log.getvalue())
         self.assertIn("private-group", self.log.getvalue())
         self.assertNotIn("incomplete", self.log.getvalue())
@@ -107,6 +113,14 @@ class FirstUseTests(unittest.TestCase):
         self.assertTrue(self.saved()["six_ports_restored"])
         self.assertTrue(self.saved()["six_active_restored"])
         self.assertEqual(set(self.online.call_args.args[1]), {b["bot_uuid"] for b in self.group["participants"][1:]})
+
+    def test_inactive_roster_stops_before_install_or_model_use(self):
+        self.ready = False
+        with self.assertRaisesRegex(RuntimeError, "BCS"):
+            self.invoke("private-group\n", tty=False, fail_at="venv")
+        self.create_session.assert_not_called()
+        self.assertEqual(self.actions, [])
+        self.assertEqual(self.saved()["incomplete_at"], "select_group")
 
     def test_open_ports_do_not_prove_registration(self):
         self.active = False
@@ -170,6 +184,7 @@ class FirstUseTests(unittest.TestCase):
         self.assertEqual(record["operator"], "automation")
         self.assertEqual(record["help"], "automated")
         self.assertIn("自动化", first_use.review(record))
+        self.assertIn("有效票", self.log.getvalue())
         with self.assertRaises(ValueError):
             first_use.review(dict(record, operator="first_self_report"))
         with self.assertRaises(ValueError):
@@ -237,6 +252,16 @@ class FirstUseTests(unittest.TestCase):
             self.invoke("1\nprivate-group\n1\n")
         counts = first_use.summary(self.runtime / "undercover-openai-agents")
         self.assertEqual((counts["abstentions"], counts["unassisted_first"]), (1, 0))
+        self.assertIn("弃权，未取得有效票", self.log.getvalue())
+
+    def test_legacy_receipt_without_bcs_restoration_is_readable_but_not_a_pass(self):
+        self.invoke("1\nprivate-group\n1\n")
+        record = self.saved()
+        for key in ("format", "six_active_restored", "wall_elapsed_ms"):
+            del record[key]
+        path, = self.runtime.rglob("first-use-*.json")
+        path.write_text(json.dumps(record), encoding="utf-8")
+        self.assertEqual(first_use.summary(path.parent)["unassisted_first"], 0)
 
     def test_impossible_clock_or_missing_post_restore_check_cannot_pass(self):
         self.invoke("1\nprivate-group\n1\n")
@@ -245,8 +270,9 @@ class FirstUseTests(unittest.TestCase):
             first_use.review(dict(report, six_ports_restored=False))
         with self.assertRaises(ValueError):
             first_use.review(dict(report, six_active_restored=False))
-        with self.assertRaises(ValueError):
-            first_use.review({k: v for k, v in report.items() if k != "six_active_restored"})
+        for missing in ("six_active_restored", "wall_elapsed_ms", "elapsed_ms"):
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                first_use.review({k: v for k, v in report.items() if k != missing})
         with self.assertRaises(ValueError):
             first_use.review(dict(report, local_attempt=2))
         report["elapsed_ms"] = dict.fromkeys(report["elapsed_ms"], 0)

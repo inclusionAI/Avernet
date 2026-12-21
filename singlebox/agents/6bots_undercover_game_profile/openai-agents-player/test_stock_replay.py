@@ -11,17 +11,6 @@ class StockReplayTest(unittest.TestCase):
     def setUpClass(cls):
         cls.parse_vote = staticmethod(runpy.run_path(str(REFEREE))["parse_vote"])
 
-    def test_opening_archive_cannot_use_a_players_own_quote_even_with_a_new_checksum(self):
-        import hashlib
-        from evidence.verify_archive import verify_citations
-        path = Path(__file__).parent / "evidence" / "stock-votes.json"
-        batches = json.loads(path.read_text(encoding="utf-8"))
-        opening = next(b for b in batches if b["version"].startswith("789bef31"))
-        opening["tables"][0]["flows"][1]["sdk"]["refs"][1] = "E1"
-        raw = json.dumps(opening, sort_keys=True, separators=(",", ":")).encode()
-        with self.assertRaisesRegex(ValueError, "vote_evidence_refs"):
-            verify_citations(opening, hashlib.sha256(raw).hexdigest())
-
     def test_stock_speeches_set_distinguishes_a_text_value_from_a_history_object(self):
         from contextlib import redirect_stdout
         from io import StringIO
@@ -36,7 +25,7 @@ class StockReplayTest(unittest.TestCase):
                  "seats": [{"seat": 1, "display": "示例", "word": "钢琴", "kind": "bot"}],
                  "rounds": [{"order": [1], "renders": {"speak": 1}, "speeches": {}}]}
         with TemporaryDirectory() as temp, patch.dict("os.environ", BOT_DATA_DIR=temp):
-            for value in ({"player": "1号 示例", "text": line}, line):
+            for value in ({"player": "1号 示例", "text": line}, {"seat": 1, "text": line}, line):
                 judge["save_state"](state)
                 args = SimpleNamespace(session=state["session_id"], round=1, stage="regular", attempt=1,
                                        json=json.dumps({"1": value}), flag=[])
@@ -46,52 +35,36 @@ class StockReplayTest(unittest.TestCase):
                 self.assertEqual(saved["raw"], str(value))
                 self.assertEqual(bool(saved["violation"]), isinstance(value, dict))
 
-    def test_public_pk_rebuilds_digests_and_citations_from_prior_turns_only(self):
-        from evidence.verify_archive import verify_triple
-        folder = Path(__file__).parent / "evidence"
-        series = json.loads((folder / "stock-dec15.json").read_text(encoding="utf-8"))
-        totals = verify_triple(series)
-        self.assertEqual((totals["public_turns"], totals["pk_speeches"], totals["pk_cited_votes"]), (67, 1, 1))
-        last = series["tables"][-1]
+    def test_archive_replays_the_real_tie_and_rejects_changes(self):
+        from evidence.verify_archive import verify
+        archive = Path(__file__).parent / "evidence/stock-games.json"
+        series = json.loads(archive.read_text(encoding="utf-8"))
+        totals = verify(series)
+        self.assertEqual((totals["finished"], totals["natural_pk"], totals["pk_votes"]), (3, 2, 2))
+        self.assertEqual((totals["handoffs"], totals["traced"], totals["nodes"]), (79, 73, 103))
+        self.assertEqual((totals["hits"], totals["eligible"]), (3, 6))
+        first, _, last = series["tables"]
+        opening = first["flows"][1]
         speech, pk = last["flows"][2:4]
-        for obj, key, value in (
-            (series, "tables", series["tables"][1:]), (series, "version", "0" * 40),
-            (speech["public"], "4", speech["public"]["4"][::-1]),
-            (speech, "run", series["tables"][0]["flows"][0]["run"]),
-            (pk["public"], "5", "我投1号"), (pk, "eliminated", 4), (pk, "sha256", ["0" * 64] * 2),
-            (pk["sdk"], "refs", ["E4", "E11"]), (pk["sdk"], "refs", ["E5", "E8"]),
-            (pk["sdk"], "basis", "comparison"), (pk["sdk"], "elapsed_ms", 0),
+        retry = last["flows"][5]["sdk"]
+        for obj, key, value, message in (
+            (series, "tables", series["tables"][1:], "deployment"),
+            (first, "format_hints", ["speak"], "stock games"),
+            (first["flows"][0]["sdk"], "speech_sha256", "0" * 64, "Speech ruling"),
+            (retry, "events", retry["events"][:3] + ["pk_reference_retry"] + retry["events"][-2:], "cited vote"),
+            (opening["sdk"], "refs", ["E3", "E5"], "cited public speech"),
+            (speech["public"], "2", "改写过的句子", "Public text"),
+            (speech, "run", first["flows"][0]["run"], "workflow"),
+            (pk, "eliminated", 1, "Elimination"),
+            (pk["sdk"], "refs", ["E2", "E9"], "cited public speech"),
+            (pk["sdk"], "basis", "card", "evidence"),
+            (pk["sdk"], "events", ["accepted", "aborted", "final"], "cited vote"),
+            (pk["sdk"], "elapsed_ms", 0, "archived observations"),
         ):
             previous, obj[key] = obj[key], value
-            with self.subTest(key=key), self.assertRaises(ValueError):
-                verify_triple(series)
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, message):
+                verify(series)
             obj[key] = previous
-
-    def test_every_voting_build_has_three_games_and_a_pinned_hint_mode(self):
-        from evidence.verify_archive import VOTE_BUILDS, verify_vote_games
-        path = Path(__file__).parent / "evidence" / "stock-votes.json"
-        batches = json.loads(path.read_text(encoding="utf-8"))
-        self.assertEqual(len(batches), len(VOTE_BUILDS))
-        for build in VOTE_BUILDS:
-            self.assertEqual(len(set(build["sessions"])), 3)
-        wrong = batches[0]["tables"][0]
-        wrong["format_hints"] = []
-        with self.assertRaisesRegex(ValueError, "missing handoff"):
-            verify_vote_games(batches, [])
-
-    def test_release_ballots_match_the_published_counts_and_cannot_reuse_pk_runs(self):
-        from evidence.verify_archive import verify_vote_games
-        folder = Path(__file__).parent / "evidence"
-        batches = json.loads((folder / "stock-votes.json").read_text(encoding="utf-8"))
-        pk = json.loads((folder / "stock-dec15.json").read_text(encoding="utf-8"))
-        previous, release = verify_vote_games(batches, [pk])
-        self.assertEqual((previous["eligible"], previous["hits"]), (3, 1))
-        self.assertEqual((release["finished"], release["nodes"], release["traced"]), (3, 58, 46))
-        self.assertEqual((release["eligible"], release["hits"], release["spy_votes"]), (3, 3, 1))
-        self.assertEqual((release["cited_hits"], release["natural_pk"]), (3, 0))
-        pk["tables"][0]["flows"][0]["run"] = batches[-1]["tables"][0]["flows"][0]["run"]
-        with self.assertRaises(ValueError):
-            verify_vote_games(batches, [pk])
 
     def test_pk_needs_positive_tied_original_votes_and_the_same_counted_leaders(self):
         from evidence.verify_archive import leaders

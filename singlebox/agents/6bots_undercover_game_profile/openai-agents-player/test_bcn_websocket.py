@@ -214,6 +214,36 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
         await self.assert_vote(socket, "retry")
         self.assertEqual(seen, [(SESSION, "手电筒")])
 
+    async def test_dispatched_eulogy_uses_session_as_group_and_channel_as_thread(self):
+        seen = []
+
+        async def decide(task, session, audit):
+            seen.append((task.kind, session))
+            return "我怀疑一号。"
+
+        await self.start_player(decide)
+        socket = await self.connect_player()
+        # build_task_dispatch_frame uses the task ID when idempotency_key is null.
+        frame = send_task("farewell", "", bcs_group_id=SESSION, idempotency_key=None,
+                          session_context={"session_id": SESSION, "recipient": BOT,
+                                           "message": "你在第 1 轮被投出局了。"},
+                          channel={"thread_id": "grp-test"})
+        for part, key, wrong in (("channel", "thread_id", "grp-other"),
+                                 ("channel", "thread_id", None),
+                                 ("session_context", "session_id", "grp-test:another")):
+            fields = frame["params"][part]
+            original, fields[key] = fields[key], wrong
+            await socket.send(json.dumps(frame))
+            self.assertEqual((await self.read_frame(socket))["error"]["code"], "INVALID_REQUEST")
+            fields[key] = original
+        await socket.send(json.dumps(frame))
+        reply = await self.read_frame(socket)
+        self.assertTrue(reply["ok"], reply)
+        self.assertEqual(reply["payload"]["run_id"], frame["id"])
+        result = (await self.read_frame(socket))["payload"]
+        self.assertEqual((result["sessionId"], result["state"], result["content"]), (SESSION, "final", "我怀疑一号。"))
+        self.assertEqual(seen, [("eulogy", SESSION)])
+
     async def test_wire_timestamp_rejects_expired_and_shortens_remaining_budget(self):
         budgets = []
 

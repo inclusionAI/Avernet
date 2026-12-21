@@ -146,6 +146,29 @@ class PracticeJoinTests(unittest.TestCase):
                 self.assertEqual(check.kwargs["env"]["OPENAI_MODEL"], "same-table-model")
                 self.assertEqual(worker.call_args.kwargs["env"], check.kwargs["env"])
 
+    def test_group_check_failure_does_not_wake_the_referee(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "singlebox").mkdir()
+            (root / "singlebox/singlebox.sh").touch()
+            seat = root / "profiles/undercover-player-xiaoman/.bcs"
+            seat.mkdir(parents=True)
+            (seat / "session.json").write_text('{"bot_uuid":"test"}')
+            with (patch.object(practice.Path, "cwd", return_value=root),
+                  patch.object(practice, "open_practice_session") as create):
+                with patch.object(practice.subprocess, "run") as run:
+                    with self.assertRaises(ValueError):
+                        practice.practice(None, root, "bcs-cli", group="g:room")
+                    run.assert_not_called()
+                for failure in ("install", "--check-model"):
+                    def command(args, **kwargs):
+                        if failure in args:
+                            raise subprocess.CalledProcessError(1, args)
+                    with (self.subTest(failure=failure), patch.object(practice.subprocess, "run", side_effect=command),
+                          self.assertRaises(subprocess.CalledProcessError)):
+                        practice.practice(None, root, "bcs-cli", group="g")
+                create.assert_not_called()
+
     def test_failed_restoration_keeps_the_completed_receipt_and_exit_error(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -185,10 +208,6 @@ class PracticeJoinTests(unittest.TestCase):
         with patch.object(practice.subprocess, "check_output", return_value=b'{"session_id":"g2:room"}'):
             with self.assertRaises(ValueError):
                 practice.open_practice_session("cli", "g1", env)
-        with patch.object(practice.subprocess, "check_output") as create:
-            with self.assertRaises(ValueError):
-                practice.open_practice_session("cli", "g1:existing-room", env)
-            create.assert_not_called()
 
     def test_restores_original_seat_on_interruption_and_worker_failure(self):
         for failure in (KeyboardInterrupt(), RuntimeError("worker failed")):

@@ -12,9 +12,18 @@ from tempfile import TemporaryDirectory
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ballot import DECISIONS, opening_clues, public_clues, regular_draw_pool, resolve_ballot, sparse_turn
-from referee_nodes import adjudicate_text
 
 REFEREE = Path(__file__).resolve().parents[2] / "referee/skills/undercover-game-referee/scripts/undercover.py"
+
+
+def adjudicate_text(rules, state, seat, raw):
+    """Apply both checks used by votes-set. Overlength alone does not void a ballot."""
+    limit = rules["VOTE_MAX_CHARS"]
+    _, violation = rules["check_text"](state, seat, raw, limit)
+    target, note = rules["parse_vote"](state, seat, raw)
+    if violation and violation != f"超过 {limit} 字":
+        target, note = None, "投票内容违规，本票作废"
+    return target, note, violation
 
 
 def referee_rules(profile):
