@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from agentclaw.community.core.agentswarm.domain import models as dm
 from agentclaw.community.core.agentswarm.repository.agent import model as om
@@ -94,11 +94,24 @@ class AgentRepository(AgentRepositoryProtocol):
             return [(r[0], self._to_domain(r[1], tenant)) for r in rows]
 
     def update_status(self, run_id: dm.RunId, agent_id: dm.AgentId, tenant: dm.TenantId,
-                      status: str, attempts: int | None = None,
+                      status: str | None, attempts: int | None = None,
                       output: dict | None = None, error: str | None = None,
                       bot_id: str | None = None, bot_state: str | None = None,
+                      started_at: int | None = None,
                       claim_epoch: int = 0) -> bool:
-        values: dict[str, Any] = {"status": status}
+        values: dict[str, Any] = {}
+        if status is not None:
+            # ``None`` means "this write does not speak about status": the
+            # bot-state mirror updates a parked persona's columns without
+            # regressing a running agent back to QUEUED.
+            values["status"] = status
+            values["ended_at"] = _now_ms() if status in ("COMPLETED", "FAILED", "KILLED") else None
+        if started_at is not None:
+            # First start wins. A retry re-enters the same agent row, and the
+            # surface should read when the agent first began, not when its
+            # last attempt did.
+            values["started_at"] = func.coalesce(
+                om.AcAgentSwarmAgentModel.started_at, started_at)
         if attempts is not None:
             values["attempts"] = attempts
         if error is not None:
@@ -109,7 +122,8 @@ class AgentRepository(AgentRepositoryProtocol):
             values["bot_id"] = bot_id
         if bot_state is not None:
             values["bot_state"] = bot_state
-        values["ended_at"] = _now_ms() if status in ("COMPLETED", "FAILED", "KILLED") else None
+        if not values:
+            return False
         # D28 fencing, the run row's own rule: an agent's terminal state is
         # slice-owned, and a stale pod (lease lost, epoch bumped by the
         # reclaimer) must not overwrite the agent row the new owner is
