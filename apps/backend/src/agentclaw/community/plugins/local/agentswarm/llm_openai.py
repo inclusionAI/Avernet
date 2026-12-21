@@ -94,18 +94,65 @@ class OpenAICompatibleClient:
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=timeout_seconds,
         )
+    def _build_request_body(
+        self,
+        request: CompletionRequest,
+        model: str,
+    ) -> dict[str, Any]:
 
-    async def complete(self, request: CompletionRequest) -> CompletionResponse:
-        model = self._resolve_model(request.model, request.kind)
+        if (
+            model.startswith("gpt-5") and "-chat" not in model
+            or (
+                len(model) > 1
+                and model.startswith("o")
+                and model[1].isdigit()
+            )
+        ):
+            token_key = "max_completion_tokens"
+        else:
+            token_key = "max_tokens"
         body = {
             "model": model,
             "messages": [
                 *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
                 {"role": "user", "content": request.user_prompt},
             ],
-            "max_tokens": request.max_tokens or self._max_tokens,
-            "temperature": request.temperature,
+            token_key: request.max_tokens or self._max_tokens,
         }
+        is_o_series = (
+            len(model) > 1
+            and model.startswith("o")
+            and model[1].isdigit()
+        )
+
+        is_gpt5_reasoning = (
+            model.startswith("gpt-5")
+            and "-chat" not in model
+            and model != "gpt-5.4-mini"
+        )
+
+        if model.startswith("gpt-5") and "-chat" not in model or is_o_series:
+            token_key = "max_completion_tokens"
+        else:
+            token_key = "max_tokens"
+
+        body = {
+            "model": model,
+            "messages": [
+                *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
+                {"role": "user", "content": request.user_prompt},
+            ],
+            token_key: request.max_tokens or self._max_tokens,
+        }
+
+        if not (is_o_series or is_gpt5_reasoning):
+            body["temperature"] = request.temperature
+
+        return body
+
+    async def complete(self, request: CompletionRequest) -> CompletionResponse:
+        model = self._resolve_model(request.model, request.kind)
+        body = self._build_request_body(request, model)
         last_exc: Exception | None = None
         attempt = 0
         throttle_attempts = 0
@@ -166,17 +213,9 @@ class OpenAICompatibleClient:
 
     async def _stream_chunks(self, request: CompletionRequest):
         model = self._resolve_model(request.model, request.kind)
-        body = {
-            "model": model,
-            "messages": [
-                *([{"role": "system", "content": request.system_prompt}] if request.system_prompt else []),
-                {"role": "user", "content": request.user_prompt},
-            ],
-            "max_tokens": request.max_tokens or self._max_tokens,
-            "temperature": request.temperature,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
+        body = self._build_request_body(request, model)
+        body["stream"] = True
+        body["stream_options"] = {"include_usage": True}
         async with self._client.stream("POST", "/chat/completions", json=body) as response:
             if response.status_code >= 400:
                 raise RuntimeError(
