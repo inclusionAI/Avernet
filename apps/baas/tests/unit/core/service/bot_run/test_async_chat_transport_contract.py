@@ -6,8 +6,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from secbaas.community.core.service.bot_run import _async_chat_transport_base as _transport_base_module
-
+from secbaas.community.core.service.bot_run import (
+    _async_chat_transport_base as _transport_base_module,
+)
 from secbaas.community.core.service.bot_run._async_chat_client import SessionState
 from secbaas.community.core.service.bot_run._bot_a2a_client import A2aUnavailableError
 from tests.utils.chat_transport import make_chat_client
@@ -206,7 +207,7 @@ def test_fallback_terminal_prefers_exact_session(event, ignore_case):
     assert strategy.routed_sessions == {"a": "v3"}
 
 
-# ==================== reconnect credential re-mint (ADR-0030) ====================
+# ==================== reconnect credential re-mint (ADR-0023) ====================
 
 
 @pytest.mark.asyncio
@@ -231,10 +232,7 @@ async def test_ws_reconnect_remints_proxypass_token(monkeypatch):
         )
         await acc._chat_transport.reconnect()
         minter.assert_awaited_once()
-        assert (
-            acc._chat_transport._client.headers["x-proxypass-token"]
-            == "fresh-token"
-        )
+        assert acc._chat_transport._client.headers["x-proxypass-token"] == "fresh-token"
     finally:
         await acc.close()
 
@@ -287,9 +285,7 @@ async def test_ws_reconnect_empty_mint_keeps_last_known_token(monkeypatch, minte
 
 
 @pytest.mark.asyncio
-async def test_ws_reconnect_mint_timeout_keeps_last_known_token(
-    monkeypatch, caplog
-):
+async def test_ws_reconnect_mint_timeout_keeps_last_known_token(monkeypatch, caplog):
     """A hanging mint is bounded; the reconnect still proceeds."""
     monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
     monkeypatch.setattr(_transport_base_module, "_MINT_TIMEOUT_SECONDS", 0.01)
@@ -361,9 +357,6 @@ async def test_a2a_main_reconnect_remints_proxypass_token(monkeypatch, mode):
         await acc.connect()
         await acc._chat_transport.reconnect()
         minter.assert_awaited_once()
-        assert (
-            acc._chat_transport._client.headers["x-proxypass-token"]
-            == "fresh-token"
-        )
+        assert acc._chat_transport._client.headers["x-proxypass-token"] == "fresh-token"
     finally:
         await acc.close()
