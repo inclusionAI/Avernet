@@ -36,7 +36,7 @@ python3 -B docs/specs/2026-12-21-state-machine-manager-wakeup/reproduce.py
 
 1. **正常对照**　回应 `speak_2` 并依次完成其余发言。Provider 收到 7 次请求，其中 5 次玩家发言、1 次主持人 `collect`、1 次发布后的主持人结果 Send。最后一条以 `state-machine-result:{run_id}` 入队并完成。可排除主持人未注册或测试队列未工作的解释。
 2. **失败**　只完成 `speak_1`，让 `speak_2` 自然超时。`bcs_collaboration_events` 有一条 `state_machine.node.timeout`，`bcs_events` 的 Run 事件只有 created、started。Provider 只收到第一名玩家的请求。观察结束后补交迟到输入，HTTP 返回 409，Run 仍为 failed。
-3. **取消**　预试中，Human 取消由 Bot 创建且包含 HumanInput 的 Run 返回 403，符合[现有授权检查](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime.rs#L3864-L3890)。正式对照把人类座位设为已出局，主持人生成不含 HumanInput 的发言图。首名玩家收到派发后，以创建者 Bot 凭据请求取消。Run 进入 aborted，Provider 仍只有首名玩家的请求。
+3. **取消**　预试中，Human 取消由 Bot 创建且包含 HumanInput 的 Run 返回 403，符合[现有授权检查](https://github.com/inclusionAI/Avernet/blob/e8e220099e956b37ac81c1565b16bbb711894f88/apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime.rs#L3864-L3890)。正式对照把人类座位设为已出局，主持人生成不含 HumanInput 的发言图。首名玩家收到派发后，以创建者 Bot 凭据请求取消。Run 进入 aborted，Provider 仍只有首名玩家的请求。
 
 `bcs_message_deliveries` 按会话和目标 Bot 过滤，仅排除已记录的开场投递 ID。`bcs_events` 按 Run ID 检查。两条异常路径均未收到人工催促。旧基线不会自行创建后继 Run，且此处没有真实模型，不能将 Run 数单独作为唤醒证据。
 

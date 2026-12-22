@@ -94,9 +94,9 @@ impl StateMachineResultPublisherPort for MessageFlowStateMachineResultPublisher 
 
     async fn publish_run_result(
         &self, cmd: bcs_service_api::RunResultCommand,
-        path: bcs_service_api::RunResultPath, lookup_only: bool,
+        path: bcs_service_api::RunResultPath,
     ) -> ServiceResult<bcs_service_api::RunResultOutcome> {
-        self.message_flow.publish_run_result(cmd, path, lookup_only).await
+        self.message_flow.publish_run_result(cmd, path).await
     }
 
     async fn publish_chat_result_with_receipt(

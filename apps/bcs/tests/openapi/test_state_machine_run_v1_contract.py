@@ -112,10 +112,21 @@ def test_native_creator_queries_only_project_owned_run_facts() -> None:
         assert not result.is_valid({**notice, key: "sentinel"})
         assert not receipt.is_valid({"run": {**run, key: "sentinel"}})
 
+
+def test_launch_rejection_and_creator_lookup_share_the_original_uuid4() -> None:
+    contract = yaml.safe_load((BCS_ROOT / "api-contracts/collaboration-creator/v1.yaml").read_text())
     operation = contract["paths"]["/state-machine-runs/{run_id}/submissions/{submission_id}"]["get"]
+    description = operation["description"]
+    assert "POST /sessions/{session_id}/state-machine-runs" in description
+    assert "rejected_submission_id" in description
+    assert "input.submission_id exactly" in description
+    assert "unconfirmed, even on a 4xx" in description
     validator = Draft202012Validator(operation["parameters"][1]["schema"])
     validator.validate("cec4c251c6b44d56b12872c126c7063b")
     validator.validate("cec4c251-c6b4-4d56-b128-72c126c7063b")
+    validator.validate("CEC4C251-C6B4-4D56-B128-72C126C7063B")
+    assert not validator.is_valid("cec4c251-c6b4-1d56-b128-72c126c7063b")
+    assert not validator.is_valid("cec4c251c6b44d56712872c126c7063b")
     assert not validator.is_valid("invalid")
 
 

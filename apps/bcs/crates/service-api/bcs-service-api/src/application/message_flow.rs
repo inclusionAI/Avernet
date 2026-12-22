@@ -389,7 +389,7 @@ pub trait MessageFlowService: Send + Sync {
     }
 
     async fn publish_run_result(
-        &self, _cmd: crate::RunResultCommand, _path: crate::RunResultPath, _lookup_only: bool,
+        &self, _cmd: crate::RunResultCommand, _path: crate::RunResultPath,
     ) -> ServiceResult<crate::RunResultOutcome> {
         Err(service_not_configured("run result delivery"))
     }

@@ -351,7 +351,7 @@ async fn private_result_reports_a_lost_creator_connection_before_send_start() {
         run_id: "private".into(), content: "[State Machine Run Result]\n{\"run_id\":\"private\"}".into(),
         created_at_ms: 1,
     };
-    assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed, false).await.unwrap(),
+    assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed).await.unwrap(),
         RunResultOutcome::Queued { .. }));
     let row = service.snapshot(None).await.unwrap().pop().unwrap();
     assert!(matches!(prepare_queued_group(&flow, &row, &[]).await,
@@ -392,7 +392,7 @@ async fn private_result_resolution_requires_the_exact_bot_and_join_boundary_and_
             run_id: "private".into(), content: "[State Machine Run Result]\n{\"run_id\":\"private\"}".into(),
             created_at_ms: 1,
         };
-        assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed, false).await.unwrap(),
+        assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed).await.unwrap(),
             RunResultOutcome::Queued { .. }));
         let mut row = service.snapshot(None).await.unwrap().pop().unwrap();
         for event in events {

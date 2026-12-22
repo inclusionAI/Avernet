@@ -346,12 +346,12 @@ pub(super) fn emit_collaboration_validation(validation: &serde_json::Value, stru
 }
 
 impl CliContext {
-    pub(super) async fn collaboration(&self, token: Option<String>, command: CollaborationCommands) -> Result<()> {
+    pub(super) async fn collaboration(&self, token_arg: Option<String>, command: CollaborationCommands) -> Result<()> {
         let debug = self.debug;
         let structured_mode = self.structured_mode;
         match command {
             CollaborationCommands::Draft { command } => {
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
                 let (output, success) = bcs_cli::collaboration_draft::execute(&client, command).await;
                 println!("{}", serde_json::to_string(&output)?);
                 if !success { anyhow::bail!("draft workflow did not produce a successful result"); }
@@ -360,7 +360,7 @@ impl CliContext {
                 unreachable!("preview is dispatched before network setup")
             }
             CollaborationCommands::Permission { session } => {
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
                 debug_request!(
                     debug,
                     "GET",
@@ -432,7 +432,7 @@ impl CliContext {
                     panel_tab_title,
                     panel_tab_closable,
                 )?;
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
                 let mut debug_payload = json!({
                     "definition_yaml": &definition_yaml,
                     "participant_bindings": &participant_bindings,
@@ -499,7 +499,7 @@ impl CliContext {
                 result: creator_result,
                 submission_id,
             } => {
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
                 let suffix = if let Some(node) = node.as_deref() {
                     vec!["nodes", node]
                 } else if graph {
@@ -524,7 +524,7 @@ impl CliContext {
             }
 
             CollaborationCommands::Respond { run, node, content } => {
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
                 let result = client
                     .respond_collaboration_node(&run, &node, &content)
                     .await?;
@@ -539,7 +539,7 @@ impl CliContext {
                 let definition_yaml = std::fs::read_to_string(&file).map_err(|error| {
                     anyhow!("Failed to read YAML file {}: {error}", file.display())
                 })?;
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
 
                 debug_request!(
                     debug,
@@ -575,7 +575,7 @@ impl CliContext {
                     anyhow!("Failed to read YAML file {}: {error}", file.display())
                 })?;
                 let participant_bindings = parse_custom_group_bindings(&bindings)?;
-                let client = self.client(token.as_deref())?;
+                let client = self.client(token_arg.as_deref())?;
 
                 debug_request!(
                     debug,

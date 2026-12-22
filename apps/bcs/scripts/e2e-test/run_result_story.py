@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -232,6 +233,71 @@ class RunResultStory(PrivateResultContext, RunResultExpiry, IsolatedBcs):
         self.check_private_result("failed", "human_timeout", "speak_2", 0, ["speak_1"])
         self.story.post(self.path + "/nodes/speak_2/respond", {"content": "late"}, status=409)
         self.check_terminal("failed")
+
+    def creator_cli(self, *args, text=False, worker=False, error=""):
+        caller = self.story.observer if worker else self.story.driver
+        result = subprocess.run(
+            [self.binary.with_name("bcs-cli"), "--url", self.story.args.base_url,
+             "--no-json" if text else "--json", "collaboration", *args],
+            cwd=self.work, env={**os.environ, "BCN_BOT_TOKEN": caller["bot_runtime_token"]},
+            capture_output=True, text=True, timeout=30,
+        )
+        output = result.stdout + result.stderr
+        self.assertFalse(any(bot["bot_runtime_token"] in output for bot in self.story.bots),
+                         "CLI printed a Bot credential")
+        self.assertEqual(result.returncode, 1 if error else 0, output)
+        if error:
+            self.assertIn(error, output)
+            return
+        return result.stdout if text else json.loads(result.stdout)
+
+    def test_manager_can_verify_submission_and_read_private_cancellation(self):
+        story = self.story
+        worker = story.observer["bot_uuid"]
+        group = story.post("/groups", {
+            "driver_bot": self.manager, "group_strategy": "manager_worker",
+            "participants": [{"bot_uuid": self.manager, "role": "manager"},
+                             {"bot_uuid": worker, "role": "worker"}],
+        })
+        path = "/groups/" + segment(group["id"])
+        sid = story.post(path + "/sessions", {"session_title": "Release review"})["session_id"]
+        permission = ("permission", "--session", sid)
+        self.assertIn("State-machine permission: ALLOWED", self.creator_cli(*permission, text=True))
+        denied = self.creator_cli(*permission, worker=True)
+        self.assertFalse(denied["allowed"])
+        self.assertEqual(denied["reason_code"], "caller_not_group_owner")
+
+        submission = str(uuid.uuid4())
+        definition = self.work / "review.yaml"
+        definition.write_text(json.dumps({
+            "name": "Review", "participants": {"worker": {"required": True}},
+            "runtime": {"kind": "state_machine", "state_machine": {
+                "nodes": {"review": {**bot_node("Review"), "final_output": True}},
+            }},
+        }))
+        started = self.creator_cli("run", definition, "--session", sid, "--binding", "worker=" + worker,
+                                   "--input", json.dumps({"submission_id": submission}), text=True)
+        active = self.creator_cli(*permission)
+        self.assertEqual(active["reason_code"], "state_machine_run_active")
+        rid = active["active_run_id"]
+        self.assertIn(rid, started)
+        query = ("query", "--run", rid)
+        receipt = json.loads(self.creator_cli(*query, "--submission-id", submission, text=True))["run"]
+        self.assertEqual((receipt["created_by"], receipt["run_id"], receipt["session_id"], receipt["group_id"]),
+                         (self.manager, rid, sid, group["id"]))
+        self.creator_cli(*query, "--submission-id", submission, worker=True, error="403 Forbidden")
+        self.creator_cli(*query, "--submission-id", str(uuid.uuid4()), error="404 Not Found")
+        self.creator_cli(*query, "--result", error="404 Not Found")
+        cancelled = story.post("/state-machine-runs/" + rid + "/cancel",
+                               {"reason": "private cancellation details"},
+                               headers={"Authorization": "Bearer " + story.driver["bot_runtime_token"]})
+        self.assertEqual(cancelled["run"]["status"], "aborted")
+        self.creator_cli(*query, "--result", worker=True, error="403 Forbidden")
+        result = json.loads(self.creator_cli(*query, "--result", text=True))
+        self.assertEqual((result["creator_bot_id"], result["run_id"], result["status"], result["reason"]),
+                         (self.manager, rid, "aborted", "user_aborted"))
+        self.assertNotIn("private cancellation details", json.dumps(result))
+        self.assertTrue(self.creator_cli(*permission)["allowed"])
 
     def test_creator_cancel(self):
         self.begin(bot_only=True)

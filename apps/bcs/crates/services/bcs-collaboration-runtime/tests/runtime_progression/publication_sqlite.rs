@@ -9,10 +9,9 @@ impl StateMachineResultPublisherPort for PersistedPublisher {
     async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
         Ok(RunResultPath::Direct)
     }
-    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath)
         -> ServiceResult<RunResultOutcome> {
         assert_eq!(path, RunResultPath::Direct);
-        assert!(!lookup_only);
         assert!(cmd.content.contains("publication_failed"));
         assert!(!cmd.content.contains("跨进程原始结果"));
         Ok(RunResultOutcome::Delivered)

@@ -94,43 +94,12 @@ struct StructuredResult {
     log_file: Option<String>,
 }
 
-fn is_structured_mode(cli: &Cli) -> bool {
-    // Default is structured (JSON) mode. --no-json disables it.
-    // --json flag kept for backward compatibility (OpenClaw already passes it).
-    !cli.no_json
-}
-
-fn build_log_file_path() -> PathBuf {
-    let dir = std::env::var("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join(".bcs/logs");
-    dir.join("bcs-cli.log")
-}
-
 fn emit_structured_result(result: &StructuredResult) {
     println!(
         "{}",
         serde_json::to_string(result)
             .unwrap_or_else(|_| "{\"status\":\"request_failed\"}".to_string())
     );
-}
-
-fn classify_auth_error_message(msg: &str) -> &'static str {
-    if msg.contains("timed out locally") {
-        "auth_timeout"
-    } else if msg.contains("expired on server") || msg.contains("authorization expired") {
-        "auth_expired"
-    } else if msg.contains("auth URL")
-        || msg.contains("NeedAuth")
-        || msg.contains("authorization required")
-    {
-        "auth_required"
-    } else if msg.contains("OAuth2") || msg.contains("OAuth") {
-        "auth_failed"
-    } else {
-        "request_failed"
-    }
 }
 
 /// Resolve OAuth2 client credentials: env var override > compiled-in defaults.
@@ -140,14 +109,6 @@ fn resolve_oauth_credentials() -> (String, String) {
     let client_secret = std::env::var("BCS_OAUTH_CLIENT_SECRET")
         .unwrap_or_else(|_| oauth::default_oauth_client_secret().to_string());
     (client_id, client_secret)
-}
-
-/// Get current environment from `AGENTCLAW_ENV` or `env` variable.
-/// Priority: `AGENTCLAW_ENV` > `env` > `SERVER_ENV` chain > "dev" (default)
-fn get_current_env() -> String {
-    std::env::var("AGENTCLAW_ENV")
-        .or_else(|_| std::env::var("env"))
-        .unwrap_or_else(|_| bcs_config::resolve_env_str())
 }
 
 // ============================================================================
@@ -164,15 +125,6 @@ struct SessionInfo {
     pub bcs_url: Option<String>,
     #[serde(default)]
     pub api_base_url: Option<String>,
-}
-
-/// Network environment for BCS CLI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NetworkEnv {
-    /// Office network - requires OAuth2 authentication through company gateway.
-    Office,
-    /// Production network - uses bot token only (default).
-    Prod,
 }
 
 fn session_file_path(data_dir: impl AsRef<Path>) -> PathBuf {
@@ -399,85 +351,6 @@ fn parse_json_arg(raw: &str) -> Result<serde_json::Value> {
     }
 }
 
-/// Auto-detect network environment by probing the BCS URL.
-///
-/// Sends an unauthenticated GET to `$bcs_url/health`. If the Spanner gateway
-/// intercepts with a login redirect (body contains "USER_NOT_LOGIN"),
-/// we're on the office network and need OAuth2. Otherwise, assume prod.
-/// Localhost URLs skip the probe entirely (always Prod).
-async fn detect_network_env(bcs_url: &str, structured_mode: bool) -> NetworkEnv {
-    if is_localhost_url(bcs_url) {
-        if !structured_mode {
-            eprintln!("[network] localhost URL, skipping probe → Prod");
-        }
-        return NetworkEnv::Prod;
-    }
-
-    let url = format!("{}/health", bcs_url);
-    if !structured_mode {
-        eprintln!("[network] probing {} ...", url);
-    }
-
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(3))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .unwrap_or_default();
-
-    match client.get(&url).send().await {
-        Ok(resp) => {
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let body = resp.text().await.unwrap_or_default();
-
-            // Detect Spanner gateway interception:
-            // 1. Body contains login error code (HTTP 200 with JSON error)
-            // 2. HTTP 401 Unauthorized (gateway auth rejection)
-            // 3. Redirect to login page (HTTP 302 with login URL)
-            let is_gateway = body.contains("USER_NOT_LOGIN")
-                || body.contains("buserviceErrorCode")
-                || status == reqwest::StatusCode::UNAUTHORIZED
-                || (status.is_redirection()
-                    && headers
-                        .get("location")
-                        .and_then(|v| v.to_str().ok())
-                        .map_or(false, |loc| loc.contains("Login") || loc.contains("login")));
-
-            if is_gateway {
-                if !structured_mode {
-                    eprintln!(
-                        "[network] gateway login required (HTTP {}) → Office",
-                        status
-                    );
-                }
-                NetworkEnv::Office
-            } else {
-                if !structured_mode {
-                    eprintln!("[network] direct response (HTTP {}) → Prod", status);
-                }
-                NetworkEnv::Prod
-            }
-        }
-        Err(e) => {
-            if !structured_mode {
-                eprintln!("[network] probe failed: {} → Prod", e);
-            }
-            NetworkEnv::Prod
-        }
-    }
-}
-
-/// Check if a URL points to localhost.
-fn is_localhost_url(url: &str) -> bool {
-    let without_scheme = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .unwrap_or(url);
-    let host = without_scheme.split('/').next().unwrap_or("");
-    let host = host.split(':').next().unwrap_or(host);
-    host == "localhost" || host == "127.0.0.1" || host == "::1"
-}
-
 const BCS_CLI_VERSION: &str = concat!(
     env!("CARGO_PKG_VERSION"),
     " (",
@@ -552,9 +425,427 @@ macro_rules! debug_response {
     };
 }
 
+#[derive(Subcommand)]
+enum Commands {
+    /// Health check for BCS (no authentication required)
+    Health,
+
+    /// Connect to BCS network via HTTP (alternative to WebSocket)
+    /// Returns a session token for subsequent API calls.
+    Connect {
+        /// Optional token from previous session for reconnection
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Optional preconfigured bot_id
+        #[arg(long)]
+        bot_id: Option<String>,
+    },
+
+    /// Onboard to the BCS network - register bot details after WebSocket connection
+    Onboard {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Bot display name
+        #[arg(short = 'n', long)]
+        name: String,
+
+        /// Bot capability summary
+        #[arg(long)]
+        summary: Option<String>,
+
+        /// Skills (comma-separated or JSON array)
+        #[arg(short, long)]
+        skills: Option<String>,
+
+        /// Domains (comma-separated)
+        #[arg(short, long)]
+        domains: Option<String>,
+
+        /// Scopes (comma-separated)
+        #[arg(long)]
+        scopes: Option<String>,
+
+        /// Channel bindings for message routing (JSON format)
+        /// Example: '{"antding":{"binding_key":"11111111"},"wechat":{"binding_key":"vid_1294"}}'
+        #[arg(long)]
+        binding_channels: Option<String>,
+
+        /// Output a web registration URL instead of calling the onboard API directly.
+        #[arg(long)]
+        web: bool,
+    },
+
+    /// List all registered bots
+    List {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+    },
+
+    /// Get a specific bot's info
+    Get {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Bot UUID to get info for
+        bot_uuid: String,
+    },
+
+    /// Discover bots by query
+    Discover {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Search query
+        #[arg(short, long)]
+        query: Option<String>,
+
+        /// Require an exact skill match (repeat for multiple required skills)
+        #[arg(long = "skill")]
+        skills: Vec<String>,
+
+        /// Filter by visibility ("public" or "protected")
+        #[arg(long)]
+        visibility: Option<String>,
+
+        /// Return bots that this bot can collaborate with (public + friends).
+        /// Pass a bot_uuid to filter by collaboration eligibility.
+        #[arg(long)]
+        collaborate_bot: Option<String>,
+
+        /// Organization code for scoped discovery.
+        #[arg(long)]
+        organization_code: Option<String>,
+
+        /// Organization member role filter. Requires --organization-code.
+        #[arg(long)]
+        role: Option<String>,
+
+        /// Output discover results in human-readable text instead of JSON
+        #[arg(long)]
+        no_json: bool,
+    },
+
+    /// Update bot status
+    UpdateStatus {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Status (idle/busy/offline)
+        #[arg(short, long)]
+        status: String,
+
+        /// Dynamic summary
+        #[arg(short = 'm', long)]
+        summary: Option<String>,
+
+        /// Load (0.0-1.0)
+        #[arg(short, long)]
+        load: Option<f32>,
+    },
+
+    /// Create a group directly
+    CreateGroup {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Create only the group, without an initial session or bootstrap run.
+        /// Requires a server that supports create_initial_session=false.
+        #[arg(long)]
+        no_session: bool,
+
+        /// Group ID (optional, auto-generated if not provided)
+        #[arg(short, long, hide = true)]
+        id: Option<String>,
+
+        /// Driver bot ID for a regular chat group (required unless --manager is used)
+        #[arg(long, required_unless_present = "manager", conflicts_with = "manager")]
+        driver: Option<String>,
+
+        /// Manager bot ID for a manager-worker group (required unless --driver is used)
+        #[arg(long, required_unless_present = "driver", conflicts_with = "driver")]
+        manager: Option<String>,
+
+        /// Participants (comma-separated bot UUIDs, e.g. "bot1,20260412_abc:100005")
+        #[arg(short, long)]
+        participants: String,
+
+        /// Provider routing tag for a participant; repeat as BOT_UUID=TAG
+        #[arg(long = "participant-tag", value_name = "BOT_UUID=TAG")]
+        participant_tags: Vec<String>,
+
+        /// Group context (optional description of collaboration goal/background)
+        #[arg(long)]
+        context: Option<String>,
+
+        /// Group topic (sets the group label)
+        #[arg(long)]
+        topic: Option<String>,
+    },
+
+    /// Validate, create, or run custom collaborations
+    #[command(visible_alias = "collaborate")]
+    Collaboration {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: CollaborationCommands,
+    },
+
+    /// Get group info
+    GetGroup {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Group ID
+        #[arg(long)]
+        id: String,
+    },
+
+    /// Fuse contexts from participants
+    Fuse {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Group ID
+        #[arg(long)]
+        group: String,
+
+        /// Question to fuse for
+        #[arg(short, long)]
+        question: String,
+
+        /// Participants (comma-separated bot IDs)
+        #[arg(short, long)]
+        participants: String,
+
+        /// Focus area
+        #[arg(short, long)]
+        focus: Option<String>,
+    },
+
+    /// List groups the authenticated human or bot formally participates in
+    ListGroups {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Maximum number of groups to return in this batch
+        #[arg(long, default_value_t = DEFAULT_GROUP_BATCH_SIZE)]
+        batch_size: u64,
+
+        /// Start listing at this zero-based group offset
+        #[arg(long, default_value_t = 0)]
+        offset: u64,
+
+        /// Fetch all groups by following every batch
+        #[arg(long)]
+        all: bool,
+    },
+
+    /// Add a member to an existing group
+    AddMember {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Group ID
+        #[arg(long)]
+        group: String,
+
+        /// Bot UUID to add
+        #[arg(long)]
+        bot_uuid: String,
+    },
+
+    /// Chat with another bot (1:1 message via BCS routing)
+    ///
+    /// Uses the async submit + long-poll flow so long-running bot tasks
+    /// (e.g. multi-step agent reasoning) are not subject to any single HTTP
+    /// timeout on the client side.
+    #[command(visible_alias = "invoke")]
+    Chat {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Target bot UUID (the bot's unique identifier assigned by BCS)
+        #[arg(short = 'b', long)]
+        bot_uuid: String,
+
+        /// Message to send
+        #[arg(short, long)]
+        message: String,
+
+        /// Local polling budget in milliseconds (up to 24 hours).
+        ///
+        /// This never changes the BCS run or downstream bot execution timeout.
+        /// Defaults to 30 minutes for the blocking flow, or 60 seconds when
+        /// `--detach` is set (the local budget for observing the first ack).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=86_400_000))]
+        timeout_ms: Option<u64>,
+
+        /// Optional stable session identifier. When provided, multiple calls
+        /// land in the same session on the bot side so context is shared.
+        #[arg(long)]
+        session_id: Option<String>,
+
+        /// Provider routing tag. Repeat to send multiple tags.
+        #[arg(long = "tag", value_name = "TAG")]
+        tags: Vec<String>,
+
+        /// Response content mode: full or after-last-tool-call.
+        #[arg(long, value_parser = ["full", "after-last-tool-call"], default_value = "after-last-tool-call")]
+        response_mode: Option<String>,
+
+        /// Per-poll HTTP wait budget in milliseconds.
+        #[arg(long, default_value_t = 15_000u64, hide = true)]
+        poll_wait_ms: u64,
+
+        /// Return as soon as BCS durably accepts the request, including queued requests.
+        #[arg(long, default_value_t = false)]
+        detach: bool,
+
+        /// Wait for downstream execution to start, without waiting for completion.
+        #[arg(long, value_parser = ["running"], conflicts_with = "detach")]
+        wait_until: Option<String>,
+
+        /// Organization code for scoped A2A chat. This is request metadata only.
+        #[arg(long)]
+        organization_code: Option<String>,
+    },
+
+    /// Query or cancel an existing Direct A2A run.
+    ChatRun {
+        #[arg(short, long)]
+        token: Option<String>,
+        #[command(subcommand)]
+        command: ChatRunCommands,
+    },
+
+    /// Update group status (coordinator/originator only)
+    /// Use this to mark a group as completed or closed.
+    GroupStatus {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Group ID
+        #[arg(short, long)]
+        group: String,
+
+        /// New status (active/completed/closed/inactive)
+        #[arg(short, long)]
+        status: String,
+
+        /// Optional reason for status change
+        #[arg(short, long)]
+        reason: Option<String>,
+    },
+
+    /// Terminate a group session (driver only)
+    /// This marks the group as completed and broadcasts termination to participants.
+    TerminateGroup {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        /// Group ID
+        #[arg(short, long)]
+        group: String,
+    },
+
+    /// Manage Group Context entries through the BCN-compatible HTTP API.
+    GroupContext {
+        /// Authentication credential (auto-discovered if not provided)
+        #[arg(short = 'a', long = "auth", value_name = "AUTH")]
+        auth: Option<String>,
+
+        #[command(subcommand)]
+        command: GroupContextCommands,
+    },
+
+    /// Manage bot friendships (request, accept, reject, list)
+    Friend {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: FriendCommands,
+    },
+
+    /// Manage channel (IM bridge) bindings
+    Channel {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: ChannelCommands,
+    },
+
+    /// Get or set bot visibility (auto-resolves bot UUID from token)
+    Visibility {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: VisibilityCommands,
+    },
+
+    /// Manage sessions within a group (create, list, get, chat, messages)
+    Session {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: SessionCommands,
+    },
+
+    /// Drive a service-invocation flow on an existing group.
+    ///
+    /// Requires a bot token. The server records the caller as `bot:<bot_id>`.
+    Service {
+        /// Authentication token (auto-discovered if not provided)
+        #[arg(short, long)]
+        token: Option<String>,
+
+        #[command(subcommand)]
+        command: ServiceCommands,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ChatRunCommands {
+    /// Read the run and its queue status.
+    Status {
+        #[arg(long)]
+        run_id: String,
+    },
+    /// Request cancellation; a downstream abort may remain unconfirmed.
+    Cancel {
+        #[arg(long)]
+        run_id: String,
+    },
+}
+
 mod bot;
 mod collaboration;
-mod commands;
+mod startup;
 mod dispatch;
 mod groups;
 mod service;
@@ -563,7 +854,10 @@ mod social;
 
 use bot::*;
 use collaboration::*;
-use commands::*;
+pub use startup::run;
+use startup::create_client;
+#[cfg(test)]
+use startup::{NetworkEnv, classify_auth_error_message, detect_network_env, is_localhost_url};
 use groups::*;
 use service::*;
 use session::*;
@@ -579,56 +873,14 @@ struct CliContext {
 }
 
 impl CliContext {
-    fn client(&self, token: Option<&str>) -> Result<BcsClient> {
+    fn client(&self, token_arg: Option<&str>) -> Result<BcsClient> {
         Ok(create_client(
             &self.bcs_url,
-            &get_token(token)?,
+            &get_token(token_arg)?,
             self.bcs_cookie.as_deref(),
             self.oauth_headers.as_ref(),
         ))
     }
-}
-
-/// Create a BCS client with optional cookie and OAuth headers.
-/// An empty `token` means no bot token is available; the client is built
-/// without Bearer auth (cookie / OAuth headers, if any, still apply).
-fn create_client(
-    bcs_url: &str,
-    token: &str,
-    cookie: Option<&str>,
-    oauth_headers: Option<&HashMap<String, String>>,
-) -> BcsClient {
-    let mut client = if let Some(oauth_headers) = oauth_headers {
-        let mut client = if token.is_empty() {
-            let mut c = BcsClient::new(bcs_url);
-            c.set_oauth_headers(oauth_headers.clone());
-            c
-        } else {
-            BcsClient::with_token_and_oauth(bcs_url, token, oauth_headers.clone())
-        };
-        if let Some(cookie) = cookie {
-            client.set_cookie(cookie);
-        }
-        client
-    } else if token.is_empty() {
-        let mut client = BcsClient::new(bcs_url);
-        if let Some(cookie) = cookie {
-            client.set_cookie(cookie);
-        }
-        client
-    } else if let Some(cookie) = cookie {
-        BcsClient::with_token_and_cookie(bcs_url, token, cookie)
-    } else {
-        BcsClient::with_token(bcs_url, token)
-    };
-    client.set_actor_id(bcs_cli::CallerContext::from_env_with_token(Some(token)).expect("validated caller context").actor_id()).expect("validated Actor");
-    client.set_client_identity(format!("bcs-cli/{}", env!("CARGO_PKG_VERSION")));
-    if let Ok(traceparent) = std::env::var("TRACEPARENT") {
-        if let Err(error) = client.set_traceparent(traceparent.trim()) {
-            warn!(error = %error, "Ignoring invalid TRACEPARENT from tool environment");
-        }
-    }
-    client
 }
 
 /// Binary entry. Delegates to [`run`] so the internal overlay can reuse this
@@ -638,235 +890,6 @@ fn main() -> Result<()> {
         .enable_all()
         .build()?;
     runtime.block_on(run())
-}
-
-/// Run the CLI.
-///
-/// Kept `pub` so an internal build can reuse this whole module (via `#[path]`)
-/// and link an Ant-side OAuth provider — see the ocb overlay crate
-/// `crates/tools/bcs-cli-internal`. The body is identical to the legacy
-/// `#[tokio::main] async fn main`; only the entry is split out.
-pub async fn run() -> Result<()> {
-    let cli = Cli::parse();
-
-    // The preview producer is intentionally dispatched before URL resolution,
-    // network probing, authentication, logging setup, or service discovery.
-    if let Commands::Collaboration {
-        command:
-            CollaborationCommands::Preview {
-                file,
-                title,
-                document_id,
-                parent_snapshot_id,
-                snapshot_id,
-            },
-        ..
-    } = &cli.command
-    {
-        let output = collaboration_snapshot::build_preview(
-            collaboration_snapshot::PreviewOptions {
-                file,
-                title: title.as_deref(),
-                document_id: document_id.as_deref(),
-                parent_snapshot_id: parent_snapshot_id.as_deref(),
-                snapshot_id: snapshot_id.as_deref(),
-            },
-        )?;
-        // Unlike network/query commands, preview's primary stdout artifact is
-        // the message itself. Structured output is therefore opt-in with
-        // --json so bots can forward the default output verbatim.
-        if cli.json && !cli.no_json {
-            println!("{}", serde_json::to_string(&output)?);
-        } else {
-            println!("{}", output.message);
-        }
-        return Ok(());
-    }
-
-    // Setup logging
-    let level = match cli.log_level.to_lowercase().as_str() {
-        "trace" => Level::TRACE,
-        "debug" => Level::DEBUG,
-        "info" => Level::INFO,
-        "warn" => Level::WARN,
-        "error" => Level::ERROR,
-        _ => Level::INFO,
-    };
-    let structured_mode = is_structured_mode(&cli);
-    let log_file = build_log_file_path();
-
-    // Signal structured mode to oauth.rs (which can't access the CLI struct)
-    if structured_mode {
-        oauth::set_structured_mode(true);
-    }
-
-    // Always write logs to file regardless of --no-json flag
-    if let Some(parent) = log_file.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&log_file)?;
-    FmtSubscriber::builder()
-        .with_max_level(level)
-        .with_target(false)
-        .with_writer(std::sync::Mutex::new(file))
-        .compact()
-        .init();
-
-    bcs_cli::CallerContext::new(None, std::env::var("BCN_ACTOR_BOT_ID").ok().as_deref())?;
-
-    // Get current environment (defaults to "dev")
-    let env = get_current_env();
-
-    // Determine BCS URL: CLI arg > env var > session.json > compiled default > local
-    // Note: bcs_url resolution is deferred for commands that don't need it (e.g., --web mode).
-    let bcs_url = resolve_bcs_url(&cli).unwrap_or_default();
-
-    // Determine cookie: CLI arg > env var
-    let bcs_cookie = cli.cookie.or_else(|| std::env::var("BCS_COOKIE").ok());
-
-    // Debug mode: print all HTTP communications (only available in debug builds)
-    #[cfg(debug_assertions)]
-    let debug = cli.debug || std::env::var("BCS_DEBUG").is_ok_and(|v| v == "true");
-    #[cfg(not(debug_assertions))]
-    let debug = false;
-    if debug {
-        eprintln!(
-            "\x1b[2m[→BCS] Environment: {} | BCS URL: {}\x1b[0m",
-            env, bcs_url
-        );
-        if bcs_cookie.is_some() {
-            eprintln!("\x1b[2m[→BCS] Cookie: (set)\x1b[0m");
-        }
-    }
-
-    // Resolve network environment and OAuth headers.
-    // Priority: tc_sdb_nenv env var > auto-detect via health probe.
-    // Skip network probing when bcs_url is empty (e.g., --web mode doesn't need BCS API).
-    let (_network_env, oauth_headers): (NetworkEnv, Option<HashMap<String, String>>) = if bcs_url
-        .is_empty()
-    {
-        (NetworkEnv::Prod, None)
-    } else {
-        let env = match std::env::var("tc_sdb_nenv").ok().as_deref() {
-            Some("production") => NetworkEnv::Prod,
-            Some(_) => NetworkEnv::Office,
-            None => detect_network_env(&bcs_url, structured_mode).await,
-        };
-        if debug {
-            eprintln!("\x1b[2m[→BCS] Network: {:?}\x1b[0m", env);
-        }
-
-        let headers = if env == NetworkEnv::Office {
-            if AUTH_VIA_AGENT_PASS {
-                let err_msg = if let Ok(bot_data_dir) = std::env::var("BOT_DATA_DIR") {
-                    let bot_data_path = Path::new(&bot_data_dir);
-
-                    if let Ok(Some(session)) = load_optional_session_info() {
-                        if let Some(ref bot_uuid) = session.bot_uuid {
-                            if !session.token.is_empty() && !bot_uuid.is_empty() {
-                                let summary = agentpass::load_bot_summary(bot_data_path);
-
-                                info!("尝试 AgentPass 注册，bot_uuid: {}", bot_uuid);
-
-                                match agentpass::try_register_and_auth(
-                                    &session.token,
-                                    bot_uuid,
-                                    &summary,
-                                    structured_mode,
-                                )
-                                .await
-                                {
-                                    Ok(()) => {
-                                        info!("AgentPass 注册流程完成");
-                                        None
-                                    }
-                                    Err(e) => Some(format!("AgentPass 注册失败: {}", e)),
-                                }
-                            } else {
-                                Some(
-                                    "AgentPass auth failed: token or bot_uuid is empty".to_string(),
-                                )
-                            }
-                        } else {
-                            Some("AgentPass auth failed: session has no bot_uuid".to_string())
-                        }
-                    } else {
-                        Some("AgentPass auth failed: no session info found (check BOT_DATA_DIR/.bcs/session.json)".to_string())
-                    }
-                } else {
-                    Some("AgentPass auth failed: BOT_DATA_DIR not set".to_string())
-                };
-
-                if let Some(msg) = err_msg {
-                    if structured_mode {
-                        emit_structured_result(&StructuredResult {
-                            status: "agentpass_auth_failed".to_string(),
-                            message: Some(msg),
-                            network_env: Some("office".to_string()),
-                            auth_url: None,
-                            timeout_secs: None,
-                            log_file: Some(log_file.display().to_string()),
-                        });
-                        return Ok(());
-                    } else {
-                        return Err(anyhow!(msg));
-                    }
-                }
-
-                info!("auth_via_agent_pass enabled, skipping OAuth");
-                None
-            } else {
-                info!("Office network detected, obtaining OAuth2 authentication...");
-                let (client_id, client_secret) = resolve_oauth_credentials();
-                let log_file_str = log_file.display().to_string();
-                let on_auth_required: Option<oauth::AuthRequiredCallback> = if structured_mode {
-                    Some(Box::new(move |auth_url: &str| {
-                        emit_structured_result(&StructuredResult {
-                            status: "auth_required".to_string(),
-                            message: Some("OAuth2 authorization required. Waiting for browser authorization...".to_string()),
-                            network_env: Some("office".to_string()),
-                            auth_url: Some(auth_url.to_string()),
-                            timeout_secs: Some(120),
-                            log_file: Some(log_file_str),
-                        });
-                        use std::io::Write;
-                        let _ = std::io::stdout().flush();
-                    }))
-                } else {
-                    None
-                };
-                match oauth::try_get_oauth_headers(client_id, client_secret, on_auth_required).await
-                {
-                    Ok(headers) => Some(headers),
-                    Err(e) => {
-                        if structured_mode {
-                            emit_structured_result(&StructuredResult {
-                                status: classify_auth_error_message(&e.message).to_string(),
-                                message: Some(e.message),
-                                network_env: Some("office".to_string()),
-                                auth_url: e.auth_url,
-                                timeout_secs: Some(120),
-                                log_file: Some(log_file.display().to_string()),
-                            });
-                            return Ok(());
-                        }
-                        return Err(e.into());
-                    }
-                }
-            }
-        } else {
-            None
-        };
-        (env, headers)
-    };
-
-    let ctx = CliContext {
-        bcs_url, bcs_cookie, oauth_headers, structured_mode, json: cli.json, debug,
-    };
-    dispatch::execute(ctx, cli.command).await
 }
 
 // ============================================================================

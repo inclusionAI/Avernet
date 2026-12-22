@@ -257,6 +257,7 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 - PK 发言仍限 25 字且允许基于公开信息辩解；发言保存于独立 PK 记录。PK 投票由所有存活玩家参加，脚本仅接受 PK 候选且禁止自投、弃权；违规票作废不补投。
 - 两次发言、票面及各自 renders 分别保存。PK 的文件路径使用 pk-speak / pk-vote，终局文件为 `undercover-result-v1-rN-pk-aM.json`，普通文件名保持原样。
 - collect/tally 内不得提交下一运行。正常等待回灌，回灌缺失时只按 SX 核验后的 `continue` 命令补做。
+- 普通回灌或人类消息唤醒时，脚本在开下一阶段或生成遗言前核对上一次已结算运行的完成回执。即使取消通知尚未到达，核实为主动取消也会返回 `cancelled`。无法确认完成时返回 `unverified`，两种情况均停止推进。
 
 ### `render-ping`
 
@@ -272,9 +273,7 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 
 **不要在开票节点里派任务。** 开票稿回灌后，若 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空，按 S4b 派遗言。
 私有结果仅按 `recovery=continue` 返回的完整 `render-ping` 命令补做，只给出局 Bot 派一次。
-生成文案后 `status` 返回 `ping_dispatch=unconfirmed`，重复调用返回 `recovery=ignored`。若工具报错或激活中断，
-请维护者核实，禁止自行判断已发或未发。已确认派发为 `sent`，等待回执。仅在本局脚本返回 `not-sent`
-时允许重新生成一次，使用新返回的文案。聊天中的结论无效。真实遗言回执仍按 S5 处理。
+同一局同一轮已生成遗言任务后，再次调用返回 `recovery=ignored`，不要再派。任务生成不代表玩家已收到。
 
 派任务只有 `bcs_assign_task` 这一个办法。**不要去查 `bcs --help`，不要用 `bcs chat`**
 ——那是一对一会话，会脱离本局，而且它的回执不是任务回执。

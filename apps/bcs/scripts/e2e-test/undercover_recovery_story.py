@@ -29,9 +29,12 @@ HEADER = "[State Machine Run Result]"
 
 
 class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
+    def open_socket(self, url):
+        return self.enterContext(connect(url, proxy=None, open_timeout=5, close_timeout=2))
+
     def connect_bot(self, token=""):
         url = self.story.args.base_url.replace("http:", "ws:") + "/ws/bot"
-        socket = self.enterContext(connect(url, proxy=None, open_timeout=5, close_timeout=2))
+        socket = self.open_socket(url)
         socket.send(json.dumps({"type": "req", "id": "connect", "method": "bot.connect",
                                 "params": {"protocol_version": 3, "token": token}}))
         frame = json.loads(socket.recv(timeout=5))

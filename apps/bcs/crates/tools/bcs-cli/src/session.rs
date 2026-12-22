@@ -242,9 +242,9 @@ pub(super) enum SessionFileCommands {
 }
 
 impl CliContext {
-    pub(super) async fn session(&self, token: Option<String>, command: SessionCommands) -> Result<()> {
+    pub(super) async fn session(&self, token_arg: Option<String>, command: SessionCommands) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
 
         match command {
             SessionCommands::Create {

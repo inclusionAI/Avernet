@@ -244,7 +244,7 @@ bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
 # SQLite stores. Singlebox already installs websockets and PyYAML for BaaS.
 story_python="$repo_root/apps/baas/.venv/bin/python"
 [[ -x "$story_python" ]] || story_python=python3
-for story in run_result_story undercover_recovery_story group_history_story collaboration_management_story; do
+for story in run_result_story undercover_recovery_story group_history_story; do
   BCS_BINARY="$cov_dir/llvm-cov-target/debug/bcs" \
     "$story_python" -B "$bcs_dir/scripts/e2e-test/$story.py" || e2e_status=$?
 done

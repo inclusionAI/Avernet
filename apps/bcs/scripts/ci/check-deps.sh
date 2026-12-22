@@ -33,7 +33,7 @@ assert_only_allows() {
   local allowed="$* "
   for d in $(bcs_deps_of "$crate"); do
     if [[ " $allowed " != *" $d "* ]]; then
-      log FAIL "$id" "$crate 依赖 ${d}（不在允许列表 [${allowed% }] 中）"
+      log FAIL "$id" "$crate 依赖 $d（不在允许列表 [${allowed% }] 中）"
       fail=1
     fi
   done

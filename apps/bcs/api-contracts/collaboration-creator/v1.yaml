@@ -58,12 +58,20 @@ paths:
   /state-machine-runs/{run_id}/submissions/{submission_id}:
     get:
       operationId: verifyCreatorSubmission
-      description: >-
+      description: |-
         Reconcile a lost launch response by comparing a fresh client-generated
         UUIDv4 to the exact input.submission_id of a known candidate. A rerun
         copied from an earlier Run cannot match. The ID is a correlation field,
         not a credential or a server-side idempotency key. Never resubmit or
         bind a candidate solely because permission reports an idle or busy slot.
+
+        POST /sessions/{session_id}/state-machine-runs may return a 4xx JSON
+        error with rejected_submission_id only when this request created no Run.
+        The field echoes input.submission_id exactly, including case and hyphens,
+        and requires a UUIDv4 in one of the forms accepted below. Only a matching
+        receipt allows the caller to release that pending submission. A missing
+        or mismatched receipt leaves the outcome unconfirmed, even on a 4xx.
+        Keep the pending submission and use this GET to verify any candidate.
       parameters:
         - $ref: '#/components/parameters/RunId'
         - name: submission_id

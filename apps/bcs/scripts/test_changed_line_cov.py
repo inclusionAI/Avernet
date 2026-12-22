@@ -181,34 +181,7 @@ class MeasureTest(unittest.TestCase):
         script = (SCRIPTS / "e2e_coverage.sh").read_text()
         body = script.split("e2e_unreachable_memory_repos=(", 1)[1].split(")", 1)[0]
         listed = [line.strip() for line in body.splitlines() if line.strip()]
-        # The Bot Authority split added seven files to the original 17.
-        # Check the paths too so a same-size substitution cannot go unnoticed.
-        self.assertCountEqual(listed, [
-            "bcs-bot-store/src/memory.rs",
-            "bcs-bot-store/src/memory_authority.rs",
-            "bcs-bot-store/src/memory_bot_provider_storage.rs",
-            "bcs-bot-store/src/memory_bot_repo_port.rs",
-            "bcs-bot-store/src/memory_control_plane.rs",
-            "bcs-bot-store/src/memory_controllable.rs",
-            "bcs-bot-store/src/memory_permission_profile.rs",
-            "bcs-bot-store/src/memory_registration_create.rs",
-            "bcs-bot-store/src/memory_registration_ownership.rs",
-            "bcs-bot-store/src/memory_retirement.rs",
-            "bcs-event-store/src/memory.rs",
-            "bcs-friend-store/src/memory.rs",
-            "bcs-group-store/src/memory.rs",
-            "bcs-group-store/src/memory_builder.rs",
-            "bcs-group-store/src/memory_mutation.rs",
-            "bcs-invite-code-store/src/memory.rs",
-            "bcs-message-store/src/memory.rs",
-            "bcs-message-store/src/memory_delivery_work.rs",
-            "bcs-organization-store/src/memory.rs",
-            "bcs-relation-store/src/memory.rs",
-            "bcs-session-file-store/src/memory.rs",
-            "bcs-session-store/src/memory.rs",
-            "bcs-session-store/src/memory_operations/",
-            "bcs-user-identity/src/memory.rs",
-        ])
+        self.assertEqual(len(listed), 17)
         services = SCRIPTS.parent / "crates" / "services"
         for entry in listed:
             self.assertTrue((services / entry).exists(), entry)

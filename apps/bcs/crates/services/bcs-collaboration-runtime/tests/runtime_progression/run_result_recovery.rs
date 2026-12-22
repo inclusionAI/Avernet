@@ -27,9 +27,8 @@ impl StateMachineResultPublisherPort for ResultSink {
         self.decisions.fetch_add(1, Ordering::SeqCst);
         Ok(self.path)
     }
-    async fn publish_run_result(&self, cmd: RunResultCommand, path: Path, lookup_only: bool)
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: Path)
         -> ServiceResult<Outcome> {
-        assert!(!lookup_only);
         self.calls.lock().await.push((cmd, path));
         self.outcomes.lock().await.pop_front().expect("unexpected Run result replay")
     }

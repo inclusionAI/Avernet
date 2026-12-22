@@ -410,20 +410,33 @@ fn handle_queued_message(content: &str) -> Vec<(String, Option<String>, Option<S
 fn public_parts(content: &str) -> (Vec<(String, Option<String>, Option<String>)>, bool) {
     let mut parts = split_queued_message(content);
     let total = parts.len();
+    let from_machine = |name: Option<&str>, id: Option<&str>| {
+        id == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER)
+            || name == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME)
+            || name == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER)
+    };
     // Old Sessions can still read Provider transcripts. They carry the
     // envelope's sender and text instead of durable message_type/audience.
     // Filter each part independently, including a Send with bound history.
     parts.retain(|(text, name, id)| {
         let marker = "[State Machine Run Result]";
         if !text.contains(marker) { return true; }
-        let from_machine = id.as_deref() == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER)
-            || name.as_deref() == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME)
-            || name.as_deref() == Some(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER);
+        if from_machine(name.as_deref(), id.as_deref()) { return false; }
+        if name.is_some() || id.is_some() { return true; }
+        // A Provider can pad the envelope or prepend a bracketed timestamp.
+        // Recheck only the leading envelope, never a quoted example in prose.
+        let trimmed = text.trim_start();
+        let envelope = trimmed.strip_prefix('[').and_then(|s| s.split_once(']'))
+            .filter(|(prefix, _)| !prefix.starts_with("from:") && prefix.contains(':')
+                && prefix.chars().any(|c| c.is_ascii_digit()))
+            .map_or(trimmed, |(_, body)| body.trim_start());
+        if envelope != text {
+            let (_, sender, actor) = strip_from_prefix(envelope);
+            if from_machine(sender.as_deref(), actor.as_deref()) { return false; }
+        }
         // Queue-overflow summaries have no per-entry sender. A Provider can
         // also strip the envelope completely, leaving the notice as raw text.
         // Never return a partial summary containing private fields.
-        if from_machine { return false; }
-        if name.is_some() || id.is_some() { return true; }
         !(text.starts_with("Dropped ") || text.starts_with("[Queue overflow]")
             || text.lines().any(|line| line.trim() == marker))
     });
@@ -581,6 +594,34 @@ mod tests {
         assert_eq!(retained.len(), 1);
         assert_eq!(retained[0].1.as_deref(), Some("BotA"));
         assert!(!retained[0].0.contains("hidden"));
+    }
+
+    #[test]
+    fn private_run_result_stays_hidden_with_provider_padding_or_timestamp() {
+        let notice = "[from:BCS State Machine][State Machine Run Result]\n{\"run_id\":\"hidden\"}";
+        let wrapped = format!(
+            "[Tue 09:00] [BCS Group Context]\n- 消息来自: BCS State Machine(bcs_state_machine)\n\n[消息内容]\n{notice}"
+        );
+        for content in [
+            format!("  {notice}"),
+            format!("[Tue 09:00] {notice}"),
+            wrapped,
+            "  [from:bcs_state_machine]  [State Machine Run Result]\ntruncated".into(),
+            "[Tue 09:00] [from:BCS State Machine]history\n当前请求：\n[State Machine Run Result]\n{}".into(),
+            "[State Machine Run Result]\ntruncated".into(),
+        ] {
+            let (visible, hidden) = public_parts(&content);
+            assert!(hidden && visible.is_empty());
+        }
+        for content in [
+            format!("[from:BotA]{notice}"),
+            format!("Example:\n{notice}"),
+            format!("  [from:BotA]{notice}"),
+            format!("[Tue 09:00] [from:BotA]{notice}"),
+        ] {
+            let (visible, hidden) = public_parts(&content);
+            assert!(!hidden && visible.len() == 1);
+        }
     }
 
     #[test]

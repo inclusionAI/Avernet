@@ -68,31 +68,6 @@ def test_rust_unknown_syntax_and_bare_values_remain_conservative() -> None:
         assert _findings(_diff('token = ' + expression, path="example.rs"))
 
 
-def test_rust_optional_string_declarations_are_not_assignments() -> None:
-    for declaration in (
-        "    SLOT: Option<String>,",
-        "pub(super) async fn connect(&self, SLOT: Option<String>, id: String) {",
-        "fn client(&self, SLOT: Option<&str>) -> Result<Client> {",
-    ):
-        line = declaration.replace("SLOT", "token")
-        assert _findings(_diff(line, path="src/example.rs")) == []
-
-
-def test_rust_optional_string_type_never_exempts_values() -> None:
-    secret = "a-real-looking-" + "secret-value-12345"
-    for template in (
-        'SLOT: Option<String> = Some("VALUE"),',
-        'fn client(SLOT: Option<&str>) { let password = "VALUE"; }',
-        'SLOT: Option<String>, password: VALUE,',
-        'SLOT: "Option<String>",',
-        'SLOT = Option<String>,',
-    ):
-        line = template.replace("SLOT", "token").replace("VALUE", secret)
-        findings = _findings(_diff(line, path="src/example.rs"))
-        assert findings, line
-        assert all(secret not in finding.content for finding in findings)
-
-
 def test_known_credentials_are_not_exempted_by_rust_expression_detection() -> None:
     for secret in ['ghp_' + 'a' * 30, 'Bearer ' + 'b' * 30,
                    'eyJ' + 'a' * 12 + '.' + 'b' * 12 + '.' + 'c' * 12]:

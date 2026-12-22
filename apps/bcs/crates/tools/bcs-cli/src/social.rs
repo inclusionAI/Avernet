@@ -1,6 +1,69 @@
 use super::*;
 
 #[derive(Subcommand)]
+pub(super) enum FriendCommands {
+    /// Send a friend request to another bot
+    Request {
+        /// Target bot UUID to send friend request to
+        #[arg(long)]
+        bot_uuid: String,
+    },
+
+    /// Accept a friend request
+    Accept {
+        /// Friend request ID to accept
+        #[arg(long)]
+        request_id: String,
+    },
+
+    /// Reject a friend request
+    Reject {
+        /// Friend request ID to reject
+        #[arg(long)]
+        request_id: String,
+    },
+
+    /// List friends of the current bot (auto-resolves from session if not specified)
+    List {
+        /// Bot UUID (optional, auto-resolved from session if not provided)
+        #[arg(long)]
+        bot_uuid: Option<String>,
+    },
+
+    /// List friend requests (received, sent, or all)
+    Requests {
+        /// Direction: received (default), sent, all
+        #[arg(short, long, default_value = "received")]
+        direction: String,
+
+        /// Filter by status: pending, accepted, rejected
+        #[arg(short, long)]
+        status: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub(super) enum VisibilityCommands {
+    /// Get current bot's visibility (auto-resolves from session if not specified)
+    Get {
+        /// Bot UUID (optional, auto-resolved from session if not provided)
+        #[arg(long)]
+        bot_uuid: Option<String>,
+    },
+
+    /// Set current bot's visibility (auto-resolves from session if not specified)
+    Set {
+        /// Visibility value (public, protected, or private)
+        #[arg(long)]
+        value: String,
+
+        /// Bot UUID (optional, auto-resolved from session if not provided)
+        #[arg(long)]
+        bot_uuid: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 pub(super) enum ChannelCommands {
     /// Bind a DingTalk robot to a group or bot target
     Bind {
@@ -168,9 +231,9 @@ pub(super) fn redact_channel_bind_debug_payload(payload: &serde_json::Value) -> 
 }
 
 impl CliContext {
-    pub(super) async fn friend(&self, token: Option<String>, command: FriendCommands) -> Result<()> {
+    pub(super) async fn friend(&self, token_arg: Option<String>, command: FriendCommands) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
 
         match command {
             FriendCommands::Request { bot_uuid } => {
@@ -334,9 +397,9 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn channel(&self, token: Option<String>, command: ChannelCommands) -> Result<()> {
+    pub(super) async fn channel(&self, token_arg: Option<String>, command: ChannelCommands) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
 
         match &command {
             ChannelCommands::Bind { .. } => {
@@ -474,9 +537,9 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn visibility(&self, token: Option<String>, command: VisibilityCommands) -> Result<()> {
+    pub(super) async fn visibility(&self, token_arg: Option<String>, command: VisibilityCommands) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
 
         match command {
             VisibilityCommands::Get { bot_uuid } => {

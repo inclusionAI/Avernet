@@ -139,10 +139,9 @@ impl StateMachineResultPublisherPort for PausedPublisher {
     async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
         Ok(RunResultPath::Direct)
     }
-    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath)
         -> ServiceResult<RunResultOutcome> {
         assert_eq!(path, RunResultPath::Direct);
-        assert!(!lookup_only);
         self.calls.fetch_add(1, Ordering::SeqCst);
         assert!(cmd.content.contains("user_aborted"));
         Ok(RunResultOutcome::Delivered)

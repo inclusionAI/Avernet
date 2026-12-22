@@ -38,8 +38,6 @@ pub enum RunResultOutcome {
     Conflict,
     /// A transport attempt may have escaped. Never replay automatically.
     Unknown,
-    /// A read-only reconciliation found no admission.
-    Missing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -69,11 +67,10 @@ pub trait StateMachineResultPublisherPort: Send + Sync {
     }
 
     /// Managed attempts reconcile the original message and Send first.
-    /// Set lookup_only to perform that check without starting new work.
     /// Direct calls require a durable sending marker. Only pre-send errors
     /// may return Err on that path. Interrupted calls are uncertain.
     async fn publish_run_result(
-        &self, _cmd: RunResultCommand, _path: RunResultPath, _lookup_only: bool,
+        &self, _cmd: RunResultCommand, _path: RunResultPath,
     ) -> ServiceResult<RunResultOutcome> {
         Err(crate::ServiceError::InternalError("run result delivery unavailable".into()))
     }

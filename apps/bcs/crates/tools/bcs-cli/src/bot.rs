@@ -131,7 +131,7 @@ impl CliContext {
         Ok(())
     }
 
-    pub(super) async fn connect(&self, token: Option<String>, bot_id: Option<String>) -> Result<()> {
+    pub(super) async fn connect(&self, token_arg: Option<String>, bot_id: Option<String>) -> Result<()> {
         let debug = self.debug;
         let structured_mode = self.structured_mode;
         let bcs_url = &self.bcs_url;
@@ -145,12 +145,12 @@ impl CliContext {
             client.set_oauth_headers(headers.clone());
         }
 
-        let caller = bcs_cli::CallerContext::from_env_with_token(token.as_deref())?;
+        let caller = bcs_cli::CallerContext::from_env_with_token(token_arg.as_deref())?;
         if caller.actor_id().is_some_and(|actor| bot_id.as_deref().is_some_and(|id| id != actor)) {
             anyhow::bail!("--bot-id must match BCN_ACTOR_BOT_ID when connecting");
         }
         client.set_actor_id(caller.actor_id())?;
-        let token = Some(get_token(token.as_deref())?).filter(|value| !value.is_empty());
+        let token = Some(get_token(token_arg.as_deref())?).filter(|value| !value.is_empty());
         if let Some(token) = &token { client.set_token(token); }
         let bot_id = bot_id.or_else(|| caller.actor_id().map(str::to_owned));
 

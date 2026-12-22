@@ -63,9 +63,9 @@ impl MessageFlowService for InstrumentedMessageFlowService {
 
     async fn publish_run_result(
         &self, cmd: bcs_service_api::RunResultCommand,
-        path: bcs_service_api::RunResultPath, lookup_only: bool,
+        path: bcs_service_api::RunResultPath,
     ) -> ServiceResult<bcs_service_api::RunResultOutcome> {
-        self.inner.publish_run_result(cmd, path, lookup_only).await
+        self.inner.publish_run_result(cmd, path).await
     }
 
     async fn publish_chat_result_with_receipt(

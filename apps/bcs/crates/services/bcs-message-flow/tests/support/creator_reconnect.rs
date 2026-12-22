@@ -113,7 +113,7 @@ async fn exercise(fault: Fault) {
             run_id: "ordinary".into(), content: notice.content, created_at_ms: 1,
         }).await.unwrap();
     } else {
-        assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed, false).await.unwrap(),
+        assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed).await.unwrap(),
             RunResultOutcome::Queued { .. }));
     }
     let worker = DeliveryRuntime {
@@ -287,14 +287,14 @@ async fn direct_creator_uses_original_socket_or_defers_without_unpinned_fallback
             Socket::Unknown => RunResultOutcome::Unknown,
             Socket::Legacy | Socket::Provider => RunResultOutcome::Delivered,
         };
-        assert_eq!(flow.publish_run_result(notice.clone(), RunResultPath::Direct, false).await.unwrap(), expected, "{socket:?}");
+        assert_eq!(flow.publish_run_result(notice.clone(), RunResultPath::Direct).await.unwrap(), expected, "{socket:?}");
         let first = creator.attempts.lock().unwrap().clone();
         assert_eq!(first.len(), 1);
         assert_eq!(first[0].1.as_deref(), matches!(socket, Socket::Replaced | Socket::Unknown).then_some("original"));
         assert_eq!(runs.find_active_run(&first[0].0).await.unwrap().is_none(), socket == Socket::Replaced);
         if socket == Socket::Replaced {
             // Only a subsequent checkpoint attempt may use the replacement.
-            assert_eq!(flow.publish_run_result(notice, RunResultPath::Direct, false).await.unwrap(), RunResultOutcome::Delivered);
+            assert_eq!(flow.publish_run_result(notice, RunResultPath::Direct).await.unwrap(), RunResultOutcome::Delivered);
             let attempts = creator.attempts.lock().unwrap();
             assert_eq!(attempts.len(), 2);
             assert_eq!(attempts[1].1.as_deref(), Some("new"));

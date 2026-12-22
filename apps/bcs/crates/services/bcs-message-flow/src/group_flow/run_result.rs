@@ -158,12 +158,12 @@ fn verify(expected: &ResultMessage, result: DeliveryAdmissionResult) -> Outcome 
 }
 
 pub(super) async fn publish(
-    flow: &BcsMessageFlow, cmd: RunResultCommand, path: Path, lookup_only: bool,
+    flow: &BcsMessageFlow, cmd: RunResultCommand, path: Path,
 ) -> ServiceResult<Outcome> {
     if cmd.run_id.is_empty() || cmd.creator_bot_id.is_empty() || cmd.content.is_empty() || cmd.content.len() > 4096 {
         return Ok(Outcome::Conflict);
     }
-    let result = publish_inner(flow, &cmd, path, lookup_only).await?;
+    let result = publish_inner(flow, &cmd, path).await?;
     if matches!(result, Outcome::Conflict | Outcome::Rejected | Outcome::Unknown) {
         warn!(run_id = %cmd.run_id, ?path, ?result, "private run result handoff stopped");
     }
@@ -171,7 +171,7 @@ pub(super) async fn publish(
 }
 
 async fn publish_inner(
-    flow: &BcsMessageFlow, cmd: &RunResultCommand, path: Path, lookup_only: bool,
+    flow: &BcsMessageFlow, cmd: &RunResultCommand, path: Path,
 ) -> ServiceResult<Outcome> {
     let expected = canonical(cmd)?;
     // Reconcile before authorization: a former member's already committed
@@ -194,7 +194,6 @@ async fn publish_inner(
     } else if path == Path::Managed || flow.managed_deliveries.is_some() {
         return Err(unavailable("queue repository"));
     }
-    if lookup_only { return Ok(Outcome::Missing); }
     let Some(group) = current_group(flow, &cmd.group_id, &cmd.session_id, &cmd.creator_bot_id).await?
         else { return Ok(Outcome::Ineligible); };
     if path == Path::Direct { return direct(flow, cmd, &group).await; }

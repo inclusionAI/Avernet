@@ -22,9 +22,9 @@ async fn trial() -> (Fixture, String, String) {
     (fixture, run, sid.to_owned())
 }
 
-async fn lookup(fixture: &Fixture, uri: &str, token: Option<&str>, expected: StatusCode) -> Value {
+async fn lookup(fixture: &Fixture, uri: &str, bearer: Option<&str>, expected: StatusCode) -> Value {
     let mut request = Request::builder().uri(uri);
-    if let Some(token) = token {
+    if let Some(token) = bearer {
         request = request.header("authorization", format!("Bearer {token}"));
     }
     let response = fixture.app.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();

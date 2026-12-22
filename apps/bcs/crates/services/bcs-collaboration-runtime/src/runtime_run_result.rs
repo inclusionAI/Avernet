@@ -62,7 +62,7 @@ impl CollaborationRuntime {
         // Managed publishing always reconciles the original key first. Only a
         // missing admission can reach live eligibility checks and a new Send.
         let published = tokio::time::timeout(Duration::from_millis(remaining),
-            publisher.publish_run_result(c.command.clone(), path, false)).await;
+            publisher.publish_run_result(c.command.clone(), path)).await;
         let now = bcs_protocol::now_ms();
         let change = match published {
             Ok(Ok(Outcome::Queued { delivery_id })) => Update::Queued { delivery_id },
@@ -72,7 +72,6 @@ impl CollaborationRuntime {
             Ok(Ok(Outcome::Rejected)) => Update::Rejected,
             Ok(Ok(Outcome::Conflict)) => Update::Conflict,
             Ok(Ok(Outcome::Unknown)) => Update::Unknown,
-            Ok(Ok(Outcome::Missing)) => Update::Conflict,
             Ok(Err(error)) => {
                 self.finish_result(&c, retry(&c, now)).await?;
                 return Err(error.into());

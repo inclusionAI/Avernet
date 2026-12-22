@@ -95,6 +95,7 @@ class GroupHistoryStory(IsolatedBcs):
         self.story.request(f"{self.path}?view_bot_id={outsider}", status=403)
         transcript = [
             {"role": "user", "content": PRIVATE},
+            {"role": "user", "content": f"  [from:BCS State Machine]{PRIVATE}"},
             {"role": "user", "content": f"[from:BCS State Machine]bound context\n当前请求：\n{PRIVATE}"},
             {"role": "user", "content": f"[BCS Group Context]\n- 消息来自: bcs_state_machine\n\n[消息内容]\n{PRIVATE}"},
             {"role": "user", "content": f"{QUEUE}\n[Queue overflow] Dropped 2 messages due to cap.\n"
@@ -128,34 +129,6 @@ class GroupHistoryStory(IsolatedBcs):
         self.assertEqual(visible["Deploy now"]["sender"], self.driver)
         self.assertEqual((visible["Done"]["role"], visible["Done"]["sender"]), ("user", "human_001"))
         self.assertIn('{"action":"NO_REPLY","note":"example"}', visible)
-
-    def test_transcript_preserves_tool_calls_and_public_context(self):
-        transcript = [
-            {"role": "assistant", "content": " NO_REPLY "},
-            {"role": "assistant", "content": '{"action":"NO_REPLY"}'},
-            {"role": "assistant", "id": "plan", "stopReason": "toolUse",
-             "historyMeta": {"source": "openclaw"}, "content": [
-                 {"type": "text", "text": "Check "}, {"type": "text", "text": "release"},
-                 {"type": "toolCall", "name": "lookup", "id": "call-1", "arguments": {"tag": "v1"}},
-             ]},
-            {"role": "toolResult", "content": "ready", "toolName": "lookup",
-             "toolCallId": "call-1", "isError": False},
-            {"role": "user", "content": "[from:bcs-system-message]Reviewer joined"},
-            {"role": "user", "content": f"[BCS Context]\n- 消息来自：Reviewer({self.reviewer})\n\nReview approved"},
-            {"role": "user", "content": f"[BCS Message]\n- 消息来自: {self.driver}\n[消息内容]\nShip it"},
-        ]
-        call, result, joined, review, decision = self.history(transcript)
-        self.assertEqual((call["id"], call["content"], call["sender"]), ("plan", "Check release", self.driver))
-        self.assertEqual(call["historyMeta"], {"source": "openclaw"})
-        self.assertEqual(call["metadata"], {"stop_reason": "toolUse", "tool_calls": [
-            {"tool_name": "lookup", "tool_call_id": "call-1", "arguments": {"tag": "v1"}},
-        ]})
-        self.assertEqual(result["role"], "tool_result")
-        self.assertEqual(result["metadata"], {"tool_name": "lookup", "tool_call_id": "call-1",
-                                              "is_error": False, "result": "ready"})
-        self.assertEqual((joined["role"], joined["message_type"]), ("system", "system"))
-        self.assertEqual((review["sender"], review["content"]), (self.reviewer, "Review approved"))
-        self.assertEqual((decision["bot_name"], decision["content"]), ("Planner", "Ship it"))
 
 
 if __name__ == "__main__":

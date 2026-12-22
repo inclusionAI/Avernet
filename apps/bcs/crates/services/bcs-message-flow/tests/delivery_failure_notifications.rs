@@ -98,7 +98,7 @@ async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, priv
             run_id: "private-id".into(), group_id: "group-1".into(), session_id: "group-1:failure".into(),
             creator_bot_id: "bot-driver".into(), created_at_ms: 100,
             content: "[State Machine Run Result]\n{\"run_id\":\"private-id\"}".into(),
-        }, RunResultPath::Managed, false).await.unwrap();
+        }, RunResultPath::Managed).await.unwrap();
         assert!(matches!(result, RunResultOutcome::Queued { .. }));
         let rows = service.snapshot(None).await.unwrap();
         assert_eq!(rows.len(), 1);

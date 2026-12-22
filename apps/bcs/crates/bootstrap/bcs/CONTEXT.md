@@ -15,7 +15,7 @@ acceptance. Its implementation is isolated in message_flow_metrics.rs and keeps
 the existing metrics::InstrumentedMessageFlowService export.
 
 The publisher and metrics decorator also forward the server-only RunResult
-path selection, read-only reconciliation and handoff calls unchanged. The
+path selection and handoff calls unchanged. The
 collaboration runtime owns checkpoint leases. MessageFlow owns the creator
 Send and transport outcome. Bootstrap has no additional scheduler or policy.
 

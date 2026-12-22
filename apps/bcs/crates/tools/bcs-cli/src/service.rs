@@ -197,9 +197,9 @@ pub(super) fn print_service_session_summary(session: &serde_json::Value, header:
 }
 
 impl CliContext {
-    pub(super) async fn service(&self, token: Option<String>, command: ServiceCommands) -> Result<()> {
+    pub(super) async fn service(&self, token_arg: Option<String>, command: ServiceCommands) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
 
         match command {
             ServiceCommands::Invoke {

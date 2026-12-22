@@ -432,9 +432,9 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn get_group(&self, token: Option<String>, id: String) -> Result<()> {
+    pub(super) async fn get_group(&self, token_arg: Option<String>, id: String) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
         debug_request!(debug, "GET", &format!("/groups/{}", &id), json!({}));
         let group = client.get_group(&id).await?;
         debug_response!(debug, "200", &group);
@@ -448,9 +448,9 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn fuse(&self, token: Option<String>, group: String, question: String, participants: String, focus: Option<String>) -> Result<()> {
+    pub(super) async fn fuse(&self, token_arg: Option<String>, group: String, question: String, participants: String, focus: Option<String>) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
         let participants: Vec<String> = participants
             .split(',')
             .map(|s| s.trim().to_string())
@@ -484,10 +484,10 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn list_groups(&self, token: Option<String>, batch_size: u64, start_offset: u64, all: bool) -> Result<()> {
+    pub(super) async fn list_groups(&self, token_arg: Option<String>, batch_size: u64, start_offset: u64, all: bool) -> Result<()> {
         let debug = self.debug;
         let structured_mode = self.structured_mode;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
         if batch_size == 0 {
             return Err(anyhow!("Batch size must be greater than 0"));
         }
@@ -603,9 +603,9 @@ impl CliContext {
 }
 
 impl CliContext {
-    pub(super) async fn add_member(&self, token: Option<String>, group: String, bot_uuid: String) -> Result<()> {
+    pub(super) async fn add_member(&self, token_arg: Option<String>, group: String, bot_uuid: String) -> Result<()> {
         let debug = self.debug;
-        let client = self.client(token.as_deref())?;
+        let client = self.client(token_arg.as_deref())?;
         debug_request!(
             debug,
             "POST",

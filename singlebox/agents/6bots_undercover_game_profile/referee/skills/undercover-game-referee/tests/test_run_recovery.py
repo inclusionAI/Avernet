@@ -118,6 +118,7 @@ class RunRecoveryTest(unittest.TestCase):
         if run is None:
             run = self.state()["current_run"]
         self.active = None
+        self.runs[run["run_id"]].pop("completed", None)
         phase = "发言" if run["kind"] == "speak" else "投票"
         prefix = "PK " if run["stage"] == "pk" else ""
         self.results[run["run_id"]] = {
@@ -210,6 +211,9 @@ class RunRecoveryTest(unittest.TestCase):
         result = self.invoke("votes-set" if votes else "speeches-set", "--json", json.dumps(values),
                              "--round", "1", "--stage", stage, "--attempt", str(attempt), ok=ok)
         if ok:
+            # Normal echoes follow completion. Tests that inject a failure
+            # before the final reply revoke this receipt in terminal().
+            self.runs[self.active]["completed"] = True
             self.active = None
         return result
 
@@ -405,6 +409,7 @@ class RunRecoveryTest(unittest.TestCase):
         uc.save_state(before)
         self.active = None
         receipt = self.runs[run["run_id"]]
+        receipt.pop("completed")
         with patch.object(uc, "publish_public_result") as publish:
             for changed in ({}, {"completed": 1}, {"completed": True, "created_by": "foreign"},
                             {"completed": True, "session_id": "foreign"}, {"completed": True, "run_id": "other"}):
@@ -502,6 +507,46 @@ class RunRecoveryTest(unittest.TestCase):
         self.assertFalse(self.invoke("open-vote", *notice)["submitted"])
         self.assertFalse(self.invoke("open-round", "--retry", *notice)["submitted"])
         self.assertEqual(self.posts, 1)
+
+    def test_cancel_before_notice_blocks_ordinary_actions_after_settlement(self):
+        initial = self.state()
+        for command, votes in (("open-vote", ()), ("open-round", [3, 3, 1, 1, 3, 1]),
+                               ("render-ping", [4, 1, 1, 1, 1, 1])):
+            with self.subTest(command=command):
+                uc.save_state(initial)
+                self.active = None
+                if votes:
+                    run = self.settle_ballots(votes)
+                else:
+                    self.invoke("open-round")
+                    run = self.state()["current_run"]
+                    self.submit()
+                before = self.state()
+                posts = self.posts
+                # The ordinary wake-up has no notice arguments. Cancellation may
+                # reach BCS after status, but before the next command runs.
+                self.invoke("status")
+                self.terminal(run, status="aborted", reason="user_aborted", node_id=None, attempt=None)
+                result = self.invoke(command)
+                self.assertEqual(result.get("recovery"), "cancelled")
+                self.assertFalse(result.get("submitted"))
+                self.assertNotIn("message", result)
+                self.assertEqual(self.state(), {**before, "terminal_run": "cancelled"})
+                self.assertEqual(self.invoke("status")["recovery"], "cancelled")
+                self.assertEqual(self.posts, posts)
+
+    def test_ordinary_echo_requires_the_completed_original_submission(self):
+        self.invoke("open-round")
+        self.submit()
+        before = self.state()
+        receipt = self.runs[before["settled_run"]["run_id"]]
+        for changed in ({"completed": False}, {"run_id": "other"}, {"created_by": "other"}):
+            with self.subTest(changed=changed), patch.dict(receipt, changed):
+                self.assertEqual(self.invoke("open-vote")["recovery"], "unverified")
+                self.assertEqual(self.state(), before)
+                self.assertEqual(self.posts, 1)
+        self.assertTrue(self.invoke("open-vote")["submitted"])
+        self.assertEqual(self.posts, 2)
 
     def test_regular_and_pk_retries_share_budget_and_stale_artifacts_cannot_advance(self):
         self.invoke("open-round")

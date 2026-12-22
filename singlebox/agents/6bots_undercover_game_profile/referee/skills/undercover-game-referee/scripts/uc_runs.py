@@ -324,6 +324,28 @@ MESSAGES = {
 }
 
 
+def _completed_submission(state: dict[str, Any], run: dict[str, Any], query: Query) -> bool:
+    submission = run.get("submission_id")
+    if not submission:
+        return False
+    receipt = query("collaborate", "query", "--run", run["run_id"], "--submission-id", submission).get("run")
+    return (isinstance(receipt, dict) and _same_session(state, receipt, "created_by")
+            and receipt.get("run_id") == run["run_id"] and receipt.get("completed") is True)
+
+
+def settled_blocker(state: dict[str, Any], query: Query) -> dict[str, str]:
+    """An ordinary wake-up can race a cancellation after collect or tally saved locally."""
+    run = state.get("settled_run")
+    if not run or run.get("continuation") or _completed_submission(state, run, query):
+        return {}
+    command = _continuation(state, run["run_id"])
+    if command and _terminal_decision(state, run["run_id"], query, command) == "cancelled":
+        state["terminal_run"] = "cancelled"
+        save_state(state)
+        return {"recovery": "cancelled", "next_action": MESSAGES["cancelled"]}
+    return {"recovery": "unverified", "next_action": "尚未核实上一阶段完成，停止推进。请按私有运行结果核验。"}
+
+
 def reveal_blocker(state: dict[str, Any], query: Query) -> dict[str, str]:
     """A local win can precede cancellation, the terminal notice and the tally reply."""
     if state.get("terminal_run") == "cancelled":
@@ -348,11 +370,8 @@ def reveal_blocker(state: dict[str, Any], query: Query) -> dict[str, str]:
         return {}
     # A missing failure result can also mean missing evidence. Only the
     # creator's exact original submission can prove successful completion.
-    if outcome == "ignored" and (submission := run.get("submission_id")):
-        receipt = query("collaborate", "query", "--run", run_id, "--submission-id", submission).get("run")
-        if (isinstance(receipt, dict) and _same_session(state, receipt, "created_by")
-                and receipt.get("run_id") == run_id and receipt.get("completed") is True):
-            return {}
+    if outcome == "ignored" and _completed_submission(state, run, query):
+        return {}
     return unverified
 
 
