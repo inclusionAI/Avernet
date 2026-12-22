@@ -24,12 +24,13 @@ snapshot: the proxy answered HTTP 403, the single retry reused the same
 stale token, and the client logged
 `[AsyncChatClient] All 1 reconnect attempts exhausted, giving up`.
 
-The stale-credential mechanism was previously diagnosed under Dima
-bug 2026110600120398622; the full fix (PR #3758, 19 files) was closed after
-a reviewer asked for a minimal change that only fetches the latest token on
-reconnect, and that minimal change never landed. Request legs already keep
-their own isolation contract: `send`/`inject`/`abort`/`interaction dispatch`
-never mint, and the pool refreshes outbound auth per request.
+The stale-credential mechanism had been diagnosed internally before
+(an intake defect from Nov 2026); a full, broader fix (PR #3758, 19 files)
+was closed after a reviewer asked for a minimal change that only fetches
+the latest token on reconnect, and that minimal change never landed. Request
+legs already keep their own isolation contract: `send`/`inject`/`abort`/
+`interaction dispatch` never mint, and the pool refreshes outbound auth
+per request.
 
 ## Decision
 
@@ -69,11 +70,14 @@ no per-request HTTP auth refresh and no A2A resolve arguments.
 
 ## Evidence
 
-- Root-cause reproduction: production link traces for Dima
-  2026122200121941652 show connect at T+0, disconnect, then
-  "Reconnect attempt 1 failed: server rejected WebSocket connection:
-  HTTP 403" and "All 1 reconnect attempts exhausted" (captured under the
-  defect pipeline run evidence for 2026-12-22).
+- Root-cause reproduction: production link traces captured for the Dec
+  2026 intake defect show connect at T+0, a drop after more than one
+  token TTL, then "Reconnect attempt 1 failed: server rejected WebSocket
+  connection: HTTP 403" and "All 1 reconnect attempts exhausted". In an
+  independent second sample, 20+ pooled connections to one sandbox
+  dropped in the same second and every single reconnect was rejected
+  with the same HTTP 403 (2/2 sample windows, 100% of reconnect
+  attempts).
 - Enforcement side: sandbox-proxy WS-handshake JWT verification (PR
   #4152); token TTL: `plugins/secret/env/_env_secret.py`
   (`generate_proxy_token`, default 300 s).
