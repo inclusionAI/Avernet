@@ -23,6 +23,9 @@ export interface ConversationBotItemProps {
    *  (text-foreground)作行锚点——收起时其下选中会话不可见,Bot 名顶位承载选中语义,
    *  与其下会话的灰阶选中胶囊形成「Bot → 会话」两级中性层次(2026-11-02 稿)。 */
   botSelected?: boolean;
+  /** 展开互斥让位(2026-12-21):存在其他展开行时本行不参与操作组钉住——同一时刻只保留
+   *  一个钉住行(展开行优先,无展开行时回到舞台选中行),避免选中行与展开行双钉并存。 */
+  expandedElsewhere?: boolean;
   origin: ConversationOrigin;
   /** 生效读取范围(managed mine 用;friend 读 scopeByFriendBotId)。 */
   scope: ConversationSessionScope;
@@ -34,6 +37,8 @@ export interface ConversationBotItemProps {
   others?: ConversationBotItemOthers;
   /** Coding Bot scope=archived 时的列表态；普通 Bot 不传。 */
   sessionArchives?: ConversationSessionArchiveListState;
+  /** Undefined until the expanded target is confirmed; an empty string means no reliable count yet. */
+  archiveCount?: string;
   sessionArchiveActions?: {
     onLoadMore(): void;
     onRetry(): void;

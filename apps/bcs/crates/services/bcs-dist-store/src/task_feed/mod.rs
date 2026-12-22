@@ -3,6 +3,8 @@ mod append;
 mod final_body;
 use final_body::{FinalBodyReceipt, FinalBodyStamp, StreamSource};
 mod follow;
+mod follow_budget;
+pub use follow_budget::{FollowBudget, FollowStats, MAX_FOLLOWERS};
 mod publish;
 mod reader;
 mod retention;
@@ -12,12 +14,13 @@ mod terminal;
 mod working;
 mod working_receipt;
 use working_receipt::{StoredTask, StoredEffectReceipt};
+pub(crate) use working_receipt::AdmittedTask;
 
 use crate::{
     codec::{decode_json, encode_json},
     coordination::CoordinationStore,
     evidence::{EffectVerifier, completion_identity},
-    identity::{digest_fields, digest_json, hex_of},
+    identity::{digest_fields, digest_json, effect_digest, hex_of},
     layout::KeyLayout,
 };
 use async_trait::async_trait;
@@ -28,7 +31,6 @@ use bcs_service_api::{
 };
 use bcs_store_api::{
     StoreCapability, Version, Versioned, WriteOutcome, document::DocumentStorePlugin, stream::*,
-    zset::ZSetStorePlugin,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
@@ -43,7 +45,6 @@ use std::{
 pub struct TaskFeedStores {
     pub documents: Arc<dyn DocumentStorePlugin>,
     pub streams: Arc<dyn StreamStorePlugin>,
-    pub index: Arc<dyn ZSetStorePlugin>,
     pub blobs: Arc<dyn BlobStorePort>,
     pub results: Arc<dyn ResultStorePort>,
 }
@@ -55,7 +56,7 @@ pub struct TaskFeedConfig {
     pub scan_pages: u32,
     pub scan_duration: Duration,
     pub io_timeout: Duration,
-    pub poll_interval: Duration,
+    pub follow_block: Duration,
     pub max_followers: usize,
 }
 impl Default for TaskFeedConfig {
@@ -66,7 +67,7 @@ impl Default for TaskFeedConfig {
             scan_pages: 32,
             scan_duration: Duration::from_secs(2),
             io_timeout: Duration::from_secs(2),
-            poll_interval: Duration::from_millis(250),
+            follow_block: Duration::from_secs(1),
             max_followers: 128,
         }
     }
@@ -76,6 +77,7 @@ struct StreamTip { sid: Sid, event: EventId, body: Option<FinalBodyReceipt> }
 
 #[derive(Clone)]
 pub struct StoreTaskFeed {
+    deadlines: crate::expiry::Deadlines,
     stores: TaskFeedStores,
     projection: Arc<dyn OutputProjectionCoreService>,
     verifier: EffectVerifier,
@@ -85,9 +87,12 @@ pub struct StoreTaskFeed {
     published_task: Arc<std::sync::Mutex<Option<(ShardOwner, Versioned<StoredTask>)>>>,
     layout: KeyLayout,
     config: TaskFeedConfig,
-    followers: Arc<tokio::sync::Semaphore>,
+    followers: FollowBudget,
+    append_observer: Option<Arc<AppendObserver>>,
     stream_tip: Arc<std::sync::Mutex<Option<StreamTip>>>,
 }
+type AppendObserver = dyn Fn(&Sid, EventId) + Send + Sync;
+
 impl StoreTaskFeed {
     pub fn new(
         stores: TaskFeedStores,
@@ -105,19 +110,18 @@ impl StoreTaskFeed {
             || config.scan_duration > Duration::from_secs(2)
             || config.io_timeout.is_zero()
             || config.io_timeout > Duration::from_secs(2)
-            || config.poll_interval.is_zero()
-            || config.max_followers == 0
-            || config.max_followers > 128
+            || config.follow_block.is_zero()
+            || config.follow_block > config.io_timeout / 2
         {
             return Err(invalid("task_feed_config"));
         }
         if !stores.documents.supports(StoreCapability::DocumentCas)
             || !stores.streams.supports(StoreCapability::Stream)
-            || !stores.index.supports(StoreCapability::ZSet)
         {
             return Err(unavailable("task_feed_capabilities"));
         }
         Ok(Self {
+            deadlines: Default::default(),
             stream_tip: Arc::default(),
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
             working_commits: None,
@@ -127,9 +131,23 @@ impl StoreTaskFeed {
             stores,
             projection,
             layout,
-            followers: Arc::new(tokio::sync::Semaphore::new(config.max_followers)),
+            followers: FollowBudget::new(config.max_followers)?,
+            append_observer: None,
             config,
         })
+    }
+
+    pub fn with_follow_budget(mut self, budget: FollowBudget) -> Result<Self, StoreError> {
+        if budget.limit() > self.config.max_followers {
+            return Err(invalid("task_feed_config"));
+        }
+        self.followers = budget;
+        Ok(self)
+    }
+
+    pub fn with_append_observer(mut self, observe: impl Fn(&Sid, EventId) + Send + Sync + 'static) -> Self {
+        self.append_observer = Some(Arc::new(observe));
+        self
     }
 
     fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
@@ -143,6 +161,7 @@ impl StoreTaskFeed {
         if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
             return Err(invalid("task_feed_session_backend"));
         }
+        self.deadlines = sessions.deadlines.clone();
         self.working_commits = Some(sessions);
         Ok(self)
     }
@@ -167,6 +186,13 @@ struct Completion {
     identity: String,
     digest: Digest,
     operation: CompletedOperation,
+}
+#[derive(Serialize, Deserialize)]
+struct StoredCompletion {
+    #[serde(flatten)]
+    proof: Completion,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    terminal_batch_hops: Vec<HopMetadata>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct TaskRetention {

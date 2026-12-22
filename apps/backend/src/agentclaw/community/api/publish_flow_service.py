@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import Any, Protocol, runtime_checkable
 
+from agentclaw.community.core.service_bot.schemas.publish_failure import PublishFailure as PublishFailure
+
 from agentclaw.community.core.service_bot.repository.models import (
     BotPublishRecord,
 )
@@ -20,6 +22,12 @@ class PublishFlowServiceProtocol(Protocol):
     def scale_bot(self, *args: Any, **kwargs: Any) -> Any: ...
 
     def retry(self, *args: Any, **kwargs: Any) -> Any: ...
+
+    def retry_failed_devices(
+        self, publish_id: int, *, operator: str, max_manual_retries: int = 3,
+    ) -> dict:
+        """Retry failed devices of this publication's existing BaaS workflow."""
+        ...
 
     def describe_publish(self, *args: Any, **kwargs: Any) -> Any: ...
 

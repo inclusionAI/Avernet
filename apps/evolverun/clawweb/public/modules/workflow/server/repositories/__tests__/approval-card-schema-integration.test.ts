@@ -7,6 +7,7 @@ import { approvalInputSnapshotMigrations } from '@avernet/clawweb-shared/server/
 import {
   ApprovalCardRepository, APPROVAL_CARD_LEGACY_COLUMNS, APPROVAL_CARD_WORKBENCH_COLUMNS,
 } from '../approval-card-repository.js';
+import { reconcileReadyBatch } from '../approval-ready-backfill.js';
 import { createApprovalWorkbenchStore } from '../approval-workbench-store.js';
 
 const snapshotVersion = approvalInputSnapshotMigrations[0].version;
@@ -52,6 +53,10 @@ it.each(['fresh public database', 'existing action-comment column'])('reads lega
       input_snapshot_at: expect.any(Number), notification_ids: '900', notification_names: '900' });
     expect(await repo.recordAction(id, '001', 'approve', 'reviewed')).toMatchObject({ ok: true, status: 'approved' });
     expect(await repo.findById(id)).toMatchObject({ comment: 'reviewed' });
+    expect((await repo.createReadyPoller('ready')(10)).map(card => card.id)).toEqual([id]);
+    expect(await reconcileReadyBatch(db, {before: null, batchSize: 20, apply: false})).toMatchObject({
+      examined: 2, missing: 0, changed: 0, stale: 0,
+    });
     await runMigrations(db, 'sqlite');
     expect(await store.findWorkbenchById!(1)).toEqual(historicalDetail);
     expect(await store.findWorkbenchById!(id)).toMatchObject({ params_json: detail!.params_json, input_json: detail!.input_json,

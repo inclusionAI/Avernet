@@ -99,6 +99,21 @@ describe('review regressions', () => {
     finish({ messages: [], nextCursor: null }); await pending;
     expect(c.getSnapshot()).toMatchObject({ activeTaskId: 't1', recovery: { status: 'opened' } }); c.dispose();
   });
+  it('keeps task panel entries within the current bot after by-session discovery', async () => {
+    const h = host({
+      transport: { requestJson: vi.fn(async path => ({ data: { items: path.includes('by_session')
+        ? [{ task_id: 'foreign' }, { task_id: 'own' }]
+        : [
+          { task_id: 'foreign', owner_bot_id: 'other-bot:35983' },
+          { task_id: 'own', owner_bot_id: 'current-bot:113547' },
+        ] } })) },
+    });
+    const c = createTaskPanelController(h); await c.enterConversation({ sessionId: 's1', kind: 'bot', botId: 'current-bot:113547' });
+    expect(c.getSnapshot().associatedTaskIds).toEqual(['own']);
+    expect(vi.mocked(h.present).mock.calls.map(([value]) => value.params.taskId)).toEqual(['own']);
+    c.dispose();
+  });
+
   it('shows permission failure rather than not-found', async () => {
     const h = host({ transport: { requestJson: vi.fn(async () => { throw Object.assign(new Error('forbidden'), { status: 403 }); }) } });
     const c = createTaskPanelController(h); await c.enterConversation({ sessionId: 's1', kind: 'bot' });

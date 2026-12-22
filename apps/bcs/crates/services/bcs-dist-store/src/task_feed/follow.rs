@@ -1,4 +1,5 @@
 use super::*;
+use crate::inbox::{Clock, SystemClock};
 use futures::{StreamExt, stream::BoxStream};
 use storage::bounded_bytes;
 
@@ -27,29 +28,23 @@ impl StoreTaskFeed {
             permit: None,
             done: false,
         };
+        let cursors = self.clone();
         futures::stream::unfold(state, |mut state| async move {
             if state.done {
                 return None;
             }
             let result: Result<FollowItem, StoreError> = async {
                 if state.permit.is_none() {
-                    state.permit = Some(
-                        state
-                            .store
-                            .followers
-                            .clone()
-                            .try_acquire_owned()
-                            .map_err(|_| unavailable("follow_capacity"))?,
-                    );
+                    state.permit = Some(state.store.followers.acquire()?);
                 }
                 if state.task.is_none() {
                     let after = state.store.cursor_after(&state.cursor)?;
-                    let task = state
+                    let (task, baseline) = state
                         .store
-                        .task(&state.scope, &state.cursor.tid)
+                        .task_with_baseline(&state.scope, &state.cursor.tid)
                         .await?
-                        .ok_or_else(|| invalid("follow_task_missing"))?
-                        .value;
+                        .ok_or_else(|| invalid("follow_task_missing"))?;
+                    let task = task.value;
                     if task.sid != state.cursor.sid {
                         return Err(invalid("follow_scope"));
                     }
@@ -60,6 +55,16 @@ impl StoreTaskFeed {
                         .map_err(|_| invalid("follow_limits"))?;
                     bounded_bytes(&task, 256 * 1024)?;
                     state.store.validate_stream_position(&task.sid, after).await?;
+                    if after.is_none() && baseline.is_some() {
+                        // A cursor issued without a position (an older reader, or a
+                        // point lookup) holds none of this task's events, and they
+                        // are all newer than the baseline: skip the earlier turns.
+                        let floor = baseline.min(state.store.stream_tail(&task.sid).await?);
+                        if floor.is_some() {
+                            let (_, replay_through) = state.store.cursor_position(&state.cursor)?;
+                            state.cursor = state.store.cursor(&task.sid, &task.tid, floor, replay_through)?;
+                        }
+                    }
                     state.task = Some(task);
                 }
                 state
@@ -71,6 +76,9 @@ impl StoreTaskFeed {
                     .await
             }
             .await;
+            if matches!(result, Ok(FollowItem::Gap)) {
+                state.store.followers.gap();
+            }
             state.done = match &result {
                 Ok(FollowItem::Gap) | Err(_) => true,
                 Ok(FollowItem::Events { items, .. }) => items
@@ -83,6 +91,30 @@ impl StoreTaskFeed {
             }
             Some((result, state))
         })
+        .flat_map(move |page| match page {
+            Ok(FollowItem::Events { items, next, read_at_ms, replay_through }) if items.len() > 1 => {
+                // The store owns opaque replay tokens. A consumer can disconnect
+                // after *any* event in a bounded read, not just the last one.
+                let last = items.len() - 1;
+                let cursors = cursors.clone();
+                futures::stream::iter(items.into_iter().enumerate().map(move |(i, event)| {
+                    let after = if i == last {
+                        // Preserve scan progress past unrelated tasks in this page.
+                        next.clone()
+                    } else {
+                        cursors.cursor(&next.sid, &next.tid, Some(event.id), replay_through)?
+                    };
+                    Ok(FollowItem::Events {
+                        items: vec![event],
+                        next: after,
+                        read_at_ms,
+                        replay_through,
+                    })
+                }))
+                .left_stream()
+            }
+            single => futures::stream::once(std::future::ready(single)).right_stream(),
+        })
         .boxed()
     }
 
@@ -91,18 +123,17 @@ impl StoreTaskFeed {
         task: &TaskSnapshot,
         cursor: &mut TaskCursor,
     ) -> Result<FollowItem, StoreError> {
-        let position = self.cursor_after(cursor)?;
+        let (position, replay_through) = self.cursor_position(cursor)?;
+        let key = self.layout.ev(&cursor.sid)?;
         loop {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let events = self
-                .page(&self.layout.ev(&cursor.sid)?, position, None)
-                .await?;
+            let events = self.followers.observe_page(self.follow_page(&key, position)).await?;
             if events.is_empty() {
-                tokio::time::sleep(self.config.poll_interval).await;
                 continue;
             }
+            let read_at_ms = Some(SystemClock.now().0);
             let mut scanned = position;
             let mut bytes = 0usize;
             let mut items = Vec::new();
@@ -126,9 +157,9 @@ impl StoreTaskFeed {
             if self.has_gap(task, position).await? {
                 return Ok(FollowItem::Gap);
             }
-            let next = self.cursor(&cursor.sid, &cursor.tid, scanned)?;
+            let next = self.cursor(&cursor.sid, &cursor.tid, scanned, replay_through)?;
             *cursor = next.clone();
-            return Ok(FollowItem::Events { items, next });
+            return Ok(FollowItem::Events { items, next, read_at_ms, replay_through });
         }
     }
     async fn resolve_follow_event(

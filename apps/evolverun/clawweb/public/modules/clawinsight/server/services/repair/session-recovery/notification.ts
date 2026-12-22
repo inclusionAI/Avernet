@@ -1,3 +1,4 @@
+import {cardText,ownerCardText} from "../common/card-text.js";
 import { DingTalkCardNotDispatchedError, type DingTalkNotificationSender } from "../../notifications/dingtalk-sender.js";
 import type { RecoveryTaskNotifier } from "./task-service.js";
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
@@ -15,17 +16,6 @@ export function recoveryOwnerCardTrackId(taskId: string, environment: AgentContr
   return `sr-owner:${environment}:${taskId}`;
 }
 
-function cardText(text: string): string {
-  if (Buffer.byteLength(text) <= 1000) return text;
-  let prefix = ""; for (const char of text) { if (Buffer.byteLength(prefix + char) > 900) break; prefix += char; }
-  return `${prefix}\n（完整事项见任务页）`;
-}
-
-// Actionable text is either complete or explicitly delegated to the full Task.
-// Never cut a material list or a permission URL in the middle.
-function ownerCardText(text: string, overflow: string): string {
-  return Buffer.byteLength(text) <= 1024 ? text : overflow;
-}
 
 export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   constructor(private readonly sender: RecoveryNotificationSender | null | undefined,
@@ -102,6 +92,7 @@ export class SessionRecoveryNotifier implements RecoveryTaskNotifier {
   }
 
   private sessionUrl(input: { botId: string; ownerId: string; sessionKey: string }): string {
+    if (!input.sessionKey) return "";
     // An oversized navigation URL must be omitted, never truncated into a different target.
     return ownerCardText(this.resolveSessionUrl?.(input) ?? "", "");
   }
@@ -190,7 +181,7 @@ function clip(value: string, limit: number): string {
   return prefix.trim() ? `${escapeMarkdown(prefix.trim())}（完整内容见任务页）` : "内容较长，请查看完整任务。";
 }
 
-function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEvent, kind: GroupNotification["kind"], baseUrl: string) {
+function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEvent, kind: GroupNotification["kind"], taskPageUrl: string) {
   let title: string;
   const sections: string[] = [];
   const section = (label: string, value: string, limit = 240) => {
@@ -266,8 +257,8 @@ function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEv
       section("结束说明", "本次自愈已结束，后续由 Owner 处理。");
     } else if (task.completionReason !== undefined || task.status === "failed" || task.status === "canceled") section("结束说明", event.summary);
   }
-  const url = new URL("/insight", baseUrl);
-  url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", task.taskId);
+  const url = new URL(taskPageUrl);
+  url.searchParams.set("recoveryTaskId", task.taskId);
   const context = `**Bot**：${clip(task.request.target.bot_id, 150)}\n\n**Entity ID**：${clip(task.request.target.entity_id, 150)}`;
   return { title: `会话自愈｜${title}`, text: `## 会话自愈｜${title}\n\n${[context, ...sections].join("\n\n")}\n\n[查看完整任务与处理记录](${url.href})` };
 }
@@ -280,7 +271,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     config: RecoveryAppConfigStore;
     botConfigurations?: BotDiagnosisRecoveryConfigStore;
     sender: { send(input: { webhook: string; timeoutSeconds: number; title: string; text: string }): Promise<void> };
-    publicBaseUrl: string;
+    taskPageUrl: string;
   }) {}
 
   after(input: GroupNotification): void {
@@ -304,7 +295,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     const webhook = config.webhook;
     const source = task.timeline.find(event => event.event_id === input.eventId);
     if (!source) return skipped("source_event_missing");
-    if (input.kind === "result" && source.payload.failure_code === "INSUFFICIENT_EVIDENCE") return skipped("insufficient_evidence");
+    if (input.kind === "result" && (task.completionReason === "insufficient_evidence" || source.payload.failure_code === "INSUFFICIENT_EVIDENCE")) return skipped("insufficient_evidence");
     if (input.kind === "owner_card_sent" && (source.kind !== "notification" || source.payload.channel !== "owner_card"
       || source.payload.operation !== "create" || source.payload.state !== "sent" || source.payload.sent !== true)) return skipped("owner_card_not_delivered");
     const id = `notification-${input.kind}-${input.kind === "owner_card_sent" ? task.taskId : input.eventId}`;
@@ -320,7 +311,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     let sent = false;
     try {
       await this.deps.sender.send({ webhook, timeoutSeconds: config.timeout_seconds,
-        ...notificationContent(task, source, input.kind, this.deps.publicBaseUrl) });
+        ...notificationContent(task, source, input.kind, this.deps.taskPageUrl) });
       sent = true;
       logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
         outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });

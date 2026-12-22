@@ -7,6 +7,7 @@ import * as publicBotController from '@/services/backendApi/collaboration/public
 import * as sessionController from '@/services/backendApi/collaboration/sessionController';
 import * as botSessionController from '@/services/backendApi/bots/privateBotSessionController';
 import * as backendBotController from '@/services/backendApi/bots/botController';
+import * as workOrderController from '@/services/backendApi/admin/workOrderController';
 import * as bcsCandidatesModule from '@/services/bcs/botCandidatesController';
 import { useErrorNotifyStore } from '@/stores/errorNotifyStore';
 import type { BotMetadataDto, BotMetadataQueryBody } from '@/services/backendApi/bots/botController';
@@ -26,6 +27,8 @@ export const mockedQueryCollaborationBots = jest.spyOn(collaborationBotControlle
 export const mockedListFriendConnections = jest.spyOn(friendConnectionController, 'listFriendConnections');
 export const mockedListFriendConnectionRequests = jest.spyOn(friendConnectionController, 'listFriendConnectionRequests');
 export const mockedCreateFriendConnectionRequest = jest.spyOn(friendConnectionController, 'createFriendConnectionRequest');
+export const mockedCancelFriendConnectionRequest = jest.spyOn(friendConnectionController, 'cancelFriendConnectionRequest');
+export const mockedWithdrawFriendRequestWorkOrder = jest.spyOn(workOrderController, 'withdrawFriendRequestWorkOrder');
 export const mockedCreateBotSession = jest.spyOn(botSessionController, 'createBotSession');
 export const mockedCreateGroupSession = jest.spyOn(sessionController, 'createSession');
 export const mockedListBbsTasks = jest.spyOn(bbsTaskController, 'listBbsTasks');
@@ -133,6 +136,8 @@ beforeEach(() => {
   mockedListFriendConnections.mockReset();
   mockedListFriendConnectionRequests.mockReset();
   mockedCreateFriendConnectionRequest.mockReset();
+  mockedCancelFriendConnectionRequest.mockReset();
+  mockedWithdrawFriendRequestWorkOrder.mockReset();
   mockedCreateBotSession.mockReset();
   mockedCreateGroupSession.mockReset();
   mockedListBbsTasks.mockReset();

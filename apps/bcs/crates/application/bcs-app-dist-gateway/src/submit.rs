@@ -23,12 +23,30 @@ pub(crate) async fn submit(
         return Err(invalid("target_missing"));
     }
     gateway.directory.authorize(&scope, &request.target).await.map_err(directory_error)?;
+    if let Some(binding) = &request.external_session
+        && (request.task.is_some() || request.session.as_ref() != Some(&binding.sid)
+            || binding.scope != scope || binding.target != request.target
+            || !valid_context_id(&binding.external_context_id)
+            || (binding.expires_at_ms.0 != 0 && binding.expires_at_ms <= received_at))
+    {
+        return Err(invalid("external_session_mismatch"));
+    }
     let command = match (&request.session, &request.task) {
         (_, Some(tid)) => reply(gateway, &scope, &request, tid, scope.principal.clone()).await?,
         (Some(sid), None) => {
             parse_session(sid)?;
-            gateway.check_target(&scope, sid, &request.target).await?;
-            new_task(&scope, &request, sid.clone(), None, received_at)
+            let spec = match gateway.check_target(&scope, sid, &request.target).await {
+                Ok(external) if external.as_ref() == request.external_session.as_ref().map(|e| &e.external_context_id) => None,
+                Ok(_) => return Err(GatewayError::NotFound),
+                Err(GatewayError::NotFound) if request.external_session.is_some() => {
+                    // A winning reservation can outlive the Gateway that created it.
+                    let mut proposal = new_spec(gateway, &scope, &request.target).await?;
+                    proposal.external_session = request.external_session.clone();
+                    Some(proposal)
+                }
+                Err(error) => return Err(error),
+            };
+            new_task(&scope, &request, sid.clone(), spec, received_at)
         }
         (None, None) => {
             let sid = session_id(
@@ -72,6 +90,7 @@ pub(crate) async fn cancel(
     let command = AdmitTaskCommand {
         received_at: None,
         input: InputEnvelope {
+            hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
             schema_version: SCHEMA_VERSION,
             input_id: cancel_input_id(&scope, &request.tid, &sid, &request.request_id),
             business_digest: content_digest(&json!({
@@ -104,7 +123,7 @@ async fn new_spec(
     // The session is frozen for, and later only reached through, the target
     // that was addressed. A directory that answers with another id (an alias
     // or a canonical form) would create a session its own URL cannot reach.
-    if &frozen.target != target {
+    if &frozen.target != target || frozen.external_session.is_some() {
         return Err(GatewayError::Unavailable {
             code: "session_directory_mismatch".to_owned(),
         });
@@ -112,7 +131,7 @@ async fn new_spec(
     Ok(frozen)
 }
 
-fn directory_error(error: DirectoryError) -> GatewayError {
+pub(crate) fn directory_error(error: DirectoryError) -> GatewayError {
     match error {
         DirectoryError::NotFound => GatewayError::NotFound,
         DirectoryError::AccessDenied => GatewayError::AccessDenied,
@@ -133,6 +152,7 @@ fn new_task(
     AdmitTaskCommand {
         received_at: Some(received_at),
         input: InputEnvelope {
+            hop: HopMetadata::new(received_at.0, bcs_observability::current_trace_id()),
             schema_version: SCHEMA_VERSION,
             input_id: user_input_id(scope, &request.target, &sid, &request.message_id),
             business_digest: content_digest(&json!({
@@ -161,10 +181,10 @@ async fn reply(
     responder: PrincipalId,
 ) -> Result<AdmitTaskCommand, GatewayError> {
     let sid = session_of_task(tid)?;
-    if request.session.as_ref().is_some_and(|given| given != &sid) {
+    let external = gateway.check_target(scope, &sid, &request.target).await?;
+    if request.session.as_ref().is_some_and(|given| given.0 != external.as_ref().unwrap_or(&sid.0).as_str()) {
         return Err(invalid("task_not_in_session"));
     }
-    gateway.check_target(scope, &sid, &request.target).await?;
     let interaction = match &request.interaction {
         Some(interaction) => interaction.clone(),
         None => {
@@ -180,6 +200,7 @@ async fn reply(
     Ok(AdmitTaskCommand {
         received_at: None,
         input: InputEnvelope {
+            hop: HopMetadata::new((gateway.now)().0, bcs_observability::current_trace_id()),
             schema_version: SCHEMA_VERSION,
             input_id: reply_input_id(scope, tid, &sid, &request.message_id),
             business_digest: content_digest(&json!({

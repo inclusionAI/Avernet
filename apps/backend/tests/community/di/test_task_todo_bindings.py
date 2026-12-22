@@ -12,6 +12,7 @@ from agentclaw.community.core.repository.implementations.task.todos import (
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
+from agentclaw.community.kernel.lifecycle import discover_lifecycle_participants
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
@@ -42,6 +43,12 @@ from agentclaw.community.core.task.todos.services.todo_notification_publisher im
 )
 from agentclaw.community.core.task.task_config.repository_protocol import (
     TaskConfigRepositoryProtocol,
+)
+from agentclaw.community.core.task.todos.product_cancellation_protocol import (
+    TodoProductCancellationServiceProtocol,
+)
+from agentclaw.community.core.task.todos.product_cancellation_scheduler import (
+    TodoProductCancellationScheduler,
 )
 from agentclaw.community.core.task.todos.product_creation_protocol import (
     TodoProductCreationServiceProtocol,
@@ -92,6 +99,7 @@ from agentclaw.community.di.todo_config import (
     TodoSchedulerConfig,
     TodoStateSyncConfig,
     TodoGateFailureSchedulerConfig,
+    TodoProductCancellationSchedulerConfig,
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.http_client import HttpClient, QUALIFIER_GENERAL
@@ -337,6 +345,57 @@ def test_task_todo_bindings_reject_invalid_gate_failure_config(
         TaskTodoBindings().todo_gate_failure_config()
 
 
+def test_task_todo_bindings_parse_product_cancellation_config(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_block(
+        monkeypatch,
+        {
+            "product_cancellation": {
+                "enabled": False,
+                "interval": "3",
+                "interval_jitter": "1",
+                "batch_size": "5",
+                "lock_ttl": "360",
+            }
+        },
+    )
+
+    assert TaskTodoBindings().todo_product_cancellation_config() == (
+        TodoProductCancellationSchedulerConfig(
+            enabled=False,
+            interval=3,
+            interval_jitter=1,
+            batch_size=5,
+            lock_ttl=360,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "block,match",
+    [
+        (
+            {"product_cancellation": {"lock_ttl": 1, "interval_jitter": 2}},
+            "todo.product_cancellation.lock_ttl must be greater than interval_jitter",
+        ),
+        (
+            {"product_cancellation": {"typo": 1}},
+            "unknown todo.product_cancellation key",
+        ),
+    ],
+)
+def test_task_todo_bindings_reject_invalid_product_cancellation_config(
+    monkeypatch: pytest.MonkeyPatch,
+    block: Any,
+    match: str,
+) -> None:
+    _patch_block(monkeypatch, block)
+
+    with pytest.raises(ValueError, match=match):
+        TaskTodoBindings().todo_product_cancellation_config()
+
+
 def test_task_module_installs_task_owned_todo_bindings():
     source = (ROOT / "src/agentclaw/community/di/modules/task_module.py").read_text()
 
@@ -370,6 +429,30 @@ def test_task_todo_bindings_wire_in_process_collaboration_adapter():
     assert adapter._runtime._service is context_collab
     assert adapter._runtime._repository is repository
     assert adapter._runtime._executor is executor
+
+
+def test_task_todo_bindings_expose_product_cancellation_scheduler_to_lifecycle():
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoProductCancellationServiceProtocol: object(),
+                    CachePlugin: object(),
+                    TodoProductCancellationSchedulerConfig: (
+                        TodoProductCancellationSchedulerConfig()
+                    ),
+                }
+            ),
+        ]
+    )
+
+    participants = discover_lifecycle_participants(injector)
+
+    assert any(
+        isinstance(participant, TodoProductCancellationScheduler)
+        for participant in participants
+    )
 
 
 def test_task_todo_bindings_resolve_template_repository_and_service():
@@ -422,6 +505,31 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
     assert service._notifications is notifications
     assert service._bot_teams is bot_teams
     assert service._interactions is interactions
+
+
+def test_task_todo_bindings_resolve_product_cancellation_scheduler():
+    cancellations = object()
+    cache = object()
+    injector = Injector(
+        [
+            TaskTodoBindings(),
+            _InstanceModule(
+                {
+                    TodoProductCancellationServiceProtocol: cancellations,
+                    CachePlugin: cache,
+                    TodoProductCancellationSchedulerConfig: (
+                        TodoProductCancellationSchedulerConfig()
+                    ),
+                }
+            ),
+        ]
+    )
+
+    scheduler = injector.get(TodoProductCancellationScheduler)
+
+    assert isinstance(scheduler, TodoProductCancellationScheduler)
+    assert scheduler._cancellations is cancellations
+    assert scheduler._cache is cache
 
 
 class _BbsQualifyingSenderModule(Module):

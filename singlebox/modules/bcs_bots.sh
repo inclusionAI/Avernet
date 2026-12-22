@@ -21,16 +21,15 @@ bcs_bots_stop() {
 }
 
 bcs_bots_restart() {
-    bcs_bots_stop
+    bcs_bots_stop || return 1
     sleep 2
     bcs_bots_start
 }
 
 bcs_bots_clean() {
-    local rc=0
-    bots_clean || rc=$?
-    bcs_clean || rc=$?
-    return "$rc"
+    # Leave BCS available for recovery if bot cleanup failed.
+    bots_clean || return $?
+    bcs_clean
 }
 
 bcs_bots_status() {

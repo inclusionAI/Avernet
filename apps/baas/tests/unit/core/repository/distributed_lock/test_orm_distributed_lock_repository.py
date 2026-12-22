@@ -343,6 +343,35 @@ class TestDeleteLock:
         assert result is False
         assert isinstance(result, bool)
 
+    def test_delete_guarded_by_expected_holder_filters_both_conditions(
+        self, repository, mock_session
+    ):
+        """R2（本修复）：expected_holder 守卫 —— WHERE 同时含 lock_name 与
+        lock_holder 条件（行被 takeover 后删除为 no-op，不偷删新持有者）。"""
+        mock_session.query.return_value.filter.return_value.delete.return_value = 1
+
+        result = repository.delete_lock("mylock", expected_holder="h1")
+
+        assert result is True
+        filter_args = mock_session.query.return_value.filter.call_args[0]
+        assert len(filter_args) == 2
+        sql_fragments = [str(cond) for cond in filter_args]
+        assert any("lock_name" in frag for frag in sql_fragments), sql_fragments
+        assert any("lock_holder" in frag for frag in sql_fragments), sql_fragments
+
+    def test_delete_without_expected_holder_keeps_holder_blind_semantics(
+        self, repository, mock_session
+    ):
+        """R2（本修复）：expected_holder=None 保持管理员 force_unlock 的按名删除。"""
+        mock_session.query.return_value.filter.return_value.delete.return_value = 1
+
+        result = repository.delete_lock("mylock")
+
+        assert result is True
+        filter_args = mock_session.query.return_value.filter.call_args[0]
+        assert len(filter_args) == 1
+        assert "lock_name" in str(filter_args[0])
+
 
 # ==================== delete_expired_locks_by_prefix Tests ====================
 

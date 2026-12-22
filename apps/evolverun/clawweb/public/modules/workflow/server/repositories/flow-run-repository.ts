@@ -1,4 +1,6 @@
 import type { KeyObject } from 'node:crypto';
+import { approvalReadyFlowSql } from './approval-ready-sql.js';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from './flow-run-write-fence.js';
 import { withLegacyFlowWrite } from './legacy-retry-write-fence.js';
 import { writeRunMirror } from './flow-run-mirror.js';
@@ -15,6 +17,8 @@ import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import { registerRunRequest } from '../services/run-request-registration.js';
+import { registerBoundWorkflowRun } from '../services/bound-run-registration.js';
+import type { AdmitInput, WorkflowLaunchHost } from '../contracts/workflow-launch.js';
 import { productionRunSql, trialRunSql, productionRunsSql, isTrialRun, type RunPurpose } from "@avernet/clawweb-shared/server/services/run-purpose";
 /**
  * FlowRunRepository — reads and writes flow_runs table via raw SQL.
@@ -26,6 +30,14 @@ import { ExecutionRecordWorkflowRepository, isMissingExecutionRecordWorkflowAsso
 import { FanoutStateRepository } from "./fanout-state-repository.js";
 import { RunLogRepository } from "./run-log-repository.js";
 import { registerParentRelatedRun, type ParentRelation } from '../services/parent-related-run-registration.js';
+
+// Legacy boolean writes catch storage errors. A ready failure after the parent
+// mutation must instead escape even when the caller owns the transaction.
+class ReadySyncFailure extends Error {}
+async function syncReadyForBooleanWrite(tx: IDatabase, flowId: string): Promise<void> {
+  try { await syncReadyForFlow(tx, flowId); }
+  catch (cause) { throw new ReadySyncFailure('Approval ready sync failed', { cause }); }
+}
 
 function isMissingEvolutionAnalysisStatusColumn(message: string): boolean {
   const normalized = message.toLowerCase();
@@ -206,6 +218,12 @@ export class FlowRunRepository {
     return registerParentRelatedRun(this.db, body, run, relation);
   }
 
+  registerBoundRun(host: WorkflowLaunchHost, input: AdmitInput, run: FlowRunInsert, body: Record<string, unknown>, relation?: ParentRelation) {
+    return registerBoundWorkflowRun(this.db, host, input, run, body,
+      (tx, row) => new FlowRunRepository(tx, this.config).insert(row, { engineLaunch: true }),
+      (tx, flowId) => new FlowRunRepository(tx, this.config).findFullByFlowId(flowId, true), relation);
+  }
+
   insertForRequest(body: Record<string, unknown>, run: FlowRunInsert): Promise<'created' | 'existing' | null> {
     return registerRunRequest(this.db, body, async tx => {
       if (!await new FlowRunRepository(tx).insert(run)) throw new Error('Run persistence failed');
@@ -289,9 +307,9 @@ export class FlowRunRepository {
    * Find a flow run by flow_id, including large TEXT columns (params_json, input_json,
    * result_json, credentials_json). Use only when you need the full row data.
    */
-  async findFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
+  async findFullByFlowId(flowId: string, forUpdate = false): Promise<FlowRunRow | null> {
     try {
-      const row = await this.readFullByFlowId(flowId);
+      const row = await this.readFullByFlowId(flowId, forUpdate);
       if (!row) return null;
       const { launch_origin_json: _launchOrigin, ...run } = row;
       return run;
@@ -316,9 +334,9 @@ export class FlowRunRepository {
     return run;
   }
 
-  private async readFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
+  private async readFullByFlowId(flowId: string, forUpdate = false): Promise<FlowRunRow | null> {
     const rows = await this.db.query<FlowRunRow>(
-      "SELECT * FROM flow_runs WHERE flow_id = ?",
+      `SELECT * FROM flow_runs WHERE flow_id = ?${forUpdate && this.db.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`,
       [flowId],
     );
     if (!rows[0]) return null;
@@ -473,7 +491,7 @@ export class FlowRunRepository {
     }
   }
 
-  // ── Write methods (best-effort: catch errors, log, return false) ──
+  // ── Write methods ──
 
   async insert(run: FlowRunInsert, options?: { engineLaunch: true }): Promise<boolean> {
     try {
@@ -536,18 +554,21 @@ export class FlowRunRepository {
           console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
           inserted = await insert(null);
         }
+        if (inserted.affectedRows !== 1) throw new Error('Expected to insert exactly one flow run');
         if (!columnMode && launchOrigin !== null) {
           const id = inserted.insertId;
-          if (inserted.affectedRows !== 1 || id === undefined || !Number.isSafeInteger(id) || id < 1) {
+          if (id === undefined || !Number.isSafeInteger(id) || id < 1) {
             throw new Error('Run recovery registration identity was not confirmed');
           }
           await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
             recoveryLaunchOriginDigest(launchOrigin), this.config?.launchEvidenceKey);
         }
         await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
+        await syncReadyForBooleanWrite(tx, run.flowId);
         return true;
       });
     } catch (error) {
+      if (error instanceof ReadySyncFailure) throw error.cause;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.insert failed: ${msg}`);
       return false;
@@ -621,6 +642,7 @@ export class FlowRunRepository {
       }
       const result = await db.exec(`UPDATE flow_runs SET status = 'cancelled', completed_at = ?, result_json = ?, gmt_modified = ?
         WHERE ${conditions.join(' AND ')}`, params);
+      if (result.affectedRows > 0) await syncReadyForFlow(db, flowId);
       return result.affectedRows > 0;
     });
   }
@@ -704,11 +726,14 @@ export class FlowRunRepository {
 
   async deleteByFlowId(flowId: string): Promise<boolean> {
     try {
-      return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
-        const result = await tx.exec('DELETE FROM flow_runs WHERE flow_id = ?', [flowId]);
+      return await withLegacyFlowWrite(this.db, flowId, false, async (tx, parentFlowId) => {
+        if (parentFlowId === undefined) return false;
+        const result = await tx.exec('DELETE FROM flow_runs WHERE flow_id = ?', [parentFlowId]);
+        if (result.affectedRows > 0) await syncReadyForBooleanWrite(tx, parentFlowId);
         return result.affectedRows > 0;
       });
     } catch (error) {
+      if (error instanceof ReadySyncFailure) throw error.cause;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.deleteByFlowId failed: ${msg}`);
       return false;
@@ -771,13 +796,34 @@ export class FlowRunRepository {
       sets.push("gmt_modified = ?");
       const where = this.flowIdPredicate(flowId, expectedScope);
       return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        // A registered bound attempt is indexed by its server-verified origin.
+        // Session IDs may change; moving the origin would erase its duplicate fence.
+        if (patch.originBotId !== undefined) {
+          const [stored] = await tx.query<{ origin_bot_id: string | null; state_json: string | null }>(`SELECT origin_bot_id, state_json FROM flow_runs
+            WHERE ${where.sql}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, where.params);
+          if (stored?.state_json && stored.origin_bot_id !== patch.originBotId) {
+            // Malformed historical state never carried a valid registration envelope.
+            let state: unknown;
+            try { state = JSON.parse(stored.state_json); } catch { state = null; }
+            if (state && typeof state === 'object' && Object.hasOwn(state, 'workflowLaunch')) return false;
+          }
+        }
+        // The parent is locked. Only a real owner change on a live run affects delivery.
+        const [active] = patch.originBotId !== undefined && patch.originBotId !== expectedScope?.originBotId
+          ? await tx.query<{ flow_id: string; origin_bot_id: string | null }>(`SELECT flow_id, origin_bot_id FROM flow_runs
+              WHERE ${where.sql} AND ${approvalReadyFlowSql('flow_runs')}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, where.params)
+          : [];
         const result = await tx.exec(
           `UPDATE flow_runs SET ${sets.join(", ")} WHERE ${where.sql}`,
           [...params, now, ...where.params],
         );
+        if (result.affectedRows > 0 && active && active.origin_bot_id !== patch.originBotId) {
+          await syncReadyForBooleanWrite(tx, active.flow_id);
+        }
         return result.affectedRows > 0;
       });
     } catch (error) {
+      if (error instanceof ReadySyncFailure) throw error.cause;
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[db] FlowRunRepository.updateSessionInfo failed: ${msg}`);
       if (expectedScope) throw error;

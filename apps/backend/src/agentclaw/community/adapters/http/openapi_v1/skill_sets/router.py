@@ -12,14 +12,11 @@ from agentclaw.community.adapters.http.openapi_v1.contracts import (
     Deleted,
     Envelope,
     ErrorEnvelope,
+    USER_SCOPED_403,
     error_example,
 )
 from agentclaw.community.adapters.http.openapi_v1.engine_runtime.params import (
     OwnerIdDep,
-)
-from agentclaw.community.adapters.http.openapi_v1.managed_cli_visibility import (
-    MANAGED_CLI_FORBIDDEN,
-    require_bot_cli_visible,
 )
 from agentclaw.community.adapters.http.openapi_v1.principal import (
     UserIdDep,
@@ -347,19 +344,18 @@ CliCodePath = Annotated[
     ),
 ]
 _CLI_MEMBERSHIP_ERRORS = {
-    **MANAGED_CLI_FORBIDDEN,
+    **USER_SCOPED_403,
     501: {
         "model": ErrorEnvelope,
         "description": "This Bot's active engine does not support market CLIs",
         **error_example(501, "This bot's engine does not support acli CLIs"),
     },
 }
-_MARKET_CLI = [Depends(require_bot_cli_visible)]
 
 
 @router.get(
     "/{set_id}/clis", response_model=Envelope[list[SkillSetCliItem]],
-    dependencies=_MARKET_CLI, responses=MANAGED_CLI_FORBIDDEN,
+    responses=USER_SCOPED_403,
 )
 @envelope_errors
 async def list_set_clis(
@@ -380,7 +376,6 @@ async def list_set_clis(
     "/{set_id}/clis/{cli_code}",
     response_model=Envelope[SkillSetMembershipResult],
     responses=_CLI_MEMBERSHIP_ERRORS,
-    dependencies=_MARKET_CLI,
 )
 @envelope_errors
 async def put_set_cli(
@@ -402,7 +397,6 @@ async def put_set_cli(
     "/{set_id}/clis/{cli_code}",
     response_model=Envelope[SkillSetMembershipResult],
     responses=_CLI_MEMBERSHIP_ERRORS,
-    dependencies=_MARKET_CLI,
 )
 @envelope_errors
 async def delete_set_cli(

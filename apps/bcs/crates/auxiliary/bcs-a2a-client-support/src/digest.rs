@@ -104,6 +104,15 @@ pub struct DigestStart<'a> {
     pub context: &'a A2aCallContext,
 }
 
+pub struct HttpSummary {
+    pub status: Option<u16>,
+    pub req_bytes: usize,
+    pub resp_bytes: usize,
+    pub headers_ms: Option<u64>,
+    pub stream_events: u64,
+    pub total_ms: u64,
+}
+
 impl DigestGuard {
     pub fn start(params: DigestStart<'_>) -> Self {
         let (target_host, parsed_path) = split_host_and_path(params.url);
@@ -132,6 +141,21 @@ impl DigestGuard {
     }
 
     pub fn set_req_bytes(&mut self, bytes: usize) { self.req_bytes = bytes; }
+
+    pub fn started(&self) -> Instant { self.started }
+
+    pub fn finish_structured(&mut self) -> Option<HttpSummary> {
+        if self.finished { return None; }
+        self.finished = true;
+        Some(HttpSummary {
+            status: self.headers_received.then_some(self.http_status),
+            req_bytes: self.req_bytes,
+            resp_bytes: self.resp_bytes.load(Ordering::Relaxed),
+            headers_ms: u64::try_from(self.ttfb_ms).ok(),
+            stream_events: self.stream_events,
+            total_ms: u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        })
+    }
 
     pub fn set_log_correlation(&mut self, correlation: &bcs_tracing_api::LogCorrelation) {
         let [(_, trace_id), (_, span_id)] = correlation.fields();
@@ -382,6 +406,36 @@ mod tests {
         assert_eq!(classify_a2a_error(Protocol::HttpJson, false, 0, &a2a::A2AError::invalid_params("bad")), (RESULT_SERVER_OR_PARSE_ERROR, "INVALID_PARAMS".into()));
         assert_eq!(classify_a2a_error(Protocol::HttpJson, true, 200, &a2a::A2AError::invalid_request("big")), (RESULT_SERVER_OR_PARSE_ERROR, "INVALID_REQUEST".into()));
         assert_eq!(classify_a2a_error(Protocol::HttpJson, true, 200, &a2a::A2AError::internal("interrupted")), (RESULT_TRANSPORT_ERROR, "TRANSPORT_ERROR".into()));
+    }
+
+    #[test]
+    fn structured_completion_reuses_wire_measurements_without_csv_on_drop() {
+        let capture = Capture::default();
+        let dispatch = tracing::Dispatch::new(tracing_subscriber::registry().with(capture.clone()));
+        tracing::dispatcher::with_default(&dispatch, || {
+            for status in [None, Some(200)] {
+                let mut guard = DigestGuard::start(DigestStart {
+                    protocol: Protocol::JsonRpc, invoke_type: InvokeType::Stream, method: "SubscribeToTask",
+                    url: "http://localhost/rpc", canonical_path: None, tenant: None, context: &A2aCallContext::default(),
+                });
+                guard.set_req_bytes(42);
+                if let Some(code) = status {
+                    guard.record_headers(code);
+                    guard.add_resp_bytes(123);
+                    guard.inc_stream_events();
+                }
+                let summary = guard.finish_structured().unwrap();
+                assert_eq!(summary.status, status);
+                assert_eq!(summary.req_bytes, 42);
+                assert_eq!(summary.headers_ms.is_some(), status.is_some());
+                assert!(summary.headers_ms.is_none_or(|headers| headers <= summary.total_ms));
+                assert_eq!(summary.resp_bytes, if status.is_some() { 123 } else { 0 });
+                assert_eq!(summary.stream_events, u64::from(status.is_some()));
+                assert!(guard.finish_structured().is_none());
+                guard.finish_ok();
+            }
+        });
+        assert!(capture.0.lock().unwrap().is_empty());
     }
 
     #[test]

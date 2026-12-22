@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from "node:fs/promi
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it, vi } from "vitest";
-import { RecoverySessionReader } from "../session-reader.js";
+import { RecoverySessionReader } from "../../common/session-reader.js";
 import { noRecoveryReadFacts, validateNoRecoveryEvidence } from "../no-recovery-evidence.js";
 import type { RecoveryStoredTask } from "../task-contracts.js";
 

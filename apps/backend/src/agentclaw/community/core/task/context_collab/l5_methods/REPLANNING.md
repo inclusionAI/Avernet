@@ -125,12 +125,12 @@ context retrieval/rendering and decision guidance:
   content is expanded as data, distinguishing historical feedback from the
   current request. The API's default remains `all_rollout=true` for history consumers;
   the skill explicitly requests the current-only view.
-- This context-collab GET is a **deployment-network trusted read**, with no browser
+- Both rollout GET paths are **deployment-network trusted reads**, with no browser
   login or Cookie required. Delivery binds a fixed system reader, retaining G1
-  read checks and tenant/environment isolation. Deployment must restrict this exact
-  route at ingress; it is not a public anonymous API, and an upstream gateway can
-  still reject a request before it reaches the application. The original `/products`
-  GET and interactive writes remain login-protected. See the
+  read checks and tenant/environment isolation. Deployment must restrict these exact
+  routes at ingress; they are not public anonymous APIs, and an upstream gateway can
+  still reject a request before it reaches the application. Interactive writes
+  remain login-protected. See the
   [delivery contract](../../../../adapters/http/task/context_collab/README.md#collet-rollout-queries-and-interactive-feedback).
   Deployment supplies the intended base URL; no browser cookie, token, private
   endpoint or external skill path is embedded in Avernet.
@@ -268,11 +268,13 @@ Validation completes before any accepted receipt or successor is persisted.
 
 Five-table `SHUTDOWN` commits a deterministic `product_runtime.stopped` Event
 atomically with its receipt and any cancellation intents. Reads reconstruct the
-stop from that scoped Event, preserving lifecycle statuses rather than inventing
-a stopped status. New feedback UUIDs are rejected and the engine cannot advance a
-stopped Todo, including after reconstruction; the original UUID still replays its
-receipt. Provider cancellation remains an asynchronous intent, not proof of a
-terminated remote run. See [storage semantics](../l6_products/persistence/RELATIONAL-STORAGE.md).
+stop from that scoped Event and project active Collet/current Rollout statuses
+through the existing `RUN_FAILED` terminal enum. Existing terminal outcomes are
+preserved. New feedback UUIDs are rejected and the engine cannot advance a
+stopped Todo, including after reconstruction; the original UUID still replays
+its receipt. A running Stage is not failed until provider cancellation is
+confirmed, so the asynchronous intent remains distinct from proof of a terminated
+remote run. See [storage semantics](../l6_products/persistence/RELATIONAL-STORAGE.md).
 
 Legacy snapshot-backed MultiRollout controllers retain their bounded
 WAITING_FEEDBACK/terminal admission rules; this capability does not reopen a

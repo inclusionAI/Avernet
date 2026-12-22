@@ -29,7 +29,7 @@ function fixture(origin: RunOriginScope = scope) {
     status TEXT, node_count INTEGER, succeeded_count INTEGER, failed_count INTEGER,
     total_duration_ms INTEGER, total_token_usage INTEGER, started_at INTEGER, completed_at INTEGER,
     triggered_by TEXT, identity_key TEXT, current_phase TEXT, origin_session_key TEXT, origin_session_id TEXT,
-    origin_bot_id TEXT COLLATE NOCASE, user_id TEXT, plugin_version TEXT, engine TEXT, env TEXT, tag TEXT,
+    origin_bot_id TEXT COLLATE NOCASE, state_json TEXT, user_id TEXT, plugin_version TEXT, engine TEXT, env TEXT, tag TEXT,
     workflow_version INTEGER, workflow_deploy_number INTEGER, gmt_create INTEGER, gmt_modified INTEGER,
     evolution_analysis_status TEXT
   );`);

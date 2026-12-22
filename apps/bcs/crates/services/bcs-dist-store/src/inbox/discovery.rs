@@ -13,10 +13,10 @@ pub(super) struct Candidate {
     member: String,
     retired: bool,
 }
-fn member(sid: &Sid, epoch: u64) -> Result<String, StoreError> {
-    serde_json::to_string(&(sid, epoch)).map_err(|_| invalid("active_member"))
+fn member(sid: &Sid, epoch: u64, deadline: TimestampMillis) -> Result<String, StoreError> {
+    serde_json::to_string(&(sid, epoch, deadline)).map_err(|_| invalid("active_member"))
 }
-fn decode(entry: &ZSetEntry) -> Option<(Sid, u64)> {
+fn decode(entry: &ZSetEntry) -> Option<(Sid, u64, TimestampMillis)> {
     serde_json::from_str(&entry.member).ok()
 }
 
@@ -37,7 +37,7 @@ impl StoreInboxProducer {
         }
         let due = schedule.next_check.ok_or_else(|| invalid("unconfirmed_idle_schedule"))?;
         let entry = ZSetEntry {
-            member: member(sid, schedule.activation)?, score: due.0 as f64,
+            member: member(sid, schedule.activation, schedule.expires_at_ms)?, score: due.0 as f64,
         };
         let publish = async {
             let _permit = self.write_permit().await?;
@@ -62,10 +62,11 @@ impl StoreInboxProducer {
         let mut seen = BTreeSet::new();
         let mut items = Vec::new();
         for entry in entries {
-            let Some((sid, epoch)) = decode(entry) else { continue };
+            let Some((sid, epoch, deadline)) = decode(entry) else { continue };
             if crate::layout::KeyLayout::shard_of(&sid).ok() != Some(shard) { continue; }
-            self.stage_candidate(Candidate { sid: sid.clone(), epoch, member: entry.member.clone(), retired: false })?;
-            if seen.insert(sid.clone()) { items.push(sid); }
+            let retired = crate::expiry::elapsed(deadline, self.inner.clock.now());
+            self.stage_candidate(Candidate { sid: sid.clone(), epoch, member: entry.member.clone(), retired })?;
+            if !retired && seen.insert(sid.clone()) { items.push(sid); }
         }
         Ok(items)
     }
@@ -94,7 +95,7 @@ impl StoreInboxProducer {
     pub(super) fn stage_predecessors(&self, sid: &Sid, previous: u64, schedule: &Schedule) -> Result<(), StoreError> {
         for epoch in [previous, schedule.activation.saturating_sub(1)] {
             if epoch > 0 && epoch < schedule.retire_before {
-                self.stage_candidate(Candidate { sid: sid.clone(), epoch, member: member(sid, epoch)?, retired: true })?;
+                self.stage_candidate(Candidate { sid: sid.clone(), epoch, member: member(sid, epoch, schedule.expires_at_ms)?, retired: true })?;
             }
         }
         self.certify_retired(sid, schedule)

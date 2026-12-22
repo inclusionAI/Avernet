@@ -121,7 +121,6 @@ async fn send(transport: &HttpProviderTransport, target: &BotDeliveryTarget, dow
     match downlink {
         Downlink::Ordinary => {
             let result = transport.deliver(BotDeliveryCommand {
-                a2a_test_user: None,
                 target: target.clone(), run_id: "run-1".into(),
                 frame: BcsFrame::Request(RequestFrame::new("run-1", "chat.send", Some(json!({
                     "bcs_session_id": "session-1", "message": {"text": "hello"},
@@ -150,6 +149,7 @@ async fn send(transport: &HttpProviderTransport, target: &BotDeliveryTarget, dow
                 channel_supplied_proof: matches!(downlink, Downlink::ChannelCallerSend),
                 not_after_ms: deadline, request_digest: DIGEST.into(),
                 channel_actor_id: "actor-1".into(), channel_actor_name: "Test actor".into(),
+                channel_sender_identity: None,
                 cross_group_lineage: None, callback_timeout_ms: 3_000, now_ms: 1, history: None,
             }).await.unwrap();
             assert!(matches!(ack, CallerDispatchAck::Accepted { .. }));

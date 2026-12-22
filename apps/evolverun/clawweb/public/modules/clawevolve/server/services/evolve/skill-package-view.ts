@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import JSZip from "jszip";
+import { isIgnoredSkillPath } from "./skill-package.js";
 
 const MAX_FILES = 1_000;
 // A 100 MiB directory can produce a slightly larger ZIP for incompressible files.
@@ -66,9 +67,12 @@ export async function skillPackagesEquivalent(leftArchive: Buffer, rightArchive:
     parseSkillPackage(leftArchive),
     parseSkillPackage(rightArchive),
   ]);
-  if (left.files.length !== right.files.length) return false;
-  return left.files.every((file, index) => {
-    const other = right.files[index];
+  // Older frozen candidates can include caches omitted by the installed Skill.
+  const leftFiles = left.files.filter(file => !isIgnoredSkillPath(file.path));
+  const rightFiles = right.files.filter(file => !isIgnoredSkillPath(file.path));
+  if (!leftFiles.length || leftFiles.length !== rightFiles.length) return false;
+  return leftFiles.every((file, index) => {
+    const other = rightFiles[index];
     return other?.path === file.path && other.size === file.size
       && right.sha256ByPath.get(file.path) === left.sha256ByPath.get(file.path);
   });

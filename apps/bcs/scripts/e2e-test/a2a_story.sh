@@ -9,5 +9,5 @@ story_provider_operator_publishes_a2a_agent() {
         python3 "$SCRIPT_DIR/a2a_story.py" --base-url "$BCS_API_BASE_URL" \
             --owner "$BCS_MOCK_USER_ID" --a2a-prefix "$prefix" || result=$?
     done
-    assert_eq "A2A Card management and live protocol delivery" "$result" "0"
+    assert_eq "A2A Card management and webhook delivery" "$result" "0"
 }

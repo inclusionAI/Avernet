@@ -48,6 +48,8 @@ fn is_false(value: &bool) -> bool {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QueuedGroupProjection {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    chat_route: Option<crate::chat_routing::FrozenChatRoute>,
     /// Presence means caller execution is required; missing cache must fail closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     caller_execution: Option<crate::caller_execution::ExecutionRef>,
@@ -169,7 +171,7 @@ pub struct QueuedGroupPreparation {
 impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
     async fn still_valid(&self, prepared: &PreparedManagedDelivery) -> bool {
         let Some(flow) = self.flow.upgrade() else { return false; };
-        let Ok(target) = flow.registry.resolve_delivery_target(prepared.command.target_bot_id()).await else { return false; };
+        let Ok(target) = flow.resolve_prepared_target(prepared.command.target_bot_id(), &prepared.command.target).await else { return false; };
         if target != prepared.command.target || !flow.bot_delivery.is_available(&target).await { return false; }
         match prepared.transport_context_json.get("connection_id").and_then(|v| v.as_str()) {
             Some(id) => flow.bot_delivery.connection_identity(&target).await.as_deref() == Some(id),
@@ -180,6 +182,13 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         let Some(flow) = self.flow.upgrade() else {
             return false;
         };
+        if flow.chat_gateway().is_some() {
+            return match flow.registry.has_enabled_provider_binding(bot_id).await {
+                Ok(true) => true,
+                Ok(false) => flow.bot_delivery.is_available(&BotDeliveryTarget::WebSocket { bot_id: bot_id.into() }).await,
+                Err(_) => false,
+            };
+        }
         match flow.registry.resolve_delivery_target(bot_id).await {
             Ok(target) => flow.bot_delivery.is_available(&target).await,
             Err(_) => false,
@@ -300,12 +309,29 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if let (Some(run_id), Some(message_id)) = (delivery.run_id.as_deref(), source_im_message_id) {
             flow.message_tracker.cache_channel_source_message_id(run_id, message_id).await;
         }
+        // The original channel service only stores attribution for an opted-in
+        // Bot binding. Reuse that snapshot when rebuilding a protected send.
+        let channel_sender_identity = if native_credential.is_some()
+            && delivery.flow_kind == DeliveryFlowKind::Group
+            && source.sender_type == bcs_domain::SenderType::Human
+        {
+            source.content.get("channel_sender_identity")
+                .and_then(|value| bcs_service_api::ChannelSenderIdentity::deserialize(value).ok())
+                .filter(|identity| {
+                    identity.channel_type == "dingtalk"
+                        && identity.actor_id == source.sender_id
+                        && identity.actor_id == channel_actor_id
+                })
+        } else {
+            None
+        };
         Some(bcs_service_api::CallerDispatchContext {
             service_credential: bcs_to_provider_token.clone(),
             provider_id: provider_id.clone(),
             provider_bot_ref: provider_bot_ref.clone(),
             target,
             native_credential,
+            channel_sender_identity,
         })
     }
 
@@ -371,7 +397,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         }
         // Preparation may outlive a Provider mutation or WS reconnect. Resolve
         // through the invalidation-aware store immediately before transport I/O.
-        let current_target = flow.registry.resolve_delivery_target(&delivery.target_bot_id).await?;
+        let current_target = flow.resolve_queued_target(delivery, false).await?;
         if current_target != command.target || !flow.bot_delivery.is_available(&current_target).await {
             return Err(invalid("queue delivery target changed during preparation"));
         }
@@ -479,10 +505,7 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if metadata.version != 1 {
             return Err(invalid("unsupported queue transport version"));
         }
-        let target = flow
-            .registry
-            .resolve_abort_target(&delivery.target_bot_id)
-            .await?;
+        let target = flow.resolve_queued_target(delivery, true).await?;
         let run_id = delivery
             .run_id
             .as_ref()
@@ -492,9 +515,8 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         // scope/accepted alias rather than treating an expired index as proof
         // that the downstream work stopped.
         let downstream_run_id = metadata.downstream_run_id.unwrap_or_else(|| run_id.clone());
-        if let BotRunTransportOwner::A2a { provider_id, provider_bot_ref } = &metadata.owner {
-            if !matches!(&target, BotDeliveryTarget::A2a { provider_id: current_id, provider_bot_ref: current_ref, .. }
-                if current_id == provider_id && current_ref == provider_bot_ref) {
+        if matches!(&metadata.owner, BotRunTransportOwner::A2a { .. }) {
+            if BotRunTransportOwner::from_target(&target) != metadata.owner {
                 return Err(invalid("queue original A2A owner changed"));
             }
             // A2A cancellation addresses one persisted remote Task through the
@@ -738,10 +760,7 @@ async fn prepare_queued_group_bounded(
     let authorized = apply_outbound_interceptors(flow, &row.group_id, &candidate, &target)
         .await
         .map_err(|_| invalid("queue outbound policy rejected delivery"))?;
-    let delivery_target = flow
-        .registry
-        .resolve_delivery_target(&row.target_bot_id)
-        .await?;
+    let delivery_target = flow.resolve_queued_target(row, false).await?;
     let relay_route_headers = bcs_config_api::queued_provider_headers::snapshot(&projection.provider_route_headers, &flow.queue_persistable_headers)
         .map_err(invalid)?;
     let provider_route_headers = if delivery_target.is_http_provider() { relay_route_headers.clone() } else { Vec::new() };
@@ -938,7 +957,6 @@ async fn prepare_queued_group_bounded(
     transport_json["context_selection"] = serde_json::to_value(payload.selection).map_err(|_| invalid("queue selection encoding failed"))?;
     Ok(PreparedManagedDelivery {
         command: BotDeliveryCommand {
-            a2a_test_user: None,
             target: delivery_target,
             run_id: run_id.clone(),
             frame,

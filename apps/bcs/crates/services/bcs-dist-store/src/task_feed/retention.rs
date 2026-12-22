@@ -40,7 +40,7 @@ impl StoreTaskFeed {
                 self.trim_stream(&main_stream, boundary).await?;
                 return Ok(TrimOutcome::AlreadyTrimmed);
             }
-            let head = self.stream_tail(&main_stream).await?;
+            let head = self.stream_tail(&request.sid).await?;
             let Some(fixed_head) = head.filter(|id| *id >= request.keep_from) else {
                 return Ok(TrimOutcome::NotCovered);
             };
@@ -62,6 +62,7 @@ impl StoreTaskFeed {
                 .io(
                     &key,
                     self.write(
+                        &request.sid,
                         &key,
                         existing.map(|stored| stored.version),
                         &candidate,
@@ -164,7 +165,7 @@ impl StoreTaskFeed {
                 candidate.complete = true;
             }
             if !self
-                .write(&key, Some(progress.version), &candidate, &key)
+                .write(&request.sid, &key, Some(progress.version), &candidate, &key)
                 .await?
             {
                 return Err(unknown(&key));
@@ -213,7 +214,7 @@ impl StoreTaskFeed {
             if budget
                 .io(
                     &key,
-                    self.write(&key, stored.map(|stored| stored.version), &candidate, &key),
+                    self.write(&task.sid, &key, stored.map(|stored| stored.version), &candidate, &key),
                 )
                 .await?
             {

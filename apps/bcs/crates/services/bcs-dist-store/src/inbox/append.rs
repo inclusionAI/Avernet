@@ -13,6 +13,25 @@ impl StoreInboxProducer {
         sid: &Sid,
         fields: &BTreeMap<String, Vec<u8>>,
         op: &str,
+        deadline: bcs_dist_model::TimestampMillis,
+    ) -> Result<StreamId, StoreError> {
+        if crate::expiry::elapsed(deadline, self.inner.clock.now()) {
+            return Err(invalid("session_expired"));
+        }
+        let id = self.append_inner(sid, fields, op).await?;
+        if deadline.0 != 0 {
+            let _permit = self.write_permit().await.map_err(|_| unknown(op))?;
+            crate::expiry::stream(
+                self.inner.stream.as_ref(), &self.inner.layout.inbox(sid)?, deadline, bcs_store_api::StreamAccess::Append,
+            ).await.map_err(|_| unknown(op))?;
+        }
+        Ok(id)
+    }
+    async fn append_inner(
+        &self,
+        sid: &Sid,
+        fields: &BTreeMap<String, Vec<u8>>,
+        op: &str,
     ) -> Result<StreamId, StoreError> {
         let mut budget = EqBudget::new();
         let mut id = StreamId {

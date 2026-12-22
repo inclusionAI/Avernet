@@ -10,6 +10,21 @@ legacy owner/entity lookup; service-source mismatches fail closed.
 
 Service-bot domain — bot publication facade, BAAS service binding, sub-resource management.
 
+## TeClaw Owner identity on delivery
+
+TeClaw `engine_ext.owner_id` identifies the current Bot Owner for engine
+configuration authorization. It is distinct from immutable `entity_id`, BCN
+addresses and resource paths. New builds use the current Owner; the shared
+TeClaw BaaS create/update payload boundary also overlays the Owner from the
+resolved source Bot, including when delivering historical versions through
+release, restart, rollback, evaluation or draft restoration. The overlay copies
+only the artifact and engine extension maps; stored versions, resources,
+channels, stage and audit operator retain their existing semantics. No extra
+Bot lookup or history rewrite is required. Legacy payloads lacking engine type
+or current Owner retain their previous shape. Other providers are unchanged.
+Already-running instances need a configuration redelivery after this fix;
+deploying Backend alone does not update their state.
+
 ## Administrator retirement
 
 `BotRetirementProtocol` is an additive super-admin-only Service API, consumed by
@@ -22,6 +37,13 @@ Bots still delete regardless of this service-specific flag.
 Admission, queue deduplication, polling bounds, protected states and provider
 acceptance versus physical destruction are specified in the
 [retirement contract](../../../../../docs/openapi-v1/admin-bot-retirement.md).
+
+## Legacy build scheduling
+
+The synchronous build runs OpenClaw stage generation with `asyncio.run()`.
+`POST /api/service-bot/build` awaits that build in a worker thread so the
+request loop stays available. Check the nested build result and both
+configuration flags even when the HTTP envelope reports success.
 
 ## Container-list request scheduling
 
@@ -55,6 +77,43 @@ retry/error path. Explicit `BOT_NOT_FOUND`/`DEVICE_NOT_FOUND` during UPDATE reta
 the existing recreation fallback. Issuing UPDATE does not declare publication
 success; the existing workflow progress and callback results remain authoritative.
 
+## Retry failed devices of an existing workflow
+
+`POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed`
+addresses the Backend publication ID. It uses the existing OpenAPI principal,
+MEMBER, application grant and edit-lock checks, then verifies the publication's
+Bot and environment ownership. The optional body accepts only
+`max_manual_retries` (default 3, integer 1–10); the operator comes from the
+verified actor identity and the BaaS tenant from configuration. The budget is a
+per-device total ceiling, not an extra retry count.
+
+The application service resolves the failed verify/online release or restart
+workflow and calls BaaS once. It returns `publication_id`, `baas_publish_id` and
+the BaaS requested/accepted/skipped summary. Accepted devices remain on the same
+workflow; successful devices are retained. Build failures and unidentifiable
+workflows conflict. The existing whole-flow `/retry` behavior is unchanged.
+
+Only a nonempty accepted set restores the pre-failure publication wait state and
+enqueues its existing durable poll. An attempt-scoped `device_retry` ext marker
+tracks the exact workflow, accepted devices/manual retry counts and a fixed
+24-hour deadline. BaaS can retain aggregate FAILED while those accepted devices
+are PROCESSING; that narrow window is reported as PROCESSING to the existing
+poller. Success uses the existing binding/lifecycle convergence and restores the
+matching failed operation ledger outcome; failure or expiry clears the marker.
+
+`coordination_status` is `pending`, `not_required` (zero accepted), or `failed`.
+If BaaS accepted retries but Backend CAS/enqueue failed, the response retains the
+accepted device summary and reports the coordination failure with HTTP 409 /
+OpenAPI code 409000. A coordinated request uses HTTP 200 / code 200000. The
+response does not roll back BaaS acceptance and must not trigger an automatic
+repeat POST.
+
+Boundary diagnostics use `service_publication.device_retry.request/response/
+failed`, `baas.device_retry.request/success/failure`, and
+`service_bot.device_retry.reconcile/wait`, with publication/workflow IDs, actor,
+budget, results, outcome/status and duration; headers and arbitrary upstream
+fields are excluded.
+
 ## Reset a failed publication
 
 The OpenAPI lifecycle reset resolves an explicit entity and positive integer
@@ -75,11 +134,50 @@ copies `<bot-data>/cli/draft/{engine}/` as an opaque directory into
 `<bot-data>/{version}/{engine}/cli/`. Missing and empty draft directories are
 skipped. Build rejects symbolic links, special files and trees whose regular
 files total more than 500 MiB. It stages the full directory on the same
-filesystem and publishes it with one rename or directory exchange. A failed
-copy or unsupported exchange leaves the previous CLI directory in place.
+filesystem. An identical tree (including empty directories and file bytes)
+keeps the existing version in place. Otherwise Build prefers a rename or atomic
+directory exchange. On mounts without exchange support, Build moves the old
+tree to a same-mount backup and installs the staged tree in a second rename.
+Readers may briefly see no directory. A staging failure leaves the old tree
+untouched. If installation fails, Build attempts to restore the backup and
+reports failure. If restoration also fails, it retains the backup in the
+version root (outside the engine directory swept by retry `rsync`) for recovery.
 The Engine Adapter and Bootloader own the snapshot format and checksum
 validation. Verify, Online and Caller use the same versioned migration path
 for Engine-owned restoration. See the [CLI Phase 1 spec](../../../../../../../docs/specs/2026-12-06-teamclaw-cli-phase1/spec.md).
+
+## Publication failure visibility
+
+Build and staging/online issuance failures, and terminal BaaS instance failures,
+write a bounded safe `ext.failure` snapshot in the existing status/ext CAS.
+Legacy internal `error_message` remains diagnostic state; it is not a safe UI
+message. `PublishFlowResult.failure` and public `ServiceDeployment.failure`
+share the publication-owned schema. `/sync` describes the stored record without
+provider I/O. Legacy lists retain the snapshot in `publish.ext.failure`.
+
+The mapper returns fixed category messages, never provider stdout/stderr or raw
+exception text. In-flight CLI installation/removal maps to
+`SERVICE_ARTIFACT_CLI_DELIVERY_IN_PROGRESS`; unrecognized typed build errors fall
+back to the contextual build/deployment category rather than failing the mapper. Per-instance `execution` distinguishes positively observed hook
+execution, records never processed after an earlier batch failed, and unknown
+execution. Synthetic negative exit codes are not presented as script exits.
+`failed_count` counts BaaS failed records, including explicitly never-processed
+records; it must not be described as the count of instances that executed.
+Instance detail is limited to twenty records without changing that total.
+
+Projection checks the failure action/stage and any workflow identifier against
+the current record. Retry and normal success transitions clear the current snapshot
+with their existing atomic update; stable restart-success reads do not delete
+a freshly read snapshot that may belong to a newer failed workflow; draft/success/historical publication states
+do not display a stale deployment failure. Historical failures without a valid
+snapshot receive contextual fixed guidance rather than raw `error_message`.
+
+Engine-owned coding restart preflight failures are a distinct existing contract:
+the serving publication remains `success`/`validating`, public `deployment` stays
+null, and `ext.aicoding.restart` carries its safe operation result. The legacy
+restart/status response additionally exposes a safe failure for that exact
+engine-owned operation, without reading the previous BaaS workflow or mutating
+its lifecycle. A later running operation no longer projects the old failure.
 
 ## Context Boundary
 
@@ -146,6 +244,7 @@ internal_dependencies:
   - agentclaw.community.core.repository.protocols.skills_pool    # repository contracts consumed by this module
   - agentclaw.community.core.skill_center    # full Draft projection and exact Center facts frozen into a service artifact
   - agentclaw.community.core.common_config
+  - agentclaw.community.core.spaces.protocols    # live Team Space scope for personal Bot locks
   - agentclaw.community.core.bot_collaborator    # collaborator permission and edit-lock enforcement for public lifecycle operations
   - agentclaw.community.core.bot_inventory.policies    # shared engine/deploy-mode combination policy for service upgrades
   - agentclaw.community.core.bot_management
@@ -549,3 +648,24 @@ maximum 120). Every successful instance carries the matching budget and strict
 count, including zero; consumers must label it partial. Transport and filesystem
 errors retain null counts. Backend grants two additional seconds for transport
 and cleanup, and rejects old Engine responses without this completion contract.
+
+## Team Space personal Bot edit locks
+
+The existing `ServiceEditLockServiceProtocol` and `/bots/{bot_id}/edit-lock`
+paths also support ordinary personal cloud Bots assigned to a live Team Space.
+Coding engines (`aicoding`, `applicationCoding`, `claude_code`, including legacy
+spellings/templates) and desktop assets are outside this extension. Existing
+service publication and coding session-lock workflows are retained.
+
+Lock mutations require explicit editor standing or ownership; synthesized Space
+membership allows reading, not acquiring/stealing/releasing a lock. `can_edit`
+in the lock response reports standing independently of lock ownership. Space
+removal is rechecked by the existing explicit permission ladder on each mutation.
+No collaborators means the Owner needs no lock. No publication lifecycle or
+schema migration is introduced for personal Bots.
+
+The HTTP authorization inventory retains existing role/ownership bars. The
+additional Team-personal-only lock operations are declared in
+`adapters/http/openapi_v1/authorization_rules_personal_collaboration.py`; other
+configuration writes already carrying `EDIT_LOCK` retain that enforcement.
+Membership, approval and chat operations do not acquire or steal a lock.

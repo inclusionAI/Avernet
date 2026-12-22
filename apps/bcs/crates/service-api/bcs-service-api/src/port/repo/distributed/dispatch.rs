@@ -81,6 +81,9 @@ pub trait DispatchControlPort: Send + Sync {
     async fn notify_after_create(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
         self.notify(pool, did).await
     }
+    async fn notify_after_replay(&self, pool: &PoolId, did: &Did) -> Result<(), StoreError> {
+        self.notify_after_create(pool, did).await
+    }
     async fn get(&self, did: &Did) -> Result<Option<DispatchRecord>, StoreError>;
     /// Unresolved remote cancellation/unknown sends remain supervised after task end.
     /// A last page ends a completed sweep. An unfinished scan returns a continuation,
@@ -181,6 +184,9 @@ pub trait DispatchQueuePort: Send + Sync {
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct CommandDelivery {
+    pub hop: HopMetadata,
+    pub compensation: bool,
+    pub redelivered: bool,
     pub did: Did,
     pub backend: BackendId,
     pub consumer_generation: String,
@@ -254,6 +260,16 @@ pub trait HeldDispatchPort: Send {
         &mut self,
         evidence: AcceptanceEvidence,
     ) -> Result<Option<CancelIntent>, HolderError>;
+    /// Fill an accepted Task's missing context once. Fence the exact Task and
+    /// reject replacement of a caller-supplied or previously observed context.
+    async fn bind_context(&mut self, remote: RemoteTaskRef) -> Result<(), HolderError>;
+    /// Persist a direct Message before reporting its binding or final result.
+    /// A reply also confirms the next pending input in this same fenced write.
+    async fn record_direct_message(
+        &mut self,
+        operation: SendOperation,
+        message: DirectMessage,
+    ) -> Result<(), HolderError>;
     /// Acknowledges a continuous prefix of definitively accepted inputs only.
     async fn confirm_input(
         &mut self,
@@ -263,6 +279,15 @@ pub trait HeldDispatchPort: Send {
     async fn record_cancel(
         &mut self,
         observation: CancelObservation,
+    ) -> Result<IdempotentWrite, HolderError> {
+        self.record_cancel_response(observation, None).await
+    }
+    /// Validate the Task and store any newly learned context atomically with
+    /// the cancellation observation. A takeover must see both or neither.
+    async fn record_cancel_response(
+        &mut self,
+        observation: CancelObservation,
+        remote: Option<RemoteTaskRef>,
     ) -> Result<IdempotentWrite, HolderError>;
     /// Unknown cannot be automatically promoted to an ended dispatch.
     async fn finish(

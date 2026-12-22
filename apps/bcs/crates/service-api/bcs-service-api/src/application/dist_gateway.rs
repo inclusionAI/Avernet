@@ -14,6 +14,8 @@ pub struct GatewayCaller {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmitInput {
+    /// A trusted reservation resolved by the Gateway before Cell dispatch.
+    pub external_session: Option<crate::port::external_session::ExternalSession>,
     pub target: SessionTarget,
     pub message_id: RequestId,
     pub session: Option<Sid>,
@@ -62,16 +64,6 @@ pub enum TaskStreamItem {
 
 pub type TaskSubscription = BoxStream<'static, Result<TaskStreamItem, GatewayError>>;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ListTasks {
-    /// The target the request was addressed to; must be the listed session's.
-    pub target: SessionTarget,
-    pub session: Option<Sid>,
-    pub statuses: Vec<TaskStatus>,
-    pub after: Option<PageToken>,
-    pub limit: std::num::NonZeroU32,
-}
-
 /// The task state a wait ends on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WaitUntil {
@@ -91,12 +83,6 @@ pub struct WaitTask {
     /// before it don't end the wait (e.g. the question a reply answers).
     pub after: Option<EventId>,
     pub timeout: std::time::Duration,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TaskPage {
-    pub tasks: Vec<TaskView>,
-    pub next: Option<PageToken>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -121,6 +107,16 @@ pub enum GatewayError {
 
 #[async_trait]
 pub trait DistGatewayService: Send + Sync {
+    /// Resolve a presentation ID after routing. Task cursors and receipts retain the SID.
+    async fn public_context_id(
+        &self,
+        _caller: &GatewayCaller,
+        _target: &SessionTarget,
+        sid: &Sid,
+    ) -> Result<String, GatewayError> {
+        Ok(sid.0.clone())
+    }
+
     /// Resolve authenticated scope, route, derive stable identity and admit.
     async fn submit(
         &self,
@@ -156,9 +152,4 @@ pub trait DistGatewayService: Send + Sync {
         caller: &GatewayCaller,
         request: CancelTask,
     ) -> Result<AdmissionReceipt, GatewayError>;
-    async fn list_tasks(
-        &self,
-        caller: &GatewayCaller,
-        request: ListTasks,
-    ) -> Result<TaskPage, GatewayError>;
 }

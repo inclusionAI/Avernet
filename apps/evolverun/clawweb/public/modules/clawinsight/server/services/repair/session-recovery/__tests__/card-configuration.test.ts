@@ -119,7 +119,7 @@ it.each(['absent', 'disabled'])('admits, resolves handbooks, sends/updates cards
   current.timeline.push(receipt);
   const groupSender = { send: vi.fn() };
   const appendNotification = vi.fn(async (_id: string, event: RecoveryTimelineEvent) => { current.timeline.push(event); return true; });
-  new SessionRecoveryGroupNotifier({ botConfigurations: bots, config, sender: groupSender, publicBaseUrl: 'https://cw.invalid', controlPlaneEnvironment: 'pre',
+  new SessionRecoveryGroupNotifier({ botConfigurations: bots, config, sender: groupSender, taskPageUrl: 'https://cw.invalid', controlPlaneEnvironment: 'pre',
     tasks: { find: async () => current, appendNotification } }).after({ taskId: current.taskId, eventId: receipt.event_id, kind: 'owner_card_sent' });
   await vi.waitFor(() => expect(current.timeline.some(event => event.payload.channel === 'group_webhook' && event.payload.sent === true)).toBe(true));
   expect(groupSender.send).toHaveBeenCalledWith(expect.objectContaining({ webhook: 'https://group.invalid/send' }));

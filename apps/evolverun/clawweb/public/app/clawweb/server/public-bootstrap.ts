@@ -11,21 +11,31 @@ import { createClawevolveModule } from "@avernet/clawevolve";
 import { createInsightRuntime, createInsightManagementRuntime, createInsightRouter, createSessionRecoveryRouter, type SessionRecoveryRuntime } from "@avernet/clawinsight";
 import { createApprovalRouter } from "@avernet/workflow/server/routes/approval";
 import { createApprovalWorkbenchRouter } from "@avernet/workflow/server/routes/approval-workbench";
+import { createApprovalTodoAdminRouter } from "@avernet/workflow/server/routes/approval-todo-admin";
+import { createApprovalTodoAdminStore } from "@avernet/workflow/server/repositories/approval-todo-admin-store";
 import { createApprovalWorkbenchStore } from "@avernet/workflow/server/repositories/approval-workbench-store";
 import { createNodeResultSaveBlockHandler, createNodeResultSaveDispatchHandler, createNodeResultSaveFailedHandler, NODE_RESULT_SAVE_BLOCK_PATH, NODE_RESULT_SAVE_DISPATCH_PATH, NODE_RESULT_SAVE_FAILED_PATH } from "@avernet/workflow/server/routes/internal/node-result-save-block";
 import { createInternalRunsRouter } from "@avernet/workflow/server/routes/internal/runs";
+import { createInternalScheduledTriggersRouter } from "@avernet/workflow/server/routes/internal/scheduled-triggers";
+import { ScheduledTriggerRepository } from "@avernet/workflow/server/repositories/scheduled-trigger-repository";
+import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } from "@avernet/workflow/server/routes/internal/workflow-launch";
+import type { WorkflowLaunchProtocol } from "@avernet/workflow/server/contracts/workflow-launch";
+import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
+import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
 import { createInternalApprovalCardsRouter } from "@avernet/workflow/server/routes/internal/approval-cards";
 import { ApprovalCardRepository } from "@avernet/workflow/server/repositories/approval-card-repository";
 import {
   createRunsRouter,
   createWorkflowsRouter,
+  createWorkflowBindingManagementRouter,
 } from "@avernet/workflow/server";
 import { createAutoHealRouter } from "@avernet/workflow/server/routes/auto-heal";
 import { createSubworkflowObservabilityRouter } from "@avernet/workflow/server/routes/subworkflow-observability";
 import { createSubworkflowAuthorizer } from "@avernet/workflow/server/routes/subworkflow-authorization";
 import { createPackVersionRouter } from "@avernet/workflow/server/routes/pack-version";
 import { createWorkflowUnifiedSaveRouter, unifiedSaveHostGuard } from "@avernet/workflow/server/routes/workflow-unified-save";
+import { createWorkflowDraftDeleteHandler } from "@avernet/workflow/server/routes/workflow-management-delete";
 import { createWorkflowCloneRouter } from "@avernet/workflow/server/routes/workflow-clone";
 import { WorkflowCloneService } from "@avernet/workflow/server/services/workflow-clone-service";
 import { WorkflowUnifiedSaveService, type WorkflowPackWriteAuthorization } from "@avernet/workflow/server/services/workflow-unified-save-service";
@@ -37,7 +47,8 @@ import { readActivePackVersionFromRemote, readPackOperationFromRemote, reconcile
 import { createPackScriptsRouter } from "@avernet/workflow/server/routes/pack-scripts";
 import { createExecutableWorkflowsRouter } from "@avernet/workflow/server/routes/workflows-executable";
 import { readPackScriptsFromRemote } from "@avernet/workflow/server/services/pack-script-read-service";
-import { createWorkflowNodeStatsRouter } from "@avernet/workflow/server/routes/workflow-node-stats";
+import { NodeStatsRepository } from "@avernet/workflow/server/repositories/node-stats-repository";
+import { createWorkflowNodeStatsRouter, type WorkflowOverviewPrincipalResolver } from "@avernet/workflow/server/routes/workflow-node-stats";
 import { createWorkflowVersionComparisonService } from "@avernet/workflow/server/services/workflow-version-comparison-service";
 import { createWorkflowVersionSourceService } from "@avernet/workflow/server/services/workflow-version-source-service";
 import { WorkflowSpecRepository } from "@avernet/workflow/server/repositories/workflow-spec-repository";
@@ -114,9 +125,27 @@ export type UnifiedSaveHost = Readonly<{
   canWriteExactCandidate?(candidate: WorkflowPackWriteAuthorization): Promise<boolean>;
 }>;
 
-/** Server-only ACL for complete Editor deployment candidates; omission denies
- * Editor deployment. It never supplies identity or grants Pack file writes. */
-export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecoveryRuntime; unifiedSave?: UnifiedSaveHost; authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy; aistudioTrain?: AIStudioTrainPublicAuth; callbackCompensation?: CallbackCompensationHost; runRecovery?: RunRecoveryHost; auditedRetryCanary?: AuditedRetryCanary } = {}): ClawWebBootstrap {
+export function createClawWebBootstrap(options: {
+  /** No enrollment or identity inference from the browser, dev defaults or unsigned request metadata. */
+  resolveWorkflowLaunchHost?: ResolveWorkflowLaunchHost;
+  /** Trusted route readiness only. Do not advertise registration until legacy
+   * starts and serving-process lifecycle are fenced by the integrated host. */
+  launchProtocol?: WorkflowLaunchProtocol;
+  /** Dedicated single-tenant scheduler only. Never grant this via a browser request. */
+  enableSignedScheduler?: boolean;
+  sessionRecovery?: SessionRecoveryRuntime;
+  unifiedSave?: UnifiedSaveHost;
+  /** Server-only ACL for Editor deployment; it does not supply identity or grant Pack writes. */
+  authorizeSnapshotDeploy?: AuthorizeSnapshotDeploy;
+  aistudioTrain?: AIStudioTrainPublicAuth;
+  callbackCompensation?: CallbackCompensationHost;
+  runRecovery?: RunRecoveryHost;
+  /** Server-verified browser identity for live overview statistics; never a display cookie. */
+  resolveVerifiedWorkflowOverviewPrincipal?: WorkflowOverviewPrincipalResolver;
+  auditedRetryCanary?: AuditedRetryCanary;
+  /** Verify the session and admin role server-side. Without a verifier, todo administration is denied even in dev. */
+  resolveVerifiedTodoAdminPrincipal?: (request: express.Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
+} = {}): ClawWebBootstrap {
   return {
     async start(context) {
       const port = Number.parseInt(process.env.PORT ?? "3001", 10);
@@ -306,6 +335,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const approvalCardRepo = new ApprovalCardRepository(db);
       // Mount first so the current-card session path and workbench search/detail
       // cannot be shadowed by the legacy approval router.
+      app.use("/api/approval/todo-admin", createApprovalTodoAdminRouter(createApprovalTodoAdminStore(db),
+        options.resolveVerifiedTodoAdminPrincipal ?? (async () => null), { publicBaseUrl }));
       app.use("/api/approval", createApprovalWorkbenchRouter(createApprovalWorkbenchStore(db), async request => {
         const identity = resolveAuthMeIdentity(request, { environment: context.environment });
         if (!identity) return null;
@@ -325,7 +356,8 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
             : { ok: false, error: "未登录或登录状态已失效" };
         },
       }));
-      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo));
+      const readyPollPolicy = createReadyPollPolicyProvider(new AppConfigRepository(db));
+      app.use("/api/approval-cards", internalEngineRateLimit, engineAuth, createInternalApprovalCardsRouter(approvalCardRepo, readyPollPolicy.current));
 
       // AutoHeal fallbacks only; the router resolves DB overrides on each save/deploy.
       const autoHealConfig = resolveAutoHealConfig();
@@ -347,15 +379,23 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const flowControlRepo = new FlowControlRepository(db);
       const execStepLogRepo = new ExecutionStepLogRepository(db);
       const auditedRetry = await createAuditedRetryCanary(db, options.auditedRetryCanary, ordinaryPublicKeyB64);
-      const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
-        auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout);
-      // Expose only the fenced result-save operations, not the legacy node writers.
       const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
+      const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
+        auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout,
+        options.resolveWorkflowLaunchHost ? { resolveHost: options.resolveWorkflowLaunchHost, requireSignature } : undefined);
+      // Expose only the fenced result-save operations, not the legacy node writers.
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
       app.use('/api/internal/runs', internalEngineRateLimit, engineAuth, ...(auditedRetry ? [auditedRetry.capabilities] : []), runsRouter);
-      app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
+      if (options.enableSignedScheduler === true) {
+        app.use("/api/internal/scheduled-triggers", internalEngineRateLimit, requireSignature,
+          createInternalScheduledTriggersRouter({ scheduledTriggerRepo: new ScheduledTriggerRepository(db) }));
+      }
+      app.use("/api/internal/workflow-launch", internalEngineRateLimit, requireSignature,
+        createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
+      app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo,
+        options.launchProtocol));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.
       app.use("/api/workflows", createExecutableWorkflowsRouter({
@@ -410,6 +450,16 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       })));
       callbackCompensation.mountRoutes(app);
       runRecovery.mountRoutes(app);
+      // The public runner has no verified identity for binding management.
+      app.use("/api/workflows", createWorkflowBindingManagementRouter(botPermRepo, deployHistoryRepo, null));
+      // Explicit draft discard must never fall through to the legacy catalog DELETE.
+      app.delete("/api/workflows/:workflowId", (req, res, next) => {
+        if (req.query.retainPack === undefined) return next("route");
+        return packWriteGuard(req, res, next);
+      }, createWorkflowDraftDeleteHandler(db, botPermRepo, async request => {
+        const principal = await resolvePackPrincipal(request);
+        return principal ? { ...principal, isAdmin: false } : null;
+      }));
       app.use("/api/workflows", createWorkflowsRouter(
         workflowSpecRepo,
         null,
@@ -420,7 +470,12 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
         createWorkflowVersionSourceService(db),
       ));
       app.use("/api/workflows", createWorkflowNodeStatsRouter(
-        null, null, createWorkflowVersionComparisonService(db), botPermRepo,
+        {
+          repository: new NodeStatsRepository(db),
+          permissions: botPermRepo,
+          resolveVerifiedPrincipal: options.resolveVerifiedWorkflowOverviewPrincipal ?? (async () => null),
+        },
+        null, createWorkflowVersionComparisonService(db), botPermRepo,
       ));
       // The public host only has a verified local-development identity. Production
       // hosts must inject their own verified principal instead of trusting headers.
@@ -467,9 +522,11 @@ export function createClawWebBootstrap(options: { sessionRecovery?: SessionRecov
       const server = app.listen(port, "127.0.0.1", () => {
         console.info(`[clawweb] Public runner listening on http://127.0.0.1:${port}`);
       });
+      readyPollPolicy.start();
       return {
         stop: async () => {
           if (repairPoll) clearInterval(repairPoll);
+          readyPollPolicy.stop();
           await closeHttpServer(server);
           await callbackCompensation.stop();
           await runRecovery.stop();

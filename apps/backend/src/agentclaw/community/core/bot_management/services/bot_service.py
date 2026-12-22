@@ -18,6 +18,13 @@ from pathlib import Path
 from typing import Callable, Optional, Dict, Any, List, Literal, Tuple, TYPE_CHECKING
 
 from agentclaw.community.core.bot_management.errors import DeviceRestartDeferred
+from agentclaw.community.core.bot_management.passport_lifecycle import (
+    PASSPORT_RUNTIME_STATUSES,
+    skipped_passport_target,
+)
+from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotNotFoundError,
+)
 from agentclaw.community.core.bot_management.passport_device_update import (
     PassportDeviceUpdate,
     observe_passport_device_update,
@@ -28,6 +35,7 @@ from agentclaw.community.core.caller_identity.scheduled_refresh import Scheduled
 from agentclaw.community.core.common_config.bot_config_protocol import BotStoragePolicyProtocol
 from agentclaw.community.core.bot_management.avatar import validate_avatar_storage
 from agentclaw.community.core.bot_management.bcn_identity import bcn_bot_reference, provider_address_kwargs
+from agentclaw.community.core.bot_management.bcn_engine_capabilities import resolve_bcn_a2a_supported
 from agentclaw.community.core.bot_management.capabilities import (
     is_template_factory_config,
 )
@@ -1762,6 +1770,7 @@ class BotService(BotServiceProtocol):
                     bot_name=resolved_bot_name or bot_id,
                     bot_summary=bot_desc or "",
                     connection_mode=connection_mode,
+                    a2a_supported=resolve_bcn_a2a_supported(resolved_active_engine),
                     avatar_url=outbound_avatar_from_record(
                         bot_record, log_context="[bot_service.create_bot]"
                     ),
@@ -3916,6 +3925,7 @@ class BotService(BotServiceProtocol):
                 "bot_id": bcn_bot_id,
                 "name": final_name or bot_id,
                 "summary": final_summary or "",
+                "a2a_supported": resolve_bcn_a2a_supported(bot.get("active_engine")),
             }
             if request_headers:
                 onboard_kwargs["request_headers"] = request_headers
@@ -3981,6 +3991,7 @@ class BotService(BotServiceProtocol):
         respect_drm: bool = True,
         provider_bot_ref: str | None = None,
         avatar_url: str | None = None,
+        a2a_supported: bool | None = None,
     ) -> None:
         """Register with BCN best effort.
 
@@ -3992,6 +4003,10 @@ class BotService(BotServiceProtocol):
         旧值），``""`` 显式清空远端头像。实际 Backend 调用方必须始终传调用点
         已持有记录的当前投影（``outbound_avatar_from_record``）—— 投影读不
         出来时以 ``None`` 省略，而不是伪造空串。
+
+        ``a2a_supported`` 同为可省略边界参数（``None`` 不发送）。实际调用方
+        必须传 ``resolve_bcn_a2a_supported(active_engine)``，不要在调用点
+        自行比较引擎名。
         """
         if respect_drm and not self._is_claude_code_bcn_register_enabled():
             logger.info(
@@ -4015,6 +4030,8 @@ class BotService(BotServiceProtocol):
                 register_kwargs["connection_mode"] = connection_mode
             if avatar_url is not None:
                 register_kwargs["avatar_url"] = avatar_url
+            if a2a_supported is not None:
+                register_kwargs["a2a_supported"] = a2a_supported
             result = self._bcn_service.register_provider_bot(
                 **register_kwargs,
             )
@@ -4036,7 +4053,8 @@ class BotService(BotServiceProtocol):
                 f"[bot_service._register_bot_to_bcn_as_provider] registered "
                 f"bot_id={bot_id} owner={owner_workno} "
                 f"bot_uuid={bot_uuid} idempotent={idempotent} "
-                f"runtime_token_present={has_token} connection_mode={connection_mode}"
+                f"runtime_token_present={has_token} connection_mode={connection_mode} "
+                f"a2a_supported={a2a_supported}"
             )
 
             try:
@@ -5173,6 +5191,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service.start_bot]"
             ),
@@ -5787,6 +5806,7 @@ class BotService(BotServiceProtocol):
             bot_name=bot.get("bot_name") or bot_id,
             bot_summary=bot.get("bot_desc") or "",
             connection_mode=connection_mode,
+            a2a_supported=resolve_bcn_a2a_supported(active_engine),
             avatar_url=outbound_avatar_from_record(
                 bot, log_context="[bot_service._restart_bot_baas]"
             ),
@@ -6579,11 +6599,30 @@ class BotService(BotServiceProtocol):
                     f"[bot_service.refresh_passport_token] Routing to personal bot: "
                     f"bot_id={bot_id}, user_id={user_id}"
                 )
-                personal_result = self._hot_update_by_device_binding(
-                    bot_id=bot_id, user_id=user_id, token=new_token,
-                    binding_id=bot.get("binding_id"), agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
-                )
+                try:
+                    personal_result = self._hot_update_by_device_binding(
+                        bot_id=bot_id, user_id=user_id, token=new_token,
+                        binding_id=bot.get("binding_id"), agent_code=agent_code,
+                        passport_target=bot,
+                    )
+                except BaasBotNotFoundError:
+                    # The personal bot's BaaS logical Bot is gone; the target
+                    # can never be hot-updated again. Treat it as an inactive
+                    # target instead of failing the whole token refresh.
+                    logger.warning(
+                        f"[bot_service.refresh_passport_token] Personal bot BaaS bot deleted; "
+                        f"skip hot-update: bot_id={bot_id}, user_id={user_id}, "
+                        f"binding_id={bot.get('binding_id')}"
+                    )
+                    personal_result = skipped_passport_target(
+                        bot_id=bot_id, user_id=user_id,
+                        binding_id=bot.get("binding_id"),
+                        bot_status=bot.get("status", "UNKNOWN"),
+                        binding_status="not_checked",
+                        reason="personal baas bot deleted",
+                    )
+                if personal_result.get("skipped"):
+                    return {"token_prefix": token_prefix, **personal_result}
                 devices = personal_result.get("devices", [])
                 bindings = [{
                     "binding_id": personal_result.get("binding_id"),
@@ -6601,6 +6640,11 @@ class BotService(BotServiceProtocol):
                     "bindings": [],
                     "skipped": True,
                     "reason": f"unsupported bot_type: {bot_type}",
+                }
+            if not bindings:
+                return {
+                    "token_prefix": token_prefix, "bindings": [], "skipped": True,
+                    "reason": "all runtime targets are inactive",
                 }
             logger.info(
                 f"[bot_service.refresh_passport_token] Device hot-update succeeded: "
@@ -6639,6 +6683,13 @@ class BotService(BotServiceProtocol):
         3. 构造 AllocatedDevice
         4. 调用热更新接口更新设备 header
         """
+        if passport_target is not None and passport_target.get("status") not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN"),
+                binding_status="not_checked", reason="inactive bot status",
+            )
+
         # ========== 步骤 1: 校验 binding_id 是否存在 ==========
         if not binding_id:
             logger.warning(
@@ -6657,6 +6708,13 @@ class BotService(BotServiceProtocol):
             )
             raise BotServiceError("设备 binding 不存在")
 
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status=passport_target.get("status", "UNKNOWN") if passport_target else "not_applicable",
+                binding_status=binding.status, reason="inactive binding status",
+            )
+
         # ========== 步骤 3: 构造 AllocatedDevice ==========
         device = AllocatedDevice(
             device_id=binding.device_id,
@@ -6665,9 +6723,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 4: 调用热更新接口更新设备 header ==========
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
         try:
             update_result = service.update_device_headers(
                 device=device, agent_pass_token=token, agent_code=agent_code,
+                active_only=True,
             )
         except Exception as error:
             if passport_target and self._passport_device_update_observer:
@@ -6712,7 +6772,8 @@ class BotService(BotServiceProtocol):
 
         Returns:
             成功更新的 binding 列表，每项为
-            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}
+            {"binding_id": int, "type": "draft"|"online"|"verify"|"caller"}。
+            所有已发现目标均非运行态时返回空列表，由公共入口返回 skipped。
 
         Raises:
             BotServiceError: 任一目标失败，或所有目标均不存在时抛出。所有
@@ -6720,6 +6781,7 @@ class BotService(BotServiceProtocol):
         """
         updated_bindings: list[dict] = []
         errors: list[str] = []
+        skipped_targets = 0
 
         # ========== 步骤 1: 更新草稿态 binding（和 personal bot 逻辑一致） ==========
         draft_binding_id = bot.get("binding_id")
@@ -6732,15 +6794,27 @@ class BotService(BotServiceProtocol):
                 draft_result = self._hot_update_by_device_binding(
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=draft_binding_id, agent_code=agent_code,
-                    **({"passport_target": bot} if self._passport_device_update_observer else {}),
+                    passport_target=bot,
                 )
-                devices = draft_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": draft_binding_id,
-                    "type": "draft",
-                    "device_count": draft_result.get("device_count", len(devices)),
-                    "devices": devices,
-                })
+                if draft_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = draft_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": draft_binding_id,
+                        "type": "draft",
+                        "device_count": draft_result.get("device_count", len(devices)),
+                        "devices": devices,
+                    })
+            except BaasBotNotFoundError:
+                # The draft binding's BaaS logical Bot is gone; the target can
+                # never be hot-updated again, so this is a skip, not a failure
+                # that should block the whole token refresh.
+                logger.warning(
+                    f"[_hot_update_service_bot_passport_token] Draft binding BaaS bot deleted; "
+                    f"skip hot-update: bot_id={bot_id}, user_id={user_id}, binding_id={draft_binding_id}"
+                )
+                skipped_targets += 1
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] Draft binding update failed: "
@@ -6799,13 +6873,24 @@ class BotService(BotServiceProtocol):
                     bot_id=bot_id, user_id=user_id, token=token,
                     binding_id=binding_id, agent_code=agent_code,
                 )
-                devices = publish_result.get("devices", [])
-                updated_bindings.append({
-                    "binding_id": binding_id,
-                    "type": binding_key,
-                    "device_count": len(devices),
-                    "devices": devices,
-                })
+                if publish_result.get("skipped"):
+                    skipped_targets += 1
+                else:
+                    devices = publish_result.get("devices", [])
+                    updated_bindings.append({
+                        "binding_id": binding_id,
+                        "type": binding_key,
+                        "device_count": len(devices),
+                        "devices": devices,
+                    })
+            except BaasBotNotFoundError:
+                # Same non-retryable state as the draft branch: the published
+                # binding's BaaS logical Bot is gone.
+                logger.warning(
+                    f"[_hot_update_service_bot_passport_token] {binding_key} binding BaaS bot deleted; "
+                    f"skip hot-update: bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}"
+                )
+                skipped_targets += 1
             except Exception as e:
                 logger.warning(
                     f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
@@ -6861,7 +6946,23 @@ class BotService(BotServiceProtocol):
                     for future in as_completed(future_to_binding):
                         binding = future_to_binding[future]
                         try:
-                            updated_bindings.append(future.result())
+                            caller_result = future.result()
+                            if caller_result.get("skipped"):
+                                skipped_targets += 1
+                            else:
+                                updated_bindings.append(caller_result)
+                        except BaasBotNotFoundError:
+                            # The caller binding's BaaS logical Bot is gone
+                            # (e.g. deleted on the BaaS side while the local
+                            # binding record is still ACTIVE). One permanently
+                            # dead target must not fail the whole refresh or
+                            # the other callers' token rollout.
+                            logger.warning(
+                                f"[_hot_update_service_bot_passport_token] Caller binding BaaS bot deleted; "
+                                f"skip hot-update: bot_id={bot_id}, user_id={user_id}, "
+                                f"binding_id={binding.id}, device_id={binding.device_id}"
+                            )
+                            skipped_targets += 1
                         except Exception as e:
                             logger.warning(
                                 f"[_hot_update_service_bot_passport_token] Caller binding update failed: "
@@ -6887,7 +6988,7 @@ class BotService(BotServiceProtocol):
             error_detail = "; ".join(errors)
             raise BotServiceError(f"部分设备热更新失败: {error_detail}")
 
-        if not updated_bindings:
+        if not updated_bindings and not skipped_targets:
             raise BotServiceError("服务 Bot 没有可用的设备 binding")
 
         logger.info(
@@ -6906,6 +7007,12 @@ class BotService(BotServiceProtocol):
         agent_code: str = "",
     ) -> dict:
         """用 owner Passport token 更新一个 caller BaaS Bot 的 ACTIVE 设备。"""
+        if binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding.id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive caller binding status",
+            )
         service = self._device_service_provider()
         device = AllocatedDevice(
             device_id=binding.device_id,
@@ -6954,6 +7061,12 @@ class BotService(BotServiceProtocol):
         """
         # ========== 步骤 1: 获取 device binding 记录 ==========
         binding = self._bot_publish_provider().get_device_binding_by_id(binding_id)
+        if binding and binding.status not in PASSPORT_RUNTIME_STATUSES:
+            return skipped_passport_target(
+                bot_id=bot_id, user_id=user_id, binding_id=binding_id,
+                bot_status="not_applicable", binding_status=binding.status,
+                reason="inactive publish binding status",
+            )
         if not binding or not binding.device_id:
             logger.warning(
                 f"[_hot_update_by_publish_binding] Binding not found or invalid: "
@@ -6973,7 +7086,11 @@ class BotService(BotServiceProtocol):
         )
 
         # ========== 步骤 3: 调用热更新接口 ==========
-        update_result = service.update_device_headers(device=device, agent_pass_token=token, agent_code=agent_code)
+        # active_only=True 跳过 BaaS 返回的 DESTROYED/FAILED/INACTIVE 历史设备。
+        update_result = service.update_device_headers(
+            device=device, agent_pass_token=token, agent_code=agent_code,
+            active_only=True,
+        )
         devices = update_result if isinstance(update_result, list) else []
         logger.info(
             f"[_hot_update_by_publish_binding] Hot-update succeeded: "

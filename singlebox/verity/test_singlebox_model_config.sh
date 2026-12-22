@@ -17,7 +17,8 @@ assert_eq() {
 }
 
 file_mode() {
-  stat -f '%Lp' "$1" 2>/dev/null || stat -c '%a' "$1"
+  # GNU stat -f prints filesystem data even when the format operand fails.
+  stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1"
 }
 
 setup_env() {
@@ -672,6 +673,17 @@ test_mock_health_requires_exact_response() (
   setup_env
   # shellcheck source=/dev/null
   source "$MODULE"
+
+  # singlebox.sh runs without pipefail, including on hosts with jq 1.6.
+  set +o pipefail
+  curl() { return 7; }
+  if singlebox_mock_model_is_ready; then
+    fail "a refused connection must not be ready"
+  fi
+  curl() { return 0; }
+  if singlebox_mock_model_is_ready; then
+    fail "an empty health response must not be ready"
+  fi
 
   curl() {
     printf '%s\n' '{"status":"ok","service":"singlebox-mock-model"}'

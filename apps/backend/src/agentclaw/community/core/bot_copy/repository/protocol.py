@@ -4,12 +4,19 @@ One protocol; the SQLAlchemy impl in `sqlalchemy_impl.py` runs unchanged on
 prod OceanBase and local SQLite (the same "unified repository" pattern as
 `task_queue`). Bound directly in DI; no `@plugin_impl`.
 
-The repository is a **ledger** only under derive-on-read: `insert` writes a row
-at submission, `get_*` reads it for the derive helper and the FE-facing
+The repository is a **ledger** mostly under derive-on-read: `insert` writes a
+row at submission, `get_*` reads it for the derive helper and the FE-facing
 `copy_state` field, `cas_retry` is the operator-retry throttle, and
 `update_progress_ext` lets Stage B's materialisers record step intermediate
-state. There is no `cas_status` — live status is derived from
-`ac_bot_config_manifest_apply` + `ac_bots.status` by `compute_copy_status`.
+state. There is no general `cas_status` — live status is derived from
+`ac_bot_config_manifest_apply` + `ac_bots.status` by `compute_copy_status` —
+except the convergence write-back `mark_converged`: once derivation has said
+CONVERGED, that terminal fact is persisted so later reads short-circuit on it
+and the bot's later lifecycle (a draft-upgrade PENDING window, restart,
+re-publish) can never resurrect a stale 复制中. It is a plain overwrite, not a
+CAS: derivation can only answer CONVERGED when no apply FAILED, so the write can
+never clobber a FAILED row, and FAILED is intentionally not written at all —
+the FE retry affordance lives on the derived FAILED of a non-terminal row.
 """
 
 from __future__ import annotations
@@ -54,6 +61,15 @@ class BotCopyRepositoryProtocol(Protocol):
         (``last_retry_at IS NULL`` OR ``last_retry_at < now - throttle_seconds``),
         set ``last_retry_at = now`` and ``retries = retries + 1``. Returns whether
         the CAS landed. Guards against operator retry spam and refuses terminal rows.
+        """
+        ...
+
+    def mark_converged(self, *, env: str, operation_id: str) -> None:
+        """Persist the derived convergence: set ``status = CONVERGED``.
+
+        A plain overwrite issued only when ``compute_copy_status`` answered
+        CONVERGED — which no FAILED copy can reach — so it is idempotent and
+        can never clobber a FAILED row. Absent rows simply match nothing.
         """
         ...
 

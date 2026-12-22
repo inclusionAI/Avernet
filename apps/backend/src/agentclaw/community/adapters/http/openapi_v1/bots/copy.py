@@ -586,6 +586,14 @@ def retry_copy(
             status_code=404, detail=f"copy operation for bot {bot_id} not found"
         )
 
+    # The persisted convergence latch is authoritative: a copy that converged
+    # once stays converged even while the bot's later lifecycle (draft-upgrade /
+    # restart / re-publish windows) temporarily drifts ``ac_bots.status`` away
+    # from ACTIVE — without this gate a derived non-CONVERGED answer in such a
+    # window would re-hand-off a full provisioning for an already-converged dst.
+    if row.status == BotCopyStatus.CONVERGED:
+        return RetryResult.TERMINAL
+
     applies = apply_repo.recent(
         env=row.env, entity_id=row.dst_owner_id, bot_id=row.dst_bot_id, limit=10
     )

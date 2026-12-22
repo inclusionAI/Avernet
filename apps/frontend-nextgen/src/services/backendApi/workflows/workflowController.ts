@@ -1,7 +1,7 @@
 /**
  * 工作流菜单 API Controller。
  *
- * 仅服务单聊「+」菜单里的工作流列表与详情，不依赖 HarnessFlow 运行记录模块。
+ * 为单聊「+ → 工作流任务」和 Bot「任务护航 → 流程配置」提供可执行工作流列表。
  * 后端接口由 clawweb 提供：
  * - GET /api/workflows/executable：当前登录人 + 指定 Bot 均可执行的工作流；
  * - GET /api/workflows/{workflowId}：旧详情接口，仅供既有非菜单调用方使用。
@@ -53,6 +53,8 @@ export async function listWorkflows(botOwnerId?: string, botId?: string): Promis
 export interface ListExecutableWorkflowsArgs {
   /** Exact engine identity, always `${botId}:${ownerId}`. */
   botRef: string;
+  /** Configuration also lists grants that have been explicitly disabled for new runs. */
+  purpose?: 'configuration';
   page?: number;
   pageSize?: number;
   q?: string;
@@ -84,7 +86,7 @@ function assertExecutableArguments({ botRef, page, pageSize, q }: ListExecutable
 }
 
 /**
- * Fetch chat-menu workflows. 身份只来自登录 Cookie；必须禁用 HttpClient 的
+ * 获取可执行工作流的一页。登录身份由服务端验证；必须禁用 HttpClient 的
  * user_id 自动注入，避免客户端 query 被误当作人员身份。
  */
 export async function listExecutableWorkflows(args: ListExecutableWorkflowsArgs): Promise<ExecutableWorkflowPage> {
@@ -97,6 +99,7 @@ export async function listExecutableWorkflows(args: ListExecutableWorkflowsArgs)
     signal: args.signal,
     params: {
       botRef: args.botRef,
+      ...(args.purpose === 'configuration' ? { purpose: args.purpose } : {}),
       page: args.page ?? 1,
       pageSize: args.pageSize ?? 50,
       ...(q ? { q } : {}),

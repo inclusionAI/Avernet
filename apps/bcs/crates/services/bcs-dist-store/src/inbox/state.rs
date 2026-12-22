@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 /// advance it with JSON CAS until a decision is durable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct AdmissionRecord {
+    pub expires_at_ms: TimestampMillis,
     pub schema_version: u32,
     pub generation: u64,
     pub request: AdmitRequest,
@@ -41,9 +42,8 @@ pub(super) enum Phase {
     #[serde(alias = "Selected", alias = "Released")]
     Created,
     Registered,
+    #[serde(alias = "ScopeIndexed", alias = "SessionIndexed")]
     SpecReady,
-    ScopeIndexed,
-    SessionIndexed,
     TaskReady,
 }
 
@@ -67,6 +67,7 @@ pub(super) struct ClosedGate {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct Schedule {
+    pub expires_at_ms: TimestampMillis,
     pub schema_version: u32,
     pub generation: u64,
     /// Monotonic checkpoint control revision fences cross-document transitions.
@@ -90,6 +91,7 @@ pub(super) struct Schedule {
 impl Default for Schedule {
     fn default() -> Self {
         Self {
+            expires_at_ms: TimestampMillis(0),
             schema_version: 1,
             generation: 1,
             control_revision: 0,

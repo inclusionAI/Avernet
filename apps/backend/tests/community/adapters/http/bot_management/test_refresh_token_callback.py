@@ -58,7 +58,7 @@ async def test_http_callback_success_contract_is_unchanged():
         return_value={
             "bot_id": "service-bot-1",
             "owner_workno": "owner-1",
-            "token": "fake-owner-passport-token",
+            "token": "tok-test",
         }
     )
     svc = MagicMock()
@@ -81,7 +81,7 @@ async def test_http_callback_partial_failure_keeps_retryable_500_contract():
         return_value={
             "bot_id": "service-bot-1",
             "owner_workno": "owner-1",
-            "token": "fake-owner-passport-token",
+            "token": "tok-test",
         }
     )
     svc = MagicMock()
@@ -121,7 +121,7 @@ async def test_http_callback_unexpected_error_keeps_exception_type_in_message():
         return_value={
             "bot_id": "service-bot-1",
             "owner_workno": "owner-1",
-            "token": "fake-owner-passport-token",
+            "token": "tok-test",
         }
     )
     svc = MagicMock()
@@ -132,3 +132,73 @@ async def test_http_callback_unexpected_error_keeps_exception_type_in_message():
     assert response.success is False
     assert response.error_code == 500
     assert "RuntimeError" in response.message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_factory",
+    [
+        # 502 死设备文案的 BotServiceError 也必须保持 ERROR: BaaS 的 502
+        # DEVICE_CONNECTION_FAILED 覆盖存活沙箱的网络断连, 降级会造成监控盲区。
+        lambda: BotServiceError(
+            "部分设备热更新失败: verify: BaaS 设备 header 更新失败: BaaS API error: 502"
+        ),
+        lambda: BotServiceError("服务 Bot 没有可用的设备 binding"),
+        lambda: _bot_service_error_with_http_cause(500, "INTERNAL_ERROR"),
+        lambda: _bot_service_error_with_http_cause(403, "FORBIDDEN"),
+        lambda: _bot_service_error_with_connect_error(),
+    ],
+)
+async def test_http_callback_bot_service_error_stays_error_with_retryable_500(
+    monkeypatch, error_factory
+):
+    """Every BotServiceError (including dead-device 502 text) logs ERROR, never WARNING."""
+    from agentclaw.community.adapters.http.bot_management import router as router_module
+
+    test_logger = MagicMock()
+    monkeypatch.setattr(router_module, "logger", test_logger)
+    request = MagicMock()
+    request.json = AsyncMock(
+        return_value={
+            "bot_id": "service-bot-1",
+            "owner_workno": "owner-1",
+            "token": "tok-test",
+        }
+    )
+    svc = MagicMock()
+    svc.hot_update_passport_token_to_device.side_effect = error_factory()
+
+    response = await refresh_bot_passport_token(request=request, bot_service=svc)
+
+    # 响应契约原样(可重试 500)。
+    assert response.success is False
+    assert response.error_code == 500
+    assert response.data is None
+    test_logger.warning.assert_not_called()
+    error_calls = [
+        call for call in test_logger.error.call_args_list
+        if call.args and "Bot service error" in str(call.args[0])
+    ]
+    assert len(error_calls) == 1
+
+
+def _bot_service_error_with_http_cause(status_code: int, error_code: str) -> BotServiceError:
+    import httpx
+
+    request = httpx.Request("PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule")
+    response = MagicMock()
+    response.status_code = status_code
+    response.json.return_value = {"detail": {"error_code": error_code}}
+    http_err = httpx.HTTPStatusError(f"{status_code} error", request=request, response=response)
+    err = BotServiceError(f"设备热更新失败: {status_code}")
+    err.__cause__ = http_err
+    return err
+
+
+def _bot_service_error_with_connect_error() -> BotServiceError:
+    import httpx
+
+    err = BotServiceError("设备热更新失败: ConnectError")
+    err.__cause__ = httpx.ConnectError("connection refused")
+    return err
+

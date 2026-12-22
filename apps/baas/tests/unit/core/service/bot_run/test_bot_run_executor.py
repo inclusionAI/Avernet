@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -16,7 +17,9 @@ from secbaas.community.api.bcn import Attachment
 from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotChatContext,
+    BotChatExecutionError,
     BotResponse,
+    BotServiceError,
 )
 from secbaas.community.api.device_manage import ErrorCode, PaasError
 from secbaas.community.api.sse import StreamChunk
@@ -26,6 +29,9 @@ from secbaas.community.core.repository.bot_run_queue import BotRunQueueRecord
 from secbaas.community.core.service.bot_run import BotBindingResolver
 from secbaas.community.core.service.bot_run._bot_run_utils import (
     CALLER_SANDBOX_META_KEY,
+)
+from secbaas.community.core.service.bot_run._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
 )
 from secbaas.community.core.service.bot_run._executor import (
     BotRunRequestExecutor,
@@ -302,7 +308,7 @@ async def test_executor_send_flow():
         _queue_rec(run_id="r1", bot_id="bot-1:ent", session_id="sess-1")
     )
 
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     bot_svc.create_session.assert_not_awaited()
     bot_svc.send_message.assert_awaited_once()
     repo.update_result.assert_called_once()
@@ -490,7 +496,7 @@ async def test_executor_caller_meta_sandbox_builds_caller_binding():
     assert selected.sandbox_id == "sbx-caller-9"
     assert selected.engine_type == "aicoding"
     bot_svc.send_message.assert_awaited_once()
-    repo.update_status.assert_called_once_with("r-caller", "RUNNING")
+    repo.mark_running.assert_called_once_with("r-caller")
 
 
 async def test_executor_timeout_marks_timeout():
@@ -1574,7 +1580,7 @@ async def test_executor_rebuilds_attachments_from_meta():
     assert attachments[1].attachment_id == "att_2"
 
     # Verify repo state updates still called
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     repo.update_result.assert_called_once()
 
 
@@ -1620,7 +1626,7 @@ async def test_executor_handles_missing_attachments_in_meta():
     assert call_kwargs["attachments"] is None
 
     # Verify repo state updates still called normally
-    repo.update_status.assert_called_once_with("r1", "RUNNING")
+    repo.mark_running.assert_called_once_with("r1")
     repo.update_result.assert_called_once()
 
 
@@ -1950,3 +1956,201 @@ async def test_executor_stream_interaction_and_error_chunks_written_inline():
     # 标记 FAILED，不写结果
     repo.update_error.assert_called_once_with("r-int-err", "CONNECTION_ERROR")
     repo.update_result.assert_not_called()
+
+
+# ------------------- 调用方主动中止（BOT_RUN_ABORTED）的日志分级 -------------------
+
+
+def _caller_abort_error() -> BotServiceError:
+    """构造领域边界的引擎 aborted 终态异常。"""
+    return BotChatExecutionError(
+        "Failed to send message: aborted",
+        chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+        aborted=True,
+    )
+
+
+def _engine_error_state_error(message: str) -> BotServiceError:
+    """构造引擎 error 终态（无 chat_error_code）的对外形态：仍须按失败处理。"""
+    return BotChatExecutionError(f"Failed to send message: {message}")
+
+
+@pytest.mark.asyncio
+async def test_executor_stream_exception_preserves_error_code_and_rate_limit():
+    """queued-stream 异常经统一 persist_run_failure 保留 chat_error_code 与 RATE_LIMIT。"""
+    from secbaas.community.api.bot_runtime import BotRateLimitError
+
+    for exc, expected_method, expected_code in [
+        (
+            BotChatExecutionError(
+                "Failed to send message: CHAT_EXECUTION_FAILED",
+                chat_error_code="CHAT_EXECUTION_FAILED",
+            ),
+            "update_error",
+            "CHAT_EXECUTION_FAILED",
+        ),
+        (
+            BotRateLimitError(
+                "too many active sessions",
+                error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+            ),
+            "update_rate_limit",
+            "ACTIVE_SESSION_LIMIT_EXCEEDED",
+        ),
+    ]:
+        repo = MagicMock()
+        repo.mark_running.return_value = True
+        repo.get_by_run_id.return_value = _run(
+            run_id="r-stream-err",
+            bot_id="bot-1",
+            metadata={"stream": "true"},
+            message_long="hi",
+        )
+        chunk_repo = MagicMock()
+        cache = MagicMock()
+        bot_svc = MagicMock()
+
+        async def _raising_stream(*args, _exc=exc, **kwargs):
+            raise _exc
+            yield  # pragma: no cover
+
+        bot_svc.send_message_stream = _raising_stream
+        executor = BotRunRequestExecutor(
+            run_repository=repo,
+            binding_resolver=MagicMock(
+                resolve_binding=AsyncMock(return_value=_binding())
+            ),
+            bot_service_selector=MagicMock(select=MagicMock(return_value=bot_svc)),
+            chunk_repository=chunk_repo,
+            cache_plugin=cache,
+            api_key_repository=_api_key_repo(),
+            eval_session_log=MagicMock(),
+        )
+        await executor.execute(
+            _queue_rec(run_id="r-stream-err", bot_id="bot-1", session_id="s-1")
+        )
+
+        if expected_method == "update_error":
+            repo.update_error.assert_called_once_with(
+                "r-stream-err", "stream execution failed", error_code=expected_code
+            )
+        else:
+            repo.update_rate_limit.assert_called_once_with(
+                run_id="r-stream-err",
+                error="too many active sessions",
+                error_code=expected_code,
+            )
+
+
+def _make_send_executor(
+    repo: MagicMock, send_side_effect: BaseException
+) -> BotRunRequestExecutor:
+    """按 timeout 用例同型构造 BotRunRequestExecutor；给 send_message 装异常。"""
+    plugin = MagicMock()
+    selector = MagicMock()
+    plugin.get_binding = AsyncMock(return_value=_binding_data())
+    bot_svc = MagicMock()
+    bot_svc.create_session = AsyncMock(return_value=MagicMock(session_id="sess-new"))
+    bot_svc.send_message = AsyncMock(side_effect=send_side_effect)
+    selector.select.return_value = bot_svc
+    return BotRunRequestExecutor(
+        repo,
+        BotBindingResolver(plugin),
+        selector,
+        MagicMock(),
+        MagicMock(),
+        _api_key_repo(),
+        MagicMock(),
+    )
+
+
+async def test_executor_caller_abort_logged_info_not_error(caplog):
+    """调用方主动中止是预期结果：ABORTED 终态保留，但不得再以 ERROR 记为失败。"""
+    repo = MagicMock()
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-abort",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat"},
+    )
+    executor = _make_send_executor(repo, _caller_abort_error())
+
+    with caplog.at_level(logging.INFO):
+        await executor.execute(
+            _queue_rec(run_id="r-abort", bot_id="bot-1:ent", session_id="sess-abort")
+        )
+
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+        and "[BotRunExecutor] failed" in record.getMessage()
+    ]
+    assert not error_lines, caplog.text
+    infos = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.INFO
+        and "[BotRunExecutor] run aborted by caller" in record.getMessage()
+    ]
+    assert infos, caplog.text
+    assert "r-abort" in infos[0]
+    repo.update_aborted.assert_called_once_with(
+        "r-abort", "Failed to send message: aborted"
+    )
+    repo.update_error.assert_not_called()
+    repo.update_result.assert_not_called()
+
+
+async def test_executor_error_state_still_logs_error(caplog):
+    """引擎 error 终态（无 ws_error_code）必须保持 ERROR 失败日志与 FAILED 终态。"""
+    repo = MagicMock()
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-err-state",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat"},
+    )
+    err = _engine_error_state_error(
+        "session ended with error state: session_key=sess-err"
+    )
+    executor = _make_send_executor(repo, err)
+
+    with caplog.at_level(logging.INFO):
+        await executor.execute(
+            _queue_rec(run_id="r-err-state", bot_id="bot-1:ent", session_id="sess-err")
+        )
+
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+        and "[BotRunExecutor] failed" in record.getMessage()
+    ]
+    assert error_lines, caplog.text
+    repo.update_error.assert_called_once_with(run_id="r-err-state", error=err.args[0])
+    repo.update_aborted.assert_not_called()
+
+
+async def test_executor_unexpected_failure_still_logs_error(caplog):
+    """非 abort 的普通异常必须保持 ERROR 失败日志与 FAILED 终态（回归锚）。"""
+    repo = MagicMock()
+    repo.get_by_run_id.return_value = _run(
+        run_id="r-boom",
+        bot_id="bot-1:ent",
+        metadata={"request_type": "chat"},
+    )
+    executor = _make_send_executor(repo, RuntimeError("boom"))
+
+    with caplog.at_level(logging.INFO):
+        await executor.execute(
+            _queue_rec(run_id="r-boom", bot_id="bot-1:ent", session_id="sess-boom")
+        )
+
+    error_lines = [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno >= logging.ERROR
+        and "[BotRunExecutor] failed" in record.getMessage()
+    ]
+    assert error_lines, caplog.text
+    repo.update_error.assert_called_once_with(run_id="r-boom", error="boom")
+    repo.update_aborted.assert_not_called()

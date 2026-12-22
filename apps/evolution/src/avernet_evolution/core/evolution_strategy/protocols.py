@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 from avernet_genome.mutation_scope import FrozenMutationScope
@@ -10,7 +11,11 @@ from avernet_evolution.core.evolution_strategy.models import (
     Candidate,
     Completion,
     Operation,
+    RepoMutationScope,
+    RepoPatch,
     RunSummary,
+    SubagentResult,
+    TaskSummary,
     Verdict,
 )
 
@@ -61,6 +66,70 @@ class Models(Protocol):
 class ExperienceQuery(Protocol):
     async def sessions(self, *, days: int, limit: int = 500, revision: str | None = None) -> list[Any]: ...
     async def feedback(self, *, days: int, kinds: list[str] | None = None, limit: int = 500) -> list[Any]: ...
+    async def list_tasks(self, *, ids: list[str] | None = None) -> list[TaskSummary]: ...
+    async def read_file(self, task_key: str, rel_path: str) -> bytes: ...
+    def task_tree(self) -> Path: ...
+
+    def task_dir(self, task_key: str) -> Path: ...
+
+
+class RunStateStore(Protocol):
+    """Cross-run incremental state persisted even when zero candidates are submitted."""
+
+    async def get(self, key: str) -> dict[str, Any] | None: ...
+    async def put(self, key: str, value: dict[str, Any]) -> None: ...
+
+
+class RepoWorkspace(Protocol):
+    """Isolated local checkout of one pinned repository; edits become a validated RepoPatch."""
+
+    name: str
+    base_sha: str
+    root: Path
+
+    async def to_patch(self, *, rationale: str, evidence: tuple[str, ...] = ()) -> RepoPatch: ...
+
+
+class RepoFactory(Protocol):
+    async def list_repos(self) -> dict[str, str]: ...
+    async def checkout(self, name: str, *, key: str) -> RepoWorkspace: ...
+
+
+class SubagentRunner(Protocol):
+    """Launches a fresh, blank-context subagent session isolated per role invocation."""
+
+    async def run(
+        self,
+        *,
+        role: str,
+        prompt: str,
+        workdir: Path | None = None,
+        read_only: bool = True,
+        max_turns: int = 20,
+    ) -> SubagentResult: ...
+
+
+class StrategyStorage(Protocol):
+    async def read(self, key: str, *, offset: int = 0, limit: int | None = None) -> bytes: ...
+    async def write(self, key: str, data: bytes) -> str: ...
+
+
+class StrategySubagents(Protocol):
+    """Explicit Skill/structured calls and legacy local workspace calls."""
+
+    async def run(
+        self,
+        *,
+        prompt: str = "",
+        skill: str | None = None,
+        inputs: dict[str, Any] | None = None,
+        files: dict[str, str] | None = None,
+        workspace: dict[str, Path] | None = None,
+        role: str = "agent",
+        workdir: Path | None = None,
+        read_only: bool = True,
+        max_turns: int = 20,
+    ) -> SubagentResult: ...
 
 
 class AgentRunner(Protocol):
@@ -110,6 +179,7 @@ class StrategyContext(Protocol):
     attempt: int
     granted: list[str]
     mutation_scope: FrozenMutationScope | None
+    repo_mutation_scope: RepoMutationScope | None
 
     parent: GenomeRevisionView
     workspace: WorkspaceFactory
@@ -123,3 +193,7 @@ class StrategyContext(Protocol):
     experience: ExperienceQuery
     agents: AgentRunner
     evaluation: TrainEvaluator
+    state: RunStateStore
+    repos: RepoFactory
+    subagents: StrategySubagents
+    storage: StrategyStorage

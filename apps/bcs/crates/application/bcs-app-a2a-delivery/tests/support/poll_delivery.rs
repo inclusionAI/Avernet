@@ -1,23 +1,23 @@
 use super::*;
 
-pub(super) async fn send(State(agent):State<Arc<Agent>>,headers:HeaderMap,Json(body):Json<Value>)->Response {
-    if matches!(agent.mode,Mode::Anonymous) {assert!(!headers.contains_key("authorization"));}
-    else {assert_eq!(headers["authorization"],"Bearer test-a2a-bearer");}
-    assert_eq!(body["configuration"]["returnImmediately"],true);
+pub(super) fn send(agent: &Agent, headers: &axum::http::HeaderMap, request: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+    assert_eq!(headers["authorization"], "Bearer test-a2a-bearer");
+    let body = serde_json::to_value(request).unwrap();
+    assert_eq!(body["configuration"]["returnImmediately"], true);
     assert!(!headers.contains_key("a2a-extensions"));
     agent.requests.lock().unwrap().push(body);
-    if matches!(agent.mode,Mode::Message) {
-        return Json(json!({"message":{"messageId":"reply","role":"ROLE_AGENT","parts":[{"text":"直接回复"}]}})).into_response();
+    if matches!(agent.mode, Mode::Message) {
+        return Ok(serde_json::from_value(json!({"message":{"messageId":"reply","role":"ROLE_AGENT","parts":[{"text":"直接回复"}]}})).unwrap());
     }
-    let task=json!({"id":"poll-task","contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}});
-    let mut snapshot=task.clone();
-    if matches!(agent.mode,Mode::Complete | Mode::RecoverGet | Mode::Anonymous) {
-        snapshot["status"]["state"]=json!("TASK_STATE_COMPLETED");
-        snapshot["artifacts"]=json!([{"artifactId":"answer","parts":[{"text":"完整回复"}]}]);
+    let task = json!({"id":"poll-task","contextId":"remote-context","status":{"state":"TASK_STATE_WORKING"}});
+    let mut snapshot = task.clone();
+    if matches!(agent.mode, Mode::Complete | Mode::RecoverGet) {
+        snapshot["status"]["state"] = json!("TASK_STATE_COMPLETED");
+        snapshot["artifacts"] = json!([{"artifactId":"answer","parts":[{"text":"完整回复"}]}]);
     }
-    if let Mode::Terminal(state)=agent.mode {snapshot["status"]["state"]=json!(state);}
-    agent.tasks.lock().unwrap().insert("poll-task".into(),snapshot);
-    Json(json!({"task":task})).into_response()
+    if let Mode::Terminal(state) = agent.mode { snapshot["status"]["state"] = json!(state); }
+    agent.tasks.lock().unwrap().insert("poll-task".into(), snapshot);
+    Ok(serde_json::from_value(json!({"task":task})).unwrap())
 }
 fn polling(f:&mut Fixture) {
     let BotDeliveryTarget::A2a {interface,..}=&mut f.target else {panic!("A2A target required")};
@@ -47,18 +47,6 @@ async fn non_streaming_task_queries_and_recovers_without_resubmission() {
         assert_eq!(events.iter().filter(|e|e.state==ChatEventState::Delta).count(),1);
         assert_eq!(events.iter().filter(|e|e.state==ChatEventState::Final).count(),1);
     }
-}
-
-#[tokio::test]
-async fn anonymous_submission_does_not_leak_existing_provider_credential() {
-    let mut f=fixture(Mode::Anonymous).await;polling(&mut f);
-    if let BotDeliveryTarget::A2a {credential_kind,bearer,..}=&mut f.target {
-        *credential_kind=bcs_domain::a2a_auth::ANONYMOUS.into();
-        *bearer=RedactedToken::new("");
-    }
-    assert!(f.transport.deliver(command(&f,"anonymous-poll").await).await.unwrap().delivered);
-    completed(&f,"anonymous-poll").await;
-    assert_eq!(f.agent.requests.lock().unwrap().len(),1);
 }
 
 async fn wait_for_cleanup(f:&Fixture,run:&str) {
@@ -101,13 +89,13 @@ async fn polling_abort_cancels_remote_task_and_does_not_invent_success_on_reject
         let mut f=fixture(mode).await;polling(&mut f);
         f.transport.deliver(command(&f,"poll-abort").await).await.unwrap();
         let result=f.transport.abort(BotAbortDeliveryCommand {command_id:"abort".into(),target:f.target.clone(),
-            run_id:Some("poll-abort".into()),group_id:"group".into(),session_id:"session".into(),timeout_ms:1000,provider_bypass_headers:vec![]}).await;
+            run_id:Some("poll-abort".into()),group_id:String::new(),session_id:"session".into(),timeout_ms:1000,provider_bypass_headers:vec![]}).await;
         if matches!(mode,Mode::CancelDenied) {
             assert!(result.is_err());
-            assert_eq!(f.runs.get("poll-abort").await.unwrap().unwrap().state,A2aRunState::Running);
+            assert_eq!(f.runs.gateway_run("poll-abort").await.unwrap().unwrap().state,A2aRunState::Running);
         } else {
             assert!(result.is_ok());
-            assert_eq!(f.runs.get("poll-abort").await.unwrap().unwrap().state,A2aRunState::Canceled);
+            assert_eq!(f.runs.gateway_run("poll-abort").await.unwrap().unwrap().state,A2aRunState::Canceled);
         }
         assert_eq!(f.agent.cancels.lock().unwrap().as_slice(),["poll-task"]);
         assert_eq!(f.agent.subscriptions.load(Ordering::SeqCst),0);
@@ -123,5 +111,5 @@ async fn polling_does_not_negotiate_optional_tool_observations() {
     }
     f.transport.deliver(command(&f,"poll-no-tools").await).await.unwrap();
     completed(&f,"poll-no-tools").await;
-    assert!(f.runs.get("poll-no-tools").await.unwrap().unwrap().extensions.is_empty());
+    assert_eq!(f.agent.requests.lock().unwrap().len(), 1);
 }

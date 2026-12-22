@@ -34,6 +34,8 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderListItem,
     WorkOrderNotificationDetail,
     WorkOrderNotificationBadgeSummary,
+    WorkOrderNotificationOpenRecord,
+    WorkOrderNotificationOpenedResult,
     WorkOrderNotificationRecord,
     WorkOrderRecord,
     WorkOrderReviewResult,
@@ -419,6 +421,23 @@ def test_review_endpoints_return_explicit_result(
     )
 
 
+@pytest.mark.parametrize("withdrawn", [True, False])
+def test_friend_request_withdrawal_is_applicant_scoped_and_idempotent(
+    client, work_order_service, withdrawn
+):
+    work_order_service.withdraw_friend_request.return_value = withdrawn
+
+    response = client.post(
+        "/openapi/v1/bots/work-orders/friend-requests/request-77/cancel"
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {"withdrawn": withdrawn}
+    work_order_service.withdraw_friend_request.assert_called_once_with(
+        request_id="request-77", actor_id="owner-1"
+    )
+
+
 @pytest.mark.parametrize(
     ("payload", "remark"), [({}, None), ({"review_remark": ""}, "")]
 )
@@ -507,6 +526,55 @@ def test_notification_detail_and_mark_read(client, notification_service):
     )
     notification_service.mark_read.assert_called_once_with(
         notification_id=21, actor_id="owner-1"
+    )
+
+
+def test_notification_open_maps_and_reports_result(client, notification_service):
+    notification = _notification().model_copy(
+        update={"biz_type": WorkOrderBizType.TODO, "biz_id": "todo_1"}
+    )
+    opened = WorkOrderNotificationOpenRecord(
+        id=31,
+        notification_id=21,
+        recipient_user_id="owner-1",
+        source="dingtalk_card",
+        biz_type=WorkOrderBizType.TODO,
+        biz_id="todo_1",
+        first_opened_at=CREATED,
+        last_opened_at=MODIFIED,
+        open_count=2,
+        env="dev",
+        gmt_created=CREATED,
+        gmt_modified=MODIFIED,
+    )
+    notification_service.open_notification.return_value = WorkOrderNotificationOpenedResult(
+        notification=notification.model_copy(
+            update={"is_read": True, "read_at": MODIFIED}
+        ),
+        open=opened,
+    )
+
+    response = client.post(
+        "/openapi/v1/bots/work-order-notifications/21/open",
+        json={"source": "dingtalk_card", "target_id": "todo_1"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "notification_id": 21,
+        "source": "dingtalk_card",
+        "target_id": "todo_1",
+        "first_opened_at": "2026-08-18T01:02:03",
+        "last_opened_at": "2026-08-18T02:03:04",
+        "open_count": 2,
+        "is_read": True,
+        "read_at": "2026-08-18T02:03:04",
+    }
+    notification_service.open_notification.assert_called_once_with(
+        notification_id=21,
+        actor_id="owner-1",
+        source="dingtalk_card",
+        target_id="todo_1",
     )
 
 

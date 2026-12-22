@@ -222,3 +222,24 @@ Relationship request/trace snapshots are scoped using the independent
 `bcs-edge-log-context` crate, not fields in directed application/Core commands.
 The existing friend-connections route scopes verified caller attribution after
 principal verification. Removed friendship routes are not restored.
+
+## Provider-scoped template backfill
+
+`POST /providers/{provider_id}/bots:backfill` is mounted independently of the
+explicit A2A Card-management routes. It accepts only a `bot_ids` list (1–1000
+complete BCS UUIDs) and Provider-admin Bearer credentials. Shared transport
+helpers preserve JSON validation, request identity and the V1 envelope. The
+application authenticates the token and requires its Provider to equal the path
+ID before loading any Bot. A mismatch returns HTTP 403. The former
+`/api/v1/collaboration/a2a/agents/agent-card:backfill` route is not mounted.
+The operation is distinct from URL
+refresh and does not accept an explicit Card or labels. Backfill alone permits
+legacy empty Bot Provider metadata to resolve through an active, same-environment
+Provider binding; this never overrides a nonempty foreign Provider ID.
+
+Results are ordered database outcomes under `data.items`. Partial failures use
+safe per-item codes and do not roll back committed items. No response claims
+Fuse publication/index completion. The application processes one item at a time
+and pauses 500 ms after every ten, including failures and duplicate IDs. See the
+[BCSFuse catalog contract](../../../../docs/bcsfuse-catalog.md#provider-scoped-historical-backfill)
+for the write boundary, template generation and compatibility rules.

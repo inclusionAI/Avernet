@@ -34,6 +34,8 @@ from agentclaw.community.core.repository.capability_desired_state_types import (
 )
 from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneConflictError,
+    SkillSetConflictContext,
+    ConflictingSkillSet,
 )
 from agentclaw.community.core.skill_center.default_members import effective_default_members
 from agentclaw.community.core.repository.implementations.skill_center.skill_mcp_dependencies import skill_mcp_dependency_codes
@@ -500,7 +502,13 @@ class BotSkillSetInstallations:
                 skill.id,
                 skill.skill_uuid,
             )
-            raise SkillSetControlPlaneConflictError("RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET")
+            raise SkillSetControlPlaneConflictError(
+                "RESOURCE_ALREADY_IN_ANOTHER_SKILL_SET",
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "skill", str(skill.id), skill.skill_uuid, skill.name,
+                    (ConflictingSkillSet(fact.id, fact.name),),
+                ),
+            )
         self._require_unique_runtime_names(
             session, bot_id=bot_id, owner_id=owner_id, candidate_ids=default_ids,
             retired_ids=set(retired_ids), engine_type=engine_type,

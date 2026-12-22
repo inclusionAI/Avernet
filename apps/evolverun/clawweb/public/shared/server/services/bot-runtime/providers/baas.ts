@@ -1,7 +1,7 @@
 import { observeBotRuntimeHttp, runtimeHttpOperation, runtimeHttpSucceeded } from '../http-observation.js';
 import { sendEngineMessage } from "../internal/engine-message.js";
 import { runtimeHttpBody } from "../internal/http-body.js";
-import { runtimeResponse } from "../../http-response.js";
+import { readResponseBody, runtimeResponse } from "../../http-response.js";
 import type { ResolvedBaasConfig } from "../../../db.js";
 import type { BotRuntimeProvider, ResolvedShellInput, ResolvedHttpInput, ResolvedMessageInput, ShellResult, MessageReceipt } from "../contracts.js";
 import { BotRuntimeError } from "../errors.js";
@@ -68,6 +68,10 @@ export class BaasRuntimeProvider implements BotRuntimeProvider {
       ? `${input.method} /api/v1/bots/{tenant}/{bot}/invoke-http/{port}${engineOperation.slice(input.method.length + 1)}` : engineOperation;
     const { result } = await observeBotRuntimeHttp({ source: input.target.botType === 'desktop' ? 'baas' : 'agentproxy', operation }, async received => {
       const response = received(await fetch(url, { method: input.method, headers: requestHeaders, body, signal, redirect: 'error' }));
+      if (input.responseType === "text") {
+        const bytes = await readResponseBody(response, 1024 * 1024);
+        return { response, result: { status: response.status, body: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) } };
+      }
       return { response, result: await runtimeResponse(response) };
     }, ({ result }) => runtimeHttpSucceeded(result.status, result.body));
     return result;

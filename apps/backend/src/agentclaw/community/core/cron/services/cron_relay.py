@@ -24,7 +24,7 @@ from injector import inject
 from agentclaw.community.core.runtime_binding.service import RuntimeBindingResolutionService
 
 from agentclaw.community.core.bot_management.services.bot_service import BotService
-from agentclaw.community.core.repository.protocols.bot import TemplateRepository
+from agentclaw.community.core.repository.protocols.bot import BotRepository, TemplateRepository
 from agentclaw.community.core.cron.protocols import (
     BotInfoProvider,
     DeviceConnectionProvider,
@@ -89,6 +89,7 @@ class CronRelayService(
         publish_repo: BotPublishRepositoryProtocol,
         runtime_bindings: RuntimeBindingResolutionService,
         collaborators: CollaboratorService,
+        bot_repository: BotRepository,
     ):
         """Initialise.
 
@@ -113,6 +114,7 @@ class CronRelayService(
         self._publish_repo = publish_repo
         self._runtime_bindings = runtime_bindings
         self._collaborators = collaborators
+        self._bot_repository = bot_repository
         # Cron 批量查询共用限流器，控制同步设备连接准备占用的线程数。
         self._runtime_query_prepare_semaphore = asyncio.Semaphore(
             RUNTIME_QUERY_PREPARE_CONCURRENCY
@@ -175,6 +177,53 @@ class CronRelayService(
             runtime_stage=runtime_stage,
             authenticated_user_id=authenticated_user_id,
         )
+
+    async def list_crons_by_bot_page(
+        self, user_id: str, nick_name: str, bot_page: int, bot_page_size: int,
+        runtime_stage: str | None = None, authenticated_user_id: str | None = None,
+    ) -> dict:
+        """Count static eligible Bots and slice before any runtime work.
+
+        Metadata failures propagate; runtime failures retain the Bot in total.
+        Legacy list_all_crons and its task-count total remain unchanged.
+        """
+        if bot_page < 1 or not 1 <= bot_page_size <= 20:
+            raise CronRelayError("Invalid Bot page", error_code=422)
+        if runtime_stage is not None and runtime_stage not in VALID_RUNTIME_STAGES:
+            raise CronRelayError("Invalid runtime_stage", error_code=422)
+        candidates = self._bot_repository.list_for_bot_pagination(user_id)
+        # Engine-ineligible Bots are not part of the page or its total. Filter
+        # them before the locator guard so an unsupported namesake cannot make
+        # an otherwise valid page fail.
+        bots = [bot for bot in candidates
+                if str(bot.get("active_engine") or "").strip().lower()
+                not in _CRON_UNSUPPORTED_ENGINES]
+        # `bot_id` is not unique in storage. personal/desktop and service Bots
+        # may share the same owner+bot_id, so business type is part of the
+        # existing addressing dimension for the list. Identical triples are
+        # still rejected rather than silently merged.
+        identities = {
+            (bot["owner_id"], bot["bot_id"], str(bot.get("bot_type") or "personal"))
+            for bot in bots
+        }
+        if len(identities) != len(bots):
+            raise CronRelayError("Ambiguous Bot locator", error_code=409)
+        start = (bot_page - 1) * bot_page_size
+        selected = bots[start:start + bot_page_size]
+        if not selected:
+            return {"success": True, "data": [], "total": len(bots), "failed_targets": []}
+        logger.debug(
+            "cron.list.bot_page page=%s page_size=%s selected=%s total=%s",
+            bot_page, bot_page_size, len(selected), len(bots),
+        )
+        result = await self._run_list_all_crons_pipeline(
+            selected,
+            user_id=user_id,
+            bot_id=None,
+            runtime_stage=runtime_stage,
+            authenticated_user_id=authenticated_user_id,
+        )
+        return {**result, "total": len(bots)}
 
     async def list_running_crons(
         self,

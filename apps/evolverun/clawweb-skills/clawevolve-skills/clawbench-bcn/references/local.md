@@ -4,7 +4,7 @@
 
 ```bash
 python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py run --mode local \
-  --bench-dir apps/evolverun/bench-case/bcn-bench-case/task_00_connectivity
+  --bench-dir apps/evolverun/bench-case/bcn-bench-case/local/task_00_connectivity
 ```
 
 - `--check` 只验证 Case/Profile，不读取模型配置或启动服务。
@@ -43,7 +43,7 @@ python3 apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/be
 
 ```bash
 BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
-CASE=apps/evolverun/bench-case/bcn-bench-case/task_03_quote_selection
+CASE=apps/evolverun/bench-case/bcn-bench-case/local/task_03_quote_selection
 python3 "$BENCH" run --mode local --strategy solo --bench-dir "$CASE" --profile-dir "$CASE/profiles-solo"
 python3 "$BENCH" run --mode local --strategy manager-worker --bench-dir "$CASE"
 python3 "$BENCH" run --mode local --strategy peer-to-peer --bench-dir "$CASE"
@@ -60,4 +60,14 @@ Node 请求如遇到本机证书链错误，应配置本机信任的 CA。例如
 
 ### BCS Direct 一对一咨询
 
-仓库根目录下运行 `python3 "$BENCH" run --mode local --strategy a2a --bench-dir apps/evolverun/bench-case/bcn-bench-case/task_05_a2a_connectivity`。基础服务与群策略相同。入口成员可使用 bench_consult 选择成员；本地工具使用调用者的 Bot 身份执行 bcs-cli chat，后续咨询复用服务端签发的会话。被测成员可以读取各自的工作区材料。入口的根 ChatRun 提交最终答复，专家回复单独留证。run.json 中的 consultation_replies_received 记录入口收到的专家答复数，consultation_count 是实际发起次数；普通业务题允许零次。
+Local A2A 复用群策略的基础服务。Runner 将 Case 原题发送给入口成员，并以这次根 ChatRun 的最终答复收卷。每位成员都可使用 `bench_consult(peer, question)`。工具参数列出其他成员的别名、名称和能力摘要，取自 `profiles/bots.json`。Bench 不向 `AGENTS.md` 追加协作要求。
+
+咨询使用调用者自己的 Bot 身份执行 `bcs-cli chat`。同一轮内按发送者和接收者复用直聊会话。回复只返回给调用者。工具同步等待答复，因此正在等待 B 的 A 不能被 B 反向同步调用。跨多名成员形成等待环时，新调用也会被拒绝。所有咨询共用 Case 的超时期限。
+
+```bash
+python3 "$BENCH" run --mode local --strategy a2a --bench-dir apps/evolverun/bench-case/bcn-bench-case/local/task_19_a2a_chain
+```
+
+三人案例要求 lead 联系 broker，broker 联系 issuer，校验值逐级返回。两人直聊可运行 `task_05_a2a_connectivity`。普通案例允许零次咨询。
+
+`run.json` 的 `consultation_count` 统计咨询记录总数，`consultation_replies_received` 统计各调用者日志中已核验的回执数。可在 `evidence/session.json` 的 `consultations` 中逐条核对发送者、接收者、会话和回执。

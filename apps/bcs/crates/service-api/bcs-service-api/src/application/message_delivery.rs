@@ -549,6 +549,8 @@ pub struct CallerDispatchContext {
     pub provider_id: String,
     pub provider_bot_ref: String,
     pub native_credential: Option<super::caller_execution::NativeCallerCredential>,
+    /// Opt-in sender attribution from the original channel message.
+    pub channel_sender_identity: Option<super::message_flow::ChannelSenderIdentity>,
 }
 
 /// Application-owned reconstruction and current access/policy checks. This is

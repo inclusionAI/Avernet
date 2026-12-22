@@ -1,6 +1,6 @@
 """Display-safe catalog metadata and exact batch query models."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -65,6 +65,13 @@ class BotMetadata(BaseModel):
     bot_desc: str = Field(description="Display description; may be empty.")
     engine: str = Field(description="Engine that powers the Bot.")
     bot_type: str = Field(description="Bot kind, such as personal or service.")
+    call_type: Literal["owner", "caller"] = Field(
+        default="owner",
+        description=(
+            "Effective execution identity label: owner executes as the Bot owner; "
+            "caller executes as the user currently calling the Bot."
+        ),
+    )
     status: str = Field(description="Current lifecycle status.")
     online_available: bool | None = Field(
         default=None,

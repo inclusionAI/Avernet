@@ -307,9 +307,10 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
 
         Error channel matches the community transport:
         ``DeviceAdapterEndpointNotFoundError`` for 404,
-        ``DeviceAdapterHTTPStatusError`` for other HTTP errors,
-        ``DeviceAdapterTimeoutError`` for timeouts, and a bare ``ValueError``
-        for any remaining transport failures so the relay maps them uniformly.
+        ``DeviceAdapterTimeoutError`` for timeouts and HTTP 504,
+        ``DeviceAdapterHTTPStatusError`` for other HTTP errors, and a bare
+        ``ValueError`` for any remaining transport failures so the relay maps
+        them uniformly.
         """
         url = f"{adapter_url}{path}"
         headers = dict(conn_info.get("headers") or {})
@@ -332,6 +333,10 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
 
         if resp.status_code == 404:
             raise DeviceAdapterEndpointNotFoundError(resp.text)
+        if resp.status_code == 504:
+            raise DeviceAdapterTimeoutError(
+                f"Adapter returned HTTP 504: {resp.text}"
+            )
         if resp.status_code >= 400:
             raise DeviceAdapterHTTPStatusError(resp.status_code, resp.text)
 
@@ -614,6 +619,10 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
 
         if resp.status_code == 404:
             raise DeviceAdapterEndpointNotFoundError(resp.text)
+        if resp.status_code == 504:
+            raise DeviceAdapterTimeoutError(
+                f"Adapter returned HTTP 504: {resp.text}"
+            )
         if resp.status_code >= 400:
             raise DeviceAdapterHTTPStatusError(resp.status_code, resp.text)
 

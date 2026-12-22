@@ -1,8 +1,9 @@
 /** @jest-environment jsdom */
 /**
  * TrialPublishFileCheckModal 关键路径测试（spec: servicebot-trial-publish-file-check-nextgen）
- *  - 提醒态：partial 行按「已统计 N+ 个文件」口径展示（+ 号承载下界）；无排除配置入口；
- *    「忽略，提交试运行」走 onProceed 且带埋点
+ *  - 提醒态：partial 行按「已统计 N+ 个文件」口径展示（+ 号承载下界）；2026-12-14 接老版
+ *    对齐新增「排除发布文件」主出口（打开 PublishExcludeModal，entity_id 缺失时阻断）、
+ *    排除说明信息框；「忽略，提交试运行」走 onProceed 且带埋点
  *  - 失败态：「忽略，继续提交试运行」仍可提交（预检报错不阻断发布）；第 2 次
  *    失败起出现「重启 Bot」并走 restart 通道
  *  - direct-publish 数量合理确认弹窗：不静默直发，点「确认提交试运行」才提交
@@ -10,6 +11,7 @@
 import { TrialPublishFileCheckModal } from '@/components/BotWorkshop/BotCard/TrialPublishFileCheckModal';
 import type { TrialPreflightOutcome } from '@/services/botWorkshop/trialPublishPreflight';
 import { applyRestartOutcome } from '@/services/botWorkshop/botRestartTracking';
+import { toast } from 'sonner';
 import { botWorkshopService } from '@/services/botWorkshop/botWorkshopService';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
@@ -25,6 +27,21 @@ jest.mock('@/components/ui/Modal', () => {
       react.createElement('div', { 'data-testid': 'modal-content' }, children),
   };
 });
+
+// sonner toast mock（entity_id 缺失阻断用例断言文案）
+jest.mock('sonner', () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
+
+// 排除弹窗 stub：只验证接线（打开条件 / onRulesSaved 重查），内部行为独立测试覆盖
+let publishExcludeProps: { open: boolean; onRulesSaved: () => void } | null = null;
+jest.mock('@/components/BotWorkshop/BotCard/PublishExcludeModal', () => ({
+  PublishExcludeModal: (props: { open: boolean; onRulesSaved: () => void }) => {
+    publishExcludeProps = props;
+    return require('react').createElement('div', {
+      'data-testid': 'exclude-stub',
+      'data-open': String(props.open),
+    });
+  },
+}));
 
 jest.mock('@/services/botWorkshop/botWorkshopService', () => ({
   botWorkshopService: { restart: jest.fn() },
@@ -60,6 +77,12 @@ const BOT = {
   lifecycle: 'draft',
 } as unknown as Parameters<typeof TrialPublishFileCheckModal>[0]['bot'];
 
+/** 带 entity_id（内部 build-ignore 读接口契约必填）的目标 Bot */
+const BOT_WITH_ENTITY = {
+  ...BOT,
+  entityId: 'entity-1',
+} as unknown as Parameters<typeof TrialPublishFileCheckModal>[0]['bot'];
+
 const remindOutcome: TrialPreflightOutcome = {
   kind: 'remind',
   rows: [
@@ -88,6 +111,7 @@ function setup(stateOverride?: MockState) {
 beforeEach(() => {
   jest.clearAllMocks();
   mockHookState = { status: 'idle' };
+  publishExcludeProps = null;
 });
 
 afterEach(cleanup);
@@ -100,10 +124,66 @@ describe('TrialPublishFileCheckModal — 提醒态', () => {
     expect(screen.queryByText(/^300 个文件$/)).not.toBeInTheDocument();
   });
 
-  it('提醒态不出现排除配置入口，且曝光埋点生效', () => {
+  it('提醒态出现「排除发布文件」主出口与排除说明信息框，且曝光埋点生效', () => {
     setup({ status: 'resolved', outcome: remindOutcome });
-    expect(screen.queryByText(/排除/)).not.toBeInTheDocument();
+    expect(screen.getByText('排除发布文件')).toBeInTheDocument();
+    expect(screen.getByText(/草稿中仍会保留/)).toBeInTheDocument();
     expect(Tracert.click).toHaveBeenCalledWith(Points.botWorkshop.publishFileCheckReveal, { bot_id: BOT.id });
+  });
+
+  it('点击「排除发布文件」打开叠层排除弹窗并带埋点；重查接线由 onRulesSaved 驱动', async () => {
+    mockHookState = { status: 'resolved', outcome: remindOutcome };
+    render(
+      <TrialPublishFileCheckModal
+        open
+        bot={BOT_WITH_ENTITY}
+        submitting={false}
+        onProceed={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('排除发布文件'));
+    await act(async () => {});
+    expect(Tracert.click).toHaveBeenCalledWith(Points.botWorkshop.publishFileCheckExclude, { bot_id: BOT.id });
+    expect(publishExcludeProps?.open).toBe(true);
+    // 保存成功回调 → 重查 effective 数量（mockCheck 以 BOT 引用重发）
+    await act(async () => {
+      publishExcludeProps!.onRulesSaved();
+    });
+    expect(mockCheck).toHaveBeenCalledWith(expect.objectContaining({ id: BOT.id }));
+  });
+
+  it('entity_id 缺失时阻断打不开排除弹窗并 toast 提示', async () => {
+    setup({ status: 'resolved', outcome: remindOutcome }); // BOT 无 entityId
+    fireEvent.click(screen.getByText('排除发布文件'));
+    await act(async () => {});
+    expect(toast.error).toHaveBeenCalledWith('Bot 数据缺少 entity_id，请刷新列表后重试。');
+    expect(publishExcludeProps?.open).toBe(false);
+  });
+
+  it('有 entity_id 的 Bot 允许打开排除弹窗', async () => {
+    mockHookState = { status: 'resolved', outcome: remindOutcome };
+    render(
+      <TrialPublishFileCheckModal
+        open
+        bot={BOT_WITH_ENTITY}
+        submitting={false}
+        onProceed={jest.fn()}
+        onClose={jest.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByText('排除发布文件'));
+    await act(async () => {});
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(publishExcludeProps?.open).toBe(true);
+  });
+
+  it('submitting 进行中「排除发布文件」禁用（防重入）', () => {
+    mockHookState = { status: 'resolved', outcome: remindOutcome };
+    render(
+      <TrialPublishFileCheckModal open bot={BOT_WITH_ENTITY} submitting onProceed={jest.fn()} onClose={jest.fn()} />,
+    );
+    expect(screen.getByText('排除发布文件').closest('button')).toBeDisabled();
   });
 
   it('「忽略，提交试运行」触发 onProceed 一次并带忽略埋点', async () => {

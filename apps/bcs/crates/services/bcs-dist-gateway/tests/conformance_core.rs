@@ -13,7 +13,6 @@ use bcs_service_api::port::dist_output::FormattedOutputBody;
 use bcs_test_support::contract::distributed::services::dist_gateway_core_service_contract_tests;
 use common::*;
 use futures::StreamExt;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 
 fn core(p: &Ports) -> DistGatewayCore {
@@ -215,7 +214,7 @@ async fn restore_inlines_a_referenced_snapshot() {
     let c = core(&p);
     assert_eq!(c.restore_task(&scope(), &Tid(TID.into())).await, Err(DistGatewayCoreError::NotFound));
     let mut task = snapshot(TID, TaskStatus::Working, Some(eid(2, 1)), NOW);
-    task.content.snapshot = Payload::Ref(p.blobs.put("snap/b21e", br#"{"format_version":1,"units":[{"source":"n1","artifact_id":"a-1","class":"output","content_format":"json","content":"big"}]}"#));
+    task.content.snapshot = Payload::Ref(p.blobs.put("snap/b21e", br#"{"format_version":1,"units":[{"source":"n1","artifact_id":"a-1","class":"output","completion":"completed","content_format":"json","content":"big"}]}"#));
     p.worker.create(&task).await;
     let cut = c.restore_task(&scope(), &Tid(TID.into())).await.unwrap();
     let Payload::Inline(display) = cut.view.content.snapshot else { panic!("expected inline output"); };
@@ -274,25 +273,7 @@ async fn follow_inlines_referenced_artifact_content() {
     assert_eq!(content["append"], true);
 }
 
-#[tokio::test]
-async fn list_checks_the_session_before_listing() {
-    let p = ports();
-    let c = core(&p);
-    let query = || CoreTaskQuery {
-        sid: Some(Sid(SID.into())),
-        statuses: vec![],
-        after: None,
-        limit: NonZeroU32::new(10).unwrap(),
-    };
-    assert_eq!(c.list_tasks(&scope(), query()).await, Err(DistGatewayCoreError::NotFound));
-    c.admit(&scope(), new_session("in-1", "hello")).await.unwrap();
-    assert_eq!(c.list_tasks(&other_scope(), query()).await, Err(DistGatewayCoreError::ScopeMismatch));
-    let page = c.list_tasks(&scope(), query()).await.unwrap();
-    assert_eq!(page.tasks.len(), 1);
-    assert_eq!(page.tasks[0].tid.0, TID);
-}
-
 fn group_definition() -> bcs_service_api::port::dist_agent::FrozenSessionProposal {
     let s = session_spec(SID, scope());
-    bcs_service_api::port::dist_agent::FrozenSessionProposal { target:s.target,mode_envelope:s.mode_envelope,authorized_agents:s.authorized_agents,limits:s.limits }
+    bcs_service_api::port::dist_agent::FrozenSessionProposal { external_session: None, target:s.target,mode_envelope:s.mode_envelope,authorized_agents:s.authorized_agents,limits:s.limits }
 }

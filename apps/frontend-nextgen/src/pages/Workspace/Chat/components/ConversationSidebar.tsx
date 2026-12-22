@@ -5,6 +5,7 @@
 // 组件只消费 Store 状态与同步 setter / Hook 模型回调,不触达 Service。
 // 快捷入口组件集(HeaderActionButton/CreateBotEntryButton)拆至 ConversationSidebarQuickEntries
 // (2026-11-05 TC-G005 文件体积门禁,与 Section/Items 同款拆分惯例)。
+import { getCapabilities } from '@/capabilities';
 import { Button, Empty, Input } from '@/components/ui';
 import type { Space } from '@/domain/admin/models';
 import type { ConversationBotSection, ConversationBotView } from '@/domain/conversation/types';
@@ -15,7 +16,7 @@ import type { ConversationState } from '@/stores/conversationStoreState';
 import { Points } from '@/tracking/points';
 import { Tracert } from '@/utils/tracert';
 import { Search, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ResizableWorkspaceSidebar } from '../../components/ResizableWorkspaceSidebar';
 import { ConversationCollapsedRail } from './ConversationCollapsedRail';
 import type { ConversationCollapsedRailSection } from './ConversationCollapsedRail';
@@ -81,6 +82,35 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
   const friendRemoval = useFriendBotRemoval({ retryFriend: directory.retryFriend });
   const [search, setSearch] = useState('');
   const keyword = search.trim().toLowerCase();
+  // 搜索打点（perf-rum-ledger-completion，台账"搜索框输入 ≤1s（含防抖）"）：本地同步
+  // 过滤无请求——300ms 静默即一次操作，actionStart/首反馈/终态同帧收口，真实反映毫秒级；
+  // 续击未静默的前轮样本作废（cancelled），空输入不起操作。
+  const searchOpRef = useRef<string | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    },
+    [],
+  );
+  const onSearchInputChange = (value: string) => {
+    setSearch(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    const perf = getCapabilities().perfTelemetry;
+    if (searchOpRef.current) {
+      perf.actionEnd(searchOpRef.current, 'cancelled');
+      searchOpRef.current = null;
+    }
+    if (!value.trim()) return;
+    searchDebounceRef.current = setTimeout(() => {
+      const op = perf.actionStart('search', { dims: { scope: 'conversation_sidebar' } });
+      if (!op) return;
+      searchOpRef.current = op;
+      perf.markFirstFeedback(op);
+      perf.actionEnd(op, 'success');
+      searchOpRef.current = null;
+    }, 300);
+  };
   const isSearching = keyword.length > 0;
   const filteredManaged = filterBots(managedBots, keyword);
   const filteredTeam = filterBots(teamBots, keyword);
@@ -114,7 +144,7 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto bg-muted/20">
+      <div className="app-scrollbar min-h-0 flex-1 overflow-y-auto [--conversation-list-bg:color-mix(in_srgb,hsl(var(--muted))_36%,hsl(var(--background)))] bg-[var(--conversation-list-bg)]">
         <div className="sticky top-0 z-20 bg-muted/20 pt-2 backdrop-blur-sm">
           {/* 搜索框（dmore DOM 实测）：h32 rx8 白底 + 1px #E4E4E7 边框 + #A1A1AA 放大镜 + #B9BEC5 占位/文字 12px。
               pt-2 / pb-2 呼吸（2026-10-22 体验精修）：行间铅线拆除改为留白分组后，
@@ -125,7 +155,7 @@ export function ConversationSidebarContent(props: ConversationSidebarProps) {
               <Input
                 className="h-8 rounded-lg border border-input bg-background pl-8 text-xs text-foreground placeholder:text-content-hint"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => onSearchInputChange(event.target.value)}
                 placeholder="请输入Bot名称"
                 aria-label="搜索 Bot"
               />

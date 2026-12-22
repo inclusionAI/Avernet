@@ -26,8 +26,10 @@ export function createExecutableWorkflowService(deps: {
       const authorization = await dependency(() => deps.target.authorizeTarget({
         userId,
         target: input.target,
+        ...(input.purpose === 'configuration' ? { purpose: input.purpose } : {}),
       }));
-      if (authorization.status !== "authorized") {
+      if (authorization.status !== "authorized" ||
+          (input.purpose === 'configuration' && authorization.configurationVerified !== true)) {
         throw new ExecutableWorkflowError("BOT_ACCESS_DENIED");
       }
 
@@ -35,10 +37,27 @@ export function createExecutableWorkflowService(deps: {
         userId,
         target: input.target,
         accessibleBots: authorization.accessibleBots,
+        ...(input.purpose === "configuration" ? { purpose: input.purpose } : {}),
       }));
       const userIds = new Set(permissionSets.userWorkflowIds);
       const targetIds = new Set(permissionSets.targetWorkflowIds);
       const authorizedIds = new Set([...userIds].filter(workflowId => targetIds.has(workflowId)));
+      if (input.purpose === "configuration") {
+        // Discovery must not advertise a workflow that lacks a configurable binding.
+        if (!Array.isArray(permissionSets.configurationWorkflowIds)) {
+          throw new ExecutableWorkflowError("EXECUTABLE_WORKFLOWS_UNAVAILABLE");
+        }
+        const configurable = new Set(permissionSets.configurationWorkflowIds);
+        for (const workflowId of authorizedIds) {
+          if (!configurable.has(workflowId)) authorizedIds.delete(workflowId);
+        }
+      } else {
+        // Apply the veto after the grant union so inheritance or a wildcard cannot restore it.
+        if (!Array.isArray(permissionSets.disabledTargetWorkflowIds)) {
+          throw new ExecutableWorkflowError("EXECUTABLE_WORKFLOWS_UNAVAILABLE");
+        }
+        for (const workflowId of permissionSets.disabledTargetWorkflowIds) authorizedIds.delete(workflowId);
+      }
       if (authorizedIds.size === 0) {
         return empty(input);
       }

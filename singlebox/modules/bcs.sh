@@ -477,8 +477,7 @@ diagnose_bcs_local_stack_failure() {
             log_error "  ${line}"
         done
         log_error "Solution: prefer an isolated stack: ./singlebox/singlebox.sh --standalone restart all"
-        log_error "  If those bot profiles are disposable, first clean them with: $(singlebox_cmd clean bots)"
-        log_error "  Then rerun: $(singlebox_cmd restart all)"
+        log_error "  Use a separate STANDALONE_OPENCLAW_ROOT for this stack; clean preserves existing bot identities."
         rm -f "$clean_log"
         return 0
     fi
@@ -755,7 +754,10 @@ bcs_setup() {
         return 1
     fi
 
-    build_bcs_panel_asset || return 1
+    # The prebuild owns panel assets; do not race npm/dist writes during setup.
+    if [ -z "${BCS_COVERAGE_PREBUILD_STATUS:-}" ]; then
+        build_bcs_panel_asset || return 1
+    fi
 
     # The coverage stack (--with-bcs-coverage) builds and runs its own
     # LLVM-instrumented bcs/bcs-cli under target/cov-e2e and exports
@@ -776,6 +778,9 @@ bcs_setup() {
 }
 
 bcs_start() {
+    if type -t wait_bcs_coverage_prebuild >/dev/null; then
+        wait_bcs_coverage_prebuild || return 1
+    fi
     resolve_bcs_server_env
 
     # Auth mock defaults (only for local mode without remote auth cookies)
@@ -790,9 +795,9 @@ bcs_start() {
 
 bcs_stop() {
     log_info "Stopping BCS service..."
-    mkdir -p "${LOG_DIR}"
+    mkdir -p "${LOG_DIR}" || return $?
 
-    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS"
+    stop_port_processes_if_owned "${BCS_PORT}" "${PROJECT_ROOT}" "BCS" || return $?
 
     log_info "BCS stopped"
 }
@@ -826,13 +831,17 @@ remove_owned_bcn_plugin_symlink() {
 bcs_clean() {
     log_info "Cleaning BCS local runtime data..."
 
-    bcs_stop
+    bcs_stop || return $?
 
-    local bcs_data="${BCS_DATA_DIR:-${DEP_DIR}/bcs_data}"
-    rm -f "${bcs_data}/bcs.db" "${bcs_data}/bcs.db-shm" "${bcs_data}/bcs.db-wal"
-    rm -rf "${BCS_RUNTIME_CONFIG_DIR}"
-
-    log_info "BCS local runtime data cleaned"
+    # The database (including WAL) holds bot identities. Only remove the
+    # generated files from prepare_bcs_runtime_config, never a whole tree.
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
+        log_error "Refusing to clean unsafe BCS runtime config directory"
+        return 1
+    fi
+    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
+    log_info "BCS generated config cleaned; database and bot identities preserved"
 }
 
 bcs_status() {

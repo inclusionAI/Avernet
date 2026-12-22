@@ -99,6 +99,7 @@ class _ChatPortMixin:
         attachments: list[Any] | None = None,
         token: str | None = None,
         on_ack: ChatAckCallback | None = None,
+        strict_approval_binding: bool = False,
     ) -> AsyncGenerator[EventFrame, None]:
         """Stream chat events from the OpenClaw gateway as EventFrames.
 
@@ -126,7 +127,9 @@ class _ChatPortMixin:
             ack = OpenClawChatAck(response.ok, response.payload or {}, response.error)
             await on_ack(ack)
 
-        ack_options = {"on_ack": forward_ack} if on_ack is not None else {}
+        ack_options: dict[str, Any] = {"on_ack": forward_ack} if on_ack is not None else {}
+        if strict_approval_binding:
+            ack_options["strict_approval_binding"] = True
         upstream = client.chat_stream(
             session_key=session_key,
             message=message,
@@ -196,6 +199,21 @@ class _ChatPortMixin:
                 session_key=session_key,
                 run_id=run_id,
             )
+            if raw.get("success") and (raw.get("payload") or {}).get("aborted"):
+                # Native Gateway merges an orphan trailing user turn into the next
+                # prompt. Close a confirmed cancellation with an assistant audit
+                # entry so the cancelled instruction cannot be queued again.
+                note = await client.send_request(
+                    "chat.inject",
+                    {
+                        "sessionKey": session_key,
+                        "message": "The preceding request was cancelled. Do not resume or repeat its unfinished instructions.",
+                        "label": "Cancellation",
+                    },
+                    timeout=30.0,
+                )
+                if not note.ok:
+                    return _failure_from_response(note, "cancellation transcript closure failed")
             return raw
         except Exception as e:
             log.exception("[chat_abort] RPC failed: %s", e)

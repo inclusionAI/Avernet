@@ -115,10 +115,14 @@ class EngineResourceNotFoundError(EngineRuntimeError):
     """
 
 
+class EngineRestartConflictError(EngineRuntimeError):
+    """The engine refused a restart because connections are still in use."""
+
+
 class EngineUpstreamError(EngineRuntimeError):
     """The device answered, but not with a usable success.
 
-    Covers a non-2xx other than 501, and a 200 whose body carries
+    Covers other non-2xx failures, and a 200 whose body carries
     ``success: false`` — the engine's envelope can report failure inside a
     successful HTTP response, and that must never reach a caller as success.
     """
@@ -136,5 +140,6 @@ __all__ = [
     "EngineResourceNotFoundError",
     "EngineStageNotLiveError",
     "EngineStageReadOnlyError",
+    "EngineRestartConflictError",
     "EngineUpstreamError",
 ]

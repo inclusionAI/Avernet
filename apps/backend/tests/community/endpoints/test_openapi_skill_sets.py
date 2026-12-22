@@ -930,7 +930,7 @@ def list_cli_members_missing_set():
 @_case(
     "PUT", _CLI_MEMBER, "happy",
     ExpectSuccess(status=200, json_contains={"data": {"changed": True}}),
-    path_params=_CLI_PARAMS,
+    path_params=_CLI_PARAMS, seed=_seed,
     extra=(lambda _response, world: _assert_cli_members(world, {_CLI_CODE}),),
 )
 def put_cli_member_happy():

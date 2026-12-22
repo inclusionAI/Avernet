@@ -1,4 +1,5 @@
 import { backendRequest } from '../httpClient';
+import { sessionIdPath, sessionIdParams } from './sessionIdTransport';
 import type { BackendApiEnvelope } from '../types';
 
 /** /openapi/v1/bots/* 单聊网关接口——与 bot-workshop 的 /openapi/v1/bots CRUD 同前缀但语义不同,
@@ -110,23 +111,23 @@ export function createBotSession(
 }
 
 export function getBotSession(botId: string, sessionId: string, params: BotRequestParams) {
-  return backendRequest<BackendApiEnvelope<BotSessionDto>>(`/openapi/v1/bots/${botId}/sessions/${sessionId}`, {
+  return backendRequest<BackendApiEnvelope<BotSessionDto>>(`/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}`, {
     method: 'GET',
-    params: params as unknown as Record<string, unknown>,
+    params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
   });
 }
 
 export function deleteBotSession(botId: string, sessionId: string, params: BotRequestParams) {
-  return backendRequest<BackendApiEnvelope<{ deleted: boolean }>>(`/openapi/v1/bots/${botId}/sessions/${sessionId}`, {
+  return backendRequest<BackendApiEnvelope<{ deleted: boolean }>>(`/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}`, {
     method: 'DELETE',
-    params: params as unknown as Record<string, unknown>,
+    params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
   });
 }
 
 export function deleteBotSessionMessages(botId: string, sessionId: string, params: BotRequestParams) {
   return backendRequest<BackendApiEnvelope<{ deleted: boolean }>>(
-    `/openapi/v1/bots/${botId}/sessions/${sessionId}/messages`,
-    { method: 'DELETE', params: params as unknown as Record<string, unknown> },
+    `/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}/messages`,
+    { method: 'DELETE', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
 }
 
@@ -136,8 +137,8 @@ export function listBotSessionMessages(
   params: BotRequestParams & { page?: number; page_size?: number },
 ) {
   return backendRequest<BackendApiEnvelope<BotMessagePageDto>>(
-    `/openapi/v1/bots/${botId}/sessions/${sessionId}/messages`,
-    { method: 'GET', params: params as unknown as Record<string, unknown> },
+    `/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}/messages`,
+    { method: 'GET', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
 }
 
@@ -154,9 +155,9 @@ export function updateBotSession(
   params: BotRequestParams,
   body: { model?: string; title?: string },
 ) {
-  return backendRequest<BackendApiEnvelope<BotSessionDto>>(`/openapi/v1/bots/${botId}/sessions/${sessionId}`, {
+  return backendRequest<BackendApiEnvelope<BotSessionDto>>(`/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}`, {
     method: 'PATCH',
-    params: params as unknown as Record<string, unknown>,
+    params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown>,
     data: body,
   });
 }
@@ -176,16 +177,16 @@ export interface SessionFavoriteResultDto {
 /** PUT /openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite — 收藏会话。 */
 export function favoriteBotSession(botId: string, sessionId: string, params: BotRequestParams) {
   return backendRequest<BackendApiEnvelope<SessionFavoriteResultDto>>(
-    `/openapi/v1/bots/${botId}/sessions/${sessionId}/favorite`,
-    { method: 'PUT', params: params as unknown as Record<string, unknown> },
+    `/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}/favorite`,
+    { method: 'PUT', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
 }
 
 /** DELETE /openapi/v1/bots/{bot_id}/sessions/{session_id}/favorite — 取消收藏。 */
 export function unfavoriteBotSession(botId: string, sessionId: string, params: BotRequestParams) {
   return backendRequest<BackendApiEnvelope<SessionFavoriteResultDto>>(
-    `/openapi/v1/bots/${botId}/sessions/${sessionId}/favorite`,
-    { method: 'DELETE', params: params as unknown as Record<string, unknown> },
+    `/openapi/v1/bots/${botId}/sessions/${sessionIdPath(sessionId)}/favorite`,
+    { method: 'DELETE', params: sessionIdParams(sessionId, params) as unknown as Record<string, unknown> },
   );
 }
 

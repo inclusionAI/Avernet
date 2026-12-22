@@ -41,7 +41,9 @@ pub enum Reply {
     Stream(mpsc::UnboundedReceiver<Result<RemoteEvent, AgentReadError>>),
     /// Accepted without a stream.
     Accepted,
+    WithTask(RemoteTaskRef),
     Completed(Payload),
+    Message(String, Payload),
     Rejected(&'static str),
     NotSent,
     Unknown,
@@ -65,6 +67,8 @@ pub struct ScriptedAgent {
     pub by_request: Mutex<VecDeque<QueryOutcome>>,
     pub cancels: Mutex<VecDeque<CancelOutcome>>,
     pub subscriptions: Mutex<VecDeque<Result<mpsc::UnboundedReceiver<Result<RemoteEvent, AgentReadError>>, AgentReadError>>>,
+    /// The code every `subscribe` fails with once `subscriptions` is empty.
+    pub subscribe_failure: Mutex<Option<String>>,
     /// When set, the next `start` waits for it before answering.
     start_gate: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
 }
@@ -128,6 +132,10 @@ impl ScriptedAgent {
         self.subscriptions.lock().unwrap().push_back(Ok(rx));
         tx
     }
+    /// Every `subscribe` that has no scripted stream fails with `code`.
+    pub fn fail_subscribe(&self, code: &str) {
+        *self.subscribe_failure.lock().unwrap() = Some(code.to_owned());
+    }
     async fn log(&self, what: String) {
         // What is durable in the dispatch at the moment the agent is called.
         let durable = match &self.store {
@@ -154,7 +162,9 @@ impl ScriptedAgent {
                 remote: remote(),
                 events: None,
             },
-            Some(Reply::Completed(result)) => SendOutcome::Completed { result },
+            Some(Reply::WithTask(remote)) => SendOutcome::Accepted { remote, events: None },
+            Some(Reply::Completed(result)) => SendOutcome::Completed { context_id: None, result },
+            Some(Reply::Message(id, result)) => SendOutcome::Completed { context_id: Some(id), result },
             Some(Reply::Rejected(code)) => SendOutcome::Rejected { code: code.into() },
             Some(Reply::NotSent) => SendOutcome::NotSent { code: "connect_refused".into() },
             Some(Reply::Panic) => panic!("scripted agent client failure"),
@@ -198,7 +208,7 @@ impl DistAgentClientPort for ScriptedAgent {
                 }
                 WriteOutcome::ConditionNotMet => {
                     assert_eq!(store.read_document(&key).await.unwrap().unwrap().value, content);
-                    return SendOutcome::Completed { result: Payload::Inline(json!({"state":"completed"})) };
+                    return SendOutcome::Completed { context_id: None, result: Payload::Inline(json!({"state":"completed"})) };
                 }
             }
         }
@@ -240,7 +250,9 @@ impl DistAgentClientPort for ScriptedAgent {
         match self.subscriptions.lock().unwrap().pop_front() {
             Some(Ok(rx)) => Ok(stream_of(rx)),
             Some(Err(error)) => Err(error),
-            None => Err(AgentReadError { code: "unscripted".into() }),
+            None => Err(AgentReadError {
+                code: self.subscribe_failure.lock().unwrap().clone().unwrap_or_else(|| "unscripted".into()),
+            }),
         }
     }
     async fn cancel(&self, _: &AgentId, remote: &RemoteTaskRef, request_id: RequestId) -> CancelOutcome {
@@ -283,6 +295,7 @@ pub fn found(status: TaskStatus, payload: Value) -> QueryOutcome {
     QueryOutcome::Found {
         remote: remote(),
         status,
+        tool_observations: Vec::new(),
         snapshot: Payload::Inline(payload),
     }
 }
@@ -541,6 +554,7 @@ pub fn kind_name(kind: &AgentEventKind) -> &'static str {
         AgentEventKind::Thinking => "thinking",
         AgentEventKind::Tool => "tool",
         AgentEventKind::Snapshot => "snapshot",
+        AgentEventKind::ContextBound { .. } => "context_bound",
         AgentEventKind::InputRequired { .. } => "input_required",
         AgentEventKind::AuthRequired { .. } => "auth_required",
         AgentEventKind::Final => "final",

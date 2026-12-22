@@ -35,9 +35,10 @@ async fn conformance_worker_output_reader_uses_the_injected_format() {
     dist_task_output_reader_port_contract_tests(&reader, &TaskView {
         scope: scope(), sid: Sid(SID.into()), tid: Tid(TID.into()), content, covered_through: None,
     }, &FormattedOutputEvent {
+        hop: Default::default(), read_at_ms: None,
         id: eid(1, 1), tid: Tid(TID.into()), body: FormattedOutputBody::Artifact {
             content: json!({ "change": {
-                "source": "n1", "artifact_id": "a-1", "class": "output",
+                "source": "n1", "artifact_id": "a-1", "class": "output", "completion": "in_progress",
                 "update": { "op": "upsert", "content": { "kind": "inline", "value": "hello" } }
             } }),
         },

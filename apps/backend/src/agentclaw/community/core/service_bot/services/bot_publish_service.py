@@ -47,7 +47,11 @@ from agentclaw.community.core.task_queue.services.task_queue_service import Task
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
 )
-from agentclaw.community.core.service_bot.types import PublishStage, can_reset_to_draft_from_records
+from agentclaw.community.core.service_bot.types import (
+    PublishStage,
+    can_reset_to_draft_from_records,
+    retreat_stage_for_status,
+)
 from agentclaw.community.plugin_api.passport import PassportPlugin
 from agentclaw.community.utils.avernet_tenant import bind_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
@@ -620,12 +624,21 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
     ) -> Dict[str, Any]:
         binding_id = bot.get("binding_id")
         if not binding_id:
-            raise BotPublishServiceError(
-                f"Personal bot missing binding_id: bot_id={bot_id}"
+            # A released or never-bound personal Bot (recycled/failed) has no
+            # bindable device. This is a deterministic "absent binding" state:
+            # classify it with BotNotFoundError so the router answers with the
+            # 404 envelope (logged as WARNING) instead of a platform 500.
+            raise BotNotFoundError(
+                f"Personal bot missing binding_id: bot_id={bot_id}, "
+                f"status={bot.get('status', 'UNKNOWN')}"
             )
         binding = self.get_device_binding_by_id(binding_id)
         if not binding:
-            raise BotPublishServiceError(f"Binding record not found: binding_id={binding_id}")
+            # Same "no bindable device" state when the row itself is gone;
+            # distinct from data-integrity faults below which stay 500.
+            raise BotNotFoundError(
+                f"Binding record not found: binding_id={binding_id}"
+            )
 
         device_provider = getattr(binding, "device_provider", "")
         if device_provider == "baas" or device_provider == "teclaw":
@@ -679,7 +692,7 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
             env=self._env,
         )
         if not publish_record:
-            raise BotPublishServiceError(
+            raise PublishNotFoundError(
                 f"No {target_status} publish found for service bot: bot_id={bot_id}, owner_id={owner_id}"
             )
         return publish_record
@@ -1360,10 +1373,23 @@ class BotPublishService(PublishDraftRestoreMixin, PublishRollbackMixin):
                 publish_record, publish_id, result, operator_id=operator_id
             )
 
-        # Step 4: 如果是 VALIDATING 状态，将发布单置为草稿 (#197 CAS-guarded)
+        # Step 4: 如果是 VALIDATING 状态，将发布单置为草稿 (#197 CAS-guarded)。
+        # 走 status+ext 写入只清 ext["publish"]/ext["restart"] 中对应 stage
+        # (VALIDATING → verify)的引用 —— 否则下次推进到预发,BUILDING/BUILT
+        # 窗口期进度查询会探测到上一轮 BaaS 发布 id;另一 stage 的数据与
+        # binding 保留(Step 5 复用 verify 运行时设备)。
         if current_status == PublishStatus.VALIDATING:
-            self._repo.update_status(
-                publish_id, PublishStatus.DRAFT, PublishStatus.VALIDATING
+            expected_ext = copy.deepcopy(publish_record.ext)
+            ext = copy.deepcopy(publish_record.ext or {})
+            purge_stage = retreat_stage_for_status(PublishStatus.VALIDATING.value)
+            ext.get("publish", {}).pop(purge_stage, None)
+            ext.get("restart", {}).pop(purge_stage, None)
+            self.update_publish_status_with_ext(
+                publish_id=publish_id,
+                target_status=PublishStatus.DRAFT.value,
+                ext=ext,
+                source_status=PublishStatus.VALIDATING.value,
+                expected_ext=expected_ext,
             )
             logger.info(
                 f"[offline_publish] Publish status updated to draft: publish_id={publish_id}"

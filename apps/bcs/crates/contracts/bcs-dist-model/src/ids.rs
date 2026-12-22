@@ -204,7 +204,7 @@ pub struct BlobRef {
     pub digest: Digest,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]
 pub enum Payload {
     Inline(serde_json::Value),

@@ -14,6 +14,8 @@ export interface BotEditorSkill {
   isRecommended?: boolean;
   /** 标签 chips（SkillCenter tagList；其余来源缺省为空数组不展示） */
   tags?: string[];
+  /** 市场图标 URL（SkillCenter iconUrl；其余来源缺省回退占位图标） */
+  iconUrl?: string;
 }
 
 export interface BotEditorMcp {
@@ -22,6 +24,10 @@ export interface BotEditorMcp {
   description?: string;
   active: boolean;
   source?: 'market' | 'workshop';
+  /** 市场图标 URL（缺省回退占位图标） */
+  icon?: string;
+  /** 标签 chips（缺省空数组不展示） */
+  tags?: string[];
 }
 
 export interface BotEditorCli {
@@ -29,6 +35,7 @@ export interface BotEditorCli {
   name: string;
   command?: string;
   description?: string;
+  version?: string;
 }
 
 export type BotCliDeliveryStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled';
@@ -98,10 +105,50 @@ export interface ServicePublication {
     startedAt?: string;
     /** 部署失败完成时间（失败详情展示用；后端可为空） */
     finishedAt?: string;
+    /** 部署级失败结构化信息（2026-12-15）：失败实例明细逐台 code+message 由此渲染 */
+    failure?: {
+      code?: string;
+      message?: string;
+      devices?: {
+        /** 与 BaaS device uuid 同源（progress 的 device_uuid 一致），容器实例名可解析 */
+        instanceId?: string;
+        code?: string;
+        message?: string;
+      }[];
+    };
   };
   approval?: { required: boolean; status?: string; approvalId?: string; approvalUrl?: string };
   createdAt: string;
   updatedAt: string;
+}
+
+// --- Service Bot 发布失败设备级重试（service-bot-retry-failed-devices）---
+/** 设备级重试的受理语义：200 受理 / 409 受理后协调异常（受理已发生，勿当"未执行"）/ 409 服务端拒绝。 */
+export type DeviceRetryOutcome = 'accepted' | 'coordination-failed' | 'refused';
+export interface DeviceRetryAccepted {
+  recordId?: number;
+  deviceUuid?: string;
+  /** 受理后累计手动重试次数（每设备预算口径，非本次增量） */
+  publishManualRetryCount?: number;
+}
+export interface DeviceRetrySkipped {
+  recordId?: number;
+  deviceUuid?: string;
+  errorCode?: string;
+  message?: string;
+}
+export interface DeviceRetryFailedResult {
+  outcome: DeviceRetryOutcome;
+  publicationId: number;
+  /** 下游 BaaS 工作流 ID，仅诊断展示用；业务寻址一律用 publicationId */
+  baasPublishId?: number | string;
+  requested?: number;
+  acceptedCount: number;
+  skippedCount: number;
+  maxManualRetries?: number;
+  coordinationStatus?: string;
+  accepted: DeviceRetryAccepted[];
+  skipped: DeviceRetrySkipped[];
 }
 
 // --- BaaS batched publish progress (read-only detail view) ---
@@ -207,6 +254,9 @@ export interface BotEditorRoutineInput {
   timeoutSecs: number;
 }
 export interface BotEditorModel {
+  upstream_provider_id?: string;
+  upstream_provider_name?: string;
+  model_provider?: string;
   runtime?: string;
   engine?: string[];
   id: string;

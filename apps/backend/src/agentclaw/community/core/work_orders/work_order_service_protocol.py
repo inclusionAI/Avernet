@@ -16,6 +16,9 @@ if TYPE_CHECKING:
         WorkOrderListItem,
         WorkOrderNotificationDetail,
         WorkOrderNotificationBadgeSummary,
+        WorkOrderNotificationLink,
+        WorkOrderNotificationOpenedResult,
+        WorkOrderNotificationOpenSource,
         WorkOrderNotificationRecord,
         WorkOrderQueryType,
         WorkOrderRecord,
@@ -89,6 +92,11 @@ class WorkOrderServiceProtocol(Protocol):
         local finalization failed; reconcile before retrying. Bot post-commit
         synchronization is best-effort and cannot undo the committed decision.
         """
+        ...
+
+    @abstractmethod
+    def withdraw_friend_request(self, *, request_id: str, actor_id: str) -> bool:
+        """Idempotently close the caller's pending friend-request work order."""
         ...
 
     @abstractmethod
@@ -171,15 +179,35 @@ class WorkOrderNotificationServiceProtocol(Protocol):
     ) -> WorkOrderNotificationDetail: ...
 
     @abstractmethod
+    def get_todo_notification(
+        self, *, notification_id: int, actor_id: str
+    ) -> WorkOrderNotificationDetail: ...
+
+    @abstractmethod
     def unread_count(self, *, actor_id: str) -> int: ...
 
     @abstractmethod
     def badge_summary(self, *, actor_id: str) -> WorkOrderNotificationBadgeSummary: ...
 
     @abstractmethod
+    def list_notification_links(
+        self, *, actor_id: str, biz_type: str, biz_id: str
+    ) -> list[WorkOrderNotificationLink]: ...
+
+    @abstractmethod
     def mark_read(
         self, *, notification_id: int, actor_id: str
     ) -> WorkOrderNotificationRecord: ...
+
+    @abstractmethod
+    def open_notification(
+        self,
+        *,
+        notification_id: int,
+        actor_id: str,
+        source: WorkOrderNotificationOpenSource,
+        target_id: str,
+    ) -> WorkOrderNotificationOpenedResult: ...
 
     @abstractmethod
     def mark_all_read(self, *, actor_id: str) -> int: ...

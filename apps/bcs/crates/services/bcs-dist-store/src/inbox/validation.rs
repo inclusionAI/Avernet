@@ -9,7 +9,7 @@ impl StoreInboxProducer {
         &self,
         r: &mut AdmitRequest,
         connector: Option<&ConnectorEventIdentity>,
-    ) -> Result<(), StoreError> {
+    ) -> Result<TimestampMillis, StoreError> {
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
         let i = &r.input;
@@ -41,6 +41,9 @@ impl StoreInboxProducer {
                 return Err(invalid("dispatch_task_mismatch"));
             }
             if connector.is_none() {
+                if matches!(event.kind, AgentEventKind::ContextBound { .. }) {
+                    return Err(invalid("context_requires_connector_admission"));
+                }
                 let remote = event
                     .remote_event_id
                     .as_ref()
@@ -80,11 +83,23 @@ impl StoreInboxProducer {
             .ok_or_else(|| StoreError::NotApplied {
                 code: "session_not_found".into(),
             })?;
-        if spec.scope != r.scope {
+        if spec.scope != r.scope || !spec.valid_binding() {
             return Err(invalid("frozen_spec_conflict"));
         }
+        if spec.expires_at_ms.0 != 0 {
+            if spec.mode_envelope.mode != CollaborationMode::DirectA2a || spec.expires_at_ms <= spec.created_at {
+                return Err(invalid("session_expiry"));
+            }
+            if crate::expiry::elapsed(spec.expires_at_ms, self.inner.clock.now()) {
+                return Err(StoreError::NotApplied { code: "session_not_found".into() });
+            }
+            if self.inner.documents.fixed_expiry().is_none() || self.inner.stream.fixed_expiry().is_none() {
+                return Err(invalid("fixed_expiry_required"));
+            }
+        }
+        let expires_at_ms = spec.expires_at_ms;
         if let (Some(stored), Some(proposed)) = (&stored, &r.create_session)
-            && stored.target != proposed.target
+            && !stored.same_binding(proposed)
         {
             return Err(invalid("frozen_spec_conflict"));
         }
@@ -149,13 +164,14 @@ impl StoreInboxProducer {
         }
         encoded_size(r, self.inner.config.max_input_bytes)
             .map_err(|_| invalid("input_byte_budget"))?;
-        Ok(())
+        Ok(expires_at_ms)
     }
 }
 pub(super) fn critical(kind: &AgentEventKind) -> bool {
     matches!(
         kind,
         AgentEventKind::InputRequired { .. }
+            | AgentEventKind::ContextBound { .. }
             | AgentEventKind::AuthRequired { .. }
             | AgentEventKind::Final
             | AgentEventKind::Error
@@ -172,6 +188,16 @@ pub(super) fn request_digest(
             return Err(invalid("connector_input_body"));
         };
         let key = match (&event.kind, id.round) {
+            (AgentEventKind::ContextBound { context_id }, None)
+                if valid_context_id(context_id)
+                    && id.state.is_empty()
+                    && event.remote_event_id.is_none()
+                    && event.holder_epoch.0 > 0
+                    && event.seq.0 > 0
+                    && matches!(event.payload, Payload::Inline(serde_json::Value::Null)) =>
+            {
+                KeyEvent::ContextBound
+            }
             (AgentEventKind::Final, None) => KeyEvent::Final,
             (AgentEventKind::Error, None) => KeyEvent::Error,
             (AgentEventKind::InputRequired { interaction }, Some(n))
@@ -198,7 +224,11 @@ pub(super) fn request_digest(
         {
             return Err(invalid("connector_event_state"));
         }
-        return Ok(connector::key_digest(&event.did, key, &id.state));
+        let value = match &event.kind {
+            AgentEventKind::ContextBound { context_id } => context_id,
+            _ => &id.state,
+        };
+        return Ok(connector::key_digest(&event.did, key, value));
     }
     let mut identity = encode_json(r)?;
     // Derived exclusively from the frozen receipt and immutable Session limits.
@@ -206,10 +236,11 @@ pub(super) fn request_digest(
     if let Some(task) = identity.get_mut("create_task").and_then(|v| v.as_object_mut()) {
         task.remove("deadline");
     }
-    identity["input"]
+    let input = identity["input"]
         .as_object_mut()
-        .ok_or_else(|| invalid("request_encoding"))?
-        .remove("business_digest");
+        .ok_or_else(|| invalid("request_encoding"))?;
+    input.remove("business_digest");
+    input.remove("hop");
     if let InputBody::Agent { .. } = r.input.body {
         let event = identity["input"]["body"]["event"]
             .as_object_mut()

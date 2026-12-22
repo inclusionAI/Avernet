@@ -5,6 +5,91 @@ enumeration over `DocumentCas`, `Stream` and `ZSet`. The admission authority is
 one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
 `inbox:<sid>` remain separate Session-local documents/streams.
 
+The [hop metadata](../../../../contracts/bcs-dist-model/src/hop.rs) in the
+original admission survives repair, including a retry with a different trace.
+Intermediate callbacks freeze their own hop before the first append. Repeated
+attempts send the same fields. The Inbox major is a generation and the minor
+can advance on collision. Neither supplies the message creation time.
+
+## Direct A2A session lifetime
+
+The host can set `WorkerTaskAdmission::with_direct_a2a_session_ttl(seconds)`
+when building Gateway. Only new Direct A2A sessions use this setting.
+The required `SessionSpec.expires_at_ms` is `0` for permanent storage by
+default. Positive seconds freeze `created_at + seconds * 1000` in Unix
+milliseconds. The selected admission record carries this deadline even if
+the creator stops before publishing the spec. Matching retries use the
+original record. New tasks must have their entire frozen task timeout left.
+Reading, continuing, cancelling, settling and taking over never extend the deadline.
+
+The [key layout](../layout.rs) retains the `bcn:v1` prefix. The table covers
+the primary runtime paths, including helper writes during recovery.
+
+| Key family | Roles and operations | Lifetime |
+| --- | --- | --- |
+| [`external-session`](#external-session-directory) | Gateway reserves a caller-provided context before Cell routing. | Session |
+| `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
+| `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
+| `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
+| `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
+| `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
+| `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
+| `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |
+| `member` per instance, `members` per role | Worker and Connector maintain membership. | 30-day lease retention per instance, persistent index with member cleanup |
+| `active`, `sched`, `held` | Inbox writers publish discovery. Worker scans discovery and supervision. Connector maintains held calls. | Persistent indexes, expire individual members during scans |
+| `wake`, `cmd` | Inbox writers notify Workers. Worker notifies Connectors. | Existing length limits |
+
+`active` stores JSON `(sid, activation, expires_at_ms)`, `sched` uses
+`generation/expires_at_ms/did`, and `held` uses `expires_at_ms/did`.
+An existing bounded scan removes expired members by exact value. Cleanup
+can lag until the next visit. A future scan horizon never advances the
+expiry clock. Connector removes at most 128 expired members per write during
+partition recovery. A failed cleanup leaves the live results available.
+Immutable SQL Result and Blob storage keeps its own lifecycle. The
+[archive tests](../../tests/archive.rs) compare SQL counts with permanent
+and expiring checkpoints.
+
+Session keys use [fixed expiry](../../../../plugin-api/bcs-store-api/README.md#fixed-expiry).
+The Worker shares the acquired spec with the processor. Composed stores
+share a bounded deadline cache and can reload the spec on a cold access.
+Use `CoordinationStore::require_session_spec()` in a session-backed host.
+Connector uses the frozen dispatch deadline for `held` membership.
+No SQL lookup or background expiry scan is required.
+
+At expiry, execution, recovery, replay and deduplication may all become
+unavailable. Use a fresh `messageId` for a new session. Reusing the first
+message can yield the same identifiers and has no success guarantee.
+Upgrade Gateway, Worker, Connector and providers together in a clean namespace.
+This layout has no old-record reader or migration, even with expiry disabled.
+The [Direct chain tests](../../../bcs-dist-worker/tests/direct_a2a_chain.rs)
+exercise admission, streaming, continuation, cancellation, expiry and index cleanup.
+
+### External session directory
+
+Gateways supporting caller-provided contexts share one authoritative
+[`ExternalSessionDirectoryPort`](../../../../service-api/bcs-service-api/src/port/external_session.rs)
+across all Cells in a deployment. Configure the [provider](../external_session.rs)
+with the deployment namespace and a common `DocumentCas` store. Independent
+replicas accepting writes without a common create-if-absent decision can fork
+the binding. The [router](../../../../application/bcs-app-dist-gateway/src/external.rs)
+authorizes the target before lookup or claim.
+
+The key is `bcn:v1:directory:<namespace>:external-session:<digest>`. The digest
+uses length-prefixed target kind, target ID and the exact external context ID.
+The value binds these fields to the tenant, principal, internal SID, creation
+time and fixed expiry. A different caller cannot read or replace it. The
+first creation fixes the SID and lifetime even if admission is interrupted.
+Configure the router with the same Direct A2A TTL as admission. A positive
+deadline uses `FixedExpiryStorePlugin::create_until`. Zero keeps the reservation permanently.
+
+A lookup reads one document. A claim attempts one conditional create, followed
+by one read if the key exists or the write outcome is uncertain. Each operation
+has a 500 ms timeout. An inconclusive read fails the request. A retry uses
+the same target and external context. No scan or SQL query is involved.
+`StoreExternalSessionDirectory::stats()` counts successful lookups and rejected
+conditional creates across clones. The [provider tests](../../tests/external_session.rs)
+cover these counts, races, timeout recovery, scope isolation and expiry.
+
 ## Admission state machine
 
 1. Validate the authenticated scope, session/task identity, request digest and
@@ -14,7 +99,9 @@ one document for each `(scope, input_id)`; `schedule:<sid>`, `ckpt:<sid>` and
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
-   session spec and task/index records with create-once semantics.
+   session spec and task document with create-once semantics. `SpecReady`
+   proceeds directly to task creation. Older `ScopeIndexed` and `SessionIndexed`
+   records resume at the same step without accessing either task index.
 4. Record an append attempt by CAS, append with an explicit StreamID, then
    record the confirmed position by CAS. Only the selected position can be
    delivered. The v1 JSON
@@ -55,6 +142,11 @@ background completion. No later accepted input may depend on that retry:
   release a closed-generation Start; capacity pressure is never proof of completion.
 
 Neither path scans other Sessions or requires a shard journal.
+
+The current layout uses `admission(scope, input_id)` for retries. The old
+`admit`, journal root, intent and scan helpers and the `canonical_admission`
+alias have been removed. Membership uses the [instance lease](../coordination/README.md)
+instead of the old heartbeat copies. No historical keys are deleted on startup.
 
 ### Explicit Inbox IDs
 
@@ -100,8 +192,13 @@ Connector key reports use the same admission record and activation path. The Sto
 gets scope from the existing SessionSpec and checks the stable event identity
 (dispatch, event kind and question round). The first accepted payload wins: a
 new holder can observe different bytes for the same remote outcome. A different
-terminal state for that identity conflicts. Gateway requests retain their normal
-content digest.
+terminal state for that identity conflicts. A `ContextBound` event is a
+Connector-only key input with no round, no remote event ID and a null payload.
+Its ID depends on the dispatch and kind. The digest additionally includes
+the validated context, so a different assignment conflicts. An initial binding
+costs one key admission. A new holder repeats it from the
+[durable dispatch](../dispatch/README.md) before forwarding results.
+Gateway requests retain their normal content digest.
 
 ## Scheduling and consumption
 
@@ -129,7 +226,7 @@ replace replay verification on actual acquisition. Older schedules without the
 optional witness take the conservative recovery path. No new index or write
 is required for the witness.
 
-Active members encode `(sid, activation)` as JSON, with the captured due time as
+Active members encode `(sid, activation, expires_at_ms)` as JSON, with the captured due time as
 score and insert-only publication. Late writes never update a newer revision's
 score. The schedule's monotonic `retire_before` watermark advances only after a
 replacement is confirmed, or atomically with a valid idle settlement. Deletion

@@ -5,12 +5,16 @@ mod rig;
 
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::{DistConnectorCoreService, Report, ReportCursor};
+use bcs_service_api::port::dist_agent::{AgentReadError, QueryOutcome};
 use bcs_service_api::port::repo::distributed::dispatch::*;
 use bcs_service_api::port::repo::distributed::inbox::InboxProducerPort;
 use bcs_service_api::port::repo::distributed::ownership::Liveness;
 use rig::*;
 use serde_json::json;
 use std::sync::Arc;
+
+/// The agent's typed "no such task" answer, as the agent client reports it.
+const TASK_NOT_FOUND: &str = AgentReadError::TASK_NOT_FOUND;
 
 /// A former holder (conn-01) takes the call to `phase` and then dies.
 async fn former_holder(rig: &Rig, spec: DispatchSpec, phase: DispatchPhase) -> Box<dyn HeldDispatchPort> {
@@ -158,7 +162,7 @@ async fn a_crash_between_final_and_finish_is_completed_by_the_next_holder() {
         doc
     })
     .unwrap();
-    let mut cursor = ReportCursor { holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
+    let mut cursor = ReportCursor { enqueued_at_ms: 3000, holder_epoch: HolderEpoch(1), last_seq: InputSeq(7) };
     let Report::Key(first) = rules.report(&view, &mut cursor, AgentEventKind::Final, Some("evt-9".into()), Payload::Inline(json!({"state": "completed"}))) else {
         panic!("final is a key event");
     };
@@ -206,6 +210,129 @@ async fn a_takeover_of_an_accepted_call_reattaches_and_restarts_seq_at_one() {
         "the new holder generation reports from seq 1"
     );
     assert_eq!(rig.agent.count("start"), 0);
+}
+
+/// Takes over an accepted call whose agent answers the task read with
+/// `task` and every subscribe with the error `subscribe`.
+async fn takeover_of_an_accepted_call(task: QueryOutcome, subscribe: &str) -> (Rig, Running) {
+    let mut rig = Rig::new().await;
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+    dead_holders(&mut rig);
+    rig.agent.on_task(task);
+    rig.agent.fail_subscribe(subscribe);
+    rig.worker.notify().await;
+    let running = rig.start();
+    (rig, running)
+}
+
+async fn assert_failed_as_gone(rig: &Rig, running: &Running) {
+    until("the call ends", || async { rig.phase().await == "ended" }).await;
+    let doc = rig.doc().await;
+    assert_eq!(doc["execution"]["outcome"], "failed");
+    assert_eq!(doc["connector"]["finish_evidence"], "remote_task_not_found");
+    assert_eq!(rig.kinds().await, vec!["error"], "the Worker is told once");
+    assert_eq!(
+        rig.inbox_events().await[0].1.payload,
+        Payload::Inline(json!({"state": "failed", "code": "remote_task_not_found"}))
+    );
+    until("the actor is released", || async { running.active().await == 0 }).await;
+    assert_eq!(running.pending_effects().await, 0);
+}
+
+#[tokio::test]
+async fn a_takeover_of_a_call_whose_remote_task_is_gone_fails_it_without_subscribing() {
+    // The agent lost the task (it kept it in memory, or dropped it when the
+    // stream broke): the read says so definitely.
+    let (rig, running) = takeover_of_an_accepted_call(QueryOutcome::NotFound, TASK_NOT_FOUND).await;
+    assert_failed_as_gone(&rig, &running).await;
+    settle().await;
+    assert_eq!(rig.agent.count("query_task"), 1, "a definite answer is not asked for again");
+    assert_eq!(rig.agent.count("subscribe"), 0, "a task that is gone is not subscribed to");
+}
+
+#[tokio::test]
+async fn a_subscribe_that_says_the_task_is_gone_fails_a_call_that_cannot_be_read() {
+    // No task read does not mean no task: the subscribe is still tried, and
+    // its own definite answer ends the call.
+    let (rig, running) = takeover_of_an_accepted_call(QueryOutcome::Unsupported, TASK_NOT_FOUND).await;
+    assert_failed_as_gone(&rig, &running).await;
+    settle().await;
+    assert_eq!(rig.agent.count("subscribe"), 1, "a definite answer is not asked for again");
+}
+
+#[tokio::test]
+async fn an_unreadable_task_is_still_subscribed_to() {
+    let mut rig = Rig::new().await;
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+    dead_holders(&mut rig);
+    rig.agent.on_task(QueryOutcome::Unsupported);
+    let events = rig.agent.subscribe_stream();
+    rig.worker.notify().await;
+    let _running = rig.start();
+    until("subscribed", || async { rig.agent.count("subscribe") == 1 }).await;
+    events.send(final_event()).unwrap();
+    until("the call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
+    assert_eq!(rig.kinds().await, vec!["final"]);
+}
+
+#[tokio::test]
+async fn an_unavailable_agent_is_asked_again_until_it_answers() {
+    for (task, subscribe) in [
+        (QueryOutcome::Unavailable { code: "transport".into() }, "transport"),
+        // A bare 404 or gRPC 5 may come from a proxy or a route: no proof.
+        (QueryOutcome::Unavailable { code: "http_404".into() }, "http_404"),
+        (QueryOutcome::Unsupported, "grpc_5"),
+    ] {
+        let (rig, running) = takeover_of_an_accepted_call(task, subscribe).await;
+        until("the subscribe is retried", || async { rig.agent.count("subscribe") >= 3 }).await;
+        assert_eq!(rig.phase().await, "accepted", "{subscribe}: an unavailable agent proves nothing");
+        assert!(rig.kinds().await.is_empty());
+        assert_eq!(running.active().await, 1);
+        // The agent is back and still has the task.
+        rig.agent.on_task(found(TaskStatus::Working, json!({"task": {"id": "rt-77c2"}})));
+        let events = rig.agent.subscribe_stream();
+        until("subscribed", || async { rig.agent.subscriptions.lock().unwrap().is_empty() }).await;
+        events.send(final_event()).unwrap();
+        until("the call ends", || async { rig.phase().await == "ended" }).await;
+        assert_eq!(rig.doc().await["execution"]["outcome"], "completed");
+    }
+}
+
+#[tokio::test]
+async fn a_stream_that_says_the_task_is_gone_fails_the_call() {
+    // A subscribe-only agent: the stream opens, then its first read says the
+    // task does not exist.
+    let mut rig = Rig::new().await;
+    rig.agent.change_capabilities(|caps| caps.query_by_task = false);
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+    dead_holders(&mut rig);
+    let events = rig.agent.subscribe_stream();
+    rig.worker.notify().await;
+    let running = rig.start();
+    until("subscribed", || async { rig.agent.count("subscribe") == 1 }).await;
+    events.send(Err(AgentReadError::task_not_found())).unwrap();
+    assert_failed_as_gone(&rig, &running).await;
+    settle().await;
+    assert_eq!(rig.agent.count("subscribe"), 1);
+}
+
+#[tokio::test]
+async fn a_polled_task_that_is_gone_fails_the_call() {
+    let mut rig = Rig::new().await;
+    rig.agent.change_capabilities(|caps| caps.subscribe = false);
+    let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Accepted).await;
+    dead_holders(&mut rig);
+    rig.agent.on_task(found(TaskStatus::Working, json!({"task": {"id": "rt-77c2"}})));
+    rig.agent.on_task(QueryOutcome::NotFound);
+    rig.worker.notify().await;
+    let running = rig.start();
+    until("the call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.doc().await["connector"]["finish_evidence"], "remote_task_not_found");
+    assert_eq!(rig.kinds().await, vec!["snapshot", "error"]);
+    until("the actor is released", || async { running.active().await == 0 }).await;
+    settle().await;
+    assert_eq!(rig.agent.count("query_task"), 2, "a definite answer is not asked for again");
 }
 
 #[tokio::test]
@@ -277,7 +404,7 @@ async fn an_agent_that_does_not_know_the_request_leaves_the_call_unresolved() {
     rig.agent.change_capabilities(|c| c.query_by_request = true);
     let _old = former_holder(&rig, dispatch_spec(&did()), DispatchPhase::Sending).await;
     dead_holders(&mut rig);
-    rig.agent.on_request(bcs_service_api::port::dist_agent::QueryOutcome::NotFound);
+    rig.agent.on_request(QueryOutcome::NotFound);
     rig.worker.notify().await;
     let running = rig.start();
     until("unresolved", || async { running.pending_effects().await == 1 }).await;

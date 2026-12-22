@@ -23,12 +23,14 @@
   - owner_id 不存在：owner 本人视角，以当前用户身份操作
 """
 
-from fastapi import APIRouter, Depends, Query, Request
+import re
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
-from agentclaw.community.adapters.http.cron.schemas import ApiResponse, CronListApiResponse, CronTargetRequest
+from agentclaw.community.adapters.http.cron.schemas import ApiResponse, CronListApiResponse, CronBotPageApiResponse, CronTargetRequest
 from agentclaw.community.api.bot_service import BotServiceProtocol
 from agentclaw.community.api.cron_relay_service import CronRelayServiceProtocol
 from agentclaw.community.core.bot_collaborator.interceptor import (
@@ -36,9 +38,13 @@ from agentclaw.community.core.bot_collaborator.interceptor import (
     with_interceptors,
 )
 from agentclaw.community.core.bot_collaborator.interceptor.extractors import PermissionParams
+from agentclaw.community.core.bot_management.services.bot_service import BotNotFoundError
 from agentclaw.community.core.cron.errors import CronRelayError
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
+from agentclaw.community.plugin_api.device_adapter_transport import (
+    DeviceAdapterHTTPStatusError,
+)
 
 
 logger = get_logger()
@@ -49,6 +55,21 @@ router = APIRouter(prefix="/api/cron", tags=["cron"])
 # =============================================================================
 # 辅助函数
 # =============================================================================
+
+# Same shape the task-id check in core/cron/services/cron_admin.py accepts.
+# The GET query endpoints use it to reject obviously malformed ids (e.g.
+# injected probe payloads) before reaching the cron relay and to answer with a
+# 400 instead of letting the lookup failure surface as a server error.
+# ``all`` is the list endpoint's aggregate sentinel.
+_BOT_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,255}")
+
+
+def _is_valid_bot_id(bot_id: str | None) -> bool:
+    """Return True for the ``all`` sentinel, a missing value, or a well-formed id."""
+    if bot_id is None or bot_id == "all":
+        return True
+    return _BOT_ID_PATTERN.fullmatch(bot_id) is not None
+
 
 def _resolve_user_identity(
     owner_id: str | None,
@@ -113,7 +134,25 @@ async def extract_cron_body_params(ctx) -> PermissionParams:
 # API Endpoints
 # =============================================================================
 
-@router.get("", response_model=CronListApiResponse)
+def _cron_bot_page(
+    bot_page: int | None = Query(None, ge=1),
+    bot_page_size: int | None = Query(None, ge=1, le=20),
+    bot_id: str | None = Query("all"), owner_id: str | None = Query(None),
+    runtime_stage: str | None = Query(None), device_uuid: str | None = Query(None),
+    operator_id: str | None = Query(None),
+) -> tuple[int, int] | None:
+    # Dependency validation runs before the collaborator interceptor, without
+    # tightening historical single-Bot target or owner parameter semantics.
+    if bot_page is None and bot_page_size is None:
+        return None
+    if (bot_page is None or bot_page_size is None or bot_id not in (None, "all")
+            or owner_id is not None or device_uuid is not None or operator_id is not None
+            or runtime_stage not in (None, "draft", "verify", "online")):
+        raise HTTPException(422, "Invalid Bot pagination parameters")
+    return bot_page, bot_page_size
+
+
+@router.get("", response_model=CronBotPageApiResponse | CronListApiResponse)
 @with_interceptors(CollaboratorPermissionInterceptor(
     bot_id="$bot_id",
     owner_id="$owner_id",
@@ -125,12 +164,44 @@ async def list_crons(
     runtime_stage: str | None = Query(None, description="运行态：draft/verify/online"),
     device_uuid: str | None = Query(None, description="Target runtime instance UUID"),
     operator_id: str | None = Query(None, description="Creator and Caller identity"),
+    bot_pagination: tuple[int, int] | None = Depends(_cron_bot_page),
     user: AuthenticatedUser = Depends(get_current_user),
     service: CronRelayServiceProtocol = Injected(CronRelayServiceProtocol),
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
-) -> CronListApiResponse:
+) -> CronBotPageApiResponse | CronListApiResponse:
     """获取定时任务列表（平铺展示）"""
+    # Direct callers bypass FastAPI dependency resolution, leaving the
+    # ``Depends`` marker in place. Only a resolved tuple is a page request.
+    if not isinstance(bot_pagination, tuple):
+        bot_pagination = None
+    if not _is_valid_bot_id(bot_id):
+        # Do not echo the caller-supplied value: it is untrusted input, and
+        # keeping it out of the logs is the point of rejecting it here.
+        logger.warning("[list_crons] Rejected malformed bot_id, user=%s", user.staffId)
+        return CronListApiResponse(
+            success=False,
+            data=[],
+            message="Invalid bot_id format",
+            error_code=400,
+            failed_targets=[],
+        )
     logger.info(f"[list_crons] user={user.staffId}, bot_id={bot_id}, owner_id={owner_id}")
+    if bot_pagination is not None:
+        try:
+            result = await service.list_crons_by_bot_page(
+                user_id=user.staffId, nick_name=user.nickName or user.staffId,
+                bot_page=bot_pagination[0], bot_page_size=bot_pagination[1],
+                runtime_stage=runtime_stage, authenticated_user_id=user.staffId,
+            )
+            return CronBotPageApiResponse(
+                success=result["success"], data=result["data"], total=result["total"],
+                failed_targets=result["failed_targets"],
+            )
+        except CronRelayError as exc:
+            raise HTTPException(exc.error_code, str(exc)) from exc
+        except Exception as exc:
+            logger.exception("[list_crons] Bot page enumeration failed")
+            raise HTTPException(500, "Bot page query failed") from exc
     try:
         target_parameters = _target_parameters(runtime_stage, device_uuid, operator_id, user)
         effective_user_id, effective_nick_name = _resolve_user_identity(
@@ -151,8 +222,19 @@ async def list_crons(
         )
     except CronRelayError as e:
         return CronListApiResponse(success=False, data=[], message=str(e), error_code=e.error_code)
+    except BotNotFoundError:
+        # A well-formed id for a Bot the caller cannot see is a client-scope
+        # condition, not a server fault: answer 404 at WARNING.
+        logger.warning("[list_crons] Bot not found, user=%s", user.staffId)
+        return CronListApiResponse(
+            success=False,
+            data=[],
+            message="Bot not found",
+            error_code=404,
+            failed_targets=[],
+        )
     except Exception as e:
-        logger.error(f"[list_crons] Error: {e}")
+        logger.warning(f"[list_crons] Error: {e}")
         return CronListApiResponse(
             success=False,
             data=[],
@@ -419,6 +501,16 @@ async def update_cron(
     except CronRelayError as e:
         logger.warning(f"[update_cron] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except DeviceAdapterHTTPStatusError as e:
+        # Adapter 4xx（如仅含未识别/拼错键的更新）是客户端可见的确定性拒绝：
+        # 保留其 HTTP 状态码返回，不落 ERROR 日志，避免回归线上误报。
+        # 5xx 属于运行侧真阳性故障，仍记 ERROR 并保持 error_code=500 口径，
+        # 降噪不得误伤真阳性告警（巡检 P2）。
+        if 400 <= e.status_code < 500:
+            logger.warning(f"[update_cron] Adapter rejected update: {e}")
+            return ApiResponse(success=False, message=str(e), error_code=e.status_code)
+        logger.error(f"[update_cron] Error: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=500)
     except Exception as e:
         logger.error(f"[update_cron] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)
@@ -540,6 +632,9 @@ async def get_cron_runs(
     bot_service: BotServiceProtocol = Injected(BotServiceProtocol),
 ) -> ApiResponse:
     """获取任务执行历史"""
+    if not _is_valid_bot_id(bot_id):
+        logger.warning("[get_cron_runs] Rejected malformed bot_id, user=%s", user.staffId)
+        return ApiResponse(success=False, message="Invalid bot_id format", error_code=400)
     try:
         target_parameters = _target_parameters(runtime_stage, device_uuid, operator_id, user)
         if device_uuid and not runtime_stage:
@@ -569,6 +664,9 @@ async def get_cron_runs(
     except CronRelayError as e:
         logger.warning(f"[get_cron_runs] Business error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=e.error_code)
+    except BotNotFoundError:
+        logger.warning("[get_cron_runs] Bot not found, user=%s", user.staffId)
+        return ApiResponse(success=False, message="Bot not found", error_code=404)
     except Exception as e:
-        logger.error(f"[get_cron_runs] Error: {e}")
+        logger.warning(f"[get_cron_runs] Error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=500)

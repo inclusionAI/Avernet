@@ -22,6 +22,8 @@ export type ImprovementItemRow = {
   idempotency_key: string;
   status: string;
   latest_evolve_task_id?: string | null;
+  latest_evolve_task_type?: string | null;
+  previous_repair_task_id?: string | null;
   latest_evolve_task_status?: string | null;
   applied_evolve_task_id: string | null;
   apply_request_id: string | null;
@@ -50,6 +52,7 @@ export type ImprovementEvolveLinkRow = {
   evolve_task_id: string;
   request_id: string;
   created_by: string;
+  task_type: string | null;
   task_status: string | null;
   task_name: string | null;
   gmt_create: number | string;
@@ -226,8 +229,43 @@ export type CreateImprovementInput = {
   evidence: ImprovementEvidenceSnapshot[];
 };
 
+// Reserve the first governance event in the linking transaction, before any editable
+// text. Replace it on progress and preserve it on edits. Never scan user text for results.
+export function withRepairProgress(guidance: string | null, taskId: string, result: ImprovementView["latestRepairResult"]) {
+  const record = JSON.stringify({ taskId, result }).replace(/\[/g, "\\u005b").replace(/\]/g, "\\u005d");
+  return [appendGovernanceEvent(null, { title: "任务修复", values: [["记录", record]] }), guidance].filter(Boolean).join("\n\n");
+}
+
+export function repairProgress(raw: string | null, taskId: string | null | undefined) {
+  const match = raw?.match(/^\[任务修复\]\n记录：([^\r\n]+)(?:\n\n|$)/);
+  if (taskId && match && raw) {
+    try {
+      const record = JSON.parse(match[1]);
+      if (record.taskId === taskId) {
+        const result: ImprovementView["latestRepairResult"] = record.result;
+        return { userGuidance: raw.slice(match[0].length) || null, result };
+      }
+    } catch { /* An unrelated note is not a receipt. */ }
+  }
+  return { userGuidance: raw, result: null };
+}
+
+export function preserveRepairProgress(item: ImprovementView, guidance: string | null) {
+  return item.latestEvolveTaskType === "runtime_repair" && item.latestEvolveTaskId
+    ? withRepairProgress(guidance, item.latestEvolveTaskId, item.latestRepairResult) : guidance;
+}
+
+export function canMarkHandled(row: ImprovementItemRow) {
+  if (row.latest_evolve_task_type !== "runtime_repair") return ["ACTIVE", "IN_PROGRESS"].includes(row.status.toUpperCase());
+  const result = itemView(row).latestRepairResult;
+  return row.status === "ACTIVE" && !row.applied_at && result
+    && !["resolved", "processing", "waiting_owner", "unknown"].includes(result.outcome);
+}
+
 export function itemView(row: ImprovementItemRow): ImprovementView {
-  const guidance = parseGovernanceGuidance(row.user_guidance);
+  const repair = row.latest_evolve_task_type === "runtime_repair";
+  const { userGuidance, result } = repairProgress(row.user_guidance, repair ? row.latest_evolve_task_id : row.previous_repair_task_id);
+  const guidance = parseGovernanceGuidance(userGuidance);
   const actionType = actionTypeFromSourceType(row.source_type);
   const status = row.status.toUpperCase();
   const adminReviewStatus: ImprovementView["adminReviewStatus"] = status === "PENDING_ADMIN"
@@ -249,7 +287,7 @@ export function itemView(row: ImprovementItemRow): ImprovementView {
     botOwnerUserId: row.bot_owner_user_id || row.owner_user_id,
     botId: row.bot_id,
     title: row.title,
-    userGuidance: row.user_guidance,
+    userGuidance,
     sourceType: row.source_type,
     sourceRuleId: row.source_rule_id,
     evidenceCount: row.evidence_count,
@@ -271,14 +309,16 @@ export function itemView(row: ImprovementItemRow): ImprovementView {
     rejectComment: guidance.rejectComment,
     rejectedAt: guidance.rejectedAt,
     rejectedBy: guidance.rejectedBy,
-    handledAt: guidance.handledAt,
-    verificationStatus,
+    handledAt: repair && !row.applied_at ? null : guidance.handledAt,
+    verificationStatus: repair && !row.applied_at ? "NOT_STARTED" : verificationStatus,
     verificationLastCheckedAt: guidance.verificationLastCheckedAt,
     verificationNewSessionCount: guidance.verificationNewSessionCount,
     verificationLastRecurrenceAt: guidance.verificationLastRecurrenceAt,
     resolvedSource: guidance.resolvedSource
       ?? (status === "RESOLVED" && row.applied_evolve_task_id ? "EVOLVE_APPLY" : null),
     latestEvolveTaskId: row.latest_evolve_task_id ?? null,
+    latestEvolveTaskType: row.latest_evolve_task_type ?? null,
+    latestRepairResult: repair ? result : null,
     latestEvolveTaskStatus: row.latest_evolve_task_status ?? null,
     appliedEvolveTaskId: row.applied_evolve_task_id ?? null,
     appliedBy: row.applied_by ?? null,
@@ -319,8 +359,24 @@ export function evolveLinkView(
   return {
     evolveTaskId: row.evolve_task_id,
     requestId: row.request_id,
+    taskType: row.task_type,
     taskStatus: row.task_status,
     taskName: row.task_name,
     gmtCreate: row.gmt_create,
   };
 }
+
+export const VISIBLE_GOVERNANCE_TASKS = "'diagnose', 'full', 'hardening', 'runtime_repair'";
+
+// Resolve the latest linked task once. An absent task must not hide its improvement.
+export const ITEM_WITH_LATEST_TASK = `SELECT i.*, task.task_id AS latest_evolve_task_id,
+    task.status AS latest_evolve_task_status, task.task_type AS latest_evolve_task_type,
+    CASE WHEN task.task_type <> 'runtime_repair' AND i.user_guidance LIKE '[任务修复]%' THEN (
+      SELECT l.evolve_task_id FROM insight_improvement_evolve_link l
+      JOIN ce_tasks prior ON prior.task_id = l.evolve_task_id AND prior.task_type = 'runtime_repair'
+      WHERE l.improvement_id = i.id AND l.id < linked.id ORDER BY l.id DESC LIMIT 1
+    ) END AS previous_repair_task_id
+  FROM insight_improvement_item i
+  LEFT JOIN insight_improvement_evolve_link linked ON linked.id = (
+    SELECT l.id FROM insight_improvement_evolve_link l WHERE l.improvement_id = i.id ORDER BY l.id DESC LIMIT 1)
+  LEFT JOIN ce_tasks task ON task.task_id = linked.evolve_task_id AND task.task_type IN (${VISIBLE_GOVERNANCE_TASKS})`;

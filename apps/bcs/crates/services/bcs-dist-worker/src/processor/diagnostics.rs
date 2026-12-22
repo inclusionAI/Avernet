@@ -17,6 +17,7 @@ pub(super) fn requires_block(code: &str) -> bool {
             | "persisted_output_invalid"
             | "runner_panicked"
             | "checkpoint_proof_missing"
+            | "checkpoint_context_invalid"
             | "checkpoint_content_changed"
             | "risk_begin_conflict"
             | "commit_content_conflict"
@@ -75,7 +76,7 @@ pub(super) fn log_terminal_commit(checkpoint: &Checkpoint, sequence: CommitSeq) 
     }
 }
 
-fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
+pub(super) fn terminal_reason(status: TerminalStatus, result: &Payload) -> &'static str {
     if status == TerminalStatus::Completed {
         return "none";
     }

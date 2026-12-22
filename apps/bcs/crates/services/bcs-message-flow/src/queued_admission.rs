@@ -712,7 +712,7 @@ pub(crate) async fn prepare_group_admission_with_message(
         })?;
     let mut targets = Vec::new();
     for (target, limit, drain) in selected {
-        let projection = QueuedGroupProjection::capture(
+        let projection = QueuedGroupProjection::capture_target(
             flow,
             group,
             command,
@@ -720,6 +720,7 @@ pub(crate) async fn prepare_group_admission_with_message(
             target,
             sender_name.to_owned(),
             sender_owner.clone(),
+            caller_admission_targets.contains(&target.bot_uuid),
         )
         .await?;
         let rejection = projection.admission_rejection;

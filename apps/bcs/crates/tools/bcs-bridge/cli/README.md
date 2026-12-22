@@ -101,10 +101,18 @@ Unresponsive/broken peers are logged and dropped after the bounded cleanup;
 `stop` confirms local shutdown, not that remote application occupancy has expired.
 
 If a subsequent `bot.connect` reports `already_connected`, BCS still considers
-that identity occupied. This does not by itself prove another local process is
-alive. Check other bridge instances, the close timeout/failure logs, and remote
-connection expiry. Keep the saved identity and session database; deleting them
-or repeatedly restarting is not a connection-release mechanism.
+that identity occupied by a live connection. This does not by itself prove
+another local process is alive. Check other bridge instances, the close
+timeout/failure logs, and remote connection expiry. Keep the saved identity
+and session database; deleting them or repeatedly restarting is not a
+connection-release mechanism.
+
+A slot whose occupying connection stops heartbeating is different: once the
+registry's heartbeat window (5 minutes) has lapsed, a same-token `bot.connect`
+automatically recovers the slot instead of answering `already_connected`, so a
+half-open or revoked older transport cannot wedge the Bot offline. The older
+socket's delayed close is ownership-guarded and never removes the newer
+connection.
 
 Configuration written by `register` (gateway example):
 

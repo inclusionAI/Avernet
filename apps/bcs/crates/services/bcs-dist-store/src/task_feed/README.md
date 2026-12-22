@@ -2,7 +2,7 @@
 
 `StoreTaskFeed` implements the publisher and reader ports from
 [Worker runtime SPEC §5](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md#5-effects输出恢复与-dispatchboard).
-It uses public DocumentCas, Stream and ZSet plugins, immutable Result/Blob ports
+It uses public DocumentCas and Stream plugins, immutable Result/Blob ports
 and the same pure projection used by the Worker. It does not require native
 StreamRecovery or infer deletion evidence from a basic Stream read.
 
@@ -41,6 +41,9 @@ Trim returns `NotCovered` at the first such row, which can pin the session’s
 retention boundary on long tasks with many text Deltas.
 Multi-event appends keep one completion for the whole batch. It lets a retry
 verify the exact batch and lets trim confirm that all its rows were written.
+When the batch includes a terminal event, this same document preserves the
+original hops separately from the completion proof. A retry can repair a
+missing terminal marker without trusting the caller's timestamps or trace.
 
 For a point GetTask on an initial Submitted snapshot with empty event coverage,
 the reader returns the stored view immediately. Working can be in the stream
@@ -51,10 +54,33 @@ Restore reads the task snapshot. A published terminal snapshot is checked
 against its archive without scanning the session stream. For a live task,
 restore scans from snapshot coverage through a fixed session tail and folds
 only that task's display events. Follow starts at the last rendered position
-and delivers subsequent events, including trailing Thinking. Older tasks and
-Thinking consume the same scan budget. An empty page before the fixed tail
+and delivers subsequent events, including trailing Thinking. Other tasks' rows
+and Thinking inside that range consume the same scan budget.
+
+All turns of a session share one stream, so a task without coverage must not
+start at the oldest retained entry. Admission reads the stream tail and stores
+it as `output_baseline` in the initial task document. That document is created
+before the Start input reaches the Inbox, so no Worker has published for the
+task yet and every event of the task is newer than the baseline. Restore and
+the cursor it returns start after the baseline while the snapshot has no
+coverage. A stale Submitted document whose first Working is already in the
+stream is therefore still read from before that event. The baseline is never
+replaced by a later tail read. Later task writes carry it forward. It is
+storage metadata beside the snapshot and is not part of the public
+`TaskSnapshot` or its effect digest. Follow applies the same lower bound to a
+cursor that has no position. A baseline beyond the current tail, possible only
+after the stream was emptied, is ignored. Task documents written before the
+field existed have no baseline and are read from the oldest retained entry
+until their first covered event. The
+[session history tests](../../tests/task_feed_session_history.rs) cover a new
+turn after 320 untrimmed events and the Working race. An empty page before the fixed tail
 restarts restore from a fresh task snapshot and tail, within the existing three
 attempts and overall deadline. Exhausting the page budget returns a retryable error.
+When that tail exceeds the rendered position the opaque cursor carries it as
+a replay boundary. A [mixed page](../../../../application/bcs-app-dist-gateway/tests/gateway/hops.rs)
+can deliver both trailing history and new events. Only the new events retain
+the page's read time through Worker formatting. The enqueue time and trace
+come from the committed event even when publication is retried.
 The trim progress document retains the session removal boundary across restarts.
 [Working replay](../../tests/stream_first_working.rs) and
 [reader handoff](../../tests/stream_output_reader.rs) exercise these boundaries.
@@ -75,27 +101,62 @@ it trims the session stream. Resume compares the
 highest actually removed event, preserving valid cursors between sparse IDs.
 Reads recheck logical boundaries even while native data remains present. An
 interrupted trim resumes the original cut before considering a new request.
-No completion, boundary or archive evidence is expired or garbage-collected.
+The stream, snapshots, completions and trim boundaries share the
+[session deadline](../inbox/README.md#direct-a2a-session-lifetime).
+Archive retention is independent of that deadline.
 
 The default RPC profile allows 128 entries, 1 MiB native page bytes, 32 pages
-and a 2-second total restore/list/trim deadline. Restore's page count includes
+and a 2-second total restore/trim deadline. Restore's page count includes
 a possible empty tail probe; exhaustion is retryable and never a partial view.
 Individual I/O is bounded by 2 seconds; each EQ retry episode shares 500 ms,
 at most eight attempts and 5–200 ms backoff. These are reader/provider bounds,
 not measured deployment capacity or the maintenance profile from SPEC §8.2.
 
-Follow admits at most 128 subscriptions and retains at most 256 KiB of Task
-metadata per subscription. Native pages remain at most 1 MiB. Resolved delivery batches target 1 MiB
+## Live Follow
+
+Live subscriptions use blocking `StreamStorePlugin::read`. The default
+`TaskFeedConfig.follow_block` is one second. Set it to a positive duration
+at most half of `io_timeout`. The provider must support blocking reads and
+have enough independent read capacity. Restore and resume validation
+continue to use range reads.
+
+`TaskFeedConfig.max_followers` defaults to 128 and accepts 1 through 8192.
+To share one limit across readers, pass clones of the same `FollowBudget`
+to `with_follow_budget`. The budget must fit each feed's configured limit.
+
+Each subscription reads one session stream, starting after its own cursor.
+A cursor without a position starts after the task's admission baseline, or at
+the oldest retained entry when the task has none. The default native byte bound limits each
+page to seven entries. An idle iteration costs one retention
+lookup and one stream read. An empty blocking response starts the next
+iteration immediately. A retention change alone can therefore take a full
+block interval plus I/O to detect. A nonempty page adds another retention
+lookup at the original position before advancing, plus any Blob and terminal
+archive reads. Prompt wakeups can increase these lookups on busy streams
+by reducing the number of entries returned together. Read failures end the
+subscription without advancing its cursor. `FollowBudget::take_stats` samples
+active subscriptions and resets page, entry, error, cancellation, rejection
+and Gap counts for the shared budget.
+
+Each subscription retains at most 256 KiB of Task metadata. Native pages
+remain at most 1 MiB. Resolved delivery batches target 1 MiB
 plus 64 KiB for the event/cursor envelope; a single larger output is delivered
-alone. Output units, complete snapshots and cumulative output have no semantic
+alone. The provider emits each matching event with its own safe resume cursor from
+that buffered page, without another storage read per event. The last delivered
+cursor retains progress past scanned sibling tasks. Output units, complete snapshots and cumulative output have no semantic
 byte quota. Immutable Blob resolution verifies digests without an output size
 cap. Pagination never skips an event that did not fit. A Gap,
-terminal event, error or dropped stream releases the subscription. List cursors
-bind namespace, scope and filter and advance scanned index members, including
-dangling members not yet created by admission.
+terminal event, error or dropped stream releases the subscription. Task lookup
+uses the caller scope and Task ID. The feed requires no ZSet index.
 
+`with_append_observer` supplies the session and event ID immediately before
+each append attempt. An observer must return promptly. The same ID can
+appear on a retry. Only the normal receipt checks establish publication.
+
+[Blocking tests](../../tests/task_feed/blocking.rs) cover independent readers,
+backpressure, cursor handoff, retention races, invalid batches and cancellation.
 `tests/task_feed.rs` exercises actual store-provider logic with the public memory
 adapter and SQLite archive: per-event visibility during partial appends, lost replies, late replay,
-Ref digest and large-output delivery, archive/terminal ordering, trim races, sparse
-listing and stalled-read/CAS deadlines. These tests do not prove host throughput,
+Ref digest and large-output delivery, archive/terminal ordering, trim races
+and stalled-read/CAS deadlines. These tests do not prove host throughput,
 provider failover, or the complete Worker execution pipeline.

@@ -1,4 +1,4 @@
-"""Closed product lifecycle vocabulary; stop is a separate persisted fact."""
+"""Closed lifecycle vocabulary; a persisted stop projects to RUN_FAILED."""
 
 from enum import Enum
 
@@ -8,6 +8,7 @@ class StatusEnum(str, Enum):
     RUNNING = "RUNNING"
     RUN_FINISHED = "RUN_FINISHED"
     REVIEWING = "REVIEWING"
+    RUN_BLOCKED = "RUN_BLOCKED"
     RUN_FAILED = "RUN_FAILED"
     ACCEPTANCE_SUCCEED = "ACCEPTANCE_SUCCEED"
     ACCEPTANCE_FAILED = "ACCEPTANCE_FAILED"

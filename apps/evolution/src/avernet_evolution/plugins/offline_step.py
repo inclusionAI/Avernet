@@ -19,10 +19,29 @@ from avernet_evolution.smoke_profiles import MEETING, PERSONA, SKILL, SOUL
 from .entrypoint import image_strategy
 from .evaluation_worker import evaluate
 from .model_turn import SandboxModels, TurnNeeded, models
+from .mount_step import execute_mounted
 
 
 async def execute(job):
+    if job.get("io_mode") == "mount_v1":
+        return await execute_mounted(job)
     profile = job.get("profile", PERSONA)
+    if profile == "clawevolve-delegate@1":
+        manifest = StrategyImageManifest.model_validate_json(
+            Path(os.environ["EVOLUTION_STRATEGY_MANIFEST"]).read_bytes()
+        )
+        if job["stage"] != "strategy" or manifest.ref != job["ref"] or manifest.needs:
+            raise ValueError("unsupported delegated assignment")
+        ctx = build_context(
+            parent=StaticRevision(id=job["run_id"], seq="1", files={}),
+            run_id=job["run_id"],
+            params=job,
+            granted=[],
+        )
+        result = await image_strategy(manifest)[manifest.ref]().run(ctx)
+        if result.summary != job["task_id"]:
+            raise ValueError("mismatched delegated task")
+        return {"kind": "delegated", "task_id": result.summary}
     if profile not in (PERSONA, MEETING):
         raise ValueError("unknown profile")
     adapter = SandboxModels(job.get("model_reply"))

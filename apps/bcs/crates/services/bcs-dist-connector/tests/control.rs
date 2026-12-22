@@ -151,7 +151,7 @@ async fn a_new_holder_does_not_resend_an_input_the_former_holder_may_have_sent()
 async fn a_cancel_is_carried_out_and_confirmed() {
     let rig = Rig::new().await;
     let (running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.cancel().await;
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     let call = rig.agent.calls().into_iter().find(|c| c.starts_with("cancel")).unwrap();
@@ -170,7 +170,7 @@ async fn a_cancel_is_carried_out_and_confirmed() {
 async fn an_accepted_cancel_is_not_a_canceled_call() {
     let rig = Rig::new().await;
     let (running, events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::RequestAccepted);
+    rig.agent.on_cancel(CancelOutcome::RequestAccepted { remote: remote() });
     rig.worker.cancel().await;
     until("observed", || async {
         rig.doc().await["execution"]["cancellation"]["kind"] == "request_accepted"
@@ -191,7 +191,7 @@ async fn a_cancel_with_an_unknown_outcome_is_tried_again() {
     let rig = Rig::new().await;
     let (running, _events) = accepted_call(&rig).await;
     rig.agent.on_cancel(CancelOutcome::OutcomeUnknown { code: "timeout".into() });
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.cancel().await;
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.agent.count("cancel"), 2);
@@ -227,7 +227,7 @@ async fn a_cancel_the_agent_cannot_carry_out_is_recorded_as_refused() {
 async fn a_cancel_of_a_finished_task_reports_the_agents_own_result() {
     let rig = Rig::new().await;
     let (_running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Completed));
+    rig.agent.on_cancel(CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Completed });
     // The first read of the finished task fails; the call must wait for its
     // real result, not end on an empty one.
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Unavailable { code: "http_503".into() });
@@ -251,7 +251,7 @@ async fn a_cancel_of_a_finished_task_reports_the_agents_own_result() {
 async fn a_finished_task_that_is_gone_ends_on_the_cancel_answer() {
     let rig = Rig::new().await;
     let (_running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Completed));
+    rig.agent.on_cancel(CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Completed });
     // The agent dropped the finished task: asking again cannot help.
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::NotFound);
     rig.worker.cancel().await;
@@ -266,7 +266,7 @@ async fn a_finished_task_that_is_gone_ends_on_the_cancel_answer() {
 async fn a_finished_task_whose_read_lags_is_read_a_bounded_number_of_times() {
     let rig = Rig::new().await;
     let (_running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Failed));
+    rig.agent.on_cancel(CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Failed });
     // The task read never catches up with the cancel answer.
     rig.agent.on_task(found(TaskStatus::Working, json!({"task": {"id": "rt-77c2"}})));
     rig.worker.cancel().await;
@@ -279,14 +279,32 @@ async fn a_finished_task_whose_read_lags_is_read_a_bounded_number_of_times() {
 }
 
 #[tokio::test]
+async fn a_terminal_query_reports_its_tool_result_before_final() {
+    let rig = Rig::new().await;
+    let (_running, events) = accepted_call(&rig).await;
+    let tool = Payload::Inline(json!({"tool":{"phase":"result","toolCallId":"lookup","name":"search"}}));
+    rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
+        remote: remote(),
+        status: TaskStatus::Completed,
+        tool_observations: vec![tool.clone()],
+        snapshot: Payload::Inline(json!({"state":"completed"})),
+    });
+    drop(events);
+    until("the recovered call ends", || async { rig.phase().await == "ended" }).await;
+    assert_eq!(rig.kinds().await, ["tool", "final"]);
+    assert_eq!(rig.inbox_events().await[0].1.payload, tool);
+}
+
+#[tokio::test]
 async fn a_canceled_task_read_with_a_stored_snapshot_ends_as_canceled() {
     let rig = Rig::new().await;
     let (_running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::AlreadyFinished(FinalDispatchOutcome::Canceled));
+    rig.agent.on_cancel(CancelOutcome::AlreadyFinished { remote: remote(), outcome: FinalDispatchOutcome::Canceled });
     // The snapshot is stored by reference: it carries no state word.
     rig.agent.on_task(bcs_service_api::port::dist_agent::QueryOutcome::Found {
         remote: remote(),
         status: TaskStatus::Canceled,
+        tool_observations: Vec::new(),
         snapshot: Payload::Ref(BlobRef { key: "bcn/snapshot/rt-77c2".into(), digest: Digest("sha256:00".into()) }),
     });
     rig.worker.cancel().await;
@@ -322,7 +340,7 @@ async fn a_cancel_that_arrives_while_the_start_is_on_the_wire_is_carried_out_at_
     rig.config.poll_interval = std::time::Duration::from_secs(30); // no poll will help
     let release = rig.agent.gate_start();
     let _events = rig.agent.start_stream();
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.create().await;
     rig.worker.notify().await;
     let _running = rig.start();
@@ -342,7 +360,7 @@ async fn a_renotification_makes_the_holder_look_at_once() {
     let mut rig = Rig::new().await;
     rig.config.poll_interval = std::time::Duration::from_secs(30); // polling alone would be too slow
     let (_running, _events) = accepted_call(&rig).await;
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.cancel().await;
     rig.worker.notify().await; // the Worker re-posts the did
     until("the call ends", || async { rig.phase().await == "ended" }).await;
@@ -384,7 +402,7 @@ async fn a_cancel_accepted_while_a_question_is_open_is_followed_to_the_end() {
     events.send(input_required()).unwrap();
     drop(events);
     until("the question is reported", || async { rig.kinds().await.len() == 1 }).await;
-    rig.agent.on_cancel(CancelOutcome::RequestAccepted);
+    rig.agent.on_cancel(CancelOutcome::RequestAccepted { remote: remote() });
     rig.worker.cancel().await;
     until("observed", || async {
         rig.doc().await["execution"]["cancellation"]["kind"] == "request_accepted"
@@ -412,7 +430,7 @@ async fn a_call_that_cannot_be_observed_still_gets_its_cancel() {
     until("held but blind", || async { running.pending_effects().await == 1 }).await;
     assert_eq!(rig.phase().await, "accepted");
 
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.cancel().await;
     until("the call ends", || async { rig.phase().await == "ended" }).await;
     assert_eq!(rig.agent.count("cancel"), 1, "the cancel is sent, not just recorded as unknown");
@@ -507,7 +525,7 @@ async fn an_unknown_cancel_is_not_resent_on_every_tick() {
     rig.config.backoff_max = std::time::Duration::from_secs(60);
     let (running, _events) = accepted_call(&rig).await;
     rig.agent.on_cancel(CancelOutcome::OutcomeUnknown { code: "http_503".into() });
-    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled);
+    rig.agent.on_cancel(CancelOutcome::ConfirmedCanceled { remote: remote() });
     rig.worker.cancel().await;
     until("the first attempt", || async { rig.agent.count("cancel") == 1 }).await;
     let writes = rig.store.count("json.mutate");

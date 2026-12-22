@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import YAML, { YAMLParseError } from 'yaml';
-import type { AppConfigRepository } from '../../repositories/app-config-repository.js';
+import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { AppConfigRepository, type AppConfigRow } from '../../repositories/app-config-repository.js';
 import type { AutomationPolicyWrite, WorkflowAutomationPolicy } from '../../contracts/workflow-automation.js';
 export type AutoAnalysisSetting = WorkflowAutomationPolicy;
 export type AutoAnalysisSettings = {
@@ -19,6 +20,23 @@ export function isInvalidAutoAnalysisSettings(error: unknown): error is Error {
 }
 function configKey(id: string) { return PREFIX + createHash('sha256').update(id).digest('hex').slice(0, 32); }
 function notificationKey(id: string) { return 'workflow_repair_notify_' + createHash('sha256').update(id).digest('hex').slice(0, 32); }
+
+/** Run inside the draft deletion transaction. A hash or a collation match alone
+ * must not authorize deletion of an unrelated application setting. */
+export async function deleteWorkflowAutomationSettings(tx: IDatabase, workflowId: string): Promise<void> {
+  const keys = [configKey(workflowId), notificationKey(workflowId)];
+  const lock = tx.dbType === 'sqlite' ? '' : ' FOR UPDATE';
+  const rows = await tx.query<Pick<AppConfigRow, 'id' | 'config_key' | 'config_yaml'>>(
+    `SELECT id, config_key, config_yaml FROM cm_app_config WHERE config_key IN (?, ?)${lock}`, keys);
+  const repo = new AppConfigRepository(tx);
+  for (const row of rows) {
+    if (!keys.includes(row.config_key) || YAML.parse(row.config_yaml)?.workflowId !== workflowId) {
+      throw new Error('AUTOMATION_POLICY_IDENTITY_MISMATCH');
+    }
+    if (!await repo.delete(row.config_key, row.id)) throw new Error('AUTOMATION_SETTINGS_DELETE_FAILED');
+  }
+}
+
 function recipients(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 20 || value.some(id => typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.@:-]{0,127}$/.test(id.trim()))) throw new Error('INVALID_NOTIFICATION_RECIPIENTS');
   return [...new Set(value.map(id => id.trim()))];

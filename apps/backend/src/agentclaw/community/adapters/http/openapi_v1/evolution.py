@@ -5,17 +5,6 @@ from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Annotated, Any
 
-from avernet_evolution.control_contract import (
-    BindingsBody,
-    CancelBody,
-    EvaluatorCatalog,
-    RunBody,
-    StrategyCatalog,
-)
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from injector import ProviderOf
-from starlette.concurrency import run_in_threadpool
-
 from agentclaw.community.api.evolution_binding_service import (
     BindingPreconditionFailed,
     EvolutionBindingServiceProtocol,
@@ -31,6 +20,17 @@ from agentclaw.community.di.evolution_control_config import (
     EvolutionControlConfig,
 )
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
+from agentclaw.community.utils.env_utils import get_current_env
+from avernet_evolution.control_contract import (
+    BindingsBody,
+    CancelBody,
+    EvaluatorCatalog,
+    RunBody,
+    StrategyCatalog,
+)
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from injector import ProviderOf
+from starlette.concurrency import run_in_threadpool
 
 from .authorization import PublicAPIRoute
 from .authorization_rules_evolution import BASE
@@ -169,6 +169,11 @@ async def put_bindings(
             audit_actor(caller, user_id),
             tags[0][1:-1],
             payload.bindings,
+            delegation=config.delegation,
+            can_delegate=not caller.is_application
+            and config.native_allowed(
+                get_current_env(), get_current_avernet_tenant(), bot, user_id
+            ),
         )
     except BindingPreconditionFailed:
         raise HTTPException(412, "Binding revision has changed") from None
@@ -289,6 +294,14 @@ async def strategies(
     data = await run_in_threadpool(
         catalog.get().list_strategy_releases, get_current_avernet_tenant()
     )
+    if config.delegation and config.native_allowed(
+        get_current_env(), get_current_avernet_tenant(), bot, user_id
+    ):
+        for i, item in enumerate(data.strategies):
+            if item.id == config.delegation.strategy:
+                data.strategies[i] = item.model_copy(
+                    update={"enabled": True, "conformance": "native"}
+                )
     return envelope(data, request)
 
 

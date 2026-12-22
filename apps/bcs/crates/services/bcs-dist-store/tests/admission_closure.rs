@@ -265,6 +265,7 @@ async fn closure_rechecks_tasks_added_by_independent_finalization_after_scan_sta
     let key = f.layout.ckpt(&f.owner.sid).unwrap();
     let mut raw = f.storage.read_document(&key).await.unwrap().unwrap();
     raw.value["checkpoint"]["tasks"] = serde_json::to_value(vec![TaskProgress {
+        trace_id: None,
         steps: 0,
         tid: metadata.tid,
         phase: TaskPhase::Done,

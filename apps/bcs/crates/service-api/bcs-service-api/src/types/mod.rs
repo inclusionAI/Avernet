@@ -89,3 +89,5 @@ pub mod run_budget;
 pub mod catalog_labels;
 
 pub mod directed_edge;
+
+pub mod generated_agent_card;

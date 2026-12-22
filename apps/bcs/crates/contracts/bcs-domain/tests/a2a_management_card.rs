@@ -226,3 +226,49 @@ fn standard_bindings_still_require_url_and_custom_addresses_are_deferred_to_admi
     raw["supportedInterfaces"] = json!([{"protocolBinding":"EXAMPLE_INTERNAL","protocolVersion":"1.0","target":"service"}]);
     validate_management_card(&raw).unwrap();
 }
+
+#[test]
+fn card_description_allows_empty_and_whitespace_but_remains_required_string() {
+    for description in ["", "  \t\n", "普通简介"] {
+        let mut raw = card();
+        raw["description"] = json!(description);
+        validate_management_card(&raw).unwrap();
+        assert_eq!(raw["description"], description);
+    }
+    for value in [json!(null), json!(42), json!([]), json!({}), json!(true)] {
+        let mut raw = card();
+        raw["description"] = value;
+        let error = validate_management_card(&raw).unwrap_err();
+        assert_eq!(error.code, Code::InvalidCard);
+        assert_eq!(error.field, "agent_card.description");
+        assert_eq!(error.reason, "STRING_REQUIRED");
+    }
+    let mut raw = card();
+    raw.as_object_mut().unwrap().remove("description");
+    let error = validate_management_card(&raw).unwrap_err();
+    assert_eq!(error.field, "agent_card.description");
+    assert_eq!(error.reason, "STRING_REQUIRED");
+}
+
+#[test]
+fn empty_card_description_does_not_relax_skill_or_other_required_fields() {
+    let mut raw = card();
+    raw["description"] = json!("");
+    for skill_description in ["", " \n"] {
+        raw["skills"][0]["description"] = json!(skill_description);
+        let error = validate_management_card(&raw).unwrap_err();
+        assert_eq!(error.field, "agent_card.skills[0].description");
+        assert_eq!(error.reason, "NONEMPTY_STRING_REQUIRED");
+    }
+    raw["skills"][0]["description"] = json!("完整描述");
+    for field in ["name", "version"] {
+        raw[field] = json!("");
+        assert!(validate_management_card(&raw).is_err(), "{field}");
+        raw[field] = card()[field].clone();
+    }
+    raw["supportedInterfaces"][0]["protocolVersion"] = json!("");
+    assert_eq!(
+        validate_management_card(&raw).unwrap_err().field,
+        "agent_card.supportedInterfaces[0].protocolVersion"
+    );
+}

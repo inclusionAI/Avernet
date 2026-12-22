@@ -44,6 +44,16 @@ class ReplanningConversationRepository(Protocol):
     def bind(self, conversation: ReplanningConversation, session_id: str) -> None: ...
 
 
+# BaaS runs stop in COMPLETED/FAILED or the operator-requested terminal
+# states CANCELLED/ABORTED — the same terminal set collaboration_host polls
+# (l6_products/collaboration_host/service.py). Recognising only COMPLETED/
+# FAILED left a cancelled run polling until the 300s timeout raised, so its
+# status/error_code never reached the structured replanning failure log.
+_REPLANNING_RUN_TERMINAL_STATES = frozenset(
+    {"COMPLETED", "FAILED", "CANCELLED", "ABORTED"}
+)
+
+
 @runtime_logged
 async def wait_for_replanning_run(
     bot: OpenApiBotDeliveryPort,
@@ -60,7 +70,7 @@ async def wait_for_replanning_run(
             raise Invalid("replanning Bot returned an invalid run result")
         if type(run.get("status")) is not str or not run["status"].strip():
             raise Invalid("replanning Bot run returned no status")
-        if run["status"].upper() in {"COMPLETED", "FAILED"}:
+        if run["status"].upper() in _REPLANNING_RUN_TERMINAL_STATES:
             return run
         if monotonic() >= deadline:
             raise OpenApiBotError(

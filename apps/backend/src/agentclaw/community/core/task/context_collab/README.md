@@ -26,7 +26,7 @@ its explicit schema/configuration/skill/provider prerequisites remain required.
 ## Product runtime v2 (2026-11-26)
 
 The new [ProductProfileService](l6_products/product_profile_service/README.md)
-provides the seven-method product API, canonical integer-ID objects, YAML-owned
+provides the eight-method product API, canonical integer-ID objects, YAML-owned
 stages and durable rollouts. That guide owns its authority, DDL, worker/report
 integration, real session routing and finite v1 compatibility boundary. A separate
 [login-only config replacement operation](l6_products/product_profile_service/README.md#exceptional-config-administration)
@@ -75,7 +75,8 @@ state remains process-local.
   MetricSample and Outcome, separate from Work. Root API imports remain compatible.
 - **Consumes:** injected `DatabasePlugin`, product catalog, MethodStore,
   authorization, candidate-scope hooks and delivery ports. The DSL candidate
-  boundary knows public discovery or Bot-ID allowlists, not business Spaces.
+  boundary knows public discovery or Bot IDs/UUID references as allowlists; Business
+  membership is interpreted only by an installed, server-bound hook.
   Business products supply their named hooks through DI (see
   [candidate scopes](l6_products/collaboration_runtime/README.md#candidate-scope-hooks)).
   DI chooses concrete implementations;

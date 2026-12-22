@@ -8,6 +8,8 @@ impl QueuedGroupProjection {
         // marks — caller_required would make the system notice permanently
         // un-preparable under the §15.4 guard.
         projection.caller_execution = None;
+        projection.chat_route = None;
+        projection.version = 1;
         projection.caller_required = false;
         projection.caller_task = String::new();
         projection.caller_delegation = None;
@@ -30,6 +32,8 @@ impl QueuedGroupProjection {
     pub(crate) fn task_result(row: &PersistedMessageDelivery, task: crate::queued_task::TaskIntent, tags: Vec<String>, protected: Option<&str>) -> ServiceResult<Self> {
         let mut projection = Self::decode(row).map_err(|e| invalid(&e))?;
         projection.caller_execution = None;
+        projection.chat_route = None;
+        projection.version = 1;
         projection.sender_name = task.worker_name.clone();
         projection.target_tags = tags;
         projection.mentions = vec![task.manager.clone()];
@@ -85,6 +89,7 @@ impl QueuedGroupProjection {
             .ok_or_else(|| invalid("system queue target is not a session participant"))?;
         let snapshot = crate::protocol_context::group_context_input(group);
         Ok(Self {
+            chat_route: None,
             caller_execution: None,
             version: 1, caller_required: false, caller_task: String::new(), caller_delegation: None, caller_lineage: None, caller_channel: None,
             caller_dispatch: None, caller_terminal: None, caller_cancel: None,
@@ -127,12 +132,30 @@ impl QueuedGroupProjection {
         sender_name: String,
         sender_owner: Option<String>,
     ) -> ServiceResult<Self> {
+        Self::capture_target(flow, group, command, decision, target, sender_name, sender_owner, false).await
+    }
+
+    pub(crate) async fn capture_target(
+        flow: &BcsMessageFlow,
+        group: &Group,
+        command: &WebSendCommand,
+        decision: &RoutingDecision,
+        target: &RoutingTarget,
+        sender_name: String,
+        sender_owner: Option<String>,
+        caller_target: bool,
+    ) -> ServiceResult<Self> {
         if command.session_id.as_deref().is_none_or(|s| s.is_empty()) {
             return Err(invalid("queue admission requires a canonical session"));
         }
         use bcs_service_api::port::repo::message_delivery::DeliveryAdmissionRejection;
-        let (headers, target_rejection) = match flow.registry.resolve_delivery_target(&target.bot_uuid).await {
+        let caller = caller_target || command.caller_execution.is_some();
+        let mut chat_route = None;
+        let (headers, target_rejection) = match flow.resolve_group_target(&target.bot_uuid, caller).await {
             Ok(delivery_target) => {
+                if !caller && flow.chat_gateway().is_some() {
+                    chat_route = Some(crate::chat_routing::FrozenChatRoute::capture(&delivery_target));
+                }
                 // WS does not consume Provider-only headers. Preserve only explicitly
                 // approved routing metadata for a later Bot relay, never credentials.
                 let headers: Vec<_> = command.provider_bypass_headers.iter().filter(|(name, _)|
@@ -160,6 +183,8 @@ impl QueuedGroupProjection {
             .ok_or_else(|| invalid("queue target is not a session participant"))?;
         let snapshot = crate::protocol_context::group_context_input(group);
         Ok(Self {
+            version: if chat_route.is_some() { 2 } else { 1 },
+            chat_route,
             caller_execution: crate::caller_execution::ExecutionRef::from_command(command),
             caller_required: false,
             caller_task: String::new(),
@@ -175,7 +200,6 @@ impl QueuedGroupProjection {
             policy_version: None,
             provider_route_headers,
             admission_rejection,
-            version: 1,
             reply_context: None,
             forward_hop: None,
             driver_bot: snapshot.driver_bot,
@@ -212,7 +236,8 @@ impl QueuedGroupProjection {
     pub(super) fn decode(row: &PersistedMessageDelivery) -> Result<Self, String> {
         let projection: Self = serde_json::from_value(row.semantic_projection_json.clone())
             .map_err(|_| "invalid queued group projection".to_string())?;
-        if projection.version != 1 || !matches!(row.flow_kind, DeliveryFlowKind::Group | DeliveryFlowKind::System | DeliveryFlowKind::Task)
+        if !matches!((projection.version, projection.chat_route.is_some()), (1, false) | (2, true))
+            || !matches!(row.flow_kind, DeliveryFlowKind::Group | DeliveryFlowKind::System | DeliveryFlowKind::Task)
             || (row.flow_kind != DeliveryFlowKind::System && projection.required_context)
             || (projection.task.is_some() != (row.flow_kind == DeliveryFlowKind::Task)) {
             return Err("unsupported queued group projection version or flow".into());
@@ -225,12 +250,18 @@ impl QueuedGroupProjection {
             return Ok(crate::task_presentation::dispatch(&self.sender_name,
                 task.assignment_intent_id.as_deref(), &task.task_id, text));
         }
-        let pattern = match self.text_projection {
-            TextProjection::Original => return Ok(text.to_string()),
-            TextProjection::RoutedMentions => r"@([-\w\p{Unified_Ideograph}:]+)",
-            TextProjection::ExplicitMentions => r"@([\w\p{Unified_Ideograph}:]+)",
-        };
-        let mentions = regex::Regex::new(pattern).map_err(|_| "invalid mention projection")?;
-        Ok(mentions.replace_all(text, "$1").into_owned())
+        match self.text_projection {
+            TextProjection::Original => Ok(text.to_string()),
+            // Both variants strip only the admitted participants' mentions;
+            // email addresses and other `@` text stay verbatim.
+            TextProjection::RoutedMentions | TextProjection::ExplicitMentions => {
+                let candidates: Vec<_> = self
+                    .participants
+                    .iter()
+                    .map(|p| bcs_domain::mention::MentionCandidate { id: &p.id, name: p.name.as_deref() })
+                    .collect();
+                Ok(bcs_domain::mention::strip_mention_markers(text, &candidates))
+            }
+        }
     }
 }

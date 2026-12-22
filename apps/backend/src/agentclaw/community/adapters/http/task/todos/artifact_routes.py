@@ -36,6 +36,7 @@ from agentclaw.community.api.task.todo_artifact_service import (
     TodoArtifactServiceProtocol,
 )
 from agentclaw.community.core.task.todos.artifact_models import TodoArtifactRecord
+from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
 from agentclaw.community.di import Injected
 from agentclaw.community.plugin_api.auth import AuthPlugin
 
@@ -134,6 +135,22 @@ class CompleteTodoResponse(BaseModel):
     todo_execution_id: str
 
 
+class TodoSourceResponse(BaseModel):
+    source_type: Literal["manual", "dima"]
+    source_import_mode: Literal["manual", "automatic"] | None = None
+    source_metadata: dict[str, str] = Field(default_factory=dict)
+    source_url: str | None = None
+
+    @classmethod
+    def from_record(cls, record: TodoSourceSnapshot) -> "TodoSourceResponse":
+        return cls(
+            source_type=record.source_type,
+            source_import_mode=record.source_import_mode,
+            source_metadata=record.source_metadata,
+            source_url=record.source_url,
+        )
+
+
 def _store_todo_artifact_file(
     service: TodoArtifactServiceProtocol,
     *,
@@ -193,6 +210,29 @@ def _execution_read_requested(
     *, todo_execution_id: str | None, execution_token: str | None
 ) -> bool:
     return todo_execution_id is not None or execution_token is not None
+
+
+@router.get(
+    "/{todo_id}/source",
+    response_model=Envelope[TodoSourceResponse],
+)
+@envelope_errors
+async def get_todo_source_for_execution(
+    todo_id: str,
+    request: Request,
+    execution_token: ExecutionToken,
+    todo_execution_id: str = Query(min_length=1, max_length=64),
+    service: TodoArtifactQueryServiceProtocol = Injected(
+        TodoArtifactQueryServiceProtocol
+    ),
+) -> Envelope[TodoSourceResponse]:
+    """Read source metadata using the active Todo execution credential."""
+    source = await service.get_source_for_execution(
+        todo_id=todo_id,
+        todo_execution_id=todo_execution_id,
+        execution_token=execution_token,
+    )
+    return envelope(TodoSourceResponse.from_record(source), request)
 
 
 @router.get(

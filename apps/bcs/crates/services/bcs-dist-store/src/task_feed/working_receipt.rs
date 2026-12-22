@@ -10,6 +10,23 @@ pub(super) struct StoredTask {
     pub(super) first_working_receipt: Option<StoredEffectReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) terminal_publication: Option<StoredEffectReceipt>,
+    /// Newest `ev(sid)` entry observed before admission created this task; see
+    /// [`AdmittedTask`]. Absent in records written before the field existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) output_baseline: Option<EventId>,
+}
+
+/// The initial task document written by admission. A session's turns share one
+/// `ev(sid)` stream, so a new task records where that stream ended before any
+/// Worker could publish for it. The document is created before the Start input
+/// is appended to the Inbox, hence every event of this task is strictly newer
+/// than `output_baseline` and readers never rescan earlier turns.
+#[derive(Serialize)]
+pub(crate) struct AdmittedTask<'a> {
+    #[serde(flatten)]
+    pub(crate) snapshot: &'a TaskSnapshot,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) output_baseline: Option<EventId>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -114,7 +131,7 @@ impl StoreTaskFeed {
         if let Ok(mut cache) = self.published_task.lock() {
             cache.take_if(|(_, row)| row.value.snapshot.tid == task.snapshot.tid && row.version <= expected);
         }
-        let Some(version) = self.write_version(key, Some(expected), &task, key).await? else {
+        let Some(version) = self.write_version(&task.snapshot.sid, key, Some(expected), &task, key).await? else {
             return Ok(false);
         };
         if let Ok(mut cache) = self.published_task.lock()

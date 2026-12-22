@@ -51,7 +51,7 @@ pub(crate) fn effective_outputs(config: &LoggingConfig) -> Vec<LogOutputConfig> 
             path: base.map_or_else(|| "./logs".into(), |output| output.path.clone()),
             file: "edge-grants.log".into(), level: "info".into(), rotation: "daily".into(),
             format: LogOutputFormat::Text,
-            targets: vec!["bcs_edge_grants".into(), "bcs_directed_edges".into()],
+            targets: vec!["bcs_edge_grants".into(), "bcs_directed_edges".into(), "bcs_friend_relationships".into()],
             max_keep_days: base.map_or(7, |output| output.max_keep_days),
         });
     }
@@ -65,7 +65,7 @@ pub(crate) fn effective_outputs(config: &LoggingConfig) -> Vec<LogOutputConfig> 
 pub(super) fn build_output_targets_filter(output: &LogOutputConfig) -> Targets {
     let level = parse_level(&output.level);
     if output.name == "edge-grants" {
-        return Targets::new().with_target("bcs_edge_grants", level).with_target("bcs_directed_edges", level);
+        return Targets::new().with_target("bcs_edge_grants", level).with_target("bcs_directed_edges", level).with_target("bcs_friend_relationships", level);
     }
     if output.name == DELIVERY_MONITOR_OUTPUT {
         return Targets::new().with_target(DELIVERY_MONITOR_TARGET, level);
@@ -105,6 +105,7 @@ pub(super) fn build_output_targets_filter(output: &LogOutputConfig) -> Targets {
     filter
         .with_target("bcs_edge_grants", LevelFilter::OFF)
         .with_target("bcs_directed_edges", LevelFilter::OFF)
+        .with_target("bcs_friend_relationships", LevelFilter::OFF)
         .with_target(DELIVERY_MONITOR_TARGET, LevelFilter::OFF)
         .with_target("bcs_business_warning", LevelFilter::OFF)
         .with_target(A2A_HTTP_CLIENT_DIGEST_TARGET, LevelFilter::OFF)
@@ -124,7 +125,7 @@ mod tests {
         assert!(matches!(edge.format, LogOutputFormat::Text));
         assert_eq!(edge.file, "edge-grants.log");
         let filter = build_output_targets_filter(edge);
-        for target in ["bcs_edge_grants", "bcs_directed_edges"] {
+        for target in ["bcs_edge_grants", "bcs_directed_edges", "bcs_friend_relationships"] {
             assert!(filter.would_enable(target, &tracing::Level::INFO));
             for other in outputs.iter().filter(|o| o.name != "edge-grants") {
                 assert!(!build_output_targets_filter(other).would_enable(target, &tracing::Level::INFO));

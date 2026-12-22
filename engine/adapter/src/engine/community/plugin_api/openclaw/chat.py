@@ -70,6 +70,7 @@ class OpenClawChatPort(Protocol):
         attachments: list[Any] | None = None,
         token: str | None = None,
         on_ack: ChatAckCallback | None = None,
+        strict_approval_binding: bool = False,
     ) -> AsyncGenerator[EventFrame, None]:
         """Stream chat events from the OpenClaw gateway as EventFrames.
 
@@ -90,6 +91,8 @@ class OpenClawChatPort(Protocol):
         Yields:
             EventFrame instances matching the OpenClaw event vocabulary.
 
+        With strict_approval_binding, require upstream routing evidence
+        before adding any fallback session/run fields to approval events.
         If on_ack is supplied, await it before yielding events. Failed ACKs
         end the stream without events; successful status=ok replays yield an adapter
         notice as chat delta + final, without waiting for new upstream events.
@@ -107,7 +110,11 @@ class OpenClawChatPort(Protocol):
     ) -> dict[str, Any]:
         """Cancel an in-flight chat run via the OpenClaw gateway.
 
-        Returns the raw `{success, error, payload}` dict from the gateway.
+        A confirmed cancellation must close its transcript turn with an assistant
+        cancellation entry before returning success, so native orphan-user recovery
+        cannot requeue the cancelled instruction. A no-op abort writes no entry.
+        Returns the `{success, error, payload}` dict from the gateway; transcript
+        closure failures return a failure dict as well.
         On connection/RPC exceptions returns a synthetic failure dict so the
         adapter always receives a uniform dict rather than an exception.
 

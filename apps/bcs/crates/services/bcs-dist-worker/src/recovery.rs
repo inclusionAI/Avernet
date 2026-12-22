@@ -6,10 +6,17 @@ use bcs_service_api::{
 };
 use std::{num::NonZeroU32, time::Duration};
 use tokio::time::{Instant, timeout};
+mod acquisition;
+mod cold;
+mod flight;
+pub(crate) use flight::{ColdState, Retry, RetryReason};
+use flight::{Visit, VisitKind};
 mod prefilter;
 #[cfg(test)]
 mod tests;
 mod timers;
+
+pub(crate) const COLD_WAKE_CONCURRENCY: usize = 16;
 
 enum RecoveryVisit {
     Visited,
@@ -87,6 +94,7 @@ impl WorkerRuntime {
                 ?start_cursor, end_cursor=?state.recovery_cursor, selected_shards=visited.len(),
                 deferred, acquire_used=initial_budget - *budget, owned_shards=state.shards.len(),
                 active_sessions=state.sessions.len(), acquisitions=state.acquisitions.len(),
+                active_visits=state.cold.in_progress(), cold_queue=state.cold.queue.len(),
                 ready=self.ready_locked(&state), "Worker recovery scan summary");
         }
         failure.map_or(Ok(()), Err)
@@ -135,10 +143,12 @@ impl WorkerRuntime {
             .map_err(|_| err("store_outcome_unknown"))?;
             let page = match page {
                 Err(StoreError::NotApplied { code }) if code == PENDING_SCAN_DEFERRED => {
+                    self.observe(crate::observer::WorkerEvent::ScanPermit { granted: false });
                     return Ok(RecoveryVisit::Deferred);
                 }
                 result => result.map_err(store_error)?,
             };
+            self.observe(crate::observer::WorkerEvent::ScanPermit { granted: true });
             self.state()?.scans.insert(
                 claim.shard,
                 Scan {
@@ -167,13 +177,13 @@ impl WorkerRuntime {
                     .and_then(|s| s.queue.front().cloned())
             };
             let Some(sid) = sid else { break };
-            if !self.probe_eligible(&sid, claim)? {
+            let Some(visit) = self.begin_visit(&sid, claim, VisitKind::Scan)? else {
                 self.state()?
                     .scans
                     .get_mut(&claim.shard)
                     .and_then(|s| s.queue.pop_front());
                 continue;
-            }
+            };
             let Some(permit) = self.begin_session_scan()? else {
                 return Ok(RecoveryVisit::Deferred);
             };
@@ -182,8 +192,8 @@ impl WorkerRuntime {
                 .scans
                 .get_mut(&claim.shard)
                 .and_then(|s| s.queue.pop_front());
-            match self.reconcile_sid(&sid, claim, &permit).await {
-                Ok(true) => self.signal_sid(claim.shard, sid.clone())?,
+            match self.reconcile_sid(&visit, &permit).await {
+                Ok(true) => self.request_space(&visit)?,
                 Ok(false) => {}
                 Err(error) => {
                     tracing::warn!(sid=%sid.0, shard=claim.shard.0, code=%error.code, "Worker session recovery will retry");
@@ -195,199 +205,17 @@ impl WorkerRuntime {
     }
     fn retry_later(
         &self,
-        sid: &Sid,
-        claim: &ShardClaim,
+        visit: &Visit<'_>,
+        reason: RetryReason,
         delay: Duration,
     ) -> Result<(), RuntimeError> {
-        let mut state = self.state()?;
-        // Only a scheduling hint. Overflow entries remain discoverable in the
-        // persistent pending index; never evict uncertain in-flight operations.
-        if state.retries.contains_key(sid) || state.retries.len() < self.config.max_active_sessions
+        let mut state = visit.state()?;
+        if !state.draining && state.shards.get(&visit.claim.shard) == Some(&visit.claim)
+            && (state.retries.contains_key(&visit.sid)
+                || state.retries.len() < self.config.max_active_sessions)
         {
-            state
-                .retries
-                .insert(sid.clone(), (claim.clone(), Instant::now() + delay));
-        }
-        Ok(())
-    }
-    async fn acquire_session(
-        &self,
-        sid: &Sid,
-        claim: &ShardClaim,
-        _permit: &crate::scan_resources::ScanVisit,
-    ) -> Result<(), RuntimeError> {
-        if !self.state()?.acquisitions.contains_key(sid) {
-            // Nothing that can change ownership has been issued yet. Missing
-            // spec or initializer failure must not become an in-flight write.
-            let prepare = async {
-                let spec = self
-                    .bounded(self.sessions.get_spec(sid))
-                    .await?
-                    .ok_or_else(|| err("pending_session_spec_missing"))?;
-                (self.initialize)(&spec)
-            }
-            .await;
-            let initial = match prepare {
-                Ok(initial) => initial,
-                Err(error) => {
-                    self.retry_later(sid, claim, self.config.check_interval)?;
-                    return Err(error);
-                }
-            };
-            let mut state = self.state()?;
-            if !self.ready_locked(&state)
-                || state.shards.get(&claim.shard) != Some(claim)
-                || state.sessions.contains_key(sid)
-                || state.acquisitions.contains_key(sid)
-                || state.sessions.len() + state.acquisitions.len()
-                    >= self.config.max_active_sessions
-            {
-                return Ok(());
-            }
-            state.retries.remove(sid);
-            state.acquisitions.insert(
-                sid.clone(),
-                Acquisition {
-                    claim: claim.clone(),
-                    stage: AcquisitionStage::Acquire {
-                        initial: Box::new(initial),
-                        uncertain: false,
-                    },
-                    retry_at: Instant::now(),
-                },
-            );
-        }
-        let pending = self
-            .state()?
-            .acquisitions
-            .get(sid)
-            .cloned()
-            .ok_or_else(|| err("acquisition_missing"))?;
-        match pending.stage {
-            AcquisitionStage::Acquire { initial, uncertain } => {
-                // Set uncertainty BEFORE issuing: cancellation can occur at any
-                // await. Retries reuse the exact initial state and original claim.
-                if let Some(pending) = self.state()?.acquisitions.get_mut(sid) {
-                    pending.stage = AcquisitionStage::Acquire {
-                        initial: initial.clone(),
-                        uncertain: true,
-                    };
-                    pending.retry_at = Instant::now() + self.config.check_interval;
-                }
-                match timeout(
-                    self.config.request_timeout,
-                    self.sessions.acquire(sid, &pending.claim, *initial),
-                )
-                .await
-                {
-                    Ok(Ok(AcquireOutcome::Acquired(acquired))) => {
-                        let mut state = self.state()?;
-                        state
-                            .acquisitions
-                            .get_mut(sid)
-                            .ok_or_else(|| err("acquisition_missing"))?
-                            .stage = AcquisitionStage::Observe(Box::new(acquired));
-                        state.made_progress();
-                    }
-                    Ok(Ok(AcquireOutcome::Deferred { check_after })) if !uncertain => {
-                        self.state()?.acquisitions.remove(sid);
-                        self.retry_later(
-                            sid,
-                            &pending.claim,
-                            check_after.min(self.config.check_interval),
-                        )?;
-                        return Ok(());
-                    }
-                    Ok(Ok(AcquireOutcome::Fenced)) => {
-                        // Fenced is durable evidence that this exact claim may
-                        // no longer acquire; its late write cannot regain rights.
-                        let mut state = self.state()?;
-                        state.acquisitions.remove(sid);
-                        state.made_progress();
-                        return Ok(());
-                    }
-                    Ok(Ok(AcquireOutcome::Deferred { .. })) => {
-                        return Err(err("session_acquire_unknown"));
-                    }
-                    Ok(Err(StoreError::OutcomeUnknown { .. })) | Err(_) => {
-                        return Err(err("session_acquire_unknown"));
-                    }
-                    Ok(Err(
-                        error @ (StoreError::Invalid { .. } | StoreError::UnsupportedFormat { .. }),
-                    )) => {
-                        let code = store_error(error).code;
-                        if let Some(acquisition) = self.state()?.acquisitions.get_mut(sid) {
-                            acquisition.stage = AcquisitionStage::Diagnostic { code: code.clone() };
-                        }
-                        return Err(err(&code));
-                    }
-                    Ok(Err(error)) => {
-                        if !uncertain {
-                            self.state()?.acquisitions.remove(sid);
-                            self.retry_later(sid, &pending.claim, self.config.check_interval)?;
-                        }
-                        return Err(store_error(error));
-                    }
-                }
-            }
-            AcquisitionStage::Diagnostic { code } => {
-                return self.defer_bad_acquisition(sid, &pending.claim, &code).await;
-            }
-            AcquisitionStage::Observe(_) | AcquisitionStage::Release(_) => {}
-        }
-        let stage = self.state()?.acquisitions.get(sid).map(|a| a.stage.clone());
-        if let Some(AcquisitionStage::Observe(acquired)) = stage {
-            match self
-                .bounded(self.scheduling.observe(&acquired.ownership))
-                .await
-            {
-                Ok(ScheduleObservation::Observed(_)) => {
-                    let pending = acquired
-                        .envelope
-                        .checkpoint
-                        .outbox
-                        .as_ref()
-                        .map_or(0, |b| b.effects.len() as u64);
-                    let mut state = self.state()?;
-                    state.sessions.insert(
-                        sid.clone(),
-                        Session {
-                            acquired: *acquired,
-                            phase: Phase::Recovering,
-                            pending_effects: pending,
-                            pending_schedule: false,
-                            drain_retry_at: Instant::now(),
-                        },
-                    );
-                    state.acquisitions.remove(sid);
-                    state.made_progress();
-                    return Ok(());
-                }
-                Ok(ScheduleObservation::Fenced) => {
-                    let mut state = self.state()?;
-                    state
-                        .acquisitions
-                        .get_mut(sid)
-                        .ok_or_else(|| err("acquisition_missing"))?
-                        .stage = AcquisitionStage::Release(acquired.ownership);
-                    state.made_progress();
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let release = self
-            .state()?
-            .acquisitions
-            .get(sid)
-            .and_then(|a| match &a.stage {
-                AcquisitionStage::Release(owner) => Some(owner.clone()),
-                _ => None,
-            });
-        if let Some(owner) = release {
-            self.bounded(self.sessions.release_local(&owner)).await?;
-            let mut state = self.state()?;
-            state.acquisitions.remove(sid);
-            state.made_progress();
+            state.retries.insert(visit.sid.clone(), Retry::new(visit.claim.clone(), delay, reason));
+            tracing::debug!(?reason, retry_ms=delay.as_millis() as u64, "Worker cold visit deferred");
         }
         Ok(())
     }
@@ -423,10 +251,11 @@ impl WorkerRuntime {
                     state
                         .retries
                         .iter()
-                        .filter(|(_, (claim, at))| {
-                            *at <= Instant::now() && state.shards.get(&claim.shard) == Some(claim)
+                        .filter(|(_, retry)| {
+                            retry.due <= Instant::now()
+                                && state.shards.get(&retry.claim.shard) == Some(&retry.claim)
                         })
-                        .map(|(sid, (claim, _))| (sid.clone(), claim.clone())),
+                        .map(|(sid, retry)| (sid.clone(), retry.claim.clone())),
                 );
             }
             due.iter()
@@ -436,31 +265,23 @@ impl WorkerRuntime {
                         .filter(|(sid, _)| after.is_some_and(|after| *sid <= after)),
                 )
                 .take(*budget)
-                .map(|(sid, claim)| (sid.clone(), claim.clone()))
+                .map(|(sid, claim)| (sid.clone(), claim.clone(), state.acquisitions.contains_key(sid)))
                 .collect::<Vec<_>>()
         };
         let mut failure = None;
-        for (sid, claim) in pending {
+        for (sid, claim, resuming) in pending {
+            let kind = if resuming { VisitKind::Retry } else { VisitKind::Scan };
+            let Some(visit) = self.begin_visit(&sid, &claim, kind)? else { continue };
             let Some(permit) = self.begin_session_scan()? else {
                 break;
             };
             *budget -= 1;
             self.state()?.acquisition_cursor = Some(sid.clone());
-            let in_flight = {
-                let mut state = self.state()?;
-                if let Some(a) = state.acquisitions.get_mut(&sid) {
-                    a.retry_at = Instant::now() + self.config.check_interval;
-                    true
-                } else {
-                    false
-                }
-            };
-            let result = if in_flight {
-                // A possibly issued write must resolve under its original claim/identity.
-                self.acquire_session(&sid, &claim, &permit).await
+            let result = if resuming {
+                self.advance_acquisition(&visit, &permit).await
             } else {
-                match self.reconcile_sid(&sid, &claim, &permit).await {
-                    Ok(true) => self.signal_sid(claim.shard, sid.clone()),
+                match self.reconcile_sid(&visit, &permit).await {
+                    Ok(true) => self.request_space(&visit),
                     other => other.map(|_| ()),
                 }
             };

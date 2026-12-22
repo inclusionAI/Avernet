@@ -27,6 +27,7 @@ class UserListServiceProtocol(Protocol):
         subject_type: str = "user",
         bot_type: str = "all",
         env: str | None = None,
+        business_ext: str | None = None,
     ) -> bool:
         """Correct membership after the caller has passed super-admin authorization.
 

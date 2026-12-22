@@ -219,7 +219,7 @@ async fn persist_commit(store: &Recorder, consumed: Option<InboxPos>) -> CommitR
             commit_seq: CommitSeq(1),
             consumed: consumed.clone(),
             tasks: Default::default(),
-            downstream_generation: 0,
+            downstream_contexts: Default::default(),
             pending_cancel_did: None,
             runner_state: None,
             dispatch_seq: Default::default(),

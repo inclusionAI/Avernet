@@ -485,6 +485,7 @@ impl CallerDispatchPipeline {
             request_digest: committed_digest.clone(),
             channel_actor_id: facts.channel_actor_id.clone(),
             channel_actor_name: facts.channel_actor_name.clone(),
+            channel_sender_identity: None,
             history: history.clone(),
             cross_group_lineage: None,
             callback_timeout_ms: 30_000,

@@ -4,12 +4,9 @@ import asyncio
 from contextlib import ExitStack
 from typing import Protocol
 
-from injector import ProviderOf, inject
-
 from agentclaw.community.api.evolution_run_service import (
     EvolutionRunServiceProtocol,
     RunConflict,
-    key,
 )
 from agentclaw.community.core.bot_collaborator.models import PermissionLevel
 from agentclaw.community.core.bot_collaborator.protocols import (
@@ -27,6 +24,7 @@ from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.avernet_tenant import avernet_tenant_scope
 from agentclaw.community.utils.env_utils import get_current_env
+from injector import ProviderOf, inject
 
 logger = get_logger()
 
@@ -96,19 +94,35 @@ class EvolutionDispatcher(LifecycleBase):
         write: bool = False,
     ) -> None:
         c, p = self.config, row["payload"]
-        if (
+        policy = c.delegation
+        if policy and p["profile"] == policy.profile:
+            if (
+                not write
+                or p["executor"] not in ("delegated", policy.legacy_executor)
+                or not policy.matches_strategy(p["strategy"]["ref"])
+                or p["evaluator"]["ref"] != policy.evaluator
+                or p["evaluator"].get("image")
+                or p["bot_env"] != c.smoke_env
+            ):
+                raise PermissionError("unapproved delegation")
+        elif p.get("executor"):
+            raise PermissionError("unexpected delegated executor")
+        elif (
             p["strategy"]["image"],
-            p["evaluator"]["image"],
+            p["evaluator"].get("image", ""),
             p.get("model", ""),
         ) != c.approved_profiles().get(p["profile"]):
             raise PermissionError("unapproved profile")
-        b = BotAddressResolver(bots).resolve(
-            bot_id=c.smoke_bot, entity_id=c.smoke_entity
-        )
+        entity, bot_id = c.smoke_scopes()[row["scope"]]
+        b = BotAddressResolver(bots).resolve(bot_id=bot_id, entity_id=entity)
         if (b.entity_id, b.bot_id, b.current_owner_id) != tuple(
             p["bot"][k] for k in ("entity_id", "bot_id", "owner_id")
         ):
             raise PermissionError("Bot identity changed")
+        if p.get("executor") and (
+            p["space"] != str(b.bot.get("space_id")) or p["operator"] != b.current_owner_id
+        ):
+            raise PermissionError("delegated Bot scope changed")
         resolve = (
             resolve_explicit_permission_level
             if write
@@ -132,15 +146,34 @@ class EvolutionDispatcher(LifecycleBase):
         with avernet_tenant_scope(c.builtin_data_tenant):
             service = self.runs.get()
             journal = service.journal_port()
-            scope = key(c.smoke_env, c.builtin_data_tenant, c.smoke_entity, c.smoke_bot)
-            row = await asyncio.to_thread(journal.claim, scope)
-            if row is None:
+            for scope in c.smoke_scopes():
+                row = await asyncio.to_thread(journal.claim, scope)
+                if row is not None:
+                    break
+            else:
                 return False
             reason = "assignment_refused"
             try:
                 bots, collaborators = self.bots.get(), self.collaborators.get()
-                await asyncio.to_thread(self._authorize, row, bots, collaborators)
+                delegated = bool(row["payload"].get("executor"))
+                await asyncio.to_thread(
+                    self._authorize,
+                    row,
+                    bots,
+                    collaborators,
+                    write=delegated,
+                )
                 claim = await asyncio.to_thread(service.assignment, row)
+                if delegated:
+                    # Only the trusted dispatcher supplies the expected ID, never sandbox output.
+                    identify = getattr(provider, "delegated_task_id", None)
+                    if not callable(identify):
+                        raise ValueError("delegation unsupported by dispatcher")
+                    expected = identify(claim["job"])
+                    if not isinstance(expected, str) or not expected or len(expected) > 128:
+                        raise ValueError("invalid delegated task identity")
+                    row = row | {"expected_task_id": expected}
+                    claim["job"]["task_id"] = expected
                 reason = "execution_unconfirmed"
                 output = await asyncio.to_thread(provider.execute, claim)
                 reason = "result_refused"

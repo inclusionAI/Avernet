@@ -23,16 +23,17 @@ function setup() {
   const config = { findByKey: vi.fn().mockResolvedValue({ enabled: 1, config_json: JSON.stringify({ routes: { test: { webhook: "https://robot.invalid/send", timeout_seconds: 10 } } }) }) };
   const sender = { send: vi.fn().mockResolvedValue(undefined) };
   const botConfigurations = notificationBotConfig();
-  const deps = { botConfigurations, controlPlaneEnvironment: "pre" as const, tasks, config, sender, publicBaseUrl: "https://service.invalid" };
+  const deps = { botConfigurations, controlPlaneEnvironment: "pre" as const, tasks, config, sender, taskPageUrl: "https://service.invalid/tasks?tab=recovery" };
   return { task, tasks, events, config, sender, botConfigurations, deps, notifier: new SessionRecoveryGroupNotifier(deps) };
 }
 const message = { taskId: "SR-notification", eventId: "call-1", kind: "message" as const };
 
-it("keeps insufficient-evidence closeout silent even when its result hook is replayed", async () => {
+it.each([false, true])("keeps insufficient-evidence closeout silent even when its result hook is replayed (legacy: %s)", async legacy => {
   const { notifier, task, tasks, sender, events } = setup();
-  task.status = "failed"; task.interventionStatus = "performed";
-  task.timeline = [{ event_id: "insufficient", kind: "execution", at_ms: 2, actor: "service",
-    summary: "证据不足", payload: { failure_code: "INSUFFICIENT_EVIDENCE" } }];
+  task.status = legacy ? "failed" : "completed"; task.interventionStatus = "performed";
+  if (!legacy) task.completionReason = "insufficient_evidence";
+  task.timeline = [{ event_id: "insufficient", kind: legacy ? "execution" : "termination", at_ms: 2, actor: "service",
+    summary: "证据不足", payload: legacy ? { failure_code: "INSUFFICIENT_EVIDENCE" } : { completion_reason: "insufficient_evidence" } }];
   notifier.after({ ...message, eventId: "insufficient", kind: "result" });
   await new Promise(resolve => setImmediate(resolve));
   expect(tasks.find).toHaveBeenCalled();
@@ -61,7 +62,7 @@ it("sends a single permission notice to the configured Bot group from a confirme
   expect(delivery.text).toContain("请申请评审文档的阅读权限。");
   expect(delivery.text).toContain("等待 Owner 处理");
   expect(delivery.text).toContain("已处理，继续任务");
-  expect(delivery.text).toContain("recoveryTaskId=SR-notification");
+  expect(delivery.text).toContain("[查看完整任务与处理记录](https://service.invalid/tasks?tab=recovery&recoveryTaskId=SR-notification)");
 });
 
 it.each([

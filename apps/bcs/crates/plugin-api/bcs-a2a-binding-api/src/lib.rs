@@ -1,5 +1,6 @@
 //! Deployment-installed custom AgentCard bindings. No provider is enabled by default.
 pub mod delivery;
+pub mod dist;
 pub mod tools;
 pub mod structured_exec;
 

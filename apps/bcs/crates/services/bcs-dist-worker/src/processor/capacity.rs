@@ -1,9 +1,8 @@
 //! Startup serialization proof for the fixed phase-one capacity profile.
 //! These are independent field maxima (some cannot coexist in business state).
-//! After the final externalization pass, payload bodies are at most 1 KiB.
-//! Inline's tag is three bytes wider than Ref's tag, so inline bodies bound
-//! both representations (the reference-only terminal field is checked too).
+//! The final pass bounds new actions separately from existing references.
 use super::{effects::CompletedEffects, lifecycle::finalize_independently};
+use super::references::OVERFLOW_ACTION_BYTES;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{common::*, session::*};
 use serde_json::{Value, json};
@@ -37,8 +36,14 @@ fn content() -> Value {
 pub(super) fn snapshot() -> Result<TaskSnapshot, StoreError> {
     serde_json::from_value(json!({"schema_version":1,"scope":scope(),"sid":identity(1),"tid":identity(2),"content":content(),"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":8_388_608u64},"snapshot_event_id":{"commit":u64::MAX,"index":u32::MAX},"source_commit":u64::MAX,"created_at":i64::MIN,"deadline":i64::MAX,"updated_at":i64::MIN})).map_err(|_| invalid("capacity_shape"))
 }
+fn maximum_hop() -> HopMetadata {
+    HopMetadata::new(i64::MIN, Some("x".repeat(128)))
+}
+fn action_payload() -> Value {
+    json!({"kind":"inline","value":"x".repeat(OVERFLOW_ACTION_BYTES - 2)})
+}
 fn dispatch(i: usize) -> Result<EffectKind, StoreError> {
-    serde_json::from_value(json!({"kind":"create_dispatch","spec":{"schema_version":1,"sid":identity(1),"tid":identity(2),"did":identity(i+100),"source":identity(5),"attempt":u32::MAX,"agent":identity(6),"pool":identity(9),"downstream_context":identity(8),"request":framed_payload(),"deadline":i64::MIN}})).map_err(|_| invalid("capacity_shape"))
+    serde_json::from_value(json!({"kind":"create_dispatch","spec":{"hop":maximum_hop(),"schema_version":1,"sid":identity(1),"tid":identity(2),"did":identity(i+100),"source":identity(5),"attempt":u32::MAX,"agent":identity(6),"pool":identity(9),"downstream_context":identity(8),"request":action_payload(),"deadline":i64::MIN}})).map_err(|_| invalid("capacity_shape"))
 }
 pub(super) fn owner() -> SessionOwnership {
     SessionOwnership {
@@ -57,7 +62,8 @@ pub(super) fn candidate() -> Result<Checkpoint, StoreError> {
     let task = |i: usize| json!({"steps":u32::MAX,"tid":identity(i+2),"phase":{"kind":"queued"},"input":framed_payload(),"result_ref":null,"output_limits":PHASE_ONE_OUTPUT_LIMITS,"output_usage":{"cumulative_bytes":0},"publication":{"published_through":{"commit":u64::MAX,"index":u32::MAX},"pending_events":u32::MAX,"pending_bytes":u64::MAX,"flush_deadline":{"id":identity(i+900),"at":i64::MIN,"kind":{"kind":"snapshot","tid":identity(i+2)}}},"finalization":null});
     let deadline = |i: usize| json!({"id":identity(i+600),"at":i64::MIN,"kind":{"kind":"dispatch","tid":identity(2),"did":identity(i%64+100)}});
     let mut result:Checkpoint=serde_json::from_value(json!({
-        "format_version":1,"downstream_generation":u64::MAX,"pending_cancel_did":identity(100),"commit_seq":u64::MAX,"consumed":{"sid":identity(1),"token":{"backend":identity(0),"generation":"1","value":format!("{}-{}",u64::MAX,u64::MAX)}},
+        "format_version":1,"pending_cancel_did":identity(100),"commit_seq":u64::MAX,"consumed":{"sid":identity(1),"token":{"backend":identity(0),"generation":"1","value":format!("{}-{}",u64::MAX,u64::MAX)}},
+        "downstream_contexts":(0..MAX_DOWNSTREAM_CONTEXTS).map(|i|(identity(i),identity(i+100))).collect::<BTreeMap<_,_>>(),
         "tasks":(0..34).map(task).collect::<Vec<_>>(),
         "runner_state":{"tid":identity(2),"state":{"format_version":1,"value":"r".repeat(65_505)}},
         "dispatch_seq":(0..64).map(|i|(identity(i+100),json!({"tid":identity(2),"holder_epoch":u64::MAX,"sequence":u64::MAX,"terminal_seen":false}))).collect::<BTreeMap<_,_>>(),
@@ -73,11 +79,15 @@ pub(super) fn candidate() -> Result<Checkpoint, StoreError> {
         id: DeadlineId(identity(999)), at: TimestampMillis(i64::MIN),
         kind: DeadlineKind::CancelGrace { did: Did(identity(100)) },
     });
+    for task in &mut result.tasks {
+        task.trace_id = maximum_hop().trace_id;
+    }
     result.tasks[0].phase = TaskPhase::Running;
     let mut kinds = (0..31).map(dispatch).collect::<Result<Vec<_>, _>>()?;
     kinds.push(EffectKind::AppendEvents {
         previous: result.last_event_id,
         events: vec![OutputEvent {
+            hop: maximum_hop(),
             tid: Tid(identity(2)),
             id: EventId {
                 commit: CommitSeq(u64::MAX),
@@ -146,6 +156,13 @@ pub(super) fn validate(
 }
 
 pub(super) fn validate_shapes(envelope_reserve: usize) -> Result<(), StoreError> {
+    let reference = BlobRef {
+        key: format!("worker-blob:{}:{}", identity(1), "f".repeat(64)),
+        digest: Digest(format!("sha256:{}", "f".repeat(64))),
+    };
+    if super::encoding::encoded_size(&reference, OVERFLOW_ACTION_BYTES).is_none() {
+        return Err(invalid("capacity_action_reference"));
+    }
     for ordinary in ordinary_candidates()? {
         let ordinary = seal_candidate(
             owner(),
@@ -254,7 +271,7 @@ fn ordinary_candidates() -> Result<Vec<Checkpoint>, StoreError> {
     let baseline = candidate()?;
     let mut candidates = vec![baseline.clone()];
     let reference: Payload =
-        serde_json::from_value(framed_payload()).map_err(|_| invalid("capacity_reference"))?;
+        serde_json::from_value(action_payload()).map_err(|_| invalid("capacity_reference"))?;
     for variant in 0..3 {
         let mut candidate = baseline.clone();
         let mut kinds = Vec::new();
@@ -279,6 +296,7 @@ fn ordinary_candidates() -> Result<Vec<Checkpoint>, StoreError> {
                 _ => EffectKind::AppendEvents {
                     previous: candidate.last_event_id,
                     events: vec![OutputEvent {
+                        hop: maximum_hop(),
                         tid: Tid(identity(2)),
                         id: EventId {
                             commit: CommitSeq(u64::MAX),
@@ -288,6 +306,7 @@ fn ordinary_candidates() -> Result<Vec<Checkpoint>, StoreError> {
                             source: CorrelationKey(identity(5)),
                             artifact_id: ArtifactId(identity(i + 800)),
                             class: OutputClass::Output,
+                            completion: ArtifactCompletion::InProgress,
                             update: ArtifactUpdate::AppendText {
                                 delta: reference.clone(),
                             },

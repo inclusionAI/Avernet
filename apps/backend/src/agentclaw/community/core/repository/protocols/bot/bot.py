@@ -32,6 +32,20 @@ class BotRepository(Protocol):
     """
 
     @abstractmethod
+    def list_for_bot_pagination(
+        self, user_id: str, *, bot_id: str | None = None,
+        owner_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Complete live owner/collaborator metadata in the current tenant/env.
+
+        Deduplicate immutable Bot PK; order creation descending (null last),
+        then PK ascending. Optional exact business ID/current owner filters
+        restrict the SQL query, not a post-fetch single-Bot filter. No runtime
+        enrichment or silent truncation; metadata failures propagate.
+        """
+        ...
+
+    @abstractmethod
     def insert(self, bot_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create a new bot record."""
         ...
@@ -595,6 +609,42 @@ class BotRepository(Protocol):
         Returns:
             (total, items) items 中每条记录包含 bot 和 publish 字段，
             当 collaborator_user_id 存在时，每条记录还包含 user_role 字段
+        """
+        ...
+
+    @abstractmethod
+    def search_bots_for_health_scan(
+        self,
+        bot_type: str,
+        page_size: int = 50,
+        exclude_status_list: Optional[List[str]] = None,
+        after_id: Optional[int] = None,
+    ) -> List[Dict[str, Any]]:
+        """
+        单表有界 keyset 分页读取指定 bot_type 的 bots（生命周期健康扫描专用）。
+
+        与 :meth:`search_bots` 的刻意差异——那条路径每页都要
+        ``ac_bots ⟕ ac_bot_publish`` JOIN + ``COUNT(*)`` + 跨表 ``gmt_create``
+        排序，在 OceanBase 上是全表扫描（线上曾因此每轮触发 4012 10s
+        查询超时），不能出现在每 2 分钟一轮的后台扫描里：
+
+        - 不 JOIN 发布表、不计算总数（无 ``COUNT(*)``）
+        - 状态排除（如 RELEASED）下推到 SQL，而不是取回后在内存过滤
+        - keyset 分页（``id > after_id``，按主键 ``id`` 升序）：扫描自身
+          会在一轮内把部分 bot 置为 RELEASED，offset 分页会使后续页整体
+          左移而漏检，keyset 从上一页末尾精确续读；等值过滤列与 ``id``
+          一起组成索引尾部范围扫描，配套操作员索引为
+          ``(avernet_tenant, env, bot_type, is_delete, id)``
+
+        Args:
+            bot_type: ac_bots.bot_type 过滤（如 "desktop"）
+            page_size: 每页数量
+            exclude_status_list: ac_bots.status NOT IN 排除列表
+            after_id: keyset 续读游标（仅返回 ``id > after_id`` 的行；
+                ``None`` 表示从头开始）
+
+        Returns:
+            bots 列表（``to_dict()`` 投影，无 publish 字段）
         """
         ...
 

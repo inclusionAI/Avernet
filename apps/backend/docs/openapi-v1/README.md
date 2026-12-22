@@ -668,6 +668,33 @@ rebuild it. Everything below is category-agnostic and lives in
   `{"detail": ...}`. **This is closed structurally — you don't need to add
   anything per category.**
 
+### One classification the per-category tables must not duplicate: DB unavailability
+
+A pool-exhausted database connection surfaces on *every* DB-backed route as the
+same `sqlalchemy.exc.DBAPIError` (observed driver errno `50009`,
+"get connection ... pool failed ... resource pool timed out"). It is not a
+category error, so it does not belong in `ENVELOPE_ERRORS`: adding a
+`DBAPIError` entry there would trace to no raise-site anyone owns, and putting
+it after `DomainError` bases would misfile a genuine SQL defect onto the
+503. Instead the app-level catch-all classifies it once, after the mapped table
+and before the 500 fallback (`adapters/http/openapi_v1/errors_db_unavailability.py`):
+
+- **503, fixed message** — the public surface answers the envelope
+  `code=503000` / `"Service Unavailable"` plus a `Retry-After: 1` hint; the
+  internal `/api` surface keeps `{"detail": "Service Unavailable"}` and only
+  the status changes. The message is fixed for the same reason every public
+  message is: the DB's own text names hosts and pool internals.
+- **Keyed on the driver, never on the caller** — classification reads
+  `orig.errno == 50009`, falling back to the driver's message text
+  (`"pool failed"` / `"resource pool timed out"`). It never reads `str(exc)`:
+  SQLAlchemy's wrapper embeds the statement and bind params. MySQL's
+  SQLSTATE `42601` is deliberately *not* a condition of its own — under a
+  PostgreSQL dialect the same code means "syntax error", and a genuine SQL
+  defect must stay a 500.
+- **`[Public 503]` is the recurrence signal** — the log prefix (with the full
+  traceback) is what an operator greps for to recognize the *same* DB event
+  across routes and days, instead of one `[Unhandled exception]` per route.
+
 ### Recipe — implement a category's endpoints
 
 1. Land that category's **Track A stage first** (see the Track A recipe above).
@@ -1779,7 +1806,9 @@ caller. Human and application callers are admitted through
 addressed `(owner_id, bot_id)` pair. Reads allow the owner or an operable
 collaborator; writes additionally require `ADMIN` collaborator permission. If the
 Bot has collaborators, the caller must also hold its Bot edit lock; otherwise
-the write returns the standard `423 Edit lock required` envelope.
+the write returns the standard `423 Edit lock required` envelope. Authorization
+lock refusals include `data.holder_name` when the existing lock lookup resolves
+the editor display name; otherwise `data` remains null. No extra lookup is added.
 
 Only `dingding` and the `draft` stage are public. `verify` and `online` remain
 publication outputs. Creates start `inactive`; status changes synchronize the
@@ -1987,15 +2016,11 @@ container observations together. [Phase 1 contract](../../../../docs/specs/2026-
 The following Bot-scoped paths are relative to `/openapi/v1/bots/{bot_id}`.
 Market paths are relative to `/openapi/v1/bots`.
 
-Clients can probe availability before loading the market or the Bot's CLI
-panel. When `managed_cli.enabled` is false, the catalog, CLI membership,
-Bot CLI reads, Direct installs and removals, and delivery retries return
-HTTP `403` with code `403000` to callers who pass the usual access checks. Device bootstrap
-continues to supply Default CLIs.
+Display the CLI market and Bot CLI panel directly. Existing authentication and authorization rules apply.
 
 | Method | Path | Permission | Purpose |
 |---|---|---|---|
-| GET | `/market/clis/availability` | Verified principal | Read the deployment switch as `data.visible`. |
+| GET | `/market/clis/availability` | Verified principal | Deprecated. Always returns `data.visible: true`. Stop probing without calling a replacement. The standard deprecation and sunset headers apply. |
 | GET | `/market/clis`, `/market/clis/{cli_code}` | Verified principal | List or read public, published CLI entries by bare package code. Lists accept `keyword`, `category`, `sort_by`, `page_no` and `page_size`. |
 | GET | `/skill-sets/{set_id}/clis` | MEMBER | Read the set's CLI members or the Bot's applicable Default supply. |
 | PUT / DELETE | `/skill-sets/{set_id}/clis/{cli_code}` | Explicit MEMBER + edit lock | Add or remove an ordinary member, or restore or exclude Default supply. Changes to effective CLIs are delivered asynchronously. |
@@ -2958,3 +2983,20 @@ in **[`engine-surface.md`](engine-surface.md)**. Summary:
   back to the addressed Bot id, Owner and environment before update or delete;
   mismatches use the same fixed 404 as absence. Request bodies are strict and
   accept only HTTP(S) CDN URLs.
+
+## Session ID path transport
+
+Bot session detail, update, deletion, messages, favorites and file operations
+retain their existing routes and authorization. Pass an ordinary `session_id`
+unchanged. For IDs containing `/` or other URL delimiters, encode the complete
+UTF-8 ID as URL-safe Base64 (`+` → `-`, `/` → `_`, no `=` padding), put that
+value in `{session_id}`, and include `session_id_encoding=base64url`.
+The default is `raw`: unmarked Base64-looking IDs are never decoded. Invalid
+or non-canonical marked values return 422 without forwarding to a device.
+Responses contain original IDs; encoding grants no additional access and does
+not change `user_id`, `owner_id`, `f_user_id`, `stage` or `device_uuid`.
+
+Deploy Backend support before the frontend that sends this parameter. Legacy
+raw-ID requests remain compatible; percent-encoding a slash alone is insufficient
+because ASGI decodes the path before route matching. Engine wire encoding remains
+owned by the [runtime codecs](../../src/agentclaw/community/core/engine_runtime/README.md#session-id-path-transport).

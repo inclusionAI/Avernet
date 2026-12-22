@@ -1,12 +1,13 @@
 """Production DSL Host assembly. No generic Bot repository behavior changes."""
 
 from injector import Injector, Module, provider, singleton
+from agentclaw.community.api.bot_discover_service import BotDiscoverServiceProtocol
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.bot_management.addressing import (
     BotAddressResolverProtocol,
 )
-from agentclaw.community.core.bot_public.bot_discover_service_protocol import (
-    BotDiscoverServiceProtocol,
+from agentclaw.community.core.repository.protocols.skills_pool import (
+    SkillsPoolLayoutRepositoryProtocol,
 )
 from agentclaw.community.core.skill_center.capability_state_contract import (
     BotCapabilityStateReaderProtocol,
@@ -45,6 +46,7 @@ from agentclaw.community.core.task.context_collab.l6_products.collaboration_host
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_host.task_bridge import (
     TaskBridge,
 )
+from agentclaw.community.api.bot_public_service import BotPublicServiceProtocol
 from agentclaw.community.core.task.task_runner.client.ports import BcsClientPort
 from agentclaw.community.core.task.task_runner.client.bcs_bot_token_provider import (
     BcsBotTokenProvider,
@@ -69,12 +71,27 @@ class CollaborationHostModule(Module):
     @provider
     def candidates(
         self,
+        injector: Injector,
         addresses: BotAddressResolverProtocol,
-        discovery: BotDiscoverServiceProtocol,
+        bot_public: BotPublicServiceProtocol,
         skills: BotCapabilityStateReaderProtocol,
         runtime: SkillsPoolRuntimeProtocol,
+        pool_layouts: SkillsPoolLayoutRepositoryProtocol,
     ) -> HostCandidates:
-        return HostCandidates(addresses, discovery, skills, runtime)
+        # Reuse the Task module's catalog candidate adapter rather than a second,
+        # over-filtered public discovery policy.
+        from agentclaw.community.core.task.task_runner.client.catalog_keyword_discover import (
+            CatalogKeywordBotDiscover,
+        )
+
+        return HostCandidates(
+            addresses, CatalogKeywordBotDiscover(bot_public), skills, runtime, pool_layouts,
+            semantic=(
+                injector.get(BotDiscoverServiceProtocol)
+                if injector.binder.has_explicit_binding_for(BotDiscoverServiceProtocol)
+                else None
+            ),
+        )
 
     @singleton
     @provider
@@ -89,9 +106,10 @@ class CollaborationHostModule(Module):
         dependencies = (
             OpenApiBotDeliveryPort,
             BotAddressResolverProtocol,
-            BotDiscoverServiceProtocol,
+            BotPublicServiceProtocol,
             BotCapabilityStateReaderProtocol,
             SkillsPoolRuntimeProtocol,
+            SkillsPoolLayoutRepositoryProtocol,
             DatabasePlugin,
         )
         missing = tuple(

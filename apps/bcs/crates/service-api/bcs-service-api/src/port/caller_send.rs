@@ -100,6 +100,8 @@ pub struct SendCallerExecutionCommand {
     /// Safe display name accompanying `channel_actor_id`; may be empty — the
     /// envelope then falls back to the actor id.
     pub channel_actor_name: String,
+    /// Opt-in attribution for the provider message text, separate from the envelope sender.
+    pub channel_sender_identity: Option<crate::ChannelSenderIdentity>,
     pub cross_group_lineage: Option<String>,
     /// Shared-history facts the gateway must reproduce for group caller
     /// work (spec §6.8/`execution.history`): the snapshot id, cutoff fixed

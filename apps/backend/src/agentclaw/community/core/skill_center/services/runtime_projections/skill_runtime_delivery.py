@@ -469,7 +469,15 @@ class SkillRuntimeDelivery:
                         code="CENTER_RUNTIME_RESTART_REQUIRED",
                         reason="Bot 尚未加载 Skill Center 目录，请重启 Bot 后重试",
                     )
-            contract = mapping_contract_for(contract_mappings, supported_versions)
+            try:
+                contract = mapping_contract_for(contract_mappings, supported_versions)
+            except ValueError:
+                # The runtime never promised to honour the mapping version the
+                # snapshot requires. That is the same permanent condition the
+                # publish/verify rejection below classifies, so surfacing it as
+                # an exception would only hand the retry loops a transient
+                # error for something only an Engine upgrade can change.
+                return self._unsupported_mapping_contract_result()
             raw_published = await self._pool_runtime.publish_mappings(
                 bot_id=bot_id,
                 user_id=owner_id,

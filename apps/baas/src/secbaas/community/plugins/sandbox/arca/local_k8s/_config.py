@@ -30,6 +30,7 @@ _SIDECAR_CONTAINER_NAME = "envoy-sidecar"
 _SIDECAR_HEADER_RULES_PATH = "/etc/sidecar/header-rules/header-rules.yaml"
 
 _BOT_DATA_MOUNT_PATH = "/home/admin"
+_TEMPLATE_ID_ANNOTATION = "secbaas.local-k8s.io/template-id"
 _STORAGE_ID_ANNOTATION = "secbaas.local-k8s.io/storage-id"
 
 # Shared PVC used for all local_k8s bot data. Each bot gets a distinct subPath
@@ -110,6 +111,21 @@ def _sanitize_name(name: str) -> str:
     sanitized = re.sub(r"[^a-z0-9-]", "-", name.lower())
     sanitized = re.sub(r"-+", "-", sanitized).strip("-.")
     return sanitized or "local-k8s-sandbox"
+
+
+def _deployment_metadata(
+    deployment_name: str, template_id: str, storage_id: str | None
+) -> tuple[dict[str, str], dict[str, str]]:
+    labels = {
+        "app": deployment_name,
+        "sandbox-id": deployment_name,
+        "template-id": _sanitize_name(template_id)[:63].rstrip("-"),
+        "managed-by": "secbaas-local-k8s",
+    }
+    annotations = {_TEMPLATE_ID_ANNOTATION: template_id}
+    if storage_id:
+        annotations[_STORAGE_ID_ANNOTATION] = storage_id
+    return labels, annotations
 
 
 def _build_deployment_name(template_id: str) -> str:

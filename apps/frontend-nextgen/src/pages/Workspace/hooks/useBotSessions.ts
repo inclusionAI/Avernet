@@ -84,9 +84,19 @@ export function useBotSessions(
       if (!activeIdentityId) return null;
       // 常用操作打点（语雀"操作返回时间"）：新建会话端到端；sessionKind 不喂 S2/S3
       // 键——create 接口由 fetch-hook 抽 S1 信号推 new（见 infer.ts 推断链）。
+      // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
       const perf = getCapabilities().perfTelemetry;
-      const perfOp = perf.actionStart('create_session', { dims: { entry: 'chat', bot_id: bot.botId } });
+      const perfOp = perf.actionStart('create_session', {
+        dims: { entry: 'chat', bot_id: bot.botId },
+        ...(bot.engine ? { engine: bot.engine } : {}),
+        botKind: bot.botType === 'service' ? 'service' : 'non-service',
+      });
       const res = await botSessionService.createSession(bot, activeIdentityId, title);
+      if (perfOp && res.ok) {
+        // 首反馈锚（台账 ≤200ms 口径"用户可以输入会话"）：会话条目前置上屏即用户
+        // 可见首个反馈；选中生效/composer 渲染为同帧提交，锚差在毫秒级。
+        perf.markFirstFeedback(perfOp);
+      }
       if (perfOp) perf.actionEnd(perfOp, res.ok ? 'success' : 'failed', res.ok ? undefined : 'request');
       if (!res.ok) {
         notifyError(errOf(res));

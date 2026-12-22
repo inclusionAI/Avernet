@@ -88,7 +88,14 @@ def _bind_fake_quality_tasks(world):
     """
     global _quality_tasks
     _quality_tasks = FakeQualityTaskService()
-    bind_overrides(world, QualityTaskServiceProtocol, {"create_task": _quality_tasks.create_task})
+    bind_overrides(
+        world,
+        QualityTaskServiceProtocol,
+        {
+            "create_task": _quality_tasks.create_task,
+            "update_task_status": _quality_tasks.update_task_status,
+        },
+    )
 
 
 def _seed(world):
@@ -112,6 +119,7 @@ def _assert_publish_linked_quality_task(response, _world):
     assert task is not None
     assert task.id == response.json()["data"]["quality_task_id"]
     assert task.uuid == _last_publish_biz_id
+    assert task.status == "rsi_env"
     assert response.json()["data"]["quality_task_uuid"] == _last_publish_biz_id
     assert task.ext == {
         "publish_id": 1, "bot_uuid": "eval-1", "baas_publish_id": 42,

@@ -7,40 +7,48 @@ fn answer() -> String {
     "0123456789".repeat(10)
 }
 
-async fn stream_agent(
-    State((gate, count)): State<(Arc<Notify>, usize)>,
-    Json(request): Json<Value>,
-) -> impl IntoResponse {
-    assert_eq!(request["method"], "SendStreamingMessage");
-    gate.notified().await;
-    let message = &request["params"]["message"];
-    let context = &message["contextId"];
-    let tid = message["messageId"].as_str().unwrap();
-    let text = answer();
-    let deltas = if message["parts"][0]["text"] == "seed" {
-        0
-    } else {
-        count
-    };
-    let mut events = Vec::new();
-    events.push(
-        json!({"task":{"id":tid,"contextId":context,"status":{"state":"TASK_STATE_WORKING"}}}),
-    );
-    for index in 0..deltas {
-        let chunk = &text[index * text.len() / deltas..(index + 1) * text.len() / deltas];
-        events.push(json!({"artifactUpdate":{"taskId":tid,"contextId":context,"artifact":{"artifactId":"out","parts":[{"text":chunk}]},"append":index>0}}));
+struct StreamProbePeer {
+    gate: Arc<Notify>,
+    count: usize,
+}
+
+#[async_trait]
+impl HttpDeliveryPeer for StreamProbePeer {
+    fn validate_target(&self, _: &HttpCallTarget) -> bcs_service_api::ServiceResult<()> { Ok(()) }
+    async fn send_message(&self, _: &HttpCallTarget, _: &a2a::SendMessageRequest) -> Result<a2a::SendMessageResponse, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected unary send"))
     }
-    events.push(json!({"statusUpdate":{"taskId":tid,"contextId":context,"status":{"state":"TASK_STATE_COMPLETED","message":{"role":"ROLE_AGENT","messageId":"reply","parts":[{"text":text}]}}}}));
-    let wire: String = events
-        .into_iter()
-        .map(|result| {
-            format!(
-                "data: {}\n\n",
-                json!({"jsonrpc":"2.0","id":request["id"],"result":result})
-            )
-        })
-        .collect();
-    ([("content-type", "text/event-stream")], Body::from(wire))
+    async fn send_streaming_message(&self, _: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
+        self.gate.notified().await;
+        let message = serde_json::to_value(&request.message).unwrap();
+        let context = message.get("contextId").and_then(Value::as_str).unwrap_or(ASSIGNED);
+        let tid = message["messageId"].as_str().unwrap();
+        let text = answer();
+        let deltas = if message["parts"][0]["text"] == "seed" { 0 } else { self.count };
+        let mut events = Vec::new();
+        events.push(
+            json!({"task":{"id":tid,"contextId":context,"status":{"state":"TASK_STATE_WORKING"}}}),
+        );
+        for index in 0..deltas {
+            let chunk = &text[index * text.len() / deltas..(index + 1) * text.len() / deltas];
+            events.push(json!({"artifactUpdate":{"taskId":tid,"contextId":context,"artifact":{"artifactId":"out","parts":[{"text":chunk}]},"append":index>0,"lastChunk":index+1==deltas}}));
+        }
+        events.push(json!({"statusUpdate":{"taskId":tid,"contextId":context,"status":{"state":"TASK_STATE_COMPLETED","message":{"role":"ROLE_AGENT","messageId":"reply","parts":[{"text":text}]}}}}));
+        let items: Vec<Result<a2a::StreamResponse, a2a::A2AError>> = events
+            .into_iter()
+            .map(|value| Ok(serde_json::from_value(value).unwrap()))
+            .collect();
+        Ok(Box::pin(stream::iter(items)))
+    }
+    async fn get_task(&self, _: &HttpCallTarget, _: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected get_task"))
+    }
+    async fn cancel_task(&self, _: &HttpCallTarget, _: &a2a::CancelTaskRequest) -> Result<a2a::Task, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected cancel_task"))
+    }
+    async fn subscribe_to_task(&self, _: &HttpCallTarget, _: &a2a::SubscribeToTaskRequest) -> Result<Events, a2a::A2AError> {
+        Err(a2a::A2AError::internal("unexpected subscribe_to_task"))
+    }
 }
 
 async fn drive(worker: &Fixture, app: &Router, id: &str, want: &str, stage: &'static str, allow_unknown: bool) -> Value {
@@ -122,18 +130,9 @@ async fn run_probe(count: usize, lose_append: bool) {
     f.publisher.combined_control.store(true, Ordering::SeqCst);
     let app = gateway(&f, Arc::new(Directory(AtomicBool::new(true))));
     let gate = Arc::new(Notify::new());
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
-    let addr = listener.local_addr().unwrap();
-    let route = Router::new()
-        .route("/rpc", post(stream_agent))
-        .with_state((gate.clone(), count));
-    let server = tokio::spawn(async move { axum::serve(listener, route).await.unwrap() });
     let client = A2aDistAgentClient::new(
-        Arc::new(AgentRoute(format!("http://{addr}/rpc"))),
-        OutboundUrlGuard::new(false, true),
-        None,
+        Arc::new(AgentRoute("http://127.0.0.1:9000/rpc".into())),
+        Arc::new(StreamProbePeer { gate: gate.clone(), count }),
     );
     let mut config = ConnectorConfig::new(
         Instance {
@@ -294,7 +293,8 @@ async fn run_probe(count: usize, lose_append: bool) {
                 let start: Vec<_> = log.iter().filter(|op| op.starts_with("worker_start|"))
                     .skip_while(|op| !op.contains("|stream.range|") || !op.contains(":inbox:"))
                     .collect();
-                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 4, "{start:?}");
+                assert_eq!(start.iter().filter(|op| op.contains("|r|")).count(), 3, "{start:?}");
+                assert!(start.iter().all(|op| !op.contains(":spec:")), "{start:?}");
                 assert_eq!(start.iter().filter(|op| op.contains("|w|")).count(), 6, "{start:?}");
                 assert!(start.iter().all(|op| !op.contains(":effect-completion:")));
                 assert!(log.iter().all(|op| !op.contains(":task-display-ev:")));
@@ -334,5 +334,4 @@ async fn run_probe(count: usize, lose_append: bool) {
     }
     connector.drain(Duration::from_secs(3)).await.unwrap();
     process.await.unwrap().unwrap();
-    server.abort();
 }

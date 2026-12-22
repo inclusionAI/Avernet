@@ -24,6 +24,8 @@ function toChatBotView(bot: {
   detailsResolved?: boolean;
   /** Bot 实例运行状态(ACTIVE/PENDING/FAILED);2026-10-21 起从 metadata 详情透传,缺省视为可用。 */
   botStatus?: string;
+  /** 服务 Bot online 发布可用性;对话菜单与对话页目录统一按此折叠 chatable(2026-12-21 对齐)。 */
+  onlineAvailable?: boolean | null;
 }): ChatBotView {
   const { realBotId, ownerId } = splitBotId(bot.id);
   return {
@@ -33,13 +35,17 @@ function toChatBotView(bot: {
     displayName: bot.name,
     online: bot.online,
     reachability: bot.reachability === 'unreachable' ? 'unreachable' : 'reachable',
-    chatable: bot.detailsResolved !== false,
+    // chatable 口径与 conversationService.toConversationFriendBotView 对齐:详情解析失败
+    // 或好友服务 Bot 无 online 发布均不可发起会话。
+    chatable: bot.detailsResolved !== false && !(bot.botType === 'service' && bot.onlineAvailable === false),
     engine: bot.engine,
     botType: bot.botType,
     templateType: bot.templateType,
     templateName: bot.templateName,
     isFriendBot: true,
     status: bot.botStatus,
+    onlineAvailable: bot.onlineAvailable,
+    detailsResolved: bot.detailsResolved,
   };
 }
 

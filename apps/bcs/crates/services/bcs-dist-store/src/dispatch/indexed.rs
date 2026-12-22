@@ -5,8 +5,8 @@ use std::ops::Bound;
 
 // Every control receipt is immutable. Its position is a fencing token for an
 // index member, even across Connector CASes on the same dispatch document.
-fn member(did: &Did, generation: usize) -> String {
-    format!("{generation}/{}", did.0)
+fn member(did: &Did, generation: usize, deadline: TimestampMillis) -> String {
+    format!("{generation}/{}/{}", deadline.0, did.0)
 }
 
 fn entry(member: String) -> ZSetEntry {
@@ -56,6 +56,7 @@ impl StoreDispatch {
         shard: ShardId,
         did: &Did,
         generation: usize,
+        deadline: TimestampMillis,
     ) -> Result<(), StoreError> {
         let key = self.layout.sched(shard);
         self.io(
@@ -64,7 +65,7 @@ impl StoreDispatch {
                     .index
                     .add(
                         &key,
-                        &[entry(member(did, generation))],
+                        &[entry(member(did, generation, deadline))],
                         ZAddMode::InsertOnly,
                     )
                     .await
@@ -83,13 +84,14 @@ impl StoreDispatch {
         shard: ShardId,
         did: &Did,
         generation: usize,
+        deadline: TimestampMillis,
     ) -> Result<(), StoreError> {
         let key = self.layout.sched(shard);
         self.io(
             async {
                 self.stores
                     .index
-                    .remove(&key, &[member(did, generation)])
+                    .remove(&key, &[member(did, generation, deadline)])
                     .await
                     .map(|_| ())
                     .map_err(|e| crate::error::from_write(&e, &key))
@@ -110,16 +112,18 @@ impl StoreDispatch {
         let create = matches!(intent.kind, EffectKind::CreateDispatch { .. });
         let (result, new, due_generation) = self.apply(intent, create).await?;
         // Replay repairs a lost registration while the dispatch still has a due obligation.
-        if let Some(generation) = due_generation {
-            self.register_generation(shard, did, generation).await?;
+        if let Some((generation, deadline)) = due_generation {
+            self.register_generation(shard, did, generation, deadline).await?;
         }
         if let EffectKind::CreateDispatch { spec } = &intent.kind
             && result == ReceiptResult::Applied
+            && new
             && let Ok(mut slot) = self.last_create.lock()
         {
             *slot = Some(ConfirmedCreate {
                 did: did.clone(),
                 pool: spec.pool.clone(),
+                hop: spec.hop.clone(),
             });
         }
         Ok((result, new))
@@ -137,9 +141,15 @@ impl StoreDispatch {
         let generation = generation
             .parse::<usize>()
             .map_err(|_| invalid("dispatch_schedule_generation"))?;
+        let (deadline, did) = did.split_once('/').ok_or_else(|| invalid("dispatch_schedule_member"))?;
+        let deadline = TimestampMillis(deadline.parse().map_err(|_| invalid("dispatch_schedule_expiry"))?);
         let did = Did(did.to_owned());
         if KeyLayout::shard_of(&Sid(did.0.clone()))? != shard {
             return Err(invalid("dispatch_schedule_scope"));
+        }
+        if crate::expiry::expired(self.stores.documents.as_ref(), deadline)? {
+            self.remove_generation(shard, &did, generation, deadline).await?;
+            return Ok(None);
         }
         // Rotate a temporarily unreadable dispatch. Its membership survives
         // until a later complete visit can prove it safe to remove.
@@ -152,13 +162,13 @@ impl StoreDispatch {
             return Err(invalid("dispatch_schedule_rollback"));
         }
         if doc.due.is_none() {
-            let _ = self.remove_generation(shard, &did, generation).await;
+            let _ = self.remove_generation(shard, &did, generation, deadline).await;
         } else if generation < current
-            && self.register_generation(shard, &did, current).await.is_ok()
+            && self.register_generation(shard, &did, current, deadline).await.is_ok()
         {
             // An older registration can cover a crash after a newer disp CAS.
             // Its removal is safe once the new generation has durable membership.
-            let _ = self.remove_generation(shard, &did, generation).await;
+            let _ = self.remove_generation(shard, &did, generation, deadline).await;
         }
         Ok(doc.due.filter(|due| due.0 <= now.0).map(|_| did))
     }

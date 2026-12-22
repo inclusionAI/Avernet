@@ -10,6 +10,7 @@ mod recovery;
 mod wake;
 mod runtime;
 mod ownership_scan;
+pub mod observer;
 pub use config::{HrwIdentity, MAX_EXECUTION_SHARDS, WorkerConfig, rank_candidates};
 pub use runtime::{CheckpointInitializer, WorkerRuntime};
 

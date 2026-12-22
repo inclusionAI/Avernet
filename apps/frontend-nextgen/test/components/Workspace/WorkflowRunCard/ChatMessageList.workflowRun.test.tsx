@@ -136,11 +136,10 @@ test('real Bubble preserves Markdown/tool/file behavior and copy originals; dedu
   expect(screen.getByRole('link', { name: '文件引用' })).toHaveAttribute('href', '#file');
   expect(screen.getByText('重复正文')).toBeInTheDocument();
   expect(container.querySelector('[data-message-id="reference-only-repeat"]')).toBeNull();
-  expect(screen.getByText('existing tool')).toBeInTheDocument();
+  // The app-level layered tool view replaces the SDK renderer, so the SDK probe must not render.
+  expect(within(screen.getByTestId('tool-steps-view')).getByText('已执行 1 步')).toBeInTheDocument();
   expect(screen.getByText('existing file')).toBeInTheDocument();
-  expect(mockTools.some((p) => (p as { steps: unknown }).steps === (tool as Block & { steps: unknown }).steps)).toBe(
-    true,
-  );
+  expect(mockTools).toHaveLength(0);
   expect(mockFiles).toContain(file);
   expect(screen.getAllByRole('region', { name: '工作流运行卡片' })).toHaveLength(1);
   expect(read).toHaveBeenCalledWith('wf', 'run', { user_id: 'signed-in-user' }, expect.any(AbortSignal));

@@ -1,3 +1,4 @@
+import { isSameHumanIdentity } from '@/domain/userIdentity';
 import type { BotDomain } from '@/domain/botWorkshop';
 import { botEditorController } from '@/services/backendApi/bots/botEditorController';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
@@ -43,6 +44,21 @@ function lockFailureMessage(
 }
 
 export const botEditLockService = {
+  async read(bot: BotDomain, currentUserId: string) {
+    const response = await botEditorController.getEditLock(bot.id, bot.ownerId, { suppressErrorNotification: true });
+    if (isEnvelopeFailure(response) || !response.data) throw new Error(response.message || '编辑锁状态加载失败');
+    const lock = response.data;
+    return {
+      canEdit: lock.can_edit === true,
+      needLock: lock.need_lock,
+      hasCollaborators: lock.has_collaborators,
+      lock: lock.locked ? {
+        status: isSameHumanIdentity(lock.holder_user_id, currentUserId, 'human') ? 'mine' as const : 'other' as const,
+        holderUserId: lock.holder_user_id ?? undefined,
+        holderName: lock.holder_name ?? undefined,
+      } : undefined,
+    };
+  },
   async claim(bot: BotDomain) {
     const requestOptions = { suppressErrorNotification: true } as const;
     try {

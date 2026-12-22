@@ -82,15 +82,24 @@ impl StoreInboxProducer {
         limit: NonZeroU32,
         reverse: bool,
     ) -> Result<Vec<StreamEntry>, StoreError> {
-        let _permit = self.io_permit().await?;
-        Ok(tokio::time::timeout(
+        let permit = self.io_permit().await?;
+        let key = self.inner.layout.inbox(sid)?;
+        let page = tokio::time::timeout(
             Duration::from_secs(2),
-            self.inner.stream.range(&self.inner.layout.inbox(sid)?, start, end, limit, reverse),
+            self.inner.stream.range(&key, start, end, limit, reverse),
         )
         .await
         .map_err(|_| unknown("inbox_read"))?
-        .map_err(|e| crate::error::from_read(&e))?
-        .entries)
+        .map_err(|e| crate::error::from_read(&e))?;
+        drop(permit);
+        if !page.entries.is_empty() && self.inner.stream.fixed_expiry().is_some() {
+            let deadline = match &self.sessions {
+                Some(store) => store.deadlines.get(sid, &self.inner.layout, self.inner.documents.as_ref()).await?,
+                None => self.frozen_spec(sid).await?.map_or(TimestampMillis(0), |spec| spec.expires_at_ms),
+            };
+            crate::expiry::stream(self.inner.stream.as_ref(), &key, deadline, bcs_store_api::StreamAccess::Read).await?;
+        }
+        Ok(page.entries)
     }
     pub(super) async fn checkpoint(
         &self,
@@ -137,9 +146,7 @@ impl StoreInboxProducer {
         {
             return Err(invalid("dispatch_task_mismatch"));
         }
-        if self.frozen_spec(&r.sid).await?.is_none() {
-            return Err(invalid("session_spec_missing"));
-        }
+        let spec = self.frozen_spec(&r.sid).await?.ok_or_else(|| invalid("session_spec_missing"))?;
         let identity = digest_fields(&[
             b"agent_stream",
             r.event.did.0.as_bytes(),
@@ -148,6 +155,7 @@ impl StoreInboxProducer {
         ]);
         let body = InputBody::Agent { event: r.event };
         let input = InputEnvelope {
+            hop: r.hop,
             schema_version: 1,
             sid: r.sid.clone(),
             tid: r.tid,
@@ -161,8 +169,8 @@ impl StoreInboxProducer {
         if bytes + 512 > self.inner.config.max_input_bytes {
             return Err(invalid("input_byte_budget"));
         }
-        let id = self.append(&r.sid, &fields, &input.input_id.0).await?;
-        self.activate(&r.sid, &input.input_id.0)
+        let id = self.append(&r.sid, &fields, &input.input_id.0, spec.expires_at_ms).await?;
+        self.activate(&r.sid, &input.input_id.0, spec.expires_at_ms)
             .await
             .map_err(|_| unknown(&input.input_id.0))?;
         self.notify_intermediate(&input, known_followup).await;

@@ -241,6 +241,13 @@ impl GroupManagement {
     }
 
     /// Check that all bot participants in the list have public visibility.
+    /// Personal-account (Human) members are treated as satisfying the
+    /// public-scope requirement by default: they have no friend settings, so
+    /// holding them to the Bot "allow friend add + no confirmation" surface
+    /// would permanently deadlock group publishing. The registry row is the
+    /// actor-kind source of truth — participant rows persisted before
+    /// `actor_kind` existed deserialize as `Bot` (serde default), so the
+    /// participant field alone must not decide this check.
     /// Returns error listing non-public bots if any exist.
     pub(crate) async fn ensure_all_bots_public(
         &self,
@@ -252,10 +259,17 @@ impl GroupManagement {
                 continue;
             }
             if let Some(bot) = self.registry.get(&p.bot_uuid).await {
+                if bot.actor_kind != ActorKind::Bot {
+                    continue;
+                }
                 if bot.capabilities.visibility != "public" {
                     non_public.push((p.bot_uuid.clone(), bot.capabilities.name.clone()));
                 }
             }
+            // A member with no registry row is never added to the rejection
+            // list (pre-existing behavior, unchanged by the Human exemption):
+            // a personal account whose registry row is not loaded therefore
+            // passes without needing a `human_`-prefix special case.
         }
         if non_public.is_empty() {
             Ok(())

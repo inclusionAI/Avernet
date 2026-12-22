@@ -12,6 +12,7 @@ import {
   listNotificationsForBell,
   markAllNotificationsRead,
   markNotificationRead,
+  openNotification,
 } from '@/services/backendApi';
 import { BackendRequestError } from '@/services/backendApi/httpClient';
 import { extractFriendlyErrorMessage, formatApiPath } from '@/utils/requestErrorHandler';
@@ -94,6 +95,22 @@ export const notificationService = {
     if (!user_id) return { unsupported: true };
     try {
       await markNotificationRead(notification_id, { user_id });
+      return { data: true };
+    } catch (e) {
+      return { error: toServiceError(e) };
+    }
+  },
+
+  /** 记录从通知进入目标详情页的打开事实，并同步通知已读状态。 */
+  async openNotification(
+    notification_id: number | string,
+    source: 'inbox' | 'dingtalk_card',
+    target_id: string,
+  ): Promise<NotificationServiceResult<boolean>> {
+    const user_id = await ensureUserId();
+    if (!user_id) return { unsupported: true };
+    try {
+      await openNotification(notification_id, { source, target_id }, { user_id });
       return { data: true };
     } catch (e) {
       return { error: toServiceError(e) };

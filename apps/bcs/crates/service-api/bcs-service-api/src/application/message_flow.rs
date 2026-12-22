@@ -16,7 +16,7 @@ use super::principal::CallerContext;
 /// The Channel application service is the only production caller that should
 /// populate this value. Message flow treats its presence as authorization to
 /// expose the external user id and display name to the target Bot.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct ChannelSenderIdentity {
     pub channel_type: ChannelType,
     pub user_id: String,

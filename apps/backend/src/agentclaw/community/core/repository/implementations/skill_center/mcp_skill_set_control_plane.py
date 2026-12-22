@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.errors import SkillSetConflictContext, ConflictingSkillSet
+
 from agentclaw.community.core.models.mcp import SkillSetMCPServer
 from agentclaw.community.core.repository.implementations.skill_center.bot_skillset_installations import (
     set_member_mcp_codes,
@@ -140,6 +142,11 @@ class McpSkillSetControlPlaneCommands:
                     and not active_set_claim
                 ),
                 is_in_another_set=bool(conflicting_memberships),
+                conflict_context=SkillSetConflictContext(
+                    bot_id, "mcp", server_code, server_code, name,
+                    tuple(ConflictingSkillSet(int(item.id), item.name) for item in bot_sets
+                          if item.id in {member.skill_set_id for member in conflicting_memberships}),
+                ),
             )
             session.add(SkillSetMCPServer(
                 skill_set_id=row.id, server_code=server_code, name=name,
@@ -270,12 +277,13 @@ class McpSkillSetControlPlaneCommands:
             )
             restores_supply = server_code in member_codes | platform_default_codes
             if int(row.id) in excluded_default_ids and restores_supply:
-                active_set_claim = self._has_active_mcp_set_claim(
-                    session,
-                    bot_sets=self._bot_sets(
+                context_sets = self._bot_sets(
                         session, bot_id=bot_id, owner_id=owner_id,
                         engine_type=engine_type, default_engine_types=default_engine_types,
-                    ),
+                    )
+                active_set_claim = self._has_active_mcp_set_claim(
+                    session,
+                    bot_sets=context_sets,
                     membership_set_ids=self._mcp_referencing_set_ids(
                         session, server_code=server_code
                     ),
@@ -289,6 +297,11 @@ class McpSkillSetControlPlaneCommands:
                         member[0] == server_code
                         for members in old.mcp_memberships.values()
                         for member in members
+                    ),
+                    conflict_context=SkillSetConflictContext(
+                        bot_id, "mcp", server_code, server_code, server_code,
+                        tuple(ConflictingSkillSet(int(item.id), item.name) for item in context_sets
+                              if any(member[0] == server_code for member in old.mcp_memberships.get(int(item.id), ()))),
                     ),
                 )
             removed = default_exclusions.unexclude_mcp(

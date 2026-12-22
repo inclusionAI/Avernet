@@ -27,6 +27,7 @@ class MCPDetailResponse(BaseModel):
 
 
 class MCPPermissionResponse(BaseModel):
+    owner_id: Optional[str] = None
     success: bool
     has_permission: bool
     access_level: Optional[str] = None
@@ -75,6 +76,7 @@ class MCPSyncResult(BaseModel):
     synced: bool
     reason: Optional[str] = None
     error: Optional[str] = None
+    conflict_context: dict[str, Any] | None = None
 
 
 class MCPUnifiedConfigData(BaseModel):

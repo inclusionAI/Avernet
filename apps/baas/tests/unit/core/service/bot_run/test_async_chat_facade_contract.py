@@ -7,7 +7,6 @@ import pytest
 
 from secbaas.community.core.service.bot_run._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
     SessionState,
 )
 from secbaas.community.core.service.bot_run._async_chat_client_transport import (
@@ -56,8 +55,9 @@ async def test_facade_sends_via_capability_and_consumes_bound_events(facade):
 
     transport.send.side_effect = send
     await client.connect()
-    result, _ = await client.send_message("hello", session_key="sk", timeout=1)
-    assert result == "answer"
+    result = await client.send_message("hello", session_key="sk", timeout=1)
+    assert result.ok
+    assert result.content == "answer"
     transport.send.assert_awaited_once_with(
         session_key="sk",
         message="hello",
@@ -130,8 +130,9 @@ async def test_scoped_failure_wakes_waiter_through_callback(facade):
         return {"ok": True}
 
     transport.send.side_effect = send
-    with pytest.raises(BotSessionError, match="run outcome unknown"):
-        await asyncio.wait_for(client.send_message("hello", session_key="sk"), 1)
+    result = await asyncio.wait_for(client.send_message("hello", session_key="sk"), 1)
+    assert result.failure is not None
+    assert "run outcome unknown" in result.failure.message
     transport.send.assert_awaited_once()
     await client.close()
 

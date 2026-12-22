@@ -63,6 +63,7 @@ impl Default for DispatchConfig {
 }
 #[derive(Clone)]
 pub struct StoreDispatch {
+    deadlines: crate::expiry::Deadlines,
     stores: DispatchStores,
     layout: KeyLayout,
     verifier: EffectVerifier,
@@ -100,6 +101,7 @@ impl StoreDispatch {
             return Err(unavailable("dispatch_capabilities"));
         }
         Ok(Self {
+            deadlines: Default::default(),
             verifier: EffectVerifier::new(stores.documents.clone(), layout.clone()),
             sessions: None,
             last_create: Arc::default(),
@@ -118,6 +120,7 @@ impl StoreDispatch {
         if !sessions.shares_document_backend(&self.layout, self.stores.documents.as_ref()) {
             return Err(invalid("dispatch_session_backend"));
         }
+        self.deadlines = sessions.deadlines.clone();
         self.sessions = Some(sessions);
         Ok(self)
     }
@@ -157,6 +160,7 @@ struct Receipt {
 struct ConfirmedCreate {
     did: Did,
     pool: PoolId,
+    hop: HopMetadata,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct ConnectorEvidence {
@@ -164,6 +168,7 @@ struct ConnectorEvidence {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Document {
+    expires_at_ms: TimestampMillis,
     #[serde(flatten)]
     view: DispatchView,
     receipts: Vec<Receipt>,
@@ -182,7 +187,7 @@ impl Document {
             .iter()
             .find(|r| r.intent.effect == intent.effect)
             .map(|r| {
-                if r.intent == *intent {
+                if r.intent.identity == intent.identity && crate::evidence::same_effect(&intent.kind, &r.intent.kind) {
                     r.result.clone()
                 } else {
                     ReceiptResult::Conflict

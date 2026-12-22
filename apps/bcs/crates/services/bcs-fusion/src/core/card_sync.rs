@@ -7,7 +7,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bcs_fuse_client::{CardResourceType, CardWriteRequest, FuseClient};
 use bcs_service_api::lifecycle::{LifecycleError, ServiceLifecycle};
-use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::A2aBotRepoPort};
+use bcs_service_api::port::{BotCatalogCleanupPort, CatalogChangePort, repo::a2a_bot::{A2aCatalogRepoPort, CatalogCardSnapshot}};
 use bcs_service_api::{ActorKind, BotControlPlaneRecord, BotControlPlaneRepoPort, GroupCoreService, GroupKind, GroupStrategy, UserVisibility};
 use bcs_service_api::types::{GroupCardSnapshot, a2a_card_projection::{project_agent_card_capabilities, ProjectedAgentCardCapabilities}};
 use serde_json::{Value, json};
@@ -89,6 +89,30 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
     if let Some(domains) = domains { caps.domains = domains; }
     if let Some(skills) = skills { caps.skills = skills; }
     if let Some(scopes) = scopes { caps.scopes = scopes; }
+    let display_name = if bot.name.trim().is_empty() { bot.bot_id.as_str() } else { bot.name.as_str() };
+    // Registered, updated and refreshed Cards publish verbatim; only the display
+    // name keeps control-plane precedence. Bots without a committed Card keep
+    // the generic projection so other bcs_bots flows publish as before.
+    let card = match agent_card {
+        Some(card) => {
+            // The projected fields stay authoritative for bcs_bots.bot_info;
+            // validating them here keeps the Card and any legacy Bot compatible.
+            let mut full = card.as_object().cloned().ok_or("agent_card must be an object")?;
+            full.insert("name".into(), json!(display_name));
+            Value::Object(full)
+        }
+        None => json!({
+            "name": display_name,
+            "description": caps.summary,
+            "skills": caps.skills.iter().map(|skill| json!({
+                "id": skill.name, "name": skill.name,
+                "description": skill.description.as_deref().unwrap_or_default(),
+                "tags": skill.tags,
+            })).collect::<Vec<_>>(),
+            "domains": caps.domains,
+            "scopes": caps.scopes,
+        }),
+    };
     Ok(Some(CardWriteRequest {
         resource_type: CardResourceType::Agent,
         labels: [
@@ -100,18 +124,18 @@ pub fn agent_card(bot: &BotControlPlaneRecord, agent_card: Option<&Value>) -> Re
                 UserVisibility::Private => "private",
             }.into()]),
         ].into(),
-        card: json!({
-            "name": if bot.name.trim().is_empty() { &bot.bot_id } else { &bot.name },
-            "description": caps.summary,
-            "skills": caps.skills.iter().map(|skill| json!({
-                "id": skill.name, "name": skill.name,
-                "description": skill.description.as_deref().unwrap_or_default(),
-                "tags": skill.tags,
-            })).collect::<Vec<_>>(),
-            "domains": caps.domains,
-            "scopes": caps.scopes,
-        }),
+        card,
     }))
+}
+
+fn agent_catalog_card(bot: &BotControlPlaneRecord, snapshot: Option<&CatalogCardSnapshot>) -> Result<Option<CardWriteRequest>, String> {
+    let mut published = agent_card(bot, snapshot.and_then(|snapshot| snapshot.agent_card.as_ref()))?;
+    if let (Some(payload), Some(snapshot)) = (&mut published, snapshot) {
+        let mut labels = snapshot.catalog_labels.as_map().clone();
+        labels.extend(payload.labels.clone()); // Current control-plane system labels win.
+        payload.labels = labels;
+    }
+    Ok(published)
 }
 
 pub fn group_card(group: GroupCardSnapshot) -> Result<Option<CardWriteRequest>, String> {
@@ -134,7 +158,7 @@ pub struct FuseCardSyncLifecycle {
     queue: Arc<CardChangeQueue>,
     client: Arc<FuseClient>,
     bots: Arc<dyn BotControlPlaneRepoPort>,
-    cards: Option<Arc<dyn A2aBotRepoPort>>,
+    cards: Option<Arc<dyn A2aCatalogRepoPort>>,
     groups: Arc<dyn GroupCoreService>,
     env: String,
     retry_delay: Duration,
@@ -144,7 +168,7 @@ pub struct FuseCardSyncLifecycle {
 impl FuseCardSyncLifecycle {
     pub fn new(
         queue: Arc<CardChangeQueue>, client: Arc<FuseClient>,
-        bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aBotRepoPort>>,
+        bots: Arc<dyn BotControlPlaneRepoPort>, cards: Option<Arc<dyn A2aCatalogRepoPort>>,
         groups: Arc<dyn GroupCoreService>, env: String, retry_base_ms: u64,
     ) -> Self {
         Self { queue, client, bots, cards, groups, env,
@@ -153,33 +177,78 @@ impl FuseCardSyncLifecycle {
     }
 }
 
+/// A publish failure split by whether an identical retry can succeed.
+enum PublishError {
+    /// The same request would fail again: stop instead of burning the retry budget.
+    Permanent(String),
+    /// A transient infrastructure failure: backoff retry may still succeed.
+    Retryable(String),
+}
+
+impl PublishError {
+    fn retryable(error: impl std::fmt::Display) -> Self {
+        PublishError::Retryable(error.to_string())
+    }
+
+    fn permanent(error: impl std::fmt::Display) -> Self {
+        PublishError::Permanent(error.to_string())
+    }
+}
+
 async fn publish(
     client: &FuseClient, bots: &dyn BotControlPlaneRepoPort,
-    cards: Option<&dyn A2aBotRepoPort>, groups: &dyn GroupCoreService,
+    cards: Option<&dyn A2aCatalogRepoPort>, groups: &dyn GroupCoreService,
     env: &str, resource: &Resource,
-) -> Result<(), String> {
+) -> Result<(), PublishError> {
     let (id, card) = match resource {
         Resource::Agent(id) => {
-            let bot = bots.get_control_plane(id, env).await.map_err(|e| e.to_string())?;
-            let card = match (bot.as_ref(), cards) {
-                (Some(_), Some(cards)) => cards.get(id).await.map_err(|e| e.to_string())?,
-                (Some(_), None) | (None, _) => None,
+            let bot = bots.get_control_plane(id, env).await.map_err(PublishError::retryable)?;
+            // Human and absent (including soft-deleted) Bots must be removed
+            // without reading stale or malformed Card/label columns.
+            let published = match bot.as_ref() {
+                None | Some(BotControlPlaneRecord { kind: ActorKind::Human, .. }) => None,
+                Some(bot) => {
+                    let snapshot = match cards {
+                        Some(cards) => cards.catalog_snapshot(id).await.map_err(PublishError::retryable)?,
+                        None => None,
+                    };
+                    match (cards, snapshot.as_ref()) {
+                        // A control-plane read can race a soft delete. A missing
+                        // live Card row then means DELETE, not an unlabelled PUT.
+                        (Some(_), None) => None,
+                        // Stored Card/label data is malformed; until it changes,
+                        // an identical publish would fail the same way.
+                        _ => agent_catalog_card(bot, snapshot.as_ref())
+                            .map_err(PublishError::permanent)?,
+                    }
+                }
             };
-            let mut published = bot.as_ref().map_or(Ok(None), |bot| agent_card(bot, card.as_ref().map(|record|&record.agent_card)))?;
-            if let (Some(payload),Some(record))=(&mut published,&card) {
-                let mut labels=record.catalog_labels.as_map().clone();
-                labels.extend(payload.labels.clone());
-                payload.labels=labels;
-            }
             (id, published)
         }
-        Resource::Group(id) => (id, groups.read_card_snapshot(id).await.map_err(|e| e.to_string())?
-            .map(group_card).transpose()?.flatten()),
+        Resource::Group(id) => (
+            id,
+            groups.read_card_snapshot(id).await.map_err(PublishError::retryable)?
+                .map(group_card).transpose()
+                .map_err(|error| PublishError::Permanent(error))?.flatten(),
+        ),
     };
+    // A rejected publish self-heals: the next change to the resource rebuilds
+    // the request. A rejected delete does not: once the resource is gone from
+    // BCS no later change republishes it, and by contract there is no startup
+    // or master-switch scan to clean the stale Fuse Card. So an auth-class
+    // verdict (401/403) on a delete — which can be a transient server-side
+    // auth configuration switch — stays retryable and keeps the bounded
+    // backoff window instead of abandoning the residue.
+    let delete = card.is_none();
     match card {
         Some(card) => client.put_card(id, &card).await.map(|_| ()),
         None => client.delete_card(id).await,
-    }.map_err(|e| e.to_string())
+    }.map_err(|error| if error.is_permanent_rejection()
+        && !(delete && error.is_auth_class_rejection()) {
+        PublishError::Permanent(error.to_string())
+    } else {
+        PublishError::Retryable(error.to_string())
+    })
 }
 
 #[async_trait]
@@ -201,13 +270,23 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                 let mut backoff: Option<Duration> = None;
                 for (resource, attempt) in batch {
                     if let Err(error) = publish(client.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
-                        if attempt + 1 < MAX_SYNC_RETRIES {
-                            tracing::warn!(?resource, attempt = attempt + 1, %error, "Card sync failed; queued for retry");
-                            queue.retry(resource, attempt + 1);
-                            let delay = retry_delay.saturating_mul(2u32.pow(attempt.min(5))).min(MAX_SYNC_BACKOFF);
-                            backoff = Some(backoff.unwrap_or_default().max(delay));
-                        } else {
-                            tracing::error!(?resource, attempts = MAX_SYNC_RETRIES, %error, "Card sync exhausted retries; waiting for the next change");
+                        match error {
+                            PublishError::Permanent(error) => {
+                                // A deterministic rejection (for example HTTP 400)
+                                // cannot be fixed by an identical retry; wait for
+                                // the next change instead of burning the budget.
+                                tracing::error!(?resource, %error,
+                                    "Card sync rejected; not retrying; waiting for the next change");
+                            }
+                            PublishError::Retryable(error) if attempt + 1 < MAX_SYNC_RETRIES => {
+                                tracing::warn!(?resource, attempt = attempt + 1, %error, "Card sync failed; queued for retry");
+                                queue.retry(resource, attempt + 1);
+                                let delay = retry_delay.saturating_mul(2u32.pow(attempt.min(5))).min(MAX_SYNC_BACKOFF);
+                                backoff = Some(backoff.unwrap_or_default().max(delay));
+                            }
+                            PublishError::Retryable(error) => {
+                                tracing::error!(?resource, attempts = MAX_SYNC_RETRIES, %error, "Card sync exhausted retries; waiting for the next change");
+                            }
                         }
                     }
                 }
@@ -251,13 +330,16 @@ mod tests {
         assert_eq!(fuse_card.card["domains"], json!(["invoicing"]));
         for visibility in ["public", "protected", "private"] {
             for user_visibility in [UserVisibility::Public, UserVisibility::Protected, UserVisibility::Private] {
-                bot.visibility = visibility.into();
-                bot.user_visibility = user_visibility;
-                let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
-                assert_eq!(card["labels"]["visibility"], json!([visibility]));
-                assert_eq!(card["labels"]["status"], json!(["hidden"]));
-                assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
-                assert_eq!(card["labels"].as_object().unwrap().len(), 3);
+                for (status, status_label) in [(ActorStatus::Online, "online"), (ActorStatus::Hidden, "hidden")] {
+                    bot.visibility = visibility.into();
+                    bot.user_visibility = user_visibility;
+                    bot.status = status;
+                    let card = serde_json::to_value(agent_card(&bot, None).unwrap().unwrap()).unwrap();
+                    assert_eq!(card["labels"]["visibility"], json!([visibility]));
+                    assert_eq!(card["labels"]["status"], json!([status_label]));
+                    assert_eq!(card["labels"]["user_visibility"], json!([user_visibility]));
+                    assert_eq!(card["labels"].as_object().unwrap().len(), 3);
+                }
             }
         }
         bot.kind = ActorKind::Human;
@@ -293,7 +375,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_card_fields_take_precedence_and_empty_lists_clear_fuse_fields() {
+    fn committed_agent_cards_publish_verbatim_and_empty_lists_still_clear() {
         let bot = BotControlPlaneRecord {
             bot_id: "agent".into(), name: "Billing".into(), visibility: "protected".into(),
             descriptor: BotControlPlaneDescriptor {
@@ -306,26 +388,99 @@ mod tests {
             friend_ext: Default::default(), friend_check_in_strategy: Default::default(),
         };
         let card = json!({
+            "version": "1.0.0",
             "description": "Card summary",
-            "skills": [{"id": "orders", "description": "Order queries", "tags": ["orders", "billing"]}],
+            "capabilities": {"streaming": true},
+            "defaultInputModes": ["text/plain"],
+            "defaultOutputModes": ["text/plain"],
+            "supportedInterfaces": [{"url": "https://example.org/agent", "protocolBinding": "JSONRPC", "protocolVersion": "1.0", "tenant": "default:39464"}],
+            "skills": [{"id": "orders", "name": "Orders", "description": "Order queries", "tags": ["orders", "billing"]}],
             "domains": ["billing"],
-            "scopes": ["orders:read"]
+            "scopes": ["orders:read"],
+            "extra": {"keep": true}
         });
+        // Card content publishes verbatim, including non-capability fields; only
+        // the display name keeps control-plane precedence.
+        let mut expected = card.clone();
+        expected["name"] = json!("Billing");
         let projected=agent_card(&bot,Some(&card)).unwrap().unwrap().card;
-        let ids=projected["skills"].as_array().unwrap().iter()
-            .map(|skill|skill["id"].as_str().unwrap()).collect::<Vec<_>>();
-        assert_eq!(ids,["orders"]);
-        assert_eq!(projected["description"],"Card summary");
-        assert_eq!(projected["skills"][0]["description"],"Order queries");
-        assert_eq!(projected["skills"][0]["tags"],json!(["orders","billing"]));
-        assert_eq!(projected["domains"],json!(["billing"]));
-        assert_eq!(projected["scopes"],json!(["orders:read"]));
+        assert_eq!(projected,expected);
+        let mut unnamed=bot.clone();
+        unnamed.name="  ".into();
+        let projected=agent_card(&unnamed,Some(&card)).unwrap().unwrap().card;
+        assert_eq!(projected["name"],"agent");
 
+        // Empty lists stay present as raw Card values, so Fuse merges still clear them.
         let card=json!({"description":"Card summary","skills":[{"id":"profile"}],"domains":[],"scopes":[]});
+        let mut expected = card.clone();
+        expected["name"] = json!("Billing");
         let projected=agent_card(&bot,Some(&card)).unwrap().unwrap().card;
-        assert_eq!(projected["skills"],json!([{"id":"profile","name":"profile","description":"","tags":[]}]));
+        assert_eq!(projected,expected);
+        assert_eq!(projected["skills"],json!([{"id":"profile"}]));
         assert_eq!(projected["domains"],json!([]));
         assert_eq!(projected["scopes"],json!([]));
+    }
+
+    #[test]
+    fn catalog_snapshot_preserves_labels_for_plain_and_complete_cards() {
+        use bcs_service_api::types::catalog_labels::CatalogLabels;
+        let bot = BotControlPlaneRecord {
+            bot_id: "plain".into(), name: "Catalog Bot".into(), visibility: "protected".into(),
+            descriptor: BotControlPlaneDescriptor {
+                summary: "Legacy summary".into(), domains: vec![], skills: vec![], scopes: vec![],
+            }, env: "local".into(), created_by: None, kind: ActorKind::Bot, status: ActorStatus::Hidden,
+            agent_code: None, task_claim_mode: false, task_dream_mode: false,
+            created_at: 0, updated_at: 0, user_visibility: UserVisibility::Private,
+            friend_ext: Default::default(), friend_check_in_strategy: Default::default(),
+        };
+        let labels = CatalogLabels::from_storage(Some(r#"{"stage":["trial"],"audience":["staff"]}"#)).unwrap();
+        let snapshot = CatalogCardSnapshot { agent_card: None, catalog_labels: labels };
+        let plain = agent_catalog_card(&bot, Some(&snapshot)).unwrap().unwrap();
+        assert_eq!(plain.card["description"], "Legacy summary");
+        assert_eq!(plain.labels.get("stage"), Some(&vec!["trial".into()]));
+        assert_eq!(plain.labels.get("audience"), Some(&vec!["staff".into()]));
+        assert_eq!(plain.labels.get("status"), Some(&vec!["hidden".into()]));
+        assert_eq!(plain.labels.get("visibility"), Some(&vec!["protected".into()]));
+        assert_eq!(plain.labels.get("user_visibility"), Some(&vec!["private".into()]));
+        assert_eq!(plain.labels.len(), 5);
+
+        let complete = json!({"name":"original", "description":"from Card", "version":"1.0.0",
+            "supportedInterfaces":[{"protocolBinding":"JSONRPC", "tenant":"plain"}],
+            "capabilities":{"streaming":true}});
+        let snapshot = CatalogCardSnapshot { agent_card: Some(complete.clone()), ..snapshot };
+        let published = agent_catalog_card(&bot, Some(&snapshot)).unwrap().unwrap();
+        let mut expected = complete;
+        expected["name"] = json!("Catalog Bot");
+        assert_eq!(published.card, expected);
+        assert_eq!(published.labels, plain.labels);
+    }
+
+    #[test]
+    fn control_plane_labels_remain_authoritative() {
+        use bcs_service_api::types::catalog_labels::CatalogLabels;
+        let bot = BotControlPlaneRecord {
+            bot_id: "plain".into(), name: "Catalog Bot".into(), visibility: "public".into(),
+            descriptor: BotControlPlaneDescriptor { summary: String::new(), domains: vec![], skills: vec![], scopes: vec![] },
+            env: "local".into(), created_by: None,
+            kind: ActorKind::Bot, status: ActorStatus::Online, agent_code: None,
+            task_claim_mode: false, task_dream_mode: false, created_at: 0, updated_at: 0,
+            user_visibility: UserVisibility::Protected, friend_ext: Default::default(),
+            friend_check_in_strategy: Default::default(),
+        };
+        // Normalized persisted labels prohibit reserved keys; exercise merge
+        // precedence directly to protect against a future storage-policy change.
+        let mut merged = [
+            ("status".to_string(), vec!["stale".to_string()]),
+            ("visibility".to_string(), vec!["stale".to_string()]),
+            ("user_visibility".to_string(), vec!["stale".to_string()]),
+        ].into_iter().collect::<std::collections::BTreeMap<_, _>>();
+        let current = agent_catalog_card(&bot, Some(&CatalogCardSnapshot {
+            agent_card: None, catalog_labels: CatalogLabels::default(),
+        })).unwrap().unwrap();
+        merged.extend(current.labels);
+        assert_eq!(merged.get("status"), Some(&vec!["online".into()]));
+        assert_eq!(merged.get("visibility"), Some(&vec!["public".into()]));
+        assert_eq!(merged.get("user_visibility"), Some(&vec!["protected".into()]));
     }
 
     #[test]
@@ -352,3 +507,7 @@ mod tests {
         assert_eq!(queue.take_batch(), vec![(Resource::Agent("agent".into()), 0)]);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/support/card_sync_worker.rs"]
+mod worker_tests;

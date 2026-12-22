@@ -1,5 +1,6 @@
 // 引擎配置编辑面板：CodeMirror JSON 编辑器 + 保存按钮 hover diff 预览气泡。
 // 交互与旧版 EngineConfigDrawer 保持一致：配置有变更时悬停保存按钮弹出变更 diff，可直接确认保存。
+import { getCapabilities } from '@/capabilities';
 import { EngineConfigDiffPreview } from '@/components/BotWorkshop/Editor/EngineConfigDiffPreview';
 import { JsonCodeEditor } from '@/components/BotWorkshop/Editor/JsonCodeEditor';
 import { Button } from '@/components/ui/Button';
@@ -90,11 +91,20 @@ export function EngineConfigEditorPanel({
 
   const handleSave = useCallback(async () => {
     if (Boolean(error) || !isDirty || isSaving) return;
+    // 引擎保存配置打点（perf-rum-ledger-completion，台账"引擎 保存配置 ≤2s"）：
+    // 终态锚=保存接口回执（台账"改后须重启引擎+新会话验证"属重启场景，归 QA 口径）。
+    const perf = getCapabilities().perfTelemetry;
+    const perfOp = perf.actionStart('save_engine_config', {});
     setIsSaving(true);
     try {
       await onSave();
+      if (perfOp) {
+        perf.markFirstFeedback(perfOp);
+        perf.actionEnd(perfOp, 'success');
+      }
       setPopoverOpen(false);
     } catch {
+      if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
       // 保存失败时保持气泡打开便于核对；失败原因已由 service 层 toast
     } finally {
       setIsSaving(false);

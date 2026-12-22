@@ -16,6 +16,17 @@ class CronRelayServiceProtocol(Protocol):
         """
         ...
 
+    async def list_crons_by_bot_page(
+        self, user_id: str, nick_name: str, bot_page: int, bot_page_size: int,
+        runtime_stage: str | None = None, authenticated_user_id: str | None = None,
+    ) -> dict:
+        """New explicit Bot page: complete static Bot total, runtime work after slice.
+
+        Size is 1..20 and page >= 1. Empty/out-of-range pages include [] failures.
+        Enumeration failure is a whole-request failure, never a partial total.
+        """
+        ...
+
     async def list_running_crons(self, *args: Any, **kwargs: Any) -> Any: ...
 
     async def get_cron_status(self, *args: Any, **kwargs: Any) -> Any: ...

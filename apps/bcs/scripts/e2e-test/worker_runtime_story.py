@@ -151,6 +151,41 @@ def document_story(h):
     assert call('read')['value']['scalar'] == 8
 
 
+def run_wake_only(h, checks):
+    def start(name, mode):
+        sid = f's0001.wake-{name}'
+        tid = sid + '.task'
+        request = dict(sid=sid, tid=tid, id=tid + '.start', payload={'mode': mode})
+        admission = h.call('admit', **request)
+        assert admission.startswith('Accepted'), admission
+        return tid
+
+    def wait_for(tasks, status):
+        pending = set(tasks)
+        deadline = time.monotonic() + 15
+        while pending and time.monotonic() < deadline:
+            for tid in list(pending):
+                actual = h.call('snapshot', tid=tid)['content']['status']
+                if actual == status:
+                    pending.remove(tid)
+                else:
+                    assert actual not in ('failed', 'completed', 'canceled', 'rejected'), (tid, actual)
+            if pending:
+                time.sleep(0.01)
+        assert not pending, (status, pending)
+
+    held = [start(index, 'hold') for index in range(8)]
+    wait_for(held, 'working')
+    fresh = [start(f'new-{index}', 'finish') for index in range(2)]
+    wait_for(fresh, 'completed')
+    for tid in fresh:
+        assert h.call('archive', tid=tid)['result']['value'] == {'finished': True}
+    for tid in held:
+        h.call('cancel', sid=tid.removesuffix('.task'), tid=tid, id=tid + '.cancel')
+    wait_for(held, 'canceled')
+    checks.append('live_cold_wakes_under_scan_and_session_pressure')
+
+
 def run(h, checks):
     from gateway_worker_story import run as gateway_run
     gateway_run(h, checks)
@@ -182,7 +217,7 @@ def run(h, checks):
         assert display['kind'] == 'inline'
         assert display['value'] == {'format_version': 1, 'units': [
             {'source': 'answer', 'artifact_id': 'answer', 'class': 'output',
-             'content_format': 'json', 'content': 'x' * size}]}
+             'completion': 'completed', 'content_format': 'json', 'content': 'x' * size}]}
         assert saved['result'] == {'kind': 'inline', 'value': {'finished': True}}
         consumed = h.call('checkpoint', sid=sid)['checkpoint']['consumed']
         calls = h.call('tick')['runner_calls']
@@ -307,6 +342,7 @@ def main():
             with log_path.open('w') as log:
                 from direct_worker_story import run as run_direct
                 for scenario, database, flags in [(run, 'archive.db', []),
+                                                  (run_wake_only, 'wake.db', ['--wake-only']),
                                                   (run_direct, 'direct.db', ['--direct'])]:
                     h = Host(args.binary.resolve(), Path(directory) / database, log, *flags)
                     passed = False

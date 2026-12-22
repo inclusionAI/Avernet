@@ -290,6 +290,13 @@ def _business_prompt(context: dict[str, Any]) -> str:
     from .reference_materials import prompt as material_prompt
     if context.get("reference_materials"):
         lines.append(material_prompt(context["reference_materials"]))
+    if context.get("hardeningDiagnosisFile"):
+        lines.append(
+            "仅用于加固进度展示：诊断完成、无需继续提问且准备开始加固时，在修改前将脱敏诊断摘要"
+            "（一个 JSON 字符串，最多 1000 字）写入 " + context["hardeningDiagnosisFile"] +
+            "。需要提问时将诊断依据放在问题说明中。尽量一次列出已知问题，遵循原业务交互约定。"
+            "进度文件写入失败不影响执行，不要改变最终输出格式。"
+        )
     if context.get("outputContract"):
         lines.append("本次输出 Contract：\n" + json.dumps(context["outputContract"], ensure_ascii=False))
     return "\n".join(lines)

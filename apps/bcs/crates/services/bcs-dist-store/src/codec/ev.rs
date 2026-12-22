@@ -33,6 +33,7 @@ pub fn encode_ev_entry(event: &OutputEvent) -> Result<(StreamId, Fields), StoreE
     fields.insert("v".into(), SCHEMA_VERSION.to_string().into_bytes());
     fields.insert("tid".into(), event.tid.0.clone().into_bytes());
     fields.insert("kind".into(), kind_of(&event.body).as_bytes().to_vec());
+    fields.insert("hop".into(), super::encode_hop(&event.hop)?);
     fields.insert("body".into(), body);
     Ok((stream_id(event.id), fields))
 }
@@ -58,6 +59,7 @@ pub fn decode_ev_entry(entry: &StreamEntry) -> Result<OutputEvent, StoreError> {
     let body: OutputBody =
         serde_json::from_slice(body_bytes).map_err(|_| invalid("ev_body_decode"))?;
     Ok(OutputEvent {
+        hop: super::decode_hop(&entry.fields)?,
         id,
         tid: Tid(text("tid")?),
         body,

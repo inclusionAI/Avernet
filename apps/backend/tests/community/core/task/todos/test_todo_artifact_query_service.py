@@ -44,6 +44,7 @@ from agentclaw.community.core.task.todos.errors import TodoArtifactObjectNotFoun
 from agentclaw.community.core.task.todos.services.todo_artifact_query_service import (
     TodoArtifactQueryService,
 )
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 
 NOW = datetime(2026, 11, 30, tzinfo=timezone.utc)
 
@@ -87,14 +88,25 @@ class _TodoService:
 
 
 class _TodoRepository:
-    def __init__(self, todo: TodoRecord) -> None:
+    def __init__(
+        self,
+        todo: TodoRecord,
+        source: TodoSourceInput | None = None,
+    ) -> None:
         self.todo = todo
+        self.source = source
         self.calls = 0
+        self.source_calls = 0
 
     def get_todo(self, *, todo_id: str) -> TodoRecord:
         self.calls += 1
         assert todo_id == "todo_1"
         return self.todo
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        self.source_calls += 1
+        assert todo_id == "todo_1"
+        return self.source
 
 
 class _ArtifactService:
@@ -494,6 +506,70 @@ async def test_execution_credential_lists_legacy_artifacts() -> None:
 
     assert [record.artifact_id for record in records] == ["todoartifact_legacy"]
     assert [call[0] for call in artifacts.execution_calls] == ["authorize", "list"]
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_reads_dima_source_snapshot() -> None:
+    todo = _todo()
+    source = TodoSourceInput(
+        source_type="dima",
+        container_id="P24001006042",
+        item_id="2026121300000000001",
+        url="https://dima.example.invalid/work-items/2026121300000000001",
+        metadata={"status": "处理中", "priority": "高"},
+        import_mode="automatic",
+    )
+    repository = _TodoRepository(todo, source=source)
+    artifacts = _ArtifactService()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=repository,
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    snapshot = await service.get_source_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert snapshot.source_type == "dima"
+    assert snapshot.source_import_mode == "automatic"
+    assert snapshot.source_metadata == {"status": "处理中", "priority": "高"}
+    assert snapshot.source_url == source.url
+    assert repository.calls == 1
+    assert repository.source_calls == 1
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
+
+
+@pytest.mark.asyncio
+async def test_execution_credential_reads_manual_source_snapshot() -> None:
+    todo = _todo()
+    repository = _TodoRepository(todo)
+    artifacts = _ArtifactService()
+    service = TodoArtifactQueryService(
+        todos=_TodoService(todo),
+        repository=repository,
+        artifacts=artifacts,
+        product_profiles=_ProductProfiles(),
+        context_artifacts=_ContextArtifacts(),
+    )
+
+    snapshot = await service.get_source_for_execution(
+        todo_id="todo_1",
+        todo_execution_id="todoexec_1",
+        execution_token="secret-token",
+    )
+
+    assert snapshot.source_type == "manual"
+    assert snapshot.source_import_mode is None
+    assert snapshot.source_metadata == {}
+    assert snapshot.source_url is None
+    assert repository.calls == 1
+    assert repository.source_calls == 1
+    assert [call[0] for call in artifacts.execution_calls] == ["authorize"]
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,9 @@ use bcs_service_api::{
 impl WorkerProcessor {
     pub(super) async fn step(&self, slot: &mut Slot) -> Result<(), RuntimeError> {
         let owner = slot.acquired.ownership.clone();
+        if slot.expired((self.ports.now)()) {
+            return self.runtime.forget_fenced(&owner).await;
+        }
         if !self.runtime.may_continue_round(&owner)? {
             return Err(err("worker_not_ready"));
         }
@@ -18,6 +21,9 @@ impl WorkerProcessor {
         }
         if slot.parking_replay {
             return self.park_replay(slot).await;
+        }
+        if slot.recovering {
+            super::context::validate_bindings(&slot.spec, &slot.acquired.envelope.checkpoint)?;
         }
         if let Some(request) = slot.pending.clone() {
             let resolution = self
@@ -116,7 +122,7 @@ impl WorkerProcessor {
                 .prepared
                 .as_mut()
                 .ok_or_else(|| err("prepared_missing"))?;
-            if prepared.finalizing && slot.spec.as_ref().is_some_and(|s| self.ports.runner.shares_session_downstream_context(s)) {
+            if prepared.finalizing && self.ports.runner.shares_session_downstream_context(&slot.spec) {
                 super::cancel_fence::arm(&mut prepared.candidate, self.config.cancel_grace)?;
             }
             if let Some(batch) = prepared.candidate.outbox.as_mut() {
@@ -195,13 +201,6 @@ impl WorkerProcessor {
             self.runtime.rewatch_inputs(&owner).await?;
             slot.reader_paused = false;
         }
-        if slot.spec.is_none() {
-            slot.spec = Some(
-                self.io(self.runtime.sessions.get_spec(&owner.sid))
-                    .await?
-                    .ok_or_else(|| err("session_spec_missing"))?,
-            );
-        }
         if self.drive_control(slot).await? {
             return Ok(());
         }
@@ -249,6 +248,11 @@ impl WorkerProcessor {
         })
     }
     async fn issue(&self, slot: &mut Slot, request: CommitRequest) -> Result<(), RuntimeError> {
+        if slot.timing.read.is_some() && slot.input.as_ref().is_some_and(|batch|
+            Some(&batch.read_through) == request.candidate.consumed.as_ref())
+        {
+            slot.timing.attempts = slot.timing.attempts.saturating_add(1);
+        }
         // Slot.pending was installed before calling. Timeout/cancellation keep it.
         let outcome = match self.io(self.runtime.sessions.commit(request.clone())).await {
             Ok(outcome) => outcome,
@@ -313,6 +317,8 @@ impl WorkerProcessor {
             receipt.clone(),
             effects,
         )?;
+        self.observe_commit(slot, &envelope.checkpoint);
+        self.observe_context_commit(&slot.spec.sid, &slot.acquired.envelope.checkpoint, &envelope.checkpoint);
         super::diagnostics::log_terminal_commit(&envelope.checkpoint, receipt.sequence);
         slot.dispatch_specs
             .retain(|did, _| envelope.checkpoint.dispatch_seq.contains_key(did));

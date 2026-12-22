@@ -68,7 +68,7 @@ export function assertAgentContainerCommand(command: string): void {
   if (BotEngineOperations.isManagedPath(command)) agentToolValidation("managed_runtime_file", "Shell 动作不能变更 MCP、用户 Skill 或 Cron 管理文件；读取请使用调查工具");
 }
 
-export function buildAgentRuntimeCommand(request: AgentRuntimeInspectInput, frameMarker = "REPAIR_EVIDENCE_PREVIEW", options: { allowSessionHistory?: boolean } = {}): string {
+export function buildAgentRuntimeCommand(request: AgentRuntimeInspectInput, frameMarker = "REPAIR_EVIDENCE_PREVIEW", options: { allowSessionHistory?: boolean; mcpOrigin?: import("./mcp-schema.js").McpSchemaOrigin } = {}): string {
   if (!/^[A-Za-z0-9_-]+$/.test(frameMarker)) agentToolValidation("invalid_runtime_frame", "读取回执标识无效");
   const unsafe = request as AgentRuntimeInspectInput & {
     command?: unknown; cmd?: unknown; url?: unknown; method?: unknown;
@@ -84,8 +84,9 @@ export function buildAgentRuntimeCommand(request: AgentRuntimeInspectInput, fram
     ? "\\( -path '*/.openclaw/agents/*/sessions' -o -path '*/.claude/projects' \\) -prune -o " : '';
   const prelude = (path: string) => `${resolvedPathPrelude(path)} ${historyGuard}`;
   switch (request.operation) {
+    case "mcp_list_tools":
     case "mcp_schema":
-      return buildMcpSchemaCommand(request);
+      return buildMcpSchemaCommand(request, options.mcpOrigin);
     case "fs_list": {
       const path = safePath(request.path);
       const maxEntries = integer(request.maxEntries, 200, 1, 500, "maxEntries");
@@ -251,7 +252,7 @@ export class AgentRuntimeTool {
   async inspect(
     context: AgentToolContext,
     request: AgentRuntimeInspectInput,
-    options: { allowSessionHistory?: boolean } = {},
+    options: { allowSessionHistory?: boolean; mcpOrigin?: import("./mcp-schema.js").McpSchemaOrigin } = {},
   ): Promise<Record<string, unknown>> {
     if (request.operation === "trajectory_read") {
       if (!this.trajectory) throw new AgentToolError(503, "trajectory_unavailable", "轨迹读取未配置");
@@ -260,9 +261,9 @@ export class AgentRuntimeTool {
       return redactEngineResult(await this.trajectory.read({ target: context.target, sessionKey: request.sessionKey, offset, limit, traceId: request.traceId }));
     }
     if (request.operation === "engine_read") return this.engine(context, request.request, false);
-    if (request.operation === "mcp_schema") {
+    if (request.operation === "mcp_schema" || request.operation === "mcp_list_tools") {
       if (context.target.activeEngine === "teclaw") throw new AgentToolError(422, "mcp_schema_unavailable", "当前引擎未提供 mcporter 元信息读取");
-      const result = await this.execute(context, request.operation, buildAgentRuntimeCommand(request), []);
+      const result = await this.execute(context, request.operation, buildAgentRuntimeCommand(request, undefined, options), []);
       return mcpSchemaResult(request, result);
     }
     const requestFields = request as AgentRuntimeInspectInput & { path?: unknown };

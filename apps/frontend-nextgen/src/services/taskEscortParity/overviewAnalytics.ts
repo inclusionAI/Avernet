@@ -6,8 +6,8 @@ export function mapOverviewHealth(value: unknown): OverviewHealth {
   return {
     overallScore: metric(row.overallScore, 100),
     p95DurationMs: metric(row.p95DurationMs),
-    successRate: metric(row.successRate, 1),
-    nodeFailureRate: metric(row.nodeFailureRate, 1),
+    successRate: metric(row.successRate, 100),
+    nodeFailureRate: metric(row.nodeFailureRate, 100),
     retryRate: metric(row.retryRate),
     totalTokens: metric(row.totalTokens),
     bottleneckNode: text(row.bottleneckNode),

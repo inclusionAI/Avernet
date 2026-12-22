@@ -8,9 +8,11 @@ docs/superpowers/specs/2026-06-17-baas-transport-bot-type-strategy-design.md)。
 sync_symlinks 必须是 sync — 11 个 call site 不 await(见
 docs/superpowers/plans/2026-05-18-fix-baas-device-sync-async-mismatch.md)。
 """
+import logging
 from unittest.mock import MagicMock, call, patch
 
 import httpx
+import pytest
 
 
 def _conn_info() -> dict:
@@ -332,3 +334,60 @@ def test_sync_symlinks_returns_failure_on_generic_exception():
 
     assert result["success"] is False
     assert "同步失败" in result["message"]
+
+
+@pytest.mark.parametrize(
+    ("status_code", "body"),
+    [
+        (502, '{"detail": {"error": "MACHINE_OFFLINE", "message": "offline"}}'),
+        (502, '{"detail": {"error": "MACHINE_NOT_CONNECTED"}}'),
+        (503, '{"detail": {"error": "DEVICE_OFFLINE"}}'),
+        (503, '{"detail": {"error": "MACHINE_NOT_FOUND"}}'),
+        (503, '{"detail": {"error": "INSTANCE_NOT_ASSIGNED"}}'),
+        (404, '{"detail": {"error": "NO_ACTIVE_DEVICES"}}'),
+    ],
+)
+def test_sync_symlinks_short_circuits_structured_offline_without_retries(
+    status_code, body, caplog
+):
+    from agentclaw.community.core.devices.services.baas_device_sync import BaasDeviceSyncService
+
+    offline_resp = httpx.Response(
+        status_code=status_code,
+        text=body,
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport(response=offline_resp)
+    plugin = BaasDeviceSyncService(transport=transport, conn_info=_conn_info())
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch("agentclaw.community.core.devices.services.baas_device_sync.time.sleep") as sleep,
+    ):
+        result = plugin.sync_symlinks([])
+
+    assert result["success"] is False
+    assert transport.post.call_count == 1
+    sleep.assert_not_called()
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+def test_sync_symlinks_still_retries_startup_503_no_active_devices():
+    """Startup-window 503 NO_ACTIVE_DEVICES is transient, not steady-state offline."""
+    from agentclaw.community.core.devices.services.baas_device_sync import BaasDeviceSyncService
+
+    starting = httpx.Response(
+        status_code=503,
+        text='{"detail": {"error": "NO_ACTIVE_DEVICES"}}',
+        request=httpx.Request("POST", "http://fake/"),
+    )
+    transport = _make_transport()
+    transport.post.side_effect = [starting, _ok_response()]
+    plugin = BaasDeviceSyncService(transport=transport, conn_info=_conn_info())
+
+    with patch("agentclaw.community.core.devices.services.baas_device_sync.time.sleep") as sleep:
+        result = plugin.sync_symlinks([])
+
+    assert result["success"] is True
+    assert transport.post.call_count == 2
+    sleep.assert_called_once_with(1)

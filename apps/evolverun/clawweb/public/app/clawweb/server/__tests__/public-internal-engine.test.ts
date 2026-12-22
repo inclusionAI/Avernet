@@ -46,14 +46,14 @@ function signed(body?: unknown) {
   const timestamp = String(Date.now());
   return { 'X-Timestamp': timestamp, 'X-Signature': sign(null, Buffer.from(`${timestamp}.${body === undefined ? '' : JSON.stringify(body)}`), keys.privateKey).toString('base64') };
 }
-async function start(environment: 'dev' | 'pre' | 'prod', key = '') {
+async function start(environment: 'dev' | 'pre' | 'prod', key = '', options: Parameters<typeof createClawWebBootstrap>[0] = {}) {
   state.publicKeyB64 = key;
   let server: Server | undefined;
   const listen = express.application.listen;
   vi.spyOn(express.application, 'listen').mockImplementation(function (...args: Parameters<typeof listen>) {
     server = listen.apply(this, args); return server;
   });
-  lifecycle = await createClawWebBootstrap().start({ environment, profile: 'public', config: {}, configSources: [] });
+  lifecycle = await createClawWebBootstrap(options).start({ environment, profile: 'public', config: {}, configSources: [] });
   if (!server!.listening) await once(server!, 'listening');
   base = `http://127.0.0.1:${(server!.address() as { port: number }).port}/api/internal`;
 }
@@ -82,6 +82,7 @@ it('mounts only the requested internal routers for unsigned dev socket-loopback 
   const permissions = await post('/bot-workflow-permissions/check', permission); expect(permissions.status).toBe(200);
   expect(await permissions.json()).toEqual({ allowed: true, hasRecords: true });
   expect((await fetch(base + '/workflows')).status).toBe(404);
+  expect((await fetch(base + '/scheduled-triggers/due')).status).toBe(404);
 });
 it.each(['pre', 'prod'] as const)('rejects all engine requests without a configured key in %s, even from loopback', async environment => {
   await start(environment);
@@ -455,4 +456,140 @@ it('keeps legacy approval callbacks in a waiting run compatible on the real shar
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
+});
+
+const launchInput = { workflowId: 'child-workflow', launchKey: 'message.17:tool.2', requestHash: 'a'.repeat(64) };
+it('does not infer Bot authority from a valid engine signature or an unsigned dev socket', async () => {
+  await start('dev', publicKeyB64);
+  expect((await post('/workflow-launch/prepare', launchInput)).status).toBe(401);
+  const unavailable = await post('/workflow-launch/prepare', launchInput, signed(launchInput));
+  expect(unavailable.status).toBe(503);
+  expect(unavailable.headers.get('cache-control')).toContain('no-store');
+  expect((await post('/bot-workflow-permissions/check', permission, signed(permission))).status).toBe(200);
+});
+
+it('admits the exact locked V3 instead of active V8; signed replay cannot create another task', async () => {
+  const grant = raw.prepare('SELECT CAST(id AS TEXT) AS id FROM bot_workflow_permissions WHERE bot_id=?').get('engine') as { id: string };
+  const workflowId = launchInput.workflowId;
+  const spec = { id: workflowId, title: 'Fixed', nodes: [{ id: 'done', title: 'Done', phase: 'p1', dependsOn: [], executor: { type: 'done' } }] };
+  const deploy = raw.prepare(`INSERT INTO workflow_deploy_history
+    (id,pack_id,workflow_id,deploy_number,version,tag_name,action,spec_json,is_active)
+    VALUES (?, 'sample', ?, ?, ?, ?, 'deploy', ?, ?)`);
+  for (const version of [3, 8]) deploy.run(900 + version, workflowId, version + 10, version,
+    `deploy/${workflowId}/#${version + 10}`, JSON.stringify(spec), version === 8 ? 1 : 0);
+  raw.exec(`UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='lock', primary_release_id=903, binding_revision=5`);
+  await start('dev', publicKeyB64, { resolveWorkflowLaunchHost: async () => ({
+    tenantId: 't', env: 'dev', ownerId: 'owner', botId: 'engine', authorizeReceipt: async () => true,
+    authorizeNew: async () => ({ permissionId: grant.id, generation: 'p1' }), resolveCommit: async () => 'f'.repeat(40),
+  }) });
+  const call = (op: string, body: object) => post(`/workflow-launch/${op}`, body, signed(body));
+  for (const body of [{ ...launchInput, ownerId: 'owner' }, { ...launchInput, releaseId: '908' },
+    { ...launchInput, requestHash: 'bad' }, { ...launchInput, launchKey: [] }]) {
+    expect((await call('prepare', body)).status).toBe(400);
+  }
+  const prepared = await call('prepare', launchInput);
+  expect(prepared.status).toBe(200);
+  const candidate = await prepared.json();
+  expect(candidate).toMatchObject({ kind: 'candidate', bindingRevision: '5', release: { workflowId, releaseId: '903', version: 3, deployNumber: 13 } });
+  const ordered = { id: workflowId, nodes: [{ dependsOn: [], executor: { type: 'done' }, id: 'done', phase: 'p1', title: 'Done' }], title: 'Fixed' };
+  const workflowDigest = `sha256:${createHash('sha256').update(JSON.stringify(ordered) + '\n').digest('hex')}`;
+  const digests = { workflowDigest, packDigest: `sha256:${'4'.repeat(64)}` };
+  const input = { ...launchInput, candidateHash: candidate.candidateHash, ...digests };
+  const receipt = await (await call('admit', input)).json();
+  expect(receipt).toMatchObject({ kind: 'admitted', created: true, releaseId: '903', flowId: null });
+  const flowId = 'engine-fixed';
+  const bind = { ...launchInput, admissionId: receipt.admissionId, flowId };
+  expect((await call('bind', bind)).status).toBe(409);
+  const workflowPin = { workflowId, publishedWorkflowId: workflowId, releaseId: '903', workflowVersion: 3, deployNumber: 13,
+    source: 'deploy-history', packId: 'sample', tagName: `deploy/${workflowId}/#13`, publishedCommit: 'f'.repeat(40), ...digests };
+  const stateJson = JSON.stringify({ workflowId, workflowVersion: 3, workflowSnapshot: spec, runRegistration: 'pending', workflowPin,
+    workflowAdmission: { admissionId: receipt.admissionId, releaseId: '903', bindingRevision: '5' } });
+  const run = { ...insert, flow_id: flowId, workflow_id: workflowId, status: 'pending', workflow_version: 3,
+    workflow_deploy_number: 13, state_json: stateJson };
+  expect((await post('/runs', run, signed(run))).status).toBe(201);
+  const bound = { ...receipt, created: false, flowId };
+  expect(await (await call('bind', bind)).json()).toEqual(bound);
+  raw.exec('UPDATE bot_workflow_permissions SET primary_release_id=908,binding_revision=6');
+  expect(await (await call('admit', input)).json()).toEqual(bound);
+  expect(await (await call('prepare', launchInput)).json()).toEqual(bound);
+  expect((await call('prepare', { ...launchInput, requestHash: 'b'.repeat(64) })).status).toBe(409);
+  expect((await (await call('prepare', { ...launchInput, launchKey: 'new-event' })).json()).release.version).toBe(8);
+});
+
+it('wires the same optional zero-table authority into signed resolve and Run registration', async () => {
+  const workflowId = launchInput.workflowId;
+  const spec = { id: workflowId, nodes: [{ executor: { type: 'done' }, id: 'done' }], title: 'Fixed' };
+  const specJson = JSON.stringify(spec);
+  raw.exec('DROP TABLE workflow_launch_admissions; DROP TABLE workflow_instance_rollouts');
+  raw.prepare(`INSERT INTO workflow_deploy_history (id,pack_id,workflow_id,deploy_number,version,tag_name,action,spec_json,is_active)
+      VALUES (903,'sample',?,13,3,?,'deploy',?,1)`).run(workflowId, `deploy/${workflowId}/#13`, specJson);
+  raw.exec("UPDATE bot_workflow_permissions SET binding_enabled=1,version_mode='lock',primary_release_id=903,binding_revision=5");
+  const grant = raw.prepare('SELECT CAST(id AS TEXT) AS id FROM bot_workflow_permissions WHERE bot_id=?').get('engine') as { id: string };
+  const authorizeBoundRun = vi.fn(async () => ({ permissionId: grant.id, generation: 'process-1', side: 'primary' as const }));
+  const authorizeNew = vi.fn(async () => { throw new Error('historical gate must not be used'); });
+  const resolveHost = vi.fn(async () => ({ tenantId: 't', env: 'dev', ownerId: 'owner', botId: 'engine',
+    authorizeReceipt: async () => false, authorizeNew, authorizeBoundRun, resolveCommit: async () => 'f'.repeat(40) }));
+  await start('dev', publicKeyB64, { resolveWorkflowLaunchHost: resolveHost, launchProtocol: 'registration' });
+  const check = { ...permission, includeLaunchPolicy: true };
+  const checkPolicy = async () => (await post('/bot-workflow-permissions/check', check, signed(check))).json();
+  const managed = { allowed: true, hasRecords: true, launchPolicy: 'managed', launchProtocol: 'registration' };
+  expect(await checkPolicy()).toEqual(managed);
+  raw.exec('UPDATE bot_workflow_permissions SET binding_enabled=0');
+  expect(await checkPolicy()).toEqual({ ...managed, allowed: false });
+  raw.exec('UPDATE bot_workflow_permissions SET binding_enabled=1');
+  expect((await post('/bot-workflow-permissions/check', check)).status).toBe(401);
+  expect((await (await post('/bot-workflow-permissions/check', permission, signed(permission))).json())).toEqual({ allowed: true, hasRecords: true });
+  expect(resolveHost).not.toHaveBeenCalled();
+  expect(authorizeBoundRun).not.toHaveBeenCalled();
+  const resolved = await post('/workflow-launch/resolve', launchInput, signed(launchInput));
+  expect(resolved.status).toBe(200);
+  const candidate = await resolved.json();
+  expect(candidate).toMatchObject({ kind: 'candidate', release: { releaseId: '903', version: 3, deployNumber: 13 } });
+  const workflowDigest = `sha256:${createHash('sha256').update(`${specJson}\n`).digest('hex')}`;
+  const packDigest = `sha256:${'4'.repeat(64)}`;
+  const run = { ...insert, flow_id: 'bound-public-run', workflow_id: workflowId, status: 'pending', workflow_version: 3,
+    workflow_deploy_number: 13, workflowLaunch: { ...launchInput, candidateHash: candidate.candidateHash, workflowDigest, packDigest },
+    state_json: JSON.stringify({ workflowId, workflowVersion: 3, workflowSnapshot: spec, runRegistration: 'pending',
+      workflowPin: { workflowId, publishedWorkflowId: workflowId, releaseId: '903', workflowVersion: 3, deployNumber: 13,
+        source: 'deploy-history', packId: 'sample', tagName: `deploy/${workflowId}/#13`, publishedCommit: 'f'.repeat(40), workflowDigest, packDigest } }),
+  };
+  expect((await post('/runs', run)).status).toBe(401);
+  const registered = await post('/runs', run, signed(run));
+  expect(registered.status).toBe(201);
+  expect((await registered.json()).data.workflowLaunch).toEqual(run.workflowLaunch);
+  expect((await post('/runs', run, signed(run))).status).toBe(200);
+  expect(authorizeNew).not.toHaveBeenCalled();
+  expect(authorizeBoundRun).toHaveBeenCalledTimes(3);
+  expect(resolveHost).toHaveBeenCalledTimes(3);
+  expect(raw.prepare('SELECT flow_id,status FROM flow_runs').all()).toEqual([{ flow_id: 'bound-public-run', status: 'pending' }]);
+});
+
+it('mounts the scheduler only by explicit host opt-in and never accepts unsigned requests', async () => {
+  await start('dev', publicKeyB64, { enableSignedScheduler: true });
+  const path = `${base}/scheduled-triggers/workflow/child-workflow/running-count`;
+  expect((await fetch(path)).status).toBe(401);
+  const response = await fetch(path, { headers: signed() });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ success: true, data: { count: 0 } });
+});
+
+it('signs the scheduler creation and subsequent occurrence write through the public bootstrap', async () => {
+  await start('prod', publicKeyB64, { enableSignedScheduler: true });
+  const path = '/scheduled-triggers';
+  const trigger = { trigger_id: 'trigger:1', workflow_id: 'child-workflow', pack_id: 'demo',
+    cron_expression: '0 9 * * *', timezone: 'Asia/Shanghai', next_fire_time: 1800000000000 };
+  expect((await post(path, trigger)).status).toBe(401);
+  const created = await post(path, trigger, signed(trigger));
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ data: { ...trigger, max_concurrent: 1 } });
+  const due = async () => (await fetch(`${base}${path}/due?now=${trigger.next_fire_time}`, { headers: signed() })).json();
+  expect(await due()).toMatchObject({ data: [trigger] });
+  const times = { lastFireTime: trigger.next_fire_time, nextFireTime: trigger.next_fire_time + 86400000 };
+  const save = (headers: Record<string, string>) => fetch(`${base}${path}/trigger%3A1/fire-times`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(times),
+  });
+  expect((await save(signed(trigger))).status).toBe(401);
+  expect(await due()).toMatchObject({ data: [trigger] });
+  expect(await (await save(signed(times))).json()).toEqual({ success: true, data: { affected: true } });
+  expect(await due()).toMatchObject({ data: [] });
 });

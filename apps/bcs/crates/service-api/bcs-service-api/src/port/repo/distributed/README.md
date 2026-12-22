@@ -25,6 +25,22 @@ to resolve the logical agent's current route and credentials. Gateway calls
 and to freeze the initial session proposal. Worker loads the immutable mode
 configuration and executes admitted inputs.
 
+Hosts accepting caller-provided `message.contextId` values first authorize
+the target and resolve `(SessionTarget, external_context_id)` through the
+[external session directory](../../external_session.rs). On a miss, the
+[router](../../../../../../application/bcs-app-dist-gateway/src/external.rs)
+generates a separate SID for the selected Home Cell. Concurrent claimants use
+the winning reservation, including its original creation time and deadline.
+Task admission can complete a previously interrupted reservation. Calls with a
+task ID use the frozen target and context directly. For each new task in
+the same session the caller supplies the same external ID. Hosts that
+distinguish external IDs by format reserve the internal routing SID format.
+
+`SessionSpec.expires_at_ms` is required. Zero keeps the session permanently.
+Positive values bound all session-local guarantees, including recovery and
+deduplication, to one Unix millisecond deadline. See the
+[Direct A2A lifetime and key inventory](../../../../../../services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime).
+
 Worker/Connector admin facades are application contracts. Their future engines
 implement `DistRuntimeControlPort`; service engines must not import application
 contracts just to expose health/drain. Delivery adapters call the application
@@ -51,6 +67,37 @@ display snapshots and artifact operations remain neutral; formatted JSON and
 `FormattedOutputEvent` are transient read results. Gateway performs no display
 parsing or artifact conversion. See the
 [A2A formatter](../../../../../../adapters/output/bcs-dist-a2a-output/README.md).
+
+## Hop timing
+
+The [hop contract](../../../../../../contracts/bcs-dist-model/src/hop.rs)
+travels with each message. `timing_at` uses the consumer's captured UTC
+milliseconds. A negative difference yields zero queue time and the magnitude
+of the skew. Stream IDs retain their ordering semantics.
+
+| Path | Durable source | Measurement ends |
+| --- | --- | --- |
+| Gateway to Worker | Original admission request for a start, reply or cancel | First read of the selected input |
+| Worker to Connector | Committed dispatch spec, then the dispatch document | First successful claim |
+| Connector to Worker | Callback admission or intermediate Inbox row | First read of the valid callback |
+| Worker to Gateway | Committed output event, then the output stream | Live page read before payload resolution and formatting |
+
+Retries reuse the original fields. The [digest functions](../../../../../../auxiliary/bcs-dist-encoding/src/lib.rs)
+exclude the envelope's hop and task trace context from business identity.
+Payload fields with the same names retain their meaning. Encoded limits still
+include metadata. These fields require a fresh namespace and a coordinated
+upgrade of the readers and writers.
+
+Command hints copy the dispatch hop. `notify_after_create` posts the original
+hint, `notify_after_replay` repeats it and `notify` posts a new compensation.
+The feed marks a reclaimed or repeated hint `redelivered` independently of
+`compensation`. The claim supplies the authoritative dispatch time.
+
+`FollowItem::Events` pairs a page read time with its optional `replay_through`
+cut. `WorkerOutputReader` clears `read_at_ms` for rows at or below that cut.
+Catch-up, resumed streams and gap recovery also omit live timing. A live
+subscriber measures the first new event and the terminal event once each,
+counting a first event that is terminal only once.
 
 ## Admission, identity and queue replacement
 

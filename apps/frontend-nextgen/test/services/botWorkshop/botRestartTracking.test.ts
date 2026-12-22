@@ -1,23 +1,14 @@
 /** @jest-environment jsdom */
 import type { BotDomain } from '@/domain/botWorkshop';
-import { getBot } from '@/services/backendApi/bots/botController';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import {
-  CODING_RESTART_PIN_TTL_MS,
   applyRestartOutcome,
   needsFastInventorySync,
   readCodingRestartRecord,
   reconcileRestartPins,
-  resolveExpiredRestartPin,
   withRestartResponse,
 } from '@/services/botWorkshop/botRestartTracking';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
-
-jest.mock('@/services/backendApi/bots/botController', () => ({
-  getBot: jest.fn(),
-}));
-
-const mockedGetBot = getBot as jest.MockedFunction<typeof getBot>;
 
 function codingBot(): BotDomain {
   return mapBotDto({
@@ -25,6 +16,7 @@ function codingBot(): BotDomain {
     owner_entity_id: '382641',
     bot_name: 'Coding Bot',
     active_engine: 'claude_code',
+    template_type: 'custom-coding',
     bot_type: 'personal',
     status: 'ACTIVE',
     display_state: 'running',
@@ -56,6 +48,7 @@ const codingRestartResponse = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  sessionStorage.clear();
   useBotWorkshopStore.getState().reset();
 });
 
@@ -69,13 +62,14 @@ describe('withRestartResponse', () => {
       pendingRestart: {
         operationId: 'op-1',
         startedAt: 1_000,
-        deadlineAt: 1_000 + CODING_RESTART_PIN_TTL_MS,
-        extensions: 0,
+        status: 'RUNNING',
+        phase: 'QUEUED',
+        phaseStartedAt: 1_000,
       },
     });
   });
 
-  it('follows terminal coding journal outcomes instead of pinning them', () => {
+  it('shows failed acknowledgements and still verifies successful acknowledgements', () => {
     const failed = withRestartResponse(codingBot(), {
       status: 'ACTIVE',
       ext: {
@@ -85,7 +79,7 @@ describe('withRestartResponse', () => {
       },
     });
     expect(failed).toMatchObject({ lifecycle: 'failed', rawStatus: 'FAILED' });
-    expect(failed.pendingRestart).toBeUndefined();
+    expect(failed.pendingRestart?.status).toBe('FAILED');
 
     const succeeded = withRestartResponse(codingBot(), {
       status: 'ACTIVE',
@@ -95,8 +89,8 @@ describe('withRestartResponse', () => {
         },
       },
     });
-    expect(succeeded).toMatchObject({ lifecycle: 'running', rawStatus: 'ACTIVE' });
-    expect(succeeded.pendingRestart).toBeUndefined();
+    expect(succeeded).toMatchObject({ lifecycle: 'deploying', rawStatus: 'PENDING' });
+    expect(succeeded.pendingRestart?.status).toBe('UNKNOWN');
   });
 
   it('synchronous engines adopt the status written by the mutation', () => {
@@ -118,38 +112,40 @@ describe('reconcileRestartPins', () => {
     expect(needsFastInventorySync(merged[0])).toBe(true);
   });
 
-  it('switches to server truth after PENDING and completes on the following ACTIVE', () => {
+  it('preserves operation tracking after PENDING and a stale ACTIVE', () => {
     const pinned = withRestartResponse(codingBot(), codingRestartResponse, 1_000);
     const pendingServer = mapBotDto({
       bot_id: 'coding-b1',
       owner_entity_id: '382641',
       active_engine: 'claude_code',
+      template_type: 'custom-coding',
       bot_type: 'personal',
       status: 'PENDING',
       actions: ['view'],
     }).item;
     const progressing = reconcileRestartPins([pinned], [pendingServer]);
-    expect(progressing[0].pendingRestart).toMatchObject({ operationId: 'op-1', sawProgress: true });
+    expect(progressing[0].pendingRestart).toMatchObject({ operationId: 'op-1', status: 'RUNNING' });
 
     const activeServer = codingBot();
     const completed = reconcileRestartPins(progressing, [activeServer]);
-    expect(completed[0].lifecycle).toBe('running');
-    expect(completed[0].pendingRestart).toBeUndefined();
-    expect(needsFastInventorySync(completed[0])).toBe(false);
+    expect(completed[0].lifecycle).toBe('deploying');
+    expect(completed[0].pendingRestart?.operationId).toBe('op-1');
+    expect(needsFastInventorySync(completed[0])).toBe(true);
   });
 
-  it('releases the pin when the server reports a terminal failure', () => {
+  it('preserves operation verification even when the inventory reports failure', () => {
     const pinned = withRestartResponse(codingBot(), codingRestartResponse, 1_000);
     const failedServer = mapBotDto({
       bot_id: 'coding-b1',
       owner_entity_id: '382641',
       active_engine: 'claude_code',
+      template_type: 'custom-coding',
       bot_type: 'personal',
       status: 'FAILED',
       actions: ['view'],
     }).item;
     const merged = reconcileRestartPins([pinned], [failedServer]);
-    expect(merged[0].pendingRestart).toBeUndefined();
+    expect(merged[0].pendingRestart?.operationId).toBe('op-1');
     expect(merged[0].lifecycle).toBe('failed');
   });
 });
@@ -164,92 +160,14 @@ describe('applyRestartOutcome', () => {
   });
 });
 
-describe('resolveExpiredRestartPin', () => {
-  it('resolves SUCCEEDED and clears the pin', async () => {
-    useBotWorkshopStore.setState({ items: [withRestartResponse(codingBot(), codingRestartResponse, 1_000)] });
-    mockedGetBot.mockResolvedValue({
-      code: 200000,
-      message: 'OK',
-      data: {
-        ext: { aicoding: { restart: { operation_id: 'op-1', status: 'SUCCEEDED' } } },
-      },
-      request_id: 'req-1',
-    } as never);
-    await expect(resolveExpiredRestartPin(useBotWorkshopStore.getState().items[0])).resolves.toEqual({
-      status: 'SUCCEEDED',
-    });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toBeUndefined();
-  });
-
-  it('resolves FAILED with the published message', async () => {
-    useBotWorkshopStore.setState({ items: [withRestartResponse(codingBot(), codingRestartResponse, 1_000)] });
-    mockedGetBot.mockResolvedValue({
-      code: 200000,
-      message: 'OK',
-      data: {
-        ext: {
-          aicoding: {
-            restart: {
-              operation_id: 'op-1',
-              status: 'FAILED',
-              phase: 'RESTARTING',
-              message: '容器重启失败，请检查部署日志',
-            },
-          },
-        },
-      },
-      request_id: 'req-1',
-    } as never);
-    const bot = useBotWorkshopStore.getState().items[0];
-    await expect(resolveExpiredRestartPin(bot)).resolves.toEqual({
-      status: 'FAILED',
-      message: '容器重启失败，请检查部署日志',
-    });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toBeUndefined();
-  });
-
-  it('extends a slow RUNNING operation once, then falls back to the inventory', async () => {
-    useBotWorkshopStore.setState({ items: [withRestartResponse(codingBot(), codingRestartResponse, 1_000)] });
-    mockedGetBot.mockResolvedValue({
-      code: 200000,
-      message: 'OK',
-      data: { ext: { aicoding: { restart: { operation_id: 'op-1', status: 'RUNNING', phase: 'BACKING_UP' } } } },
-      request_id: 'req-1',
-    } as never);
-    const first = useBotWorkshopStore.getState().items[0];
-    await expect(resolveExpiredRestartPin(first)).resolves.toEqual({ status: 'RUNNING', extended: true });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toMatchObject({ extensions: 1 });
-
-    const second = useBotWorkshopStore.getState().items[0];
-    await expect(resolveExpiredRestartPin(second)).resolves.toEqual({ status: 'RUNNING', extended: false });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toBeUndefined();
-  });
-
-  it('falls back to inventory truth when the probe fails or the operation mismatches', async () => {
-    useBotWorkshopStore.setState({ items: [withRestartResponse(codingBot(), codingRestartResponse, 1_000)] });
-    mockedGetBot.mockRejectedValue(new Error('network'));
-    await expect(resolveExpiredRestartPin(useBotWorkshopStore.getState().items[0])).resolves.toEqual({
-      status: 'UNKNOWN',
-    });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toBeUndefined();
-
-    useBotWorkshopStore.setState({ items: [withRestartResponse(codingBot(), codingRestartResponse, 1_000)] });
-    mockedGetBot.mockResolvedValue({
-      code: 200000,
-      message: 'OK',
-      data: { ext: { aicoding: { restart: { operation_id: 'op-9', status: 'RUNNING' } } } },
-      request_id: 'req-2',
-    } as never);
-    await expect(resolveExpiredRestartPin(useBotWorkshopStore.getState().items[0])).resolves.toEqual({
-      status: 'UNKNOWN',
-    });
-    expect(useBotWorkshopStore.getState().items[0].pendingRestart).toBeUndefined();
-  });
-});
+// The former expiry fallback could enable entry on timeout/network failure.
+// Exact-operation status+readiness+detail completion is covered by codingRestartProgress.test.ts.
 
 describe('readCodingRestartRecord', () => {
   it('ignores records without a usable operation id or status', () => {
-    expect(readCodingRestartRecord({ ext: { aicoding: { restart: { operation_id: 'op', status: '' } } } })).toBeUndefined();
+    expect(
+      readCodingRestartRecord({ ext: { aicoding: { restart: { operation_id: 'op', status: '' } } } }),
+    ).toBeUndefined();
     expect(readCodingRestartRecord({ status: 'PENDING' })).toBeUndefined();
   });
 });

@@ -549,7 +549,13 @@ describe('GroupChatBubble', () => {
     expect((mockBubbleRenders[0].sender as { align?: string; bubbleColor?: string }).align).toBe('left');
     expect((mockBubbleRenders[0].sender as { bubbleColor?: string }).bubbleColor).toBeUndefined();
     expect((mockBubbleRenders[1].sender as { align?: string }).align).toBe('left');
-    expect((mockBubbleRenders[0].markdown as { extensions?: unknown[] }).extensions).toEqual([{}, {}]);
+    // 预置的业务卡片、文件引用两个扩展之后，追加代码块扩展（按扩展顺序合并，最后一个注册的 code 生效）。
+    expect((mockBubbleRenders[0].markdown as { extensions?: unknown[] }).extensions).toEqual([
+      {},
+      {},
+      expect.objectContaining({ name: 'code-block' }),
+      expect.objectContaining({ name: 'tool-steps' }),
+    ]);
   });
 });
 

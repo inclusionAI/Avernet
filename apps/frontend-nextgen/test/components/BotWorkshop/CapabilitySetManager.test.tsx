@@ -5,7 +5,12 @@ import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 
 jest.mock('@/capabilities', () => ({
-  getCapabilities: () => ({ getBotMcpPickerEnabled: () => ({ status: 'available', value: true }) }),
+  getCapabilities: () => ({
+    getBotMcpPickerEnabled: () => ({ status: 'available', value: true }),
+    // 新增 MCP 弹窗用例渲染完整选择器，插槽桩补齐到弹窗所需面。
+    getBotSkillPickerSources: () => ({ value: ['market', 'workshop', 'mine'] }),
+    getBotMcpPickerSources: () => ({ value: ['internal', 'open-platform'] }),
+  }),
 }));
 
 test('能力集以统一成员样式展示聚合接口返回的 CLI', () => {
@@ -250,4 +255,38 @@ test('默认能力集初始收起，刷新数据及重新进入保持用户选�
   view.unmount();
   render(<CapabilitySetManager {...props} />);
   expect(screen.getByText('内置 CLI')).toBeInTheDocument();
+});
+
+// MCP 候选不跨弹窗会话缓存：打开 MCP 选择器即清空上一会话候选并先行置 loading
+// （页面层 resetMcpCandidates 注入；防抖空窗不闪旧列表）。
+test('打开 MCP 选择器时清空上一会话候选并先行置 loading', () => {
+  const onResetMcpCandidates = jest.fn();
+  render(
+    <CapabilitySetManager
+      sets={[
+        { id: 'set-1', name: '个人能力集', isDefault: false, active: true, skills: [], mcps: [], clis: [] },
+      ]}
+      mySkills={[]}
+      marketSkills={[]}
+      skillCenterSkills={[]}
+      workshopSkills={[]}
+      marketMcps={[]}
+      editable
+      onCreate={jest.fn()}
+      onDelete={jest.fn()}
+      onActive={jest.fn()}
+      onSkill={jest.fn()}
+      onSkillCenterReferences={jest.fn()}
+      onMcp={jest.fn()}
+      onUploadSkillFolder={jest.fn()}
+      onLoadCandidates={jest.fn().mockResolvedValue(undefined)}
+      onResetMcpCandidates={onResetMcpCandidates}
+    />,
+  );
+
+  // 集头折叠钮与启用 Switch 同名，按 aria-expanded 精确取折叠钮。
+  fireEvent.click(screen.getByRole('button', { name: /个人能力集/, expanded: false }));
+  fireEvent.click(screen.getAllByRole('button', { name: '添加' })[1]);
+  expect(screen.getByRole('dialog', { name: '添加 MCP' })).toBeInTheDocument();
+  expect(onResetMcpCandidates).toHaveBeenCalledTimes(1);
 });

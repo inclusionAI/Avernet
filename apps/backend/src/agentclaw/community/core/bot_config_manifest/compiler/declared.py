@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-from agentclaw.community.core.apply_engine.constructs import ApplyConstruct, Category, Section
+from agentclaw.community.core.apply_engine.constructs import (
+    ApplyConstruct,
+    Category,
+    Section,
+)
 
 __all__ = ["declared_entries"]
 
 
-def declared_entries(parsed: Mapping[str, Any], construct: ApplyConstruct) -> Sequence[dict[str, Any]] | None:
+def declared_entries(
+    parsed: Mapping[str, Any], construct: ApplyConstruct
+) -> Sequence[dict[str, Any]] | None:
     """What the document declares for one construct, or ``None`` if it does not.
 
     ``parsed`` is the whole validated document. Worked through for one
@@ -38,7 +44,7 @@ def declared_entries(parsed: Mapping[str, Any], construct: ApplyConstruct) -> Se
       nothing: a document with no categories declares nothing, so nothing is
       overwritten.
     * ``[]`` — **declared empty**. A declaration that the set is empty, so the
-      area is emptied. For a section, ``script: null`` is this case (#2862):
+      area is emptied. For a section, ``script: []`` and ``script: null`` are this case:
       the key is present and declares that there is no script.
 
     A construct is read from the document by its own name: a section sits at

@@ -58,6 +58,7 @@ from agentclaw.community.core.bot_management.services.engine_resolver import res
 from agentclaw.community.api.engine_config_service import EngineConfigServiceProtocol
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.core.service_bot.repository.models import PublishStatus
+from agentclaw.community.core.service_bot.types import retreat_stage_for_status
 from agentclaw.community.core.service_bot.services.bot_publish_service import (
     BotAlreadyServiceTypeError,
     BotNotFoundError,
@@ -114,6 +115,33 @@ async def change_build_ignore(
 ) -> ApiResponse:
     command = BuildIgnoreCommand(**request.model_dump(), request_id=str(uuid4()))
     return await _build_ignore_response(command, user, service, change=True)
+
+
+@router.get("/ops/publish-symlinks", response_model=ApiResponse)
+async def query_publish_symlinks(
+    bot_id: str = Query(..., min_length=1, max_length=255),
+    entity_id: str = Query(..., min_length=1, max_length=255),
+    stage: Literal["verify", "online"] = Query(...),
+    version: int = Query(..., ge=1),
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: PublishIgnoreServiceProtocol = Injected(PublishIgnoreServiceProtocol),
+) -> ApiResponse:
+    """Check a built version against existing instances before deploying it.
+
+    Success means every replica was checked. Conflicts are artifact-relative
+    paths per target_id. A failed check must not be interpreted as clean.
+    """
+    query = PublishIgnoreQuery(bot_id, entity_id, stage, str(uuid4()))
+    try:
+        data = await service.symlinks(query, version, user.staffId, is_admin=user.staffId in super_admin())
+        return ApiResponse(success=data["success"], data=data)
+    except PublishIgnoreError as exc:
+        logger.warning("publish_symlinks.rejected request_id=%s code=%s", query.request_id, exc.code)
+        return ApiResponse(success=False, message=exc.code,
+                           error_code=403 if exc.code == "permission_denied" else 409)
+    except Exception as exc:
+        logger.warning("publish_symlinks.failed request_id=%s error_type=%s", query.request_id, type(exc).__name__)
+        return ApiResponse(success=False, message="preflight_failed", error_code=500)
 
 
 @router.get("/ops/publish-ignore", response_model=ApiResponse)
@@ -300,6 +328,16 @@ async def get_bot_stage_binding_info(
 
     except BotNotFoundError as e:
         logger.warning(f"[get_bot_stage_binding_info] Bot not found: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=404, data=None)
+
+    except PublishNotFoundError as e:
+        # 仅“按全阶段探测”语义（stage=all）的缺失属于预期内试探，
+        # 可降级为 WARNING；调用方明确指定的具体 stage（online/verify 等）
+        # 缺失是真实错误，必须打 ERROR，避免被日志告警忽略。
+        if stage == "all":
+            logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
+        else:
+            logger.error(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except BotPublishServiceError as e:
@@ -769,6 +807,17 @@ async def update_publish_status(
         expected_ext = copy.deepcopy(publish_record.ext)
         ext = copy.deepcopy(publish_record.ext or {})
         ext["source_status"] = request.failed_status
+        # 复位坑位:failed → draft 只清 ext["publish"]/ext["restart"] 中对应
+        # stage(失败前 source_status=online_pub → online,其余 → verify)的引用,
+        # 否则下次推进到预发 BUILDING/BUILT 窗口期进度查询会探测到上一轮
+        # BaaS 发布 id;另一 stage 的数据与 binding 不动。与 facade
+        # reset_failed_to_draft 的清除口径一致。
+        if request.source_status == "failed" and request.target_status == "draft":
+            stage = retreat_stage_for_status(
+                (publish_record.ext or {}).get("source_status") or ""
+            )
+            ext.get("publish", {}).pop(stage, None)
+            ext.get("restart", {}).pop(stage, None)
 
         record = publish_service.update_publish_status_with_ext(
             publish_id=publish_id,
@@ -1804,12 +1853,14 @@ async def can_rollback_publish(
     GET /api/service-bot/publish/{publish_id}/can-rollback
 
     回滚条件：
-    1. 发布单状态必须是 SUCCESS
+    1. 发布单状态必须是 SUCCESS 或 FAILED
     2. 有上一个版本（last_pub_id > 0）
     3. 当前版本无 rollback_restored_from 标记
     4. 无新版本基于当前版本（版本链未延伸）
-    5. 目标版本状态为 UPGRADED
-    6. 目标版本有构建产物
+    5. 目标版本状态与当前配对：SUCCESS → UPGRADED；FAILED → SUCCESS（灰度在线
+       发布失败，supersede 未触发）或 UPGRADED（成功发布后重启失败，supersede 已触发）
+    6. FAILED 发布单要求失败前 source_status == ONLINE_PUB
+    7. 目标版本有构建产物
 
     Returns:
         ApiResponse: 包含可回滚状态和原因
@@ -1897,7 +1948,9 @@ async def rollback_publish(
     操作流程：
     1. 校验是否可以回滚
     2. 将当前版本状态改为 DRAFT，记录 ext.rollback
-    3. 将上一个版本状态恢复为 SUCCESS，标记 ext.rollback_restored_from
+    3. 恢复上一版本状态：曾被顶替（UPGRADED）→ SUCCESS 并标记
+       ext.rollback_restored_from（成功/重启失败回滚）；未被顶替（灰度在线失败，
+       仍 SUCCESS）→ no-op
     4. 使用上一个版本的配置重新部署
 
     Returns:

@@ -124,6 +124,12 @@ class TodoTemplateDefinitionValidator:
 
         if not isinstance(stage.completion_condition, str):
             raise TodoTemplateValidationError("stage completion_condition must be text")
+        if not isinstance(stage.stage_instruction, str):
+            raise TodoTemplateValidationError("stage stage_instruction must be text")
+        if len(stage.stage_instruction) > 4000:
+            raise TodoTemplateValidationError(
+                "stage stage_instruction must not exceed 4000 characters"
+            )
 
         candidates = stage.executor_candidates
         if candidates:

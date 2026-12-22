@@ -31,6 +31,9 @@ export default function LabTodosPage() {
   const { identity: humanIdentity } = useHumanIdentity();
   const currentUserId = humanIdentity?.userId.trim() || undefined;
   const currentUserName = humanIdentity?.displayName.trim() || currentUserId;
+  const [ownerFilterHydrated, setOwnerFilterHydrated] = useState(
+    Boolean(initialListState.ownerId || currentUserId),
+  );
   const [view, setView] = useState<TodoWorkbenchView>('list');
   const [createOpen, setCreateOpen] = useState(false);
   const [dimaImportOpen, setDimaImportOpen] = useState(false);
@@ -49,7 +52,7 @@ export default function LabTodosPage() {
     : undefined;
   const todos = useTodos({
     currentSpaceId,
-    initialized: spaceInitialized,
+    initialized: spaceInitialized && ownerFilterHydrated,
     initialState: {
       page: initialListState.page,
       pageSize: initialListState.pageSize,
@@ -57,7 +60,7 @@ export default function LabTodosPage() {
       status: initialListState.status,
       botId: initialExecutorType === 'bot' ? initialExecutorId : undefined,
       templateId: initialExecutorType === 'bot_team' ? initialExecutorId : undefined,
-      ownerId: initialListState.ownerId,
+      ownerId: initialListState.ownerId ?? currentUserId,
     },
   });
 
@@ -172,6 +175,17 @@ export default function LabTodosPage() {
   }, [owners]);
 
   useEffect(() => {
+    if (ownerFilterHydrated || !currentUserId) return;
+    setOwnerFilterHydrated(true);
+    todos.setOwnerId(currentUserId);
+  }, [currentUserId, ownerFilterHydrated, todos.setOwnerId]);
+
+  const handleOwnerChange = useCallback((value: string | undefined) => {
+    setOwnerFilterHydrated(true);
+    todos.setOwnerId(value);
+  }, [todos.setOwnerId]);
+
+  useEffect(() => {
     if (!executorFilter || !botTeamsLoaded) return;
     if (!executorOptions.some((executor) => todoExecutorFilterValue(executor) === executorFilter)) {
       setExecutorFilter(undefined);
@@ -280,7 +294,7 @@ export default function LabTodosPage() {
           onKeywordChange={todos.setKeyword}
           onStatusChange={todos.setStatus}
           onExecutorFilterChange={changeExecutorFilter}
-          onOwnerChange={todos.setOwnerId}
+          onOwnerChange={handleOwnerChange}
           onAutomation={() => setView('automation')}
           onBotTeams={() => setView('bot-teams')}
           onImportDima={() => setDimaImportOpen(true)}

@@ -337,9 +337,8 @@ pub(super) fn build_explicit_mention_decision(
         })
         .collect();
 
-    let cleaned_message = Regex::new(r"@([\w\p{Unified_Ideograph}:]+)")
-        .map(|regex| regex.replace_all(message, "$1").to_string())
-        .unwrap_or_else(|_| message.to_string());
+    let candidates: Vec<_> = group.participants.iter().map(MentionCandidate::from).collect();
+    let cleaned_message = mention::strip_mention_markers(message, &candidates);
 
     apply_overlay_to_decision(
         RoutingDecision {

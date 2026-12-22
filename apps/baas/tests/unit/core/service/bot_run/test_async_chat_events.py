@@ -94,6 +94,20 @@ class TestOnChat:
         assert state.chat_complete.is_set() is True
 
     @pytest.mark.asyncio
+    async def test_on_chat_aborted_settles_and_emits_terminal(self, mock_bot_ws):
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+        state.stream_queue = asyncio.Queue()
+        client._on_chat({"sessionKey": _TEST_SESSION_KEY, "state": "aborted"})
+        await asyncio.sleep(0)
+        assert state.state == "aborted"
+        assert state.chat_complete.is_set()
+        chunk = state.stream_queue.get_nowait()
+        assert chunk.type == "aborted"
+        client._on_chat({"sessionKey": _TEST_SESSION_KEY, "state": "final"})
+        assert state.state == "aborted"
+
+    @pytest.mark.asyncio
     async def test_on_chat_unknown_state(self, mock_bot_ws):
 
         client = make_chat_client(uri="ws://host/ws")
@@ -330,8 +344,9 @@ class TestIntegration:
 
         mock_bot_ws_instance.chat_send.side_effect = simulate_chat_response
 
-        content, _ = await client.send_message("Hello!")
-        assert content == "full response"
+        result = await client.send_message("Hello!")
+        assert result.ok
+        assert result.content == "full response"
 
     @pytest.mark.asyncio
     async def test_send_message_with_agent_events(
@@ -365,11 +380,12 @@ class TestIntegration:
 
         mock_bot_ws_instance.chat_send.side_effect = simulate_with_agent
 
-        content, agent_payloads = await client.send_message("Hello!")
-        assert content == "done"
-        assert len(agent_payloads) == 1
-        assert agent_payloads[0]["stream"] == "tool"
-        assert agent_payloads[0]["data"]["phase"] == "result"
+        result = await client.send_message("Hello!")
+        assert result.ok
+        assert result.content == "done"
+        assert len(result.agent_payloads) == 1
+        assert result.agent_payloads[0]["stream"] == "tool"
+        assert result.agent_payloads[0]["data"]["phase"] == "result"
 
     @pytest.mark.asyncio
     async def test_concurrent_sends_with_different_keys(
@@ -407,7 +423,7 @@ class TestIntegration:
     async def test_concurrent_sends_same_key_raises(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """同 sessionKey 并发发送在超时后抛 ConcurrentSessionError。"""
+        """同 sessionKey 并发发送立即抛 ConcurrentSessionError（快速失败）。"""
         import asyncio
 
         from secbaas.community.core.service.bot_run._async_chat_client import (
@@ -419,8 +435,7 @@ class TestIntegration:
             "features": {},
         }
 
-        # 使用极短超时，让排队快速超时
-        client = make_chat_client(uri="ws://host/ws", session_key_timeout=0.05)
+        client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
         async def never_complete(*args, **kwargs):
@@ -436,7 +451,10 @@ class TestIntegration:
         t1 = asyncio.create_task(send_msg())
         await asyncio.sleep(0.01)  # 让 t1 开始
 
-        with pytest.raises(ConcurrentSessionError, match="Timed out waiting"):
+        with pytest.raises(
+            ConcurrentSessionError,
+            match="Concurrent request on active session_key=same-key",
+        ):
             await client.send_message("msg", session_key="same-key")
 
         t1.cancel()

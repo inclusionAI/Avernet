@@ -5,6 +5,7 @@
  * the authorization decision so database collation cannot merge identities.
  */
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { getCurrentEnv } from "@avernet/clawweb-shared/server/env";
 import type { BotWorkflowPermissionRow } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import { normalizeWorkflowSpec } from "../workflow.js";
 import { parse as parseYaml } from "yaml";
@@ -41,29 +42,50 @@ export class ExecutableWorkflowPermissionRepository {
     userId: string;
     target: ExecutableWorkflowBot;
     accessibleBots: ExecutableWorkflowBot[];
+    purpose?: "configuration";
   }): Promise<ExecutableWorkflowPermissionSets> {
     const { userId, target, accessibleBots } = input;
-    const directCandidates = await this.db.query<BotWorkflowPermissionRow>(
-      `SELECT ${PERMISSION_COLUMNS} FROM bot_workflow_permissions
-       WHERE can_execute = 1 AND (bot_owner_id IN (?, ?) OR bot_owner_id = '*')`,
-      [userId, target.ownerId],
+    const env = getCurrentEnv();
+    const configuration = input.purpose === "configuration";
+    const requestedGrant = configuration ? "(can_execute = 1 OR can_edit = 1)" : "can_execute = 1";
+    // Grants remain shared across environments. Also read exact current bindings
+    // even without an execute bit. SELECT * privately supports pre-v171 schemas
+    // without catching a failed query and retrying as if no overrides existed.
+    const directCandidates = await this.db.query<BotWorkflowPermissionRow & { binding_enabled?: number | null }>(
+      `SELECT * FROM bot_workflow_permissions
+       WHERE (${requestedGrant} AND (bot_owner_id IN (?, ?) OR bot_owner_id = '*'))
+          OR (bot_id = ? AND bot_owner_id = ? AND env = ?)`,
+      [userId, target.ownerId, target.botId, target.ownerId, env],
     );
 
     const userWorkflowIds = new Set<string>();
     const targetWorkflowIds = new Set<string>();
+    const disabledTargetWorkflowIds = new Set<string>();
+    const userEditIds = new Set<string>();
+    const targetEditIds = new Set<string>();
+    const exactExecuteGrantCounts = new Map<string, number>();
     for (const row of directCandidates) {
-      // Direct user grants are additive and do not depend on bot_id.
-      if (row.bot_owner_id === userId) userWorkflowIds.add(row.workflow_id);
-      if (row.bot_id !== null && row.bot_id !== "" && row.bot_id !== "*"
-        && row.bot_owner_id === target.ownerId && row.bot_id === target.botId) {
-        targetWorkflowIds.add(row.workflow_id);
+      const exactTarget = !isAllBotScope(row.bot_id) && row.bot_id === target.botId && row.bot_owner_id === target.ownerId;
+      if (exactTarget && row.env === env && Object.hasOwn(row, "binding_enabled")) {
+        if (row.binding_enabled === 0) disabledTargetWorkflowIds.add(row.workflow_id);
+        else if (row.binding_enabled !== 1 && row.binding_enabled !== null) throw new Error("Invalid workflow binding flag");
       }
-      if (row.bot_owner_id === target.ownerId && isAllBotScope(row.bot_id)) {
-        targetWorkflowIds.add(row.workflow_id);
+      const globalGrant = row.bot_owner_id === "*" && isAllBotScope(row.bot_id);
+      // Direct user grants are additive and do not depend on bot_id. A concrete
+      // Bot can inherit its owner's all-Bot grant, not a sibling Bot's grant.
+      const userGrant = globalGrant || row.bot_owner_id === userId;
+      const targetGrant = globalGrant || exactTarget || (row.bot_owner_id === target.ownerId && isAllBotScope(row.bot_id));
+      if (configuration && row.can_edit === 1) {
+        if (userGrant) userEditIds.add(row.workflow_id);
+        if (targetGrant) targetEditIds.add(row.workflow_id);
       }
-      if (row.bot_owner_id === "*" && isAllBotScope(row.bot_id)) {
-        userWorkflowIds.add(row.workflow_id);
-        targetWorkflowIds.add(row.workflow_id);
+      if (row.can_execute !== 1) continue;
+      if (userGrant) userWorkflowIds.add(row.workflow_id);
+      if (targetGrant) targetWorkflowIds.add(row.workflow_id);
+      // The binding API addresses a physical grant in the current environment.
+      // Inherited or cross-environment execute access alone cannot supply it.
+      if (configuration && exactTarget && row.env === env) {
+        exactExecuteGrantCounts.set(row.workflow_id, (exactExecuteGrantCounts.get(row.workflow_id) ?? 0) + 1);
       }
     }
 
@@ -76,19 +98,39 @@ export class ExecutableWorkflowPermissionRepository {
       const conditions = batch.map(() => "(bot_id = ? AND (bot_owner_id = ? OR bot_owner_id = '*'))");
       const candidates = await this.db.query<BotWorkflowPermissionRow>(
         `SELECT ${PERMISSION_COLUMNS} FROM bot_workflow_permissions
-         WHERE can_execute = 1 AND (${conditions.join(" OR ")})`,
+         WHERE ${requestedGrant} AND (${conditions.join(" OR ")})`,
         batch.flatMap(bot => [bot.botId, bot.ownerId]),
       );
       for (const row of candidates) {
         const matches = batch.some(bot =>
           row.bot_id === bot.botId && (row.bot_owner_id === bot.ownerId || row.bot_owner_id === "*"));
-        if (matches) userWorkflowIds.add(row.workflow_id);
+        if (!matches) continue;
+        if (row.can_execute === 1) userWorkflowIds.add(row.workflow_id);
+        if (configuration && row.can_edit === 1) userEditIds.add(row.workflow_id);
       }
     }
 
+    let configurationWorkflowIds: string[] | undefined;
+    if (configuration) {
+      // bindingAccess rejects multiple SQL matches before comparing exact IDs.
+      // Count with the database's own collation too: legacy schemas may lack the
+      // composite unique index, so an exact row plus an alias can be ambiguous.
+      const uniqueRows = await this.db.query<{ workflow_id: string }>(
+        `SELECT workflow_id FROM bot_workflow_permissions
+         WHERE bot_id = ? AND bot_owner_id = ? AND env = ? AND can_execute = 1
+         GROUP BY workflow_id HAVING COUNT(*) = 1`,
+        [target.botId, target.ownerId, env],
+      );
+      const unambiguousIds = new Set(uniqueRows.map(row => row.workflow_id));
+      configurationWorkflowIds = [...userWorkflowIds].filter(workflowId =>
+        targetWorkflowIds.has(workflowId) && userEditIds.has(workflowId) && targetEditIds.has(workflowId)
+        && exactExecuteGrantCounts.get(workflowId) === 1 && unambiguousIds.has(workflowId));
+    }
     return {
       userWorkflowIds: [...userWorkflowIds],
       targetWorkflowIds: [...targetWorkflowIds],
+      disabledTargetWorkflowIds: [...disabledTargetWorkflowIds],
+      ...(configurationWorkflowIds === undefined ? {} : { configurationWorkflowIds }),
     };
   }
 }

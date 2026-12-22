@@ -11,6 +11,7 @@ provides:
   - "CronAdminServiceProtocol (privileged list and disable only)"
 consumes:
   - "BotService"
+  - "BotRepository (explicit Bot pages only)"
   - "DeviceService"
   - "RuntimeBindingResolutionService"
   - "CollaboratorService"
@@ -56,6 +57,10 @@ Draft history with a device UUID does not require an explicit operator ID:
 it uses the authenticated actor and validates the instance against the resolved
 runtime binding, matching immediate execution. Published UUID-only history
 keeps its existing aggregation behavior. Refreshing history never executes a task.
+Clients consume `runs` independently of the optional `input` display hint.
+The adapter caches the last observed job message per service. It can be stale
+after an external edit or null after a restart or eviction. A history timeout
+returns HTTP 504 at the adapter and must not be interpreted as an empty run list.
 Explicitly selected published instances permit complete edits and deletion.
 Legacy untargeted published management retains its existing broadcast restrictions.
 Creation/detail results expose runtime_stage, device_uuid and operator_id
@@ -109,3 +114,26 @@ Owner; authorization and authenticated Caller identity remain unchanged.
 Both legacy `/api/cron` and OpenAPI `routines` consume this same resolver.
 The existing indexed source-Bot repository query is reused, without adding
 per-task queries or provisioning runtime instances.
+
+### Explicit Bot-page listing
+
+`list_crons_by_bot_page` is an opt-in page API, separate from `list_all_crons`.
+It reads complete authorized owner/collaborator metadata through
+`BotRepository.list_for_bot_pagination`, filters unsupported engines, then slices
+before Caller resolution, runtime target construction, connection preparation,
+instance expansion or transport. `total` counts eligible Bots, including empty
+and failed Bots; it is not a task count. Ambiguous owner+Bot locators fail the new
+query rather than merging identities. Engine-ineligible Bots are filtered before
+that locator guard, and business type (`personal`/`desktop` vs `service`) is part
+of the existing addressing dimension, so same-owner namesakes with different
+types are counted and paged separately. Identical owner+Bot+type triples still
+fail closed. Metadata failures fail the whole request.
+
+The shared runtime aggregation retains existing stages, actors, failure fields
+and task deduplication. The legacy list keeps its original enumeration and
+**task-count** total. OpenAPI routines and other old callers continue using it.
+Only explicit `/api/cron?bot_page=…&bot_page_size=…` responses add Bot `total`;
+old HTTP responses never add that field (including null). Page size is 1..20,
+page starts at 1; targeted runtime parameters cannot be combined with Bot pages.
+Out-of-range pages succeed empty with an accurate total and no runtime calls.
+No retries, backfill or provisioning are introduced.

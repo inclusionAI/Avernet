@@ -2,13 +2,15 @@
 use bcs_dist_model::*;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::{any::Any, sync::Arc};
+use std::{any::Any, collections::BTreeMap, sync::Arc};
 
 pub struct EvaluationContext<'a> {
     pub spec: &'a SessionSpec,
     pub config: &'a (dyn Any + Send + Sync),
     pub tid: &'a Tid,
-    pub downstream_generation: u64,
+    /// Session-scoped assignments from the current checkpoint. Only the
+    /// Worker may install a binding from a reliable ContextBound event.
+    pub downstream_contexts: &'a BTreeMap<AgentId, String>,
     pub now: TimestampMillis,
 }
 
@@ -43,7 +45,14 @@ pub enum ActionIntent {
         source: CorrelationKey,
         artifact_id: ArtifactId,
         class: OutputClass,
+        completion: ArtifactCompletion,
         update: ArtifactUpdate,
+    },
+    CompleteArtifact {
+        tid: Tid,
+        source: CorrelationKey,
+        artifact_id: ArtifactId,
+        class: OutputClass,
     },
     SetStatus {
         tid: Tid,
@@ -136,7 +145,7 @@ pub trait CollaborationModeRunnerService: Send + Sync {
         spec: &SessionSpec,
         config: &Self::Config,
         tid: &Tid,
-        downstream_generation: u64,
+        downstream_contexts: &BTreeMap<AgentId, String>,
         now: TimestampMillis,
     ) -> Result<Self::State, RunnerError>;
 
@@ -145,7 +154,7 @@ pub trait CollaborationModeRunnerService: Send + Sync {
         spec: &SessionSpec,
         config: &Self::Config,
         tid: &Tid,
-        downstream_generation: u64,
+        downstream_contexts: &BTreeMap<AgentId, String>,
         state: &Self::State,
         inputs: &[RunnerInput],
         now: TimestampMillis,

@@ -143,12 +143,15 @@ async fn plugin_registration_generates_a_provider_bot_ref_when_none_is_given() {
 #[cfg(unix)]
 #[tokio::test]
 async fn desktop_registration_persists_socket_and_rejects_invalid_options_before_network() {
+    use std::os::unix::fs::PermissionsExt;
+
     let home = tempfile::tempdir().unwrap();
     let api = Api::new().await;
     let directory = home.path().join("app-server-control");
     std::fs::create_dir(&directory).unwrap();
     let socket = directory.join("app-server-control.sock");
     let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600)).unwrap();
     let peer = tokio::spawn(async move {
         use futures::{SinkExt, StreamExt};
         for _ in 0..2 {

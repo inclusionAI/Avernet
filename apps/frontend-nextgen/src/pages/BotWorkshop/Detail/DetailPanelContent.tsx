@@ -17,7 +17,6 @@ import { useBotEditor } from '@/hooks/useBotEditor';
 import { useHostingTabs } from './useHostingTabs';
 import { desktopCapabilityPolicy } from '@/services/botWorkshop/desktopCapabilityPolicy';
 import { useDesktopFolder } from '@/hooks/useDesktopFolder';
-import { useBotWorkshopCliAvailability } from '@/hooks/useBotWorkshopClis';
 import { BotEditorExtensionContent } from './BotEditorExtensionContent';
 import { MainTab } from './detailTabs';
 
@@ -59,8 +58,6 @@ export function DetailPanelContent({
   ownerId?: string;
   onOpenFolder: ReturnType<typeof useDesktopFolder>;
 }) {
-  const capabilityOpen = tab === 'capability' && !more && !ExtensionPanel && !editor.loading;
-  const cliVisible = useBotWorkshopCliAvailability(capabilityOpen, authenticatedUserId);
 
   return editor.loading && (more || tab !== 'resource') ? (
     <Spin tip="加载编辑配置…" />
@@ -125,7 +122,6 @@ export function DetailPanelContent({
     <CapabilityPanel
       key={JSON.stringify([bot.id, ownerId ?? bot.ownerId, authenticatedUserId])}
       cliOptions={{ serviceBot: bot.serviceMode === 'service' }}
-      cliVisible={cliVisible}
       authenticatedUserId={authenticatedUserId}
       compact={compact}
       desktop={bot.deployment === 'local'}
@@ -152,6 +148,8 @@ export function DetailPanelContent({
       onUploadSkillFolder={editor.uploadSkillFolder}
       onLoadCandidates={editor.loadCapabilityCandidates}
       candidatesLoading={editor.candidatesLoading}
+      mcpCandidatesHasMore={editor.mcpCandidatesHasMore}
+      onResetMcpCandidates={editor.resetMcpCandidates}
       onMcp={editor.setSkillSetMcp}
       mcpCallTypes={editor.mcpCallTypes}
       callerContextEditable={editable && editor.callerContextEditable}
@@ -184,6 +182,6 @@ export function DetailPanelContent({
       {bot.deployment === 'local' ? <LinkPanel botId={bot.id} editable={editable && isOwner} /> : null}
     </>
   ) : (
-    <TaskEscort bot={bot} />
+    <TaskEscort key={authenticatedUserId} bot={bot} editable={editable} />
   );
 }

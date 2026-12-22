@@ -32,6 +32,14 @@ if TYPE_CHECKING:
     )
 
 
+# Task-list ordering contract shared by the repository layer, service facade and
+# both HTTP read mirrors.
+TASK_LIST_SORT_CREATE_TIME = "create_time"
+TASK_LIST_SORT_FINISH_TIME = "finish_time"
+TASK_LIST_SORT_OPTIONS = (TASK_LIST_SORT_CREATE_TIME, TASK_LIST_SORT_FINISH_TIME)
+DEFAULT_TASK_LIST_SORT = TASK_LIST_SORT_CREATE_TIME
+
+
 @runtime_checkable
 class TaskInfoRepositoryProtocol(Protocol):
     """Durable store for the ``task_info`` table (task-level record)."""
@@ -67,8 +75,14 @@ class TaskInfoRepositoryProtocol(Protocol):
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
         task_ids: Optional[Sequence[str]] = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
     ) -> list["TaskInfoRecord"]:
-        """Return newest-first records, optionally filtered by statuses, owner, keyword, and task IDs."""
+        """Return ordered records, optionally filtered by statuses, owner, keyword, and task IDs.
+
+        ``sort_by=create_time`` (default) orders by initiation time, newest
+        first. ``sort_by=finish_time`` orders completed tasks by completion
+        time, newest first, with unfinished tasks at the bottom.
+        """
         ...
 
     @abstractmethod
@@ -79,14 +93,16 @@ class TaskInfoRepositoryProtocol(Protocol):
         owner_user_id: Optional[str] = None,
         keyword: Optional[str] = None,
         task_ids: Optional[Sequence[str]] = None,
+        sort_by: str = DEFAULT_TASK_LIST_SORT,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list["TaskInfoRecord"], int]:
-        """Return one newest-first page (1-based, ``page_size`` items) plus total count.
+        """Return one ordered page (1-based, ``page_size`` items) plus total count.
 
         ``status`` accepts a set of runtime states: an empty/None set means no
         filter. ``task_ids`` accepts exact IDs: an empty/None set means no filter.
-        ``keyword`` is normalized and applied before count/pagination."""
+        ``keyword`` is normalized and applied before count/pagination. Ordering
+        follows ``sort_by`` exactly as in :meth:`list_records`."""
         ...
 
     @abstractmethod

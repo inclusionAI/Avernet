@@ -124,4 +124,27 @@ describe('internal watch service API conformance', () => {
     const failed=await f.request('/create',{watch:watchFixture()}); expect(failed.status).toBe(503); expect(await failed.text()).not.toContain('private');
     f.raw.exec('DROP TABLE cm_app_config'); expect((await f.request('/find?flowId=flow-1&nodeId=train')).status).toBe(503);
   });
+  it('attributes each 503 class server-side while keeping the wire envelope byte-identical', async () => {
+    const f=await fixture(); await f.repo.create(watchFixture());
+    const lines:string[]=[]; const spy=vi.spyOn(console,'error').mockImplementation((...args:unknown[]) => {lines.push(args.map(String).join(' '))});
+    try {
+      // Store failure during the due scan: tagged with the failing operation, bare response.
+      f.raw.exec('DROP TABLE flow_runs');
+      const scan=await f.request('/due?ownerBotId=bot%3Aowner&now=700&limit=5');
+      const scanBody=await scan.text();
+      expect(scan.status).toBe(503);
+      expect(scanBody).toBe('{"success":false,"error":"AIStudio watch store unavailable"}');
+      expect(scanBody).not.toContain('no such table');
+      // Readiness refusal: repository probe failure plus gate line, still a bare 503.
+      f.raw.exec('DROP TABLE cm_app_config');
+      const unready=await f.request('/due?ownerBotId=bot%3Aowner&now=700&limit=5');
+      const unreadyBody=await unready.text();
+      expect(unready.status).toBe(503);
+      expect(unreadyBody).toBe('{"success":false,"error":"AIStudio watch store unavailable"}');
+      const logged=lines.join('\n');
+      expect(logged).toContain('[aistudio-train-watches] due scan failed:');
+      expect(logged).toContain('[aistudio-train-watches] readiness probe failed:');
+      expect(logged).toContain('[aistudio-train-watches] request refused: store readiness probe reported unavailable');
+    } finally { spy.mockRestore(); }
+  });
 });

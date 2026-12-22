@@ -1,5 +1,8 @@
 from dependency_injector import containers, providers
 
+from secbaas.community.adapters.web.lifecycle import AsyncCloseableLifecycle
+from secbaas.community.adapters.web.routers.a2a import A2aGatewayRouteRegistrar
+from secbaas.community.api.a2a import A2aGatewayConfig
 from secbaas.community.api.publish_manage import PublishService
 from secbaas.community.core.service.device_manage import (
     ArcaScheduleAwareDeviceService,
@@ -132,6 +135,7 @@ class ApplicationContainer(containers.DeclarativeContainer):
         secret_plugin=plugins.secret_plugin,
         changeflow_plugin=plugins.changeflow_plugin,
         auth_plugin=plugins.auth_plugin,
+        a2a_gateway_plugin=plugins.a2a_gateway_plugin,
         arca_sandbox_plugin_factory=plugins.arca_sandbox_plugin_factory,
         desktop_sandbox_plugin=plugins.desktop_sandbox_plugin,
         poolab_sandbox_plugin_factory=plugins.poolab_sandbox_plugin_factory,
@@ -215,6 +219,22 @@ class ApplicationContainer(containers.DeclarativeContainer):
         ),
     )
 
+    a2a_gateway_config = providers.Singleton(
+        A2aGatewayConfig,
+        public_base_url=config.a2a.public_base_url,
+    )
+    a2a_gateway_route_registrar = providers.Singleton(
+        A2aGatewayRouteRegistrar,
+        config=a2a_gateway_config,
+        plugin=plugins.a2a_gateway_plugin,
+        run_dispatcher=services.a2a_run_dispatcher,
+        task_engine=services.a2a_task_engine,
+        secret_plugin=plugins.secret_plugin,
+    )
+    route_registrars = providers.List(
+        a2a_gateway_route_registrar,
+    )
+
     # ── Lifecycle-ordered component list ─────────────────────────────────────
     # Start order: DatabaseManager → ConnectionManager → InstanceRouter →
     #   WorkerRouter → CronLifecycle → BotRequestWorker → LocalProcessManager.
@@ -227,6 +247,10 @@ class ApplicationContainer(containers.DeclarativeContainer):
         cron_lifecycle,
         services.bot_request_worker,
         providers.Singleton(LocalProcessManagerLifecycle),
+        providers.Singleton(
+            AsyncCloseableLifecycle,
+            resource=services.oss_streaming_proxy,
+        ),
     )
 
 

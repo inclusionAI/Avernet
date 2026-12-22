@@ -96,7 +96,7 @@ def test_aggregate_phase_fails_closed_when_all_reports_cannot_merge(phase_repo):
         phase_repo, '--skip-start', '--aggregate-only', PROFILE=str(missing_profile)
     )
     assert result.returncode == 1, result.stderr
-    assert lines.count('report') == 3
+    assert lines.count('report') == 1
     assert profile.exists() is False
     assert 'FAIL: BCS LLVM coverage aggregation failed' in result.stderr
     summary = path / 'apps/bcs/target/cov-e2e/summary.json'
@@ -131,3 +131,86 @@ def test_conflicting_principal_aliases_fail_before_any_story_runs(phase_repo):
     assert result.returncode == 1
     assert events == []
     assert 'local Principal signing keys must match' in result.stderr
+
+
+@pytest.mark.parametrize('failure', ['', 'merge', 'json', 'interrupt'])
+def test_merge_once_reuses_fresh_profdata_for_concurrent_reports_and_cleans(phase_repo, failure):
+    """The two readers must rendezvous without any discoverable raw profile."""
+    import sys
+
+    path, _, _, profile = phase_repo
+    cov = profile.parents[1]
+    quarantine = cov.with_name(cov.name + '.profraw-merged-quarantine')
+    quarantine.mkdir()
+    (quarantine / 'stale.profraw').write_text('stale')
+    legacy_quarantine = cov / '.profraw-merged-quarantine'
+    legacy_quarantine.mkdir()
+    (legacy_quarantine / 'stale.profraw').write_text('stale')
+    for folder in (cov, cov / 'llvm-cov-target'):
+        (folder / 'stale.profdata').write_text('old')
+    # Preserve colliding producer filenames while moving profiles.
+    duplicate = cov / 'other/bcs-current.profraw'
+    duplicate.parent.mkdir()
+    duplicate.write_text('other')
+    cargo = path / 'bin/cargo'
+    cargo.write_text(f'#!{sys.executable}\n' + '''import os, signal, sys, time
+from pathlib import Path
+cov = Path(os.environ['CARGO_TARGET_DIR'])
+quarantine = cov.with_name(cov.name + '.profraw-merged-quarantine')
+args = sys.argv[1:]
+kind = 'cobertura' if '--cobertura' in args else ('json' if '--json' in args else 'text')
+with Path(os.environ['EVENTS']).open('a') as f:
+    f.write(kind + '\\n')
+assert args[args.index('--failure-mode') + 1] == 'all'
+assert '--ignore-filename-regex' in args
+if kind == 'cobertura':
+    assert not list(cov.rglob('*.profdata')), 'stale profdata was not removed'
+    assert not quarantine.exists()
+    assert not (cov / '.profraw-merged-quarantine').exists()
+    assert len(list(cov.rglob('*.profraw'))) == 2
+    if os.environ.get('REPORT_FAILURE') == 'merge':
+        sys.exit(17)
+    (cov / 'llvm-cov-target/current.profdata').write_text('fresh')
+    Path(args[args.index('--output-path') + 1]).write_text('<coverage/>')
+else:
+    assert not list(cov.rglob('*.profraw')), 'reader attempted another merge'
+    assert (cov / 'llvm-cov-target/current.profdata').read_text() == 'fresh'
+    assert len(list(quarantine.rglob('*.profraw'))) == 2
+    (cov / (kind + '.started')).touch()
+    peer = cov / ('text.started' if kind == 'json' else 'json.started')
+    deadline = time.monotonic() + 5
+    while not peer.exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert peer.exists(), 'reports were run serially'
+    if kind == 'json' and os.environ.get('REPORT_FAILURE') == 'interrupt':
+        # Interrupt the runner while its quarantine is populated.
+        os.kill(int(os.environ['RUNNER_PID']), signal.SIGTERM)
+    if kind == 'json' and os.environ.get('REPORT_FAILURE') == 'json':
+        sys.exit(19)
+    print('{}' if kind == 'json' else 'TOTAL')
+''')
+    # Expose the runner PID to the fixture without changing production behavior.
+    runner = path / 'apps/bcs/scripts/e2e_coverage.sh'
+    runner.write_text(runner.read_text().replace('set -euo pipefail', 'set -euo pipefail\nexport RUNNER_PID=$$', 1))
+    result, events = run(phase_repo, '--skip-start', '--aggregate-only', REPORT_FAILURE=failure)
+    assert not quarantine.exists()
+    assert not legacy_quarantine.exists()
+    assert not list(cov.rglob('*.profraw'))
+    if failure == 'merge':
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert not {'text', 'json', 'e2e_cov_gate.py'}.intersection(events)
+        assert not (cov / 'summary.json').exists()
+        assert not (cov / 'coverage.txt').exists()
+    elif failure == 'interrupt':
+        assert result.returncode == 143, result.stdout + result.stderr
+    else:
+        assert result.returncode == (1 if failure else 0), result.stdout + result.stderr
+        assert events[0:2] == ['stop', 'cobertura']
+        assert set(events[2:4]) == {'text', 'json'}
+        assert (cov / 'cobertura.xml').read_text() == '<coverage/>'
+        assert (cov / 'coverage.txt').read_text().strip() == 'TOTAL'
+        assert (cov / 'summary.json').exists() is (not failure)
+        for phase in ('bcs_stop', 'bots_bcsfuse_stop', 'llvm_cobertura_merge',
+                      'llvm_text_json_parallel', 'e2e_cov_gate', 'endpoint_coverage',
+                      'cli_command_coverage'):
+            assert f'[bcs-timing] {phase}=' in result.stdout

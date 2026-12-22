@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, List, Optional, Dict, Any
 
+from agentclaw.community.core.resources.storage import uses_remote_filesystem
 from agentclaw.community.core.resources.services.file_service import DATA_DIR, FileService
 
 if TYPE_CHECKING:
@@ -615,9 +616,33 @@ class ResourceService:
     # ==================== Generic Resource Operations ====================
 
     def get_resource(self, resource_id: str) -> Optional[Resource]:
-        """Get any resource by ID."""
+        """Only expose rows belonging to the authorized workspace (hiding deleted files)."""
         item = self._repo.get_by_id(resource_id)
-        return Resource(**item) if item else None
+        if not item:
+            return None
+        if (
+            item.get("status") == ResourceStatus.DELETED
+            and item.get("resource_type") == ResourceType.FILE
+        ):
+            return None
+        effective_bot_id = self._bot_id or "default"
+        if item.get("bolt_id") != effective_bot_id:
+            return None
+        entity_id = (item.get("metadata") or {}).get("entity_id")
+        if not entity_id:
+            # URL, Node and Link rows can name the collaborator who created them.
+            # The shared default Bot has no unique workspace to look up.
+            bot = None
+            if effective_bot_id != "default" and self._bot_repo is not None:
+                bot = self._bot_repo.get_by_id(effective_bot_id)
+            entity_id = (
+                (bot.get("entity_id") or bot.get("owner_id"))
+                if bot is not None
+                else item.get("user_id")
+            )
+        if not entity_id or entity_id != self._entity_id:
+            return None
+        return Resource(**item)
 
     def count_resources(
         self,
@@ -646,7 +671,7 @@ class ResourceService:
         """Delete any resource by ID.
 
         ``device_fs`` (resolved by the adapter via the dispatcher) is the
-        device-filesystem boundary the Arca delete is delivered through.
+        device-filesystem boundary the remote delete is delivered through.
         """
         item = self._repo.get_by_id(resource_id)
         if not item:
@@ -688,16 +713,20 @@ class ResourceService:
                 file_service = self._file_service
                 logger.info("[delete_resource] Using default data_dir (metadata missing)")
 
-            if device_provider == 'arca' and sandbox_id:
-                if data_dir is None:
-                    logger.error("[delete_resource] data_dir is None, cannot delete from arca")
+            if uses_remote_filesystem(device_provider, sandbox_id):
+                if data_dir is None or device_fs is None:
+                    logger.error("[delete_resource] Missing remote directory or filesystem")
                     return False
                 # 处理路径拼接，避免重复的斜杠
                 resource_path = resource.path.lstrip('/')
                 path = str(data_dir) + "/" + resource_path
-                logger.info(f"[delete_resource] Deleting from arca with sandbox_id: {sandbox_id}, path: {path}")
+                logger.info(f"[delete_resource] Deleting from {device_provider}: {path}")
                 import asyncio
-                asyncio.create_task(device_fs.delete_file(path))
+
+                if resource.is_directory:
+                    asyncio.create_task(device_fs.delete_tree(path))
+                else:
+                    asyncio.create_task(device_fs.delete_file(path))
             else:
                 import asyncio
                 asyncio.create_task(file_service.delete_item(resource.path))

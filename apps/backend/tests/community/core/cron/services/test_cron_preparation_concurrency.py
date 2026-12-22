@@ -113,6 +113,7 @@ def _service() -> CronRelayService:
         publish_repo=MagicMock(),
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
 
@@ -349,9 +350,13 @@ async def test_targeted_forwarding_preserves_payload_identity_and_timeout(method
     service._resolver.resolve_for_binding.assert_called_once_with(
         1, "actor", bot_id="bot-1", device_uuid="selected-device",
     )
-    kwargs = {"timeout": cron_runtime_targets.CRON_READ_TIMEOUT_SECONDS} if method == "GET" else {}
+    timeout = (
+        cron_runtime_targets.CRON_READ_TIMEOUT_SECONDS
+        if method == "GET"
+        else cron_runtime_targets.CRON_WRITE_TIMEOUT_SECONDS
+    )
     service._transport.invoke.assert_awaited_once_with(
-        {"binding_id": 1}, method, "/api/cron", body, params, **kwargs,
+        {"binding_id": 1}, method, "/api/cron", body, params, timeout=timeout,
     )
 
 
@@ -365,7 +370,7 @@ async def test_preparation_diagnostics_exclude_connection_credentials(
     monkeypatch.setattr(
         cron_runtime_targets, "logger", logging.getLogger("cron-preparation-test")
     )
-    secret = "dummy-secret-val"
+    secret = "dummy"
     if operation == "expand":
         if fails:
             service._device_provider.get_device.side_effect = LookupError(secret)
@@ -514,6 +519,7 @@ async def test_list_all_crons_batches_publish_and_device_reads_with_zero_point_l
         publish_repo=publish_repo,
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     with caplog.at_level(logging.INFO):
@@ -652,6 +658,7 @@ async def test_resolve_for_binding_invoke_safety_routing_matrix_with_real_resolv
         publish_repo=publish_repo,
         runtime_bindings=runtime_bindings,
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     result = await svc.list_all_crons(
@@ -778,6 +785,7 @@ async def test_baas_http_info_offline_vs_transient_classification_end_to_end(
         publish_repo=MagicMock(get_latest_by_source_bots_and_statuses=MagicMock(return_value={})),
         runtime_bindings=runtime_bindings,
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     result = await svc.list_all_crons(
@@ -899,6 +907,7 @@ async def test_concurrent_caller_resolution_is_bounded_and_excludes_teclaw(monke
         publish_repo=publish_repo,
         runtime_bindings=runtime_bindings,
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     task = asyncio.create_task(
@@ -1005,6 +1014,7 @@ async def test_pipeline_fetches_ready_targets_without_waiting_for_slow_expansion
         publish_repo=publish_repo,
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     task = asyncio.create_task(
@@ -1092,6 +1102,7 @@ async def test_batch_prefetch_failures_gracefully_fall_back_with_per_bot_isolati
         publish_repo=publish_repo,
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     result = await svc.list_all_crons(user_id="owner-1", nick_name="Owner", bot_id="all")
@@ -1142,6 +1153,7 @@ async def test_batch_complete_missing_and_inactive_devices_do_not_requery_provid
         publish_repo=publish_repo,
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     result = await svc.list_all_crons(user_id="owner-1", nick_name="Owner", bot_id="all")
@@ -1206,6 +1218,7 @@ async def test_fallback_retained_verify_device_error_skips_silently_and_desktop_
         publish_repo=publish_repo,
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
+        bot_repository=MagicMock(),
     )
 
     result = await svc.list_all_crons(user_id="owner-1", nick_name="Owner", bot_id="all")

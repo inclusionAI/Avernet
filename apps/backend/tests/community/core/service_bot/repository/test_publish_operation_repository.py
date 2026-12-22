@@ -264,3 +264,24 @@ def test_publish_operation_kind_deploy_partition():
         PublishOperationKind.DRAFT_RESTORE,
         PublishOperationKind.EVAL_TEARDOWN,
     }
+
+
+def test_recover_failed_workflow_is_publication_scoped_and_idempotent(repo):
+    op = _intent(repo)
+    repo.record_workflow(op.id, baas_publish_id=901)
+    repo.complete(op.id)
+    repo.fail_by_workflow(1, 901, "deploy failed")
+    assert repo.recover_by_workflow(2, 901) is False
+    assert repo.get_by_id(op.id).state == PublishOperationState.FAILED.value
+    assert repo.recover_by_workflow(1, 901) is True
+    assert repo.get_by_id(op.id).state == PublishOperationState.COMPLETED.value
+    assert repo.get_by_id(op.id).last_error is None
+    assert repo.recover_by_workflow(1, 901) is False
+
+
+def test_recover_workflow_never_revives_abandoned_operation(repo):
+    op = _intent(repo)
+    repo.record_workflow(op.id, baas_publish_id=902)
+    repo.abandon(op.id, "superseded")
+    assert repo.recover_by_workflow(1, 902) is False
+    assert repo.get_by_id(op.id).state == PublishOperationState.ABANDONED.value

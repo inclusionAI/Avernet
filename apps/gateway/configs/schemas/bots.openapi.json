@@ -33066,7 +33066,7 @@
         "type": "object"
       },
       "agentclaw__community__adapters__http__openapi_v1__skill_sets__schemas__CreateSkillSetRequest": {
-        "description": "Create an inactive ordinary SkillSet for the addressed Bot.",
+        "description": "Create an ordinary SkillSet for the addressed Bot. It is active by default (is_active=True).",
         "properties": {
           "description": {
             "anyOf": [
@@ -35207,10 +35207,10 @@
         "type": "object"
       },
       "ManagedCliAvailability": {
-        "description": "Market CLI availability for the deployment.",
+        "description": "Deployment visibility of the Market CLI UI.",
         "properties": {
           "visible": {
-            "description": "Whether the market CLI feature is enabled for the deployment.",
+            "description": "Whether clients should display the Market CLI UI.",
             "title": "Visible",
             "type": "boolean"
           }
@@ -35467,6 +35467,154 @@
         ],
         "title": "BcnBindingResponse",
         "type": "object"
+      },
+      "Envelope_ServiceBotScaleResult_": {
+        "description": "Uniform response wrapper for every endpoint: `code`/`message` say how the call went, `data` carries the payload named in the wrapper's title, and `request_id` identifies the request for support.",
+        "properties": {
+          "code": {
+            "description": "6-digit code: HTTP status (3) + business subcode (3).",
+            "example": 200000,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceBotScaleResult"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Response payload; present but null on errors or empty results."
+          },
+          "message": {
+            "description": "Human-readable status; always English (e.g. \"OK\").",
+            "example": "OK",
+            "title": "Message",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "Trace id; mirrors the X-Trace-Id response header.",
+            "example": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data",
+          "request_id"
+        ],
+        "title": "Envelope[ServiceBotScaleResult]",
+        "type": "object"
+      },
+      "ServiceBotScaleRequest": {
+        "additionalProperties": false,
+        "description": "Target online instance count for service-Bot scaling.",
+        "properties": {
+          "count": {
+            "description": "Desired number of online service-Bot instances (positive integer).",
+            "minimum": 1.0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "title": "ServiceBotScaleRequest",
+        "type": "object"
+      },
+      "ServiceBotScaleResult": {
+        "description": "Acknowledgement for an accepted service-Bot scale operation.",
+        "properties": {
+          "accepted": {
+            "default": true,
+            "description": "Whether the scale request was accepted.",
+            "title": "Accepted",
+            "type": "boolean"
+          },
+          "baas_publish_id": {
+            "description": "BaaS asynchronous scale workflow identifier.",
+            "title": "Baas Publish Id",
+            "type": "integer"
+          },
+          "bot_id": {
+            "description": "Stable Bot identifier.",
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "bot_uuid": {
+            "description": "BaaS online Bot UUID.",
+            "title": "Bot Uuid",
+            "type": "string"
+          },
+          "capacity_cpu": {
+            "description": "Configured Bot allowlist CPU capacity ceiling.",
+            "minimum": 1.0,
+            "title": "Capacity Cpu",
+            "type": "integer"
+          },
+          "cpu_source": {
+            "description": "Whether per_instance_cpu came from bot config or platform default.",
+            "enum": [
+              "bot_config",
+              "default"
+            ],
+            "title": "Cpu Source",
+            "type": "string"
+          },
+          "entity_id": {
+            "description": "Authoritative entity identifier owning the Bot.",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "ext": {
+            "additionalProperties": true,
+            "description": "Engine-namespaced extensions.",
+            "title": "Ext",
+            "type": "object"
+          },
+          "per_instance_cpu": {
+            "description": "Effective per-instance CPU cores.",
+            "minimum": 1.0,
+            "title": "Per Instance Cpu",
+            "type": "integer"
+          },
+          "publication_id": {
+            "description": "Live online publication identifier.",
+            "title": "Publication Id",
+            "type": "integer"
+          },
+          "required_cpu": {
+            "description": "Total CPU cores required after scaling.",
+            "minimum": 1.0,
+            "title": "Required Cpu",
+            "type": "integer"
+          },
+          "target_count": {
+            "description": "Requested target instance count.",
+            "minimum": 1.0,
+            "title": "Target Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bot_id",
+          "entity_id",
+          "publication_id",
+          "bot_uuid",
+          "target_count",
+          "per_instance_cpu",
+          "cpu_source",
+          "required_cpu",
+          "capacity_cpu",
+          "baas_publish_id"
+        ],
+        "title": "ServiceBotScaleResult",
+        "type": "object"
       }
     }
   },
@@ -35478,7 +35626,8 @@
   "paths": {
     "/openapi/v1/bots/market/clis/availability": {
       "get": {
-        "description": "Report whether market CLI is enabled for the deployment.",
+        "deprecated": true,
+        "description": "Always return visible=true for authenticated legacy clients.",
         "operationId": "get_managed_cli_availability_openapi_v1_bots_market_clis_availability_get",
         "responses": {
           "200": {
@@ -35692,7 +35841,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -36611,7 +36760,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -44866,6 +45015,21 @@
               }
             },
             "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108184,7 +108348,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108432,7 +108596,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -108708,7 +108872,7 @@
                 }
               }
             },
-            "description": "Market CLI is disabled for this deployment or access is forbidden."
+            "description": "The user_id names a user the authenticated caller may not act for"
           },
           "404": {
             "content": {
@@ -128534,6 +128698,1850 @@
         "summary": "Delete Bcn Binding",
         "tags": [
           "channels"
+        ]
+      }
+    },
+    "/openapi/v1/bots/{bot_id}/lifecycle/scale": {
+      "post": {
+        "description": "Scale a live online service Bot within its allowlisted CPU capacity.",
+        "operationId": "scale_service_bot_openapi_v1_bots__bot_id__lifecycle_scale_post",
+        "parameters": [
+          {
+            "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+            "in": "path",
+            "name": "bot_id",
+            "required": true,
+            "schema": {
+              "description": "The bot this operation addresses — its `bot_id` as issued at creation and returned by the bots listing, e.g. `20260813_a7k2m9p1`.",
+              "title": "Bot Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exact entity owning the service Bot.",
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "description": "Exact entity owning the service Bot.",
+              "minLength": 1,
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "The end user this request acts for. Every read and write is scoped to it. A caller authenticated as a person must name themselves; naming another user is refused (403). An application calling with its own credential and no end user names the user who authorized it, and reaches only what that user has authorized it for — anything else is answered exactly as if it did not exist (404).",
+              "minLength": 1,
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "deprecated": true,
+            "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+            "in": "query",
+            "name": "owner_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "deprecated": true,
+              "description": "Deprecated: the former name of entity_id, read only while entity_id is absent, and refused (422) when both are sent with different values. Migrate to entity_id; this parameter will be removed.",
+              "title": "Owner Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceBotScaleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ServiceBotScaleResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 400000,
+                  "message": "Bad Request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 401000,
+                  "message": "Unauthorized",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Missing or invalid credentials"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 403000,
+                  "message": "Forbidden",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The user_id names a user the authenticated caller may not act for"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 404000,
+                  "message": "Not found",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found — also returned when the resource exists but does not belong to the caller"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 409000,
+                  "message": "Conflict",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 422000,
+                  "message": "Invalid request",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Request failed validation"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 500000,
+                  "message": "Internal Server Error",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 502000,
+                  "message": "Bad Gateway",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Upstream service error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "example": {
+                  "code": 503000,
+                  "message": "Service Unavailable",
+                  "request_id": "b0a6d2f4e8c94b1a9f3d5e7c60218a4d"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Temporarily unavailable"
+          }
+        },
+        "summary": "Scale Service Bot"
+      }
+    },
+    "/openapi/v1/rsi/evaluation-profiles": {
+      "get": {
+        "operationId": "rsi_profiles",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Profiles",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}": {
+      "get": {
+        "operationId": "rsi_evaluation",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Evaluation",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}/cases": {
+      "get": {
+        "operationId": "rsi_cases",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Cases",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}/cases/{case_id}": {
+      "get": {
+        "operationId": "rsi_case",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "case_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Case",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}/comparison": {
+      "get": {
+        "operationId": "rsi_comparison",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Comparison",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}:cancel": {
+      "post": {
+        "operationId": "rsi_eval_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Eval Cancel",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluations/{eid}:retry": {
+      "post": {
+        "operationId": "rsi_eval_retry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "eid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Eval Retry",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/evaluators": {
+      "get": {
+        "operationId": "rsi_evaluators",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Evaluators",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/inputs": {
+      "get": {
+        "operationId": "rsi_inputs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Inputs",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_upload",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Upload",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/inputs/{input_id}": {
+      "delete": {
+        "operationId": "rsi_archive",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Archive",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "get": {
+        "operationId": "rsi_input",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "input_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Input",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs": {
+      "get": {
+        "operationId": "rsi_runs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Runs",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_run_create",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "inputs": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "spec"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Run Create",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}": {
+      "get": {
+        "operationId": "rsi_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Run",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/artifacts": {
+      "get": {
+        "operationId": "rsi_artifacts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Artifacts",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/artifacts/{aid}": {
+      "get": {
+        "operationId": "rsi_artifact",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "aid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Artifact",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/candidates": {
+      "get": {
+        "operationId": "rsi_candidates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Candidates",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/candidates/{cid}": {
+      "get": {
+        "operationId": "rsi_candidate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Candidate",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/candidates/{cid}/diff": {
+      "get": {
+        "operationId": "rsi_diff",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Diff",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/delivery": {
+      "get": {
+        "operationId": "rsi_delivery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Delivery",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/evaluations": {
+      "get": {
+        "operationId": "rsi_evaluations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Evaluations",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_append",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Append",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/events": {
+      "get": {
+        "operationId": "rsi_events",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Events",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/resources": {
+      "get": {
+        "operationId": "rsi_resources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Resources",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/result": {
+      "get": {
+        "operationId": "rsi_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Result",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/review": {
+      "post": {
+        "operationId": "rsi_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Review",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/strategy-input": {
+      "get": {
+        "operationId": "rsi_strategy_input",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Strategy Input",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}/strategy-output": {
+      "get": {
+        "operationId": "rsi_strategy_output",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Strategy Output",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}:apply": {
+      "post": {
+        "operationId": "rsi_apply",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Apply",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}:cancel": {
+      "post": {
+        "operationId": "rsi_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Cancel",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}:clone": {
+      "post": {
+        "operationId": "rsi_clone",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "inputs": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "spec": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "spec"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Clone",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}:create-pr": {
+      "post": {
+        "operationId": "rsi_create_pr",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Create Pr",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/runs/{rid}:retry": {
+      "post": {
+        "operationId": "rsi_retry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Retry",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies": {
+      "get": {
+        "operationId": "rsi_strategies",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Strategies",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_publish",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "bundle": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "manifest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Publish",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}": {
+      "get": {
+        "operationId": "rsi_strategy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Strategy",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}/metrics": {
+      "get": {
+        "operationId": "rsi_metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Metrics",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}/releases/{release_id}": {
+      "get": {
+        "operationId": "rsi_release",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Release",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}/versions": {
+      "get": {
+        "operationId": "rsi_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Versions",
+        "tags": [
+          "RSI"
+        ]
+      },
+      "post": {
+        "operationId": "rsi_version_create",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "properties": {
+                  "bundle": {
+                    "format": "binary",
+                    "type": "string"
+                  },
+                  "manifest": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "manifest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Version Create",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}/versions/{version}": {
+      "get": {
+        "operationId": "rsi_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Version",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}:disable": {
+      "post": {
+        "operationId": "rsi_disable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Disable",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}:enable": {
+      "post": {
+        "operationId": "rsi_enable",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Enable",
+        "tags": [
+          "RSI"
+        ]
+      }
+    },
+    "/openapi/v1/rsi/strategies/{sid}:rollback": {
+      "post": {
+        "operationId": "rsi_rollback",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 160,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Rsi Rollback",
+        "tags": [
+          "RSI"
         ]
       }
     }

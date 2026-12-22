@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import Boolean, Column, DateTime, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Column, DateTime, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.sql import func
 
 from agentclaw.community.core.base import Base
@@ -12,6 +12,7 @@ from agentclaw.community.core.work_orders.models import (
     WorkOrderRecord,
     WorkOrderStatus,
     WorkOrderApprovalMode,
+    WorkOrderNotificationOpenRecord,
 )
 from agentclaw.community.plugin_api.models import AutoIncrementBigInteger
 from agentclaw.community.utils.avernet_tenant_guard import register_avernet_tenant_guard
@@ -157,13 +158,72 @@ class WorkOrderNotificationModel(Base):
         )
 
 
+class WorkOrderNotificationOpenModel(Base):
+    """One durable recipient-per-source open fact for a notification."""
+
+    __tablename__ = "ac_work_order_notification_open"
+
+    id = Column(AutoIncrementBigInteger, primary_key=True, autoincrement=True)
+    notification_id = Column(AutoIncrementBigInteger, nullable=False)
+    recipient_user_id = Column(String(256), nullable=False)
+    source = Column(String(32), nullable=False)
+    biz_type = Column(String(64), nullable=False)
+    biz_id = Column(String(128), nullable=False)
+    first_opened_at = Column(DateTime, nullable=False)
+    last_opened_at = Column(DateTime, nullable=False)
+    open_count = Column(Integer, nullable=False, default=1)
+    env = Column(String(20), nullable=False, default=get_current_env)
+    avernet_tenant = Column(String(64), nullable=False, server_default="teamclaw")
+    gmt_created = Column(DateTime, nullable=False, server_default=func.now())
+    gmt_modified = Column(
+        DateTime, nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "avernet_tenant",
+            "recipient_user_id",
+            "notification_id",
+            "source",
+            "env",
+            name="uk_work_order_notification_open",
+        ),
+        Index(
+            "idx_work_order_notification_open_biz",
+            "avernet_tenant",
+            "biz_type",
+            "biz_id",
+            "recipient_user_id",
+            "env",
+        ),
+    )
+
+    def to_record(self) -> WorkOrderNotificationOpenRecord:
+        return WorkOrderNotificationOpenRecord(
+            id=self.id,
+            notification_id=self.notification_id,
+            recipient_user_id=self.recipient_user_id,
+            source=self.source,
+            biz_type=self.biz_type,
+            biz_id=self.biz_id,
+            first_opened_at=self.first_opened_at,
+            last_opened_at=self.last_opened_at,
+            open_count=self.open_count,
+            env=self.env,
+            gmt_created=self.gmt_created,
+            gmt_modified=self.gmt_modified,
+        )
+
+
 class WorkOrderNotificationGroupModel(Base):
-    """One open aggregate for a recipient/group until the notice is read.
+    """Stable recipient/group pointer for one aggregate notification identity.
 
     The group row is a persistence lock and maps the stable group identity to
-    the single ``ac_work_order_notification`` row that remains unread. Reading
-    that notification closes and removes the group, so later events open a new
-    aggregate instead of resurrecting an already-read notice.
+    one notification, whether that row is currently unread or already read.
+    Reading the notification marks the row read but retains the pointer, so an
+    identical replay remains a no-op. Business content that genuinely changes
+    closes this pointer and opens a new unread aggregate; the previous read
+    notification remains immutable.
     """
 
     __tablename__ = "ac_work_order_notification_group"
@@ -223,3 +283,4 @@ class WorkOrderApproverModel(Base):
 register_avernet_tenant_guard(WorkOrderModel)
 register_avernet_tenant_guard(WorkOrderNotificationModel)
 register_avernet_tenant_guard(WorkOrderNotificationGroupModel)
+register_avernet_tenant_guard(WorkOrderNotificationOpenModel)

@@ -2,17 +2,16 @@ use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use axum::http::HeaderName;
-use bcs_fuse_client::FuseClient;
 pub use bcs_http::state::BotRuntimeTokenResolverPort;
 use bcs_http::state::{
     BcsHttpAuthBotRuntimeTokenResolver, BotRequestPort, ChainUserIdentityPort, HealthPort,
-    HttpAppState, VisibilitySyncPort, VisibilitySyncRequest,
+    HttpAppState,
 };
 use bcs_secret::DefaultSecretService;
 use bcs_secret_local::{EnvSecretAccess, NoopSecretAccess};
 use bcs_service_api::port::secret::SecretAccessPort;
 use bcs_service_api::{
-    BotRegistryCoreService, ChatRunCleanupPort, ChatRunEventPort, SecretService,
+    ChatRunCleanupPort, ChatRunEventPort, SecretService,
 };
 use bcs_services_container::Services;
 use bcs_ws::bot::BotConnectionRegistry;
@@ -113,12 +112,8 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         .with_bot_request(Arc::new(BootstrapBotRequestPort {
             bot_connections: Arc::clone(&state.bot_connections),
         }))
-        .with_visibility_sync(Arc::new(BootstrapVisibilitySyncPort {
-            fuse_client: state.fuse_client.clone(),
-            bcsfuse_config: config.bcsfuse.clone(),
-            bots_base_dir: config.bots_base_dir.clone(),
-            registry: state.services.registry.clone(),
-        }))
+        // Core commit notifications own Fuse v2 publication. Keep the adapter's
+        // default no-op sink: no legacy worker API or duplicate publication.
         .with_strict_container_validation(config.strict_container_validation)
         .with_onboard_policy(
             config.onboard_binding_enabled,
@@ -149,12 +144,9 @@ pub(crate) async fn build_http_app_state(state: Arc<BcsServerState>) -> HttpAppS
         .with_provider_stream_gray_list(state.provider_stream_gray_list.clone())
         .with_chat_a2a_gray_admin(state.chat_a2a_gray_admin.clone())
         .with_provider_bypass_header_names(provider_bypass_header_names)
-        .with_a2a_test_user_admission(config.a2a_test_user.clone())
         .with_judge_enabled(config.llm.is_enabled())
         .with_channel_http_ingress(state.channel_http_ingress.clone())
         .with_auth_chain(state.auth_chain.clone(), state.auth_config.clone())
-        .with_outbound_url_guard(state.outbound_url_guard.clone())
-        .with_admin_invocation_runs(state.admin_invocation_runs.clone())
         .with_admission(state.admission_service.clone())
         .with_user_identity(Arc::new(
             ChainUserIdentityPort::new(state.auth_chain.clone()),
@@ -370,132 +362,6 @@ impl BotRequestPort for BootstrapBotRequestPort {
     }
 }
 
-struct BootstrapVisibilitySyncPort {
-    fuse_client: Option<Arc<FuseClient>>,
-    bcsfuse_config: bcs_fuse_client::BcsFuseConfig,
-    bots_base_dir: std::path::PathBuf,
-    registry: Arc<dyn BotRegistryCoreService>,
-}
-
-async fn bot_is_active(registry: &dyn BotRegistryCoreService, bot_id: &str) -> bool {
-    match registry.try_get(bot_id).await {
-        Ok(Some(_)) => true,
-        Ok(None) => false,
-        Err(error) => {
-            tracing::warn!(
-                bot_id,
-                error = %error,
-                "Cannot verify Bot lifecycle state; skipping BCSFuse fallback sync"
-            );
-            false
-        }
-    }
-}
-
-#[async_trait]
-impl VisibilitySyncPort for BootstrapVisibilitySyncPort {
-    async fn sync_visibility(&self, request: VisibilitySyncRequest) {
-        if self.bcsfuse_config.api_version == bcs_fuse_client::BcsFuseApiVersion::V2 {
-            // V2 publication is driven by committed core mutations and the Card lifecycle.
-            return;
-        }
-        if request.actor_kind == bcs_service_api::ActorKind::Human {
-            return;
-        }
-
-        let Some(fuse_client) = self.fuse_client.clone() else {
-            return;
-        };
-
-        match bcs_fusion::sync_worker_availability_with_retry(
-            &self.bcsfuse_config,
-            &fuse_client,
-            &request.bot_uuid,
-            &request.visibility,
-        )
-        .await
-        {
-            bcs_fusion::AvailabilitySyncOutcome::Updated
-            | bcs_fusion::AvailabilitySyncOutcome::Failed => return,
-            bcs_fusion::AvailabilitySyncOutcome::WorkerNotFound => {
-                tracing::info!(
-                    bot_id = %request.bot_uuid,
-                    "Worker missing during availability sync; falling back to full sync"
-                );
-            }
-        }
-
-        if !bot_is_active(self.registry.as_ref(), &request.bot_uuid).await {
-            tracing::info!(
-                bot_id = %request.bot_uuid,
-                "Bot was deleted before BCSFuse fallback sync; worker will not be recreated"
-            );
-            return;
-        }
-
-        let bot_context = match bcs_fusion::load_bot_context(&self.bots_base_dir, &request.bot_uuid)
-        {
-            Ok(ctx) => ctx,
-            Err(e) => {
-                tracing::info!(
-                    bot_id = %request.bot_uuid,
-                    error = %e,
-                    "No local bot context found, syncing with empty context"
-                );
-                bcs_service_api::ContextBotSummary {
-                    bot_uuid: request.bot_uuid.clone(),
-                    name: None,
-                    emoji: None,
-                    identity: None,
-                    soul: None,
-                    rules: None,
-                    memory: None,
-                    tools: None,
-                    agents: None,
-                }
-            }
-        };
-        let bot_name = request.capabilities.name.clone().unwrap_or_default();
-        let sync_req = bcs_fusion::build_sync_request(
-            &self.bcsfuse_config,
-            &request.bot_uuid,
-            &bot_name,
-            request.capabilities.summary.as_deref(),
-            &request.capabilities.domains,
-            &request.capabilities.skills,
-            &bot_context,
-            &request.visibility,
-        );
-
-        bcs_fusion::sync_worker_with_retry(
-            &self.bcsfuse_config,
-            &fuse_client,
-            &request.bot_uuid,
-            &sync_req,
-        )
-        .await;
-
-        // Deletion may race the full sync after the pre-check. If it won in
-        // BCS while the remote sync was in flight, remove any worker the sync
-        // just recreated. A deletion that starts after this check performs its
-        // own catalog cleanup, so every ordering leaves the worker deleted.
-        if !bot_is_active(self.registry.as_ref(), &request.bot_uuid).await {
-            if !bcs_fusion::delete_worker_with_retry(
-                &self.bcsfuse_config,
-                &fuse_client,
-                &request.bot_uuid,
-            )
-            .await
-            {
-                tracing::error!(
-                    bot_id = %request.bot_uuid,
-                    "Failed to remove worker recreated by racing visibility sync after retries"
-                );
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -503,7 +369,6 @@ mod tests {
     use bcs_secret_local::InMemorySecretAccess;
     use futures::future::BoxFuture;
     use bcs_leader_election::StandaloneLeaderElection;
-    use bcs_route_security::OutboundUrlGuard;
     use bcs_service_api::ProviderStreamGrayList;
     use bcs_service_api::{
         BotMetricCount, BotMetricsSnapshotPort, ChatRunMetricCount,
@@ -517,20 +382,6 @@ mod tests {
     use tokio::sync::Mutex;
     use tracing::{Instrument, info_span, instrument::WithSubscriber};
     use tracing_subscriber::prelude::*;
-
-    #[tokio::test]
-    async fn deleted_bot_is_not_eligible_for_bcsfuse_fallback_sync() {
-        let registry = bcs_bot::BotCore::new();
-        registry
-            .register("bot-deleted".to_string(), Default::default())
-            .await
-            .expect("register bot");
-        assert!(bot_is_active(&registry, "bot-deleted").await);
-
-        assert!(registry.soft_delete("bot-deleted").await);
-
-        assert!(!bot_is_active(&registry, "bot-deleted").await);
-    }
 
     fn test_secret_factory(
         provider_config: bcs_config_api::SecretProviderConfig,
@@ -799,8 +650,6 @@ mod tests {
             openapi_v1: v1_state.openapi_v1,
             user_identity_port: None,
             auth_session_identity: None,
-            outbound_url_guard: OutboundUrlGuard::allowing_private_networks_for_tests(),
-            admin_invocation_runs: Arc::new(bcs_http::state::AdminInvocationStore::default()),
             connect_service: Arc::new(bcs_test_support::NoopConnectService),
             permission_profiles: v1_state.permission_profiles.clone(),
             edge_grants: v1_state.edge_grants.clone(),

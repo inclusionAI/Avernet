@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
-import { notifyError, notifySuccess } from '@/components/ui';
+import { notifyError, notifySuccess, notifyWarning } from '@/components/ui';
 import type { ChatMessage } from '@tc-chat/core';
 
 export interface MessageSelection {
@@ -13,6 +13,21 @@ export interface MessageQuote {
   messageId: string;
   senderName: string;
   text: string;
+}
+
+export type SelectionTextAction = '引用' | '解释';
+
+// 常显入口(消息下方图标按钮)点击时读当前圈选；无圈选时提示而不是静默无响应。
+export function readSelectionTextOrNotify(
+  selection: MessageSelection | null | undefined,
+  action: SelectionTextAction,
+): string | null {
+  const text = selection?.text.trim();
+  if (!text) {
+    notifyWarning(`请先用光标圈选要${action}的文字`);
+    return null;
+  }
+  return text;
 }
 
 interface UseMessageInteractionsOptions {

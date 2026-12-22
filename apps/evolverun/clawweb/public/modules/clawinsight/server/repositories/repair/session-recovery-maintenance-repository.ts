@@ -162,7 +162,7 @@ export async function openRecoveryMaintenance(db: IDatabase, schedules: SessionR
     async occupiedEffectSlots() {
       await assertRoute();
       const rows = await db.query<{ owner_id: string; bot_id: string; target_env: 'pre' | 'prod' }>(
-        'SELECT owner_id, bot_id, target_env FROM insight_session_recovery_schedule WHERE control_plane_env = ? AND effect_slot_held = 1', [environment]);
+        "SELECT owner_id, bot_id, target_env FROM insight_session_recovery_schedule WHERE task_type = 'session_recovery' AND control_plane_env = ? AND effect_slot_held = 1", [environment]);
       return legacySlots + rows.filter(row => route && usesRecoverySchedule(route, { entity_id: row.owner_id, bot_id: row.bot_id, env: row.target_env })).length;
     },
   };

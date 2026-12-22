@@ -5,15 +5,86 @@
 processes. All producers finish before `../e2e_coverage.sh` aggregates their
 runtime profiles. Unit-test profiles are outside this E2E report.
 
+## Bot identity and cleanup
+
+The default run includes `stories`, `edge_permission` and `register`; use
+`bash e2e.sh -t register` to isolate registration. All three require the five
+resident Bots to be onboarded first. The CLI collaboration trial uses resident
+PM/ENG even though its run is one-shot.
+
+If the deployment already has an extra resident Bot (EXT), set
+`BCS_E2E_EXT_BOT_UUID` to its `bot_<8 lowercase hex digits>` UUID before
+starting `e2e.sh`. This extends both fixture mutation protection and the CLI
+trial's before/after identity checks. It does not onboard another Bot or
+require EXT in the default five-Bot deployment.
+
+For temporary registration, call `bot_fixture_create` **directly in the case
+shell**, not in a pipeline or command substitution. Use `BOT_FIXTURE_UUID` and
+a function-local `BOT_FIXTURE_TOKEN`; never log a credential or full response.
+The runner drains owned UUIDs after every case and on EXIT, including INT/TERM.
+Cleanup requires DELETE and a confirming GET 404. A failed cleanup fails the
+suite even if a later retry succeeds. After an untrappable interruption, use the
+case and UUID in the registration log to investigate, not a Bot name prefix.
+
+## Deployment-specific E2E expectations
+
+Singlebox defaults require a missing local secret (404, `not_found`), an
+absent Agent verifier (502, `agent_identity_unavailable`), and the mock
+model response marker. Set only the options matching the deployment before
+launching the suite. They do not change the server or infer success from it.
+
+- `BCS_E2E_SECRET_ORIGIN=remote` requires 403 and `loopback_only`.
+- `BCS_E2E_AGENT_VERIFIER=present` requires 401 and `unauthenticated` for
+  the sibling Bot token presented to the parent Agent endpoint.
+- `BCS_E2E_PRIVATE_BOT_DEFAULT=1` lets the owner set the temporary inline A2A Bot
+  to protected before testing discovery on deployments that default to private.
+- `BCS_E2E_PEER_IPV4` binds and advertises a private host interface for
+  the A2A registration story. The default is 127.0.0.1. Use only an isolated
+  test network where the BCS server can reach the ephemeral port.
+- `BCS_E2E_CHAT_ENGINE=live` asks the engine to echo a per-run value and
+  compares the exact response content. A completed but empty run fails.
+
+### Run the deployment regression tests
+
+Run [test_e2e_deployment.py](../ci/tests/test_e2e_deployment.py) from the
+repository root when changing deployment option validation, A2A peer binding
+or Agent identity rejection checks.
+
+```bash
+python3 -m unittest discover -s apps/bcs/scripts/ci/tests -p 'test_e2e_deployment.py' -v
+```
+
+These tests exercise the harness with a temporary loopback HTTP server,
+mocked Agent responses, fixture signal/retry checks and offline suite selection. They check the advertised peer
+address, reject unsafe listeners, verify exact rejection codes and catch
+invalid options before setup. They require Python 3, Bash and a free local
+port. No running BCS or Singlebox stack is needed.
+
+Run this command explicitly. The live suite and current CI workflows do
+not run this file automatically. Use the live suite separately to verify
+cross-network connectivity and real server responses.
+
 ## Gateway and Worker runtime
 
 Both the standalone and split BCS coverage flows enable the Gateway–Worker
 story in `e2e.sh`. It runs the separate instrumented `bcs-worker-e2e` binary
-with a memory Store and SQLite archives. BCS validates all 15 scenarios before
+with a memory Store and SQLite archives. BCS validates the [required scenarios](../ci/validate_worker_e2e.py) before
 aggregation and prints the validated report into the existing `bcs/e2e.log`.
 The aggregate-only phase uses the resulting Worker profiles without rerunning
 the story. See the [Worker companion guide](../../crates/bootstrap/bcs/tests/worker_runtime/README.md)
 for the standalone command and test boundaries.
+
+## Plugin chat routing
+
+The [chat gateway story](a2a_chat_gateway_story.py) uses a private, temporary
+SQLite database to represent an existing Plugin Bot with a Card and no
+webhook binding. Public registration only accepts Gateway mode with a Card.
+The story changes the fixture's connection mode, binding and Card locally.
+A live Bot WebSocket and loopback HTTPS peer verify the
+selected transport before and after allowlist changes. The story also checks
+queued delivery, missing Cards, unmatched interfaces and invalid affiliation.
+Run `python3 scripts/e2e-test/a2a_bcs_interfaces_story.py --binary target/debug/bcs-caller-e2e`
+from the BCS workspace on Linux after building the caller companion.
 
 ## Deleted group recipients
 
@@ -58,24 +129,15 @@ checks its close reason. An error delivery must become `failed`, while a normal
 reply becomes `completed` and appears once in assistant history. The resulting
 changed-line percentage is established by the CI artifacts, not by these notes.
 
-## A2A gRPC
+## A2A delivery boundaries
 
-The caller companion runs the same A2A user story over the production gRPC mesh
-binding, with a loopback-only external peer. Its fixture and invocation are
-documented in the [caller companion guide](../../crates/bootstrap/bcs/tests/caller_channel/README.md).
-It cancels active tasks through public `chat.abort` before proceeding to polling
-and named runs. HTTP journeys also retain the invalid-replacement automatic
-cleanup regression; gRPC coverage does not depend on that separate behavior.
-Its last step stops the mesh peer and sends once more: the refused connection
-must reach no agent and be reported as an unknown delivery outcome.
-
-The CI supervisor supplies a diagnostics directory inside its report tree:
-`bcs/grpc-binding/`. It retains `server.log`, `grpc-peer.log`,
-`network-traces.json` (written after graceful BCS shutdown), and `peer-state.json`
-(captured before cleanup). Peer diagnostics record method/task identities,
-Artifact append/final flags, states and observed cancellations, without request
-bodies, configuration or credentials. These files survive story failures and are
-included in the existing Singlebox artifact upload.
+The [Card story](a2a_story.py) exercises management and verifies that ordinary
+Bot and group messages reach the Provider webhook. The [custom binding story](custom_binding_story.py)
+checks that an installed Card binding receives no monolithic delivery. The
+[Connector tests](../../crates/application/bcs-app-a2a-delivery/tests/dist_agent.rs)
+exercise distributed clients. The [gateway story](a2a_chat_gateway_story.py)
+covers a matching route, retry, recovery and cancellation with the historical
+execution tables unavailable.
 
 ## TC friend-auth-sync authorization
 

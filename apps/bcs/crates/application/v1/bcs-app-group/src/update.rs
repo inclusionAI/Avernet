@@ -68,6 +68,15 @@ impl GroupServiceImpl {
                         continue;
                     }
                     let bot = self.load_bot(&participant.bot_uuid).await?;
+                    // The registry row is the actor-kind source of truth, mirroring
+                    // `ensure_all_bots_public` in the services layer: participant
+                    // rows persisted before `actor_kind` existed deserialize as
+                    // `Bot`, so a personal-account member would otherwise be
+                    // held to the Bot public-visibility rule on the very path the
+                    // group-management UI's publish toggle uses.
+                    if bot.actor_kind != ActorKind::Bot {
+                        continue;
+                    }
                     if bot.capabilities.visibility != "public" {
                         return Err(ApplicationError::conflict(
                             "non_public_participant",

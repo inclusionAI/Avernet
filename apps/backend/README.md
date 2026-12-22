@@ -11,7 +11,7 @@
 
 The public `agentclaw.community` backend provides bot lifecycle, sessions, chat,
 and workspace management. It builds and tests without `agentclaw.corp`.
-This guide applies to the `apps/backend/` layout, checked on 2026-10-26.
+This guide applies to the `apps/backend/` layout.
 Use the files in the target checkout; old `src/backend/` migration paths are historical.
 
 ## Responsibilities and interfaces
@@ -96,7 +96,7 @@ assembled in the shared Avernet root, including on enterprise profiles; the
 owns neutral `openapi_bot` configuration, literal versus named credentials and
 redacted assembly diagnostics. Prefer constructor injection for services
 and `Injected(Protocol)` at HTTP boundaries; do not add service-locator calls.
-The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the seven-method ProductProfile API, review-gated rollouts, required host capabilities and legacy cutover.
+The [product runtime v2 guide](src/agentclaw/community/core/task/context_collab/l6_products/product_profile_service/README.md) documents the eight-method ProductProfile API, review-gated rollouts, required host capabilities and legacy cutover.
 
 Task/context_collab composition fragments live in
 [`di/modules/task/`](src/agentclaw/community/di/modules/task/); the existing
@@ -128,7 +128,8 @@ exact refs and any missing enterprise evidence in the private work ledger.
 | Trace a request to its runtime target | [Backend runtime targeting](../../docs/flows/backend-runtime-targeting.md) |
 | Missing runtime/resource, wrong-instance result or timeout | [Runtime target diagnostics](docs/diagnostics/runtime-targeting.md) |
 | Backend manager/Owner projection into BCS | [Manager sync](docs/flows/bot-manager-sync.md), [Owner sync](docs/bot-ownership-sync-operations.md) |
-| Bot RSI configuration / task control | [Offline run domain](src/agentclaw/community/core/evolution_runs/README.md), [RSI control ingress](docs/flows/bot-evolution-control.md), [sandbox execution SDK](../evolution/README.md) |
+| Mounted RSI OpenAPI | [Release, input, run and evaluation control](src/agentclaw/community/core/evolution_runs/control/README.md) |
+| Bot RSI configuration / task control | [Offline run domain](src/agentclaw/community/core/evolution_runs/README.md), [RSI control ingress](docs/flows/bot-evolution-control.md), [test-Bot acceptance](docs/flows/bot-rsi-acceptance.zh-CN.md), [sandbox execution SDK](../evolution/README.md) |
 | Product execution stalls or has no work messages | [G2 Collet harness](src/agentclaw/community/core/task/context_collab/g2_keep_reliable_live/harness/README.md): supervision policy, L6 storage adaptation and delivery uncertainty. |
 | Bot capability configuration and apply | [Manifest guide](docs/bot-config-manifest/README.zh-CN.md), [apply-engine boundary](src/agentclaw/community/core/apply_engine/README.md) |
 

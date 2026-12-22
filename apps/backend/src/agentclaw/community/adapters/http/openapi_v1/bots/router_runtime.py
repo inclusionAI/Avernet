@@ -44,7 +44,10 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from agentclaw.community.api.publish_ignore_service import PublishIgnoreServiceProtocol, PublishIgnoreError
 from agentclaw.community.api.file_count_service import FileCountServiceProtocol
+from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
+from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreError
 from agentclaw.community.kernel.file_count import FileCountError, FileCountQuery
 from agentclaw.community.core.bot_management.addressing import ResolvedBotContext
 from agentclaw.community.adapters.http.openapi_v1.bot_access import resolve_legacy_bot
@@ -69,12 +72,14 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.core.services.engine_config import (
     engine_config_coords_from_bot,
 )
+from agentclaw.community.core.service_bot.services import publish_precheck as precheck
 from .startup_script_support import (
     _startup_script_payload,
     _startup_script_target,
     _withdraw_the_write_if_the_bot_was_deleted,
 )
 from .schemas import (
+    BuildIgnoreWrite,
     BotQuotaExceededData,
     DataInitRequest,
     DataInitResult,
@@ -341,6 +346,42 @@ async def trigger_bot_data_init(
     )
 
 
+@router.post(
+    "/{bot_id}/publish/precheck",
+    response_model=Envelope[dict[str, Any]],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+async def publish_precheck(
+    bot_id: BotIdPath,
+    body: precheck.PublishPrecheckRequest,
+    request: Request,
+    user_id: UserIdDep,
+    bot: Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)],
+    counts: FileCountServiceProtocol = Injected(FileCountServiceProtocol),
+    links: PublishIgnoreServiceProtocol = Injected(PublishIgnoreServiceProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Read-only check. Both data.status and item.status use STOP, WARN or PASS.
+
+    STOP takes precedence over WARN. The decision field mirrors status.
+    Each item's execution_status records SUCCESS, SKIPPED, PARTIAL, TIMEOUT
+    or FAILED. A missing target is PASS with execution_status SKIPPED.
+
+    Check the draft before building. Counts above 6000 warn. A conflicting
+    symlink on a current target blocks publication. No version is needed.
+    Summary counts group items by outcome (passed, warning, blocked, skipped).
+    Failed counts incomplete executions independently and can overlap warning or blocked.
+    """
+    if bot.bot.get("bot_type") != "service":
+        return error_response_for(409, "not_service_bot", request)
+    try:
+        result = await precheck.run(bot_id, bot.entity_id, user_id, str(uuid4()), body, counts, links)
+    except (FileCountError, PublishIgnoreError) as exc:
+        status = {"permission_denied": 403, "bot_not_found": 404}.get(exc.code, 409)
+        return error_response_for(status, exc.code, request)
+    return envelope(result, request)
+
+
 @router.get(
     "/{bot_id}/file-count",
     response_model=Envelope[dict[str, Any]],
@@ -401,6 +442,57 @@ async def get_bot_file_count(
         })
         return error_response_for(500, "File count failed", request)
     logger.info("openapi.file_count.response %s", {
+        **fields, "status": "succeeded", "result": result,
+        "elapsed_ms": int((monotonic() - started) * 1000),
+    })
+    return envelope(result, request)
+
+
+@router.post(
+    "/{bot_id}/build-ignore",
+    response_model=Envelope[dict[str, Any]],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+async def change_bot_build_ignore(
+    bot_id: BotIdPath,
+    body: BuildIgnoreWrite,
+    request: Request,
+    user_id: UserIdDep,
+    bot: Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)],
+    service: BuildIgnoreServiceProtocol = Injected(BuildIgnoreServiceProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Change a next-build exclusion; existing releases and runtimes are unchanged."""
+    started = monotonic()
+    command = BuildIgnoreCommand(bot_id, bot.entity_id, trace_id(request) or str(uuid4()),
+                                 body.operation, body.path)
+    fields = {"system": "backend", "direction": "inbound", "operation": "build_ignore",
+              "method": "POST", "route": "/openapi/v1/bots/{bot_id}/build-ignore",
+              "request_id": command.request_id, "bot_id": for_log(bot_id),
+              "entity_id": for_log(bot.entity_id), "operator_id": for_log(user_id),
+              "action": body.operation, "path": for_log(body.path)}
+    logger.info("openapi.build_ignore.request %s", {**fields, "status": "received"})
+    try:
+        # COSEC: the authorized address supplies the stable entity; the trusted actor retains the service ADMIN check.
+        result = await service.change(command, user_id, is_admin=False)
+    except BuildIgnoreError as exc:
+        statuses = {"permission_denied": 403, "bot_not_found": 404, "not_service_bot": 409,
+                    "invalid_ignore_path": 409, "invalid_operation": 409,
+                    "ignore_rules_too_large": 409, "concurrent_update": 409}
+        code = exc.code if exc.code in statuses or exc.code.startswith("required_build_path:") else "build_ignore_unavailable"
+        status = statuses.get(code, 409)
+        logger.warning("openapi.build_ignore.failure %s", {
+            **fields, "status": "failed", "error_code": code, "status_code": status,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(status, code, request)
+    except Exception as exc:
+        logger.warning("openapi.build_ignore.failure %s", {
+            **fields, "status": "failed", "error_code": "build_ignore_failed", "status_code": 500,
+            "error_type": type(exc).__name__, "elapsed_ms": int((monotonic() - started) * 1000),
+        })
+        return error_response_for(500, "Build ignore change failed", request)
+    logger.info("openapi.build_ignore.response %s", {
         **fields, "status": "succeeded", "result": result,
         "elapsed_ms": int((monotonic() - started) * 1000),
     })

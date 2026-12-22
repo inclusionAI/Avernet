@@ -11,6 +11,7 @@ set -e
 #   ./singlebox/singlebox.sh stop [service|group|all]     # Stop target (default: current all group)
 #   ./singlebox/singlebox.sh restart [service|group|all]  # Restart target (default: current all group)
 #   ./singlebox/singlebox.sh clean [service|group|all]    # Clean local runtime data for target
+#   ./singlebox/singlebox.sh purge bots                   # Delete ephemeral bots from BCS, then remove local state
 #   ./singlebox/singlebox.sh status [group|service|all]   # Show status (default: current all group)
 #   ./singlebox/singlebox.sh check [service|group|all]    # Check prerequisites (default: current all group)
 #
@@ -186,6 +187,7 @@ source "${SCRIPT_DIR}/modules/gateway.sh"
 source "${SCRIPT_DIR}/modules/bcs.sh"
 source "${SCRIPT_DIR}/modules/bcsfuse.sh"
 source "${SCRIPT_DIR}/modules/bots.sh"
+source "${SCRIPT_DIR}/modules/bots_cli.sh"
 source "${SCRIPT_DIR}/modules/demo_bot.sh"
 source "${SCRIPT_DIR}/modules/claude_profile.sh"
 source "${SCRIPT_DIR}/modules/claude_relays.sh"
@@ -441,7 +443,11 @@ show_help() {
     echo "  start [service|group|all]      Start target (default: current all group)"
     echo "  stop [service|group|all]       Stop target (default: current all group)"
     echo "  restart [service|group|all]    Restart target (default: current all group)"
-    echo "  clean [service|group|all]      Clean local runtime data for target"
+    echo "  clean [service|group|all]      Clean runtime data; preserve the BCS database and bot identities"
+    echo "  purge bots [--profile-dir DIR] [--bot-profile NAME [--allow-resident]]"
+    echo "                                 Delete ephemeral bots from BCS, then remove only their confirmed-deleted session files"
+    echo "                                 --bot-profile limits deletion to one exact profile (not display name)"
+    echo "                                 --allow-resident explicitly permits deleting that resident identity"
     echo "  status [group|service|all]     Show status (default: current all group)"
     echo "  check [service|group|all]      Check prerequisites (default: current all group)"
     echo ""
@@ -465,6 +471,7 @@ show_help() {
     echo "                                  HYBRID_CLAUDE_CONFIG_MODE=env-local|user"
     echo "  --bcs-auto-onboard            Legacy compatibility flag; use bcs_bots for BCS + bots"
     echo "  --no-bcs-auto-onboard         Legacy compatibility flag; use bcs for BCS-only"
+    echo "  prebuild-bcs-coverage         Build instrumented BCS and panel assets without starting services"
     echo "  --with-bcs-coverage           Build instrumented bcs (target/cov-e2e) for e2e line coverage"
     echo "  -h, --help                    Show this help message"
     echo ""
@@ -496,307 +503,18 @@ show_help() {
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile"
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile --exclusive-profile-dir platform-data --claude-profile-dir scripts/4bots_merchant_operations_profile_for_claude"
     echo "  $0 restart bcs_bots            Restart BCS + 5 local bot gateways"
-    echo "  $0 clean bcs                   Clean only local BCS runtime data"
-    echo "  $0 clean bots                  Clean only local bot profiles/workspaces"
+    echo "  $0 clean bcs                   Stop BCS and remove generated config, not its database"
+    echo "  $0 clean bots                  Clean runtime files, keeping profiles, workspaces and sessions"
+    echo "  $0 purge bots --profile-dir DIR --bot-profile NAME   Purge one ephemeral bot"
     echo "  $0 check                       Check prerequisites"
     echo "  $0 check                       Check the isolated standalone local stack"
     echo "  $0 status                      Show service status"
     echo ""
 }
 
-validate_hybrid_profile_options() {
-    if { [ -n "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] && [ -z "${CLAUDE_PROFILE_DIR:-}" ]; } || \
-       { [ -z "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] && [ -n "${CLAUDE_PROFILE_DIR:-}" ]; }; then
-        log_error "--exclusive-profile-dir and --claude-profile-dir must be provided together"
-        return 1
-    fi
-    if { [ -n "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] || [ -n "${CLAUDE_PROFILE_DIR:-}" ]; } && \
-       [ -z "${BOTS_PROFILE_DIR:-}" ]; then
-        log_error "hybrid custom Claude mode requires --profile-dir, --exclusive-profile-dir, and --claude-profile-dir together"
-        return 1
-    fi
-    if [ -n "${CLAUDE_PROFILE_DIR:-}" ]; then
-        if [ "$#" -ne 1 ] || { [ "$1" != hybrid ] && [ "$1" != merchant_hybrid ]; }; then
-            log_error "--claude-profile-dir and --exclusive-profile-dir only support hybrid"
-            return 1
-        fi
-    fi
-}
+source "${SCRIPT_DIR}/lib/hybrid_options.sh"
 
-hybrid_confirm_choice() {
-    local configured_value="$1"
-    local prompt="$2"
-    local answer=""
-
-    case "$configured_value" in
-        1|true|TRUE|yes|YES|y|Y)
-            return 0
-            ;;
-        0|false|FALSE|no|NO|n|N)
-            return 1
-            ;;
-        '')
-            ;;
-        *)
-            log_error "Invalid yes/no value: ${configured_value}"
-            return 2
-            ;;
-    esac
-
-    if [ -t 0 ] && [ -r /dev/tty ] && [ -w /dev/tty ]; then
-        printf '%s [y/N]: ' "$prompt" >&2
-        read -r answer </dev/tty || return 2
-        case "$answer" in
-            Y|y|YES|Yes|yes)
-                return 0
-                ;;
-            *)
-                return 1
-                ;;
-        esac
-    fi
-
-    log_error "Interactive confirmation required: ${prompt}"
-    return 2
-}
-
-hybrid_enable_default_claude_profile() {
-    BOTS_EXCLUDED_PROFILE_SOURCE="${MERCHANT_HYBRID_DEFAULT_EXCLUDED_PROFILE_SOURCE}"
-    CLAUDE_PROFILE_DIR="${MERCHANT_HYBRID_DEFAULT_CLAUDE_PROFILE_DIR}"
-}
-
-apply_hybrid_profile_defaults() {
-    local target_command="$1"
-    shift
-
-    case "$target_command" in
-        setup|start|restart)
-            ;;
-        *)
-            return 0
-            ;;
-    esac
-    if [ "$#" -ne 1 ]; then
-        return 0
-    fi
-
-    if [ "$target_command" = "restart" ] && \
-       { [ "$1" = hybrid ] || [ "$1" = merchant_hybrid ]; } && \
-       [ "${HYBRID_PROFILE_OPTIONS_EXPLICIT:-0}" != "1" ]; then
-        if [ ! -f "$HYBRID_STATE_FILE" ]; then
-            log_error "No active hybrid runtime state to restart. Run start hybrid first."
-            return 1
-        fi
-        HYBRID_RESTART_FROM_STATE=1
-        export HYBRID_RESTART_FROM_STATE
-        hybrid_restore_runtime_state || return 1
-        if [ -z "${SINGLEBOX_MODEL_CONFIG_MODE:-}" ]; then
-            log_error "The previous hybrid runtime does not record its model configuration mode."
-            log_error "Run start hybrid once to create restartable runtime state."
-            return 1
-        fi
-        if [ "$SINGLEBOX_MODEL_CONFIG_MODE" = "home" ]; then
-            SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1
-            export SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED
-        fi
-        log_info "hybrid restart restored the previous runtime selection without prompting"
-        return 0
-    fi
-
-    case "$1" in
-        hybrid|merchant_hybrid)
-            if [ -z "${BOTS_PROFILE_DIR:-}" ] && \
-               [ -z "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] && \
-               [ -z "${CLAUDE_PROFILE_DIR:-}" ]; then
-                BOTS_PROFILE_DIR="${HYBRID_DEFAULT_PROFILE_DIR}"
-                local choice_rc=0
-                hybrid_confirm_choice "${HYBRID_USE_CLAUDE_CODE:-}" "Use Claude Code for the platform-data bot?" || choice_rc=$?
-                case "$choice_rc" in
-                    0)
-                        HYBRID_USE_CLAUDE_CODE=1
-                        hybrid_enable_default_claude_profile
-                        log_info "hybrid profile configuration resolved mode=default-mixed excluded_source=${BOTS_EXCLUDED_PROFILE_SOURCE}"
-                        ;;
-                    1)
-                        HYBRID_USE_CLAUDE_CODE=0
-                        log_info "hybrid profile configuration resolved mode=default-openclaw-only"
-                        ;;
-                    *)
-                        log_error "Set HYBRID_USE_CLAUDE_CODE=yes or no for non-interactive startup."
-                        return 1
-                        ;;
-                esac
-                HYBRID_RUNTIME_SELECTION_EXPLICIT=1
-                export HYBRID_USE_CLAUDE_CODE HYBRID_RUNTIME_SELECTION_EXPLICIT
-            elif [ -n "${BOTS_PROFILE_DIR:-}" ] && \
-                 [ -z "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] && \
-                 [ -z "${CLAUDE_PROFILE_DIR:-}" ]; then
-                HYBRID_RUNTIME_SELECTION_EXPLICIT=1
-                export HYBRID_RUNTIME_SELECTION_EXPLICIT
-                log_info "hybrid profile configuration resolved mode=openclaw-only"
-            elif [ -n "${BOTS_PROFILE_DIR:-}" ] && \
-                 [ -n "${BOTS_EXCLUDED_PROFILE_SOURCE:-}" ] && \
-                 [ -n "${CLAUDE_PROFILE_DIR:-}" ]; then
-                HYBRID_RUNTIME_SELECTION_EXPLICIT=1
-                export HYBRID_RUNTIME_SELECTION_EXPLICIT
-                log_info "hybrid profile configuration resolved mode=custom-mixed excluded_source=${BOTS_EXCLUDED_PROFILE_SOURCE}"
-            fi
-            ;;
-    esac
-}
-
-prepare_hybrid_claude_runtime_choice() {
-    local target_command="$1"
-    shift
-
-    case "$target_command" in
-        setup|start|restart)
-            ;;
-        *)
-            return 0
-            ;;
-    esac
-    if [ "$#" -ne 1 ] || { [ "$1" != hybrid ] && [ "$1" != merchant_hybrid ]; }; then
-        return 0
-    fi
-    [ -n "${CLAUDE_PROFILE_DIR:-}" ] || return 0
-
-    local claude_cli=""
-    claude_cli="$(claude_relay_find_cli 2>/dev/null || true)"
-    if [ -z "$claude_cli" ]; then
-        if [ "${HYBRID_RESTART_FROM_STATE:-0}" = "1" ]; then
-            log_error "Claude Code from the previous hybrid runtime is no longer available; restart will not install it interactively."
-            log_error "Run start hybrid to repair or change the runtime selection."
-            return 1
-        fi
-        local install_rc=0
-        hybrid_confirm_choice "${HYBRID_INSTALL_CLAUDE_CODE:-}" "Claude Code was not found. Install it now?" || install_rc=$?
-        case "$install_rc" in
-            0)
-                claude_relay_install_cli || return 1
-                claude_cli="$(claude_relay_find_cli 2>/dev/null || true)"
-                ;;
-            1)
-                log_error "Claude Code is required for this hybrid configuration; startup cancelled."
-                return 1
-                ;;
-            *)
-                log_error "Set HYBRID_INSTALL_CLAUDE_CODE=yes or no for non-interactive startup."
-                return 1
-                ;;
-        esac
-    fi
-    [ -n "$claude_cli" ] || {
-        log_error "Claude Code installation completed but the claude executable is still unavailable."
-        return 1
-    }
-    log_info "Claude Code found: ${claude_cli}"
-
-    case "${HYBRID_CLAUDE_CONFIG_MODE:-}" in
-        env|env-local|manual)
-            HYBRID_CLAUDE_CONFIG_MODE="env-local"
-            ;;
-        user)
-            ;;
-        '')
-            HYBRID_CLAUDE_CONFIG_MODE="env-local"
-            ;;
-        *)
-            log_error "Invalid HYBRID_CLAUDE_CONFIG_MODE: ${HYBRID_CLAUDE_CONFIG_MODE}"
-            log_error "Valid values: env-local, user"
-            return 1
-            ;;
-    esac
-
-    if [ "$HYBRID_CLAUDE_CONFIG_MODE" = "env-local" ]; then
-        SINGLEBOX_MODEL_CONFIG_MODE="manual"
-        export SINGLEBOX_MODEL_CONFIG_MODE
-        claude_relay_prepare_env_local_model || return 1
-        log_info "Claude Code model configuration uses .env.local by default."
-    else
-        log_info "Claude Code will keep the user's model configuration."
-    fi
-    export HYBRID_CLAUDE_CONFIG_MODE
-}
-
-# 编译插编 bcs 到 target/cov-e2e/llvm-cov-target/ 并 export BCS_BIN/LLVM_PROFILE_FILE。
-# 由 --with-bcs-coverage 触发;缓存:已存在则 skip 编译。
-#
-# 路径布局:cargo llvm-cov report 从 <CARGO_TARGET_DIR>/llvm-cov-target/ 读 profraw
-# 和对象文件。故 build 时 CARGO_TARGET_DIR 必须 = target/cov-e2e/llvm-cov-target,
-# 使 bcs 落 .../llvm-cov-target/debug/bcs,profraw 也落 .../llvm-cov-target/*.profraw,
-# 与对象同层,report 一搜就对。
-prepare_bcs_coverage_bin() {
-    local cov_root="$BCS_DIR/target/cov-e2e"
-    local cov_dir="$cov_root/llvm-cov-target"
-    local cov_bin="$cov_dir/debug/bcs"
-
-    # 环境校验:cargo-llvm-cov + llvm-tools(rustup component list --installed
-    # 输出带 target 后缀,如 llvm-tools-x86_64-apple-darwin,用 ^llvm-tools 匹配)
-    if ! command -v cargo-llvm-cov >/dev/null 2>&1; then
-        log_error "cargo-llvm-cov not installed. Run: cargo install cargo-llvm-cov --locked"
-        exit 1
-    fi
-    if ! rustup component list --installed 2>/dev/null | grep -q '^llvm-tools'; then
-        log_error "llvm-tools component not installed. Run: rustup component add llvm-tools"
-        exit 1
-    fi
-
-    # The panel dist is gitignored and may be missing or stale. Always rebuild
-    # it before the coverage stack copies runtime assets, then fail here rather
-    # than later as a manifest download 404.
-    log_info "Building BCS panel asset for coverage..."
-    if ! ( build_bcs_panel_asset ); then
-        log_error "Failed to build BCS panel asset for coverage"
-        return 1
-    fi
-    if [[ ! -f "${BCS_PANEL_ASSET_DIR}/dist/index.umd.js" ]]; then
-        log_error "BCS panel build completed without expected artifact: ${BCS_PANEL_ASSET_DIR}/dist/index.umd.js"
-        return 1
-    fi
-
-    # Keep the profraw dir present even on a cache hit (it may have been pruned).
-    mkdir -p "$cov_dir"
-
-    if [[ ! -x "$cov_bin" ]] || [[ "${BCS_COVERAGE_FORCE_REBUILD:-0}" == "1" ]]; then
-        if [[ "${BCS_COVERAGE_FORCE_REBUILD:-0}" == "1" ]]; then
-            log_info "Force-rebuilding instrumented bcs (BCS_COVERAGE_FORCE_REBUILD=1)..."
-        else
-            log_info "Building instrumented bcs for coverage (target/cov-e2e/llvm-cov-target)..."
-        fi
-        (
-            cd "$BCS_DIR"
-            # Manually set RUSTFLAGS to instrument the cargo build. Don't use
-            # `source <(cargo llvm-cov show-env)` + a bare `cargo build` —
-            # cargo-llvm-cov 0.8.x's wrapper only injects instrumentation flags
-            # for `cargo llvm-cov <subcommand>`, so a bare build yields a binary
-            # with zeroed __llvm_profile symbols that writes no profraw.
-            # -Clink-dead-code keeps LLVM's uncalled functions so line coverage
-            # attribution has the full function table.
-            # LLVM_PROFILE_FILE here redirects profraw emitted during the build
-            # itself (build scripts / proc-macros run instrumented but without a
-            # profile path, defaulting to default-*.profraw in each crate's
-            # cwd). Pointing it at target/tmp keeps the source tree clean; those
-            # build-time profiles are excluded from the report anyway (--package
-            # bcs). Runtime profraw (the bcs binary) is controlled by the
-            # LLVM_PROFILE_FILE set later for actual runs.
-            export RUSTFLAGS="-Cinstrument-coverage -Clink-dead-code"
-            export CARGO_INCREMENTAL=0
-            export CARGO_PROFILE_DEV_DEBUG=line-tables-only
-            export CARGO_TARGET_DIR="$cov_dir"
-            local build_tmp="$BCS_DIR/target/tmp"
-            mkdir -p "$build_tmp"
-            export LLVM_PROFILE_FILE="$build_tmp/build-%m-%p.profraw"
-            cargo build --workspace --features bcs/a2a-http-e2e
-        ) || { log_error "coverage build failed"; exit 1; }
-    else
-        log_info "Reusing cached instrumented bcs: $cov_bin"
-    fi
-
-    export BCS_BIN="$cov_bin"
-    export BCS_CLI_BIN="$cov_dir/debug/bcs-cli"
-    export LLVM_PROFILE_FILE="$cov_dir/bcs-%m-%p.profraw"
-}
+source "${SCRIPT_DIR}/modules/bcs_coverage.sh"
 
 # ============ 当前默认安装流程 (无参数调用) ============
 setup_all_and_start() {
@@ -865,6 +583,18 @@ setup_all_and_start() {
 
 # ============ 主函数 ============
 main() {
+    # Keep destructive arguments out of the permissive service parser, even
+    # when a different command would consume them as a value or passthrough.
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            purge|--bot-profile|--bot-profile=*|--allow-resident|--allow-resident=*)
+                bots_purge_cli "$@"
+                return $?
+                ;;
+        esac
+    done
+
     # 加载之前保存的引擎类型
     load_engine_type
 
@@ -1009,6 +739,10 @@ main() {
                     shift
                 done
                 ;;
+            prebuild-bcs-coverage)
+                command="$1"
+                shift
+                ;;
             install-tools)
                 command="install-tools"
                 shift
@@ -1136,6 +870,9 @@ main() {
     esac
 
     case "$command" in
+        prebuild-bcs-coverage)
+            prepare_bcs_coverage_bin
+            ;;
         install-tools)
             toolchain_setup
             ;;
@@ -1210,7 +947,7 @@ main() {
             ;;
         clean)
             for svc in "${services[@]}"; do
-                clean_service "$svc"
+                clean_service "$svc" || return $?
             done
             ;;
         status)

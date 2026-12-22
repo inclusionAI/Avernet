@@ -1,5 +1,5 @@
 import { getCapabilities } from '@/capabilities';
-import type { ConversationBotView, ConversationSessionScope } from '@/domain/conversation';
+import type { ConversationBotSection, ConversationBotView, ConversationSessionScope } from '@/domain/conversation';
 import { isManagedConversationSection } from '@/domain/conversation/types';
 import { botSessionService } from '@/services/workspace/botSessionService';
 import { useConversationStore } from '@/stores/conversationStore';
@@ -8,7 +8,7 @@ import { toast } from 'sonner';
 import { writeSessionState } from './conversationSessionCache';
 
 export interface ConversationSessionCreationModel {
-  createSession(botId: string): Promise<void>;
+  createSession(botId: string, section?: ConversationBotSection): Promise<void>;
   /** 行尾 + 与空态创建按钮共享的 Bot 级在途标记。 */
   isCreatingSession(botId: string): boolean;
 }
@@ -16,8 +16,15 @@ export interface ConversationSessionCreationModel {
 /** 从列表 Hook 提取既有创建链路：仍调用同一服务、缓存及选中合同。 */
 export function useConversationSessionCreation(
   userId: string | null,
-  botByBotId: Map<string, ConversationBotView>,
+  findViewOrMap:
+    | Map<string, ConversationBotView>
+    | ((botId: string, section?: ConversationBotSection) => ConversationBotView | undefined),
 ): ConversationSessionCreationModel {
+  const findView = useCallback(
+    (botId: string, section?: ConversationBotSection): ConversationBotView | undefined =>
+      typeof findViewOrMap === 'function' ? findViewOrMap(botId, section) : findViewOrMap.get(botId),
+    [findViewOrMap],
+  );
   const generation = useRef(0);
   const pendingBotIdsRef = useRef<Set<string>>(new Set());
   const pendingControllersRef = useRef<Map<string, AbortController>>(new Map());
@@ -41,8 +48,8 @@ export function useConversationSessionCreation(
     useConversationStore.getState().effectiveScopeByManagedBotId[botId] ?? 'all';
 
   const createSession = useCallback(
-    async (botId: string): Promise<void> => {
-      const view = botByBotId.get(botId);
+    async (botId: string, section?: ConversationBotSection): Promise<void> => {
+      const view = findView(botId, section);
       const userIdNow = userIdRef.current;
       if (!userIdNow || !view?.bot.chatable) return;
       if (pendingBotIdsRef.current.has(botId)) return;
@@ -79,8 +86,13 @@ export function useConversationSessionCreation(
       // 常用操作打点（语雀"操作返回时间"）：这里是对话页新建会话的汇流点——侧栏行尾"+"
       // 与空态 placeholder 自动建会话都走它（useBotSessions 只覆盖人 Bot 对话面）。
       // S1 建会话信号由 fetch-hook 抽取推 session_kind=new（见 infer.ts 推断链），不喂 S2/S3 键。
+      // engine/botKind：发起即知（台账"区分不同引擎/服务非服务"切分维度）；缺 engine 不注入。
       const perf = getCapabilities().perfTelemetry;
-      const perfOp = perf.actionStart('create_session', { dims: { entry: 'chat', bot_id: botId } });
+      const perfOp = perf.actionStart('create_session', {
+        dims: { entry: 'chat', bot_id: botId },
+        ...(view.bot.engine ? { engine: view.bot.engine } : {}),
+        botKind: view.bot.botType === 'service' ? 'service' : 'non-service',
+      });
       const started = generation.current;
       // 必须 capture 切换后的 selection。否则 A 的选中保护会拦住 B 的创建结果。
       const selectionAtStart = useConversationStore.getState();
@@ -214,6 +226,9 @@ export function useConversationSessionCreation(
             sessionId: created.sessionId,
           });
         }
+        // 首反馈锚（台账 ≤200ms 口径"用户可以输入会话"）：新会话选中生效即主舞台
+        // 切换、composer 同帧 React 提交内就绪；toast 为垂类兜底反馈——首个可见反馈取先到者。
+        if (perfOp) perf.markFirstFeedback(perfOp);
         toast.success('会话已创建');
         if (perfOp) perf.actionEnd(perfOp, 'success');
       } finally {
@@ -222,7 +237,7 @@ export function useConversationSessionCreation(
         refreshPending((value) => value + 1);
       }
     },
-    [botByBotId],
+    [findView],
   );
 
   const isCreatingSession = useCallback((botId: string): boolean => pendingBotIdsRef.current.has(botId), []);

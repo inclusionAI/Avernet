@@ -56,6 +56,35 @@ it('marks a friend Bot as unavailable when metadata details are unresolved', asy
     botId: 'missing-bot:900003',
     displayName: 'missing-bot:900003',
     chatable: false,
+    detailsResolved: false,
+    isFriendBot: true,
+  });
+});
+
+it('folds a friend service Bot without online publication into unavailability (2026-12-21 对话菜单口径对齐)', async () => {
+  mockedListFriends.mockResolvedValue({
+    ok: true,
+    data: {
+      items: [
+        {
+          id: 'service-friend:900003',
+          name: '好友服务 Bot',
+          online: false,
+          botType: 'service',
+          onlineAvailable: false,
+        },
+      ],
+      total: 1,
+    },
+  });
+
+  const { result } = renderHook(() => useFriendBots('human_900003', true, true));
+  await act(async () => Promise.resolve());
+
+  expect(result.current.friendBots[0]).toMatchObject({
+    botId: 'service-friend:900003',
+    chatable: false,
+    onlineAvailable: false,
     isFriendBot: true,
   });
 });

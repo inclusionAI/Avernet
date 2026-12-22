@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
+import { generateKeyPairSync, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
 import express from 'express';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
+import { APPROVAL_READY_POLLING_KEY } from '@avernet/workflow/server/config/approval-ready-polling';
 import { ApprovalCardRepository } from '@avernet/workflow/server/repositories/approval-card-repository';
 import { AdminUserRepository } from '@avernet/clawweb-shared/server/repositories/admin-user-repository';
 import { invalidateResolvedCache } from '@avernet/workflow/server/routes/internal/approval-cards';
@@ -48,10 +49,10 @@ function signed(body?: unknown, timestamp = String(Date.now()), privateKey: KeyO
   return { 'X-Timestamp': timestamp, 'X-Signature': sign(null,
     Buffer.from(`${timestamp}.${body === undefined ? '' : JSON.stringify(body)}`), privateKey).toString('base64') };
 }
-async function start(environment: 'dev' | 'pre' | 'prod', key = publicKeyB64) {
+async function start(environment: 'dev' | 'pre' | 'prod', key = publicKeyB64, options?: Parameters<typeof createClawWebBootstrap>[0]) {
   state.publicKeyB64 = key;
   vi.stubEnv('CLAWWEB_PUBLIC_BASE_URL', environment === 'dev' ? 'http://localhost:3001' : 'https://clawweb.alipay.com');
-  lifecycle = await createClawWebBootstrap().start({ environment, profile: 'public',
+  lifecycle = await createClawWebBootstrap(options).start({ environment, profile: 'public',
     config: { auth: { admins: ['fixture-admin'] } }, configSources: [] });
   if (!server.listening) await once(server, 'listening');
   base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -121,6 +122,104 @@ afterEach(async () => {
   vi.restoreAllMocks(); vi.unstubAllEnvs();
 });
 
+it('never serves a legacy result on cold start while reading a persisted ON switch', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    raw.prepare('INSERT INTO cm_app_config (config_key, config_yaml) VALUES (?, ?)').run(APPROVAL_READY_POLLING_KEY, 'true');
+    const db = state.db!;
+    const query = db.query.bind(db);
+    let unavailable = true;
+    vi.spyOn(db, 'query').mockImplementation((sql, params) => {
+      if (unavailable && sql.includes('FROM cm_app_config') && params?.includes(APPROVAL_READY_POLLING_KEY)) {
+        return Promise.reject(new Error('configuration read unavailable'));
+      }
+      return query(sql, params);
+    });
+    const legacy = vi.spyOn(ApprovalCardRepository.prototype, 'findResolvedCardWeb');
+    const ready = vi.spyOn(ApprovalCardRepository.prototype, 'createReadyPoller');
+    await start('prod');
+    for (const path of queries) {
+      const response = await request(`/resolved${path}`);
+      expect(response.status).toBe(503);
+      expect(response.headers.get('Retry-After')).toBe('2');
+      expect(await response.json()).toMatchObject({ success: false });
+    }
+    expect(legacy).not.toHaveBeenCalled();
+    expect(ready).not.toHaveBeenCalled();
+    unavailable = false;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await pollIds()).toEqual([]); // The switch is now known and the index is empty.
+    expect(ready).toHaveBeenCalledExactlyOnceWith('ready');
+    expect(legacy).not.toHaveBeenCalled();
+  } finally { await stop(); vi.useRealTimers(); }
+});
+
+it('hot-switches all signed polls from cm_app_config without a per-request config read or legacy fallback', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    vi.stubEnv('CLAWWEB_APPROVAL_READY_MODE', 'ready'); // ignored even when there is no row
+    vi.stubEnv('CLAWWEB_APPROVAL_READY_BOTS', 'all');
+    vi.stubEnv('CLAWWEB_APPROVAL_READY_GLOBAL', '1');
+    const query = vi.spyOn(state.db!, 'query');
+    const configReads = () => query.mock.calls.filter(([sql, params]) =>
+      sql.includes('FROM cm_app_config') && params?.includes(APPROVAL_READY_POLLING_KEY)).length;
+    const legacy = vi.spyOn(ApprovalCardRepository.prototype, 'findResolvedCardWeb');
+    const readers = vi.spyOn(ApprovalCardRepository.prototype, 'createReadyPoller');
+    const tick = () => vi.advanceTimersByTimeAsync(10_000);
+    await start('prod');
+    const botA = '?botId=bot-a';
+    for (let i = 0; i < 12; ++i) expect(await pollIds(botA)).toEqual([2, 1]);
+    expect(legacy).toHaveBeenCalledTimes(1);
+    expect(readers).not.toHaveBeenCalled();
+    expect(configReads()).toBe(1);
+
+    const writeBoolean = raw.prepare('UPDATE cm_app_config SET config_yaml=?, enabled=? WHERE config_key=?');
+    raw.prepare('INSERT INTO cm_app_config(config_key,config_yaml) VALUES (?,?)')
+      .run(APPROVAL_READY_POLLING_KEY, 'mode: ready\nbots: all\nglobal: true');
+    await tick();
+    expect(await pollIds(botA)).toEqual([2, 1]);
+    expect(readers).not.toHaveBeenCalled(); // not a boolean, regardless of provisional scope
+    writeBoolean.run('true', 0, APPROVAL_READY_POLLING_KEY);
+    await tick();
+    expect(await pollIds(botA)).toEqual([2, 1]);
+    expect(readers).not.toHaveBeenCalled(); // disabled row still gates a true scalar
+
+    writeBoolean.run('true', 1, APPROVAL_READY_POLLING_KEY);
+    await tick();
+    raw.exec(`UPDATE approval_cards SET processed_at=1 WHERE id=1;
+      INSERT INTO approval_ready_index (card_id, origin_bot_id, resolved_at) VALUES (3, 'bot-b:owner', 30);`);
+    expect(await pollIds(botA)).toEqual([]); // Neither the cached result nor the unindexed card is delivered.
+    expect(await pollIds('?botId=bot-b')).toEqual([3]);
+    expect(await pollIds()).toEqual([3]);
+    raw.exec('DROP TABLE approval_ready_index');
+    for (let i = 0; i < 4; ++i) {
+      for (const query of queries) {
+        const response = await request('/resolved' + query);
+        expect(response.status).toBe(503);
+        expect(response.headers.get('retry-after')).not.toBeNull();
+        expect(await response.json()).toMatchObject({ success: false });
+      }
+    }
+    expect(readers.mock.calls).toEqual([['ready']]);
+    expect(legacy).toHaveBeenCalledTimes(1);
+    expect(configReads()).toBe(4);
+
+    writeBoolean.run('false', 1, APPROVAL_READY_POLLING_KEY);
+    await tick();
+    expect(await pollIds(botA)).toEqual([2]); // no pre-switch legacy payload
+    expect(await pollIds('?botId=bot-b')).toEqual([3]);
+    expect(legacy).toHaveBeenCalledTimes(3);
+    // Even a router with no requests during an entire ON epoch must forget its old OFF cache.
+    writeBoolean.run('true', 1, APPROVAL_READY_POLLING_KEY);
+    await tick();
+    raw.exec('UPDATE approval_cards SET processed_at=1 WHERE id=2');
+    writeBoolean.run('true', 0, APPROVAL_READY_POLLING_KEY);
+    await tick(); expect(await pollIds(botA)).toEqual([]);
+    expect(legacy).toHaveBeenCalledTimes(4);
+    await stop(); await tick(); expect(configReads()).toBe(7);
+  } finally { await stop(); vi.useRealTimers(); }
+});
+
 it.each(invalidKinds)('rejects %s production engine reads/writes before ACK persistence or cache invalidation', async kind => {
   await start('prod');
   const find = vi.spyOn(ApprovalCardRepository.prototype, 'findResolvedCardWeb');
@@ -142,12 +241,13 @@ it.each(invalidKinds)('rejects %s production engine reads/writes before ACK pers
 });
 
 it.each([['missing', ''], ['invalid', 'not-an-ed25519-key'], ['wrong algorithm', wrongAlgorithmKey]])(
-  'fails closed with %s production key configuration and retains previously populated caches', async (_kind, key) => {
+  'fails closed with %s production key configuration without reading or sharing caches across mounts', async (_kind, key) => {
     await start('prod');
     const find = vi.spyOn(ApprovalCardRepository.prototype, 'findResolvedCardWeb');
     const ack = vi.spyOn(ApprovalCardRepository.prototype, 'markProcessed');
     const create = vi.spyOn(ApprovalCardRepository.prototype, 'create');
     await primeCaches();
+    expect(find).toHaveBeenCalledTimes(queries.length);
     await stop();
     await start('prod', key);
     const before = history();
@@ -157,12 +257,13 @@ it.each([['missing', ''], ['invalid', 'not-an-ed25519-key'], ['wrong algorithm',
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({ success: false, error: 'Service Unavailable' });
       expect(history()).toEqual(before);
+      expect(find).toHaveBeenCalledTimes(queries.length); // denied requests never reached the repository
     }
     expect(ack).not.toHaveBeenCalled(); expect(create).not.toHaveBeenCalled();
     await stop();
     await start('prod');
     await primeCaches();
-    expect(find).toHaveBeenCalledTimes(3);
+    expect(find).toHaveBeenCalledTimes(2 * queries.length); // a fresh mount, not the old cache
   },
 );
 
@@ -363,4 +464,62 @@ it('retains the existing unsigned dev socket-loopback policy only when no key is
   const response = await request('/2/processed', 'POST', consumedBody, {});
   expect(response.status).toBe(200);
   expect((await new ApprovalCardRepository(state.db!).findById(2))?.processed_at).toEqual(expect.any(Number));
+});
+
+// Make card 4 genuinely eligible for deletion in this test's isolated database.
+function orphanCard() {
+  raw.prepare('DELETE FROM flow_runs WHERE flow_id = ?').run('flow-pending');
+  return () => raw.prepare('SELECT id FROM approval_cards WHERE id = 4').get();
+}
+function todoPost(action: 'apply' | 'preview' | 'search' | 'poll-policy', headers: Record<string, string> = {}, extraBody = {}) {
+  const selection = action === 'search' ? {} : { cardIds: [4] };
+  return fetch(`${base}/api/approval/todo-admin/${action}`, { method: 'POST',
+    headers: { 'Content-Type': 'application/json', origin: 'http://localhost:3001', 'Sec-Fetch-Site': 'same-origin', ...headers },
+    body: JSON.stringify(action === 'poll-policy' ? extraBody : { mode: 'orphan', ...selection, ...(action === 'apply' && { confirmation: '删除' }), ...extraBody }),
+  });
+}
+
+it('denies todo administration by default even when the dev display identity is an admin', async () => {
+  await start('dev');
+  const card = orphanCard();
+  const me = await fetch(base + '/api/auth/me');
+  expect(await me.json()).toMatchObject({ userId: 'dev_local', isAdmin: true });
+  for (const action of ['search', 'preview', 'apply', 'poll-policy'] as const) {
+    expect((await todoPost(action)).status).toBe(401);
+  }
+  for (const headers of [ { 'X-ClawWeb-Dev-Mode': '1' }, { cookie: 'staff_id=dev_local' },
+    { 'X-User-Id': 'fixture-admin', cookie: 'staff_id=fixture-admin' } ] as Record<string, string>[]) {
+    expect((await todoPost('apply', headers)).status).toBe(401);
+  }
+  expect((await todoPost('apply', {}, { userId: 'fixture-admin', isAdmin: true })).status).toBe(401);
+  expect(card()).toEqual({ id: 4 });
+});
+
+it('shows the saved policy to a verified admin without advertising an absent public editor', async () => {
+  await start('dev', publicKeyB64, { resolveVerifiedTodoAdminPrincipal: async () => ({ userId: 'verified-admin', isAdmin: true }) });
+  expect(await (await todoPost('poll-policy')).json()).toEqual({ enabled: false, configUrl: null });
+  raw.prepare('INSERT INTO cm_app_config (config_key, config_yaml) VALUES (?, ?)').run(APPROVAL_READY_POLLING_KEY, 'true');
+  expect(await (await todoPost('poll-policy')).json()).toEqual({ enabled: true, configUrl: null });
+});
+
+it('deletes an eligible card only for the admin verified by the injected session resolver', async () => {
+  const memberSession = randomUUID(), adminSession = randomUUID();
+  const sessions = new Map([
+    [memberSession, { userId: 'member', isAdmin: false }],
+    [adminSession, { userId: 'verified-admin', isAdmin: true }],
+  ]);
+  await start('dev', publicKeyB64, { resolveVerifiedTodoAdminPrincipal: async request =>
+    sessions.get(request.cookies.session) ?? null });
+  const card = orphanCard();
+  const apply = (session: string, headers = {}) => todoPost('apply', {
+    cookie: `session=${session}; staff_id=fixture-admin`, 'X-User-Id': 'fixture-admin', ...headers,
+  });
+  expect((await apply('no-such-session')).status).toBe(401);
+  expect((await apply(memberSession)).status).toBe(403);
+  expect((await apply(adminSession, { origin: 'https://other.example' })).status).toBe(403);
+  expect(card()).toEqual({ id: 4 });
+  const applied = await apply(adminSession);
+  expect(applied.status).toBe(200);
+  expect(await applied.json()).toMatchObject({ results: [{ cardId: 4, outcome: 'applied' }] });
+  expect(card()).toBeUndefined();
 });

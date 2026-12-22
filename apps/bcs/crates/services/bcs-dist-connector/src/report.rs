@@ -5,7 +5,7 @@
 //! the holder is lost. A transport problem is never turned into an agent event.
 //!
 //! Glossary and consequences:
-//! - **Key event** (final, error, input-required, auth-required): admitted
+//! - **Key event** (context-bound, final, error, input-required, auth-required): admitted
 //!   with `admit_connector` under an input id `ae:<hash>` that has no holder
 //!   epoch and no seq (B8). A later holder that re-reports the same event gets
 //!   the same id, and the inbox answers with the same success (B11): this is
@@ -33,6 +33,7 @@
 //!   stored does not change them.
 
 use crate::call::{Call, Flow, Stop, held_write};
+use crate::observer::{self, DispatchResult};
 use bcs_dist_model::*;
 use bcs_service_api::core::dist_connector::Report;
 use bcs_service_api::port::repo::distributed::common::IdempotentWrite;
@@ -64,6 +65,7 @@ impl Call {
         remote_event_id: Option<String>,
         payload: Payload,
     ) -> Flow {
+        observer::chunk();
         let end = self.ports.rules.end_of(&kind, &payload);
         let question = matches!(
             kind,
@@ -100,6 +102,7 @@ impl Call {
     ) -> Flow<Admitted> {
         // Identity and digest come from the event as the agent sent it; only
         // afterwards a large payload is moved to blob storage.
+        self.cursor.enqueued_at_ms = (self.ports.now)().0;
         let report = self
             .ports
             .rules
@@ -111,7 +114,9 @@ impl Call {
                 Ok(Admitted::Yes)
             }
             Report::Key(mut request) => {
-                if let InputBody::Agent { event } = &mut request.input.body {
+                if let InputBody::Agent { event } = &mut request.input.body
+                    && !matches!(event.kind, AgentEventKind::ContextBound { .. })
+                {
                     let payload = std::mem::replace(&mut event.payload, Payload::Inline(serde_json::Value::Null));
                     event.payload = self.offload(payload).await?;
                 }
@@ -129,6 +134,13 @@ impl Call {
     /// only logged.
     pub async fn finish(&mut self, outcome: FinalDispatchOutcome, evidence: &str) -> Flow {
         let written = held_write!(self, "finish", self.held.finish(outcome, evidence.to_owned()));
+        observer::result(match (written == IdempotentWrite::ContentConflict, evidence) {
+            (true, _) => DispatchResult::Conflict,
+            (_, bcs_service_api::core::dist_connector::START_DEADLINE_EXPIRED) => DispatchResult::Expired,
+            (_, "start_outcome_unknown") => DispatchResult::Unknown,
+            (_, code) if code.starts_with("rejected:") => DispatchResult::Rejected,
+            _ => DispatchResult::Finished(outcome),
+        });
         if written == IdempotentWrite::ContentConflict {
             tracing::error!(did = %self.did().0, ?outcome, "the call already ended with another outcome");
         } else {
@@ -146,7 +158,10 @@ impl Call {
     async fn admit(&mut self, request: ConnectorAdmission) -> Flow<Admitted> {
         let mut backoff = self.backoff();
         loop {
-            match self.ports.inbox.admit_connector(request.clone()).await {
+            let started = std::time::Instant::now();
+            let admitted = self.ports.inbox.admit_connector(request.clone()).await;
+            observer::callback(started.elapsed());
+            match admitted {
                 Ok(AdmitOutcome::ContentConflict) => {
                     tracing::error!(
                         did = %self.did().0, input_id = %request.input.input_id.0,
@@ -166,7 +181,16 @@ impl Call {
                 // (admitted earlier) are deliberately not told apart, because
                 // a re-report by a later holder is the same success as the
                 // first one (B11).
-                Ok(_) => return Ok(Admitted::Yes),
+                Ok(_) => {
+                    if let InputBody::Agent { event } = &request.input.body
+                        && matches!(event.kind, AgentEventKind::ContextBound { .. })
+                    {
+                        observer::context_reported();
+                        tracing::info!(did = %self.did().0, trace_id = self.spec().hop.trace_id.as_deref(),
+                            holder_epoch = self.held.holder().epoch.0, "Connector downstream context reported");
+                    }
+                    return Ok(Admitted::Yes);
+                }
                 Err(error) if crate::call::permanent(&error) => {
                     tracing::error!(did = %self.did().0, ?error, "admission cannot succeed; the call stays held");
                     return Err(Stop::Invalid);
@@ -187,11 +211,13 @@ impl Call {
         loop {
             // Same (did, holder_epoch, seq) on every attempt: the Worker drops repeats.
             let is_delta = request.event.kind == AgentEventKind::Delta;
+            let started = std::time::Instant::now();
             let appended = if is_delta && self.reported_delta {
                 self.ports.inbox.append_followup_delta(request.clone()).await
             } else {
                 self.ports.inbox.append_stream(request.clone()).await
             };
+            observer::callback(started.elapsed());
             match appended {
                 Ok(_) => {
                     self.reported_delta |= is_delta;
@@ -229,13 +255,17 @@ impl Call {
     /// Writing the same content twice is `AlreadyApplied`, so retries and a
     /// later holder's re-report are harmless.
     async fn offload(&mut self, payload: Payload) -> Flow<Payload> {
+        self.offload_at(payload, self.config.max_inline_bytes).await
+    }
+
+    pub(super) async fn offload_at(&mut self, payload: Payload, limit: usize) -> Flow<Payload> {
         let Payload::Inline(value) = &payload else {
             return Ok(payload);
         };
         let Ok(bytes) = serde_json::to_vec(value) else {
             return Ok(payload);
         };
-        if bytes.len() <= self.config.max_inline_bytes {
+        if bytes.len() <= limit {
             return Ok(payload);
         }
         let hash = hex::encode(Sha256::digest(&bytes));
@@ -247,6 +277,7 @@ impl Call {
         loop {
             match self.ports.blobs.put_immutable(reference.clone(), bytes.clone()).await {
                 Ok(IdempotentWrite::Applied | IdempotentWrite::AlreadyApplied) => {
+                    observer::offloaded();
                     return Ok(Payload::Ref(reference));
                 }
                 Ok(IdempotentWrite::ContentConflict) => {
@@ -276,7 +307,10 @@ impl Call {
         };
         let mut backoff = self.backoff();
         loop {
-            match self.ports.blobs.get(reference).await {
+            let started = std::time::Instant::now();
+            let read = self.ports.blobs.get(reference).await;
+            observer::blob_read(started.elapsed());
+            match read {
                 Ok(Some(bytes)) => {
                     if bcs_dist_encoding::blob_reference(&reference.key, &bytes).digest != reference.digest {
                         tracing::error!(did = %self.did().0, "request blob digest mismatch");

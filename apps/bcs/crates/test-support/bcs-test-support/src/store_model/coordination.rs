@@ -32,9 +32,42 @@ impl DocumentStorePlugin for Model {
             key,
             WriteCondition::Version(expected),
             JsonMutation::Replace(value.clone()),
-            Expiry::Persistent,
+            Expiry::Preserve,
         )
         .await
+    }
+}
+
+#[async_trait]
+impl FixedExpiryStorePlugin for Model {
+    fn now_ms(&self) -> StoreResult<i64> {
+        i64::try_from(self.time()).map_err(|_| invalid("model clock overflow"))
+    }
+
+    async fn create_until(
+        &self, key: &str, value: &Value, storage: JsonStorage, expires_at_ms: i64,
+    ) -> StoreResult<WriteOutcome> {
+        if storage == JsonStorage::Object && !value.is_object() {
+            return Err(invalid("object required"));
+        }
+        let remaining = u64::try_from(expires_at_ms).ok()
+            .and_then(|at| at.checked_sub(self.time())).filter(|ms| *ms > 0)
+            .ok_or_else(|| invalid("expired deadline"))?;
+        self.mutate_json(key, WriteCondition::Absent, JsonMutation::Replace(value.clone()),
+            Expiry::After(Duration::from_millis(remaining))).await
+    }
+
+    async fn ensure_stream_expiry(&self, key: &str, expires_at_ms: i64, _: StreamAccess) -> StoreResult<()> {
+        let at = u64::try_from(expires_at_ms).map_err(|_| invalid("invalid deadline"))?;
+        let mut state = self.state.lock().unwrap();
+        state.kind(key, "stream")?;
+        let stream = state.streams.get_mut(key).ok_or_else(|| StoreError::OutcomeUnknown("missing stream".into()))?;
+        if at <= self.time() {
+            state.streams.remove(key);
+            return Err(StoreError::OutcomeUnknown("expired stream".into()));
+        }
+        stream.expires.get_or_insert(at);
+        Ok(())
     }
 }
 #[derive(Clone)]

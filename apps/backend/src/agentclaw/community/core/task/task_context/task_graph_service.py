@@ -889,6 +889,32 @@ class TaskGraphService:
 
         return apply_relay_report(self, command)
 
+    def complete_relay_fallback_node(
+        self,
+        task_id: str,
+        node_id: str,
+        *,
+        status: Status,
+        output_text: str | None = None,
+        progress_reason: str | None = None,
+        failure_reason: str | None = None,
+        extend_props_patch: dict[str, Any] | None = None,
+    ) -> NodeOpResult | None:
+        from agentclaw.community.core.task.task_context.relay_fallback import (
+            complete_relay_fallback_node,
+        )
+
+        return complete_relay_fallback_node(
+            self,
+            task_id,
+            node_id,
+            status=status,
+            output_text=output_text,
+            progress_reason=progress_reason,
+            failure_reason=failure_reason,
+            extend_props_patch=extend_props_patch,
+        )
+
     def get_task_context(self, task_id: str) -> TaskContext:
         return task_graph_support.get_task_context(self, task_id)
 

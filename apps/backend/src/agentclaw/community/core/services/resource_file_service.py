@@ -90,6 +90,17 @@ _POOL_SKILLS_LOCAL_RELPATH = "skills-pool/skills-local"
 _HIDDEN_BASENAMES = PROTECTED_ROOT_FILES
 _HIDDEN_DIRNAMES = PROTECTED_ROOT_DIRS
 
+# Download-walk rule (archive/download only — browser listings still expose
+# the real entries): the regenerable CPython bytecode-cache directory. The
+# device lists a ``__pycache__`` directory and its ``*.pyc`` entries, but the
+# file-read API refuses to serve the bytecode (observed online: a read of
+# ``scripts/__pycache__/*.pyc`` answers HTTP 403 while every non-cache file
+# in the same tree reads 200), so an archive walk that descends into the cache
+# hard-fails the whole directory download. The cache regenerates in place from
+# the sibling ``*.py`` sources the archive already carries, so skipping the
+# directory loses no user content.
+PYCACHE_DIRNAME = "__pycache__"
+
 
 def is_readonly(path: str) -> bool:
     """Whether a file/dir is read-only (cannot delete): dotfiles, or an OpenClaw
@@ -513,8 +524,14 @@ class ResourceFileService(ResourceFilePort):
         anywhere in the repo.
 
         Directory downloads intentionally retain their curated archive policy:
-        dotfiles are skipped at every level and system names at the workspace
-        root. Interactive listings are independent and expose the real entries.
+        dotfiles are skipped at every level, system names at the workspace
+        root, and the regenerable ``__pycache__`` bytecode-cache directory
+        (``PYCACHE_DIRNAME``) at any depth — the device lists its ``*.pyc``
+        entries but refuses to serve their bytes, which would otherwise abort
+        the whole download per the error rule below. Pruning assumes the
+        provider reports the cache as a directory entry (``is_dir``), as every
+        provider does for real CPython caches. Interactive listings are
+        independent and expose the real entries.
 
         Caps are enforced twice — from the listing's sizes before any byte is
         read, then against the bytes actually streamed — and both raise
@@ -559,6 +576,12 @@ class ResourceFileService(ResourceFilePort):
                         continue
                 rel = self._rel_path(current, entry)
                 if is_dir:
+                    if name == PYCACHE_DIRNAME:
+                        # The device lists the bytecode cache but refuses to
+                        # read it back — descending hits that read and the
+                        # error rule aborts the whole archive (see
+                        # ``PYCACHE_DIRNAME``).
+                        continue
                     sub = await device_fs.list_dir(self._logical(rel))
                     if sub is None:
                         continue  # vanished mid-walk — the race rule

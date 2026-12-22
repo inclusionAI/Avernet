@@ -44,6 +44,7 @@ export interface BotTeamNode {
   approvalRequired: boolean;
   completionGate: string;
   gateFailureAction: BotTeamGateFailureAction;
+  stageInstruction: string;
 }
 
 export interface BotTeamRecord {
@@ -410,6 +411,7 @@ export interface TodoStageProgress {
   updatedAt?: string;
   stageRolloutId?: number;
   sessionId?: string;
+  sessionAssigneeId?: string;
   reviewRequired: boolean;
   reviewStageInstanceId?: string;
 }

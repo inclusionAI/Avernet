@@ -96,10 +96,12 @@ class TodoRepositoryProtocol(Protocol):
 
     @abstractmethod
     def count_active_todos_by_template(self, *, template_id: str) -> int:
-        """Count all in_progress + pending_action rows for the scoped team.
+        """Count all in_progress rows for the scoped team.
 
         Includes all revisions and Spaces sharing the template_id within the
         current tenant/environment, regardless of Product runtime binding.
+        pending_action rows are compensated by the scheduler but do not
+        consume admission capacity.
         """
         ...
 
@@ -112,6 +114,17 @@ class TodoRepositoryProtocol(Protocol):
         excluded_todo_ids: tuple[str, ...] = (),
     ) -> tuple[TodoRecord, ...]:
         """Return Product-bound Todos after tick-local exclusions and before limit."""
+        ...
+
+    @abstractmethod
+    def list_platform_auto_product_todos_by_statuses(
+        self,
+        *,
+        statuses: tuple[TodoStatus, ...],
+        limit: int,
+        excluded_todo_ids: tuple[str, ...] = (),
+    ) -> tuple[TodoRecord, ...]:
+        """Return Product-bound delegated Todos in this tick-local scan."""
         ...
 
     @abstractmethod
@@ -203,6 +216,13 @@ class TodoRepositoryProtocol(Protocol):
     @abstractmethod
     def apply_stage_outcome(self, *, outcome: TodoStageOutcome) -> TodoRecord:
         """Atomically apply one stage outcome to the stage and Todo projection."""
+        ...
+
+    @abstractmethod
+    def upsert_platform_auto_stages(
+        self, *, todo_id: str, stages: tuple[TodoStageRecord, ...]
+    ) -> tuple[TodoStageRecord, ...]:
+        """Idempotently materialize DSL stage identity rows for one Todo."""
         ...
 
     @abstractmethod

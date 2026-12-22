@@ -1,3 +1,4 @@
+import { getCapabilities } from '@/capabilities';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -202,7 +203,24 @@ export function ChannelConfigPanel({
           setOpen(next);
           if (!next) setEditing(undefined);
         }}
-        onSubmit={(input) => (editing ? onUpdate(editing.id, input) : onCreate(input))}
+        onSubmit={(input) => {
+          // 渠道新建/保存打点（perf-rum-ledger-completion，台账"渠道 新建/保存 ≤2s"）。
+          const perf = getCapabilities().perfTelemetry;
+          const perfOp = perf.actionStart('save_resource_channel', {
+            dims: editing ? { mode: 'update' } : { mode: 'create' },
+          });
+          return (editing ? onUpdate(editing.id, input) : onCreate(input))
+            .then(() => {
+              if (perfOp) {
+                perf.markFirstFeedback(perfOp);
+                perf.actionEnd(perfOp, 'success');
+              }
+            })
+            .catch((cause: unknown) => {
+              if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
+              throw cause;
+            });
+        }}
       />
     </div>
   );

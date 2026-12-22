@@ -10,7 +10,6 @@ pub use collaboration_publication::{StateMachineChatResultPayload, StateMachineC
 pub mod auth_session;
 pub mod bot;
 pub mod a2a_bot;
-pub mod a2a_run;
 pub mod bot_authority;
 pub mod bot_provider;
 pub mod bot_actor_config;

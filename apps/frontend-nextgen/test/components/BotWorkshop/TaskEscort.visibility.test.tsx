@@ -1,83 +1,83 @@
 /** @jest-environment jsdom */
 
 import TaskEscort from '@/components/BotWorkshop/TaskEscort';
-import type { BotDomain } from '@/domain/botWorkshop';
+import TaskEscortFlowConfig from '@/components/BotWorkshop/TaskEscortFlowConfig';
 import { useTaskEscort } from '@/hooks/useTaskEscort';
-import { useTaskEscortFlowConfig } from '@/hooks/useTaskEscortFlowConfig';
-import { taskEscortService } from '@/services/taskEscort';
+import type { BotDomain } from '@/services/botWorkshop';
 import '@testing-library/jest-dom';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import React from 'react';
 
-jest.mock('@/hooks/useTaskEscort', () => {
-  const actual = jest.requireActual<typeof import('@/hooks/useTaskEscort')>('@/hooks/useTaskEscort');
-  return { ...actual, useTaskEscort: jest.fn(actual.useTaskEscort) };
-});
-jest.mock('@/hooks/useTaskEscortFlowConfig', () => {
-  const actual = jest.requireActual<typeof import('@/hooks/useTaskEscortFlowConfig')>('@/hooks/useTaskEscortFlowConfig');
-  return { ...actual, useTaskEscortFlowConfig: jest.fn(actual.useTaskEscortFlowConfig) };
-});
-jest.mock('@/services/taskEscort');
-jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig/WorkflowDagView', () => () => null);
+jest.mock('@/components/BotWorkshop/TaskEscortFlowConfig', () => ({
+  __esModule: true,
+  default: jest.fn(() => <div>工作流配置内容</div>),
+}));
+jest.mock('@/hooks/useTaskEscort', () => ({
+  useTaskEscort: jest.fn().mockReturnValue({ workflowTypes: [], selectedWorkflowId: null }),
+}));
 
-const bot: BotDomain = {
-  id: 'bot-1',
-  entityKey: 'bot-1',
-  name: 'Test Bot',
-  spaceId: 'space-1',
-  spaceKind: 'personal',
-  ownership: 'personal',
-  deployment: 'cloud',
-  serviceMode: 'service',
-  canUpgradeToService: false,
-  lifecycle: 'draft',
-  runtime: {
-    engine: 'openclaw',
-    isAgentCodingBot: false,
-    isDefaultBot: false,
-    capabilityProfile: { canPublish: true, canEdit: true, canChat: true, canViewLogs: true },
-    visibleInOpenCore: true,
-  },
-  completeness: 'complete',
-  warnings: [],
-  actions: [],
-  disabledActions: {},
-};
-const cases: Array<[string, BotDomain | undefined]> = [['with a Bot', bot], ['without a Bot', undefined]];
+const bot = { id: 'bot-1', spaceId: 'space-1', ownerId: 'owner-1', serviceMode: 'service' } as BotDomain;
+const mockFlowConfig = jest.mocked(TaskEscortFlowConfig);
 
 beforeEach(() => {
   jest.clearAllMocks();
-  jest.mocked(taskEscortService.listWorkflows).mockResolvedValue([]);
-  jest.mocked(taskEscortService.listWorkflowTypes).mockResolvedValue([]);
-  jest.mocked(taskEscortService.listFlowRuns).mockResolvedValue([]);
 });
 
-test.each(cases)('keeps the task header but removes tabs and all body content %s', async (_label, selectedBot) => {
-  let container: HTMLElement;
-  await act(async () => {
-    ({ container } = render(<TaskEscort bot={selectedBot} />));
-  });
-
-  expect(screen.getByRole('heading', { name: '任务护航', level: 2 })).toBeInTheDocument();
-  expect(screen.getByText('配置护航流程，跟踪并分析 Bot 任务的执行日志。')).toBeInTheDocument();
-  for (const label of ['流程配置', '日志分析', '操作指南', '选择工作流…', '从 YAML 创建工作流', '刷新']) {
-    expect(screen.queryByText(label)).not.toBeInTheDocument();
+function expectNoTabs() {
+  for (const name of ['流程配置', '日志分析', '操作指南']) {
+    expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
   }
-  expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  expect(container!.textContent).toBe('任务护航配置护航流程，跟踪并分析 Bot 任务的执行日志。');
-});
+}
 
-test.each(cases)('does not mount task/config hooks or read workflows %s', async (_label, selectedBot) => {
-  await act(async () => {
-    render(<TaskEscort bot={selectedBot} />);
+test('renders workflow configuration directly with the selected Bot scope, without tabs or log loading', () => {
+  mockFlowConfig.mockImplementation(function FlowConfigMock({ botId }) {
+    const [initialBotId] = React.useState(botId);
+    return <div>工作流配置内容：{initialBotId}</div>;
+  });
+  const { rerender } = render(<TaskEscort bot={bot} editable={false} />);
+
+  expect(screen.getByRole('heading', { name: '任务护航' })).toBeInTheDocument();
+  expect(screen.getByText('配置 Bot 的工作流与版本绑定。')).toBeInTheDocument();
+  expectNoTabs();
+  expect(screen.getByText('工作流配置内容：bot-1')).toBeInTheDocument();
+  expect(mockFlowConfig.mock.lastCall?.[0]).toEqual({
+    botOwnerId: 'space-1',
+    bindingOwnerId: 'owner-1',
+    botId: 'bot-1',
+    serviceMode: 'service',
+    editable: false,
+    enabled: true,
   });
 
+  rerender(
+    <TaskEscort
+      bot={{ ...bot, id: 'bot-2', spaceId: 'space-2', ownerId: 'owner-2', serviceMode: 'non-service' }}
+      editable
+    />,
+  );
+  expect(mockFlowConfig.mock.lastCall?.[0]).toEqual({
+    botOwnerId: 'space-2',
+    bindingOwnerId: 'owner-2',
+    botId: 'bot-2',
+    serviceMode: 'non-service',
+    editable: true,
+    enabled: true,
+  });
+  expect(screen.getByText('工作流配置内容：bot-2')).toBeInTheDocument();
+  expect(screen.queryByText('工作流配置内容：bot-1')).not.toBeInTheDocument();
   expect(useTaskEscort).not.toHaveBeenCalled();
-  expect(useTaskEscortFlowConfig).not.toHaveBeenCalled();
-  expect(taskEscortService.listWorkflows).not.toHaveBeenCalled();
-  expect(taskEscortService.listWorkflowTypes).not.toHaveBeenCalled();
-  expect(taskEscortService.listFlowRuns).not.toHaveBeenCalled();
-  expect(taskEscortService.getWorkflow).not.toHaveBeenCalled();
-  expect(taskEscortService.getFlowRun).not.toHaveBeenCalled();
+});
+
+test('keeps the Bot selection empty state and does not mount workflow configuration without a Bot', () => {
+  render(<TaskEscort editable={false} />);
+
+  expect(screen.getByRole('heading', { name: '任务护航' })).toBeInTheDocument();
+  expect(screen.getByText('配置 Bot 的工作流与版本绑定。')).toBeInTheDocument();
+  expect(screen.getByText('请选择一个 Bot')).toBeInTheDocument();
+  expect(screen.getByText('任务护航配置需要绑定具体 Bot。')).toBeInTheDocument();
+  expectNoTabs();
+  expect(screen.queryByText(/工作流配置内容/)).not.toBeInTheDocument();
+  expect(mockFlowConfig).not.toHaveBeenCalled();
+  expect(useTaskEscort).not.toHaveBeenCalled();
 });

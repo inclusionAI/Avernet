@@ -2,6 +2,7 @@
 # Start BCS and 5 OpenClaw demo bots: CEO, Product, Engineering, Verification, Customer
 # 使用 OpenClaw 的 BCN plugin 连接到 BCS
 
+set +x  # Never trace gateway or session credentials.
 set -euo pipefail
 
 # ============================================================================
@@ -16,7 +17,6 @@ BCS_PORT="${BCS_PORT:-21000}"
 BCS_URL="ws://127.0.0.1:${BCS_PORT}/ws/bot"
 BCS_API_BASE_URL="${BCS_API_BASE_URL:-http://127.0.0.1:${BCS_PORT}}"
 BCS_CONFIG_DIR="${BCS_CONFIG_DIR:-$PROJECT_ROOT/configs}"
-BCS_BOTS_PRESERVE_FILES="${BCS_BOTS_PRESERVE_FILES:-1}"
 BCS_BOTS_DETACHED="${BCS_BOTS_DETACHED:-0}"
 BCS_BOT_PORT_AUTO="${BCS_BOT_PORT_AUTO:-0}"
 OPENCLAW_MODEL_CONFIG_SOURCE="${OPENCLAW_MODEL_CONFIG_SOURCE:-$HOME/.openclaw/openclaw.json}"
@@ -58,10 +58,6 @@ if [ "$BCN_PLUGIN_SOURCE" = "npm" ]; then
             break
         fi
     done
-    if [ -z "$BCN_PLUGIN_LOAD_DIR" ]; then
-        echo "ERROR: BCN plugin (npm mode) not installed under extensions root; run singlebox setup first" >&2
-        exit 1
-    fi
 elif [ -f "$BCN_PLUGIN_SRC_DIR/openclaw.plugin.json" ] && [ -f "$BCN_PLUGIN_SRC_DIR/dist/esm/index.js" ]; then
     BCN_PLUGIN_LOAD_DIR="$BCN_PLUGIN_SRC_DIR"
 elif [ -f "$BCN_PLUGIN_PACKAGE_DIR/openclaw.plugin.json" ] && [ -f "$BCN_PLUGIN_PACKAGE_DIR/dist/esm/index.js" ]; then
@@ -235,6 +231,10 @@ singlebox_cmd() {
     local action="$1"
     local target="$2"
     echo "./singlebox/singlebox.sh ${action} ${target}"
+}
+
+resident_purge_hint() {
+    echo "Explicit resident deletion (matching Singlebox profile only): $(singlebox_cmd purge bots) --bot-profile NAME --allow-resident"
 }
 
 health_ready() {
@@ -425,7 +425,7 @@ source "$SCRIPT_DIR/bots_trusted_seed.sh" || exit $?
 
 
 # ============================================================================
-# Clean Profile Directories
+# BCN Plugin
 # ============================================================================
 
 source "$SCRIPT_DIR/bcs_bots/plugin.sh" || exit $?
@@ -483,6 +483,10 @@ check_prerequisites() {
     pass "jq command found"
 
     # Check BCN plugin
+    if [ -z "$BCN_PLUGIN_LOAD_DIR" ]; then
+        fail "BCN plugin (npm mode) not installed under extensions root; run singlebox setup first"
+        return 1
+    fi
     if [ ! -d "$BCN_PLUGIN_SRC_DIR" ]; then
         fail "BCN plugin source not found: $BCN_PLUGIN_SRC_DIR"
         return 1
@@ -543,13 +547,14 @@ check_prerequisites() {
         local profile_source="${rest#*:}"
         local profile_dir
         profile_dir="$(profile_dir_for "$profile")"
+        check_resident_session "$profile" || return 1
         if [ -f "$profile_dir/openclaw.json" ] && ! bot_config_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
             if bot_config_base_matches_local "$bot_id" "$profile" "$port" "$profile_source"; then
                 info "$bot_id profile will be refreshed with current BCN plugin path or BCS session bot identity: $profile_dir"
             else
                 fail "$bot_id profile exists but does not match this singlebox local stack: $profile_dir"
                 info "Expected port=$port, BCS URL=$BCS_URL, workspace=$(workspace_dir_for "$bot_id" "$profile" "$profile_source")"
-                info "Use matching local settings, clean the owning stack after confirming ownership, or choose an isolated standalone root."
+                info "Use matching local settings or choose an isolated standalone root."
                 profile_mismatch=true
             fi
         fi
@@ -559,6 +564,138 @@ check_prerequisites() {
     fi
 
     return 0
+}
+
+# Detached launch workers own only gateways created by this attempt. Reused
+# gateways never enter the shell job table and are not rolled back on failure.
+start_detached_bots_parallel() {
+    local temp_dir
+    temp_dir="$(mktemp -d)" || return 1
+    local spec bot_id profile port profile_source i rc=0 status
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+    trap 'cleanup_detached_bot_workers' EXIT
+    _detached_bot_temp="$temp_dir"
+    _detached_bot_workers=()
+    for i in "${!bot_start_specs[@]}"; do
+        spec="${bot_start_specs[$i]}"
+        IFS=':' read -r bot_id profile port profile_source <<< "$spec"
+        (
+            set -m
+            trap 'exit 143' TERM
+            trap 'exit 130' INT
+            trap 'owned=$(jobs -pr); for p in $owned; do terminate_detached_process_group "$p"; done; [ -z "$owned" ] || wait $owned 2>/dev/null || true' EXIT
+            status=0
+            start_openclaw "$bot_id" "$profile" "$port" "$LOG_DIR/${bot_id}.log" "$profile_source" > "$temp_dir/$i.pid" || status=$?
+            jobs -pr > "$temp_dir/$i.owned"
+            if [ "$status" -eq 0 ]; then
+                trap - EXIT
+            fi
+            exit "$status"
+        ) > "$temp_dir/$i.log" 2>&1 &
+        _detached_bot_workers+=("$!")
+    done
+    # Reap every worker, even after a sibling fails, then replay in bot order.
+    for i in "${!_detached_bot_workers[@]}"; do
+        status=0
+        wait "${_detached_bot_workers[$i]}" || status=$?
+        cat "$temp_dir/$i.log"
+        if [ "$status" -ne 0 ]; then
+            fail "${bot_start_specs[$i]} start failed (exit=$status)"
+            rc=1
+        fi
+        printf -v "BOT$((i + 1))_PID" '%s' "$(cat "$temp_dir/$i.pid" 2>/dev/null)"
+    done
+    if [ "$rc" -eq 0 ]; then
+        trap - EXIT INT TERM
+        rm -rf "$temp_dir"
+        _detached_bot_temp=""
+    else
+        cleanup_detached_bot_workers
+        trap - EXIT INT TERM
+    fi
+    return "$rc"
+}
+
+terminate_detached_process_group() {
+    local root_pid="$1"
+    [ -n "$root_pid" ] || return 0
+    local self_pgid pid_pgid target_pgid="" desc_pids="" pid attempt alive
+    self_pgid="$({ ps -o pgid= -p "$$" 2>/dev/null || true; } | tr -d ' ')"
+    pid_pgid="$({ ps -o pgid= -p "$root_pid" 2>/dev/null || true; } | tr -d ' ')"
+    if [ -n "$pid_pgid" ] && [ "$pid_pgid" != "$self_pgid" ]; then
+        target_pgid="$pid_pgid"
+    elif [ "$root_pid" != "$self_pgid" ]; then
+        # Under `set -m`, the launcher's PID is also its process group ID even
+        # if the launcher itself already exited after respawning a child.
+        target_pgid="$root_pid"
+    fi
+    desc_pids="$({ ps -eo pid=,ppid= 2>/dev/null || true; } | awk -v root="$root_pid" '
+        { children[$2] = children[$2] " " $1 }
+        END {
+            n = 1; queue[1] = root
+            for (i = 1; i <= n; i++) {
+                p = queue[i]
+                print p
+                split(children[p], arr, " ")
+                for (j in arr) {
+                    if (arr[j] != "") queue[++n] = arr[j]
+                }
+            }
+        }
+    ')"
+    if [ -n "$target_pgid" ]; then
+        kill -TERM -- "-$target_pgid" 2>/dev/null || true
+    fi
+    for pid in $desc_pids; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        alive=0
+        if [ -n "$target_pgid" ] && kill -0 -- "-$target_pgid" 2>/dev/null; then
+            alive=1
+        else
+            for pid in $desc_pids; do
+                if kill -0 "$pid" 2>/dev/null; then
+                    alive=1
+                    break
+                fi
+            done
+        fi
+        [ "$alive" -eq 0 ] && break
+        sleep 0.05
+    done
+    if [ -n "$target_pgid" ]; then
+        kill -KILL -- "-$target_pgid" 2>/dev/null || true
+    fi
+    for pid in $desc_pids; do
+        kill -KILL "$pid" 2>/dev/null || true
+    done
+}
+
+cleanup_detached_bot_workers() {
+    local pid file
+    for pid in "${_detached_bot_workers[@]}"; do
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for pid in "${_detached_bot_workers[@]}"; do
+        wait "$pid" 2>/dev/null || true
+    done
+    for file in "$_detached_bot_temp"/*.owned; do
+        [ -f "$file" ] || continue
+        while read -r pid; do
+            [ -n "$pid" ] || continue
+            terminate_detached_process_group "$pid"
+        done < "$file"
+    done
+    # When invoked as a full stack launcher, also stop the BCS server this
+    # attempt created. Reused servers and start-bots have no owned BCS_PID.
+    if [ -n "${BCS_PID:-}" ]; then
+        terminate_detached_process_group "$BCS_PID"
+        wait "$BCS_PID" 2>/dev/null || true
+    fi
+    rm -rf "$_detached_bot_temp"
+    _detached_bot_temp=""
 }
 
 # ============================================================================
@@ -597,15 +734,8 @@ case "${1:-start}" in
         # Link BCN plugin to system extensions
         link_bcn_plugin
 
-        if [ "${START_BOTS_ONLY:-0}" = "1" ] && [ "$(effective_server_env)" = "dev" ] && [ "$BCS_BOTS_PRESERVE_FILES" != "1" ]; then
-            BCS_BOTS_PRESERVE_FILES=1
-            info "SERVER_ENV=dev start-bots preserves existing bot profile/session files"
-        fi
-
-        if [ "$BCS_BOTS_PRESERVE_FILES" = "1" ]; then
-            info "Preserving existing bot profile and workspace files"
-        else
-            clean_profiles
+        if [ "${BCS_BOTS_PRESERVE_FILES:-1}" != "1" ]; then
+            warn "Ignoring BCS_BOTS_PRESERVE_FILES: resident profiles, sessions and workspaces are preserved"
         fi
         mkdir -p "$LOG_DIR"
 
@@ -678,7 +808,7 @@ case "${1:-start}" in
 
         echo ""
         if [ "$BCS_BOTS_DETACHED" = "1" ]; then
-            info "Starting OpenClaw bots..."
+            info "Starting OpenClaw bots (parallel, detached)..."
         else
             info "Starting OpenClaw bots (parallel)..."
         fi
@@ -692,19 +822,7 @@ case "${1:-start}" in
         )
 
         if [ "$BCS_BOTS_DETACHED" = "1" ]; then
-            _bot_pids=()
-            for spec in "${bot_start_specs[@]}"; do
-                IFS=':' read -r bot_id profile port profile_source <<< "$spec"
-                start_openclaw "$bot_id" "$profile" "$port" "$LOG_DIR/${bot_id}.log" "$profile_source" > /dev/null || exit 1
-                _bot_pids+=("$START_OPENCLAW_PID")
-            done
-
-            BOT1_PID="${_bot_pids[0]}"
-            BOT2_PID="${_bot_pids[1]}"
-            BOT3_PID="${_bot_pids[2]}"
-            BOT4_PID="${_bot_pids[3]}"
-            BOT5_PID="${_bot_pids[4]}"
-            unset _bot_pids
+            start_detached_bots_parallel || exit 1
         else
             # Start all bots in parallel; each start_openclaw waits for its own
             # health check before returning, so they all progress concurrently.
@@ -792,26 +910,29 @@ case "${1:-start}" in
         exec bash "$SCRIPT_DIR/start_bcs_bots.sh" start
         ;;
 
-    stop)
+    stop|clean)
         load_bot_ports
         stop_all false
+        if [ "$1" = clean ]; then
+            clean_bot_logs
+            rm -f -- "$BCS_LOG"
+        fi
         ;;
 
-    stop-bots)
+    stop-bots|clean-bots)
         load_bot_ports
         stop_bots false
+        if [ "$1" = clean-bots ]; then clean_bot_logs; fi
         ;;
 
-    force-stop|clean)
+    force-stop)
         load_bot_ports
         stop_all true
-        clean_profiles
         ;;
 
-    force-stop-bots|clean-bots)
+    force-stop-bots)
         load_bot_ports
         stop_bots true
-        clean_profiles
         ;;
 
     status)
@@ -843,23 +964,26 @@ case "${1:-start}" in
         ;;
 
     *)
-        echo "Usage: $0 {start|start-bots|start-bots-onboard|stop|force-stop|clean|status|onboard|build|test-friend|test-visibility|test-human-group}"
+        echo "Usage: $0 COMMAND"
+        echo "All five bots are resident. Start, stop, force-stop and clean preserve profiles, sessions, workspaces and the BCS database."
+        resident_purge_hint
         echo ""
         echo "Commands:"
         echo "  start            - Setup and start BCS + all 5 OpenClaw bots"
-        echo "  start-bots       - Setup/start 5 bots; SERVER_ENV=local onboards, SERVER_ENV=dev preserves profile/session and skips onboard"
-        echo "  start-bots-onboard - Compatibility alias for start-bots"
+        echo "  start-bots       - Setup/start 5 bots against an existing BCS"
+        echo "  start-bots-onboard, start-bots+onboard - Start bots and run onboarding"
         echo "  stop             - Stop all services by port"
-        echo "  force-stop       - Force stop ALL processes and clean profiles"
+        echo "  force-stop       - Force stop all BCS and OpenClaw gateway processes"
         echo "  stop-bots        - Stop only the 5 OpenClaw bot gateways"
-        echo "  clean-bots       - Stop bot gateways and clean bot profiles/workspaces"
-        echo "  clean            - Alias for force-stop"
+        echo "  force-stop-bots  - Force stop bot gateways by port"
+        echo "  clean-bots       - Stop bot gateways and remove only their launcher logs"
+        echo "  clean            - Stop all services and remove only bot and BCS launcher logs"
         echo "  status           - Show service status"
         echo "  onboard          - Complete bot onboarding with BCS"
         echo "  build            - Build BCS, BCS CLI, and BCS Admin binaries"
         echo "  test-friend      - Test friend request flow (requires BCS running)"
         echo "  test-visibility  - Test visibility management (requires BCS running)"
         echo "  test-human-group - Onboard, friend, create 5-bot group, and self-join HUMAN_USER_ID"
-        exit 1
+        case "$1" in help|-h|--help) exit 0 ;; *) exit 1 ;; esac
         ;;
 esac

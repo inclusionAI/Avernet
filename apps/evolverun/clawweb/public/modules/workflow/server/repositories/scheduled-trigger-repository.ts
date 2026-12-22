@@ -33,6 +33,8 @@ export type CreateScheduledTriggerInput = {
 };
 
 export type UpdateScheduledTriggerInput = {
+  lastFireTime?: number | null;
+  nextFireTime?: number | null;
   cronExpression?: string;
   timezone?: string;
   paramsJson?: string | null;
@@ -47,7 +49,7 @@ export class ScheduledTriggerRepository {
 
   async create(input: CreateScheduledTriggerInput): Promise<ScheduledTriggerRow> {
     const now = this.db.dialect.now();
-    await this.db.exec(
+    const inserted = await this.db.exec(
       `INSERT INTO scheduled_triggers (trigger_id, workflow_id, pack_id, cron_expression, timezone, params_json, max_concurrent, enabled, last_fire_time, next_fire_time, gmt_create, gmt_modified)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
       [
@@ -64,8 +66,10 @@ export class ScheduledTriggerRepository {
         now,
       ],
     );
+    if (inserted.affectedRows !== 1) throw new Error("Trigger insert not confirmed");
     const result = await this.getById(input.triggerId);
-    return result!;
+    if (!result) throw new Error("Trigger unavailable after insert");
+    return result;
   }
 
   async update(triggerId: string, updates: UpdateScheduledTriggerInput): Promise<ScheduledTriggerRow | null> {
@@ -77,6 +81,8 @@ export class ScheduledTriggerRepository {
     const values: unknown[] = [];
 
     const fields: Array<[string, unknown]> = [
+      ["last_fire_time", updates.lastFireTime],
+      ["next_fire_time", updates.nextFireTime],
       ["cron_expression", updates.cronExpression],
       ["timezone", updates.timezone],
       ["params_json", updates.paramsJson],
@@ -97,137 +103,105 @@ export class ScheduledTriggerRepository {
     values.push(now);
     values.push(triggerId);
 
-    await this.db.exec(
+    const result = await this.db.exec(
       `UPDATE scheduled_triggers SET ${sets.join(", ")} WHERE trigger_id = ?`,
       values,
     );
-    return this.getById(triggerId);
+    if (result.affectedRows !== 1) throw new Error("Trigger update not confirmed");
+    const saved = await this.getById(triggerId);
+    if (!saved) throw new Error("Trigger unavailable after update");
+    return saved;
   }
 
   async enable(triggerId: string): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE scheduled_triggers SET enabled = 1, gmt_modified = ? WHERE trigger_id = ?",
-        [now, triggerId],
-      );
-      return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.enable failed: ${msg}`);
-      return false;
-    }
+    const now = this.db.dialect.now();
+    const result = await this.db.exec(
+      "UPDATE scheduled_triggers SET enabled = 1, gmt_modified = ? WHERE trigger_id = ?",
+      [now, triggerId],
+    );
+    return result.affectedRows > 0;
   }
 
   async disable(triggerId: string): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
-      const result = await this.db.exec(
-        "UPDATE scheduled_triggers SET enabled = 0, gmt_modified = ? WHERE trigger_id = ?",
-        [now, triggerId],
-      );
-      return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.disable failed: ${msg}`);
-      return false;
-    }
+    const now = this.db.dialect.now();
+    const result = await this.db.exec(
+      "UPDATE scheduled_triggers SET enabled = 0, gmt_modified = ? WHERE trigger_id = ?",
+      [now, triggerId],
+    );
+    return result.affectedRows > 0;
   }
 
   async delete(triggerId: string): Promise<boolean> {
-    try {
-      const result = await this.db.exec(
-        "DELETE FROM scheduled_triggers WHERE trigger_id = ?",
-        [triggerId],
-      );
-      return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.delete failed: ${msg}`);
-      return false;
-    }
+    const result = await this.db.exec(
+      "DELETE FROM scheduled_triggers WHERE trigger_id = ?",
+      [triggerId],
+    );
+    return result.affectedRows > 0;
   }
 
   async updateFireTimes(triggerId: string, lastFireTime?: number | null, nextFireTime?: number | null): Promise<boolean> {
-    try {
-      const now = this.db.dialect.now();
-      const sets: string[] = ["gmt_modified = ?"];
-      const values: unknown[] = [now];
+    const now = this.db.dialect.now();
+    const sets: string[] = ["gmt_modified = ?"];
+    const values: unknown[] = [now];
 
-      if (lastFireTime !== undefined) {
-        sets.push("last_fire_time = ?");
-        values.push(lastFireTime);
-      }
-      if (nextFireTime !== undefined) {
-        sets.push("next_fire_time = ?");
-        values.push(nextFireTime);
-      }
-
-      values.push(triggerId);
-      const result = await this.db.exec(
-        `UPDATE scheduled_triggers SET ${sets.join(", ")} WHERE trigger_id = ?`,
-        values,
-      );
-      return result.affectedRows > 0;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.updateFireTimes failed: ${msg}`);
-      return false;
+    if (lastFireTime !== undefined) {
+      sets.push("last_fire_time = ?");
+      values.push(lastFireTime);
     }
+    if (nextFireTime !== undefined) {
+      sets.push("next_fire_time = ?");
+      values.push(nextFireTime);
+    }
+
+    values.push(triggerId);
+    const result = await this.db.exec(
+      `UPDATE scheduled_triggers SET ${sets.join(", ")} WHERE trigger_id = ?`,
+      values,
+    );
+    return result.affectedRows > 0;
   }
 
   // ── Read methods ──
 
-  async getById(triggerId: string): Promise<ScheduledTriggerRow | null> {
-    try {
-      const rows = await this.db.query<ScheduledTriggerRow>(
-        "SELECT * FROM scheduled_triggers WHERE trigger_id = ?",
-        [triggerId],
-      );
-      return rows[0] ?? null;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.getById failed: ${msg}`);
-      return null;
+  /** Same workflow-wide concurrency boundary as the local scheduler. */
+  async countRunningFlows(workflowId: string): Promise<number> {
+    const [row] = await this.db.query<{ count: number | string }>(
+      "SELECT COUNT(*) AS count FROM flow_runs WHERE workflow_id = ? AND status IN ('running', 'blocked')",
+      [workflowId],
+    );
+    const count = typeof row?.count === "string" && /^\d+$/.test(row.count) ? Number(row.count) : row?.count;
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
+      throw new Error("Scheduled trigger running count unavailable");
     }
+    return count;
+  }
+
+  async getById(triggerId: string): Promise<ScheduledTriggerRow | null> {
+    const rows = await this.db.query<ScheduledTriggerRow>(
+      "SELECT * FROM scheduled_triggers WHERE trigger_id = ?",
+      [triggerId],
+    );
+    return rows[0] ?? null;
   }
 
   async listByWorkflow(workflowId: string): Promise<ScheduledTriggerRow[]> {
-    try {
-      return await this.db.query<ScheduledTriggerRow>(
-        "SELECT * FROM scheduled_triggers WHERE workflow_id = ? ORDER BY gmt_create DESC",
-        [workflowId],
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.listByWorkflow failed: ${msg}`);
-      return [];
-    }
+    return await this.db.query<ScheduledTriggerRow>(
+      "SELECT * FROM scheduled_triggers WHERE workflow_id = ? ORDER BY gmt_create DESC",
+      [workflowId],
+    );
   }
 
   async listEnabled(): Promise<ScheduledTriggerRow[]> {
-    try {
-      return await this.db.query<ScheduledTriggerRow>(
-        "SELECT * FROM scheduled_triggers WHERE enabled = 1 ORDER BY next_fire_time ASC",
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.listEnabled failed: ${msg}`);
-      return [];
-    }
+    return await this.db.query<ScheduledTriggerRow>(
+      "SELECT * FROM scheduled_triggers WHERE enabled = 1 ORDER BY next_fire_time ASC",
+    );
   }
 
   async findDueTriggers(now: number): Promise<ScheduledTriggerRow[]> {
-    try {
-      return await this.db.query<ScheduledTriggerRow>(
-        "SELECT * FROM scheduled_triggers WHERE enabled = 1 AND next_fire_time IS NOT NULL AND next_fire_time <= ?",
-        [now],
-      );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.findDueTriggers failed: ${msg}`);
-      return [];
-    }
+    return await this.db.query<ScheduledTriggerRow>(
+      "SELECT * FROM scheduled_triggers WHERE enabled = 1 AND next_fire_time IS NOT NULL AND next_fire_time <= ? ORDER BY next_fire_time, id",
+      [now],
+    );
   }
 
   // ── Backward-compatible aliases ──
@@ -269,29 +243,20 @@ export class ScheduledTriggerRepository {
   async listAll(options: { enabled?: number; limit?: number; offset?: number } = {}): Promise<ScheduledTriggerRow[]> {
     const limit = options.limit ?? 100;
     const offset = options.offset ?? 0;
-    try {
-      if (options.enabled !== undefined) {
-        return await this.db.query<ScheduledTriggerRow>(
-          "SELECT * FROM scheduled_triggers WHERE enabled = ? ORDER BY gmt_create LIMIT ? OFFSET ?",
-          [options.enabled, limit, offset],
-        );
-      }
+    if (options.enabled !== undefined) {
       return await this.db.query<ScheduledTriggerRow>(
-        "SELECT * FROM scheduled_triggers ORDER BY gmt_create LIMIT ? OFFSET ?",
-        [limit, offset],
+        "SELECT * FROM scheduled_triggers WHERE enabled = ? ORDER BY gmt_create LIMIT ? OFFSET ?",
+        [options.enabled, limit, offset],
       );
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] ScheduledTriggerRepository.listAll failed: ${msg}`);
-      return [];
     }
+    return await this.db.query<ScheduledTriggerRow>(
+      "SELECT * FROM scheduled_triggers ORDER BY gmt_create LIMIT ? OFFSET ?",
+      [limit, offset],
+    );
   }
 
   /** @deprecated Use findDueTriggers(now) */
   async findDue(): Promise<ScheduledTriggerRow[]> {
-    const now = typeof this.db.dialect.now() === "number"
-      ? (this.db.dialect.now() as number)
-      : Math.floor(Date.now() / 1000);
-    return this.findDueTriggers(now);
+    return this.findDueTriggers(Date.now());
   }
 }

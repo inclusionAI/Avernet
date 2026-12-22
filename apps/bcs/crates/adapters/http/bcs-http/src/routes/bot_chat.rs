@@ -119,17 +119,6 @@ pub async fn bot_chat_async(
     uri: Uri,
     Json(req): Json<ChatRequest>,
 ) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
-    submit_async_chat(state, bot_uuid, headers, uri, req, None).await
-}
-
-pub(super) async fn submit_async_chat(
-    state: HttpAppState,
-    bot_uuid: String,
-    headers: HeaderMap,
-    uri: Uri,
-    req: ChatRequest,
-    a2a_test_user: Option<bcs_service_api::a2a_test_user::A2aTestUserSelection>,
-) -> Result<(StatusCode, Json<Value>), LegacyChatError> {
     let started = Instant::now();
     let message_len = req.message.len();
     let client_identity = headers
@@ -167,9 +156,8 @@ pub(super) async fn submit_async_chat(
 
     let run_id = uuid::Uuid::new_v4().to_string();
     let trace_request = req.clone();
-    let test_session = a2a_test_user.as_ref().map(|_| format!("a2a-test:{run_id}"));
     let session_key = match resolve_session_key(
-        test_session.as_deref().or(req.session_id.as_deref()),
+        req.session_id.as_deref(),
         &run_id,
         client_identity.as_deref(),
         &from_bot_id,
@@ -208,11 +196,8 @@ pub(super) async fn submit_async_chat(
     let tags = normalize_tags(req.tags);
     let caller_wait_mode = normalize_optional_string(req.caller_wait_mode);
     let digest_client = client_identity.clone();
-    let accepted_result = bcs_observability::observe_result("chat.accept", state
-        .services
-        .a2a_chat_runs
-        .start_async_chat(AsyncA2aChatCommand {
-            a2a_test_user,
+    let accepted_result = bcs_observability::observe_result("chat.accept", async {
+        let command = AsyncA2aChatCommand {
             caller: CallerContext::Bot(BotActor {
                 bot_uuid: from_bot_id.clone(),
             }),
@@ -230,7 +215,9 @@ pub(super) async fn submit_async_chat(
             caller_wait_mode,
             organization_code,
             provider_bypass_headers: state.provider_bypass_headers_from(&headers),
-        })).await;
+        };
+        state.services.a2a_chat_runs.start_bot_chat(command).await
+    }).await;
     let accepted = match accepted_result {
         Ok(accepted) => {
             record_authenticated_async_chat_trace(
@@ -455,7 +442,7 @@ fn resolve_session_key(
     }
 }
 
-pub(super) async fn resolve_bot_caller(
+async fn resolve_bot_caller(
     state: &HttpAppState,
     headers: &HeaderMap,
 ) -> Result<String, LegacyChatError> {

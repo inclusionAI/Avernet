@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 
 from secbaas.community.core.repository import OrmConnectionMixin, with_orm_session
 from secbaas.community.core.repository.bot_device_rel import BotDeviceRelRepository
+from secbaas.community.core.repository.publish import PublishModel
 from secbaas.community.logger import get_logger
 
 from ._orm_model import BotModel
@@ -388,6 +389,75 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
         log.info("[bot:soft_delete] result: done")
 
     @with_orm_session
+    def reclaim_pending_clone(
+        self, *, bot_id: int, tenant: str, env: str, modifier: str
+    ) -> bool:
+        log.info(
+            "reclaim_pending_clone: bot_id=%s, tenant=%s, env=%s",
+            bot_id,
+            tenant,
+            env,
+        )
+        from sqlalchemy import func as sa_func
+
+        target = (
+            self._session.query(BotModel)
+            .filter(
+                BotModel.id == bot_id,
+                BotModel.tenant == tenant,
+                BotModel.env == env,
+            )
+            .first()
+        )
+        if target is None or target.status != "PENDING":
+            log.info(
+                "[bot:reclaim_pending_clone] result: not a PENDING clone bot_id=%s",
+                bot_id,
+            )
+            return False
+        if target.is_deleted == 0:
+            return True
+
+        # A different live PENDING generation owns the slot. Promoting this
+        # tombstone would collide on uk_tnt_bot_uuid_env_status_del and, worse,
+        # transfer relationships onto a clone the publish no longer owns.
+        occupying = (
+            self._session.query(BotModel.id)
+            .filter(
+                BotModel.tenant == tenant,
+                BotModel.env == env,
+                BotModel.bot_uuid == target.bot_uuid,
+                BotModel.status == "PENDING",
+                BotModel.is_deleted == 0,
+                BotModel.id != bot_id,
+            )
+            .first()
+        )
+        if occupying is not None:
+            log.warning(
+                "[bot:reclaim_pending_clone] slot taken: bot_id=%s by=%s",
+                bot_id,
+                occupying[0],
+            )
+            return False
+
+        self._session.query(BotModel).filter(
+            BotModel.id == bot_id,
+            BotModel.tenant == tenant,
+            BotModel.env == env,
+            BotModel.is_deleted == bot_id,
+        ).update(
+            {
+                "is_deleted": 0,
+                "modifier": modifier,
+                "gmt_modified": sa_func.now(),
+            },
+            synchronize_session=False,
+        )
+        log.info("[bot:reclaim_pending_clone] result: restored bot_id=%s", bot_id)
+        return True
+
+    @with_orm_session
     def insert_bot_record(
         self,
         *,
@@ -734,6 +804,7 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
         tenant: str,
         env: str,
         modifier: str,
+        publish_id: int | None = None,
     ) -> None:
         log.info(
             "complete_update_transfer: old_bot_id=%s, new_bot_id=%s, tenant=%s, env=%s",
@@ -819,6 +890,29 @@ class OrmBotRepository(OrmConnectionMixin, BotRepository):
             },
             synchronize_session=False,
         )
+
+        # 6. Mark the publish SUCCESS on this same session.
+        #
+        # The switch is the point of no return: relationships already sit on
+        # the new generation and the source is retired. Writing SUCCESS in a
+        # separate commit would leave a window where a crash produces a fully
+        # switched bot whose publish still reads ACTIVE, so it is committed
+        # with the switch — either both land, or neither does.
+        if publish_id is not None:
+            self._session.query(PublishModel).filter(
+                PublishModel.id == publish_id,
+                PublishModel.tenant == tenant,
+                PublishModel.env == env,
+                PublishModel.is_deleted == 0,
+                PublishModel.publish_type == "UPDATE",
+            ).update(
+                {
+                    "status": "SUCCESS",
+                    "modifier": modifier,
+                    "gmt_modified": sa_func.now(),
+                },
+                synchronize_session=False,
+            )
         log.info("[bot:complete_update_transfer] result: done")
 
     @with_orm_session

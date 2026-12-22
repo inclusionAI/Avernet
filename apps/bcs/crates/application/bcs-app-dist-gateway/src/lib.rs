@@ -2,7 +2,7 @@
 //!
 //! [`DistGateway`] implements `DistGatewayService` for delivery adapters. It
 //! resolves the caller's scope, derives stable identities, builds the admission
-//! command, and orchestrates query, subscription, waiting, cancel and listing
+//! command, and orchestrates query, subscription, waiting and cancellation
 //! over the core service. Transport types stay in the adapters; storage stays
 //! behind the core.
 //!
@@ -12,24 +12,24 @@
 //! enables a single retry of an ahead-of-stream resume, followed by snapshot
 //! restoration from the observed stream tail if it remains ahead.
 
+mod directory;
 mod error;
+pub mod external;
 mod identity;
 mod submit;
 mod subscribe;
 mod wait;
 
+pub use directory::DirectSessionDirectory;
 pub use identity::{parse_session, session_of_task};
 
 use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_service_api::application::dist_gateway::*;
 use bcs_service_api::application::principal::CallerContext;
-use bcs_service_api::core::dist_gateway::{
-    CoreTaskQuery, DistGatewayCoreError, DistGatewayCoreService,
-};
+use bcs_service_api::core::dist_gateway::DistGatewayCoreService;
 use bcs_service_api::port::dist_agent::DistSessionDirectoryPort;
 use error::core_error;
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -49,8 +49,6 @@ pub struct DistGatewayConfig {
     pub snapshot_cover_retry: Duration,
     /// Longest such wait; afterwards the stored snapshot is returned as is.
     pub snapshot_cover_limit: Duration,
-    /// Largest page of a task listing.
-    pub max_page: NonZeroU32,
 }
 
 impl DistGatewayConfig {
@@ -61,7 +59,6 @@ impl DistGatewayConfig {
             future_cursor_retry: None,
             snapshot_cover_retry: Duration::from_millis(50),
             snapshot_cover_limit: Duration::from_secs(2),
-            max_page: NonZeroU32::new(50).unwrap_or(NonZeroU32::MIN),
         }
     }
 
@@ -126,10 +123,10 @@ impl DistGateway {
         scope: &TaskScope,
         sid: &Sid,
         target: &SessionTarget,
-    ) -> Result<(), GatewayError> {
-        let frozen = self.core.session_target(scope, sid).await.map_err(core_error)?;
+    ) -> Result<Option<String>, GatewayError> {
+        let (frozen, external) = self.core.session_binding(scope, sid).await.map_err(core_error)?;
         if &frozen == target {
-            Ok(())
+            Ok(external)
         } else {
             Err(GatewayError::NotFound)
         }
@@ -163,6 +160,15 @@ pub(crate) fn scope_of(caller: &GatewayCaller) -> Result<TaskScope, GatewayError
 
 #[async_trait]
 impl DistGatewayService for DistGateway {
+    async fn public_context_id(
+        &self,
+        caller: &GatewayCaller,
+        target: &SessionTarget,
+        sid: &Sid,
+    ) -> Result<String, GatewayError> {
+        Ok(self.check_target(&scope_of(caller)?, sid, target).await?.unwrap_or_else(|| sid.0.clone()))
+    }
+
     async fn submit(
         &self,
         caller: &GatewayCaller,
@@ -205,34 +211,5 @@ impl DistGatewayService for DistGateway {
         request: CancelTask,
     ) -> Result<AdmissionReceipt, GatewayError> {
         submit::cancel(self, caller, request).await
-    }
-
-    async fn list_tasks(
-        &self,
-        caller: &GatewayCaller,
-        request: ListTasks,
-    ) -> Result<TaskPage, GatewayError> {
-        let scope = scope_of(caller)?;
-        let Some(sid) = request.session else {
-            return Err(invalid("session_filter_required"));
-        };
-        parse_session(&sid)?;
-        self.check_target(&scope, &sid, &request.target).await?;
-        let query = CoreTaskQuery {
-            sid: Some(sid),
-            statuses: request.statuses,
-            after: request.after,
-            limit: request.limit.min(self.config.max_page),
-        };
-        let page = self.core.list_tasks(&scope, query).await.map_err(|error| match error {
-            // The store rejected the token's format: invalid input, not a
-            // failed dependency a client should retry.
-            DistGatewayCoreError::Unavailable { code } if code == "page_token" => invalid("page_token"),
-            other => core_error(other),
-        })?;
-        Ok(TaskPage {
-            tasks: page.tasks,
-            next: page.next,
-        })
     }
 }

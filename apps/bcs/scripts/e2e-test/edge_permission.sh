@@ -242,21 +242,24 @@ test_ep_error_and_admission_branches() {
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 }
 
-# Use a new target on every run: an existing edge or pending request would
+# Use fresh identities on every run: an existing edge or pending request would
 # short-circuit create_connect before the private-visibility check.
 test_ep_private_bot_rejects_friend_request() {
-    local sender_owner=85021 target_owner=85022 sender=e2e-private-requester target run_id principal
+    local sender_owner=85021 target_owner=85022 sender target run_id principal
     run_id=$(python3 -c 'import uuid; print(uuid.uuid4().hex)') || return 1
+    sender="e2e-requester-${run_id}"
     target="e2e-private-${run_id}"
     principal=$(_ep_principal "$sender_owner" --bot-id "$sender") || return 1
 
     api_request_headers POST "/admin/bots/$sender/ensure" \
         "{\"staff_no\":\"$sender_owner\",\"visibility\":\"protected\"}" "X-BCS-Service-Key: e2e-test-key"
     require_status "ensure the separately owned requester" 200 || return 1
+    local failures_before=$TESTS_FAILED
+    assert_json_eq "requester was newly created" "$RESPONSE" created true
+    [[ "$TESTS_FAILED" -eq "$failures_before" ]] || return 1
     api_request_headers POST "/admin/bots/$target/ensure" \
         "{\"staff_no\":\"$target_owner\",\"visibility\":\"private\"}" "X-BCS-Service-Key: e2e-test-key"
     require_status "ensure a fresh private target" 200 || return 1
-    local failures_before=$TESTS_FAILED
     assert_json_eq "private target was newly created" "$RESPONSE" created true
     [[ "$TESTS_FAILED" -eq "$failures_before" ]] || return 1
 

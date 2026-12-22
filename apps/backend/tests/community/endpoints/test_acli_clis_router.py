@@ -98,7 +98,7 @@ def _seed_owner(world) -> None:
     expect=ExpectSuccess(status=200, json_contains={"code": 200000, "data": {"visible": True}}),
 )
 def market_cli_availability_happy():
-    """The literal availability path returns the community default."""
+    """The literal availability path always returns visible for authenticated legacy clients."""
 
 
 @endpoint_test(
@@ -111,47 +111,6 @@ def market_cli_availability_happy():
 )
 def market_cli_availability_unauthenticated():
     """The availability probe requires a verified principal."""
-
-
-def _seed_market_cli_disabled(world) -> None:
-    _seed_owner(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis/availability",
-    scenario="disabled",
-    input=CaseInput(headers=_HEADERS),
-    seed=_seed_market_cli_disabled,
-    expect=ExpectSuccess(status=200, json_contains={"data": {"visible": False}}),
-)
-def market_cli_availability_disabled():
-    """The probe reports the deployment switch to authenticated callers."""
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis",
-    scenario="disabled",
-    input=CaseInput(headers=_HEADERS),
-    seed=_seed_market_cli_disabled,
-    expect=ExpectError(status=403, json_contains={"code": 403000, "message": "Forbidden", "data": None}),
-)
-def market_cli_list_disabled():
-    """The catalog uses the same deployment switch as its availability probe."""
-
-
-@endpoint_test(
-    method="GET",
-    path="/openapi/v1/bots/market/clis/{cli_code}",
-    scenario="disabled",
-    input=CaseInput(headers=_HEADERS, path_params={"cli_code": "example-cli"}),
-    seed=_seed_market_cli_disabled,
-    expect=ExpectError(status=403, json_contains={"code": 403000}),
-)
-def market_cli_detail_disabled():
-    """Availability is checked before calling the catalog service."""
 
 
 def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
@@ -180,6 +139,15 @@ def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["clis", "clis/inspect-cli"])
+async def test_market_cli_catalog_requires_authentication(world, async_client, path):
+    _seed_owner(world)
+    response = await async_client.get(f"/openapi/v1/bots/market/{path}")
+    assert response.status_code == 401, response.text
+    assert response.json()["code"] == 401000
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("method", "path", "body"), [
     ("GET", "clis", None),
     ("POST", "clis", {"cli_code": "example-cli"}),
@@ -189,25 +157,18 @@ def _seed_bot(world, *, clis: list[str] | None = None) -> dict:
     ("PUT", "skill-sets/1/clis/example-cli", None),
     ("DELETE", "skill-sets/1/clis/example-cli", None),
 ])
-async def test_bot_market_cli_routes_are_disabled(world, async_client, method, path, body):
+async def test_bot_cli_routes_still_require_authorization(world, async_client, method, path, body):
     _seed_bot(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
-    response = await async_client.request(
-        method, f"/openapi/v1/bots/{_BOT_ID}/{path}", headers=_HEADERS,
-        params=_QUERY | {"async": "true"}, json=body,
-    )
-    assert response.status_code == 403, response.text
-    assert response.json()["code"] == 403000, response.text
+    url = f"/openapi/v1/bots/{_BOT_ID}/{path}"
+    anonymous = await async_client.request(method, url, params=_QUERY, json=body)
+    assert anonymous.status_code == 401, anonymous.text
+    assert anonymous.json()["code"] == 401000
 
-
-@pytest.mark.asyncio
-async def test_market_cli_disabled_does_not_disable_skill_set_reads(world, async_client):
-    _seed_bot(world)
-    world.injector.binder.bind(cfg.ManagedCliConfig, to=cfg.ManagedCliConfig(enabled=False))
-    response = await async_client.get(
-        f"/openapi/v1/bots/{_BOT_ID}/skill-sets", headers=_HEADERS, params=_QUERY,
+    wrong_user = await async_client.request(
+        method, url, headers=_HEADERS, params={"user_id": "another-user"}, json=body,
     )
-    assert response.status_code == 200, response.text
+    assert wrong_user.status_code == 403, wrong_user.text
+    assert wrong_user.json()["code"] == 403000
 
 
 def _seed_bot_with_added_cli(world) -> None:

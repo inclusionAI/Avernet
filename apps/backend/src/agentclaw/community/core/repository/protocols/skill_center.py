@@ -450,6 +450,20 @@ class SkillRepository(Protocol):
         ...
 
     @abstractmethod
+    def reconcile_synced_local_skill(
+        self,
+        *,
+        skill_id: str,
+        owner_id: str,
+        bot_id: str,
+        old_locator: str,
+        new_locator: str,
+        description: str,
+    ) -> dict | None:
+        """CAS the current package location after Bot file sync."""
+        ...
+
+    @abstractmethod
     def delete(self, skill_id: str) -> bool: ...
 
     @abstractmethod

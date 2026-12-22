@@ -94,14 +94,6 @@ export type InsightTaskCreationResult = {
   created: boolean;
 };
 
-export type InsightTaskCreatorPort = {
-  create(input: CreateInsightTaskInput): Promise<InsightTaskCreationResult>;
-};
-
 export type ClawInsightInternalApi = {
   improvementRepository: InsightImprovementPort;
-};
-
-export type ClawEvolveInternalApi = {
-  createInsightTask(input: CreateInsightTaskInput): Promise<InsightTaskCreationResult>;
 };

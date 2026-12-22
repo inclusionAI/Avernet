@@ -33,7 +33,9 @@ from agentclaw.community.core.service_bot.services.baas_api_response import (
     read_baas_bot_api_envelope,
 )
 from agentclaw.community.core.service_bot.baas_service_errors import (
+    BaasBotDestroyInProgressError,
     BaasBotNotFoundError,
+    BaasDeviceRetryError,
     BaasNoActiveDevicesError,
     BaasNoDevicesFoundError,
     BaasPublishNotFoundError,
@@ -57,12 +59,16 @@ from agentclaw.community.core.service_bot.services.deploy.provider_resolver impo
     DEFAULT_DEVICE_PROVIDER,
     resolve_device_provider,
 )
+from agentclaw.community.core.service_bot.services.deploy.engine_ext_stage import (
+    with_current_teclaw_owner,
+)
 from agentclaw.community.core.service_bot.types import PublishStage
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
+from agentclaw.community.core.devices.errors import safe_baas_error_code
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -100,6 +106,34 @@ if TYPE_CHECKING:
     from agentclaw.community.core.common_config import CommonWhiteListService
 
 logger = get_logger()
+
+
+def _is_html_response(text: str) -> bool:
+    """Return True when *text* looks like an HTML document rather than a
+    structured API payload (JSON / plain-text error)."""
+    stripped = text.strip().lower()
+    return stripped.startswith("<!doctype") or stripped.startswith("<html")
+
+
+def _sanitize_baas_error_text(
+    status_code: int, text: str, *, prefix: str = "BaaS API error"
+) -> str:
+    """Produce a short error summary for a BaaS HTTP error response.
+
+    When the body is HTML (gateway-level rejection before reaching BaaS),
+    we avoid embedding the raw HTML into the error message.
+    """
+    if _is_html_response(text):
+        snippet = text.strip()[:200]
+        return (
+            f"{prefix}: {status_code} (HTML response from gateway — "
+            f"BaaS may be unreachable; preview: {snippet!r})"
+        )
+    # Truncate very long non-HTML bodies (e.g. large JSON dumps) to keep
+    # error messages readable.
+    if len(text) > 500:
+        text = text[:500] + "..."
+    return f"{prefix}: {status_code} - {text}"
 
 
 ENGINE_DIR_MOUNT_WHITELIST_BUSINESS_CODE = "nas_mount"
@@ -1108,7 +1142,9 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1140,8 +1176,8 @@ class BaasService:  # pragma: no cover
         container boots from it (owner-side contract). No NAS, no migration_path.
 
         Args:
-            bot: Bot info dict (``bot_id`` / ``bot_name`` / ``entity_id`` /
-                ``entity_type`` / ``bot_desc``).
+            bot: Source Bot info (including current ``owner_id`` and immutable
+                ``entity_id``); legacy callers may omit ``owner_id``.
             owner_id: Creator user id (operator).
             request_id: Request id (32-64 chars).
             config_artifact: Composed ``BotConfigArtifact`` (serialized) to hand
@@ -1242,10 +1278,14 @@ class BaasService:  # pragma: no cover
 
         Only the artifact rides in ``deploy_config`` — no mount_points /
         migration_path / boot hooks (those are ARCA-specific).
+        Authorization follows the source Bot's current Owner, while the separate
+        owner_id argument retains its existing operator/audit meaning.
         """
         deploy_config = BotDeployConfig(
             ttl_in_minutes=ttl_in_minutes or self._default_ttl_minutes,
-            teclaw_bot_config=config_artifact,
+            teclaw_bot_config=with_current_teclaw_owner(
+                config_artifact, owner_id=bot.get("owner_id") or "",
+            ),
         )
         config = BotConfig(
             entity_id=bot.get("entity_id", ""),
@@ -1281,7 +1321,9 @@ class BaasService:  # pragma: no cover
             return self._post_bots_api(path=path, payload=payload, action=action)
         except httpx.HTTPStatusError as e:
             error = BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
             # Preserve the HTTP payload for structured extraction downstream:
             # BotBuildService._extract_baas_error_info reads ``.response.json()``
@@ -1320,6 +1362,8 @@ class BaasService:  # pragma: no cover
 
         Raises:
             BaasServiceError: 销毁失败
+            BaasBotDestroyInProgressError: 目标 Bot 的销毁已在进行中（重复/并发
+                销毁命中 BaaS DESTROYING 状态保护；预期幂等拒绝，非新失败）
         """
         logger.info(
             f"[BaasService.destroy_bot] "
@@ -1362,12 +1406,44 @@ class BaasService:  # pragma: no cover
                 if isinstance(detail, dict) and detail.get("error_code") == "BOT_NOT_FOUND":
                     logger.info("[BaasService.destroy_bot] Target already absent: bot_uuid=%s", bot_uuid)
                     raise BaasBotNotFoundError("BaaS target Bot does not exist") from e
+            if e.response.status_code == 400:
+                # Expected idempotent rejection: the BaaS "Bot is already being
+                # destroyed" guard fires whenever a duplicate/concurrent destroy
+                # hits a Bot already in DESTROYING state (adjudicated as proper
+                # behavior, not a service defect — see Dima 2026112400120909773).
+                # The in-flight destroy owns the goal, so this is neither a fresh
+                # failure nor CDO ONLINE_ERROR noise. Cross-repo contract: this
+                # message string matches the guard in the BaaS repo
+                # (apps/baas `raise ValueError("Bot is already being destroyed")`);
+                # if the BaaS wording changes, this classification must follow,
+                # otherwise it degrades back to the generic error path (safe: the
+                # pre-fix behavior).
+                try:
+                    payload = e.response.json()
+                except ValueError:
+                    payload = None
+                detail = payload.get("detail") if isinstance(payload, dict) else None
+                if (
+                    isinstance(detail, dict)
+                    and detail.get("error_code") == "INVALID_REQUEST"
+                    and "Bot is already being destroyed" in str(detail.get("message", ""))
+                ):
+                    logger.info(
+                        "[BaasService.destroy_bot] Destroy already in progress "
+                        "(duplicate or concurrent destroy suppressed): bot_uuid=%s",
+                        bot_uuid,
+                    )
+                    raise BaasBotDestroyInProgressError(
+                        "BaaS destroy already in progress for target Bot"
+                    ) from e
             logger.error(
                 f"[BaasService.destroy_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"{_sanitize_baas_error_text(e.response.status_code, e.response.text, prefix='HTTP error')}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             ) from e
         except BaasServiceError:
             raise
@@ -1571,10 +1647,12 @@ class BaasService:  # pragma: no cover
                 )
                 raise BaasServiceError("BaaS bot health query failed") from None
             logger.error(
-                f"[BaasService.get_bot] HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1648,11 +1726,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.stop_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.stop_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1701,52 +1780,206 @@ class BaasService:  # pragma: no cover
         if target_count < 1:
             raise BaasServiceError("target_count must be greater than 0")
 
-        logger.info(
-            f"[BaasService.scale_bot] "
-            f"Scaling bot in BaaS: bot_uuid={bot_uuid}, operator={owner_id}, "
-            f"request_id={request_id}, target_count={target_count}"
-        )
-
+        started = time.monotonic()
+        path = f"/api/v1/bots/{bot_uuid}/scale"
         payload = {
             "target_count": target_count,
             "operator": owner_id,
             "request_id": request_id,
             "auto_approve_publish": auto_approve_publish,
         }
+        config_patch: Dict[str, Any] | None = None
         if config is not None:
             # Scale config is a patch. Accept a sparse wire dict so callers can
             # override only docker_image without materializing BotDeployConfig
             # defaults (TTL/hooks), which would overwrite the frozen publish
             # configuration in BaaS. Existing BotConfig callers keep the legacy
             # full serialization behavior.
-            payload["config"] = (
+            config_patch = (
                 config.to_dict() if isinstance(config, BotConfig) else dict(config)
             )
+            payload["config"] = config_patch
 
+        redacted_config = (
+            self._mask_scale_credentials(config_patch)
+            if config_patch is not None
+            else None
+        )
+        log_fields = {
+            "system": "secbaas",
+            "direction": "outbound",
+            "operation": "scale_bot",
+            "method": "POST",
+            "path": path,
+            "tenant": self._tenant,
+            "bot_uuid": bot_uuid,
+            "operator": owner_id,
+            "request_id": request_id,
+            "target_count": target_count,
+            "auto_approve_publish": auto_approve_publish,
+            "has_config_patch": config_patch is not None,
+        }
         logger.info(
-            f"[BaasService.scale_bot] "
-            f"Scaling bot in BaaS: bot_uuid={bot_uuid}, operator={owner_id}, "
-            f"request_id={request_id}, payload={payload}"
+            "baas.scale_bot.request fields=%s config_patch=%s",
+            log_fields,
+            redacted_config,
         )
 
         try:
-            return self._post_bots_api(
-                path=f"/api/v1/bots/{bot_uuid}/scale",
-                payload=payload,
-                action="scale_bot",
+            response = self._http.post(
+                path,
+                params={"tenant": self._tenant},
+                json=payload,
+                timeout=30.0,
             )
-
+            response.raise_for_status()
+            try:
+                response_data = response.json()
+            except ValueError as exc:
+                raise BaasApiResponseError("BaaS API returned invalid JSON") from exc
+            if not isinstance(response_data, dict):
+                raise BaasApiResponseError(
+                    "BaaS API returned an invalid response envelope"
+                )
+            if response_data.get("code") != 0:
+                raise BaasServiceError(
+                    f"BaaS API error: {response_data.get('message', 'Unknown error')}"
+                )
+            result = response_data.get("data", {})
         except httpx.HTTPStatusError as e:
+            elapsed_ms = round((time.monotonic() - started) * 1000, 3)
             logger.error(
-                f"[BaasService.scale_bot] HTTP error: {e.response.status_code} - {e.response.text}"
+                "baas.scale_bot.failed fields=%s status=%s error_type=%s elapsed_ms=%.3f",
+                log_fields,
+                e.response.status_code if e.response is not None else None,
+                type(e).__name__,
+                elapsed_ms,
             )
             raise
         except Exception as e:
+            elapsed_ms = round((time.monotonic() - started) * 1000, 3)
             logger.error(
-                f"[BaasService.scale_bot] "
-                f"Failed to scale bot in BaaS: {e}"
+                "baas.scale_bot.failed fields=%s status=%s error_type=%s elapsed_ms=%.3f",
+                log_fields,
+                None,
+                type(e).__name__,
+                elapsed_ms,
             )
             raise
+
+        elapsed_ms = round((time.monotonic() - started) * 1000, 3)
+        response_summary = self._summarize_scale_response(result)
+        baas_publish_id = response_summary.get("publish_id")
+        logger.info(
+            "baas.scale_bot.succeeded fields=%s status=200 baas_publish_id=%s "
+            "response_summary=%s elapsed_ms=%.3f",
+            log_fields,
+            baas_publish_id,
+            response_summary,
+            elapsed_ms,
+        )
+        return result
+
+    @staticmethod
+    def _summarize_scale_response(result: Any) -> Dict[str, Any]:
+        """Project only explicit non-sensitive summary fields from BaaS /scale data.
+
+        Never dumps nested ``bot`` / ``extra_config`` / ``outbound_rules`` /
+        ``header_rules`` objects returned by SecBaaS into logs.
+        """
+        if not isinstance(result, dict):
+            return {}
+        summary: Dict[str, Any] = {}
+        for field in (
+            "bot_uuid",
+            "publish_id",
+            "target_count",
+            "request_id",
+            "status",
+        ):
+            if field in result and result[field] is not None:
+                summary[field] = result[field]
+        devices = result.get("devices")
+        if isinstance(devices, list):
+            summary["device_count"] = len(devices)
+        elif isinstance(result.get("device_count"), int) and not isinstance(
+            result.get("device_count"), bool
+        ):
+            summary["device_count"] = result["device_count"]
+        return summary
+
+    @classmethod
+    def _mask_scale_credentials(cls, value: Any) -> Any:
+        """Mask explicit credentials, outbound/header rules, and auth values for scale_bot logs.
+
+        Avoids bare ``key`` or ``session`` substrings so diagnostic identifiers
+        such as ``sessionKey``, ``session_key``, ``session_id``, and
+        ``config_key`` stay readable in logs.
+        """
+        credential_key_parts = (
+            "authorization",
+            "cookie",
+            "password",
+            "passwd",
+            "secret",
+            "credential",
+            "token",
+            "api_key",
+            "apikey",
+            "access_key",
+            "accesskey",
+            "private_key",
+            "privatekey",
+            "session_token",
+            "session_cookie",
+            "outbound_rules",
+            "header_rules",
+        )
+        sensitive_header_parts = (
+            "authorization",
+            "proxy-authorization",
+            "cookie",
+            "set-cookie",
+            "token",
+            "api-key",
+            "api_key",
+            "apikey",
+            "secret",
+            "credential",
+            "auth",
+        )
+        if isinstance(value, dict):
+            header_field_value = next(
+                (
+                    value[name_key]
+                    for name_key in ("header_name", "name", "key")
+                    if isinstance(value.get(name_key), str)
+                ),
+                None,
+            )
+            redact_pair_value = header_field_value is not None and any(
+                part in header_field_value.lower() for part in sensitive_header_parts
+            )
+            masked: Dict[Any, Any] = {}
+            for k, v in value.items():
+                key_lower = str(k).lower()
+                if (
+                    (key_lower == "value" and redact_pair_value)
+                    or any(part in key_lower for part in credential_key_parts)
+                ):
+                    masked[k] = "[REDACTED]"
+                else:
+                    masked[k] = cls._mask_scale_credentials(v)
+            return masked
+        if isinstance(value, list):
+            return [cls._mask_scale_credentials(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(cls._mask_scale_credentials(item) for item in value)
+        if isinstance(value, str):
+            stripped_lower = value.lstrip().lower()
+            if stripped_lower.startswith(("bearer ", "basic ")):
+                return "[REDACTED]"
+        return value
 
     def _build_personal_bot_payload(
         self,
@@ -1888,11 +2121,13 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                "[BaasService.exec_command_on_bot] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.exec_command_on_bot] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -1976,11 +2211,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.restart_bot] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.restart_bot] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2036,17 +2272,89 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                "[BaasService.open_folder_bot] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.open_folder_bot] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
         except Exception as e:
             logger.error("[BaasService.open_folder_bot] Failed: %s", e)
             raise BaasServiceError(f"Failed to open folder in BaaS: {e}")
+
+    def retry_failed_publish_devices(
+        self, publish_id: int, *, operator: str, max_manual_retries: int = 3,
+    ) -> Dict[str, Any]:
+        """Retry failed devices of one existing tenant-scoped workflow, once."""
+        path = f"/api/v1/publishes/{publish_id}/devices/retry-failed"
+        request_id = uuid.uuid4().hex
+        body = {"request_id": request_id, "operator": operator, "max_manual_retries": max_manual_retries}
+        started = time.monotonic()
+        logger.info(
+            "baas.device_retry.request system=baas direction=outbound operation=retry_failed_devices "
+            "method=POST path=%s publish_id=%s tenant=%s request=%s",
+            path, publish_id, self._tenant, body,
+        )
+        status_code = None
+        try:
+            response = self._http.post(path, params={"tenant": self._tenant}, json=body, timeout=30.0)
+            status_code = response.status_code
+            if status_code >= 400:
+                error_message = f"BaaS device retry HTTP {status_code}"
+                if status_code in (404, 409):
+                    error_body = response.json()
+                    detail = error_body.get("detail") if isinstance(error_body, dict) else None
+                    if isinstance(detail, dict):
+                        error_message = f"{detail.get('error_code', 'DEVICE_RETRY_REFUSED')}: {detail.get('message', 'Retry refused')}"
+                raise BaasDeviceRetryError(
+                    error_message, status_code if status_code in (404, 409) else 502,
+                )
+            response.raise_for_status()
+            envelope = response.json()
+            if not isinstance(envelope, dict):
+                raise BaasDeviceRetryError("BaaS device retry returned an invalid envelope")
+            if envelope.get("code") != 0:
+                raise BaasDeviceRetryError(
+                    f"BaaS device retry refused: {envelope.get('message', 'Unknown error')}"
+                )
+            data = envelope.get("data")
+            if (not isinstance(data, dict) or data.get("publish_id") != publish_id
+                    or not isinstance(data.get("accepted"), list)
+                    or not isinstance(data.get("skipped"), list)
+                    or data.get("accepted_count") != len(data["accepted"])
+                    or data.get("skipped_count") != len(data["skipped"])):
+                raise BaasDeviceRetryError("BaaS device retry returned an invalid result")
+            # COSEC: log only the retry contract, never arbitrary upstream keys or headers.
+            result = {key: data[key] for key in (
+                "publish_id", "requested", "accepted_count", "skipped_count", "max_manual_retries",
+            )}
+            result["accepted"] = [{key: item[key] for key in (
+                "record_id", "device_uuid", "publish_manual_retry_count",
+            )} for item in data["accepted"]]
+            result["skipped"] = [{key: item[key] for key in (
+                "record_id", "device_uuid", "error_code", "message",
+            )} for item in data["skipped"]]
+            logger.info(
+                "baas.device_retry.success system=baas operation=retry_failed_devices "
+                "publish_id=%s request_id=%s status_code=%s elapsed_ms=%.1f result=%s",
+                publish_id, request_id, status_code, (time.monotonic() - started) * 1000, result,
+            )
+            return result
+        except Exception as exc:
+            error = exc if isinstance(exc, BaasDeviceRetryError) else BaasDeviceRetryError(
+                "BaaS device retry request failed"
+            )
+            logger.warning(
+                "baas.device_retry.failure system=baas operation=retry_failed_devices "
+                "publish_id=%s request_id=%s status_code=%s elapsed_ms=%.1f error_type=%s error=%s",
+                publish_id, request_id, status_code, (time.monotonic() - started) * 1000,
+                type(exc).__name__, error,
+            )
+            raise error from exc
 
     def get_publish_progress(
         self,
@@ -2120,8 +2428,7 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_publish_progress] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_publish_progress] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             if e.response.status_code == 404:
                 # BaaS reports an unknown publish workflow as HTTP 404
@@ -2130,7 +2437,9 @@ class BaasService:  # pragma: no cover
                     f"BaaS publish not found: {publish_id}"
                 ) from e
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2328,20 +2637,20 @@ class BaasService:  # pragma: no cover
                 ) from e
 
             location = e.response.headers.get("location")
+            sanitized = _sanitize_baas_error_text(
+                e.response.status_code, e.response.text
+            )
             logger.warning(
                 f"[BaasService.get_ws_info_by_bot_uuid] "
-                f"HTTP error: {e.response.status_code} - "
-                f"bot_uuid={bot_uuid}, tenant={effective_tenant}, "
+                f"HTTP error: bot_uuid={bot_uuid}, tenant={effective_tenant}, "
                 f"device_affinity={device_affinity}, location={location!r} - "
-                f"{e.response.text}"
+                f"{sanitized}"
             )
             if e.response.status_code >= 500:
                 raise BaasTransientServiceError(
                     f"BaaS API transient error: {e.response.status_code}"
                 ) from e
-            raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
-            )
+            raise BaasServiceError(sanitized)
         except httpx.RequestError as e:
             logger.warning(
                 "[BaasService.get_ws_info_by_bot_uuid] transport failure: "
@@ -2425,11 +2734,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.list_bots] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.list_bots] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(
@@ -2474,11 +2784,13 @@ class BaasService:  # pragma: no cover
                 )
                 return []
             logger.error(
-                "[BaasService.list_bot_publishes] HTTP error: %s - %s",
-                e.response.status_code, e.response.text,
+                "[BaasService.list_bot_publishes] %s",
+                _sanitize_baas_error_text(e.response.status_code, e.response.text),
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         # A list `data` deserializes straight through _get_bots_api's data extract.
         return data if isinstance(data, list) else []
@@ -2636,11 +2948,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.approve_publish] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.approve_publish] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
 
         except Exception as e:
@@ -3026,11 +3339,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_device_by_uuid] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_device_by_uuid] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
 
     def list_devices_by_bot_uuid(
@@ -3084,12 +3398,29 @@ class BaasService:  # pragma: no cover
             return items
 
         except httpx.HTTPStatusError as e:
+            if _is_bot_not_found_response(e.response):
+                # The BaaS structured "bot record is gone" 404 is an expected
+                # business state, not a service fault — mirror the contract
+                # already used by get_ws_info_by_bot_uuid so hot-update
+                # callers can treat it as a non-retryable skip.
+                logger.info(
+                    "[BaasService.list_devices_by_bot_uuid] bot not found "
+                    "(released/expired/unpublished): status=%s bot_uuid=%s "
+                    "tenant=%s",
+                    e.response.status_code,
+                    bot_uuid,
+                    effective_tenant,
+                )
+                raise BaasBotNotFoundError(
+                    f"BaaS bot not found: {bot_uuid}"
+                ) from e
             logger.error(
-                f"[BaasService.list_devices_by_bot_uuid] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.list_devices_by_bot_uuid] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             # Transport-layer errors (httpx.ConnectError/TimeoutException/...) are
@@ -3164,11 +3495,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.restart_devices] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.restart_devices] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except BaasServiceError:
             raise
@@ -3308,7 +3640,7 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.upgrade_bot] HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.upgrade_bot] HTTP error: {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise
         except Exception as e:
@@ -3379,16 +3711,25 @@ class BaasService:  # pragma: no cover
             return True
 
         except Exception as exc:
+            # Keep ERROR for every failure, including HTTP 502
+            # DEVICE_CONNECTION_FAILED: that response also covers network loss
+            # of a live sandbox, so downgrading it would hide real outages.
+            # Never log the raw body or exception text — BaaS error payloads
+            # can echo submitted rule values; only the sanitized structured
+            # error_code is logged.
             logger.error(
                 "baas_outbound_update_failed system=baas operation=update_device_outbound_rule "
                 "paas_device_id=%s mode=%s status_code=%s result_code=%s "
-                "error_type=%s duration_ms=%s",
+                "error_type=%s error_code=%s duration_ms=%s",
                 paas_device_id, mode, status_code, result_code, type(exc).__name__,
+                safe_baas_error_code(exc),
                 int((time.perf_counter() - started) * 1000),
             )
             if isinstance(exc, httpx.HTTPStatusError):
                 raise BaasServiceError(
-                    f"BaaS API error: {exc.response.status_code} - {exc.response.text}"
+                    _sanitize_baas_error_text(
+                        exc.response.status_code, exc.response.text
+                    )
                 ) from exc
             raise
 
@@ -4118,11 +4459,12 @@ class BaasService:  # pragma: no cover
                     f"BaaS HTTP connection resolution unavailable: {e.response.status_code}"
                 ) from e
             logger.error(
-                f"[BaasService.get_http_info] "
-                f"HTTP error: {e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_http_info] {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except httpx.RequestError as e:
             raise BaasTransientServiceError(
@@ -4314,11 +4656,12 @@ class BaasService:  # pragma: no cover
 
         except httpx.HTTPStatusError as e:
             logger.error(
-                f"[BaasService.get_bot_start_progress] HTTP error: "
-                f"{e.response.status_code} - {e.response.text}"
+                f"[BaasService.get_bot_start_progress] HTTP error:  {_sanitize_baas_error_text(e.response.status_code, e.response.text)}"
             )
             raise BaasServiceError(
-                f"BaaS API error: {e.response.status_code} - {e.response.text}"
+                _sanitize_baas_error_text(
+                    e.response.status_code, e.response.text
+                )
             )
         except Exception as e:
             logger.error(

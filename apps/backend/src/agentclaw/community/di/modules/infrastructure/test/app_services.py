@@ -73,6 +73,9 @@ class TestAppServicesModule(Module):
                 access_secret=block["access_secret"],
                 tenant=block.get("tenant", "default"),
                 timeout=int(block.get("timeout", 30)),
+                # Forward the staff-info short timeout too, so the overlay knob
+                # works in the test/singlebox column as it does in production.
+                staff_info_timeout=float(block.get("staff_info_timeout", 5.0)),
                 # Neutral fallback; the aixcore endpoint comes from the dima
                 # block (each deployment overlay sets it) — OSS-0 #3.
                 aixcore_base_url=block.get("aixcore_base_url", ""),

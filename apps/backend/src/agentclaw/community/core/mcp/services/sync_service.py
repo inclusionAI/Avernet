@@ -6,6 +6,8 @@
 """
 from __future__ import annotations
 
+from agentclaw.community.core.skill_center.errors import SkillSetControlPlaneConflictError
+
 import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -23,7 +25,9 @@ from agentclaw.community.core.devices.services.device_context import (
 )
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver, ResolvedBotContext
 from agentclaw.community.core.mcp.services.config_service import MCPConfigService
-from agentclaw.community.core.mcp.services.detail_delivery import deliver_mcp_detail, resolve_detail_bot, resolve_detail_device
+from agentclaw.community.core.mcp.services.detail_delivery import (
+    deliver_mcp_detail, offline_bot_sync_result, offline_sync_error, resolve_detail_bot, resolve_detail_device,
+)
 from agentclaw.community.core.mcp.services.detail_fanout import (
     deliver_mcp_detail_batch,
     fan_out_mcp_details,
@@ -41,6 +45,9 @@ from agentclaw.community.core.mcp.services.passport_scope_sync import (
 )
 from agentclaw.community.core.mcp.services.repositories import BotMCPProvider
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
+from agentclaw.community.core.devices.services.mcp_device_payload import (
+    format_safe_mcp_error_digest,
+)
 from agentclaw.community.core.repository.protocols.bot import UserMCPConfigRepository
 from agentclaw.community.plugin_api.mcp_center import MCPCenterPlugin
 from agentclaw.community.plugin_api.passport import PassportPlugin
@@ -170,6 +177,9 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 engine_type=effective_engine,
                 active_only=active_only,
             )
+        except DeviceOfflineError:
+            # 设备离线是稳态:整批投递被 short-circuit,quiet-failure 收口。
+            return {"success": False, "error": offline_sync_error(bot_id)}
         except RuntimeError as e:
             logger.error("[MCPSyncService] %s", e)
             return {"success": False, "error": str(e)}
@@ -245,19 +255,25 @@ class MCPSyncService(MCPSyncServiceProtocol):
             error = f"bot={_bot} 缺少设备连接信息，无法推送 MCP 配置"
             logger.error("[MCPSyncService] %s", error)
             return {"success": False, "error": error}
+        except DeviceOfflineError:
+            # 设备离线是稳态:quiet-failure 收口,不上抛裸异常。
+            return {"success": False, "error": offline_sync_error(_bot)}
         plugin = self._device_sync_dispatcher_provider().dispatch(ctx)
         effective_engine_type = engine_type or ctx.conn_info.get("engine_type")
 
         # 投递由 per-bot 插件按容器类型自行决定：arca/baas 走单条 /api/mcp 增量，
         # teclaw 重组并投递整份 artifact，local no-op——MCPSyncService 不再分支。
-        sync_success = await self._sync_mcp_detail(
-            plugin=plugin,
-            user_id=user_id,
-            resource_entity_id=resource_owner_id,
-            bot_id=bot_id,
-            mcp_data=mcp_data,
-            engine_type=effective_engine_type,
-        )
+        try:
+            sync_success = await self._sync_mcp_detail(
+                plugin=plugin,
+                user_id=user_id,
+                resource_entity_id=resource_owner_id,
+                bot_id=bot_id,
+                mcp_data=mcp_data,
+                engine_type=effective_engine_type,
+            )
+        except DeviceOfflineError:
+            return {"success": False, "error": offline_sync_error(_bot)}
         if not sync_success:
             error = f"向 bot={_bot} 推送 MCP 配置失败"
             logger.error("[MCPSyncService] %s", error)
@@ -334,6 +350,9 @@ class MCPSyncService(MCPSyncServiceProtocol):
                     error = f"bot={_bot} 缺少设备连接信息，无法推送 MCP 配置"
                     logger.error("[MCPSyncService] %s", error)
                     return failed(error)
+                except DeviceOfflineError:
+                    # 设备离线是稳态:deliveries 未发生,结果可知(不 uncertain)。
+                    return failed(offline_sync_error(_bot))
                 device_sync = self._device_sync_dispatcher_provider().dispatch(ctx)
                 effective_engine_type = effective_engine_type or ctx.conn_info.get(
                     "engine_type"
@@ -345,7 +364,7 @@ class MCPSyncService(MCPSyncServiceProtocol):
                 raise
             logger.warning(
                 "[MCPSyncService] failed to prepare MCP detail batch: bot_id=%s, error=%s",
-                _bot, type(exc).__name__,
+                _bot, format_safe_mcp_error_digest(exc),
             )
             return failed("Bot or device could not be resolved before MCP projection")
 
@@ -645,13 +664,7 @@ class MCPSyncService(MCPSyncServiceProtocol):
                         "error": str(exc),
                     }
                 except DeviceOfflineError as exc:
-                    logger.warning("[MCPSyncService] 跳过 bot=%s: 设备离线", bot_id)
-                    return {
-                        "bot_id": bot_id,
-                        "synced": False,
-                        "reason": "设备离线",
-                        "error": str(exc),
-                    }
+                    return offline_bot_sync_result(bot_id, exc)
                 except Exception as exc:
                     return {"bot_id": bot_id, "synced": False, "error": str(exc)}
                 try:
@@ -729,8 +742,19 @@ class MCPSyncService(MCPSyncServiceProtocol):
                         "synced": sync_success,
                         "error": None if sync_success else "设备同步返回失败",
                     }
+                except SkillSetControlPlaneConflictError as exc:
+                    logger.warning("[MCPSyncService] projection conflict bot_id=%s code=%s", bot_id, exc.detail)
+                    item = {"bot_id": bot_id, "synced": False, "reason": exc.detail}
+                    if exc.conflict_context is not None:
+                        item["conflict_context"] = exc.conflict_context.to_dict()
+                    return item
+                except DeviceOfflineError as exc:
+                    return offline_bot_sync_result(bot_id, exc)
                 except Exception as e:
-                    logger.error("[MCPSyncService] 同步到 bot=%s 异常: %s", bot_id, e)
+                    logger.error(
+                        "[MCPSyncService] 同步到 bot=%s 异常: %s",
+                        bot_id, format_safe_mcp_error_digest(e),
+                    )
                     return {"bot_id": bot_id, "synced": False, "error": str(e)}
 
         sync_results = list(await asyncio.gather(*(_sync_one(bot_id) for bot_id in bot_ids)))

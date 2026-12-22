@@ -9,7 +9,8 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
-from ._ws_failure import WsErrorChunk, WsFrame
+from ._chat_failure import ChatFailure
+from ._ws_failure import WsFrame
 
 
 @dataclass
@@ -30,13 +31,11 @@ class SessionState:
     stream_queue: asyncio.Queue[Any] | None = None
     # 已向当前流暴露、正在等待 Engine 终态事件的 mode-switch interaction。
     pending_mode_transition_ids: set[str] = field(default_factory=set)
-    # error 终态的真实错误（含 errorCode 前缀，如
-    # "SESSION_CWD_CONFLICT - isolated session cwd ..."）。send_message 抛
-    # BotSessionError 时透传给调用方，避免只剩 "error state" 外壳。
-    error_message: str = ""
-    error_code: str | None = None
+    # 统一终态失败模型（error / rate_limit / aborted / disconnect）
+    terminal_failure: ChatFailure | None = None
     ws_ack: WsFrame | None = field(default=None, repr=False)
-    ws_error: WsErrorChunk | None = field(default=None, repr=False)
+    # ACK 到达前先收到的 WS 错误帧；待 ACK 到达后经 event_matches_ack 校验归属再决定是否附加 error_code
+    pending_failure_frame: WsFrame | None = field(default=None, repr=False)
 
     def reset_turn(self, trace_context: Any) -> None:
         self.content = ""
@@ -45,8 +44,7 @@ class SessionState:
         self.last_stream_is_assistant = False
         self.chat_complete.clear()
         self.agent_complete.clear()
-        self.error_message = ""
-        self.error_code = None
+        self.terminal_failure = None
         self.ws_ack = None
-        self.ws_error = None
+        self.pending_failure_frame = None
         self.trace_context = trace_context

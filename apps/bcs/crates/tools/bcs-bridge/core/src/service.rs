@@ -1,8 +1,34 @@
 //! Shared service entrypoint used by the provider binary and the BCS Bridge CLI.
-use std::sync::Arc;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
-use crate::{config::{ConnectionMode, ProviderConfig}, engine::EngineRegistry, plugin, webhook, AppState};
+use crate::{config::{BridgeConfig, ConnectionMode, ProviderConfig}, engine::EngineRegistry, plugin, webhook, AppState};
 use tokio_util::sync::CancellationToken;
+
+/// Context passed to an optional companion inbound service hosted alongside
+/// Provider gateway/plugin loops inside one bridge process.
+pub struct ServiceContext {
+    pub config_path: Option<PathBuf>,
+    pub extensions: BTreeMap<String, toml::Value>,
+    pub providers: Vec<Arc<AppState>>,
+    pub status: crate::status::BridgeStatus,
+}
+
+/// Companion service started and stopped with the bridge lifecycle.
+#[async_trait::async_trait]
+pub trait ExtraService: Send + Sync {
+    /// Validate configuration before acquiring process locks or spawning daemons.
+    fn validate(&self, _config: &BridgeConfig) -> anyhow::Result<()> { Ok(()) }
+
+    /// Prepare resources (bind sockets, open durable stores) before the bridge
+    /// reports ready. Returning `Ok(None)` skips starting this service.
+    async fn prepare(&self, ctx: ServiceContext) -> anyhow::Result<Option<Box<dyn PreparedService>>>;
+}
+
+/// Initialized companion service ready to run until `shutdown` is cancelled.
+#[async_trait::async_trait]
+pub trait PreparedService: Send {
+    async fn run(self: Box<Self>, shutdown: CancellationToken) -> anyhow::Result<()>;
+}
 
 /// Run the configured gateway or plugin service until graceful shutdown.
 /// Every bot's `engine` must be registered in `engines`.
@@ -18,23 +44,37 @@ pub async fn serve_managed(
     shutdown: CancellationToken,
     ready: Option<tokio::sync::oneshot::Sender<()>>,
 ) -> anyhow::Result<()> {
-    serve_bridge_managed(crate::config::BridgeConfig::new(vec![config])?, engines, shutdown, ready,
+    serve_bridge_managed(BridgeConfig::new(vec![config])?, engines, shutdown, ready,
         crate::status::BridgeStatus::default()).await
 }
 
 /// One lifecycle owner, with independent state and failure boundaries per Provider.
 /// Gateway Providers on the same address share a listener, not credentials/state.
 pub async fn serve_bridge_managed(
-    config: crate::config::BridgeConfig,
+    config: BridgeConfig,
     engines: &EngineRegistry,
     shutdown: CancellationToken,
     ready: Option<tokio::sync::oneshot::Sender<()>>,
     status: crate::status::BridgeStatus,
 ) -> anyhow::Result<()> {
-    use std::collections::BTreeMap;
+    serve_bridge_managed_with_services(config, engines, shutdown, ready, status, &[]).await
+}
+
+/// Like [`serve_bridge_managed`], additionally preparing and hosting optional
+/// companion inbound services that share initialized Provider runtimes.
+pub async fn serve_bridge_managed_with_services(
+    config: BridgeConfig,
+    engines: &EngineRegistry,
+    shutdown: CancellationToken,
+    ready: Option<tokio::sync::oneshot::Sender<()>>,
+    status: crate::status::BridgeStatus,
+    extra_services: &[Arc<dyn ExtraService>],
+) -> anyhow::Result<()> {
     use tokio::{net::TcpListener, task::JoinSet};
     // Validate aliases before any DB recovery, engine process or listener starts.
-    let config = crate::config::BridgeConfig::new(config.providers)?;
+    let config_path = config.config_path.clone();
+    let extensions = config.extensions.clone();
+    let config = BridgeConfig::new(config.providers)?;
     let mut listeners = BTreeMap::new();
     let mut failed_listeners = std::collections::BTreeSet::new();
     let mut first_error = None;
@@ -57,6 +97,7 @@ pub async fn serve_bridge_managed(
     }
     let mut gateways: BTreeMap<_, Vec<Arc<AppState>>> = BTreeMap::new();
     let mut plugins = Vec::new();
+    let mut all_states = Vec::new();
     for provider in config.providers {
         let provider_id = provider.provider_id.clone();
         if provider.mode == ConnectionMode::Gateway && provider.listen.is_some_and(|listen| failed_listeners.contains(&listen)) {
@@ -66,6 +107,7 @@ pub async fn serve_bridge_managed(
         match AppState::new(provider, engines) {
             Ok(state) => {
                 let state = Arc::new(state);
+                all_states.push(state.clone());
                 match state.config.mode {
                     ConnectionMode::Plugin => plugins.push(state),
                     ConnectionMode::Gateway => gateways.entry(state.config.listen.expect("validated listener")).or_default().push(state),
@@ -75,6 +117,25 @@ pub async fn serve_bridge_managed(
                 status.provider(&provider_id, "failed");
                 tracing::error!(%provider_id, "Provider initialization failed; other Providers are isolated");
                 if first_error.is_none() { first_error = Some(error); }
+            }
+        }
+    }
+    let mut prepared_extras = Vec::new();
+    if !all_states.is_empty() {
+        for service in extra_services {
+            let ctx = ServiceContext {
+                config_path: config_path.clone(),
+                extensions: extensions.clone(),
+                providers: all_states.clone(),
+                status: status.clone(),
+            };
+            match service.prepare(ctx).await {
+                Ok(Some(prepared)) => prepared_extras.push(prepared),
+                Ok(None) => {}
+                Err(error) => {
+                    for state in &all_states { state.shutdown_engines().await; }
+                    return Err(error);
+                }
             }
         }
     }
@@ -103,6 +164,10 @@ pub async fn serve_bridge_managed(
             }
             result.map_err(Into::into)
         });
+    }
+    for extra in prepared_extras {
+        let stop = stop.clone();
+        tasks.spawn(async move { extra.run(stop).await });
     }
     if tasks.is_empty() { return Err(first_error.unwrap_or_else(|| anyhow::anyhow!("No Provider could initialize"))); }
     if let Some(ready) = ready { let _ = ready.send(()); }

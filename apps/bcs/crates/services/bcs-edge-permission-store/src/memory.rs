@@ -281,7 +281,7 @@ impl MemoryEdgeGrantStore {
         out
     }
 
-    fn upsert_grant_locked(&self, grants: &mut Vec<EdgeGrant>, grant: EdgeGrant) -> u64 {
+    fn upsert_grant_locked(&self, grants: &mut Vec<EdgeGrant>, grant: EdgeGrant, operation: &'static str) -> u64 {
         if let Some(existing) = grants.iter_mut().find(|existing| {
             existing.from_id == grant.from_id
                 && existing.to_id == grant.to_id
@@ -290,14 +290,18 @@ impl MemoryEdgeGrantStore {
                 && existing.grant_ref_id == grant.grant_ref_id
         }) {
             let edge_id = existing.edge_id;
+            let previous = super::edge_status_str(existing.status);
             existing.rules = grant.rules;
             existing.status = grant.status;
             existing.originator_policy_type = grant.originator_policy_type;
             existing.originator_policy_data = grant.originator_policy_data;
+            super::logging::log_edge_change(operation, existing, Some(previous));
             return edge_id;
         }
         let edge_id = next_id(&self.next_edge_id);
-        grants.push(EdgeGrant { edge_id, ..grant });
+        let grant = EdgeGrant { edge_id, ..grant };
+        grants.push(grant.clone());
+        super::logging::log_edge_change(operation, &grant, None);
         edge_id
     }
 }
@@ -382,7 +386,7 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
 
     async fn insert_grant(&self, grant: EdgeGrant) -> ServiceResult<u64> {
         let mut grants = self.grants.write().await;
-        Ok(self.upsert_grant_locked(&mut grants, grant))
+        Ok(self.upsert_grant_locked(&mut grants, grant, "insert_grant"))
     }
 
     async fn revoke_grant(&self, edge_id: u64, env: &str) -> ServiceResult<()> {
@@ -391,7 +395,9 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
             .iter_mut()
             .find(|grant| grant.edge_id == edge_id && grant.env == env)
         {
+            let previous = super::edge_status_str(grant.status);
             grant.status = EdgeStatus::Revoked;
+            super::logging::log_edge_change("revoke_grant", grant, Some(previous));
         }
         Ok(())
     }
@@ -423,6 +429,7 @@ impl EdgeGrantRepoPort for MemoryEdgeGrantStore {
         let revoked = candidates.iter().map(|index| grants[*index].edge_id).collect();
         for index in candidates {
             grants[index].status = EdgeStatus::Revoked;
+            super::logging::log_edge_change("revoke_friend_relation", &grants[index], Some("approved"));
         }
         Ok(revoked)
     }
@@ -554,7 +561,7 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
                 ServiceError::InternalError("memory Connect creation is not bound to edge grants".into())
             })?;
             let mut grants = edge_grants.grants.write().await;
-            approval_edges.into_iter().map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge)).collect()
+            approval_edges.into_iter().map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge, "create_connect_requests")).collect()
         } else {
             Vec::new()
         };
@@ -621,7 +628,7 @@ impl PermissionRequestRepoPort for MemoryPermissionRequestStore {
             })?;
             let mut grants = edge_grants.grants.write().await;
             command.approval_edges.into_iter()
-                .map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge))
+                .map(|edge| edge_grants.upsert_grant_locked(&mut grants, edge, "decide_connect"))
                 .collect::<Vec<_>>()
         } else {
             Vec::new()

@@ -16,6 +16,11 @@ use subtle::ConstantTimeEq;
 use url::Url;
 
 use crate::sse::{SseEvent, sse_events};
+use crate::{GatewayEvent, GatewayObserver};
+
+fn observe_error(observer: &GatewayObserver, error: &reqwest::Error) {
+    observer.emit(GatewayEvent::ForwardError { timeout: error.is_timeout() });
+}
 
 /// Configuration for the authenticated single hop between Gateway instances.
 ///
@@ -192,14 +197,18 @@ impl CellForwarder {
         body: Bytes,
         streaming: bool,
         relay: Option<(HeaderName, HeaderValue)>,
+        observer: GatewayObserver,
     ) -> Result<Response> {
         let mut url = remote.origin.clone();
         url.set_path(uri.path());
         url.set_query(uri.query());
-        let upstream = self.send(url, method, headers, body, streaming, relay).await?;
+        let upstream = self.send(url, method, headers, body, streaming, relay, &observer).await?;
         let status = upstream.status();
         let headers = self.inner.response_headers(upstream.headers());
-        let mut response = Response::new(Body::from_stream(upstream.bytes_stream()));
+        let chunks = upstream.bytes_stream().map(move |chunk| {
+            chunk.inspect_err(|error| observe_error(&observer, error))
+        });
+        let mut response = Response::new(Body::from_stream(chunks));
         *response.status_mut() = status;
         *response.headers_mut() = headers;
         Ok(response)
@@ -209,6 +218,15 @@ impl CellForwarder {
     /// an inbound adapter that is not HTTP. The remote Gateway sees one
     /// authenticated peer hop and never forwards it again.
     pub async fn forward_a2a(&self, remote: &RemoteCell, call: ForwardA2a) -> Result<ForwardedA2a> {
+        self.forward_a2a_observed(remote, call, GatewayObserver::default()).await
+    }
+
+    pub async fn forward_a2a_observed(
+        &self,
+        remote: &RemoteCell,
+        call: ForwardA2a,
+        observer: GatewayObserver,
+    ) -> Result<ForwardedA2a> {
         ensure!(
             !call.agent.is_empty() && !call.agent.contains('/'),
             "invalid direct-agent target"
@@ -224,7 +242,7 @@ impl CellForwarder {
             .entry(header::CONTENT_TYPE)
             .or_insert(HeaderValue::from_static("application/json"));
         let upstream = self
-            .send(url, Method::POST, &headers, call.body, call.streaming, call.relay)
+            .send(url, Method::POST, &headers, call.body, call.streaming, call.relay, &observer)
             .await?;
         let status = upstream.status();
         let headers = self.inner.response_headers(upstream.headers());
@@ -233,13 +251,18 @@ impl CellForwarder {
             .and_then(|value| value.to_str().ok())
             .is_some_and(|value| value.starts_with("text/event-stream"));
         if event_stream {
-            let chunks = upstream.bytes_stream().map(|chunk| chunk.context("forwarded stream failed"));
+            let chunks = upstream.bytes_stream().map(move |chunk| {
+                chunk.inspect_err(|error| observe_error(&observer, error)).context("forwarded stream failed")
+            });
             return Ok(ForwardedA2a::Events { status, headers, events: sse_events(chunks) });
         }
-        let body = upstream.bytes().await.context("forwarded response failed")?;
+        let body = upstream.bytes().await
+            .inspect_err(|error| observe_error(&observer, error))
+            .context("forwarded response failed")?;
         Ok(ForwardedA2a::Json { status, headers, body })
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn send(
         &self,
         url: Url,
@@ -248,6 +271,7 @@ impl CellForwarder {
         body: Bytes,
         streaming: bool,
         relay: Option<(HeaderName, HeaderValue)>,
+        observer: &GatewayObserver,
     ) -> Result<reqwest::Response> {
         let forwarder = &self.inner;
         let mut headers = forwarder.request_headers(headers);
@@ -270,7 +294,10 @@ impl CellForwarder {
             // Include the remote admission wait and ordinary blocking RPC.
             request = request.timeout(Duration::from_secs(75));
         }
-        Ok(request.send().await?)
+        observer.emit(GatewayEvent::ForwardStarted);
+        let response = request.send().await.inspect_err(|error| observe_error(observer, error))?;
+        observer.emit(GatewayEvent::ForwardHeaders(response.status()));
+        Ok(response)
     }
 }
 

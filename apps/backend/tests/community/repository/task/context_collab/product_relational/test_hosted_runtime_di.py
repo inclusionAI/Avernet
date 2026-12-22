@@ -22,7 +22,11 @@ from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs 
     PrincipalRef,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
+    AdjustTypeEnum,
     StatusEnum,
+)
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
     AdaptiveStageImprovementStrategy,
@@ -30,7 +34,9 @@ from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capa
     OpenApiProgressEvidence,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
+    Adjustment,
     CompiledStage,
+    RolloutInteractionPort,
     SessionRoute,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
@@ -753,6 +759,74 @@ async def test_unauthorized_planner_shutdown_writes_no_receipt_or_successor(
     assert len(repaired) == 2
     assert bot.get_run.await_count == 2
     assert bot.send_message.await_count - len(bot.planning_requests) == 2
+
+
+@pytest.mark.asyncio
+async def test_request_shutdown_commits_stop_before_one_best_effort_notification(
+    business, replanning_configs
+):
+    from sqlalchemy import text as sql
+    from sqlalchemy.exc import IntegrityError
+
+    class RecordingInteraction:
+        def __init__(self):
+            self.calls = []
+
+        async def propose(self, snapshot, content, context):
+            self.calls.append((snapshot, content, context))
+            assert (await service.query_collet_rollout(snapshot.collet.id)).stopped
+            return Adjustment(AdjustTypeEnum.DO_NOTHING, "ignored")
+
+    interaction = RecordingInteraction()
+    bot = FakeBot("z_design", ("z_design", "a_build"))
+    injector = Injector([ProductProfileRuntimeModule()], auto_bind=False)
+    for contract, provider in (
+        (BotRepository, LiveBots()),
+        (TaskConfigRepositoryProtocol, replanning_configs),
+        (OpenApiBotDeliveryPort, bot),
+        (NotifyMessagesProvider, FakeSender()),
+        (DatabasePlugin, business.db),
+        (RolloutInteractionPort, interaction),
+    ):
+        injector.binder.bind(contract, to=provider)
+    service = injector.get(ProductProfileServiceProtocol)
+    with actor_context_scope(business.owner):
+        profile = await service.create_product_profile("request-stop", business.stages)
+        collet = await service.create_product_collet(profile.id, "build a feature")
+
+    with business.db.orm_session() as session:
+        session.execute(
+            sql("""CREATE TRIGGER reject_requested_stop BEFORE INSERT ON ac_context_collab_event
+            WHEN NEW.event_kind = 'product_runtime.stopped'
+            BEGIN SELECT RAISE(ABORT, 'requested stop write failed'); END""")
+        )
+    with actor_context_scope(business.owner):
+        with pytest.raises(IntegrityError, match="requested stop write failed"):
+            await service.request_shutdown(collet.id, "todo_cancel:todo_1:v1")
+        assert not (await service.query_collet_rollout(collet.id)).stopped
+    assert interaction.calls == []
+
+    with business.db.orm_session() as session:
+        session.execute(sql("DROP TRIGGER reject_requested_stop"))
+    with actor_context_scope(business.owner):
+        result = await service.request_shutdown(collet.id, "todo_cancel:todo_1:v1")
+        replay = await service.request_shutdown(collet.id, "todo_cancel:todo_1:v1")
+
+    assert result.stopped and replay.stopped
+    with actor_context_scope(business.owner):
+        stopped = await service.query_collet_rollout(collet.id)
+        assert stopped.stopped
+        assert stopped[0].status is StatusEnum.RUN_FAILED
+        assert stopped[0].stages[0].status is StatusEnum.RUNNING
+    with business.db.orm_session() as session:
+        assert session.get(ColletRow, collet.id).status == StatusEnum.RUN_FAILED.value
+        assert (
+            session.get(ColletRolloutRow, stopped.current_rollout_id).status
+            == StatusEnum.RUN_FAILED.value
+        )
+    assert len(interaction.calls) == 1
+    assert interaction.calls[0][0].stopped is False
+    assert interaction.calls[0][1] == EXPLICIT_STOP_COMMAND
 
 
 @pytest.mark.asyncio

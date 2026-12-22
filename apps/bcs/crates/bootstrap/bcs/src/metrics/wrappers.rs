@@ -197,6 +197,12 @@ impl InstrumentedA2aChatRunService {
 #[cfg(feature = "prometheus-metrics")]
 #[async_trait::async_trait]
 impl A2aChatRunService for InstrumentedA2aChatRunService {
+    async fn start_bot_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        let result = self.inner.start_bot_chat(cmd).await;
+        self.record(result.is_ok());
+        result
+    }
+
     async fn start_async_chat(
         &self,
         cmd: AsyncA2aChatCommand,

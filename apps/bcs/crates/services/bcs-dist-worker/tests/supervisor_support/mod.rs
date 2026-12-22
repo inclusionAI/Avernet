@@ -7,7 +7,7 @@
 pub mod slow_documents;
 use crate::processor_support::{self, FinishingRunner, Fixture};
 use async_trait::async_trait;
-use bcs_dist_encoding::digest_json;
+use bcs_dist_encoding::{checkpoint_digest, effect_digest};
 use bcs_dist_model::*;
 use bcs_dist_worker::supervisor::*;
 use bcs_service_api::port::repo::distributed::{
@@ -228,6 +228,7 @@ impl Harness {
             panic!("acquired")
         };
         let spec = DispatchSpec {
+            hop: HopMetadata::new(1200, Some("trace-a".into())),
             schema_version: 1,
             sid: processor_support::spec().sid,
             tid: tid.clone(),
@@ -248,7 +249,7 @@ impl Harness {
                 commit: sequence,
                 index: NonZeroU32::MIN,
             },
-            content_digest: digest_json(&serde_json::to_value(&kind).unwrap()),
+            content_digest: effect_digest(serde_json::to_value(&kind).unwrap()),
             kind,
         };
         let mut checkpoint = current.envelope.checkpoint;
@@ -260,7 +261,7 @@ impl Harness {
             content_digest: Digest(String::new()),
             effects: vec![effect.clone()],
         });
-        let digest = digest_json(&serde_json::to_value(&checkpoint).unwrap());
+        let digest = checkpoint_digest(serde_json::to_value(&checkpoint).unwrap());
         checkpoint.outbox.as_mut().unwrap().content_digest = digest.clone();
         let CommitOutcome::Committed(receipt) = f
             .coordination
@@ -459,7 +460,7 @@ impl Harness {
                 commit: sequence,
                 index: NonZeroU32::MIN,
             },
-            content_digest: digest_json(&serde_json::to_value(&kind).unwrap()),
+            content_digest: effect_digest(serde_json::to_value(&kind).unwrap()),
             kind,
         };
         let commit_id = CommitId(format!("create-{suffix}"));
@@ -473,7 +474,7 @@ impl Harness {
             content_digest: digest.clone(),
             effects: vec![effect.clone()],
         });
-        let digest = digest_json(&serde_json::to_value(&checkpoint).unwrap());
+        let digest = checkpoint_digest(serde_json::to_value(&checkpoint).unwrap());
         checkpoint.outbox.as_mut().unwrap().content_digest = digest.clone();
         let CommitOutcome::Committed(receipt) = self
             .f
@@ -548,7 +549,7 @@ impl Harness {
                 commit: sequence,
                 index: NonZeroU32::MIN,
             },
-            content_digest: digest_json(&serde_json::to_value(&kind).unwrap()),
+            content_digest: effect_digest(serde_json::to_value(&kind).unwrap()),
             kind,
         };
         let commit_id = CommitId("cancel".into());
@@ -561,7 +562,7 @@ impl Harness {
             content_digest: Digest(String::new()),
             effects: vec![effect.clone()],
         });
-        let digest = digest_json(&serde_json::to_value(&checkpoint).unwrap());
+        let digest = checkpoint_digest(serde_json::to_value(&checkpoint).unwrap());
         checkpoint.outbox.as_mut().unwrap().content_digest = digest.clone();
         let CommitOutcome::Committed(receipt) = self
             .f

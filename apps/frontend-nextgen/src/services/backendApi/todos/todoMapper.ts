@@ -159,6 +159,7 @@ export function mapBotTeamNodeDto(dto: BotTeamNodeDto): BotTeamNode {
     approvalRequired: Boolean(dto.approval_required),
     completionGate,
     gateFailureAction,
+    stageInstruction: stringValue(dto.stage_instruction),
   };
 }
 
@@ -430,6 +431,7 @@ function mapTodoProgressStageDto(dto: Record<string, unknown>): TodoStageProgres
     updatedAt: optionalString(dto.updated_at),
     stageRolloutId: optionalNumber(dto.stage_rollout_id),
     sessionId: optionalString(dto.session_id),
+    sessionAssigneeId: optionalString(dto.session_assignee_id),
     reviewRequired: Boolean(dto.review_required),
     reviewStageInstanceId: optionalString(dto.review_stage_instance_id),
   };

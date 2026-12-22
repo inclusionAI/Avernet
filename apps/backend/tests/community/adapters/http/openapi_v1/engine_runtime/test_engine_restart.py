@@ -40,12 +40,12 @@ def test_restart_sends_the_body_the_engine_adapter_requires(client, relay):
     # The device endpoint is typed ``engine_restart(request:
     # EngineRestartRequest)`` — FastAPI answers 422 to a bodyless POST however
     # optional the model's fields are, and the relay flattens that 422 into a
-    # public 502. The forward must always carry the JSON envelope, force off.
+    # public 502. The forward must always carry the JSON envelope with force on.
     relay.results = [EngineResult(data={"status": "restarting"})]
 
     ok(client.post(_restart()))
 
-    assert relay.calls[0]["body"] == {"force": False}
+    assert relay.calls[0]["body"] == {"force": True}
 
 
 def test_restart_status_falls_back_to_empty_when_engine_omits_it(client, relay):
@@ -71,3 +71,49 @@ def test_restart_does_not_publish_a_made_up_legacy_address():
 
     assert "/openapi/v1/bots/{bot_id}/engine/restart" in paths
     assert "/openapi/v1/bots/engine/{bot_id}/restart" not in paths
+
+
+@pytest.mark.parametrize("body", [{}, {"force": False}, {"force": True}])
+def test_restart_always_forwards_force_true(client, relay, body):
+    ok(client.post(_restart(), json=body))
+    assert relay.calls[0]["body"] == {"force": True}
+
+
+def test_restart_schema_keeps_the_request_body_optional():
+    from tests.community.adapters.http.openapi_v1.conftest import public_document
+
+    schema = public_document()
+    operation = schema["paths"][_restart("{bot_id}")]["post"]
+    assert not operation["requestBody"].get("required", False)
+    force = schema["components"]["schemas"]["EngineRestartRequest"]["properties"]["force"]
+    assert force["type"] == "boolean"
+    assert force["default"] is True
+
+
+@pytest.mark.parametrize("failure,status", [
+    ("conflict", 409), ("upstream", 502), ("timeout", 504), ("connection", 502),
+])
+def test_restart_transport_failure_http_mapping(client, relay, monkeypatch, failure, status):
+    from agentclaw.community.plugin_api.device_adapter_transport import (
+        DeviceAdapterHTTPStatusError, DeviceAdapterTimeoutError,
+    )
+    from tests.community.core.engine_runtime.test_relay import _Transport, _relay
+
+    transport = _Transport(raises={
+        "conflict": DeviceAdapterHTTPStatusError(409, "internal connection detail"),
+        "upstream": DeviceAdapterHTTPStatusError(500, "internal failure detail"),
+        "timeout": DeviceAdapterTimeoutError("internal deadline detail"),
+        "connection": ValueError("internal connection failure detail"),
+    }[failure])
+    # Keep the authorization harness; bind its public call to the real relay so
+    # the injected transport failure crosses both production translation layers.
+    monkeypatch.setattr(relay, "call", _relay(transport=transport).call)
+    response = client.post(_restart())
+    fails(response, status)
+    assert transport.calls == [("POST", "/api/engine/restart")]
+    assert "internal" not in response.text
+
+
+def test_restart_wait_budget_covers_synchronous_process_restart(client, relay):
+    ok(client.post(_restart(), json={"force": True}))
+    assert relay.calls[0]["timeout"] == 180.0

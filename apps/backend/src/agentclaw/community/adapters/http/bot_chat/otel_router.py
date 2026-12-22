@@ -6,9 +6,11 @@ import os
 from hashlib import sha256
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from agentclaw.community.core.bot_chat.log_database import log_request
 from agentclaw.community.core.repository.protocols.chat import BotChatDbRepositoryProtocol
 from agentclaw.community.core.bot_chat.schemas import ApiResponse
 from agentclaw.community.di import Injected
@@ -18,7 +20,7 @@ logger = get_logger()
 # SOFAPy derives backend-agent-logs.log/error/fatal files from this logger name.
 agent_log_logger = get_logger("backend-agent-logs")
 
-router = APIRouter(prefix="/api/bot-chat/otel", tags=["bot-chat"])
+router = APIRouter(prefix="/api/bot-chat/otel", tags=["bot-chat"], dependencies=[Depends(log_request)])
 
 
 def _write_agent_log(level: int, message: str, **fields: Any) -> None:
@@ -345,12 +347,70 @@ def _iter_resource_spans(payload: dict[str, Any]):
                 yield span, resource_attrs
 
 
+# Programming-contract bugs must fail loudly rather than be folded into the
+# per-item rejection accounting below. Persistence-layer and data-triggered
+# failures (DBAPI/sqlalchemy error families, driver stack, decode errors …)
+# are runtime-backend dependent, so the isolation boundary is "everything
+# that is not a contract bug".
+_CONTRACT_ERRORS = (TypeError, AttributeError, KeyError, ValueError)
+
+
+def _is_contract_error(error: BaseException) -> bool:
+    """Whether an error is a caller's programming bug that must propagate.
+
+    Unicode errors are content-triggered (observed in production on this
+    route as unhandled ``UnicodeDecodeError``), so they belong to the
+    isolated persistence family even though ``UnicodeError`` subclasses
+    ``ValueError``.
+    """
+    if isinstance(error, UnicodeError):
+        return False
+    return isinstance(error, _CONTRACT_ERRORS)
+
+
+def _rejection_error(rejected_types: dict[str, int], rejected_count: int, attempted: int) -> str:
+    """Summarize rejected writes by error class — never by payload content."""
+    summary = ", ".join(f"{name} x{count}" for name, count in sorted(rejected_types.items()))
+    return f"{rejected_count} of {attempted} items rejected ({summary})"
+
+
+def _record_rejection(
+    rejected_types: dict[str, int],
+    error: BaseException,
+    *,
+    item_id: Any,
+    trace_id: Any,
+    digest: Any,
+) -> None:
+    """Log one rejected write with its stack, item ids and digest — no payload text.
+
+    Must be called from inside the matching ``except`` block so
+    ``logger.exception`` captures the active traceback.
+    """
+    error_type = type(error).__name__
+    rejected_types[error_type] = rejected_types.get(error_type, 0) + 1
+    logger.exception(
+        "otlp persist rejected: error_type=%s item_id=%s trace_id=%s payload_digest=%s",
+        error_type,
+        item_id,
+        trace_id,
+        digest,
+    )
+
+
 @router.post("/traces", response_model=ApiResponse[OtlpIngestResult])
 async def ingest_otlp_traces(
     payload: dict[str, Any] = Body(...),
     repo: BotChatDbRepositoryProtocol = Injected(BotChatDbRepositoryProtocol),
 ):
-    """Receive OTLP JSON traces and persist them into OCB log tables."""
+    """Receive OTLP JSON traces and persist them into OCB log tables.
+
+    Every span/trace write is isolated: a persistence failure marks that item
+    rejected (structured agent-log record + stack-carrying error log), lets the
+    remaining items persist, and surfaces an explicit failure envelope instead of
+    an unhandled exception. ``trace_count``/``observation_count`` count only the
+    items actually persisted.
+    """
     spans = list(_iter_resource_spans(payload))
     if not spans:
         _write_otlp_request_log(payload=payload, status="rejected", error="no_spans")
@@ -358,6 +418,9 @@ async def ingest_otlp_traces(
 
     trace_count = 0
     observation_count = 0
+    attempted = 0
+    rejected_count = 0
+    rejected_types: dict[str, int] = {}
     roots: dict[str, tuple[dict[str, Any], dict[str, Any]]] = {}
     trace_ids: set[str] = set()
 
@@ -368,9 +431,23 @@ async def ingest_otlp_traces(
             or not observation.get("observation_id")
         ):
             continue
-        trace_ids.add(str(observation.get("trace_id")))
-        repo.upsert_ocb_observation(observation)
-        observation_count += 1
+        attempted += 1
+        try:
+            repo.upsert_ocb_observation(observation)
+        except Exception as error:
+            if _is_contract_error(error):
+                raise
+            rejected_count += 1
+            _record_rejection(
+                rejected_types,
+                error,
+                item_id=observation.get("observation_id"),
+                trace_id=observation.get("trace_id"),
+                digest=observation.get("payload_digest"),
+            )
+        else:
+            observation_count += 1
+            trace_ids.add(str(observation.get("trace_id")))
 
         attrs = {**resource_attrs, **_attrs_to_dict(span.get("attributes"))}
         trace_id = span.get("traceId")
@@ -379,21 +456,63 @@ async def ingest_otlp_traces(
 
     for span, resource_attrs in roots.values():
         trace = _trace_from_root(span, resource_attrs)
-        if trace.get("trace_id"):
+        if not trace.get("trace_id"):
+            continue
+        attempted += 1
+        try:
             repo.upsert_ocb_trace(trace, _source((trace.get("metadata") or {}).get("attributes") or {}))
-            trace_count += 1
+        except Exception as error:
+            if _is_contract_error(error):
+                raise
+            rejected_count += 1
+            _record_rejection(
+                rejected_types,
+                error,
+                item_id=trace.get("trace_id"),
+                trace_id=trace.get("trace_id"),
+                digest=trace.get("payload_digest"),
+            )
+            continue
+        trace_count += 1
+        trace_ids.add(str(trace.get("trace_id")))
+
+    persisted = trace_count + observation_count
+    status = "success"
+    error: str | None = None
+    if rejected_count:
+        status = "partial_write" if persisted else "write_failed"
+        error = _rejection_error(rejected_types, rejected_count, attempted)
 
     logger.info("OTLP traces ingested: traces=%s observations=%s", trace_count, observation_count)
     _write_otlp_request_log(
         payload=payload,
-        status="success",
+        status=status,
         trace_count=trace_count,
         observation_count=observation_count,
         trace_ids=sorted(trace_ids),
+        error=error,
     )
-    return ApiResponse(
-        success=True,
-        message="ok",
-        error_code=200,
-        data=OtlpIngestResult(trace_count=trace_count, observation_count=observation_count),
+
+    if not rejected_count:
+        return ApiResponse(
+            success=True,
+            message="ok",
+            error_code=200,
+            data=OtlpIngestResult(trace_count=trace_count, observation_count=observation_count),
+        )
+    if persisted:
+        return ApiResponse(
+            success=False,
+            message=f"otlp ingest rejected {rejected_count} of {attempted} items",
+            error_code=5999,
+            data=OtlpIngestResult(trace_count=trace_count, observation_count=observation_count),
+        )
+    return JSONResponse(
+        status_code=500,
+        content=ApiResponse(
+            success=False,
+            message=f"otlp ingest rejected {rejected_count} of {attempted} items",
+            error_code=5999,
+            data=OtlpIngestResult(trace_count=0, observation_count=0),
+        ).model_dump(),
     )

@@ -98,6 +98,7 @@ impl DistRunnerCoreService for Runner {
                             source: CorrelationKey("answer".into()),
                             artifact_id: ArtifactId("answer".into()),
                             class: OutputClass::Output,
+                            completion: ArtifactCompletion::Completed,
                             update: if mode == "append" {
                                 ArtifactUpdate::AppendText { delta: payload }
                             } else {
@@ -169,6 +170,7 @@ fn show(tid: &Tid, delta: Payload) -> ActionIntent {
         source: CorrelationKey("answer".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::InProgress,
         update: ArtifactUpdate::AppendText { delta },
     }
 }
@@ -178,7 +180,7 @@ pub fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: Default::default(),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: Default::default(),
@@ -197,6 +199,8 @@ pub fn scope() -> TaskScope {
 }
 pub fn specification(sid: Sid) -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned, external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid,
         shard: ShardId(1),

@@ -4,8 +4,9 @@
 //! `bcn:v1:c01:main:s0042:inbox:s0042.7f3a9c`. Cross-shard keys:
 //! `bcn:v1:cmd:<cluster>:<namespace>:<pool>:p<n>`,
 //! `bcn:v1:<cluster>:<namespace>:<pool>:p<partition>:<owner|held>`,
-//! `bcn:v1:hb:<cluster>:<namespace>:<a|b>:<node>:<incarnation>`,
 //! `bcn:v1:<cluster>:<namespace>:member(s):…`.
+//! The external session directory uses `bcn:v1:directory:<namespace>:external-session:<digest>`
+//! across Cells.
 //!
 //! There is no hash tag (`{…}`) anywhere: a brace in a name would create one, so
 //! every segment rejects `{` and `}`.
@@ -15,13 +16,6 @@ use bcs_service_api::port::repo::distributed::common::StoreError;
 
 const PREFIX: &str = "bcn:v1";
 const MAX_SEGMENT_BYTES: usize = 256;
-
-/// Copy of a heartbeat; the two copies are judged together (decision 15).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeartbeatCopy {
-    A,
-    B,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KeyLayout {
@@ -136,13 +130,6 @@ impl KeyLayout {
     pub fn disp(&self, did: &Did) -> Result<String, StoreError> {
         self.by_prefixed_id("disp", &did.0)
     }
-    /// `admit` lives in the shard of the session the input was admitted to.
-    pub fn admit(&self, sid: &Sid, input_id: &InputId) -> Result<String, StoreError> {
-        let shard = Self::shard_of(sid)?;
-        segment(&input_id.0)?;
-        Ok(format!("{}:admit:{}", self.shard_prefix(shard), input_id.0))
-    }
-
     /// Command-stream partition: `bcn:v1:cmd:c01:main:a2a:p0`.
     pub fn command(&self, pool: &PoolId, partition: u32) -> Result<String, StoreError> {
         segment(&pool.0)?;
@@ -181,22 +168,6 @@ impl KeyLayout {
         let (node, inc) = instance_segments(instance)?;
         Ok(format!("{node}:{inc}"))
     }
-    /// `bcn:v1:hb:c01:main:a:worker-07:1794370900`.
-    pub fn heartbeat(
-        &self,
-        copy: HeartbeatCopy,
-        instance: &Instance,
-    ) -> Result<String, StoreError> {
-        let (node, inc) = instance_segments(instance)?;
-        let copy = match copy {
-            HeartbeatCopy::A => "a",
-            HeartbeatCopy::B => "b",
-        };
-        Ok(format!(
-            "{PREFIX}:hb:{}:{}:{copy}:{node}:{inc}",
-            self.cluster, self.namespace
-        ))
-    }
     /// `bcn:v1:c01:main:member:worker:worker-07:1794370900`.
     pub fn member(&self, role: &str, instance: &Instance) -> Result<String, StoreError> {
         segment(role)?;
@@ -225,22 +196,33 @@ impl KeyLayout {
         format!("{}:cell-gen", self.namespace_identity())
     }
 
-    /// Stable task listing, ordered lexicographically by immutable tid.
-    pub fn tasks(&self, scope: &bcs_dist_model::TaskScope) -> Result<String, StoreError> {
+    /// All Cells in one namespace use the same binding. Validate the admission
+    /// scope but keep it in the value so a different caller cannot claim a fork.
+    pub(crate) fn external_session(
+        &self,
+        scope: &bcs_dist_model::TaskScope,
+        target: &bcs_dist_model::SessionTarget,
+        external_context_id: &str,
+    ) -> Result<String, StoreError> {
         segment(&scope.tenant.0)?;
         segment(&scope.principal.0)?;
+        if target.id().is_empty() || !bcs_dist_model::valid_context_id(external_context_id) {
+            return Err(invalid("external_session_identity"));
+        }
+        let kind = match target {
+            bcs_dist_model::SessionTarget::DirectAgent { .. } => "direct_agent",
+            bcs_dist_model::SessionTarget::Group { .. } => "group",
+        };
         let digest = crate::identity::digest_fields(&[
-            scope.tenant.0.as_bytes(),
-            scope.principal.0.as_bytes(),
+            kind.as_bytes(),
+            target.id().as_bytes(),
+            external_context_id.as_bytes(),
         ]);
         Ok(format!(
-            "{}:tasks:{}",
+            "{}:external-session:{}",
             self.namespace_identity(),
             crate::identity::hex_of(&digest)
         ))
-    }
-    pub fn session_tasks(&self, sid: &Sid) -> Result<String, StoreError> {
-        self.by_session("tasks", sid)
     }
 
     pub fn task_retention(&self, tid: &Tid) -> Result<String, StoreError> {
@@ -284,35 +266,6 @@ impl KeyLayout {
             id.0.as_bytes(),
         ]);
         Ok(format!("{}:admission:{}", self.namespace_identity(), crate::identity::hex_of(&digest)))
-    }
-
-    /// Retained for source compatibility with old tests and migration tools.
-    /// Production admission no longer creates or reads this shard-wide key.
-    #[deprecated(note = "the MVP admission layout has no journal root")]
-    pub fn admission_root(&self, shard: ShardId) -> String {
-        format!("{}:admission-root", self.shard_prefix(shard))
-    }
-    /// Retained for source compatibility with old migration tooling only.
-    #[deprecated(note = "the MVP admission layout has no intent records")]
-    pub fn admission_intent(&self, shard: ShardId, sequence: u64) -> String {
-        format!("{}:admission-intent:{sequence}", self.shard_prefix(shard))
-    }
-    pub fn admission_scan(&self, shard: ShardId, kind: &str) -> Result<String, StoreError> {
-        segment(kind)?;
-        Ok(format!(
-            "{}:admission-scan:{kind}",
-            self.shard_prefix(shard)
-        ))
-    }
-    /// Legacy spelling retained for source compatibility; it resolves to the
-    /// single admission document key and does not create a canonical record.
-    #[deprecated(note = "use admission(scope, input_id)")]
-    pub fn canonical_admission(
-        &self,
-        scope: &bcs_dist_model::TaskScope,
-        id: &InputId,
-    ) -> Result<String, StoreError> {
-        self.admission(scope, id)
     }
 
     fn shard_prefix(&self, shard: ShardId) -> String {

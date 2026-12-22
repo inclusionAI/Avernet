@@ -1,11 +1,10 @@
-"""Private provenance for WS failures, separate from public error text/frames."""
+"""WS frame provenance and ACK/runId/sessionKey ownership validation."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from typing import Any
 
-from secbaas.community.api.sse import StreamChunk
+from ._chat_failure import nonblank_error_code
 
 
 class WsFrame(dict[str, Any]):
@@ -29,12 +28,35 @@ def ack_error_code(ack: dict[str, Any]) -> str | None:
     error = ack.get("error")
     if not isinstance(error, dict):
         return None
-    return _nonblank_string(error.get("code"))
+    return nonblank_error_code(error.get("code"))
+
+
+def _session_key_matches_strict(
+    event_key: object,
+    session_key: str,
+    canonical_key: str | None = None,
+) -> bool:
+    # OpenClaw can emit the agent:main: form even without an ACK alias.
+    # Do not reuse the legacy arbitrary substring match for code attribution.
+    if not isinstance(event_key, str):
+        return False
+    if canonical_key is not None and event_key == canonical_key:
+        return True
+    return event_key.removeprefix("agent:main:") == session_key.removeprefix(
+        "agent:main:"
+    )
 
 
 def event_matches_ack(event: WsFrame, ack: WsFrame | None, session_key: str) -> bool:
-    # COSEC: a legacy fuzzy session match is not proof of run ownership. The
-    # correlated ACK and terminal must name the same attempt on the same socket.
+    """Return True if a WS error event is proven to belong to this attempt's ACK.
+
+    COSEC: a legacy fuzzy substring session match is never proof of ownership.
+    Supports both engine ACK contracts on the same WebSocket connection:
+    1. OpenClaw ACK (``status == "started"``): requires matching nonblank
+       ``runId`` plus strict/canonical ``sessionKey`` match.
+    2. TeClaw ACK (``accepted is True`` without ``status``): requires same
+       connection, non-inject event, and strict/canonical ``sessionKey`` match.
+    """
     if (
         ack is None
         or ack.connection is not event.connection
@@ -44,47 +66,29 @@ def event_matches_ack(event: WsFrame, ack: WsFrame | None, session_key: str) -> 
     payload = ack.get("payload")
     if not isinstance(payload, dict) or payload.get("cached") is True:
         return False
-    if payload.get("status") != "started":
-        return False
-    run_id = _nonblank_string(payload.get("runId"))
+    event_run_id = event.get("runId", event.get("run_id"))
     if (
-        run_id is None
-        or run_id.startswith("inject-")
-        or run_id != event.get("runId", event.get("run_id"))
-        or event.get("stopReason") == "inject"
-    ):
+        isinstance(event_run_id, str) and event_run_id.startswith("inject-")
+    ) or event.get("stopReason") == "inject":
         return False
-    canonical_key = _nonblank_string(payload.get("sessionKey"))
-    event_key = event.get("sessionKey")
-    # OpenClaw can emit the agent:main: form even without an ACK alias.
-    # Do not reuse the legacy arbitrary substring match for code attribution.
-    if not isinstance(event_key, str):
-        return False
-    if event_key == canonical_key:
-        return True
-    return event_key.removeprefix("agent:main:") == session_key.removeprefix(
-        "agent:main:"
-    )
+
+    canonical_key = nonblank_error_code(payload.get("sessionKey"))
+    status = payload.get("status")
+    if status == "started":
+        run_id = nonblank_error_code(payload.get("runId"))
+        if run_id is None or run_id.startswith("inject-") or run_id != event_run_id:
+            return False
+        return _session_key_matches_strict(
+            event.get("sessionKey"), session_key, canonical_key
+        )
+
+    if status is None and payload.get("accepted") is True:
+        return _session_key_matches_strict(
+            event.get("sessionKey"), session_key, canonical_key
+        )
+
+    return False
 
 
 def event_error_code(event: WsFrame) -> str | None:
-    return _nonblank_string(event.get("errorCode"))
-
-
-def _nonblank_string(value: object) -> str | None:
-    return value if isinstance(value, str) and value.strip() else None
-
-
-@dataclass(frozen=True, slots=True)
-class WsErrorChunk(StreamChunk):
-    """Private error code; SSE still uses the original content and metadata."""
-
-    error_code: str | None = field(default=None, repr=False)
-    pending_frame: WsFrame | None = field(default=None, repr=False)
-
-    def resolve_code(self, ack: WsFrame | None, session_key: str) -> str | None:
-        if self.pending_frame is None:
-            return self.error_code
-        if event_matches_ack(self.pending_frame, ack, session_key):
-            return event_error_code(self.pending_frame)
-        return None
+    return nonblank_error_code(event.get("errorCode"))

@@ -2,6 +2,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
 
+from agentclaw.community.core.bot_chat.log_database import log_request
 from agentclaw.community.api.bot_chat_service import BotChatServiceProtocol
 from agentclaw.community.core.bot_chat.errors import LangfuseAPIError, SessionNotFoundError
 from agentclaw.community.core.bot_chat.schemas import (
@@ -14,7 +15,7 @@ from agentclaw.community.adapters.http.auth.models import AuthenticatedUser
 from agentclaw.community.adapters.http.auth.dependencies import get_current_user
 from agentclaw.community.di import Injected
 
-router = APIRouter(prefix="/api/v1/bot-chats", tags=["bot-chats"])
+router = APIRouter(prefix="/api/v1/bot-chats", tags=["bot-chats"], dependencies=[Depends(log_request)])
 
 
 @router.get("", response_model=ApiResponse[SessionListResponse])

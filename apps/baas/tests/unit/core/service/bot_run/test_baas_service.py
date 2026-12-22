@@ -29,7 +29,12 @@ from secbaas.community.api.bot_runtime import (
     SessionInfo,
     WsConnectionInfo,
 )
-from secbaas.community.core.service.bot_run import BaasBotService, BaasBotServiceConfig
+from secbaas.community.core.service.bot_run import (
+    BaasBotService,
+    BaasBotServiceConfig,
+    ChatFailure,
+    ChatResult,
+)
 from secbaas.community.core.service.bot_run._async_chat_client import (
     ConcurrentSessionError,
 )
@@ -626,7 +631,9 @@ class TestSendMessage:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("response content", "done"))
+        mock_client.send_message = AsyncMock(
+            return_value=ChatResult(content="response content")
+        )
         mock_pool.get.return_value = mock_client
 
         with (
@@ -713,7 +720,7 @@ class TestSendMessage:
         binding = _make_binding_info()  # no baas_session_id
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with (
@@ -741,7 +748,7 @@ class TestSendMessage:
         binding = _make_binding_info()
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with (
@@ -1762,7 +1769,7 @@ class TestSendMessageNotSentRetry:
         stale = AsyncMock()
         stale.send_message = AsyncMock(side_effect=RequestNotSentError("not sent"))
         fresh = AsyncMock()
-        fresh.send_message = AsyncMock(return_value=("ok", "done"))
+        fresh.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get = AsyncMock(side_effect=[stale, fresh])
 
         with (
@@ -1861,7 +1868,7 @@ class TestSendMessageExtended:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with patch.object(
@@ -1895,7 +1902,7 @@ class TestSendMessageExtended:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with patch.object(
@@ -1929,7 +1936,7 @@ class TestSendMessageExtended:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         context = BotChatContext(
@@ -2030,7 +2037,7 @@ class TestSendMessageExtended:
         binding = _make_binding_info()
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         conn_info = _make_conn_info()
@@ -2619,7 +2626,7 @@ class TestSendMessageWaitResult:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with patch.object(
@@ -2728,26 +2735,30 @@ class TestSendMessageStreamErrorChunk:
             mock_failed.assert_not_called()
 
 
-# ==================== TestBotSessionErrorPropagation ====================
+# ==================== TestChatFailurePropagation ====================
 
 
-class TestBotSessionErrorPropagation:
-    """Test that BotSessionError from AsyncChatClient propagates correctly."""
+class TestChatFailurePropagation:
+    """Test that ChatResult.failure from AsyncChatClient translates cleanly at service boundary."""
 
     @pytest.mark.asyncio
-    async def test_send_message_bot_session_error_marks_failed(
+    async def test_send_message_chat_failure_marks_failed(
         self, service, wss_resolver, mock_pool
     ):
-        """BotSessionError from client.send_message marks session as FAILED."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            BotSessionError,
-        )
+        """ChatResult.failure from client.send_message marks session as FAILED."""
+        from secbaas.community.api.bot_runtime import BotChatExecutionError
 
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
         mock_client.send_message = AsyncMock(
-            side_effect=BotSessionError("session ended with error state")
+            return_value=ChatResult(
+                failure=ChatFailure(
+                    category="error",
+                    message="CHAT_EXECUTION_FAILED - boom",
+                    error_code="CHAT_EXECUTION_FAILED",
+                )
+            )
         )
         mock_pool.get.return_value = mock_client
 
@@ -2759,13 +2770,16 @@ class TestBotSessionErrorPropagation:
             ),
             patch.object(service, "_mark_session_failed") as mock_failed,
         ):
-            with pytest.raises(BotServiceError, match="Failed to send message"):
+            with pytest.raises(
+                BotChatExecutionError, match="Failed to send message"
+            ) as exc_info:
                 await service.send_message(
                     session_id=SESSION_ID,
                     message="hello",
                     binding_info=binding,
                     timeout=30.0,
                 )
+            assert exc_info.value.chat_error_code == "CHAT_EXECUTION_FAILED"
             mock_failed.assert_called_once()
 
 
@@ -2945,7 +2959,9 @@ class TestBaasBotServiceAttachmentPassthrough:
         )
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("response content", "done"))
+        mock_client.send_message = AsyncMock(
+            return_value=ChatResult(content="response content")
+        )
         mock_pool.get.return_value = mock_client
 
         with (
@@ -3066,7 +3082,7 @@ class TestBaasBotServiceAttachmentPassthrough:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with (
@@ -3123,7 +3139,9 @@ class TestSendMessageEvalConsistencyCheck:
         binding = _make_binding_info(baas_session_id="SESSION-eval")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("eval response", "done"))
+        mock_client.send_message = AsyncMock(
+            return_value=ChatResult(content="eval response")
+        )
         mock_pool.get.return_value = mock_client
 
         with (
@@ -3153,7 +3171,7 @@ class TestSendMessageEvalConsistencyCheck:
         binding = _make_binding_info(baas_session_id="SESSION-xyz")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with (
@@ -3193,7 +3211,7 @@ class TestSendMessageEvalConsistencyCheck:
         binding = _make_binding_info(baas_session_id="SESSION-eval")
 
         mock_client = AsyncMock()
-        mock_client.send_message = AsyncMock(return_value=("ok", "done"))
+        mock_client.send_message = AsyncMock(return_value=ChatResult(content="ok"))
         mock_pool.get.return_value = mock_client
 
         with (

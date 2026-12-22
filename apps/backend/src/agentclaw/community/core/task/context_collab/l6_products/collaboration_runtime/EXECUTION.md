@@ -35,21 +35,73 @@ from business rows and append-only `collaboration_dsl.*` control events.
   evidence and cancellation intents; a late real route still needs cancellation.
 - `single` fans an admitted roster into independent Stage/Task results; `group`
   has one Task and an actual shared session, distinct member deliveries and a
-  frozen coordinator/completion policy. A trusted host verifies aggregate group
+  frozen coordinator/completion policy. The Host records and checks aggregate group
   evidence before the coordinator may complete it; a model's claim is not evidence.
+  For relational projection, each Stage row records the frozen task coordinator in
+  `assignee_type`/`assignee_uuid`; `session_id` records the group's shared session
+  or, for direct single-Bot delivery, the active returned provider route. Empty
+  values remain observable until the corresponding fact exists.
 - Agent planning and current-worker proposals pass the same bounded typed Stage
-  validator. Distributed relay's first worker is the Bot selected by `open`, not
+  validator. Distributed relay@3 is bounded by its frozen `max_stages` value
+  (default 8; 1..100). Its first worker is the Bot selected by `open`, not
   a second independent selection. Next/finish commands require the active assigned
-  Bot and a relay grant. Overall finish requires trusted verification.
+  Bot and a relay grant. Every relay grant carries `relay_stage` and
+  `max_relay_stages`; at the final allowed hop, `propose_next` is rejected and the
+  worker must submit an evidence-backed `propose_finish`, or fail. A final-hop
+  finish is consumed before the exhausted-stage check. Historical frozen @2
+  snapshots retain their previous implicit limit and grant shape. Overall finish
+  always requires recorded artifact evidence. Every relay Task must first receive
+  an accepted next/finish decision before `report_final`: premature completion is
+  rejected with `relay_decision_required`, without changing Task/Stage/root state
+  or recording a success receipt. The decision alone does not complete the Task;
+  normal final-report evidence and manual-review gates still apply.
+- A `stop` interaction may carry a bounded `settle_routeless` list. Each entry must
+  name the exact dispatch attempt, member and original operation and may settle
+  only a `CANCEL_PENDING` member whose delivery is still `UNKNOWN` with no route.
+  The operation is audited as `routeless_stop_settled`, marks that member
+  `CANCELLED`/`HUMAN_SETTLED`, and completes the dispatch when every member is
+  cancelled. It performs no provider call and never repairs a routed delivery;
+  operators must first establish externally that the original operation is absent,
+  terminal or otherwise safe to abandon.
 - Rollout intervention creates one successor on the targeted root. Precise Stage
   intervention creates a Task revision, invalidates consumed downstream evidence
   and defers static dependents. Dynamic subsequent plans are discarded and must
   be proposed again. Old reports and operation results cannot advance replacements.
 
 Task commands are an internal capability consumed by a trusted host skill bridge,
-not a new public product API. `DslProductRuntime.task_command` binds the existing
+not a new public product API. `report_blocked` records a bounded, nonempty reason,
+moves the active Task/Stage to `RUN_BLOCKED`, does not consume a retry and requires
+the existing exact Stage intervention to create a replacement Task and resume.
+
+New mutating commands are fenced against terminal Collet/rollout/ancestor
+invocations, superseded root generations and expired deadlines, both before
+verification I/O and again under the committing Collet lock. They cannot revive a
+failed execution. Existing successful receipts are checked first and remain
+replayable after termination; old attempts keep their late-audit semantics.
+`read_dependencies` remains a diagnostic read, subject to the existing identity
+fences. The same terminal guard protects new artifact writes.
+
+This tightens the command contract for all DSL relay handoffs, including frozen
+historical definitions: deploy the relay-next and task-report skills with the
+Backend so workers register artifacts, obtain next/finish acceptance, then report
+final. No Program/snapshot or receipt is rewritten, and previously failed roots
+are not automatically repaired. Workers needing an overall summary must register
+it as a current-task artifact before proposing finish.
+
+Failure causes are persisted as code-owned `error_msg` tokens on invocation
+journal records and propagated to the root. A transition to root failure also
+appends a `collaboration_dsl.rollout_failed` audit with rollout ID and reason.
+Task-context current/root rollout views expose the persisted token; no new SQL
+column is required and the legacy Product rollout schema is unchanged. Reasons
+include `relay_finish_missing_at_stage_limit`, `relay_stage_budget_exhausted`,
+`swarm_stage_budget_exhausted`, `task_execution_failed`,
+`host_operation_retry_exhausted`, `no_matching_candidate` and `deadline_exhausted`. Older failures without
+recorded causes are not retrospectively assigned an invented cause.
+
+`DslProductRuntime.task_command` binds the existing
 G1 actor context and checks the actual assigned Bot/attempt. A deployment must
-provide authenticated Bot ingress and verified active named skills (the
+provide authenticated Bot ingress and verified active named skills or the
+restricted task-only repository lookup for missing standard packages (the
 [production Host](../collaboration_host/README.md) supplies the
 bridge and real provider adapter); the legacy trusted
 owner-derived progress ingress is **not** such a bridge and is unchanged.

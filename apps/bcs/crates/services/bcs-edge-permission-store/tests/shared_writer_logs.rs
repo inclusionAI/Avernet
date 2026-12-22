@@ -2,7 +2,9 @@
 use std::sync::{Arc, Mutex};
 use bcs_db_api::{DbPlugin, DbStatement};
 use bcs_domain::edge_permission::{EdgeGrant, EdgeStatus, GrantKind, OriginatorPolicyType};
-use bcs_edge_permission_store::{DbEdgeGrantStore, EdgeGrantRepoPort};
+use bcs_edge_permission_store::{
+    DbEdgeGrantStore, EdgeGrantRepoPort, memory::{MemoryEdgeGrantStore, MemoryPermissionProfileStore},
+};
 use bcs_edge_log_context::*;
 use tracing::instrument::WithSubscriber;
 #[allow(dead_code)]
@@ -20,12 +22,15 @@ fn grant(from: &str) -> EdgeGrant {
         grant_kind: GrantKind::PermissionProfile, grant_ref_id: 1, rules: None,
         status: EdgeStatus::Approved, originator_policy_type: OriginatorPolicyType::Any, originator_policy_data: None }
 }
+fn memory_store() -> MemoryEdgeGrantStore {
+    MemoryEdgeGrantStore::new(Arc::new(MemoryPermissionProfileStore::new()))
+}
 fn context(request_id: &str, subject: EdgeLogSubject) -> EdgeLogContext {
     EdgeLogContext { request_id: Some(request_id.into()), trace_id: Some(format!("trace-{request_id}")), subject: Some(subject) }
 }
 
 #[tokio::test]
-async fn shared_upsert_and_revoke_retain_request_and_subject_without_guessing_outcomes() {
+async fn generic_sql_writers_do_not_emit_relationship_facts() {
     let (db, _) = directed_support::fixture().await;
     let store = DbEdgeGrantStore::sqlite(db.clone());
     let log = Log::default(); let writer = log.clone();
@@ -33,33 +38,27 @@ async fn shared_upsert_and_revoke_retain_request_and_subject_without_guessing_ou
     async {
         with_edge_log_context(context("http-create", EdgeLogSubject::User("alice".into())), async {
             let a = store.insert_grant(grant("A")).await.unwrap();
-            store.insert_grant(grant("A")).await.unwrap(); // UPSERT: still unknown.
+            store.insert_grant(grant("A")).await.unwrap();
             store.revoke_grant(a, "test").await.unwrap();
+            assert_eq!(store.insert_grant(grant("A")).await.unwrap(), a);
         }).await;
-        store.insert_grant(grant("background")).await.unwrap();
-        // Failed writes still must not emit committed attribution.
+        for kind in [GrantKind::Owner, GrantKind::Manager] {
+            let mut edge = grant("A"); edge.grant_kind = kind; edge.grant_ref_id = 0;
+            let id = store.insert_grant(edge).await.unwrap();
+            store.revoke_grant(id, "test").await.unwrap();
+        }
         db.execute(DbStatement::new("CREATE TRIGGER fail_edge BEFORE INSERT ON edge_grants BEGIN SELECT RAISE(ABORT, 'test-failure'); END")).await.unwrap();
-        let before = log.text().lines().filter(|l| l.contains("upsert committed")).count();
         assert!(store.insert_grant(grant("failed")).await.is_err());
-        assert_eq!(before, log.text().lines().filter(|l| l.contains("upsert committed")).count());
+        assert!(!log.text().contains("bcs_edge_grants:"));
+        for forbidden in ["Authorization", "Bearer", "staff_no", "provider_id="] {
+            assert!(!log.text().contains(forbidden));
+        }
     }.with_subscriber(subscriber).await;
-    let text = log.text();
-    let lines: Vec<_> = text.lines().filter(|l| l.contains("bcs_edge_grants:")).collect();
-    assert_eq!(lines.len(), 4, "{text}");
-    for line in &lines {
-        let trace = if line.contains("http-create") { "trace-http-create" } else { "missing" };
-        assert!(line.contains(&format!("traceId={trace}")), "{line}");
-        assert!(line.contains("providerId=\"missing\""), "{line}");
-        if line.contains("http-create") { assert!(line.contains("actor_id=human_alice") && line.contains("caller_type=\"user\"") && line.contains("change=\"unknown\"")); }
-        else { assert!(line.contains("request_id=\"missing\"") && line.contains("actor_id=missing") && line.contains("caller_type=\"missing\"")); }
-    }
-    for forbidden in ["Authorization", "Bearer", "staff_no", "provider_id="] { assert!(!text.contains(forbidden)); }
 }
 
 #[tokio::test]
 async fn concurrent_dal_logs_keep_each_callers_context() {
-    let (db, _) = directed_support::fixture().await;
-    let store = Arc::new(DbEdgeGrantStore::sqlite(db));
+    let store = Arc::new(memory_store());
     let log = Log::default(); let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     let dispatch = tracing::Dispatch::new(subscriber);
@@ -94,8 +93,7 @@ async fn ingress_trace_wins_and_ambient_remains_a_fallback() {
             LogCorrelation::new("traceId", "ambient-trace", "spanId", "ambient-span")
         }
     }
-    let (db, _) = directed_support::fixture().await;
-    let store = DbEdgeGrantStore::sqlite(db);
+    let store = memory_store();
     let log = Log::default(); let writer = log.clone();
     let subscriber = tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish();
     bcs_tracing_api::with_provider(Some(Arc::new(Ambient)), bcs_tracing_api::with_context(Some(Arc::new(())), async {

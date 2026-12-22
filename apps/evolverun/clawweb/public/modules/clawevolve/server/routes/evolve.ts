@@ -1,3 +1,4 @@
+import { callbackConfigured, watchDelegation, type Delegation } from "../services/evolve/rsi-sync.js";
 import { withStepReportDelivery } from "./step-report-delivery.js";
 import { createReferenceMaterialsRouter } from "./reference-materials.js";
 import { ReferenceMaterials, signedMaterials, referenceMaterialsCommand } from "../services/evolve/reference-materials.js";
@@ -35,7 +36,7 @@ import {
 } from "../services/evolution/contracts.js";
 import { presentEvidence } from "../services/evolution/evidence-presentation.js";
 import { requireWorkflowAccess } from "@avernet/clawweb-shared/server/services/workflow-access";
-import type { InsightImprovementPort, InsightTaskCreatorPort, InsightTaskSourcePort } from "../internal/module-api.js";
+import type { InsightImprovementPort, InsightTaskSourcePort } from "../internal/module-api.js";
 import type { BotSkillGateway } from "../contracts/bot-skill-gateway.js";
 import {
   cancelEvolveExecution,
@@ -173,11 +174,7 @@ export type EvolveRouterDeps = {
   cancelExecution?: CancelExecution;
   improvementRepo?: InsightImprovementPort | null;
   taskSourceService?: InsightTaskSourcePort | null;
-  insightTaskService?: InsightTaskCreatorPort | null;
-  /** @deprecated ClawInsight owns auto-repair composition. */
-  autoRepairRepo?: unknown;
-  /** @deprecated ClawInsight owns governance composition. */
-  ruleProvider?: unknown;
+  resolveRepairActor?: (req: Request) => Promise<{ userId: string; isAdmin: boolean } | null>;
   benchDomainRepo?: BenchDomainRepository | null;
   benchTemplateRepo?: BenchTemplateRepository | null;
   benchRunRepo?: BenchRunRepository | null;
@@ -837,7 +834,9 @@ function resolveRequestUserId(req: Request): string | null {
   const host = req.get("host") ?? "";
   return host.includes("localhost") || host.includes("127.0.0.1") ? "dev_local" : null;
 }
-function stepView(row: EvolveStepRow, includeOutput = false) {
+function stepView(row: EvolveStepRow, includeOutput = false, canReadDiagnosis = false) {
+  const progress = includeOutput && row.step_type === "hardening"
+    ? (parseJson(row.ext_json) as Record<string, unknown> | null)?.hardening_progress : null;
   const loop = stageLoopLineage(row);
   return {
     stepId: row.step_id,
@@ -861,19 +860,36 @@ function stepView(row: EvolveStepRow, includeOutput = false) {
     gmtModified: row.gmt_modified,
     summary: row.summary,
     ...(includeOutput ? { output: parseJson(row.output_json) } : {}),
+    // A shared link grants visibility into the phase, never the model's private notes.
+    ...(isRecord(progress) && Number.isSafeInteger(progress.attempt) ? {
+      hardeningProgress: {
+        attempt: progress.attempt,
+        phase: progress.diagnosis ? "executing" : "diagnosing",
+        ...(canReadDiagnosis && typeof progress.diagnosis === "string" ? { diagnosis: progress.diagnosis } : {}),
+      },
+    } : {}),
     error: row.error_code || row.error_message ? {
       code: row.error_code, message: row.error_message, retryable: row.retryable == null ? null : Boolean(row.retryable),
     } : null,
   };
 }
-function publicTask(task: Record<string, unknown>, steps?: EvolveStepRow[], includeStepOutput = false) {
+function publicTask(task: Record<string, unknown>, steps?: EvolveStepRow[], includeStepOutput = false, canReadDiagnosis = false) {
   const config = parseJson(String(task.config_json ?? "{}"));
   const rest = { ...task };
   delete rest.config_json;
   const status = config && typeof config === "object" && "status" in config ? config.status : undefined;
-  if (task.task_type === "session_recovery" && task.status === "settling"
+  if ((task.task_type === "session_recovery" || task.task_type === "runtime_repair") && task.status === "settling"
     && ["completed", "failed", "canceled"].includes(String(status))) rest.status = status;
-  return { ...rest, config, steps: steps?.map((item) => stepView(item, includeStepOutput)) };
+  if (task.task_type === "runtime_repair") {
+    // The Repair detail endpoint owns evidence, action receipts and control fields.
+    return { task_id: task.task_id, task_name: task.task_name, task_type: task.task_type, status: rest.status,
+      remark: task.remark, bot_id: task.bot_id, user_id: task.user_id, bot_name: task.bot_name,
+      gmt_create: task.gmt_create, gmt_modified: task.gmt_modified, config: {},
+      steps: steps?.filter(step => step.step_type.startsWith("runtime_repair_")).map(step => ({
+        stepId: step.step_id, stepType: step.step_type, status: step.status, startedAt: step.started_at, completedAt: step.completed_at,
+      })) };
+  }
+  return { ...rest, config, steps: steps?.map((item) => stepView(item, includeStepOutput, canReadDiagnosis)) };
 }
 function taskLogArchiveView(row: import("../repositories/evolve-repository.js").EvolveTaskLogArchiveRow) {
   return {
@@ -899,7 +915,7 @@ async function withTaskSource(
   task: { task_id: string; config_json: string },
   taskSourceService: InsightTaskSourcePort | null,
 ) {
-  if (!taskSourceService || !isInsightImprovementTask(task)) return view;
+  if (view.task_type === "runtime_repair" || !taskSourceService || !isInsightImprovementTask(task)) return view;
   const source = await taskSourceService.findView(task.task_id);
   return source ? { ...view, source } : view;
 }
@@ -1650,6 +1666,9 @@ async function stageRuntimeInput(
     const frozen = await repo.freezeStageInput(inputRootId, input);
     return {
       ...frozen,
+      ...(task.task_type === "hardening" && step.step_type === "hardening" ? {
+        hardening_attempt: latestAnswer?.step_id === step.step_id ? latestAnswer.attempt_no : 0,
+      } : {}),
       ...(mode === "replace" ? { command: step.command } : {}),
       ...(humanInput ? { human_input: humanInput } : {}),
       ...(loopInput ? { loop: loopInput } : {}),
@@ -2165,9 +2184,72 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
   const dispatch = deps.dispatch ?? dispatchEvolveCommand;
   const dispatchTaskLogArchive = deps.dispatchTaskLogArchive ?? dispatchEvolveTaskLogArchive;
   const cancelExecution = deps.cancelExecution ?? cancelEvolveExecution;
+  async function stopCurrent(repo: EvolveRepository, task: EvolveTaskRow, step: EvolveStepRow, reason: string, actor?: string) {
+    const taskId = task.task_id, stepId = step.step_id;
+    await repo.updateStepStatus(stepId, {
+      status: "canceled",
+      errorCode: "USER_CANCELED",
+      errorMessage: reason,
+      retryable: true,
+      auditActorId: actor,
+    });
+    let cancellation: {
+      status: "not_required" | "remote_stopped" | "remote_stop_failed";
+      transport?: string;
+      error?: string;
+      auditError?: string;
+    } = { status: "not_required" };
+    if (step.status === "dispatched" || step.status === "running") {
+      const runtime = await repo.resolveEvolveBotRuntime(task.user_id, task.bot_id, taskBotEnv(task));
+      let remoteCancellation: {
+        status: "remote_stopped" | "remote_stop_failed";
+        transport?: string;
+        error?: string;
+      };
+      try {
+        const result = await cancelExecution({
+          taskId, stepId, stepType: step.step_type, userId: task.user_id, botId: task.bot_id,
+          sessionId: step.bot_session_id,
+          platformResponse: parseJson(step.bot_response_json), runtime,
+          command: step.command,
+          agentMessageOnly: coreStageRequiresAgentMessage(task, step.step_type),
+        });
+        remoteCancellation = { status: "remote_stopped", transport: result.transport };
+      } catch (error) {
+        remoteCancellation = {
+          status: "remote_stop_failed",
+          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
+        };
+      }
+      cancellation = remoteCancellation;
+      try {
+        await repo.recordCancellationAttempt(stepId, remoteCancellation);
+      } catch (error) {
+        cancellation.auditError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+        console.error(`[evolve] failed to persist cancellation audit for ${taskId}/${stepId}: ${cancellation.auditError}`);
+      }
+    }
+    return cancellation;
+  }
+  const observe = (store: EvolveRepository, task: EvolveTaskRow, d: Delegation, launch?: () => Promise<void>) =>
+    watchDelegation(store, task.task_id, d, async step => {
+      await stopCurrent(store,task,step,"RSI Run ended",task.created_by);
+    },launch);
+  if (repo && callbackConfigured()) {
+    void repo.listTasks(200).then(async tasks => {
+      for (const task of tasks) {
+        if (!task.task_id.startsWith("EV-RSI-")) continue;
+        const d = (parseJson(task.config_json) as {rsiDelegate?: Delegation} | null)?.rsiDelegate;
+        if (!d || d.deadline < Date.now()/1000) continue;
+        if (!(await repo.listSteps(task.task_id)).length) {
+          await repo.updateTaskState({taskId:task.task_id,status:"failed",errorMessage:"Interrupted before first dispatch"});
+        }
+        observe(repo,task,d);
+      }
+    }).catch(() => console.warn("[rsi] recovery unavailable"));
+  }
   const improvementRepo = deps.improvementRepo ?? null;
   const taskSourceService = deps.taskSourceService ?? null;
-  const insightTaskService = deps.insightTaskService ?? null;
   const benchDomainRepo = deps.benchDomainRepo ?? null;
   const benchTemplateRepo = deps.benchTemplateRepo ?? null;
   const benchRunRepo = deps.benchRunRepo ?? null;
@@ -2367,59 +2449,8 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       }
       if (!resolveRequestUserId(req)) { res.status(401).json({ error: "请先登录再绑定参考材料" }); return; }
     }
-    const discriminatedInput = isRecord(req.body?.input) ? req.body.input : null;
-    if (discriminatedInput?.type === "insight_improvement") {
-      if (!insightTaskService) {
-        res.status(503).json({ error: "Insight Evolve Source 服务不可用" }); return;
-      }
-      try {
-        const result = await insightTaskService.create({
-          taskType: req.body?.taskType,
-          taskName: req.body?.taskName,
-          remark: req.body?.remark,
-          userId: req.body?.userId,
-          botId: req.body?.botId,
-          botEnv: req.body?.botEnv,
-          improvementId: discriminatedInput.improvementId,
-          crossBotConfirmed: discriminatedInput.crossBotConfirmed,
-          maxRounds: req.body?.maxRounds ?? 3,
-          nodeCommandYamls: req.body?.nodeCommandYamls,
-          forceMessage: req.body?.forceMessage,
-          runtimeMaintenance: req.body?.runtimeMaintenance,
-          openclawExecutionMode: req.body?.openclawExecutionMode,
-          idempotencyKey: String(req.header("Idempotency-Key") ?? ""),
-          actorUserId: resolveRequestUserId(req),
-          persistAutoRepairGrant: discriminatedInput.persistAutoRepairGrant,
-          autoExecuteAfterConsent: discriminatedInput.adminAutoExecute,
-          adminConsentToken: discriminatedInput.adminConsentToken,
-          callbackUrl: (taskId, stepId) => botCallbackUrl(req, taskId, stepId),
-        });
-        res.status(result.created ? 201 : 200).json({
-          ...publicTask(
-            result.task as unknown as Record<string, unknown>,
-            result.steps,
-          ),
-          ...(result.source ? { source: result.source } : {}),
-          ...(result.idempotent ? { idempotent: true } : {}),
-        });
-      } catch (error) {
-        if (isInsightBoundaryError(error) && error.category) {
-          const status = error.category === "validation" ? 400
-            : error.category === "auth" ? 401
-              : error.category === "forbidden" ? 403
-              : error.category === "not_found" ? 404
-                : error.category === "conflict" ? 409 : 422;
-          res.status(status).json({
-            code: error.code,
-            error: error.message,
-            stage: error.stage,
-            retryable: error.retryable,
-          });
-          return;
-        }
-        throw error;
-      }
-      return;
+    if (req.body?.input != null || (req.body?.taskType != null && !["diagnose", "hardening", "full"].includes(req.body.taskType))) {
+      res.status(400).json({ error: "不支持的进化任务类型或输入" }); return;
     }
     const {
       taskType: requestedTaskType, taskName, remark, userId, botId, botEnv: rawBotEnv,
@@ -2673,7 +2704,8 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
         res.status(409).json({ code: "IMPROVEMENT_STATE_CONFLICT", error: message }); return;
       }
     }
-    const taskId = evolveTaskId();
+    const rsiTaskId: string | undefined = res.locals.rsiTaskId;
+    const taskId = rsiTaskId ?? evolveTaskId();
     const stepId = id("STEP");
     const clawwebUrl = getClawWebPublicBaseUrl();
     const enabledNodeKeys = (["diagnose", "hardening", "plan", "optimize"] as const)
@@ -2762,12 +2794,27 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       ...(hasEnabledStageExtensions(stageExtensions) ? { stageExtensions } : {}),
       ...(targetSkill ? { targetSkill } : {}),
     };
-    await repo.createTask({
-      taskId, taskType, userId: String(userId), botId: String(botId),
-      taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
-      configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
-      auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
-    });
+    const delegation: Delegation | undefined = rsiTaskId ? res.locals.rsiDelegate : undefined;
+    if (delegation) Object.assign(config, { rsiDelegate: delegation });
+    try {
+      await repo.createTask({
+        taskId, taskType, userId: String(userId), botId: String(botId),
+        taskName: String(taskName).trim(), remark: String(remark ?? "").trim() || null,
+        configJson: JSON.stringify(teamclawTaskConfig(req, config)), createdBy: improvementActorUserId ?? String(req.header("X-User-Id") || userId),
+        auditActorId: improvementActorUserId ?? resolveRequestUserId(req) ?? String(userId),
+      });
+    } catch (error) {
+      // The task primary key serializes concurrent requests; only the creator dispatches.
+      const existing = rsiTaskId ? await repo.findTask(rsiTaskId) : null;
+      if (!existing) throw error;
+      const previous = JSON.parse(existing.config_json);
+      if (existing.created_by !== req.header("X-User-Id") || existing.task_name !== taskName || existing.bot_id !== botId || existing.user_id !== userId
+          || existing.task_type !== taskType || previous.goal !== config.goal || previous.maxRounds !== rounds) {
+        res.status(409).json({ error: "Conflicting RSI task inputs" }); return;
+      }
+      res.json(publicTask(existing as unknown as Record<string, unknown>, await repo.listSteps(taskId)));
+      return;
+    }
     if (improvementId !== null && improvementRequestId && improvementActorUserId && improvementRepo) {
       try {
         await improvementRepo.linkEvolveTask({
@@ -2808,23 +2855,31 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       res.status(503).json({ error: "Stage 执行服务不可用" }); return;
     }
     const initialStage = flow.firstStage(stageSelection);
-    try {
-      if (targetSkill) {
-        await createSkillLifecycleStep(req, repo, dispatch, task, "prepare", true, targetRuntime);
-      } else {
-        await scheduleStageCut(req, repo, dispatch, stageSkillRepo, task, initialStage, "start", {
-          initial: true,
-          runtime: targetRuntime,
-          ...(judgeBackend === "api" ? { diagnoseApiKey: apiKey } : {}),
+    const start = async () => {
+      try {
+        if (targetSkill) {
+          await createSkillLifecycleStep(req, repo, dispatch, task, "prepare", true, targetRuntime);
+        } else {
+          await scheduleStageCut(req, repo, dispatch, stageSkillRepo, task, initialStage, "start", {
+            initial: true,
+            runtime: targetRuntime,
+            ...(judgeBackend === "api" ? { diagnoseApiKey: apiKey } : {}),
+          });
+        }
+      } catch (error) {
+        await repo.updateTaskState({
+          taskId,
+          status: "failed",
+          errorMessage: error instanceof Error ? error.message : String(error),
         });
       }
-    } catch (error) {
-      await repo.updateTaskState({
-        taskId,
-        status: "failed",
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
+    };
+    if (delegation) {
+      res.status(201).json(publicTask(task as unknown as Record<string, unknown>, []));
+      observe(repo, task, delegation, start);
+      return;
     }
+    await start();
     const created = await repo.findTask(taskId);
     res.status(201).json(publicTask(
       created as unknown as Record<string, unknown>,
@@ -3575,7 +3630,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
   router.get("/admin/owners", asyncHandler(async (req: Request, res: Response) => {
     if (!repo) { res.status(503).json({ error: "数据库不可用" }); return; }
     if (!req.isClawEvolveAdmin) { res.status(403).json({ error: "Forbidden", message: "ClawEvolve 管理员权限不足" }); return; }
-    res.json({ ownerUserIds: await repo.listEvolveOwnerUserIds() });
+    res.json({ ownerUserIds: await repo.listEvolveOwnerUserIds(await deps.resolveRepairActor?.(req)) });
   }));
 
   router.get("/packs/:packId", asyncHandler(async (req: Request, res: Response) => {
@@ -3607,7 +3662,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const categories: Record<string, string[]> = {
       diagnosis: ["diagnose", "bench", "session_analysis", "session_export"],
       optimization: ["hardening", "optimize", "bench_optimize"],
-      repair: ["repair"],
+      repair: ["runtime_repair"],
       deployment: ["apply", "pack", "pack_restore", "runtime_cleanup"],
       full: ["full"],
     };
@@ -3641,9 +3696,13 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     }
     const status = String(req.query.status ?? "all");
     const localVisibility = deps.localTaskVisibilityOnly === true && !teamclawScope(req) && scope === "mine";
+    // Use the same verified principal as the Repair detail route, independently of Evolve roles.
+    const repairActor = (!taskTypes || taskTypes.includes("runtime_repair"))
+      ? await deps.resolveRepairActor?.(req) : null;
     const result = await repo.listTasksPage({
+      repairOwnerUserId: scope === "all" && repairActor?.isAdmin ? undefined : repairActor?.userId,
       createdBy: teamclawScope(req) ? null : scope === "all" ? null : actor,
-      skillTeamSpaceIds: !teamclawScope(req) && scope === "mine" && req.query.targetType !== "bot"
+      skillTeamSpaceIds: category !== "repair" && !teamclawScope(req) && scope === "mine" && req.query.targetType !== "bot"
         ? localVisibility ? [] : await teamSpaceIds(req) : undefined,
       authorizedBots: teamclawScope(req)?.bots,
       ownerUserId: scope === "all" ? String(req.query.ownerUserId ?? "").trim() || null : null,
@@ -3651,7 +3710,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       pageSize,
       taskTypes,
       targetType: req.query.targetType === "bot" ? "bot" : undefined,
-      excludedTaskTypes: ['workflow_repair'],
+      excludedTaskTypes: ['workflow_repair', 'repair', ...(repairActor?.userId ? [] : ['runtime_repair'])],
       statuses: statusGroups[status],
       query: String(req.query.query ?? ""),
     });
@@ -3659,13 +3718,13 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       publicTask(row as unknown as Record<string, unknown>, await repo.listSteps(row.task_id)),
       row,
       taskSourceService,
-    ))), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
+    ))), ...(res.locals.rsiTaskLookup ? { rsiIdempotentCreate: true } : {}), page, pageSize, total: result.total, totalPages: Math.max(1, Math.ceil(result.total / pageSize)), scope: teamclawScope(req) ? "space" : scope, canViewAll: !teamclawScope(req) && req.isClawEvolveAdmin === true });
   }));
 
   router.use("/tasks/:taskId", asyncHandler(async (req, res, next) => {
     if (!repo) { next(); return; }
     const task = await repo.findTask(String(req.params.taskId));
-    if (task && ['repair', 'workflow_repair'].includes(task.task_type)) {
+    if (task && ['repair', 'runtime_repair', 'workflow_repair'].includes(task.task_type)) {
       res.status(404).json({ error: "任务不存在" }); return;
     }
     if (task && isSkillTask(task)) {
@@ -3685,10 +3744,12 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     if (!await canReadTask(req, task)) { res.status(403).json({ code: "TASK_NOT_SHARED", error: "权限不足，请联系任务 Owner 开启分享" }); return; }
     const initialPack = (await repo.listPacks(task.user_id, task.bot_id)).find((pack) =>
       pack.source_task_id === task.task_id && pack.source_kind === "baseline" && pack.status === "available");
+    const canManageSkillTask = isSkillTask(task) && await canManageTask(req, task);
     const taskView = publicTask(
         task as unknown as Record<string, unknown>,
         await repo.listSteps(task.task_id),
         true,
+        canManageSkillTask,
       );
     const view = await withTaskSource(
       taskView,
@@ -3703,7 +3764,6 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     const implementations = new Map(await Promise.all([...implementationIds]
       .map(async (implementationId) => [implementationId, await stageSkillRepo?.findImplementation(implementationId)] as const)));
     const extensionByStep = new Map(extensionRuns.map((run) => [run.step_id, run]));
-    const canManageSkillTask = isSkillTask(task) && await canManageTask(req, task);
     res.json({
       ...view,
       ...(isSkillTask(task) ? {
@@ -4594,49 +4654,7 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
       res.status(409).json({ error: "只能停止任务的当前运行节点" }); return;
     }
     const reason = String(req.body?.reason ?? "用户手动停止").trim().slice(0, 500) || "用户手动停止";
-    await repo.updateStepStatus(stepId, {
-      status: "canceled",
-      errorCode: "USER_CANCELED",
-      errorMessage: reason,
-      retryable: true,
-      auditActorId: resolveRequestUserId(req) ?? undefined,
-    });
-    let cancellation: {
-      status: "not_required" | "remote_stopped" | "remote_stop_failed";
-      transport?: string;
-      error?: string;
-      auditError?: string;
-    } = { status: "not_required" };
-    if (step.status === "dispatched" || step.status === "running") {
-      const runtime = await repo.resolveEvolveBotRuntime(task.user_id, task.bot_id, taskBotEnv(task));
-      let remoteCancellation: {
-        status: "remote_stopped" | "remote_stop_failed";
-        transport?: string;
-        error?: string;
-      };
-      try {
-        const result = await cancelExecution({
-          taskId, stepId, stepType: step.step_type, userId: task.user_id, botId: task.bot_id,
-          sessionId: step.bot_session_id,
-          platformResponse: parseJson(step.bot_response_json), runtime,
-          command: step.command,
-          agentMessageOnly: coreStageRequiresAgentMessage(task, step.step_type),
-        });
-        remoteCancellation = { status: "remote_stopped", transport: result.transport };
-      } catch (error) {
-        remoteCancellation = {
-          status: "remote_stop_failed",
-          error: (error instanceof Error ? error.message : String(error)).slice(0, 500),
-        };
-      }
-      cancellation = remoteCancellation;
-      try {
-        await repo.recordCancellationAttempt(stepId, remoteCancellation);
-      } catch (error) {
-        cancellation.auditError = (error instanceof Error ? error.message : String(error)).slice(0, 500);
-        console.error(`[evolve] failed to persist cancellation audit for ${taskId}/${stepId}: ${cancellation.auditError}`);
-      }
-    }
+    const cancellation = await stopCurrent(repo,task,step,reason,resolveRequestUserId(req) ?? undefined);
     const canceled = await repo.findStep(stepId);
     res.json({ step: canceled ? stepView(canceled) : stepView(step), cancellation });
   }));
@@ -4644,7 +4662,17 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
   router.use("/internal/tasks/:taskId", asyncHandler(async (req, res, next) => {
     if (!repo) { next(); return; }
     const task = await repo.findTask(String(req.params.taskId));
-    if (task?.task_type === 'workflow_repair') {
+    if (task?.task_type === "runtime_repair") {
+      // Only the auxiliary AIS execution may use Evolve's archive and status transport.
+      const match = req.method === "POST" && /^\/steps\/([^/]+)\/(report|artifacts\/upload-url)$/.exec(req.path);
+      const step = match && (match[2] === "report" || req.body?.executor === "ais")
+        ? await repo.findStep(match[1]) : null;
+      if (!step || step.task_id !== task.task_id || step.step_type !== "agent_execution"
+        || !aisContractForStep(parseJson(task.config_json), parseJson(step.ext_json), step.step_id)?.aisBase.statusHandler) {
+        res.status(404).json({ error: "任务不存在" }); return;
+      }
+    }
+    if (task?.task_type === "workflow_repair" || task?.task_type === "repair") {
       res.status(404).json({ error: "任务不存在" }); return;
     }
     next();
@@ -5392,6 +5420,15 @@ export function createEvolveRouter(repo: EvolveRepository | null, deps: EvolveRo
     let loopRequest: StageLoopRequest | undefined;
     let loopRawResult: Record<string, unknown> | undefined;
     if (!status) { res.status(400).json({ error: "status 为必填项" }); return; }
+    if (step.step_type === "hardening" && aisTask?.task_type === "hardening" && status === "hardening_progress") {
+      const { attempt, diagnosis } = req.body.progress ?? {};
+      if (!Number.isSafeInteger(attempt) || attempt < 0 ||
+          (diagnosis !== undefined && (typeof diagnosis !== "string" || !diagnosis.trim() || diagnosis.length > 2000))) {
+        res.status(400).json({ error: "加固进度无效" }); return;
+      }
+      const recorded = await repo.recordHardeningProgress(step.task_id, stepId, attempt, diagnosis?.trim());
+      res.json({ ok: true, recorded }); return;
+    }
     if (!ALLOWED_STATUSES.has(String(status))) { res.status(400).json({ error: `不支持的状态: ${status}` }); return; }
     const reportTask = await repo.findTask(step.task_id);
     const reportCoreBinding = reportTask ? coreStageBinding(reportTask, step.step_type) : null;

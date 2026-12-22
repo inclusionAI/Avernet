@@ -1,7 +1,7 @@
 import type { AgentToolCall } from "../../../repositories/repair/agent-tool-call-repository.js";
 import type { RecoveryNoRecoveryReason, RecoverySelfRecoveryTiming, RecoveryStoredTask } from "./task-contracts.js";
 import { SessionRecoveryError } from "./errors.js";
-import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "./session-identity.js";
+import { cronJobId, cronRunSessionId, originalRecoverySessionId } from "../common/session-identity.js";
 
 /** Bounds from returned records only. They do not assert business success or complete coverage. */
 export type NoRecoveryReadFact = {
@@ -14,6 +14,7 @@ export type NoRecoveryReadFact = {
   eventStartAtMs?: number;
   eventEndAtMs?: number;
   hasOutput: boolean;
+  contentRange?: { key: string; start: number; end: number };
   failureTimesMs?: number[];
   failedOutput?: true;
   events?: ReadEvent[];
@@ -129,6 +130,10 @@ export function noRecoveryReadFacts(calls: readonly ReadCall[]): NoRecoveryReadF
       return [{ callId: call.callId, source: "trajectory_read" as const, readAtMs, traceId,
         sessionId: text(trace.sessionId), eventStartAtMs: event?.start, eventEndAtMs: event?.end,
         hasOutput: request.field === "output",
+        ...(result.read_scope === "content" && typeof result.content_offset === "number" && Number.isSafeInteger(result.content_offset)
+          && result.content_offset >= 0 && (request.field === "input" || request.field === "output")
+          ? { contentRange: { key: JSON.stringify([observation, request.field]), start: result.content_offset,
+              end: result.content_offset + result.content.length } } : {}),
         ...(observation && traceId ? { events: [{ identity: `${traceId}:${observation}`, atMs: event?.end,
           ...(request.field === "output" && event?.tool && structuredFailure(result.content) ? { failed: true as const } : {}) }] } : {}),
         ...(request.field === "output" && event?.tool && structuredFailure(result.content) ? { failedOutput: true, ...(positive(event.end) ? { failureTimesMs: [event.end] } : {}) } : {}) }];

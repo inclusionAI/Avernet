@@ -47,6 +47,7 @@ class TodoStageServiceProtocol(Protocol):
         *,
         todo_id: str,
         actor_id: str,
+        actor_name: str,
         reason: str | None = None,
         env: str | None = None,
     ) -> TodoRecord: ...

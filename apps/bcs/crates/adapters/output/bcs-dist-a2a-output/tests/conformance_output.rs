@@ -8,7 +8,7 @@ use serde_json::json;
 #[test]
 fn conformance_a2a_output_adapter() {
     let snapshot = json!({ "format_version": 1, "units": [
-        { "source": "n1", "artifact_id": "answer", "class": "output", "content_format": "json", "content": "hello" }
+        { "source": "n1", "artifact_id": "answer", "class": "output", "completion": "in_progress", "content_format": "json", "content": "hello" }
     ] });
     let artifact = json!({
         "artifactId": "dist:output:2:n1:answer",
@@ -20,9 +20,10 @@ fn conformance_a2a_output_adapter() {
         &snapshot,
         &ArtifactChange {
             source: CorrelationKey("n1".into()), artifact_id: ArtifactId("answer".into()), class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             update: ArtifactUpdate::Upsert { content: Payload::Inline(json!("hello")) },
         },
         &json!({ "artifacts": [artifact.clone()] }),
-        &json!({ "artifact": artifact, "append": false, "metadata": { "node": "n1", "class": "output" } }),
+        &json!({ "artifact": artifact, "append": false, "last_chunk": false, "metadata": { "node": "n1", "class": "output" } }),
     ).unwrap();
 }

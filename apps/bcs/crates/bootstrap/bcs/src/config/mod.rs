@@ -18,8 +18,8 @@
 //! - `tests` — configuration tests (colocated at module scope).
 
 mod bot_authority;
-mod a2a_input;
 mod a2a_card_bcs_interfaces;
+mod agent_card_template;
 mod collaboration;
 mod http;
 mod invite;
@@ -70,7 +70,6 @@ pub use collaboration::{
 };
 #[allow(unused_imports)]
 pub use a2a_card_bcs_interfaces::A2aCardBcsInterfacesConfig;
-pub use http::{CorsConfig, ProviderHttpConfig};
 pub use invite::InviteConfig;
 pub use metrics::{MetricsConfig, MetricsMode};
 pub use message_history::MessageHistoryConfig;

@@ -16,10 +16,12 @@ use bcs_bot::{
 };
 use bcs_bot_store::{MemoryProviderStore, a2a::DbA2aBotStore};
 use bcs_config::resolve_env_str;
+use bcs_db_api::DbPlugin;
 use bcs_fuse_client::{BcsFuseConfig, FuseClient};
 use bcs_fusion::{CardChangeQueue, FuseCardSyncLifecycle};
-use bcs_service_api::port::{repo::a2a_bot::A2aBotRepoPort, a2a_card::A2aCardPort};
+use bcs_service_api::port::{a2a_card::A2aCardPort, repo::a2a_bot::A2aCatalogRepoPort};
 use bcs_service_api::types::a2a_bot::a2a_card_bcs_interfaces::BcsInterfacePolicy;
+use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
 
 use crate::NoopGroupCoreService;
 use crate::contract::bot_registration_chain::RegistrationChain;
@@ -31,7 +33,7 @@ pub struct A2aCatalogStack {
     /// Queue consumed by the Fuse catalog-sync worker.
     pub queue: Arc<CardChangeQueue>,
     /// AgentCard store used by that worker to project current Cards.
-    pub cards: Arc<dyn A2aBotRepoPort>,
+    pub cards: Arc<dyn A2aCatalogRepoPort>,
 }
 
 /// Compose the real `A2aBotManagement` stack over a registration chain.
@@ -51,6 +53,61 @@ pub fn build_a2a_catalog_stack_with_bcs_interfaces(
     fetcher: Arc<dyn A2aCardPort>,
     bcs_interfaces: Arc<BcsInterfacePolicy>,
 ) -> A2aCatalogStack {
+    build_a2a_catalog_stack_with_template_and_interfaces(
+        chain,
+        credentials,
+        fetcher,
+        None,
+        bcs_interfaces,
+        None,
+    )
+}
+
+/// Opt-in template injection for backfill tests; existing callers keep the
+/// original no-template assembly and cannot accidentally generate Cards.
+pub fn build_a2a_catalog_stack_with_template(
+    chain: &RegistrationChain,
+    credentials: Arc<MemoryProviderStore>,
+    fetcher: Arc<dyn A2aCardPort>,
+    template: AgentCardTemplate,
+) -> A2aCatalogStack {
+    build_a2a_catalog_stack_with_template_and_interfaces(
+        chain,
+        credentials,
+        fetcher,
+        Some(template),
+        Arc::default(),
+        None,
+    )
+}
+
+/// Override only the Card store database port, retaining real Provider auth and
+/// the underlying SQLite database. Useful for counting generated-Card SQL.
+pub fn build_a2a_catalog_stack_with_template_and_card_db(
+    chain: &RegistrationChain,
+    credentials: Arc<MemoryProviderStore>,
+    fetcher: Arc<dyn A2aCardPort>,
+    template: AgentCardTemplate,
+    card_db: Arc<dyn DbPlugin>,
+) -> A2aCatalogStack {
+    build_a2a_catalog_stack_with_template_and_interfaces(
+        chain,
+        credentials,
+        fetcher,
+        Some(template),
+        Arc::default(),
+        Some(card_db),
+    )
+}
+
+fn build_a2a_catalog_stack_with_template_and_interfaces(
+    chain: &RegistrationChain,
+    credentials: Arc<MemoryProviderStore>,
+    fetcher: Arc<dyn A2aCardPort>,
+    template: Option<AgentCardTemplate>,
+    bcs_interfaces: Arc<BcsInterfacePolicy>,
+    card_db: Option<Arc<dyn DbPlugin>>,
+) -> A2aCatalogStack {
     let queue = Arc::new(CardChangeQueue::default());
     let providers = Arc::new(
         ProviderCore::new(
@@ -62,7 +119,11 @@ pub fn build_a2a_catalog_stack_with_bcs_interfaces(
         .with_bot_provider_repo(chain.provider_repo.clone()),
     );
     let cards = Arc::new(
-        DbA2aBotStore::sqlite(chain.db.clone(), resolve_env_str()).with_registry(&chain.bot_repo),
+        DbA2aBotStore::sqlite(
+            card_db.unwrap_or_else(|| chain.db.clone()),
+            resolve_env_str(),
+        )
+        .with_registry(&chain.bot_repo),
     );
     let core = Arc::new(
         A2aBotCore::new(cards.clone(), chain.provider_repo.clone())
@@ -76,12 +137,13 @@ pub fn build_a2a_catalog_stack_with_bcs_interfaces(
     );
     let management = Arc::new(
         A2aBotManagement::new(providers, core, fetcher)
-            .with_registration(registration, chain.registry_core.clone()),
+            .with_registration(registration, chain.registry_core.clone())
+            .with_agent_card_template(template),
     );
     A2aCatalogStack {
         api: A2aApiService::new(management),
         queue,
-        cards,
+        cards: cards as Arc<dyn A2aCatalogRepoPort>,
     }
 }
 
@@ -89,7 +151,7 @@ pub fn build_a2a_catalog_stack_with_bcs_interfaces(
 pub fn fuse_card_sync_worker(
     chain: &RegistrationChain,
     queue: Arc<CardChangeQueue>,
-    cards: Arc<dyn A2aBotRepoPort>,
+    cards: Arc<dyn A2aCatalogRepoPort>,
     fuse_listen_addr: String,
 ) -> FuseCardSyncLifecycle {
     let config = BcsFuseConfig {

@@ -13,9 +13,10 @@ from ...errors import (
     ContextCollabValidationError as Invalid,
     ContextCollabVersionConflict as Conflict,
 )
-from .interpreter import tick, _roster, append_plan, FINAL
+from .interpreter import tick, _roster, append_plan, failed, FINAL
 from ...runtime_logging import runtime_logged, runtime_span, runtime_event
 from .runtime_context import new_runtime_logging_for_snapshot
+from .worker_skills import worker_skill_scope
 
 from ...g1_secure_govern.actor_context import ActorContext
 from ...g1_secure_govern.candidate_scope import CandidateScopePolicy, snapshot_binding
@@ -58,13 +59,25 @@ class CollaborationWorker:
             )
             if work is None:
                 break
-            with runtime_span(
-                "dsl.worker.operation",
+            # Persisted SENDING is durable; identify the in-process owner so a
+            # lost background task can be traced to its worker instance.
+            runtime_event(
+                "dsl.worker.operation_claimed",
+                collet_id=collet_id,
                 kind=work["kind"],
                 operation_id=work["operation_id"],
-                attempt_id=work.get("attempt_id"),
-                bot_id=work.get("bot"),
-                task_id=work["payload"].get("handoff", {}).get("task_id"),
+                worker_id=self.worker_id,
+            )
+            with (
+                worker_skill_scope(work["scope_snapshot"].get("task_recruitment")),
+                runtime_span(
+                    "dsl.worker.operation",
+                    kind=work["kind"],
+                    operation_id=work["operation_id"],
+                    attempt_id=work.get("attempt_id"),
+                    bot_id=work.get("bot"),
+                    task_id=work["payload"].get("handoff", {}).get("task_id"),
+                ),
             ):
                 host = self.candidate_scopes.host(
                     self.host, work["scope_snapshot"], work["scope_owner"]
@@ -91,6 +104,15 @@ class CollaborationWorker:
                                     work["payload"],
                                     refresh=False,
                                 )
+                except asyncio.CancelledError:
+                    await asyncio.to_thread(
+                        self.store.mutate,
+                        collet_id,
+                        actor,
+                        "dispatch",
+                        lambda s: self._unknown(s, work),
+                    )
+                    raise
                 except Exception:
                     # Preflight is side-effect free: no provider call has occurred.
                     await asyncio.to_thread(
@@ -250,10 +272,23 @@ class CollaborationWorker:
         )
 
     def _claim_scoped(self, state):
-        snapshot_binding(state.snapshot)
+        binding = snapshot_binding(state.snapshot)
         work = self._claim(state)
         if work is not None:
             work["payload"]["collet_id"] = state.collet["id"]
+            if (
+                state.snapshot.get("task_recruitment")
+                and work["kind"] in {"select", "recruit"}
+                and "target_bot" not in work["payload"]
+            ):
+                # The ordered dependencies end with the accepted proposing task.
+                # Never trust caller-supplied identities or exclude the entire history.
+                frame = state.invocations[work["invocation"]]["frame"]
+                dependencies = frame["dependencies"]
+                work["payload"]["delegator"] = (
+                    state.tasks[dependencies[-1]["task_id"]]["spec"]["roster"][0]
+                    if dependencies else binding.reference
+                )
             work["scope_snapshot"] = state.snapshot
             work["scope_owner"] = state.collet["owner"]
             if work["kind"] in {"plan", "select", "recruit", "group", "dispatch"}:
@@ -373,6 +408,7 @@ class CollaborationWorker:
                 continue
             op["status"], op["started"] = "SENDING", now
             op["fence"] += 1
+            op["lease_owner"] = self.worker_id
             return {
                 "kind": op["kind"],
                 "operation_id": op["id"],
@@ -424,6 +460,8 @@ class CollaborationWorker:
             if group is not None and route["session_id"] != group["session_id"]:
                 raise Invalid("group delivery must use the actual shared session")
             member["route"], member["status"] = route, "RUNNING"
+            stage = next(s for s in state.stages if s["id"] == dispatch["stage_id"])
+            stage["session_id"] = route["session_id"]
             if all(m["status"] == "RUNNING" for m in dispatch["members"].values()):
                 dispatch["status"] = "RUNNING"
             task = state.tasks[dispatch["task_id"]]
@@ -451,6 +489,14 @@ class CollaborationWorker:
             if type(result) is not dict:
                 raise Invalid("host result must be a typed object")
             if result.get("status") == "FAILED" and result.get("confirmed") is True:
+                if (
+                    op["kind"] in {"select", "recruit"}
+                    and result.get("reason") == "no_matching_candidate"
+                ):
+                    failed(record, "no_matching_candidate")
+                    op["status"] = "FAILED"
+                    tick(state)
+                    return
                 swarm_key = record["frame"].get("swarm_key")
                 budget_record = state.invocations[swarm_key] if swarm_key else record
                 count = budget_record.get("failure_retries", 0)
@@ -460,7 +506,7 @@ class CollaborationWorker:
                     else 3
                 )
                 if count >= maximum:
-                    record["status"] = "FAILED"
+                    failed(record, "host_operation_retry_exhausted")
                     op["status"] = "FAILED"
                 else:
                     budget_record["failure_retries"] = count + 1
@@ -504,6 +550,10 @@ class CollaborationWorker:
                     <= op["payload"]["max_participants"]
                 ):
                     raise Invalid("recruitment count violates frozen constraints")
+                elif "target_bot" in op["payload"] and participants != [
+                    op["payload"]["target_bot"]
+                ]:
+                    raise Invalid("recruitment result violates frozen target")
                 record["participants"] = participants
             elif op["kind"] == "plan":
                 append_plan(

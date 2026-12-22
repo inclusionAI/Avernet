@@ -64,6 +64,8 @@ def asgi_environment(asgi_environment, tmp_path, request):
         "GET /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/bot-candidates",
         "POST /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/bot-authorization-states",
         "PUT /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/bot-authorizations/{bot_id}",
+        "GET /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/auto-authorization",
+        "PUT /api/knowledge/spaces/{space_id}/knowledge-bases/{kb_id}/auto-authorization",
     ],
     summary="Enable real knowledge management configuration and separate Space authorization, unavailable catalog sync and unavailable native provider",
 )
@@ -98,6 +100,12 @@ def test_knowledge_catalog_gate(
             "PUT",
             "/kb/bot-authorizations/" + owner,
             {"target_owner_id": owner, "granted": True, "expected_revision": 0},
+        ),
+        ("GET", "/kb/auto-authorization", None),
+        (
+            "PUT",
+            "/kb/auto-authorization",
+            {"enabled": True, "expected_revision": 0, "operation_id": "e2e"},
         ),
     ]
     for method, suffix, body in commands:
@@ -346,6 +354,7 @@ def test_expert_caller_guards(resource_registry, legacy_signed_api, e2e_recorder
     summary="Publish an isolated expert Bot, prove multi-session ownership and remove sessions, chat and runtimes",
 )
 def test_live_expert_sessions(
+    governed_catalog,
     http_publication,  # noqa: F811
     sim_api,
     legacy_api,

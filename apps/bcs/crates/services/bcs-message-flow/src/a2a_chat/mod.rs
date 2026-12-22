@@ -42,6 +42,8 @@ pub use run_store::{
 
 #[derive(Clone)]
 pub struct A2aChat {
+    pub(crate) routing: Option<crate::chat_routing::ChatRouting>,
+    gateway_runs: Option<Arc<dyn bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort>>,
     bot_delivery: Arc<dyn BotDeliveryPort>,
     registry: Arc<dyn BotRegistryCoreService>,
     /// The ONLY friendship predicate for target reachability: a live
@@ -119,6 +121,8 @@ impl A2aChat {
             session_management: None, queue_owner: Arc::new(std::sync::OnceLock::new()),
             interceptors: Arc::new(bcs_service_api::interceptor::InterceptorChain::new()),
             organization: None,
+            routing: None,
+            gateway_runs: None,
             bot_authority: None,
         }
     }
@@ -144,6 +148,17 @@ impl A2aChat {
 
     pub fn run_store(&self) -> Arc<ChatRunStore> {
         self.run_store.clone()
+    }
+
+    pub fn with_chat_routing(
+        mut self,
+        policy: Arc<dyn bcs_service_api::ChatA2aGrayPolicyPort>,
+        gateway: Option<bcs_domain::a2a::ChatGatewayConfig>,
+        runs: Arc<dyn bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort>,
+    ) -> Self {
+        self.gateway_runs = Some(runs);
+        self.routing = gateway.map(|gateway| crate::chat_routing::ChatRouting { policy, gateway });
+        self
     }
 
     pub fn with_organization(
@@ -306,20 +321,15 @@ impl DirectChatRunSnapshotPort for A2aChat {
     }
 }
 
-#[async_trait]
-impl A2aChatRunService for A2aChat {
-    async fn start_async_chat(
+impl A2aChat {
+    async fn start_chat(
         &self,
         cmd: AsyncA2aChatCommand,
+        ordinary: bool,
     ) -> ServiceResult<AsyncA2aChatAccepted> {
         dispatch::validate_message(&cmd.message)?;
         let (response_tx, response_rx) = mpsc::channel::<String>(64);
-        let queued = cmd.a2a_test_user.is_none() && self.queue_enabled(&cmd.target_bot_id).await;
-        if let Some(selection) = &cmd.a2a_test_user {
-            if !matches!(&cmd.caller, CallerContext::Bot(actor) if actor.bot_uuid == selection.caller_bot_id) {
-                return Err(ServiceError::Forbidden("A2A test user selection denied".into()));
-            }
-        }
+        let queued = self.queue_enabled(&cmd.target_bot_id).await;
         if !queued {
         bcs_observability::observe_value("chat.channel.register", self.chat_run_events
             .register(
@@ -335,7 +345,6 @@ impl A2aChatRunService for A2aChat {
         let expires_at_ms = now_ms().saturating_add(cmd.timeout_ms);
         let chat_result = bcs_observability::observe_result("chat.prepare_and_deliver", self
             .chat_with_queue_mode(A2aChatCommand {
-                a2a_test_user: cmd.a2a_test_user,
                 caller: cmd.caller,
                 target_bot_id: cmd.target_bot_id.clone(),
                 message: cmd.message,
@@ -351,7 +360,7 @@ impl A2aChatRunService for A2aChat {
                 caller_wait_mode: cmd.caller_wait_mode,
                 organization_code: cmd.organization_code,
                 provider_bypass_headers: cmd.provider_bypass_headers,
-            }, Some(queued))).await;
+            }, Some(queued), ordinary)).await;
 
         let chat_outcome = match chat_result {
             Ok(outcome) => outcome,
@@ -389,6 +398,18 @@ impl A2aChatRunService for A2aChat {
         })
     }
 
+}
+
+#[async_trait]
+impl A2aChatRunService for A2aChat {
+    async fn start_bot_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        self.start_chat(cmd, true).await
+    }
+
+    async fn start_async_chat(&self, cmd: AsyncA2aChatCommand) -> ServiceResult<AsyncA2aChatAccepted> {
+        self.start_chat(cmd, false).await
+    }
+
     async fn get_run(&self, cmd: ChatRunQueryCommand) -> ServiceResult<A2aRunStatus> {
         if cmd.wait_ms == 0 {
             A2aChatService::get_run(self, cmd.caller, &cmd.run_id).await
@@ -414,7 +435,7 @@ impl A2aChatRunService for A2aChat {
 #[async_trait]
 impl A2aChatService for A2aChat {
     async fn chat(&self, cmd: A2aChatCommand) -> ServiceResult<A2aChatOutcome> {
-        self.chat_with_queue_mode(cmd, None).await
+        self.chat_with_queue_mode(cmd, None, false).await
     }
 
     async fn get_run(&self, caller: CallerContext, run_id: &str) -> ServiceResult<A2aRunStatus> {
@@ -503,16 +524,7 @@ impl A2aChatService for A2aChat {
                     }
                 }
                 DetachDeliveryCallback::Error(msg) => {
-                    let reason = direct_chat_failure_reason(&msg);
-                    if self.run_store.mark_failed(run_id, msg).await {
-                        self.emit_run_lifecycle(
-                            DirectChatRunEvent::Failed,
-                            MetricsResult::Error,
-                            client_kind,
-                            reason,
-                        )
-                        .await;
-                    }
+                    self.record_terminal_error(&record, event_json, msg).await?;
                     return Ok(true);
                 }
                 DetachDeliveryCallback::Ignored => {}
@@ -557,16 +569,7 @@ impl A2aChatService for A2aChat {
                 true
             }
             DrainOutcome::Error(msg) => {
-                let reason = direct_chat_failure_reason(&msg);
-                if self.run_store.mark_failed(run_id, msg).await {
-                    self.emit_run_lifecycle(
-                        DirectChatRunEvent::Failed,
-                        MetricsResult::Error,
-                        client_kind,
-                        reason,
-                    )
-                    .await;
-                }
+                self.record_terminal_error(&record, event_json, msg).await?;
                 true
             }
         };
@@ -587,17 +590,8 @@ impl A2aChatService for A2aChat {
             .ok_or_else(|| ServiceError::BotNotFound(format!("chat run {run_id}")))?;
         ensure_run_owner(&record, &from_bot_id)?;
         if record.delivery_id.is_some() { return self.cancel_managed(record, &from_bot_id).await; }
-        let client_kind = direct_chat_client_kind(record.client.as_deref());
-        let cancelled = self.run_store.mark_cancelled(run_id).await;
-        if cancelled {
-            self.emit_run_lifecycle(
-                DirectChatRunEvent::Cancelled,
-                MetricsResult::Success,
-                client_kind,
-                DirectChatRunReason::None,
-            )
-            .await;
-        }
+        let confirmed = !record.state.is_terminal() && self.cancel_gateway_chat(&record, false).await?;
+        let cancelled = self.finish_cancellation(&record, confirmed).await?;
         let record = self
             .run_store
             .try_get(run_id)
@@ -679,6 +673,25 @@ impl A2aChat {
             }
         }
         self.chat_run_events.unregister(&run_id).await;
+    }
+
+    async fn record_terminal_error(&self, record: &ChatRunRecord, event_json: &str, message: String) -> ServiceResult<()> {
+        if self.routing.is_some()
+            && matches!(serde_json::from_str::<BcsFrame>(event_json), Ok(BcsFrame::Event(event))
+                if event.event == "chat.event" && event.payload.as_ref().is_some_and(|payload| payload["state"] == "aborted"))
+            && self.cancel_gateway_chat(record, true).await?
+        {
+            self.finish_cancellation(record, true).await?;
+            return Ok(());
+        }
+        let reason = direct_chat_failure_reason(&message);
+        if self.run_store.mark_failed(&record.run_id, message).await {
+            self.emit_run_lifecycle(
+                DirectChatRunEvent::Failed, MetricsResult::Error,
+                direct_chat_client_kind(record.client.as_deref()), reason,
+            ).await;
+        }
+        Ok(())
     }
 
     async fn apply_run_content_change(

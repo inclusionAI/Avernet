@@ -7,6 +7,10 @@ import httpx
 import pytest
 from agentclaw.community.core.base import Base
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver
+from agentclaw.community.core.skill_center.services.runtime_layout_probe import (
+    RuntimeLayoutProbeStatus,
+)
+from agentclaw.community.core.skills_pool.types import BotSkillLayoutState
 from agentclaw.community.core.skills_pool.models import (
     RegisteredSkillAsset,
     MappingVerificationResult,
@@ -43,7 +47,7 @@ from .fixtures import install_candidate_hook
 class Providers:
     def __init__(self):
         self.sent, self.runs, self.groups, self.group_chats = [], {}, {}, []
-        self.pending, self.bad_review = False, False
+        self.pending = False
 
     def baas(self, request):
         if request.method == "POST":
@@ -67,21 +71,6 @@ class Providers:
                         "participants": [data["allowed_bots"][0]],
                     }
                 )
-            elif "dsl-review" in capability:
-                data = json.loads(body["message"].split("\n")[-1])
-                result = {
-                    "accepted": not self.bad_review,
-                    "checks": [
-                        {
-                            "criterion": c,
-                            "passed": not self.bad_review,
-                            "artifact_ids": [
-                                a["artifact_id"] for a in data["artifacts"]
-                            ],
-                        }
-                        for c in data["acceptance"]
-                    ],
-                }
             self.runs[key] = {
                 "status": "RUNNING" if self.pending else "COMPLETED",
                 "session_id": "session-" + key,
@@ -133,11 +122,10 @@ def production(runtime):
             "entity_id": "entity-" + b,
             "owner_id": "owner-" + b,
             "bot_type": "personal",
+            "env": "pre",
             "active_engine": "openclaw",
         }
-        for i, b in enumerate(
-            ("bot-a", "bot-b", "bot-c", "planner", "reviewer", "sender"), 1
-        )
+        for i, b in enumerate(("bot-a", "bot-b", "bot-c", "planner", "sender"), 1)
     }
     repository = Mock()
     repository.get_unique_by_id.side_effect = rows.get
@@ -156,6 +144,7 @@ def production(runtime):
     h.mappings = NS(
         probe=AsyncMock(
             return_value=NS(
+                status=RuntimeLayoutProbeStatus.READY,
                 evidence={
                     "supported_mapping_contract_versions": ["skills-pool-mapping-v3"]
                 }
@@ -179,10 +168,13 @@ def production(runtime):
             for b in ("bot-a", "bot-b", "bot-c")
         ]
     }
+    h.pool_layouts = Mock()
+    h.pool_layouts.get.side_effect = BotSkillLayoutState.legacy_default
     h.candidates = HostCandidates(
-        BotAddressResolver(repository), h.discovery, h.reader, h.mappings
+        BotAddressResolver(repository), h.discovery, h.reader, h.mappings, h.pool_layouts
     )
     h.journal, h.providers = HostJournal(h.storage), Providers()
+    h.dsl.artifact_reader = h.journal.artifacts
     delivery = L1OpenApiBotDelivery(
         base_url="https://baas.example",
         api_key="dummy",
@@ -199,9 +191,7 @@ def production(runtime):
     tokens.get_token.return_value = "test-participant-token"
     groups = HostGroups(bcs, tokens, h.candidates, h.journal)
     h.host_settings = {
-        "command_base_url": "http://backend.example:8080/api/v1/collaboration/task/dsl",
         "planner_bots": ["planner"],
-        "reviewer_bots": ["reviewer"],
         "group_sender_bot": "sender",
     }
     h.host = ProductionCollaborationHost(

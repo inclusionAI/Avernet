@@ -220,6 +220,13 @@ async def _drive_to_terminal(worker: AgentSwarmWorker, run_repo: RunRepository,
                              run_id: str, max_ticks: int = 40) -> dm.Run | None:
     for _ in range(max_ticks):
         await worker.run_once()
+        # run_once hands the claimed slices to background tasks and returns
+        # (the poll loop keeps ticking), so this driver has to let them finish
+        # on this same loop — otherwise the next tick races work still in
+        # flight and the loop can be torn down under it.
+        pending = set(worker._dispatch_tasks)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
         run = run_repo.get(dm.RunId(run_id), TID)
         if run is not None and run.status is not dm.RunStatus.RUNNING:
             return run

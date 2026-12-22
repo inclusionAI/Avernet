@@ -34,6 +34,7 @@ from agentclaw.community.core.bot_chat.schemas import (
     SessionListResponse,
     SessionMetadata,
 )
+from agentclaw.community.core.bot_chat.log_database import ChatLogDatabases
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.core.repository.protocols.chat import OpenBotChatRepositoryProtocol
 
@@ -97,7 +98,8 @@ class OpenBotChatRepository(
     """OpenAPI-only trace reads with no product authorization dependency."""
 
     @inject
-    def __init__(self, db: DatabasePlugin) -> None:
+    def __init__(self, db: DatabasePlugin, logs: ChatLogDatabases | None = None) -> None:
+        self._logs = logs or ChatLogDatabases()
         self._db = db
 
     def list_scope_traces(
@@ -154,7 +156,7 @@ class OpenBotChatRepository(
         biz_task_id: str | None,
         group_id: str | None,
     ) -> tuple[list[ConversationSession], int]:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             conditions = [
                 AcOtelLogTrace.start_time_ms >= from_ms,
                 AcOtelLogTrace.start_time_ms <= to_ms,
@@ -178,7 +180,7 @@ class OpenBotChatRepository(
                 )
             group_sessions: dict[str, str | None] = {}
             if group_id:
-                group_sessions = list_group_sessions(session, group_id)
+                group_sessions = list_group_sessions(business, group_id)
                 if not group_sessions:
                     return [], 0
                 conditions.append(AcOtelLogTrace.session_key.in_(group_sessions))
@@ -195,6 +197,7 @@ class OpenBotChatRepository(
             detached = [self._detach_ocb(row) for row in rows]
             self._enrich_open_scope(
                 session,
+                business,
                 detached,
                 biz_scene=biz_scene,
                 biz_task_id=biz_task_id,
@@ -216,7 +219,7 @@ class OpenBotChatRepository(
         biz_task_id: str | None,
         group_id: str | None,
     ) -> tuple[list[ConversationSession], int]:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             conditions = [
                 AwLangfuseTrace.gmt_trace >= from_ms,
                 AwLangfuseTrace.gmt_trace <= to_ms,
@@ -251,7 +254,7 @@ class OpenBotChatRepository(
                 conditions.append(or_(*ref_conditions))
             group_sessions: dict[str, str | None] = {}
             if group_id:
-                group_sessions = list_group_sessions(session, group_id)
+                group_sessions = list_group_sessions(business, group_id)
                 if not group_sessions:
                     return [], 0
                 conditions.append(AwLangfuseTrace.session_id.in_(group_sessions))
@@ -268,6 +271,7 @@ class OpenBotChatRepository(
             detached = [self._detach_legacy(row) for row in rows]
             self._enrich_open_scope(
                 session,
+                business,
                 detached,
                 biz_scene=biz_scene,
                 biz_task_id=biz_task_id,
@@ -281,6 +285,7 @@ class OpenBotChatRepository(
     def _enrich_open_scope(
         cls,
         session: Any,
+        business: Any,
         rows: list[Any],
         *,
         biz_scene: str | None,
@@ -289,8 +294,8 @@ class OpenBotChatRepository(
         group_sessions: dict[str, str | None],
         task_refs: dict[str, set[str]],
     ) -> None:
-        enrich_group_labels(session, rows, group_id, group_sessions)
-        enrich_bot_names(session, rows)
+        enrich_group_labels(business, rows, group_id, group_sessions)
+        enrich_bot_names(business, rows)
         ref_trace_ids = task_refs.get("trace_id", set())
         ref_session_ids = task_refs.get("session_id", set())
         ref_session_keys = task_refs.get("session_key", set())
@@ -315,7 +320,7 @@ class OpenBotChatRepository(
 
     def get_trace_detail(self, trace_id: str) -> ConversationDetail:
         """Return one exact Trace and observations without product authorization."""
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             row = (
                 session.query(AcOtelLogTrace)
                 .filter(AcOtelLogTrace.trace_id == trace_id)
@@ -323,7 +328,7 @@ class OpenBotChatRepository(
             )
             if row is not None:
                 detached = self._detach_ocb(row)
-                self._enrich_display_labels(session, [detached])
+                self._enrich_display_labels(session, business, [detached])
                 observations = (
                     session.query(AcOtelLogObservation)
                     .filter(AcOtelLogObservation.trace_id == trace_id)
@@ -347,7 +352,7 @@ class OpenBotChatRepository(
                     f"Trace {trace_id} not found or not accessible"
                 )
             detached = self._detach_legacy(row)
-            self._enrich_display_labels(session, [detached])
+            self._enrich_display_labels(session, business, [detached])
             observations = (
                 session.query(AwLangfuseObservation)
                 .filter(AwLangfuseObservation.trace_id == trace_id)
@@ -362,10 +367,10 @@ class OpenBotChatRepository(
             )
 
     @classmethod
-    def _enrich_display_labels(cls, session: Any, rows: list[Any]) -> None:
-        enrich_group_labels(session, rows)
+    def _enrich_display_labels(cls, session: Any, business: Any, rows: list[Any]) -> None:
+        enrich_group_labels(business, rows)
         cls._enrich_owned_task_labels(session, rows)
-        enrich_bot_names(session, rows)
+        enrich_bot_names(business, rows)
 
     @classmethod
     def _enrich_owned_task_labels(cls, session: Any, rows: list[Any]) -> None:
@@ -435,7 +440,7 @@ class OpenBotChatRepository(
         page: int,
         limit: int,
     ) -> tuple[list[ConversationSession], int]:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             where = and_(
                 AcOtelLogTrace.start_time_ms >= from_ms,
                 AcOtelLogTrace.start_time_ms <= to_ms,
@@ -456,6 +461,7 @@ class OpenBotChatRepository(
             detached = [self._detach_ocb(row) for row in rows]
             self._enrich(
                 session,
+                business,
                 detached,
                 user_id=user_id,
                 bot_id=bot_id,
@@ -472,7 +478,7 @@ class OpenBotChatRepository(
         page: int,
         limit: int,
     ) -> tuple[list[ConversationSession], int]:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             where = and_(
                 AwLangfuseTrace.gmt_trace >= from_ms,
                 AwLangfuseTrace.gmt_trace <= to_ms,
@@ -494,6 +500,7 @@ class OpenBotChatRepository(
             detached = [self._detach_legacy(row) for row in rows]
             self._enrich(
                 session,
+                business,
                 detached,
                 user_id=user_id,
                 bot_id=bot_id,
@@ -504,19 +511,20 @@ class OpenBotChatRepository(
     def _enrich(
         cls,
         session: Any,
+        business: Any,
         rows: list[Any],
         *,
         user_id: str,
         bot_id: str,
     ) -> None:
-        enrich_group_labels(session, rows)
+        enrich_group_labels(business, rows)
         cls._enrich_task_labels(
             session,
             rows,
             user_id=user_id,
             bot_id=bot_id,
         )
-        enrich_bot_names(session, rows)
+        enrich_bot_names(business, rows)
 
     @staticmethod
     def _enrich_task_labels(

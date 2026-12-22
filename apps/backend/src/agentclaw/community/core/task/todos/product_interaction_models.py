@@ -169,3 +169,9 @@ def build_stop_request_id(interaction_id: str) -> str:
     """Build the one deterministic stop identity for a target interaction."""
 
     return f"{interaction_id}:shutdown:v1"
+
+
+def build_todo_stop_request_id(todo_id: str) -> str:
+    """Build the durable identity for one whole-Todo shutdown request."""
+
+    return f"todo_cancel:{todo_id}:v1"

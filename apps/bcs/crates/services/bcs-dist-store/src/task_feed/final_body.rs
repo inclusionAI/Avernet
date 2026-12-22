@@ -67,7 +67,7 @@ impl FinalBodyReceipt {
                 .0
                 .starts_with(&format!("{}.", source.effect.sid.0))
             || stamp.previous.is_some_and(|p| p >= event.id)
-            || digest_json(&encode_json(&kind)?) != stamp.content
+            || effect_digest(encode_json(&kind)?) != stamp.content
         {
             return Err(invalid("final_body_receipt"));
         }
@@ -90,7 +90,7 @@ impl StoreTaskFeed {
     pub(super) async fn verify_append(
         &self,
         request: &AppendCommittedEvents,
-        kind: &EffectKind,
+        kind: &mut EffectKind,
     ) -> Result<bool, StoreError> {
         let checkpoint = self
             .io(self.verifier.verified_checkpoint(&request.source, kind))
@@ -137,6 +137,7 @@ impl StoreTaskFeed {
         let Some(row) = page.entries.first() else {
             return Ok(None);
         };
+        self.ensure_output_expiry(sid, &key).await?;
         let (stored, _) = storage::StoredOutput::decode(row)?;
         if stored.effect.sid != *sid || stored.event.id != id {
             return Err(invalid("final_body_position"));

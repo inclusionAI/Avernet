@@ -2,9 +2,9 @@
 import type {
   TodoArtifact,
   TodoEvent,
-  TodoProgress,
   TodoProductInteraction,
   TodoProductInteractionPage,
+  TodoProgress,
   TodoRecord,
 } from '@/domain/todos/models';
 import { useTodoDetail } from '@/hooks/useTodoDetail';
@@ -63,9 +63,7 @@ const todoProgress: TodoProgress = {
           detail: '形成需求理解',
         },
       ],
-      outputs: [
-        { artifactId: 'artifact-1', kind: 'text', name: '需求理解', summary: '已形成需求理解' },
-      ],
+      outputs: [{ artifactId: 'artifact-1', kind: 'text', name: '需求理解', summary: '已形成需求理解' }],
       attemptCount: 2,
       detailsLoaded: true,
       messagesComplete: false,
@@ -265,9 +263,7 @@ test('待自动处理待办不请求未就绪的 Product 互动', async () => {
     status: 'not_started',
     runtimeKind: 'product_runtime_pending',
   });
-  mockedService.loadTodoProductInteractionPage.mockRejectedValueOnce(
-    new Error('Todo product runtime is not ready'),
-  );
+  mockedService.loadTodoProductInteractionPage.mockRejectedValueOnce(new Error('Todo product runtime is not ready'));
 
   const { result } = renderHook(() => useTodoDetail('todo-1'));
 
@@ -447,9 +443,7 @@ test('过期进度响应不会触发 Product 互动刷新', async () => {
   const firstProgress = createDeferred<TodoProgress>();
   const latestProgress = createDeferred<TodoProgress>();
   mockedService.loadTodo.mockResolvedValue(runningTodo);
-  mockedService.loadTodoProgress
-    .mockReturnValueOnce(firstProgress.promise)
-    .mockReturnValueOnce(latestProgress.promise);
+  mockedService.loadTodoProgress.mockReturnValueOnce(firstProgress.promise).mockReturnValueOnce(latestProgress.promise);
   useTodoStore.setState({ selectedTodo: runningTodo });
 
   const { result } = renderHook(() => useTodoDetail('todo-1'));
@@ -619,18 +613,18 @@ test('Product 待办消息发送后立即显示本地发送中消息', async () 
   expect(localItem?.deliveryState).toBe('sending');
   expect(localItem?.clientRequestId).toEqual(expect.any(String));
   expect(result.current.productInteractionPage?.canSend).toBe(false);
-  expect(result.current.productInteractionPage?.blockingInteractionId).toBe(
-    localItem?.interactionId,
-  );
+  expect(result.current.productInteractionPage?.blockingInteractionId).toBe(localItem?.interactionId);
 
   await act(async () => {
-    deferred.resolve(productInteraction({
-      interactionId: 'pi-2',
-      clientRequestId: localItem?.clientRequestId,
-      requestMessage: '请补充价格来源',
-      deliveryState: 'sending',
-      response: undefined,
-    }));
+    deferred.resolve(
+      productInteraction({
+        interactionId: 'pi-2',
+        clientRequestId: localItem?.clientRequestId,
+        requestMessage: '请补充价格来源',
+        deliveryState: 'sending',
+        response: undefined,
+      }),
+    );
     await submission;
   });
 });
@@ -671,6 +665,49 @@ test('Product 待办提交互动后只刷新互动页，不把入队 ACK 当最�
   expect(mockedService.loadTodoProgress).toHaveBeenCalledTimes(1);
 });
 
+test('Product 互动 POST 成功后不等待详情与互动刷新即可解除提交锁', async () => {
+  mockedService.loadTodo.mockResolvedValue(runningTodo);
+  mockedService.loadTodoProductInteractionPage.mockResolvedValue({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+  mockedService.addTodoProductInteraction.mockImplementation(async (_todoId, input) =>
+    productInteraction({
+      interactionId: 'pi-2',
+      clientRequestId: input.clientRequestId,
+      requestMessage: input.message,
+      deliveryState: 'sending',
+      response: undefined,
+    }),
+  );
+
+  const { result, unmount } = renderHook(() => useTodoDetail('todo-1'));
+  await waitFor(() => expect(result.current.progress?.runtimeKind).toBe('product_collet'));
+  await waitFor(() => expect(result.current.productInteractionPage?.items).toHaveLength(1));
+
+  const detailRefresh = createDeferred<TodoRecord>();
+  const interactionRefresh = createDeferred<TodoProductInteractionPage>();
+  mockedService.loadTodo.mockReturnValueOnce(detailRefresh.promise);
+  mockedService.loadTodoProductInteractionPage.mockReturnValueOnce(interactionRefresh.promise);
+
+  await act(async () => {
+    expect(await result.current.productInteract({ message: '请立即重跑' })).toBe(true);
+  });
+
+  expect(useTodoStore.getState().mutationLoading).toBe(false);
+  expect(mockedService.loadTodo).toHaveBeenCalledTimes(2);
+  expect(mockedService.loadTodoProductInteractionPage).toHaveBeenCalledTimes(2);
+
+  unmount();
+  detailRefresh.resolve(runningTodo);
+  interactionRefresh.resolve({
+    items: [productInteraction()],
+    canSend: true,
+    timeline: productTimeline,
+  });
+});
+
 test('Product 待办提交失败后重试复用同一个 client request id', async () => {
   mockedService.addTodoProductInteraction
     .mockRejectedValueOnce(new Error('network timeout'))
@@ -689,17 +726,14 @@ test('Product 待办提交失败后重试复用同一个 client request id', asy
   await act(async () => {
     expect(await result.current.productInteract({ message: '请补充价格来源' })).toBe(false);
   });
-  const firstClientRequestId = mockedService.addTodoProductInteraction.mock.calls[0]?.[1]
-    .clientRequestId;
+  const firstClientRequestId = mockedService.addTodoProductInteraction.mock.calls[0]?.[1].clientRequestId;
 
   await act(async () => {
     expect(await result.current.productInteract({ message: '请补充价格来源' })).toBe(true);
   });
 
   expect(firstClientRequestId).toEqual(expect.any(String));
-  expect(mockedService.addTodoProductInteraction.mock.calls[1]?.[1].clientRequestId).toBe(
-    firstClientRequestId,
-  );
+  expect(mockedService.addTodoProductInteraction.mock.calls[1]?.[1].clientRequestId).toBe(firstClientRequestId);
 });
 
 test('Product 互动异步成功触发重跑后隐藏旧产物并轮询到新 rollout', async () => {
@@ -729,16 +763,12 @@ test('Product 互动异步成功触发重跑后隐藏旧产物并轮询到新 ro
       summary: '已按补充要求重新分析',
     })),
   };
-  mockedService.loadTodo
-    .mockResolvedValueOnce(awaitingAcceptanceTodo)
-    .mockResolvedValue(runningTodo);
+  mockedService.loadTodo.mockResolvedValueOnce(awaitingAcceptanceTodo).mockResolvedValue(runningTodo);
   mockedService.loadTodoArtifacts
     .mockResolvedValueOnce([oldArtifact])
     .mockResolvedValueOnce([oldArtifact])
     .mockResolvedValue([newArtifact]);
-  mockedService.loadTodoProgress
-    .mockResolvedValueOnce(todoProgress)
-    .mockResolvedValue(nextProgress);
+  mockedService.loadTodoProgress.mockResolvedValueOnce(todoProgress).mockResolvedValue(nextProgress);
   const initialInteractionPage: TodoProductInteractionPage = {
     items: [productInteraction()],
     canSend: true,
@@ -775,10 +805,12 @@ test('Product 互动异步成功触发重跑后隐藏旧产物并轮询到新 ro
   await waitFor(() => expect(result.current.progress?.rolloutRevision).toBe(3));
 
   await act(async () => {
-    expect(await result.current.productInteract({
-      clientRequestId: 'client-async-1',
-      message: '请按补充要求重跑',
-    })).toBe(true);
+    expect(
+      await result.current.productInteract({
+        clientRequestId: 'client-async-1',
+        message: '请按补充要求重跑',
+      }),
+    ).toBe(true);
   });
 
   expect(result.current.artifacts).toEqual([oldArtifact]);
@@ -801,9 +833,7 @@ test('Product 互动异步成功触发重跑后隐藏旧产物并轮询到新 ro
   await waitFor(() => expect(result.current.artifacts).toEqual([newArtifact]));
   expect(result.current.artifactsLoading).toBe(false);
   expect(mockedService.loadTodo.mock.calls.length).toBeGreaterThanOrEqual(3);
-  expect(
-    mockedService.loadTodoProductInteractionPage.mock.calls.length,
-  ).toBeGreaterThanOrEqual(3);
+  expect(mockedService.loadTodoProductInteractionPage.mock.calls.length).toBeGreaterThanOrEqual(3);
   unmount();
 });
 
@@ -870,9 +900,7 @@ test('Product 停止互动复用当前运行上下文并刷新互动页', async 
     blockingInteractionId: 'pi-1',
     timeline: productTimeline,
   });
-  mockedService.stopTodoProductInteraction.mockResolvedValue(
-    productInteraction({ deliveryState: 'cancel_requested' }),
-  );
+  mockedService.stopTodoProductInteraction.mockResolvedValue(productInteraction({ deliveryState: 'cancel_requested' }));
 
   const { result } = renderHook(() => useTodoDetail('todo-1'));
   await waitFor(() => expect(result.current.isProductInteractionRuntime).toBe(true));

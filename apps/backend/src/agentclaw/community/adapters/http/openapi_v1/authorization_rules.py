@@ -294,6 +294,10 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"): Check(PermissionLevel.MEMBER, EDIT_LOCK, explicit=True),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/scale"): Check(PermissionLevel.ADMIN, explicit=True),
+    ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"): Check(
+        PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
+    ),
     ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"): Check(
         PermissionLevel.MEMBER, EDIT_LOCK, explicit=True
     ),
@@ -568,6 +572,8 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/file-count"): Check(PermissionLevel.ADMIN),
+    ("POST", "/openapi/v1/bots/{bot_id}/publish/precheck"): Check(PermissionLevel.ADMIN),
+    ("POST", "/openapi/v1/bots/{bot_id}/build-ignore"): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/startup-script"): Check(PermissionLevel.MEMBER),
     ("PUT", "/openapi/v1/bots/{bot_id}/startup-script"): Check(
         PermissionLevel.ADMIN, EDIT_LOCK
@@ -943,6 +949,10 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         "POST",
         "/openapi/v1/bots/work-order-notifications/{notification_id}/read",
     ): NoCheck("the named user's own work orders and notifications"),
+    (
+        "POST",
+        "/openapi/v1/bots/work-order-notifications/{notification_id}/open",
+    ): NoCheck("the named user's own work orders and notifications"),
     ("POST", "/openapi/v1/bots/work-orders/events"): NoCheck(
         "the named user creates their own work-order event"
     ),
@@ -952,6 +962,10 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/work-orders/{work_order_id}"): NoCheck(
         "the named user's own work orders and notifications"
     ),
+    (
+        "POST",
+        "/openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel",
+    ): NoCheck("the applicant withdraws their own friend-request work order"),
     ("POST", "/openapi/v1/bots/work-orders/{work_order_id}/approval"): NoCheck(
         "the named user's own work orders and notifications"
     ),

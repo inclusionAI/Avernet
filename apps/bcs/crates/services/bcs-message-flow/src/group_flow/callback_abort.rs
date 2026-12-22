@@ -134,7 +134,7 @@ pub async fn handle_group_callback(
             }
         };
 
-        let delivery_target = match flow.registry.resolve_delivery_target(&target_bot_id).await {
+        let delivery_target = match flow.resolve_group_target(&target_bot_id, false).await {
             Ok(target) => target,
             Err(error) => {
                 delivery_results.push(delivery_result_summary(
@@ -180,7 +180,6 @@ pub async fn handle_group_callback(
         let delivery = flow
             .bot_delivery
             .deliver(BotDeliveryCommand {
-                a2a_test_user: None,
                 target: delivery_target,
                 run_id: run_id.clone(),
                 frame,
@@ -372,7 +371,13 @@ pub async fn handle_chat_abort(
             .iter()
             .map(|context| context.transport_owner.clone())
             .collect();
-        let current_target = flow.registry.resolve_abort_target(&cmd.bot_id).await;
+        let current_target = if flow.chat_gateway().is_some()
+            && matches!(owners.iter().next(), Some(BotRunTransportOwner::HttpProvider { .. }))
+        {
+            flow.resolve_group_target(&cmd.bot_id, false).await
+        } else {
+            flow.registry.resolve_abort_target(&cmd.bot_id).await
+        };
         let delivery = match (provider_headers_match, owners.len(), current_target) {
             (false, _, _) => Err(ServiceError::InvalidOperation {
                 message: "active Provider runs have conflicting routing headers".to_string(),
@@ -384,20 +389,13 @@ pub async fn handle_chat_abort(
                     &target,
                 ) =>
             {
-                let a2a_run = if matches!(&target, BotDeliveryTarget::A2a { .. }) {
-                    if provider_runs.len() != 1 {
-                        return Err(ServiceError::InvalidOperation {
-                            message: "A2A cancellation requires one unambiguous active Run".into(), request_id: cmd.run_id.clone() });
-                    }
-                    Some(provider_runs[0].canonical_run_id.clone())
-                } else { None };
                 flow.bot_delivery
                     .abort(BotAbortDeliveryCommand {
                         target,
                         command_id: uuid::Uuid::new_v4().to_string(),
                         group_id: cmd.group_id.clone(),
                         session_id: cmd.session_id.clone(),
-                        run_id: a2a_run,
+                        run_id: None,
                         provider_bypass_headers,
                         timeout_ms: ABORT_DELIVERY_TIMEOUT_MS,
                     })
@@ -507,7 +505,7 @@ fn chat_abort_failure_code(error: &ServiceError) -> &'static str {
 }
 
 pub(super) fn provider_owner_matches_target(owner: &BotRunTransportOwner, target: &BotDeliveryTarget) -> bool {
-    !matches!(owner, BotRunTransportOwner::WebSocket)
+    matches!(owner, BotRunTransportOwner::HttpProvider { .. })
         && owner == &BotRunTransportOwner::from_target(target)
 }
 

@@ -2,7 +2,14 @@ import { getCapabilities } from '@/capabilities';
 import { useHumanIdentity } from '@/hooks/useHumanIdentity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CodefuseTokenField } from './CodefuseTokenField';
-import { ANTCHAT_MODELS, CODEX_MODELS, fetchCfuseModels, type ModelOption } from './CodingModelData';
+import {
+  ANTCHAT_MODELS,
+  CODEX_MODELS,
+  DEEPSEEK_HARNESS_MODELS,
+  PI_MODELS,
+  fetchCfuseModels,
+  type ModelOption,
+} from './CodingModelData';
 import { CodingModelSelector } from './CodingModelSelector';
 import { isCodefuseAuthPlaceholder } from './compat/codefuse';
 import CodefuseAuthModal from './compat/CodefuseAuthModal';
@@ -65,8 +72,10 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
     [botId, initialConfig, templateModelOptions, usingExternalModelOptions],
   );
   const [selectedModel, setSelectedModel] = useState<ModelOption | null>(
-    () => filterModelsBySupportEngines(templateModels, supportEngines)
-      .find((model) => isSameModelSelection(model, initialConfig?.model, initialConfig?.runtime)) ?? null,
+    () =>
+      filterModelsBySupportEngines(templateModels, supportEngines).find((model) =>
+        isSameModelSelection(model, initialConfig?.model, initialConfig?.runtime),
+      ) ?? null,
   );
   const [cfuseToken, setCfuseToken] = useState(initialConfig?.token || '');
   const [showModelDropdown, setShowModelDropdown] = useState(false);
@@ -103,7 +112,14 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
   const allModels = useMemo(() => {
     const rawModels = usingExternalModelOptions
       ? modelOptions || []
-      : [...ANTCHAT_MODELS, ...CODEX_MODELS, ...cfuseModels, ...templateModels];
+      : [
+          ...ANTCHAT_MODELS,
+          ...CODEX_MODELS,
+          ...PI_MODELS,
+          ...DEEPSEEK_HARNESS_MODELS,
+          ...cfuseModels,
+          ...templateModels,
+        ];
     return filterModelsBySupportEngines(rawModels, supportEngines);
   }, [cfuseModels, modelOptions, supportEngines, templateModels, usingExternalModelOptions]);
   const codefuseAuthPlaceholders = useMemo(() => allModels.filter(isCodefuseAuthPlaceholder), [allModels]);
@@ -244,7 +260,6 @@ export const CodingModelConfigField: React.FC<CodingModelConfigFieldProps> = ({
         ) : null}
       </label>
       <CodingModelSelector
-        showTemplateProviders={templateModels.length > 0}
         disabled={disabled}
         selectedModel={selectedModel}
         selectedRuntime={selectedRuntime}

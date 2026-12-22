@@ -1,0 +1,268 @@
+"""Authenticated mounted RSI surface. Request bodies cannot select host infrastructure."""
+
+import json
+import re
+
+from fastapi import APIRouter, Depends, Request, Response
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+
+from agentclaw.community.adapters.http.openapi_v1.dependencies import (
+    Principal,
+    require_principal,
+    resolve_avernet_tenant,
+)
+from agentclaw.community.adapters.http.openapi_v1.principal import caller_owner_id
+from agentclaw.community.adapters.http.openapi_v1.response_envelopes import (
+    accepted,
+    created,
+    envelope,
+)
+from agentclaw.community.api.rsi_control_service import (
+    Actor,
+    Failure,
+    Rejected,
+    RsiControl,
+)
+from agentclaw.community.di import Injected
+from agentclaw.community.log import get_logger
+
+router = APIRouter(prefix="/openapi/v1/rsi", tags=["RSI"])
+logger = get_logger()
+LIMIT = 25 * 1024 * 1024
+HTTP_STATUS = {
+    Failure.DENIED: 403,
+    Failure.MISSING: 404,
+    Failure.CONFLICT: 409,
+    Failure.STALE: 412,
+    Failure.TOO_LARGE: 413,
+    Failure.INVALID: 422,
+    Failure.UNAVAILABLE: 503,
+}
+ROUTES = {
+    "inputs": "GET /inputs",
+    "upload": "POST /inputs",
+    "input": "GET /inputs/{input_id}",
+    "archive": "DELETE /inputs/{input_id}",
+    "strategies": "GET /strategies",
+    "publish": "POST /strategies",
+    "strategy": "GET /strategies/{sid}",
+    "versions": "GET /strategies/{sid}/versions",
+    "version_create": "POST /strategies/{sid}/versions",
+    "version": "GET /strategies/{sid}/versions/{version}",
+    "release": "GET /strategies/{sid}/releases/{release_id}",
+    "metrics": "GET /strategies/{sid}/metrics",
+    "rollback": "POST /strategies/{sid}:rollback",
+    "enable": "POST /strategies/{sid}:enable",
+    "disable": "POST /strategies/{sid}:disable",
+    "runs": "GET /runs",
+    "run_create": "POST /runs",
+    "run": "GET /runs/{rid}",
+    "events": "GET /runs/{rid}/events",
+    "resources": "GET /runs/{rid}/resources",
+    "strategy_input": "GET /runs/{rid}/strategy-input",
+    "strategy_output": "GET /runs/{rid}/strategy-output",
+    "candidates": "GET /runs/{rid}/candidates",
+    "candidate": "GET /runs/{rid}/candidates/{cid}",
+    "diff": "GET /runs/{rid}/candidates/{cid}/diff",
+    "artifacts": "GET /runs/{rid}/artifacts",
+    "artifact": "GET /runs/{rid}/artifacts/{aid}",
+    "cancel": "POST /runs/{rid}:cancel",
+    "retry": "POST /runs/{rid}:retry",
+    "clone": "POST /runs/{rid}:clone",
+    "result": "GET /runs/{rid}/result",
+    "review": "POST /runs/{rid}/review",
+    "delivery": "GET /runs/{rid}/delivery",
+    "create_pr": "POST /runs/{rid}:create-pr",
+    "apply": "POST /runs/{rid}:apply",
+    "evaluators": "GET /evaluators",
+    "profiles": "GET /evaluation-profiles",
+    "evaluations": "GET /runs/{rid}/evaluations",
+    "append": "POST /runs/{rid}/evaluations",
+    "evaluation": "GET /evaluations/{eid}",
+    "cases": "GET /evaluations/{eid}/cases",
+    "case": "GET /evaluations/{eid}/cases/{case_id}",
+    "comparison": "GET /evaluations/{eid}/comparison",
+    "eval_retry": "POST /evaluations/{eid}:retry",
+    "eval_cancel": "POST /evaluations/{eid}:cancel",
+}
+ASYNC = {
+    "run_create",
+    "append",
+    "retry",
+    "clone",
+    "cancel",
+    "eval_retry",
+    "eval_cancel",
+}
+CREATED = {"upload", "publish", "version_create"}
+
+
+class InvalidRequest(Exception):
+    def __init__(self, status: int, code: str):
+        super().__init__(code)
+        self.status, self.code = status, code
+
+
+async def parse(request, op):
+    if request.method in ("GET", "DELETE"):
+        return {}, {}
+    size = request.headers.get("content-length")
+    if size is None or int(size) > LIMIT or "transfer-encoding" in request.headers:
+        raise InvalidRequest(413, "bounded_upload_required")
+    if int(size) == 0:
+        return {}, {}
+    kind = request.headers.get("content-type", "").split(";")[0]
+    files = {}
+    if kind == "multipart/form-data":
+        fields = {}
+        async with request.form(max_files=16, max_fields=2) as form:
+            for k, v in form.multi_items():
+                if k in fields or k in files:
+                    raise InvalidRequest(422, "duplicate_part")
+                if isinstance(v, UploadFile):
+                    files[k] = (v.filename, await v.read())
+                else:
+                    fields[k] = v
+        if op == "upload":
+            return fields, files
+        field = "spec" if op in ("run_create", "clone") else "manifest"
+        if set(fields) != {field}:
+            raise InvalidRequest(422, "missing_manifest")
+        body = json.loads(fields[field])
+    elif kind == "application/json":
+        body = await request.json()
+    else:
+        raise InvalidRequest(415, "unsupported_media_type")
+    if not isinstance(body, dict):
+        raise InvalidRequest(422, "invalid_request")
+    return body, files
+
+
+def endpoint(op):
+    async def handle(
+        request: Request,
+        response: Response,
+        principal: Principal = Depends(require_principal),
+        service: RsiControl = Injected(RsiControl),
+    ):
+        try:
+            actor = Actor(resolve_avernet_tenant(request), caller_owner_id(principal))
+            if not principal.has_user or principal.tenant != actor.tenant:
+                raise InvalidRequest(403, "access_denied")
+            body, files = await parse(request, op)
+            result = await run_in_threadpool(
+                service.execute_mounted_request,
+                actor,
+                op,
+                request.path_params,
+                dict(request.query_params),
+                body,
+                files,
+                request.headers.get("idempotency-key", ""),
+                request.headers.get("if-match", "").strip('"'),
+            )
+            logger.info(
+                "rsi_api op=%s actor=%s tenant=%s", op, actor.owner, actor.tenant
+            )
+            response.headers["Cache-Control"] = "no-store"
+            if result.get("etag"):
+                response.headers["ETag"] = '"' + result["etag"] + '"'
+            if op in ASYNC:
+                if "evaluation_id" in result:
+                    response.headers["Location"] = (
+                        "/openapi/v1/rsi/evaluations/" + result["evaluation_id"]
+                    )
+                elif "run_id" in result:
+                    response.headers["Location"] = (
+                        "/openapi/v1/rsi/runs/" + result["run_id"]
+                    )
+                return accepted(result, request)
+            return (
+                created(result, request) if op in CREATED else envelope(result, request)
+            )
+        except Rejected as exc:
+            status, code = HTTP_STATUS[exc.failure], exc.code
+        except InvalidRequest as exc:
+            status, code = exc.status, exc.code
+        except (ValueError, UnicodeError):
+            status, code = 422, "invalid_request"
+        except Exception as exc:
+            logger.warning("rsi_api op=%s exception=%s", op, type(exc).__name__)
+            status, code = 503, "executor_unavailable"
+        response.status_code = status
+        return envelope(None, request, code=status, message=code)
+
+    return handle
+
+
+def describe(op, method, path):
+    params = [
+        {"name": name, "in": "path", "required": True, "schema": {"type": "string"}}
+        for name in re.findall(r"{(\w+)}", path)
+    ]
+    if method != "GET":
+        params.append(
+            {
+                "name": "Idempotency-Key",
+                "in": "header",
+                "required": True,
+                "schema": {"type": "string", "maxLength": 160},
+            }
+        )
+    if op in ("version_create", "rollback"):
+        params.append(
+            {
+                "name": "If-Match",
+                "in": "header",
+                "required": op == "rollback",
+                "schema": {"type": "string"},
+            }
+        )
+    extra = {"parameters": params}
+    content = {}
+    if op in (
+        "publish",
+        "version_create",
+        "run_create",
+        "clone",
+        "review",
+        "append",
+        "enable",
+        "disable",
+        "rollback",
+    ):
+        content["application/json"] = {"schema": {"type": "object"}}
+    if op in ("upload", "publish", "version_create", "run_create", "clone"):
+        name = {
+            "upload": "name",
+            "publish": "manifest",
+            "version_create": "manifest",
+        }.get(op, "spec")
+        part = {"name": "file", "manifest": "bundle"}.get(name, "inputs")
+        content["multipart/form-data"] = {
+            "schema": {
+                "type": "object",
+                "required": [name] + (["file"] if op == "upload" else []),
+                "properties": {
+                    name: {"type": "string"},
+                    part: {"type": "string", "format": "binary"},
+                },
+            }
+        }
+    if content:
+        extra["requestBody"] = {"required": True, "content": content}
+    return extra
+
+
+for operation, route in ROUTES.items():
+    method, path = route.split()
+    router.add_api_route(
+        path,
+        endpoint(operation),
+        name="rsi_" + operation,
+        operation_id="rsi_" + operation,
+        methods=[method],
+        openapi_extra=describe(operation, method, path),
+        status_code=202 if operation in ASYNC else 201 if operation in CREATED else 200,
+    )

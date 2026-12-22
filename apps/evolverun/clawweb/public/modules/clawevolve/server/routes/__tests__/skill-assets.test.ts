@@ -610,6 +610,34 @@ describe("durable manual Skill application", () => {
     return { ...test, input };
   }
 
+  it("reconciles an interrupted task with legacy Python caches only when installed files match", async () => {
+    const test = await applicationFixture();
+    const { input } = test;
+    delete input.baselineBytes;
+    const installed = await zip("# Candidate\n");
+    const archive = await JSZip.loadAsync(installed);
+    for (let i = 0; i < 7; i++) {
+      archive.file(`validators/__pycache__/stage${i}.cpython-312.pyc`, Buffer.from([0, i]));
+    }
+    const frozen = await archive.generateAsync({ type: "nodebuffer" });
+    input.readPackage = async () => frozen;
+    input.version.data.packageSha256 = `sha256:${createHash("sha256").update(frozen).digest("hex")}`;
+    test.replaceLocalSkill.mockRejectedValueOnce(new Error("readback failed"))
+      .mockRejectedValue(Object.assign(new Error("conflict"), { status: 409, writeNotStarted: true }));
+    test.exportLocalSkill.mockRejectedValueOnce(new Error("read unavailable"));
+    await expect(applySkillVersion(input)).rejects.toThrow("readback failed");
+
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: await zip("# Different\n"), sha256: "other" });
+    await expect(applySkillVersion(input)).rejects.toMatchObject({ status: 409 });
+    expect(await test.repo.listVersions("INTENT")).toHaveLength(1);
+
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: installed, sha256: "installed" });
+    expect((await applySkillVersion(input)).version.version_id).toBe("V2");
+    expect((await applySkillVersion(input)).version.version_id).toBe("V2");
+    expect(await test.repo.listVersions("INTENT")).toHaveLength(2);
+    expect((await test.repo.findAsset("INTENT"))?.pending_application_json).toBeNull();
+  });
+
   it("returns a completed task application when a delayed second accept reaches reservation", async () => {
     const test = await applicationFixture();
     const first = await applySkillVersion(test.input);
@@ -666,6 +694,35 @@ describe("durable manual Skill application", () => {
     expect(Boolean((await test.repo.findAsset("INTENT"))?.pending_application_json)).toBe(!writeNotStarted);
     test.replaceLocalSkill.mockResolvedValue({ sha256: "new-sha" });
     expect((await submit("# Another candidate\n")).status).toBe(writeNotStarted ? 201 : 409);
+  });
+
+  it("resumes a pending manual edit that differs only in files omitted by the host", async () => {
+    const test = await startRouter(true);
+    const installed = await zip("# Original\n");
+    const archive = await JSZip.loadAsync(installed);
+    archive.file("assets/.DS_Store", "before");
+    const base = await archive.generateAsync({ type: "nodebuffer" });
+    await test.store.putObject("retry/base.zip", base, "application/zip");
+    await test.repo.createAsset({ assetId: "RETRY", versionId: "V1", ownerUserId: "owner-1",
+      botId: "bot-1", externalSkillId: "47", displayName: "Retry",
+      packageRef: "oss://clawevolve-artifacts/retry/base.zip", packageSha256: "base-sha" });
+    test.exportLocalSkill.mockResolvedValue({ packageBytes: installed, sha256: "installed" });
+    const edit = (baseVersionId: string, path: string, content: string) =>
+      fetch(`${test.baseUrl}/skill-assets/RETRY/versions`, {
+        method: "POST", headers: { "X-User-Id": "owner-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "edit", baseVersionId, edits: [{ path, content }] }),
+      });
+    const retry = () => edit("V1", "assets/.DS_Store", "after");
+    vi.spyOn(test.repo, "createManualVersion").mockRejectedValueOnce(new Error("database unavailable"));
+    expect((await retry()).status).toBe(500);
+    expect((await test.repo.findAsset("RETRY"))?.pending_application_json).toBeTruthy();
+    expect((await retry()).status).toBe(201);
+    expect((await retry()).status).toBe(200);
+    expect(test.replaceLocalSkill).not.toHaveBeenCalled();
+    expect((await test.repo.findAsset("RETRY"))?.pending_application_json).toBeNull();
+    const [current] = await test.repo.listVersions("RETRY");
+    expect((await edit(current.version_id, "SKILL.md", "# Next\n")).status).toBe(201);
+    expect(test.replaceLocalSkill).toHaveBeenCalledTimes(1);
   });
 
   it.each(["response_lost", "database_failed"])("recovers %s without applying twice or losing version history", async failure => {

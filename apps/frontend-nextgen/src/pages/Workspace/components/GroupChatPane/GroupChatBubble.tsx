@@ -1,4 +1,6 @@
 import { Badge } from '@/components/ui';
+import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
+import { ThinkingRow, ToolStepsBlock, toolStepsPlugin } from '@/components/Workspace/ToolSteps';
 import { MessageCopyAction, MessageInteractionToolbar } from '@/components/Workspace/MessageInteractionToolbar';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import type { GroupView, ParticipantSummaryView, ParticipantView } from '@/domain/collaboration';
@@ -31,6 +33,8 @@ export interface GroupChatBubbleProps {
   onEdit?: () => void;
   isEditable?: boolean;
   onStop?: () => void;
+  onQuote?: () => void;
+  onExplain?: () => void;
 }
 
 export function GroupChatBubble({
@@ -48,6 +52,8 @@ export function GroupChatBubble({
   onEdit,
   isEditable,
   onStop,
+  onQuote,
+  onExplain,
 }: GroupChatBubbleProps) {
   if (message.role === 'system') {
     return <SystemMessageItem message={message} />;
@@ -106,19 +112,21 @@ export function GroupChatBubble({
             timestamp={undefined}
             blocks={getMessageBlocks(message, sessionId)}
             preset="openclaw"
-            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin] }}
-            tool={{ defaultCollapsed: !isStreamingMessage }}
+            markdown={{ preset: 'full', extensions: [aixUiPlugin, fileRefPlugin, codeBlockPlugin, toolStepsPlugin] }}
+            renderers={{ thinking: ThinkingRow, tool_execution: ToolStepsBlock }}
             isStreaming={isStreamingMessage}
             actions={message.role === 'assistant' ? messageActions : undefined}
           />
         </MessageSenderLayout>
-        {onCopy || (message.role === 'user' && isEditable && onEdit) ? (
+        {onCopy || onQuote || onExplain || (message.role === 'user' && isEditable && onEdit) ? (
           <MessageCopyAction
             testId={`message-copy-action-${message.id}`}
             align={align}
             onCopy={() => onCopy?.(messageText)}
             onEdit={onEdit}
             isEditable={message.role === 'user' && isEditable && Boolean(messageText.trim())}
+            onQuote={onQuote}
+            onExplain={onExplain}
           />
         ) : null}
       </div>

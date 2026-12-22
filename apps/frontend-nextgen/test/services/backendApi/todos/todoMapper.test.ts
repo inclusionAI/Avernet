@@ -141,6 +141,7 @@ const stage = {
   updated_at: '2026-11-27T10:00:00Z',
   stage_rollout_id: 1001,
   session_id: 'session-1',
+  session_assignee_id: 'bot-1:owner-1',
 };
 
 describe('mapBotTeamNodeDto gate failure action contract', () => {
@@ -153,7 +154,18 @@ describe('mapBotTeamNodeDto gate failure action contract', () => {
   };
 
   it('缺失字段时兼容旧数据并默认通知人工', () => {
-    expect(mapBotTeamNodeDto(node).gateFailureAction).toBe('human_intervention');
+    const mapped = mapBotTeamNodeDto(node);
+    expect(mapped.gateFailureAction).toBe('human_intervention');
+    expect(mapped.stageInstruction).toBe('');
+  });
+
+  it('保留节点附加指令', () => {
+    expect(
+      mapBotTeamNodeDto({
+        ...node,
+        stage_instruction: '执行本节点前先阅读需求文档。',
+      }).stageInstruction,
+    ).toBe('执行本节点前先阅读需求文档。');
   });
 
   it('保留自动调整配置并拒绝未知 action', () => {
@@ -196,6 +208,7 @@ describe('mapTodoProgressDto contract', () => {
           detailsLoaded: true,
           stageRolloutId: 1001,
           sessionId: 'session-1',
+          sessionAssigneeId: 'bot-1:owner-1',
           messagesComplete: false,
           ignoredMessageCount: 1,
           attemptCount: 2,

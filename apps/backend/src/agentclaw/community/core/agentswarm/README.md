@@ -28,18 +28,21 @@ provides:
   - SubagentRuntime
   - LLMProvider
   - Subagent / SubagentFactory
-  - BotPlatform        # in-process provision seam (BotCreateSpec)
   - ArtifactStore
   - DecisionParser
   - RunEvents / AgentEvent / RoundEvent / GuardEventSummary
 consumes:
   - DatabasePlugin
+  - CachePlugin       # reaper sweep lock
   - LifecycleBase
+  - BotPlatform (plugin_api.agentswarm; in-process provision seam, BotCreateSpec)
 internal_dependencies:
   - agentclaw.community.core.base
   - agentclaw.community.plugin_api.database
   - agentclaw.community.plugin_api.agentswarm  # swarm SPI protocols + seam vocabulary (BotId/IdempotencyKey/BotCreateSpec)
   - agentclaw.community.plugin_api.passport  # the passport SPI the identity-source rule resolves through
+  - agentclaw.community.plugin_api.cache  # reaper sweep lock (CachePlugin.acquire_lock_strict)
+  - agentclaw.community.plugin_api.agentswarm.bridges  # RunBridgeProtocol: per-run chat/platform pools the worker opens around a slice
   - agentclaw.community.log
   - agentclaw.community.kernel
   - agentclaw.community.utils
@@ -63,7 +66,7 @@ internal_dependencies:
 Feature-isolated: no import of `core/task`, `core/task_queue`,
 `core/harness`, `plugin_api/object_storage`, or `core/system_config`; kernel
 only (`core.base`, `di`, `plugin_api.database`, `plugin_api.agentswarm`,
-`kernel.*`, `log`). Core holds **zero** transport/test-framework imports —
+`plugin_api.cache`, `kernel.*`, `log`). Core holds **zero** transport/test-framework imports —
 httpx lives only inside `plugins/*/agentswarm/` (the LLM client). The
 avernet subagent reaches the host platform through the in-process
 `BotPlatform` seam (one `BotCreateSpec` + idempotency key; the host adapter
@@ -271,7 +274,13 @@ multi-pod deployments).
   for runs past their wall-clock deadline. Every sweep action emits
   `guard_event(kind=stuck, details="orphan")`. Multi-pod sweeps converge:
   re-enqueue is guarded by `uk_job_run`, terminal writes are
-  `claim_epoch`-fenced (D28). Disable with `maintenance.enabled=false`.
+  `claim_epoch`-fenced (D28). The same sweep then destroys personas of
+  terminal runs whose attempt ledger still holds a non-DESTROYED row, found
+  by one ledger query (`list_runs_with_undestroyed_bindings`, keyset-paged)
+  rather than a probe per terminal run. Each worker hosts the loop, so a
+  sweep takes the `agentswarm:reaper:{env}` cache lock first: a busy lock
+  skips the tick, and a cache outage sweeps unlocked, as every step is
+  idempotent. Disable with `maintenance.enabled=false`.
 - **Deadline enforcement** — `deadline_at` joins the `claim_batch`/
   `reclaim_batch` predicates: past-deadline jobs stay claimable precisely so
   the rehydrated slice's wall-clock termination fires TIMED_OUT through the
@@ -516,8 +525,7 @@ DEPLOY_PROFILE=test PYTHONPATH=src:. .venv/bin/python -m pytest tests/community/
   -q --cov=agentclaw.community.core.agentswarm --cov-branch --cov-fail-under=90
 ```
 
-Current: 1389 tests, 96.83% branch coverage (gate ≥90%). Architecture
-isolation + conformance gates live in `tests/community/architecture/`
+Architecture isolation + conformance gates live in `tests/community/architecture/`
 (incl. `test_agentswarm_isolation.py`); the single-process E2E is
 `tests/community/core/agentswarm/test_e2e.py`.
 

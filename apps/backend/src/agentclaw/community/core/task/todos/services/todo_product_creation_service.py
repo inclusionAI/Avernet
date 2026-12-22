@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 from injector import inject
 
@@ -76,6 +77,7 @@ from agentclaw.community.core.task.todos.stage_models import (
 from agentclaw.community.core.task.todos.template_creation_protocol import (
     TodoTemplateCreationServiceProtocol,
 )
+from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 
 _MAX_BOT_TEAM_ID_LENGTH = 64
 _MAX_BOT_TEAM_REVISION_ID_LENGTH = 64
@@ -114,8 +116,10 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         env: str | None = None,
     ) -> TodoRecord:
         normalized_title = self._required_text(title, "title", MAX_TITLE_LENGTH)
+        if not isinstance(description, str):
+            raise ValidationError("description must be a string")
         normalized_description = self._text_allow_empty(
-            description,
+            normalize_todo_description(description),
             "description",
             MAX_DESCRIPTION_LENGTH,
         )
@@ -380,8 +384,9 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
             )
 
+        runtime_todo = await self._project_todo_for_runtime(todo)
         content = build_product_collet_content(
-            todo=todo,
+            todo=runtime_todo,
         )
         try:
             with actor_context_scope(
@@ -424,6 +429,21 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         return EnsureProductColletResult(
             status=TodoProductColletStatus.READY,
             todo=bound,
+        )
+
+    async def _project_todo_for_runtime(self, todo: TodoRecord) -> TodoRecord:
+        """Load the source binding projection used by the runtime task text."""
+
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo.todo_id,
+        )
+        if source is None or not source.url:
+            return todo
+        return replace(
+            todo,
+            source_type=source.source_type,
+            source_url=source.url,
         )
 
     async def start_product_todo(
@@ -505,7 +525,8 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 todo=todo,
                 error_code="product_runtime_unavailable",
             )
-        content = build_product_collet_content(todo=todo)
+        runtime_todo = await self._project_todo_for_runtime(todo)
+        content = build_product_collet_content(todo=runtime_todo)
         try:
             with actor_context_scope(context):
                 collet = await self._product_profiles.create_product_collet(

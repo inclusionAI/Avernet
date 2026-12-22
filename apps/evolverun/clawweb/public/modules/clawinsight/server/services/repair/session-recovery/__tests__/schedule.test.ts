@@ -175,7 +175,7 @@ it('uses the due index and never scans Task JSON after full cutover', async () =
   expect(await scan.next()).toEqual([]);
   const due = queries.mock.calls.find(([sql]) => sql.includes('next_check_at_ms <= ?'))!;
   const plan = await f.db.query<{ detail: string }>('EXPLAIN QUERY PLAN ' + due[0], due[1]);
-  expect(plan.some(row => row.detail.includes('idx_recovery_schedule_kind_due'))).toBe(true);
+  expect(plan.some(row => row.detail.includes('idx_repair_schedule_type_due'))).toBe(true);
   expect(plan.some(row => row.detail.includes('TEMP B-TREE'))).toBe(false);
   expect(queries.mock.calls.filter(([sql]) => sql.includes('FROM ce_tasks')).every(([sql]) => sql.includes('task_id = ?'))).toBe(true);
 });

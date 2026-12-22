@@ -6,11 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 const queryHooks = vi.hoisted(() => ({
   diagnoses: vi.fn(() => ({ data: { diagnoses: [] } })),
   lessons: vi.fn(() => ({ data: { lessons: [] } })),
-}))
-
-vi.mock('../../api/hooks', () => ({
-  useCloneWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useWorkflowTypes: () => ({
+  user: vi.fn(() => ({ userId: 'admin-1', isAdmin: true })),
+  workflows: vi.fn(() => ({
     data: [
       { workflow_id: 'wf-1', workflow_title: '示例工作流', run_count: 4, last_status: 'succeeded', last_run_at: 1, updated_at: 1 },
       { workflow_id: 'wf-2', workflow_title: '备用工作流', run_count: 2, last_status: 'failed', last_run_at: 2, updated_at: 2 },
@@ -19,7 +16,11 @@ vi.mock('../../api/hooks', () => ({
     isError: false,
     error: null,
     refetch: vi.fn(),
-  }),
+  })),
+}))
+
+vi.mock('../../api/hooks', () => ({
+  useWorkflowTypes: queryHooks.workflows,
   useCreateWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useCloneWorkflow: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useEvolveDiagnoses: queryHooks.diagnoses,
@@ -35,17 +36,34 @@ vi.mock('@avernet/clawweb-shared/web/api/client', () => ({
     return { workflowId: id, packId: null, specJson: JSON.stringify({ id, title: id, version: '1', nodes: [] }), draftToken: 'a'.repeat(64) }
   },
 }))
-vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', () => ({ getClientUser: () => ({ userId: 'admin-1', isAdmin: true }) }))
+vi.mock('@avernet/clawweb-shared/web/hooks/useClientUser', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@avernet/clawweb-shared/web/hooks/useClientUser')>(),
+  useClientUser: vi.fn(() => ({ user: queryHooks.user(), authState: 'ready' })),
+}))
 vi.mock('../../components/workflow-workspace/OverviewTab', () => ({ default: () => <div>运行概览内容</div> }))
 vi.mock('../../components/workflow-workspace/EditorTab', () => ({ default: () => <div>编辑器内容</div> }))
 vi.mock('../../components/workflow-workspace/ManagementTab', () => ({ default: () => <div>管理内容</div> }))
 vi.mock('../../components/workflow-workspace/EvolutionTab', () => ({ default: () => <div>护航内容</div> }))
 vi.mock('../../components/workflow-workspace/ApprovalWorkbench', () => ({ default: () => <div>审批工作台内容</div> }))
+vi.mock('../../components/workflow-workspace/ApprovalTodoAdmin', () => ({ default: vi.fn(() => <div>待办管理内容</div>) }))
 vi.mock('../Dashboard', () => ({ default: () => <div>管理员大盘内容</div> }))
 
+import { useClientUser, clearCachedClientUserForTests } from '@avernet/clawweb-shared/web/hooks/useClientUser'
+import { deferred } from '../../test/deferred'
 import WorkflowWorkspace from '../WorkflowWorkspace'
+import ApprovalTodoAdmin from '../../components/workflow-workspace/ApprovalTodoAdmin'
 import { useEditorStore } from '../../editor/store'
-afterEach(() => { vi.restoreAllMocks(); useEditorStore.setState(useEditorStore.getInitialState(), true) })
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.mocked(useClientUser).mockReset()
+  clearCachedClientUserForTests()
+  delete window.__TERN__
+  vi.unstubAllGlobals()
+  queryHooks.user.mockReset()
+  queryHooks.workflows.mockReset()
+  vi.mocked(ApprovalTodoAdmin).mockClear()
+  useEditorStore.setState(useEditorStore.getInitialState(), true)
+})
 
 function LocationProbe() {
   const location = useLocation()
@@ -121,6 +139,74 @@ describe('unified task escort navigation', () => {
     await waitFor(() => expect(screen.getByLabelText('workspace-location')).toHaveTextContent('tab=dashboard'))
     expect(screen.getByText('管理员大盘内容')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '数据大盘' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('navigates to todo administration without a workflow-scoped URL', async () => {
+    renderWorkspace()
+    const adminTab = screen.getByRole('button', { name: '待办管理' })
+    expect(screen.getByRole('button', { name: '工作台' }).nextElementSibling).toBe(adminTab)
+    await userEvent.click(adminTab)
+    expect(screen.getByLabelText('workspace-location')).toHaveTextContent('tab=todo-admin')
+    expect(screen.getByLabelText('workspace-location')).not.toHaveTextContent('workflowId=')
+    expect(screen.getByLabelText('workspace-location')).not.toHaveTextContent('evoTab=')
+    expect(adminTab).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('待办管理内容')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '浏览器后退' }))
+    expect(screen.getByText('护航内容')).toBeInTheDocument()
+    expect(screen.queryByText('待办管理内容')).not.toBeInTheDocument()
+  })
+
+  it.each(['standalone', 'TERN', 'late TERN'])('resolves server-side roles on a fresh %s deep link', async host => {
+    const actual = await vi.importActual<typeof import('@avernet/clawweb-shared/web/hooks/useClientUser')>('@avernet/clawweb-shared/web/hooks/useClientUser')
+    vi.mocked(useClientUser).mockImplementation(actual.useClientUser)
+    if (host === 'TERN') window.__TERN__ = { user: { outUserNo: 'operator' } }
+    const auth = deferred<Response>()
+    const fetcher = vi.fn(() => auth.promise)
+    vi.stubGlobal('fetch', fetcher)
+    renderWorkspace('/workflows/workspace?tab=todo-admin')
+    expect(ApprovalTodoAdmin).not.toHaveBeenCalled()
+    expect(screen.queryByText('审批工作台内容')).not.toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ credentials: 'include' }))
+    if (host === 'late TERN') {
+      window.__TERN__ = { user: { outUserNo: 'operator' } }
+      await screen.findByText('尚未确认管理员权限。也可从左侧进入工作台。')
+      expect(ApprovalTodoAdmin).not.toHaveBeenCalled()
+    }
+    auth.resolve(Response.json({ userId: 'operator', isAdmin: true }))
+    expect(await screen.findByText('待办管理内容')).toBeInTheDocument()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '待办管理' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('does not trust an admin flag claimed by the embedded identity', async () => {
+    const actual = await vi.importActual<typeof import('@avernet/clawweb-shared/web/hooks/useClientUser')>('@avernet/clawweb-shared/web/hooks/useClientUser')
+    vi.mocked(useClientUser).mockImplementation(actual.useClientUser)
+    window.__TERN__ = { user: { clientUser: { userId: 'operator', isAdmin: true } } }
+    const fetcher = vi.fn(async () => Response.json({ userId: 'operator', isAdmin: false }))
+    vi.stubGlobal('fetch', fetcher)
+    renderWorkspace('/workflows/workspace?tab=todo-admin')
+    await waitFor(() => expect(fetcher).toHaveBeenCalled())
+    expect(await screen.findByText('审批工作台内容')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '待办管理' })).not.toBeInTheDocument()
+    expect(ApprovalTodoAdmin).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('opens an admin deep link without workflows (list error: %s)', (isError) => {
+    queryHooks.workflows.mockReturnValue({ ...queryHooks.workflows(), data: [], isError })
+    renderWorkspace('/workflows/workspace?tab=todo-admin')
+    expect(screen.getByRole('button', { name: '待办管理' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('待办管理内容')).toBeInTheDocument()
+  })
+
+  it.each([false, true])('keeps nonadmins on the workbench for todo-admin deep links (no workflows: %s)', (empty) => {
+    queryHooks.user.mockReturnValue({ userId: 'user-1', isAdmin: false })
+    if (empty) queryHooks.workflows.mockReturnValue({ ...queryHooks.workflows(), data: [] })
+    renderWorkspace('/workflows/workspace?tab=todo-admin')
+    expect(screen.queryByRole('button', { name: '待办管理' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '工作台' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByText('审批工作台内容')).toBeInTheDocument()
+    expect(ApprovalTodoAdmin).not.toHaveBeenCalled()
   })
 })
 

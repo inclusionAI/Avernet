@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { RepairTargetPicker, type RepairTarget } from "./RepairTargetPicker";
 import { insightApi } from "../../api/insight";
 import type { FailureTaskIndex, ImprovementDetail, ImprovementView } from "../../types/insight";
 import FailureTaskDrawer from "./FailureTaskDrawer";
 import { EmptyPanel, ErrorPanel, InsightIcon, LoadingPanel } from "./InsightUi";
-import { createRequestId, failureClassText, formatDateTime, resolveBotName } from "./utils";
+import { awaitingRepair, createRequestId, failureClassText, formatDateTime, resolveBotName, unresolvedRepairReason } from "./utils";
 
 type BotOption = { botId: string; botName: string; ownerUserId?: string };
 type ReviewFilter = "PENDING" | "APPROVED" | "REJECTED" | "ALL" | "ALL_ITEMS";
@@ -28,6 +30,7 @@ export default function AdminReviewQueue({
   selectedImprovementId,
   onSelectImprovement,
 }: AdminReviewQueueProps) {
+  const navigate = useNavigate();
   const [filter, setFilter] = useState<ReviewFilter>("PENDING");
   const [ownerUserId, setOwnerUserId] = useState("");
   const [botId, setBotId] = useState("");
@@ -101,6 +104,7 @@ export default function AdminReviewQueue({
     return () => { active = false; };
   }, [selectedImprovementId, reloadKey]);
 
+  const repairReason = unresolvedRepairReason(detail);
   const pendingItems = items.filter((item) => item.adminReviewStatus === "PENDING");
   const selectedItems = pendingItems.filter((item) => selectedIds.has(item.improvementId));
   const allPendingSelected = pendingItems.length > 0
@@ -138,8 +142,7 @@ export default function AdminReviewQueue({
 
   const executeDone = (taskId: string) => {
     setExecuting(null);
-    setExecuteMessage(`已创建一次性管理员代处理任务 ${taskId}，不会创建用户持续授权。`);
-    setReloadKey((value) => value + 1);
+    navigate(`/evolve/repair-runs/${encodeURIComponent(taskId)}`);
   };
 
   const openEvidence = (improvement: ImprovementDetail, evidence: ImprovementDetail["evidence"][number]) => {
@@ -170,7 +173,7 @@ export default function AdminReviewQueue({
           <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
             <InsightIcon name="judge" />改进项审核
           </div>
-          <p className="mt-1 text-xs text-amber-700">Governance Agent 创建的候选改进项。批准前仅管理员可见，不会派发给用户，也不会进入进化室。</p>
+          <p className="mt-1 text-xs text-amber-700">Governance Agent 创建的候选改进项。批准前仅管理员可见，不会派发给用户，也不会发起修复。</p>
         </div>
         <button onClick={() => setReloadKey((value) => value + 1)} className="inline-flex items-center gap-2 rounded-lg border border-amber-200 bg-white px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-50">
           <InsightIcon name="refresh" />刷新
@@ -271,6 +274,7 @@ export default function AdminReviewQueue({
                     <span className="text-[11px] text-gray-400">{detail.actionType === "DIRECT_EVOLUTION" ? "自动优化" : "手动优化"}</span>
                   </div>
                   <h2 className="mt-3 text-xl font-semibold text-gray-950">{detail.title}</h2>
+                  {repairReason && <p className="mt-3 whitespace-pre-wrap break-words text-sm text-amber-800">上次修复未解决，{repairReason}</p>}
                   <p className="mt-3 text-xs text-gray-500">拟派发给 <span className="font-mono font-semibold text-gray-700">{detail.ownerUserId}</span> · Bot <span className="font-mono font-semibold text-gray-700">{detail.botId}</span></p>
                 </section>
                 <section className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -298,7 +302,7 @@ export default function AdminReviewQueue({
                   <h3 className="text-sm font-semibold text-red-900">Admin 驳回理由</h3>
                   <p className="mt-2 text-sm leading-6 text-red-800">{detail.rejectComment}</p>
                 </section>}
-                {detail.adminReviewStatus !== "PENDING" && detail.status.toUpperCase() === "ACTIVE" && <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-5">
+                {detail.adminReviewStatus !== "PENDING" && detail.status.toUpperCase() === "ACTIVE" && !awaitingRepair(detail) && <section className="rounded-2xl border border-blue-200 bg-blue-50/70 p-5">
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <h3 className="text-sm font-semibold text-blue-950">管理员代处理</h3>
@@ -319,11 +323,11 @@ export default function AdminReviewQueue({
                         } finally { setConsentLinkLoading(false); }
                       }} className="rounded-lg border border-emerald-200 bg-white px-3 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-50">{consentLinkLoading ? "生成中…" : "生成 Owner 持续授权链接"}</button>}
                       <button onClick={() => { setExecuteMessage(""); setExecuting(detail); }} className="rounded-lg bg-blue-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-blue-700">
-                        {detail.actionType === "ASSIGN_OWNER" ? "指定方向并进入进化室" : "代用户发起一次自动修复"}
+                        {detail.actionType === "ASSIGN_OWNER" ? "指定方向并发起修复" : "代用户发起一次自动修复"}
                       </button>
                     </div>
                   </div>
-                  {consentLink && detail.actionType === "DIRECT_EVOLUTION" && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-xs font-semibold text-emerald-900">把这个链接发给 Owner，由 Owner 登录后确认持续授权</p><div className="mt-2 flex gap-2"><input readOnly value={consentLink.url} className="min-w-0 flex-1 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[11px] text-gray-700" /><button onClick={() => void navigator.clipboard?.writeText(consentLink.url)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700">复制</button></div><p className="mt-2 text-[10px] text-emerald-700">有效期至 {formatDateTime(consentLink.expiresAt)}。Owner 确认后，后续命中同一规则范围的治理项将自动进入进化室。</p></div>}
+                  {consentLink && detail.actionType === "DIRECT_EVOLUTION" && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-xs font-semibold text-emerald-900">把这个链接发给 Owner，由 Owner 登录后确认持续授权</p><div className="mt-2 flex gap-2"><input readOnly value={consentLink.url} className="min-w-0 flex-1 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-[11px] text-gray-700" /><button onClick={() => void navigator.clipboard?.writeText(consentLink.url)} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700">复制</button></div><p className="mt-2 text-[10px] text-emerald-700">有效期至 {formatDateTime(consentLink.expiresAt)}。Owner 确认后，后续命中同一规则范围的治理项将自动发起修复。</p></div>}
                 </section>}
                 {detail.adminReviewStatus === "PENDING" && <div className="flex flex-wrap justify-end gap-2">
                   <button onClick={() => setReviewing({ items: [detail], decision: "REJECT" })} className="rounded-lg border border-red-200 px-4 py-2.5 text-xs font-semibold text-red-700">驳回</button>
@@ -360,12 +364,13 @@ export function AdminExecuteDialog({
   onDone: (taskId: string) => void;
 }) {
   const [reason, setReason] = useState("");
+  const [target, setTarget] = useState<RepairTarget | null>(null);
   const [repairDirection, setRepairDirection] = useState(item.suggestedAction || item.userGuidance || "");
-  const [deepDiagnostics, setDeepDiagnostics] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [requestId] = useState(() => createRequestId(`insight-admin-once-${item.improvementId}`));
   const isManual = item.actionType === "ASSIGN_OWNER";
-  const title = isManual ? "指定方向并进入进化室" : "代用户发起一次自动修复";
+  const title = isManual ? "指定方向并发起修复" : "代用户发起一次自动修复";
 
   return <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[95] flex items-center justify-center bg-gray-950/40 p-4">
     <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
@@ -377,50 +382,47 @@ export function AdminExecuteDialog({
         <button onClick={onClose} disabled={submitting} className="rounded-lg p-2 text-gray-400 hover:bg-gray-100"><InsightIcon name="close" /></button>
       </div>
       <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900">
-        不会创建或复用用户的持续授权；不会因此自动处理后续同类问题；仅允许在当前测试 Bot 上执行，完成后自动进入结果验证。
+        不会创建或复用用户的持续授权；不会因此自动处理后续同类问题；仅允许在当前测试 Bot 上执行。环境变更须另行确认方案，成功修复后再进入验收。
       </div>
       <div className="mt-5 space-y-4">
-        <div className="grid gap-3 rounded-xl border border-gray-100 bg-gray-50 p-4 sm:grid-cols-2">
-          <div><p className="text-[10px] text-gray-400">目标用户</p><p className="mt-1 font-mono text-xs font-semibold text-gray-800">{item.ownerUserId}</p></div>
-          <div><p className="text-[10px] text-gray-400">执行 Bot</p><p className="mt-1 font-mono text-xs font-semibold text-gray-800">{item.botId}</p></div>
-        </div>
+        <RepairTargetPicker item={item} ownerId={item.ownerUserId} onChange={setTarget} />
         <label className="block"><span className="mb-1.5 block text-xs font-semibold text-gray-700">管理员代处理原因 <span className="text-red-500">*</span></span><textarea value={reason} maxLength={1000} onChange={(event) => setReason(event.target.value)} placeholder="例如：用户长期未处理，该问题已确认且持续影响任务完成率。" className="min-h-24 w-full resize-y rounded-lg border border-gray-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" /></label>
-        <label className="block"><span className="mb-1.5 block text-xs font-semibold text-gray-700">{isManual ? "管理员指定的修复方向" : "本次修复方向"} {isManual && <span className="text-red-500">*</span>}</span><textarea value={repairDirection} maxLength={5000} onChange={(event) => setRepairDirection(event.target.value)} placeholder="说明希望检查或修改的配置、Skill、权限或运行环境，以及不能修改的范围。" className="min-h-28 w-full resize-y rounded-lg border border-gray-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" /><p className="mt-1 text-[11px] leading-5 text-gray-400">这段内容会写入本次进化任务的修复 Spec，供 Agent 执行。</p></label>
-        <label className={`flex cursor-pointer items-start gap-3 rounded-xl border p-4 ${deepDiagnostics ? "border-amber-400 bg-amber-50" : "border-gray-200 bg-gray-50"}`}>
-          <input aria-label="允许深度诊断 Shell" type="checkbox" checked={deepDiagnostics} onChange={(event) => setDeepDiagnostics(event.target.checked)} className="mt-0.5 h-4 w-4 rounded border-gray-300 text-amber-600" />
-          <span><span className="block text-sm font-medium text-gray-900">允许目标 Bot 深度诊断 Shell</span><span className="mt-1 block text-xs leading-5 text-gray-600">仅在本任务固定的 Bot 和环境中，以 admin 用户执行诊断命令（包括读取、联网和临时实验）；无法切换到 admin 时拒绝执行。取消后仅允许只读观察，修复方案仍需审批后才能应用。</span></span>
-        </label>
+        <label className="block"><span className="mb-1.5 block text-xs font-semibold text-gray-700">{isManual ? "管理员指定的修复方向" : "本次修复方向"} {isManual && <span className="text-red-500">*</span>}</span><textarea value={repairDirection} maxLength={5000} onChange={(event) => setRepairDirection(event.target.value)} placeholder="说明希望检查或修改的配置、Skill、权限或运行环境，以及不能修改的范围。" className="min-h-28 w-full resize-y rounded-lg border border-gray-200 px-3 py-2.5 text-sm leading-6 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10" /><p className="mt-1 text-[11px] leading-5 text-gray-400">这段内容会作为本次修复的方向。</p></label>
         <details open className="rounded-xl border border-gray-200 bg-gray-50 p-4">
           <summary className="cursor-pointer text-sm font-medium text-gray-700">补充可选线索 · 已关联 {item.evidence.length} 条证据</summary>
-          <p className="mt-2 text-xs leading-5 text-gray-500">以下 Session ID、任务标题和判定会自动保存到本次修复上下文，无需手动复制。</p>
+          <p className="mt-2 text-xs leading-5 text-gray-500">以下为治理项的原始证据。跨 Bot 修复仅传递脱敏摘要。</p>
           <div className="mt-3 space-y-3">
             {item.evidence.map((evidence) => <div key={`${evidence.sessionId}:${evidence.taskIndex}:${evidence.ordinal}`} className="rounded-lg border border-gray-200 bg-white p-3 text-xs leading-5">
               <p className="font-medium text-gray-800">标题：{evidence.taskDescription}</p>
               <p className="mt-1 break-all font-mono text-[11px] text-gray-500">Session ID：{evidence.sessionId} · Task {evidence.taskIndex}</p>
               <p className="mt-1 whitespace-pre-wrap text-gray-600">判定：{failureClassText[evidence.failureClass] || evidence.failureClass}；{evidence.reasoningSummary || "暂无 Judge 摘要"}</p>
             </div>)}
-            {item.evidence.length === 0 && <p className="text-xs text-gray-500">暂无关联证据，将使用问题描述和修复方向。</p>}
+            {item.evidence.length === 0 && <p className="text-xs text-gray-500">改进项缺少有效证据，无法发起修复。</p>}
           </div>
         </details>
       </div>
       {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-xs leading-5 text-red-700">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <button onClick={onClose} disabled={submitting} className="rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50">取消</button>
-        <button disabled={submitting || !reason.trim() || (isManual && !repairDirection.trim())} onClick={async () => {
+        <button disabled={submitting || !target || !item.evidence.length || !reason.trim() || (isManual && !repairDirection.trim())} onClick={async () => {
+          if (!target) return;
           setSubmitting(true); setError("");
           try {
             const result = await insightApi.adminExecuteOnce(item.improvementId, {
+              targetUserId: item.ownerUserId,
+              targetBotId: target.botId,
+              botEnv: target.botEnv,
+              crossBotConfirmed: target.crossBotConfirmed,
               reason: reason.trim(),
               repairDirection: repairDirection.trim() || undefined,
-              diagnosticMode: deepDiagnostics ? "deep" : "observe",
-            }, createRequestId(`insight-admin-once-${item.improvementId}`));
+            }, requestId);
             onDone(result.taskId);
           } catch (cause) {
             setError(cause instanceof Error ? cause.message : "管理员代处理任务创建失败");
           } finally {
             setSubmitting(false);
           }
-        }} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "正在创建…" : "确认并进入进化室"}</button>
+        }} className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50">{submitting ? "正在创建…" : "确认并发起修复"}</button>
       </div>
     </div>
   </div>;

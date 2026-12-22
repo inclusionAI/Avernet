@@ -20,7 +20,6 @@ import { TextEncoder } from 'util';
 const mockModels = { models: [], activeModelId: null, isLoadingModels: false, selectModel: jest.fn() };
 const mockFiles = {
   filesSupported: false,
-  capabilitySets: null,
   command: undefined,
   senderRef: { current: null },
   featureNode: null,

@@ -1,3 +1,5 @@
+import { consumeCodingRestartHint } from '@/services/botWorkshop/restartProgressStorage';
+import { useCodingRestartProgress } from './useCodingRestartProgress';
 import { getCapabilities } from '@/capabilities';
 import { useBotWorkshopActions } from './useBotWorkshopActions';
 import { useBotWorkshopRequestIdentity } from '@/hooks/useBotWorkshopEditorIdentity';
@@ -16,7 +18,6 @@ import { resolveBotRuntimeStage } from '@/services/botWorkshop/botRuntimeStage';
 import {
   needsFastInventorySync,
   reconcileRestartPins,
-  resolveExpiredRestartPin,
 } from '@/services/botWorkshop/botRestartTracking';
 import { canOpenDraftOrPrestableServiceCodingBot } from '@/services/botWorkshop/botPolicy';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
@@ -43,8 +44,19 @@ export function useBotWorkshop() {
   const spaceError = useSpaceContext((space) => space.error);
   const spaceId = currentSpaceId === undefined ? '' : String(currentSpaceId);
   const loadSequence = useRef(0);
-  const resolvedPins = useRef(new Set<string>());
   const { keyword, engine, deployment, serviceMode, page, pageSize } = state;
+  // 列表筛选打点（perf-rum-ledger-completion，台账"列表筛选条件选择 ≤1s"）：筛选变化起
+  // filter action，分页数据上屏（load 完成）收口首反馈+终态；快速连选时旧轮 cancelled。
+  const filterOpRef = useRef<string | null>(null);
+  const prevFiltersRef = useRef({ engine, deployment, serviceMode });
+  useEffect(() => {
+    const prev = prevFiltersRef.current;
+    if (prev.engine === engine && prev.deployment === deployment && prev.serviceMode === serviceMode) return;
+    prevFiltersRef.current = { engine, deployment, serviceMode };
+    const perf = getCapabilities().perfTelemetry;
+    if (filterOpRef.current) perf.actionEnd(filterOpRef.current, 'cancelled');
+    filterOpRef.current = perf.actionStart('filter', { dims: { scope: 'bot_list' } });
+  }, [engine, deployment, serviceMode]);
   const navigation = useBotWorkshopNavigation();
   const currentUser = getCapabilities().getCurrentOpenApiUserId({ activeIdentityId });
   const currentOpenApiUserId = currentUser.status === 'available' ? currentUser.value?.trim() || undefined : undefined;
@@ -79,6 +91,13 @@ export function useBotWorkshop() {
         result.items = await botManagementService.fillOwnerNames(result.items, currentOpenApiUserId);
         if (sequence !== loadSequence.current) return;
         // 重启 pin 在每次库存同步时合并：滞后 ACTIVE 不打断「重启中」，过渡态后跟随服务端。
+        if (consumeCodingRestartHint(result.items, window.location.search)) {
+          const params = new URLSearchParams(window.location.search);
+          ['restart_bot_id', 'restart_owner_id', 'restart_operation_id'].forEach((key) => params.delete(key));
+          const query = params.toString();
+          window.history.replaceState(window.history.state, '',
+            `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+        }
         result.items = reconcileRestartPins(useBotWorkshopStore.getState().items, result.items);
         state.setResult({
           items: result.items,
@@ -88,8 +107,19 @@ export function useBotWorkshop() {
           error: undefined,
         });
         markRequestReady('workshop/bot-list');
+        // filter 样本收口（筛选触发的本轮列表请求上屏即操作生效）。
+        if (filterOpRef.current) {
+          const perf = getCapabilities().perfTelemetry;
+          perf.markFirstFeedback(filterOpRef.current);
+          perf.actionEnd(filterOpRef.current, 'success');
+          filterOpRef.current = null;
+        }
       } catch (error) {
         if (sequence !== loadSequence.current) return;
+        if (filterOpRef.current) {
+          getCapabilities().perfTelemetry.actionEnd(filterOpRef.current, 'failed', 'request');
+          filterOpRef.current = null;
+        }
         if (options?.silent) return;
         const message = error instanceof Error ? error.message : 'Bot 列表加载失败';
         state.setResult({ items: [], total: undefined, hasMore: undefined, loading: false, error: message });
@@ -120,29 +150,11 @@ export function useBotWorkshop() {
     state.items.some((bot) => needsFastInventorySync(bot)) ? 5_000 : 30_000,
     requestIdentity.ready && spaceInitialized && Boolean(spaceId) && !createFlow.creating && !createFlow.authorization,
   );
-  // Pin 超时后的详情接口兜底：按重启响应记录的 operation_id 判定终态，避免本地卡死。
-  useEffect(() => {
-    const expired = state.items.filter((bot) => bot.pendingRestart && Date.now() > bot.pendingRestart.deadlineAt);
-    if (!expired.length) return;
-    void (async () => {
-      for (const bot of expired) {
-        const pin = bot.pendingRestart;
-        if (!pin) continue;
-        const key = `${bot.ownerId}:${bot.id}:${pin.operationId}:${pin.extensions ?? 0}`;
-        if (resolvedPins.current.has(key)) continue;
-        resolvedPins.current.add(key);
-        const resolution = await resolveExpiredRestartPin(bot);
-        if (resolution.status === 'SUCCEEDED') {
-          toast.success('Bot 重启完成');
-        } else if (resolution.status === 'FAILED') {
-          toast.error(resolution.message || '本次重启失败，请查看 Bot 日志');
-        } else if (resolution.status === 'RUNNING' && !resolution.extended) {
-          toast.info('重启仍在后台执行，状态可能暂时滞后');
-        }
-        if (resolution.status !== 'RUNNING' || !resolution.extended) void load({ silent: true });
-      }
-    })();
-  }, [state.items, load]);
+  useCodingRestartProgress(
+    state.items,
+    currentOpenApiUserId,
+    requestIdentity.ready && spaceInitialized && Boolean(spaceId) && !state.loading,
+  );
 
   const accessControl = useBotWorkshopAccess(currentOpenApiUserId, load);
   const runAction = useBotWorkshopActions(load, currentOpenApiUserId);

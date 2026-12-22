@@ -4,8 +4,10 @@ In addition to the standard Simulator login settings, supply the Simulator's
 BaaS URL and tenant (SIM_BAAS_URL, SIM_BAAS_TENANT) and the local Kubernetes
 context and namespace (SIM_KUBE_CONTEXT, SIM_KUBE_NAMESPACE). The Kubernetes
 context is used to verify pod cleanup and stop the isolated restart target.
-SIM_RELEASE_LEGACY_URL can point to a loopback-only Simulator listener for the
-legacy authenticated publication routes when the Gateway has no legacy SSO.
+SIM_RELEASE_LEGACY_URL must point to a loopback-only HTTP Simulator listener
+that serves /api/service-bot/publish (for example http://127.0.0.1:12009).
+All legacy publication reads and writes use this listener; the public Gateway
+serves only the OpenAPI calls. Missing configuration marks the journey not run.
 """
 
 import json
@@ -52,27 +54,28 @@ class ReleaseJourney:
     def containers(self):
         return f"{self.bot}/containers"
 
-    def owner(self, method, suffix, *, authenticated=False, **kwargs):
+    def owner(self, method, suffix, **kwargs):
+        assert self.legacy_url, (
+            "Set SIM_RELEASE_LEGACY_URL to the loopback HTTP Simulator listener "
+            "serving /api/service-bot/publish (for example http://127.0.0.1:12009)"
+        )
         path = PUBLISH + suffix
-        if authenticated and self.legacy_url:
-            cookies = {
-                key: value
-                for key in ("staff_id", "nick_name", "IAM_TOKEN")
-                if (value := self.owner_client.cookies.get(key))
-            }
-            assert cookies.get("staff_id") == self.sim.staff_id, (
-                "Simulator owner login is missing"
-            )
-            with httpx.Client(
-                base_url=self.legacy_url,
-                cookies=cookies,
-                trust_env=False,
-                follow_redirects=False,
-                timeout=60,
-            ) as local_client:
-                response = local_client.request(method, path, **kwargs)
-        else:
-            response = self.owner_client.request(method, path, **kwargs)
+        cookies = {
+            key: value
+            for key in ("staff_id", "nick_name", "IAM_TOKEN")
+            if (value := self.owner_client.cookies.get(key))
+        }
+        assert cookies.get("staff_id") == self.sim.staff_id, (
+            "Simulator owner login is missing"
+        )
+        with httpx.Client(
+            base_url=self.legacy_url,
+            cookies=cookies,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=60,
+        ) as local_client:
+            response = local_client.request(method, path, **kwargs)
         assert response.status_code == 200, (
             f"publication action: HTTP {response.status_code}"
         )
@@ -324,7 +327,6 @@ class ReleaseJourney:
         config = self.owner(
             "POST",
             "/update-service-bot-config",
-            authenticated=True,
             json={
                 "bot_id": self.bot_id,
                 "owner_id": self.sim.staff_id,
@@ -339,7 +341,7 @@ class ReleaseJourney:
 
     def scale(self, publication, count):
         publication_id = publication["publication_id"]
-        ack = self.owner("POST", f"/{publication_id}/scale", authenticated=True)
+        ack = self.owner("POST", f"/{publication_id}/scale")
         self.expect(
             "scale applied to this live publication",
             (ack["publish_id"], ack["target_count"]),
@@ -656,6 +658,7 @@ class ReleaseJourney:
 @pytest.fixture
 def release_journey(api, sim_api, binary_api, e2e_recorder):
     names = (
+        "SIM_RELEASE_LEGACY_URL",
         "SIM_BAAS_URL",
         "SIM_BAAS_TENANT",
         "SIM_KUBE_CONTEXT",
@@ -675,13 +678,16 @@ def release_journey(api, sim_api, binary_api, e2e_recorder):
         "-n",
         settings["SIM_KUBE_NAMESPACE"],
     ]
-    legacy_url = os.environ.get("SIM_RELEASE_LEGACY_URL", "").rstrip("/")
-    if legacy_url:
-        url = httpx.URL(legacy_url)
-        assert url.scheme == "http" and url.host in {"127.0.0.1", "::1", "localhost"}
-        assert (
-            not url.userinfo and url.path == "/" and not url.query and not url.fragment
-        )
+    legacy_url = settings["SIM_RELEASE_LEGACY_URL"].rstrip("/")
+    url = httpx.URL(legacy_url)
+    assert (
+        url.scheme == "http"
+        and url.host in {"127.0.0.1", "::1", "localhost"}
+        and not url.userinfo
+        and url.path == "/"
+        and not url.query
+        and not url.fragment
+    ), "SIM_RELEASE_LEGACY_URL must be a loopback HTTP origin without credentials"
     baas = httpx.Client(
         base_url=settings["SIM_BAAS_URL"],
         params={"tenant": settings["SIM_BAAS_TENANT"]},

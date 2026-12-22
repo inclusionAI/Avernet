@@ -21,6 +21,15 @@ An isolated Inbox scenario forces an explicit ID collision and drops the reply
 to the replacement append. It checks the returned positions against the two
 physical rows in order.
 
+The [Gateway story](../../../../../scripts/e2e-test/gateway_worker_story.py)
+starts two HTTP listeners with
+independent blocking readers sharing one Follow permit. It verifies a Store
+stream read and an idle timeout before advancing the Worker. While one reader
+holds the permit, the other returns a retryable capacity error and still serves
+`GetTask`. Disconnecting frees the permit. The second listener then resumes
+from the original SSE cursor, delivers the artifact and terminal status, and
+releases the permit. The memory Store exercises the read contract only.
+
 The Store mock traces the Processor's checkpoint and Inbox operations for one
 Session. On takeover the new Worker reads the durable checkpoint before consuming
 the queued Cancel. For a fresh Start on that Worker and on the Direct Worker,
@@ -51,11 +60,29 @@ alone. They verify zero outbound starts on an expired first permit and exactly
 one observed start when the agent received it but its reply was lost and the
 retry permit expired. The latter stays in `Sending`, without terminal evidence,
 even when the agent advertises message deduplication.
+
+The [reconnection story](../../../../../scripts/e2e-test/direct_worker_story.py)
+closes the downstream HTTP stream after two text fragments and a tool result,
+before the final task status. The Connector reads the working task and subscribes
+again. The upstream stream must carry the original append and completion flags,
+one tool start and result, and a completed snapshot-only receipt. The replayed
+answer and tool records produce no additional frames. The final task excludes
+the temporary progress message.
+Two further calls carry a tools v2 result in the completed status update and
+in a `GetTask` response after EOF. Each must complete with exactly one tool
+unit containing the result.
+
 This process uses the production Direct directory, Gateway, Worker runner, and
 Connector with an explicit test-only authorization stub, test registry, memory
 coordination store, and SQLite archive. Target validation and configuration
 resolution run in the real directory. Concrete authorization policy integration
 is deferred and is not verified by the test stub.
+
+Both Connectors resolve `analyst-yaml` through `YamlAgentResolver::from_yaml`
+with a fixture credential lookup. The story rejects a private endpoint before
+startup, then serves the configured and registered agents on the same loopback
+URL. The peer checks the configured agent's Bearer and negotiated extensions
+before and after handoff. The registered agent remains anonymous.
 
 The Store mock disappears on process exit. In-process Worker takeover must not
 be reported as persistence across a process or storage-node restart. Actual

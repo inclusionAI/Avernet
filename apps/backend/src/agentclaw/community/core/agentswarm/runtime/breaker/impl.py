@@ -26,8 +26,8 @@ class UpstreamBreaker:
       ``allow`` itself never mutates state: a probe outcome decides.
     - ``record_success()`` — a fully successful upstream call: closes and
       resets the consecutive-failure count.
-    - ``record_failure(now)`` — any upstream call failure: while CLOSED,
-      ``failure_threshold`` consecutive failures trip to OPEN at ``now``;
+    - ``record_failure(now, reason=None)`` — any upstream call failure: while
+      CLOSED, ``failure_threshold`` consecutive failures trip to OPEN at ``now``;
       while OPEN, one probe failure re-opens immediately at ``now``.
 
     Pure state + passed-in timestamps, no clocks and no async, so it is
@@ -41,6 +41,11 @@ class UpstreamBreaker:
         self._state = BreakerState.CLOSED
         self._consecutive_failures = 0
         self._opened_at: float | None = None
+        # The most recent failure that counted toward the threshold. The
+        # breaker's own name says only that the upstream is thought dead; this
+        # is what actually killed it, so a shed execution can report the cause
+        # instead of the symptom.
+        self._last_failure_reason: str | None = None
 
     @property
     def state(self) -> BreakerState:
@@ -49,6 +54,17 @@ class UpstreamBreaker:
     @property
     def consecutive_failures(self) -> int:
         return self._consecutive_failures
+
+    @property
+    def last_failure_reason(self) -> str | None:
+        """The last recorded failure, or ``None`` before any failure.
+
+        Diagnostics only: nothing branches on this. A shed execution reports it
+        beside ``upstream_breaker_open`` so an operator can tell a persona
+        setup timeout from a refused chat from a dead database without
+        replaying the logs.
+        """
+        return self._last_failure_reason
 
     def allow(self, now: float) -> bool:
         if self._state is BreakerState.CLOSED:
@@ -62,8 +78,11 @@ class UpstreamBreaker:
         self._state = BreakerState.CLOSED
         self._consecutive_failures = 0
         self._opened_at = None
+        self._last_failure_reason = None
 
-    def record_failure(self, now: float) -> None:
+    def record_failure(self, now: float, reason: str | None = None) -> None:
+        if reason:
+            self._last_failure_reason = reason
         self._consecutive_failures += 1
         if self._state is BreakerState.OPEN:
             self._opened_at = now

@@ -2,6 +2,8 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { unchangedWorkflowLaunch } from '../contracts/workflow-launch.js';
+import { syncReadyForFlow } from './approval-ready-write.js';
 import {
   AUDITED_RETRY_ABORT_TYPE, AUDITED_RETRY_FINISH_TYPE, isAuditedRetryAbortInput, isAuditedRetryFinishInput, isExecutedRetryOutcome,
   projectAuditedRetryDagWorkflowData,
@@ -215,7 +217,7 @@ function validateCoverage(prior: JsonObject, final: JsonObject, target: string):
   const roster = new Set(Object.keys(before));
   // Frozen workflow nodes must not disappear, even if an incomplete node map was admitted.
   const snapshot = prior.workflowSnapshot;
-  if (!isDeepStrictEqual(snapshot, final.workflowSnapshot) || !isDeepStrictEqual(prior.workflowPin, final.workflowPin)) {
+  if (!unchangedWorkflowLaunch(prior, final) || !isDeepStrictEqual(snapshot, final.workflowSnapshot) || !isDeepStrictEqual(prior.workflowPin, final.workflowPin)) {
     throw checkpointConflict();
   }
   if (snapshot !== undefined) {
@@ -398,6 +400,7 @@ export class SqlAuditedRetryCloseout implements AuditedRetryCloseout {
         WHERE flow_id=? AND retry_epoch=? AND status='running' AND completed_at IS NULL`,
       [input.outcome, completedAt, input.checkpointJson, paramsJson, summary.phase, resultJson, summary.succeededCount,
         summary.failedCount, duration, stamp, input.flowId, input.retryEpoch])).affectedRows);
+      await syncReadyForFlow(tx, input.flowId);
       one((await tx.exec(`UPDATE flow_retry_requests SET retry_state=?, gmt_modified=?
         WHERE request_id=? AND flow_id=? AND status='v2_managed' AND retry_state='admitted' AND admitted_retry_epoch=?`,
       [input.outcome, stamp, input.retryId, input.flowId, input.retryEpoch])).affectedRows);
@@ -502,6 +505,7 @@ export class SqlAuditedRetryCloseout implements AuditedRetryCloseout {
         one((await tx.exec(`UPDATE flow_runs SET status='cancelled', completed_at=?, result_json=?, gmt_modified=?
           WHERE flow_id=? AND retry_epoch=? AND status='running' AND completed_at IS NULL`,
         [completedAt, resultJson, stamp, input.flowId, input.retryEpoch])).affectedRows);
+        await syncReadyForFlow(tx, input.flowId);
       }
       const expectedRequest = { ...request, status: requestStatus, retry_state: input.outcome };
       one((await tx.exec(`UPDATE flow_retry_requests SET status=?, retry_state=?, gmt_modified=?

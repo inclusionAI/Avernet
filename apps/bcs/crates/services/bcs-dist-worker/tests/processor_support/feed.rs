@@ -1,5 +1,6 @@
 use super::*;
 pub struct FaultConsumer {
+    pub pause_probe: crate::support::PauseOnce,
     pub inner: Arc<StoreInboxProducer>,
     pub event_driven: AtomicBool,
     pub discard_wakes: AtomicBool,
@@ -92,6 +93,7 @@ impl InboxConsumerPort for FaultConsumer {
         }))
     }
     async fn has_unconsumed(&self, s: &Sid, a: Option<&InboxPos>) -> Result<bool, StoreError> {
+        self.pause_probe.pause(s).await;
         self.inner.has_unconsumed(s, a).await
     }
     async fn confirm_committed(

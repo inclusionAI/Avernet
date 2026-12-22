@@ -11,8 +11,10 @@ mod commands;
 mod dispatch;
 mod direct;
 mod gateway;
+mod observers;
 mod storage;
 use bcs_dist_test_runner as workload;
+use bcs_service_api::port::repo::distributed::budget::ScanBudgetPort;
 use clap::Parser;
 use std::{io::Write, path::PathBuf};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -22,6 +24,8 @@ struct Args {
     archive: PathBuf,
     #[arg(long)]
     direct: bool,
+    #[arg(long, conflicts_with = "direct")]
+    wake_only: bool,
 }
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -33,7 +37,27 @@ async fn main() -> anyhow::Result<()> {
         .without_time()
         .json()
         .init();
-    let mut host = assembly::Host::new(&args.archive, args.direct).await;
+    let host = assembly::Host::new(&args.archive, args.direct).await;
+    if !args.wake_only {
+        return serve(host).await;
+    }
+    let _scan_permits = (0..host.budget.profile().io_slots)
+        .map(|_| host.budget.try_io().unwrap())
+        .collect::<Vec<_>>();
+    let processor = host.workers[0].processor.clone();
+    let (stop, receiver) = tokio::sync::watch::channel(false);
+    let commands = async {
+        let result = serve(host).await;
+        stop.send(true)?;
+        result
+    };
+    tokio::try_join!(commands, async {
+        processor.run(receiver).await.map_err(anyhow::Error::from)
+    })?;
+    Ok(())
+}
+
+async fn serve(mut host: assembly::Host) -> anyhow::Result<()> {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     println!(
         "{}",

@@ -4,7 +4,7 @@ export const SESSION_RECOVERY_QUOTA_KEY = 'session_recovery_quota';
 export type RecoveryQuotaPool = 'high' | 'normal';
 export type RecoveryQuotaLimits = { bot: number; total: number };
 export type RecoveryAdmissionConfiguration = { max_waiting: number; wait_timeout_ms: number };
-export type RecoveryQuotaConfiguration = Record<RecoveryQuotaPool, RecoveryQuotaLimits> & { admission: RecoveryAdmissionConfiguration };
+export type RecoveryQuotaConfiguration = Record<'normal' | 'high', RecoveryQuotaLimits> & { admission: RecoveryAdmissionConfiguration };
 export type RecoveryQuotaCounts = { pool: string | null; pool_used: number | string; bot_used: number | string };
 
 export function invalidQuotaConfiguration(): never {

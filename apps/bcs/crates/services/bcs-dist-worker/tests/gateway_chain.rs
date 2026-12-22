@@ -47,6 +47,7 @@ impl DistSessionDirectoryPort for Groups {
             s.mode_envelope.revision = "updated".into();
         }
         Ok(FrozenSessionProposal {
+            external_session: None,
             target: target.clone(),
             mode_envelope: s.mode_envelope,
             authorized_agents: s.authorized_agents,
@@ -214,6 +215,7 @@ impl DistRunnerCoreService for AppendingRunner {
                     source: CorrelationKey("n".into()),
                     artifact_id: ArtifactId("answer".into()),
                     class: OutputClass::Output,
+                    completion: ArtifactCompletion::InProgress,
                     update: ArtifactUpdate::Upsert {
                         content: Payload::Inline(json!("seed:")),
                     },
@@ -223,6 +225,7 @@ impl DistRunnerCoreService for AppendingRunner {
                     source: CorrelationKey("n".into()),
                     artifact_id: ArtifactId("answer".into()),
                     class: OutputClass::Output,
+                    completion: ArtifactCompletion::Completed,
                     update: ArtifactUpdate::AppendText {
                         delta: Payload::Inline(json!("x".repeat(70000))),
                     },

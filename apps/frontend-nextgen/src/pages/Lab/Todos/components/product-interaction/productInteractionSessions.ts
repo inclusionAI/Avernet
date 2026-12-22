@@ -23,38 +23,56 @@ function userVisibleInteractions(
   return interactions.filter((interaction) => interaction.kind !== 'gate_failure');
 }
 
-function fallbackAssistantSession(
+function fallbackSessions(
   timeline: TodoProductInteractionTimeline,
   interactions: TodoProductInteraction[],
-): TodoProductInteractionSession {
-  return {
+): TodoProductInteractionSession[] {
+  const visibleInteractionIds = new Set(
+    interactions.map((interaction) => interaction.interactionId),
+  );
+  const eventIdsByInteractionId = new Map<string, string[]>();
+  const assistantEventIds: string[] = [];
+
+  timeline.events.forEach((event) => {
+    const triggerInteractionId = event.triggerInteractionId;
+    if (!triggerInteractionId || !visibleInteractionIds.has(triggerInteractionId)) {
+      assistantEventIds.push(event.eventId);
+      return;
+    }
+    const eventIds = eventIdsByInteractionId.get(triggerInteractionId);
+    if (eventIds) eventIds.push(event.eventId);
+    else eventIdsByInteractionId.set(triggerInteractionId, [event.eventId]);
+  });
+
+  const assistantSession: TodoProductInteractionSession = {
     sessionId: FALLBACK_ASSISTANT_SESSION_ID,
     speaker: 'todo_assistant',
     startedAt: timeline.events[0]?.occurredAt ?? interactions[0]?.createdAt ?? '',
     actorId: undefined,
     actorName: TODO_ASSISTANT_NAME,
     interactionIds: [],
-    eventIds: timeline.events.map((event) => event.eventId),
+    eventIds: assistantEventIds,
   };
-}
+  const humanSessions = buildInteractionConversations(interactions).map(
+    (conversation): TodoProductInteractionSession => {
+      const first = conversation.interactions[0];
+      return {
+        sessionId: `timeline_session_${first.interactionId}`,
+        speaker: 'human',
+        startedAt: first.createdAt,
+        actorId: first.actorId,
+        actorName: first.actorName,
+        interactionIds: conversation.interactions.map(
+          (interaction) => interaction.interactionId,
+        ),
+        eventIds: conversation.interactions.flatMap(
+          (interaction) => eventIdsByInteractionId.get(interaction.interactionId) ?? [],
+        ),
+      };
+    },
+  );
 
-function fallbackHumanSessions(
-  interactions: TodoProductInteraction[],
-): TodoProductInteractionSession[] {
-  return buildInteractionConversations(interactions).map((conversation) => {
-    const first = conversation.interactions[0];
-    return {
-      sessionId: `timeline_session_${first.interactionId}`,
-      speaker: 'human' as const,
-      startedAt: first.createdAt,
-      actorId: first.actorId,
-      actorName: first.actorName,
-      interactionIds: conversation.interactions.map(
-        (interaction) => interaction.interactionId,
-      ),
-      eventIds: [],
-    };
-  });
+  return [assistantSession, ...humanSessions];
 }
 
 function withLocalInteractions(
@@ -117,10 +135,7 @@ export function buildProductInteractionSessionViews(
   const visibleInteractions = userVisibleInteractions(interactions);
   const nativeSessions = timeline.sessions.length
     ? timeline.sessions
-    : [
-        fallbackAssistantSession(timeline, interactions),
-        ...fallbackHumanSessions(visibleInteractions),
-      ];
+    : fallbackSessions(timeline, visibleInteractions);
   const sessions = withLocalInteractions(nativeSessions, visibleInteractions);
   const eventById = new Map(timeline.events.map((event) => [event.eventId, event]));
   const interactionById = new Map(

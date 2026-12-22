@@ -97,10 +97,9 @@ The scheduler shutdown waits for sampling to stop; the process LoggingGuard
 subsequently flushes the shared logging workers when runtime shutdown completes.
 
 Hosts install an HTTP peer through `BcsServerExtensions.a2a_http` using the deployment’s outbound URL guard.
-Bootstrap constructs the delivery core with its repositories, injects the peer into the application driver,
-and connects that driver to event ingestion and structured input. Without
-a host, JSONRPC and HTTP+JSON delivery reports `A2A transport is not configured`.
-Card services and configured gRPC/custom routes have their own composition paths.
+Bootstrap shares ChatRun storage between the delivery core and cancellation,
+injects the peer into the gateway driver and connects it to event ingestion.
+Without a peer, gateway delivery reports `A2A transport is not configured`.
 See the [delivery application](../../application/bcs-app-a2a-delivery/CONTEXT.md) and [wire contracts](../../plugin-api/bcs-a2a-binding-api/CONTEXT.md).
 
 The HTTP adapter's fixed-column digest records go to
@@ -258,25 +257,18 @@ runtime stores no longer read or write those fields. This retirement adds no
 schema migration. Stop old binaries to prevent legacy scanners and callbacks
 from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-policies/spec.md`.
 
-## A2A input composition
+## Chat Gateway composition
 
-The optional `a2a_grpc` configuration is validated before startup and injected
-into both Card selection and the shared delivery adapter. Bootstrap owns this
-concrete binding choice. Its explicit routes map selected Card interfaces to
-deployment-owned MOSN metadata; the adapter dials only the local sidecar. An
-absent configuration preserves HTTP-only selection. Core owns no tonic types,
-channels, registry calls or transport-specific routing headers.
-
-The infrastructure composition root passes full Card declarations to the outbound
-adapter and wires its InteractionProviderPort into the existing Provider mux.
-It injects the same managed-delivery service and tracked Run-context port used by
-the queue, the generic RunBudgetCore and a weak InteractionService back-reference.
-There is no adapter-to-concrete-service import or strong service cycle.
-`a2a_input.wait_timeout_ms` (600000) and `total_timeout_ms` (1800000) configure
-independent human-wait/total caps; typed config validation enforces positive
-wait <= total <= one day. Execution continues to use its existing timeout.
-Test-only server constructors retain the legacy mux unless explicitly configured;
-the production infrastructure path enables the supported Structured Input profile.
+[Server wiring](src/server/a2a_wiring.rs) uses the selected memory or SQL
+ChatRun repository for ordinary chat and gateway correlation. The driver
+accepts only a registered Direct Chat Run and a matching gateway interface.
+The same ChatRun store publishes inline cancellations. Persistent instances
+share the [session mapping](../../services/bcs-message-flow/CONTEXT.md#outbound-a2a-run-correlation)
+through SQL. Keep the gateway configured for Task cancellation even while
+the rollout is disabled.
+The monolith no longer selects business Card endpoints or resumes Structured
+Input. Remove obsolete human-wait and outbound application identity settings
+from host overlays. The distributed Connector assembles its own clients.
 
 ## V1 API auth assembly and the legacy boundary
 
@@ -311,7 +303,8 @@ metadata stay in application, not the router or authentication verifier.
 
 `a2a_allow_anonymous` is a root boolean setting, false by default. Enabling it
 allows anonymous calls only for Cards that permit them. It is injected into
-Provider-admin registration, scoped registration and runtime target resolution.
+Card registration and Connector target resolution. Chat Gateway calls always
+require the configured gateway credential.
 It does not disable Provider management authentication or satisfy a Card that
 requires Bearer, OAuth or another unsupported scheme.
 
@@ -376,7 +369,7 @@ With the `dist-direct-a2a` feature, [DirectA2aStores](src/dist_direct_a2a.rs)
 assembles the Gateway router, Worker runtime, processor and dispatch supervisor,
 and Connector engine for an embedding host. Mount the router behind a layer
 that supplies the authenticated GatewayCaller. Direct targets use
-`/a2a/agents/{target}`. The feature-gated [DirectSessionDirectory](src/dist_direct_a2a/directory.rs) provides
+`/a2a/agents/{target}`. The Gateway application's [DirectSessionDirectory](../../application/bcs-app-dist-gateway/src/directory.rs) provides
 tenant/target validation and immutable Direct configuration. The host must inject
 `DistSessionAuthorizerPort`; Gateway invokes the directory's authorization method
 before admitting each send or reply, and the directory forwards the unchanged
@@ -391,7 +384,10 @@ Dispatch providers reuse checkpoints confirmed by that instance. A cold Worker
 recovers from shared storage. The Worker and its durable scan providers share
 one scan budget. The host drives
 the Worker, processor, supervisor and Connector lifecycles and supplies the
-peer client for the registered Worker instance. Connector resolves the current
+peer client for the registered Worker instance. `DirectA2aStores::connector`
+requires an explicit `Arc<dyn DistAgentClientPort>`. The [test host](tests/worker_runtime/direct.rs)
+injects the [distributed delivery adapter](../../application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector)
+with a reference HTTP peer. Connector resolves the current
 registered agent endpoint and credentials when it calls the agent. Agent IDs are
 unique across the deployment: every Connector, in any pool, must resolve the same
 AgentId to the same endpoint and credentials, so a pool never namespaces agents. The Worker's

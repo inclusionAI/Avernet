@@ -50,6 +50,7 @@ function toConversationFriendBotView(view: CollaborationBotView): ChatBotView {
     engine: view.engine,
     botType: view.botType,
     onlineAvailable: view.onlineAvailable,
+    detailsResolved: view.detailsResolved,
     isFriendBot: true,
     isAgentCodingBot: runtime.isAgentCodingBot,
     // Caller 模式标记透传(openspec add-iam-caller-runtime-target);缺失保持 undefined。

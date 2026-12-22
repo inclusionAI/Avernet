@@ -2,6 +2,7 @@ pub mod a2a_chat;
 pub mod a2a_delivery;
 pub mod bot_event;
 pub mod chat_a2a_gray_policy;
+mod chat_routing;
 pub mod group_flow;
 pub mod group_fusion;
 pub mod group_history;

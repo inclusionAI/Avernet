@@ -779,12 +779,60 @@ class TestOfflinePublish:
         assert result["success"] is True
         # VALIDATING 状态不调用 delete_bot
         mock_bot_service.delete_bot.assert_not_called()
-        # 验证状态更新为 DRAFT (#197 CAS-guarded VALIDATING→DRAFT)
-        mock_repo.update_status.assert_called_once_with(
-            1, PublishStatus.DRAFT, PublishStatus.VALIDATING
+        # 验证状态更新为 DRAFT 走 status+ext CAS(ext=None 时同等于全量清写),
+        # 且只清对应 stage 引用,不销毁现有 verify 运行时。
+        mock_repo.update_status.assert_not_called()
+        mock_repo.compare_and_set_status_with_ext.assert_called_once_with(
+            publish_id=1,
+            source_status=PublishStatus.VALIDATING,
+            target_status=PublishStatus.DRAFT,
+            ext={},
+            expected_ext=None,
         )
-        # 回退草稿只更新发布单状态，不销毁现有 verify 运行时。
         mock_publish_flow_service.enqueue_offline_destroy.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_offline_publish_validating_purges_stale_stage_refs(self):
+        """VALIDATING → DRAFT 回退须清掉残留 stage 发布引用(publish/restart)。
+
+        否则下次推进到预发,BUILDING/BUILT 窗口期 get_publish_progress 按
+        progress_stage_order 探测到 ext["publish"]["verify"] 的上一轮 BaaS
+        发布 id,前端会暂时查到老的脏发布id进度。binding 保留
+        (#197 复用 verify 运行时设备)。
+        """
+        original = {
+            "publish": {"verify": 111, "online": 222},
+            "restart": {"verify": 333},
+            "binding": {"verify": "b-1"},
+        }
+        mock_repo = Mock()
+        mock_record = _create_mock_record(
+            record_id=1, status=PublishStatus.VALIDATING, ext=original
+        )
+        mock_repo.get_by_id.return_value = mock_record
+        mock_repo.compare_and_set_status_with_ext.return_value = _create_mock_record(
+            record_id=1, status=PublishStatus.DRAFT, ext={"binding": {"verify": "b-1"},
+            }
+        )
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: Mock(),
+        )
+
+        result = await service.offline_publish(publish_id=1)
+
+        assert result["success"] is True
+        # (#197) VALIDATING → DRAFT 走 status+ext CAS 写入,只清对应
+        # stage(VALIDATING → verify)的引用,online 数据不动。
+        kwargs = mock_repo.compare_and_set_status_with_ext.call_args.kwargs
+        assert kwargs["target_status"] == PublishStatus.DRAFT
+        assert kwargs["source_status"] == PublishStatus.VALIDATING
+        assert kwargs["ext"]["publish"] == {"online": 222}
+        assert kwargs["ext"]["restart"] == {}
+        assert kwargs["ext"]["binding"] == {"verify": "b-1"}
+        assert kwargs["expected_ext"]["publish"] == {"verify": 111, "online": 222}
+        mock_repo.update_status.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_offline_publish_not_found(self):
@@ -2550,18 +2598,54 @@ class TestCanRollback:
         assert can_rollback is False
         assert "试运行失败" in reason
 
-    def test_can_rollback_failed_current_rejects_upgraded_target(self):
-        """失败回滚目标状态配对校验：current FAILED + target UPGRADED 不允许。"""
+    def test_can_rollback_failed_current_with_upgraded_target(self):
+        """重启失败回滚：current FAILED（失败前 ONLINE_PUB）+ target UPGRADED 允许。
+
+        正式运行发布成功后前驱已被 supersede 为 UPGRADED；随后重启发布单 BaaS
+        失败把当前版本落 FAILED（source_status=online_pub）。此时失败回滚须放行
+        （前驱状态与成功回滚相同），不能因配对校验只认 target SUCCESS 而拒绝。
+        """
         mock_repo = Mock()
         current_record = _create_mock_record(
             record_id=3,
             status=PublishStatus.FAILED,
             version=3,
             last_pub_id=2,
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # 重启停车态失败
         )
         target_record = _create_mock_record(
             record_id=2,
-            status=PublishStatus.UPGRADED,  # 失败回滚期望 SUCCESS
+            status=PublishStatus.UPGRADED,  # 已被当前版本顶替
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+
+        service = _make_service(bot_publish_repo=mock_repo)
+
+        can_rollback, reason = service.can_rollback(3)
+        assert can_rollback is True
+        assert reason == "可以回滚"
+
+    def test_can_rollback_verify_failure_rejects_upgraded_target(self):
+        """试运行部署失败（source_status=BUILT）即使 target UPGRADED 也不归回滚。
+
+        verify 用独立沙箱、前驱（无论 SUCCESS 还是 UPGRADED）不受影响，试运行
+        失败仍只走 retry/reset_to_draft，不触发回滚重部署。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.BUILT.value},  # verify 环境失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.UPGRADED,
             version=2,
             ext={"migration_path": "/tmp/build"},
         )
@@ -2573,7 +2657,7 @@ class TestCanRollback:
 
         can_rollback, reason = service.can_rollback(3)
         assert can_rollback is False
-        assert "目标版本状态不支持回滚" in reason
+        assert "试运行失败" in reason
 
     def test_can_rollback_success_current_rejects_success_target(self):
         """双 SUCCESS 裂脑场景：current SUCCESS + target SUCCESS 不允许。
@@ -2676,6 +2760,55 @@ class TestRollbackPublish:
             target_publish_id=2,
             operator="user_001",
         )
+
+    @pytest.mark.asyncio
+    async def test_rollback_publish_purges_restart_online_ref(self):
+        """回滚 demote 只清对应 stage(online)的引用槽位 —— 含 restart。
+
+        get_publish_progress 口径是 restart 优先于 publish,现网清漏了
+        restart.online:回滚后 v_damp 重新推进回 ONLINE_PUB,进度会被老
+        restart 工作流 id 持续污读,直到下次 restart 覆盖。另一 stage
+        (verify)与 verify 槽位数据不动(对应 stage 原则)。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.SUCCESS,
+            version=3,
+            last_pub_id=2,
+            ext={
+                "publish": {"online": 222, "verify": 111},
+                "restart": {"online": 601, "verify": 602},
+                "binding": {"online": "b-1", "verify": "b-2"},
+            },
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.UPGRADED,
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.rollback_flip.return_value = (True, True)
+
+        mock_flow_service = MagicMock()
+        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
+            status=PublishStatus.ONLINE_PUB,
+            message="回滚发布已提交",
+        ))
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: mock_flow_service,
+        )
+
+        await service.rollback_publish(publish_id=3, operator="user_001", reason="回滚测试")
+
+        flip_kwargs = mock_repo.rollback_flip.call_args.kwargs
+        # 对应 stage(online)三个 section 的槽位全清
+        assert flip_kwargs["demoted_ext"]["publish"] == {"verify": 111}
+        assert flip_kwargs["demoted_ext"]["restart"] == {"verify": 602}
+        assert flip_kwargs["demoted_ext"]["binding"] == {"verify": "b-2"}
 
     @pytest.mark.asyncio
     async def test_rollback_publish_cannot_rollback(self):
@@ -2908,6 +3041,70 @@ class TestRollbackPublish:
         assert "rollback_restored_from" not in flip_kwargs["restored_ext"]
 
         # execute_rollback 复用成功回滚那条链
+        mock_flow_service.execute_rollback.assert_awaited_once_with(
+            current_publish_id=3,
+            target_publish_id=2,
+            operator="user_001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_rollback_publish_failed_current_restores_upgraded_target(self):
+        """重启失败回滚 (current FAILED + target UPGRADED)：按成功回滚形状翻转。
+
+        正式运行发布成功后前驱 UPGRADED（被顶替离线）；重启失败落 FAILED。
+        回滚时 demote FAILED→DRAFT，restored UPGRADED→SUCCESS 并打
+        rollback_restored_from 防链式——与前驱被顶替过的离线语义一致
+        （未顶替的 FAILED→SUCCESS no-op 形状见 asymmetric_flip 用例）。
+        """
+        mock_repo = Mock()
+        current_record = _create_mock_record(
+            record_id=3,
+            status=PublishStatus.FAILED,
+            version=3,
+            last_pub_id=2,
+            ext={"source_status": PublishStatus.ONLINE_PUB.value},  # 重启停车态失败
+        )
+        target_record = _create_mock_record(
+            record_id=2,
+            status=PublishStatus.UPGRADED,  # 已被当前版本顶替
+            version=2,
+            ext={"migration_path": "/tmp/build"},
+        )
+
+        mock_repo.get_by_id.side_effect = [current_record, target_record, current_record, target_record]
+        mock_repo.get_by_last_pub_id.return_value = None
+        mock_repo.rollback_flip.return_value = (True, True)
+
+        mock_flow_service = MagicMock()
+        mock_flow_service.execute_rollback = AsyncMock(return_value=MagicMock(
+            status=PublishStatus.ONLINE_PUB,
+            message="回滚发布已提交",
+        ))
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: mock_flow_service,
+        )
+
+        result = await service.rollback_publish(publish_id=3, operator="user_001", reason="重启失败回滚")
+
+        assert result["rolled_back_publish_id"] == 3
+        assert result["rolled_back_status"] == "draft"
+        assert result["target_publish_id"] == 2
+
+        assert mock_repo.rollback_flip.call_count == 1
+        flip_kwargs = mock_repo.rollback_flip.call_args.kwargs
+        # 重启失败分支：demote FAILED→DRAFT；restored UPGRADED→SUCCESS 并打防链式标记
+        assert flip_kwargs["demoted_publish_id"] == 3
+        assert flip_kwargs["demoted_from_status"] == PublishStatus.FAILED.value
+        assert flip_kwargs["demoted_to_status"] == PublishStatus.DRAFT.value
+        assert "rollback" in flip_kwargs["demoted_ext"]
+        assert flip_kwargs["restored_publish_id"] == 2
+        assert flip_kwargs["restored_from_status"] == PublishStatus.UPGRADED.value
+        assert flip_kwargs["restored_to_status"] == PublishStatus.SUCCESS.value
+        # 前驱被顶替过（曾离线）→ 打 rollback_restored_from
+        assert flip_kwargs["restored_ext"]["rollback_restored_from"] == 3
+
+        # execute_rollback 与成功回滚同链：按目标自身 binding 重打 v1
         mock_flow_service.execute_rollback.assert_awaited_once_with(
             current_publish_id=3,
             target_publish_id=2,
@@ -3182,12 +3379,70 @@ class TestGetBotStageBindingInfo:
             "bot_id": "bot_001",
             "bot_type": "personal",
             "binding_id": None,
+            "status": "RECYCLED",
             "active_engine": "openclaw",
         }
         service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
 
-        with pytest.raises(BotPublishServiceError, match="Personal bot missing binding_id"):
+        # Recycled personal bots release their workspace binding; the binding
+        # lookup must classify this deterministic state as a NOT_FOUND-family
+        # error (HTTP envelope 404), not a generic service error (500).
+        with pytest.raises(
+            BotNotFoundError,
+            match=r"Personal bot missing binding_id: bot_id=bot_001, status=RECYCLED",
+        ):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+
+    def test_personal_bot_failed_status_missing_binding_id_maps_not_found(self):
+        mock_repo = Mock()
+        bot_repo = Mock()
+        bot_repo.get_by_id_and_owner.return_value = {
+            "bot_id": "bot_001",
+            "bot_type": "personal",
+            "binding_id": 0,
+            "status": "FAILED",
+            "active_engine": "openclaw",
+        }
+        service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+        # A falsy binding_id (None/0/"") is the same "no bindable device"
+        # state regardless of which terminal lifecycle status produced it.
+        with pytest.raises(
+            BotNotFoundError,
+            match=r"Personal bot missing binding_id: bot_id=bot_001, status=FAILED",
+        ):
+            service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+
+    def test_personal_bot_baas_provider_missing_device_id_keeps_service_error(self):
+        mock_repo = Mock()
+        bot_repo = Mock()
+        bot_repo.get_by_id_and_owner.return_value = {
+            "bot_id": "bot_001",
+            "bot_type": "personal",
+            "binding_id": 703,
+            "status": "ACTIVE",
+            "active_engine": "openclaw",
+        }
+        device_binding_repo = Mock()
+        device_binding_repo.get_by_id.return_value = Mock(
+            device_id="",
+            device_provider="baas",
+            device_props={},
+        )
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            bot_repo=bot_repo,
+            device_binding_repo=device_binding_repo,
+        )
+
+        # Counterexample guard: a present binding row with a missing
+        # device_id is a data-integrity fault and must stay a service error.
+        with pytest.raises(
+            BotPublishServiceError,
+            match=r"Binding record missing device_id: binding_id=703",
+        ) as excinfo:
+            service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+        assert type(excinfo.value) is BotPublishServiceError
 
     def test_service_bot_verify_publish_not_found(self):
         mock_repo = Mock()
@@ -3252,7 +3507,11 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record not found: binding_id=701"):
+        # Personal-bot branch: a vanished binding row is the same
+        # "no bindable device" state as a missing binding_id and must map to
+        # the NOT_FOUND family, not a generic service error. (The service-bot
+        # branch below keeps its own 500 classification.)
+        with pytest.raises(BotNotFoundError, match="Binding record not found: binding_id=701"):
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
 
     def test_personal_bot_baas_binding_missing_sandbox_id_uses_binding_device_id(self):
@@ -3304,8 +3563,12 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record missing sandbox_id in device_props: binding_id=702"):
+        with pytest.raises(BotPublishServiceError, match="Binding record missing sandbox_id in device_props: binding_id=702") as excinfo:
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+        # Precise type guard: BotNotFoundError is a BotPublishServiceError
+        # subclass, so a bare raises(BotPublishServiceError) alone would not
+        # protect the retained-500 classification here.
+        assert type(excinfo.value) is BotPublishServiceError
 
     def test_service_bot_eval_prefixed_stage_binding_fallback(self):
         """stage=eval-biz-001 且 Quality Task 不存在时，降级到 binding 表按 default_tag=biz-001 查询。"""
@@ -3586,8 +3849,11 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record not found: binding_id=801"):
+        with pytest.raises(BotPublishServiceError, match="Binding record not found: binding_id=801") as excinfo:
             service.get_bot_stage_binding_info("bot_001", "user_001", "verify")
+        # Service-bot branch keeps the 500 classification; guard against the
+        # BotNotFoundError subclass passing a bare raises(...) check.
+        assert type(excinfo.value) is BotPublishServiceError
 
     def test_service_bot_online_binding_missing_device_id(self):
         mock_repo = Mock()
@@ -3613,8 +3879,9 @@ class TestGetBotStageBindingInfo:
             device_binding_repo=device_binding_repo,
         )
 
-        with pytest.raises(BotPublishServiceError, match="Binding record missing device_id: binding_id=802"):
+        with pytest.raises(BotPublishServiceError, match="Binding record missing device_id: binding_id=802") as excinfo:
             service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+        assert type(excinfo.value) is BotPublishServiceError
 
     def test_non_service_bot_draft_uses_personal_binding_info(self):
         mock_repo = Mock()
@@ -4359,3 +4626,85 @@ def test_first_publish_records_authenticated_actor():
     inserted = repo.insert.call_args.args[0]
     assert inserted["owner_id"] == "stable-entity"
     assert inserted["audit_operator_id"] == "current-owner"
+
+
+@pytest.mark.parametrize(
+    ("stage", "expected_message"),
+    [
+        (
+            "verify",
+            "No validating publish found for service bot: bot_id=bot_001, owner_id=user_001",
+        ),
+        (
+            "online",
+            "No success publish found for service bot: bot_id=bot_001, owner_id=user_001",
+        ),
+    ],
+)
+def test_service_bot_stage_publish_miss_raises_publish_not_found_error(
+    stage, expected_message
+):
+    """Missing validating/success publish rows raise PublishNotFoundError."""
+    mock_repo = Mock()
+    mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = None
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(PublishNotFoundError) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", stage)
+
+    assert type(excinfo.value) is PublishNotFoundError
+    assert str(excinfo.value) == expected_message
+
+
+def test_service_bot_missing_stage_binding_raises_exact_service_error():
+    """Data-integrity fault (publish record missing stage binding) stays BotPublishServiceError."""
+    mock_repo = Mock()
+    mock_repo.get_latest_by_source_bot_id_and_owner_and_status.return_value = (
+        _create_mock_record(
+            record_id=26,
+            status=PublishStatus.SUCCESS,
+            ext={},
+        )
+    )
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(
+        BotPublishServiceError,
+        match="Service bot missing online stage binding: publish_id=26",
+    ) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", "online")
+
+    assert type(excinfo.value) is BotPublishServiceError
+
+
+def test_service_bot_unsupported_stage_raises_exact_service_error():
+    """Unsupported stage lookup remains exact BotPublishServiceError (not PublishNotFoundError)."""
+    mock_repo = Mock()
+    bot_repo = Mock()
+    bot_repo.get_by_id_and_owner.return_value = {
+        "bot_id": "bot_001",
+        "bot_type": "service",
+        "active_engine": "teclaw",
+    }
+    service = _make_service(bot_publish_repo=mock_repo, bot_repo=bot_repo)
+
+    with pytest.raises(
+        BotPublishServiceError,
+        match="Unsupported stage for service bot binding lookup: canary",
+    ) as excinfo:
+        service.get_bot_stage_binding_info("bot_001", "user_001", "canary")
+
+    assert type(excinfo.value) is BotPublishServiceError
+

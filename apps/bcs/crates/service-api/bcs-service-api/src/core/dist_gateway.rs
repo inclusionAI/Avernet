@@ -49,20 +49,6 @@ pub enum CoreResumeCheck {
     InvalidScope,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoreTaskQuery {
-    pub sid: Option<Sid>,
-    pub statuses: Vec<TaskStatus>,
-    pub after: Option<PageToken>,
-    pub limit: std::num::NonZeroU32,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CoreTaskPage {
-    pub tasks: Vec<TaskView>,
-    pub next: Option<PageToken>,
-}
-
 /// Validates resolved domain scope, frozen definitions and task transitions.
 /// Application owns caller resolution, transport normalization and waiting.
 #[async_trait]
@@ -79,6 +65,13 @@ pub trait DistGatewayCoreService: Send + Sync {
         scope: &TaskScope,
         sid: &Sid,
     ) -> Result<SessionTarget, DistGatewayCoreError>;
+    async fn session_binding(
+        &self,
+        scope: &TaskScope,
+        sid: &Sid,
+    ) -> Result<(SessionTarget, Option<String>), DistGatewayCoreError> {
+        Ok((self.session_target(scope, sid).await?, None))
+    }
     async fn get_task(&self, scope: &TaskScope, tid: &Tid) -> Result<TaskView, DistGatewayCoreError> {
         Ok(self.restore_task(scope, tid).await?.view)
     }
@@ -105,9 +98,4 @@ pub trait DistGatewayCoreService: Send + Sync {
         scope: TaskScope,
         cursor: TaskCursor,
     ) -> BoxStream<'static, Result<CoreFollowItem, DistGatewayCoreError>>;
-    async fn list_tasks(
-        &self,
-        scope: &TaskScope,
-        query: CoreTaskQuery,
-    ) -> Result<CoreTaskPage, DistGatewayCoreError>;
 }

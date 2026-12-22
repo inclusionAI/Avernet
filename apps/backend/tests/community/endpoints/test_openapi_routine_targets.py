@@ -225,7 +225,7 @@ def seed_recording_runtime(world, *, caller=False, collaborator=False):
     providers = _RuntimeProviders(wired._bot_provider, caller=caller)
     transport = _RecordingTransport()
     real = CronRelayService(providers, providers, transport, providers, wired._template_repo,
-                            providers, providers, wired._collaborators)
+                            providers, providers, wired._collaborators, wired._bot_repository)
     world.injector.binder.bind(CronRelayServiceProtocol, to=real)
     return providers, transport
 

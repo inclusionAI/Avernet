@@ -42,16 +42,26 @@ all_start() {
     local svc
 
     for svc in "${START_ORDER[@]}"; do
+        # These branches only share already-ready Backend/BCS/Gateway services.
+        # Start them together when reaching the canonical tail of the order.
+        if [ "$svc" = "frontend" ]; then
+            continue
+        fi
+        if [ "$svc" = "demo_bot" ]; then
+            local parallel_rc=0
+            all_start_demo_and_frontend || parallel_rc=$?
+            # Include both attempts: a failed start may have partial resources.
+            started_services+=(demo_bot frontend)
+            if [ "$parallel_rc" -ne 0 ]; then
+                all_rollback_started_services "${started_services[@]}"
+                return "$parallel_rc"
+            fi
+            continue
+        fi
         if type -t "${svc}_start" &>/dev/null; then
             log_info ">>> Starting ${svc}..."
-            if [ "$svc" = "frontend" ]; then
-                export SINGLEBOX_DEFER_FRONTEND_READY_HINT=1
-            fi
             local start_rc=0
             "${svc}_start" || start_rc=$?
-            if [ "$svc" = "frontend" ]; then
-                unset SINGLEBOX_DEFER_FRONTEND_READY_HINT
-            fi
             if [ "$start_rc" -ne 0 ]; then
                 log_error "${svc} start failed"
                 all_rollback_started_services "${started_services[@]}"
@@ -74,6 +84,89 @@ all_start() {
     done
 
     print_local_stack_ready_banner
+}
+
+all_cancel_demo_and_frontend() {
+    local exit_code="${1:-143}"
+    local pid attempt alive
+    trap - INT TERM
+    for pid in "${_all_parallel_workers[@]}"; do
+        kill -TERM -- "-$pid" 2>/dev/null || true
+        kill -TERM "$pid" 2>/dev/null || true
+    done
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        alive=0
+        for pid in "${_all_parallel_workers[@]}"; do
+            if kill -0 "$pid" 2>/dev/null || kill -0 -- "-$pid" 2>/dev/null; then
+                alive=1
+                break
+            fi
+        done
+        [ "$alive" -eq 0 ] && break
+        sleep 0.05
+    done
+    for pid in "${_all_parallel_workers[@]}"; do
+        kill -KILL -- "-$pid" 2>/dev/null || true
+        kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+    done
+    if [ -n "${_all_parallel_temp_dir:-}" ]; then
+        rm -rf "$_all_parallel_temp_dir"
+        _all_parallel_temp_dir=""
+    fi
+    all_rollback_started_services "${_all_parallel_rollback_services[@]}"
+    exit "$exit_code"
+}
+
+all_start_demo_and_frontend() {
+    local temp_dir svc i status rc=0 prev_term_trap prev_int_trap
+    local branches=(demo_bot frontend)
+    temp_dir="$(mktemp -d)" || return 1
+    _all_parallel_temp_dir="$temp_dir"
+    _all_parallel_workers=()
+    _all_parallel_rollback_services=("${started_services[@]}" demo_bot frontend)
+    prev_term_trap="$(trap -p TERM || true)"
+    prev_int_trap="$(trap -p INT || true)"
+    trap 'all_cancel_demo_and_frontend 143' TERM
+    trap 'all_cancel_demo_and_frontend 130' INT
+    set -m
+    for svc in "${branches[@]}"; do
+        (
+            export SINGLEBOX_DEFER_FRONTEND_READY_HINT=1
+            if type -t "${svc}_start" &>/dev/null; then
+                "${svc}_start"
+            else
+                log_warn "No start function for ${svc} — skipping"
+            fi
+        ) > "$temp_dir/$svc.log" 2>&1 &
+        _all_parallel_workers+=("$!")
+    done
+    set +m
+    for i in "${!_all_parallel_workers[@]}"; do
+        svc="${branches[$i]}"
+        status=0
+        wait "${_all_parallel_workers[$i]}" || status=$?
+        cat "$temp_dir/$svc.log"
+        if [ "$status" -ne 0 ]; then
+            log_error "${svc} start failed (exit=$status)"
+            [ "$rc" -ne 0 ] || rc="$status"
+        fi
+    done
+    rm -rf "$temp_dir"
+    _all_parallel_temp_dir=""
+    _all_parallel_workers=()
+    _all_parallel_rollback_services=()
+    if [ -n "$prev_term_trap" ]; then
+        eval "$prev_term_trap"
+    else
+        trap - TERM
+    fi
+    if [ -n "$prev_int_trap" ]; then
+        eval "$prev_int_trap"
+    else
+        trap - INT
+    fi
+    return "$rc"
 }
 
 all_rollback_started_services() {
@@ -108,14 +201,19 @@ all_restart() {
 }
 
 all_clean() {
+    local svc rc=0
     for svc in "${STOP_ORDER[@]}"; do
-        if type -t "${svc}_clean" &>/dev/null; then
+        # bcsfuse_clean resets databases, which is not a routine group cleanup.
+        if [ "$svc" = bcsfuse ]; then
+            bcsfuse_stop || rc=$?
+        elif type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || log_warn "${svc} clean reported warnings, continuing..."
+            "${svc}_clean" || rc=$?
         else
             log_warn "No clean function for ${svc} — skipping"
         fi
     done
+    return "$rc"
 }
 
 all_status() {

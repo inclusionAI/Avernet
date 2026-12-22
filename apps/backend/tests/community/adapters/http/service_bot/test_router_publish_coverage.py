@@ -1,6 +1,7 @@
 """Line coverage tests for service bot publish router."""
 from __future__ import annotations
 
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -130,7 +131,7 @@ async def test_process_publish_success_and_errors():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_get_bot_stage_binding_info_paths():
+async def test_get_bot_stage_binding_info_paths(caplog):
     service = MagicMock()
     service.get_bot_stage_binding_info.return_value = {"bot_id": "bot", "binding_id": 1}
 
@@ -149,6 +150,37 @@ async def test_get_bot_stage_binding_info_paths():
         "bot", "owner-1", "online", publish_service=service,
     )
     assert_error(resp, 404, "bot missing")
+
+    caplog.clear()
+    service.get_bot_stage_binding_info.side_effect = PublishNotFoundError(
+        "No validating publish found for service bot"
+    )
+    with caplog.at_level(logging.WARNING, logger="start"):
+        resp = await router_publish.get_bot_stage_binding_info(
+            "bot", "owner-1", "verify", publish_service=service,
+        )
+    assert_error(resp, 404, "No validating publish found for service bot")
+    assert any(
+        r.levelno == logging.ERROR
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and "stage=verify" in r.getMessage()
+        and "No validating publish found for service bot" in r.getMessage()
+        for r in caplog.records
+    )
+
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="start"):
+        resp = await router_publish.get_bot_stage_binding_info(
+            "bot", "owner-1", "all", publish_service=service,
+        )
+    assert_error(resp, 404, "No validating publish found for service bot")
+    assert any(
+        r.levelno == logging.WARNING
+        and "[get_bot_stage_binding_info]" in r.getMessage()
+        and "No validating publish found for service bot" in r.getMessage()
+        for r in caplog.records
+    )
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
     service.get_bot_stage_binding_info.side_effect = BotPublishServiceError("service bad")
     resp = await router_publish.get_bot_stage_binding_info(
@@ -373,6 +405,32 @@ async def test_update_publish_status_reset_guard_allows_latest_failed():
         source_status="failed",
         expected_ext={"source_status": "building"},
     )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_update_publish_status_reset_to_draft_purges_stale_stage_refs():
+    """failed → draft 须清掉残留 stage 发布引用,防止下次推进到预发在
+    BUILDING/BUILT 窗口期被进度查询读到上一轮 BaaS 发布 id。"""
+    req = UpdatePublishStatusRequest(source_status="failed", target_status="draft", failed_status="")
+    service = MagicMock()
+    service.get_publish_by_id.return_value = Record(ext={
+        "source_status": "building",
+        "publish": {"verify": 111, "online": 222},
+        "restart": {"verify": 333},
+        "binding": {"verify": "b-1"},
+    })
+    service.can_reset_to_draft.return_value = (True, "")
+    service.update_publish_status_with_ext.return_value = Record(ext={})
+
+    resp = await router_publish.update_publish_status(1, req, user=_USER, publish_service=service)
+    assert resp.success is True
+    _, kwargs = service.update_publish_status_with_ext.call_args
+    # 只清对应 stage(source_status=building → verify)的引用,online 数据不动。
+    assert kwargs["ext"]["publish"] == {"online": 222}
+    assert kwargs["ext"]["restart"] == {}
+    assert kwargs["ext"]["binding"] == {"verify": "b-1"}
+    assert kwargs["expected_ext"]["publish"] == {"verify": 111, "online": 222}
 
 
 @pytest.mark.unit

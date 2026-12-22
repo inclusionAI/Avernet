@@ -241,11 +241,6 @@ def _pool_policy(
 class ConfigModule(Module):
     """Bind every typed config dataclass."""
 
-    @singleton
-    @provider
-    def managed_cli(self) -> cfg.ManagedCliConfig:
-        return cfg.ManagedCliConfig.model_validate(_user_config().get("managed_cli", {}))
-
     # ── Workspace ───────────────────────────────────────────────────
 
     @singleton
@@ -668,6 +663,9 @@ class ConfigModule(Module):
             tenant=block.get("tenant", defaults.tenant),
             timeout=int(block.get("timeout", defaults.timeout)),
             aixcore_base_url=block.get("aixcore_base_url", defaults.aixcore_base_url),
+            staff_info_timeout=float(
+                block.get("staff_info_timeout", defaults.staff_info_timeout)
+            ),
             admin_member_staff_ids=admin_ids,
         )
 

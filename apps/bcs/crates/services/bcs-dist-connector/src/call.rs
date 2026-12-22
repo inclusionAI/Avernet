@@ -134,6 +134,8 @@ pub(crate) struct Call {
     pub cursor: ReportCursor,
     /// Scoped to this holder. Set only after the first Delta's durable append succeeds.
     pub reported_delta: bool,
+    /// Each holder retries the same durable binding once, before following the Task.
+    pub reported_context: bool,
     /// The open stream of agent events, if any. Set when a start or a reply
     /// returned a stream (`send.rs::accepted`, `control.rs::send_input`) or by
     /// a re-subscribe (`send.rs::reattach`); cleared when the stream fails or
@@ -147,7 +149,7 @@ pub(crate) struct Call {
     pub polling: bool,
     /// The task state and snapshot reported last from a query, so an
     /// unchanged read is not reported again on every tick.
-    pub last_polled: Option<(TaskStatus, Payload)>,
+    pub last_polled: Option<(TaskStatus, Payload, Vec<Payload>)>,
     /// Reads of a task whose cancel answered "already finished" that did not
     /// give its terminal state.
     pub finished_reads: u32,
@@ -242,6 +244,7 @@ impl Call {
     ) -> Self {
         // A new holder generation reports from sequence 1.
         let cursor = ReportCursor {
+            enqueued_at_ms: 0,
             holder_epoch: held.holder().epoch,
             last_seq: InputSeq(0),
         };
@@ -256,6 +259,7 @@ impl Call {
             yielding,
             cursor,
             reported_delta: false,
+            reported_context: false,
             events: None,
             reattach_due: false,
             polling: false,
@@ -330,12 +334,20 @@ impl Call {
     /// `SeqCst`, so whoever sees `done == true` also sees the cleared flag:
     /// a finished actor never looks unsettled.
     pub async fn run(mut self) {
+        use crate::observer::{self, DispatchResult};
         let did = self.did().clone();
         match self.drive().await {
             Ok(()) => tracing::debug!(did = %did.0, "call ended"),
-            Err(Stop::Lost) => tracing::info!(did = %did.0, "holder lost; actor stopped"),
-            Err(Stop::Yielded) => tracing::info!(did = %did.0, "draining; stopped at a safe point"),
+            Err(Stop::Lost) => {
+                observer::result(DispatchResult::Lost);
+                tracing::info!(did = %did.0, "holder lost; actor stopped");
+            }
+            Err(Stop::Yielded) => {
+                observer::result(DispatchResult::Yielded);
+                tracing::info!(did = %did.0, "draining; stopped at a safe point");
+            }
             Err(Stop::Invalid) => {
+                observer::result(DispatchResult::Invalid);
                 tracing::error!(did = %did.0, "unexpected dispatch state; the call stays held and visible");
                 self.park().await;
             }
@@ -402,7 +414,14 @@ impl Call {
             ResumeStep::EndCanceledUnsent => return self.end_canceled_unsent().await,
             ResumeStep::Send => self.start(false).await?,
             ResumeStep::ResolveStart => self.start(true).await?,
-            ResumeStep::Reattach => self.reattach().await?,
+            ResumeStep::Reattach => {
+                self.report_context().await?;
+                if self.held.view().execution.direct_message.is_some() {
+                    self.replay_direct_message().await?;
+                } else {
+                    self.reattach().await?;
+                }
+            }
         }
         self.follow().await
     }
@@ -429,7 +448,13 @@ impl Call {
             let poke = self.poke.clone();
             tokio::select! {
                 event = next_event(&mut self.events) => match event {
-                    Some(Ok(event)) => self.on_event(event.kind, event.event_id, event.payload).await?,
+                    Some(Ok(event)) => self.on_remote_event(event).await?,
+                    // The agent's own "no such task": following it again
+                    // cannot help.
+                    Some(Err(error)) if error.is_task_not_found() => {
+                        self.events = None;
+                        self.end_remote_task_gone().await?;
+                    }
                     // A broken or finished stream is not an agent result.
                     // While a question is open the stream normally ends; the
                     // tick keeps observing the task instead.

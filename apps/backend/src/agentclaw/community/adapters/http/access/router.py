@@ -177,8 +177,17 @@ async def correct_user_list(
     """Apply one super-admin-authorized user-list correction in the selected environment."""
     started = perf_counter()
     correction_env = env or get_current_env()
-    fields = "system=backend direction=inbound operation=correct_membership method=PUT route=/api/v1/user-lists/correct actor_id=%s entity_id=%s user_list_type=%s env=%s in_whitelist=%s subject_type=%s bot_type=%s"
-    context = (user.staffId, request.entity_id, request.user_list_type, correction_env, request.in_whitelist, request.subject_type, request.bot_type)
+    fields = "system=backend direction=inbound operation=correct_membership method=PUT route=/api/v1/user-lists/correct actor_id=%s entity_id=%s user_list_type=%s env=%s in_whitelist=%s subject_type=%s bot_type=%s has_business_ext=%s"
+    context = (
+        user.staffId,
+        request.entity_id,
+        request.user_list_type,
+        correction_env,
+        request.in_whitelist,
+        request.subject_type,
+        request.bot_type,
+        request.business_ext is not None,
+    )
     logger.info("user_list.correction.request " + fields, *context)
     try:
         in_whitelist = service.correct_membership(
@@ -189,6 +198,7 @@ async def correct_user_list(
             subject_type=request.subject_type,
             bot_type=request.bot_type,
             env=correction_env,
+            business_ext=request.business_ext,
         )
     except Exception as exc:
         logger.error(

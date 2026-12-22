@@ -87,6 +87,7 @@ from agentclaw.community.core.engine_runtime.session_key import SessionKeyCodecR
 from agentclaw.community.core.resources.service import FileTooLargeError
 from agentclaw.community.core.runtime_binding.models import RuntimeBindingRequest
 from .listing import list_sessions, _raise_expert_error
+from .session_id import SessionIdPath
 from agentclaw.community.di import Injected
 from agentclaw.community.utils.runtime_list_timing import mark
 router = APIRouter(
@@ -95,15 +96,6 @@ router = APIRouter(
     route_class=PublicAPIRoute,
 )
 router.add_api_route("", list_sessions, methods=["GET"], response_model=Envelope[SessionPage])
-
-#: The path parameter naming the session an operation addresses.
-SessionIdPath = Annotated[
-    str,
-    Path(
-        description="The session's id, exactly as returned in a session "
-        "listing's session_id — use it verbatim, do not re-encode it."
-    ),
-]
 
 #: One extra item is requested beyond the page, purely to learn whether more
 #: exist. Neither engine route reports a total, and ``Page.total`` is required —
@@ -276,14 +268,14 @@ async def get_session(
 ) -> Envelope[Session]:
     """Get one session.
 
-    Pass the `session_id` exactly as the list endpoint returned it. The value
-    may contain colons; no encoding is required.
+    Raw IDs remain supported. IDs containing path separators use URL-safe
+    Base64 with `session_id_encoding=base64url`; decoding precedes authorization.
     """
     # A colon is legal in a path segment (RFC 3986), so ids route as-is to
     # every engine that takes them that way. An engine whose runtime does not —
     # teclaw, whose proxy answers 400 — registers a codec in
     # ``core/engine_runtime/session_key.py`` and its ids travel encoded. An id
-    # containing "/" would not be addressable, but no engine id format has one.
+    # containing "/" uses the explicit public path transport before this handler.
     facts = await _resolve_session_backend(
         relay=relay, friendships=friendships, expert=expert, request=request,
         bot_id=bot_id, user_id=user_id, owner_id=owner_id, friend_user_id=f_user_id, stage=stage, device_uuid=device_uuid,

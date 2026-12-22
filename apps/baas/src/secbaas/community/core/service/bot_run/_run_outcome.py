@@ -1,4 +1,4 @@
-"""Terminal outcome persistence helpers for bot_run (COMPLETED / FAILED / RATE_LIMIT)."""
+"""Terminal outcome persistence helpers for bot_run (COMPLETED / FAILED / RATE_LIMIT / ABORTED)."""
 
 from __future__ import annotations
 
@@ -11,39 +11,33 @@ from secbaas.community.logger import get_logger
 from ._chat_errors import (
     exception_ws_error_code,
     is_rate_limit_error,
-    is_rate_limit_error_code,
+)
+from ._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+    ChatFailure,
+    default_rate_limit_error_code,
 )
 from ._session_state import SessionState
-from ._ws_failure import WsErrorChunk, WsFrame
+from ._ws_failure import WsFrame, event_error_code, event_matches_ack
 
 logger = get_logger("core-bot-run")
 
-LLM_RATE_LIMIT_ERROR_CODE = "LLM_CALL_RATE_LIMIT_EXCEEDED"
 
-
-def apply_terminal_event(
+def apply_terminal_failure(
     state: SessionState,
     session_key: str,
-    error_msg: str,
-    source: str,
+    failure: ChatFailure,
     emit: Callable[[SessionState, StreamChunk], None],
     *,
     tracer: Any,
-    terminal_state: str = "error",
-    error_code: str = "",
-    ws_error_code: str | None = None,
     pending_frame: WsFrame | None = None,
-    metadata: dict[str, Any] | None = None,
 ) -> None:
-    """Apply a terminal WS chat/agent event (error or rate_limit) to SessionState.
+    """Apply a unified ChatFailure to SessionState and emit its StreamChunk.
 
     恢复该 session 捕获的 trace context，使终态日志的 traceid 关联原始请求
     （断连回调在后台 task 中执行，无活跃 context；引擎事件经 _with_session_trace
     已恢复，重复 attach 同一 context 幂等无害）。
     """
-    msg = error_msg or f"{source} {terminal_state}"
-    if error_code:
-        msg = f"{error_code} - {msg}"
     if state.chat_complete.is_set():
         return
     token = (
@@ -54,32 +48,115 @@ def apply_terminal_event(
     try:
         logger.warning(
             "[%s] %s: sessionKey=%s, errMsg=%s",
-            source,
-            terminal_state,
+            failure.source,
+            failure.category,
             session_key,
-            msg,
+            failure.message,
         )
-        state.state = terminal_state
-        state.error_message = msg
-        state.error_code = ws_error_code or (error_code or None)
+        state.state = failure.category
+        state.terminal_failure = failure
+        state.pending_failure_frame = pending_frame
         state.chat_complete.set()
-        state.ws_error = None
-        if terminal_state == "error" and (
-            ws_error_code is not None or pending_frame is not None
-        ):
-            state.ws_error = WsErrorChunk(
-                type="error",
-                content=msg,
-                error_code=ws_error_code,
-                pending_frame=pending_frame,
-            )
-        chunk = state.ws_error or StreamChunk(
-            type=terminal_state, content=msg, metadata=metadata
-        )
-        emit(state, chunk)
+        emit(state, failure.to_stream_chunk())
     finally:
         if token is not None:
             tracer.detach_context(token)
+
+
+def resolve_terminal_failure(
+    state: SessionState, session_key: str
+) -> ChatFailure | None:
+    """Resolve SessionState.terminal_failure, validating any pending WS error frame.
+
+    Never fabricates a default error_code; COSEC attribution stripping stays intact.
+    """
+    failure = state.terminal_failure
+    if failure is None:
+        return None
+    if state.pending_failure_frame is not None:
+        resolved_code = (
+            event_error_code(state.pending_failure_frame)
+            if event_matches_ack(state.pending_failure_frame, state.ws_ack, session_key)
+            else None
+        )
+        failure = failure.with_error_code(resolved_code)
+        state.terminal_failure = failure
+        state.pending_failure_frame = None
+    return failure
+
+
+def persist_run_failure(
+    repo: Any,
+    run_id: str,
+    failure: ChatFailure,
+    *,
+    use_error_code: bool = True,
+    update_error_fn: Callable[[str, str, str | None], None] | None = None,
+) -> None:
+    """Unified persistence entry point for both non-streaming and streaming failures."""
+    if failure.is_aborted:
+        repo.update_aborted(run_id, failure.message or "aborted")
+        return
+    if failure.is_rate_limit:
+        repo.update_rate_limit(
+            run_id=run_id,
+            error=failure.message or "Rate limit exceeded",
+            error_code=default_rate_limit_error_code(failure.error_code),
+        )
+        return
+    msg = failure.message or "stream error"
+    code = failure.error_code if use_error_code else None
+    if update_error_fn is not None:
+        update_error_fn(run_id, msg, code)
+    elif code is not None:
+        repo.update_error(run_id=run_id, error=msg, error_code=code)
+    else:
+        repo.update_error(run_id=run_id, error=msg)
+
+
+def failure_from_exception(
+    error: BaseException,
+    *,
+    fallback_message: str | None = None,
+) -> ChatFailure:
+    """Translate a raised exception into a ChatFailure for unified persistence."""
+    code = exception_ws_error_code(error)
+    if code == BOT_RUN_ABORTED_ERROR_CODE:
+        return ChatFailure(
+            category="aborted",
+            message=str(error) or "aborted",
+            error_code=BOT_RUN_ABORTED_ERROR_CODE,
+        )
+    if is_rate_limit_error(error):
+        msg = fallback_message if fallback_message is not None else str(error)
+        return ChatFailure(
+            category="rate_limit",
+            message=msg or "Rate limit exceeded",
+            error_code=default_rate_limit_error_code(code),
+            stop_reason="rate_limit",
+        )
+    msg = fallback_message if fallback_message is not None else str(error)
+    return ChatFailure(category="error", message=msg, error_code=code)
+
+
+def persist_stream_exception(
+    repo: Any,
+    run_id: str,
+    error: BaseException,
+    write_chunk: Callable[[StreamChunk], None],
+    *,
+    update_error_fn: Callable[[str, str, str | None], None] | None = None,
+) -> None:
+    """Emit a terminal chunk and persist a queued-stream exception via ChatFailure."""
+    logger.exception("[BotRunExecutor] stream failed run_id=%s: %s", run_id, error)
+    failure = failure_from_exception(
+        error,
+        fallback_message=None
+        if is_rate_limit_error(error)
+        else "stream execution failed",
+    )
+    write_chunk(failure.to_stream_chunk())
+    persist_run_failure(repo, run_id, failure, update_error_fn=update_error_fn)
 
 
 def record_run_failure(
@@ -90,16 +167,9 @@ def record_run_failure(
     fallback_message: str | None = None,
     use_error_code: bool = True,
 ) -> None:
-    """Persist run failure as RATE_LIMIT for rate-limit errors, else FAILED."""
-    code = exception_ws_error_code(error)
-    if is_rate_limit_error(error):
-        repo.update_rate_limit(run_id=run_id, error=str(error), error_code=code)
-        return
-    msg = fallback_message if fallback_message is not None else str(error)
-    if use_error_code and code is not None:
-        repo.update_error(run_id=run_id, error=msg, error_code=code)
-    else:
-        repo.update_error(run_id=run_id, error=msg)
+    """Persist run failure via unified ChatFailure -> persist_run_failure()."""
+    failure = failure_from_exception(error, fallback_message=fallback_message)
+    persist_run_failure(repo, run_id, failure, use_error_code=use_error_code)
 
 
 def record_deliver_failure(
@@ -108,30 +178,37 @@ def record_deliver_failure(
     error: BaseException,
     fallback_message: str | None = None,
 ) -> None:
-    """Persist pre-dispatch delivery failure as RATE_LIMIT or FAILED."""
-    msg = (
-        fallback_message
-        if fallback_message is not None
-        else f"{type(error).__name__}: {error}"
-    )
+    """Persist pre-dispatch delivery failure as RATE_LIMIT or FAILED.
+
+    Rate-limit notifications preserve the user-facing error message without a
+    Python exception class prefix; unexpected errors keep the type prefix for
+    diagnostics.
+    """
+    if is_rate_limit_error(error):
+        msg = fallback_message if fallback_message is not None else str(error)
+    else:
+        msg = (
+            fallback_message
+            if fallback_message is not None
+            else f"{type(error).__name__}: {error}"
+        )
     record_run_failure(repo, run_id, error, fallback_message=msg, use_error_code=False)
 
 
 class StreamRunOutcomeTracker:
-    """Tracks terminal final / error / rate_limit chunk across a streaming run."""
+    """Tracks terminal final or ChatFailure across a streaming run."""
 
     def __init__(self) -> None:
         self.final_content: str = ""
-        self.error_chunk: StreamChunk | None = None
-        self.rate_limit_chunk: StreamChunk | None = None
+        self.terminal_failure: ChatFailure | None = None
 
     def observe(self, chunk: StreamChunk) -> None:
-        if chunk.type == "rate_limit":
-            self.rate_limit_chunk = chunk
-        elif chunk.type == "final":
+        if chunk.type == "final":
             self.final_content = chunk.content
-        elif chunk.type == "error":
-            self.error_chunk = chunk
+            return
+        failure = ChatFailure.from_stream_chunk(chunk)
+        if failure is not None:
+            self.terminal_failure = failure
 
     def finalize(
         self,
@@ -141,39 +218,16 @@ class StreamRunOutcomeTracker:
         extra: dict[str, Any] | None,
         update_error_fn: Callable[[str, str, str | None], None] | None = None,
     ) -> None:
-        if self.rate_limit_chunk is not None:
-            meta = self.rate_limit_chunk.metadata or {}
-            error_code = meta.get("error_code") or LLM_RATE_LIMIT_ERROR_CODE
-            repo.update_rate_limit(
-                run_id=run_id,
-                error=self.rate_limit_chunk.content or "Rate limit exceeded",
-                error_code=error_code,
+        if self.terminal_failure is not None:
+            persist_run_failure(
+                repo,
+                run_id,
+                self.terminal_failure,
+                update_error_fn=update_error_fn,
             )
-        elif self.error_chunk is not None:
-            error_code = (
-                self.error_chunk.error_code
-                if isinstance(self.error_chunk, WsErrorChunk)
-                else None
-            )
-            if is_rate_limit_error_code(error_code):
-                repo.update_rate_limit(
-                    run_id=run_id,
-                    error=self.error_chunk.content or "Rate limit exceeded",
-                    error_code=error_code,
-                )
-            elif update_error_fn is not None:
-                update_error_fn(
-                    run_id, self.error_chunk.content or "stream error", error_code
-                )
-            else:
-                repo.update_error(
-                    run_id=run_id,
-                    error=self.error_chunk.content or "stream error",
-                    error_code=error_code,
-                )
-        else:
-            repo.update_result(
-                run_id=run_id,
-                content_long=self.final_content,
-                extra=extra,
-            )
+            return
+        repo.update_result(
+            run_id=run_id,
+            content_long=self.final_content,
+            extra=extra,
+        )

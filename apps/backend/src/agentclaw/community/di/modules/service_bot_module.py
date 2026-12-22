@@ -26,6 +26,7 @@ bindings exist so production routes can use ``Injected(...)``.
 """
 from __future__ import annotations
 
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_transfer import AicodingArtifactTransferStrategy
 from agentclaw.community.core.bot_management.engines.aicoding.artifact_config import parse_fastdisk_publish_config
@@ -252,6 +253,7 @@ class ServiceBotModule(Module):
             injector.get(BotRepository), injector.get(RuntimeBindingResolutionService),
             injector.get(DeviceBindingRepository), injector.get(CollaboratorServiceProtocol),
             injector.get(PublishIgnoreRuntime), env_utils.get_current_env(),
+            injector.get(BotPublishRepositoryProtocol), injector.get(UserListRepositoryProtocol),
         )
 
     @singleton
@@ -891,6 +893,7 @@ class ServiceBotModule(Module):
         bot_service: BotService,
         device_service: DeviceServiceProtocol,
         eval_gate: ServiceBotEvalPlugin,
+        user_list_repository: UserListRepositoryProtocol,
     ) -> ServicePublicationFacade:
         """Construct the public publication facade from existing domain services."""
         return ServicePublicationFacade(
@@ -904,6 +907,7 @@ class ServiceBotModule(Module):
             bot_service=bot_service,
             device_service=device_service,
             eval_gate=eval_gate,
+            user_list_repo=user_list_repository,
         )
 
     @singleton
@@ -930,12 +934,14 @@ class ServiceBotModule(Module):
         bot_repo: BotRepository,
         collaborator_service: CollaboratorServiceProtocol,
         lock_service: CollaboratorLockServiceProtocol,
+        space_access: SpaceAccessServiceProtocol,
     ) -> ServiceEditLockService:
         """Construct edit locks without resolving the publication pipeline."""
         return ServiceEditLockService(
             bot_repo=bot_repo,
             collaborator_service=collaborator_service,
             lock_service=lock_service,
+            space_access=space_access,
         )
 
     @singleton

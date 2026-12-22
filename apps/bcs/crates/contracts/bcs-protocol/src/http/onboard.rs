@@ -29,6 +29,9 @@ pub struct OnboardRequest {
 /// Admin request to onboard a bot by bot_id.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct AdminOnboardRequest {
+    /// Opt-in template maintenance for this business profile request.
+    #[serde(default, deserialize_with = "super::strict_bool::deserialize_default_false")]
+    pub a2a_supported: bool,
     /// Bot ID to onboard.
     pub bot_id: String,
     /// Bot display name.
@@ -114,4 +117,26 @@ pub struct EnsureBotResponse {
     /// `true` when a new `bcs_bots` row was created; `false` when the bot
     /// already existed.
     pub created: bool,
+}
+
+#[cfg(test)]
+mod agent_card_flag_tests {
+    use super::AdminOnboardRequest;
+
+    #[test]
+    fn admin_onboard_accepts_only_explicit_booleans_or_absence() {
+        let base = serde_json::json!({"bot_id": "default:123"});
+        for (input, expected) in [(None, false), (Some(serde_json::json!(false)), false),
+                                  (Some(serde_json::json!(true)), true)] {
+            let mut value = base.clone();
+            if let Some(input) = input { value["a2a_supported"] = input; }
+            assert_eq!(serde_json::from_value::<AdminOnboardRequest>(value).unwrap().a2a_supported, expected);
+        }
+        for invalid in [serde_json::Value::Null, serde_json::json!(1),
+                        serde_json::json!("true"), serde_json::json!({})] {
+            let mut value = base.clone();
+            value["a2a_supported"] = invalid;
+            assert!(serde_json::from_value::<AdminOnboardRequest>(value).is_err());
+        }
+    }
 }

@@ -133,3 +133,11 @@ consumed_by:
   - "core/apply_engine (BOT_FILE_SYNC materialiser) — lifts the destination bot's coords into a BotFileSyncTarget and calls BotFileSyncPort.sync; the noop stand-in is apply/materialisers/bot_file_sync_noop.py"
 internal_dependencies: []
 ```
+
+## Bot knowledge transition execution
+
+`bot_knowledge_authorization.py` declares a narrow outbound execution port for
+immutable source tasks. It is not a new Plugin API or runtime access check.
+Existing Worker retries restart execution; no per-Bot FIFO, manual-priority or
+persisted command/progress guarantee is promised. Lifecycle capture defaults OFF;
+when enabled, the configured provider uses the current library Owner as actor.

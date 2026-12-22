@@ -62,13 +62,11 @@ async fn public_monolith_leaves_standard_http_delivery_unconfigured() {
                 delivery_kind: bcs_service_api::BotDeliveryKind::Send,
                 provider_transport: Default::default(),
                 provider_bypass_headers: vec![],
-                a2a_test_user: None,
             })
             .await
             .unwrap_err();
-        assert!(
-            matches!(error, bcs_service_api::ServiceError::InvalidOperation { message, .. } if message == "A2A transport is not configured")
-        );
+        assert!(matches!(error, bcs_service_api::ServiceError::InvalidOperation { message, .. }
+            if message.contains("only direct chat gateway delivery")));
     }
     task.abort();
 }

@@ -99,6 +99,10 @@ class CommunityDeviceAdapterTransport(DeviceAdapterTransport):
                 exc.response.text,
                 standard_route_missing=_is_standard_route_missing(exc.response.text),
             )
+        if status_code == 504:
+            return DeviceAdapterTimeoutError(
+                f"Adapter returned HTTP 504: {exc.response.text}"
+            )
         return DeviceAdapterHTTPStatusError(status_code, exc.response.text)
 
     async def invoke(

@@ -32,7 +32,7 @@ An entry reaches ``resolve`` as the raw mapping, e.g. ``{"type": "SOUL.md",
 
 The area this overwrites is the bot's identity file set minus ``MEMORY.md``,
 which remains engine-owned and cannot be declared or removed. ``IDENTITY.md``
-follows the same replacement and empty-write rules as other configurable files.
+can be explicitly written or emptied, but remains protected during omission cleanup.
 An undeclared identity category is left untouched by the orchestrator.
 
 **Same write path as the public API, by reuse rather than imitation.** The
@@ -59,6 +59,7 @@ all-or-nothing, by construction, never by discipline. The bytes are decoded
 to text here rather than in the fetch pipeline because "is this UTF-8" is a
 property only this category has an opinion about.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -68,7 +69,10 @@ from agentclaw.community.core.ports.identity_file_port import IdentityFileSnapsh
 from agentclaw.community.core.content_store import ContentReader
 from agentclaw.community.core.apply_engine.context import ApplyContext
 from agentclaw.community.core.apply_engine.desired_state import DesiredIdentityFile
-from agentclaw.community.core.content_store.errors import ContentStoreError, ContentStoreFault
+from agentclaw.community.core.content_store.errors import (
+    ContentStoreError,
+    ContentStoreFault,
+)
 from agentclaw.community.core.apply_engine.outcomes import (
     EntryOutcome,
     EntryResult,
@@ -89,6 +93,7 @@ from agentclaw.community.core.apply_engine.identity_types import (
     RESERVED_IDENTITY_FILES,
     legal_identity_types,
 )
+
 
 def _decode_utf8(body: bytes) -> Optional[str]:
     """Both roads hand back bytes; only this category decides they must be
@@ -130,7 +135,9 @@ class IdentityMaterialiser(Materialiser):
         self._identity = identity_service
         self._content = content
 
-    async def resolve(self, ctx: ApplyContext, entries: Sequence[DesiredIdentityFile]) -> ResolveResult:
+    async def resolve(
+        self, ctx: ApplyContext, entries: Sequence[DesiredIdentityFile]
+    ) -> ResolveResult:
         """Desired entries → intents: one text body per file, read from the store.
 
         The engine's legal set is **re-asked here** rather than trusted from
@@ -167,7 +174,12 @@ class IdentityMaterialiser(Materialiser):
             try:
                 body = await asyncio.to_thread(self._content.read, entry.content.digest)
             except (ContentStoreError, ContentStoreFault) as exc:
-                failures.append(ResolveFailure(file_type, f"the identity file's bytes are not in the store: {exc}"))
+                failures.append(
+                    ResolveFailure(
+                        file_type,
+                        f"the identity file's bytes are not in the store: {exc}",
+                    )
+                )
                 continue
             text = _decode_utf8(body)
             if text is None:
@@ -182,22 +194,27 @@ class IdentityMaterialiser(Materialiser):
 
         return ResolveResult(intents=tuple(intents), failures=tuple(failures))
 
-    async def plan(
-        self, ctx: ApplyContext, intents: Sequence[Intent]
-    ) -> CategoryPlan:
+    async def plan(self, ctx: ApplyContext, intents: Sequence[Intent]) -> CategoryPlan:
         """Classify each intent against the file set; compute removals."""
         entity_type, entity_id = _coords(ctx)
         coords = (entity_type, entity_id, ctx.bot_id)
+        # The device connection needs the current user. File paths stay on the stable entity.
+        device_owner = ctx.mcp_owner_id
         declared = {intent.identity for intent in intents}
         if isinstance(self._identity, IdentityFileSnapshotPort):
-            contents = await self._identity.read_bot_file_contents(*coords, ctx.owner_id)
+            contents = await self._identity.read_bot_file_contents(
+                *coords, device_owner
+            )
             present = {name for name, body in contents.items() if body}
         else:
-            presence = await self._identity.list_bot_files(*coords, ctx.owner_id)
+            presence = await self._identity.list_bot_files(*coords, device_owner)
             present = {name for name, exists in presence if exists}
             contents = {
-                name: await self._identity.read_identity_file(*coords, name, ctx.owner_id)
-                for name, exists in presence if exists and name in declared
+                name: await self._identity.read_identity_file(
+                    *coords, name, device_owner
+                )
+                for name, exists in presence
+                if exists and name in declared
             }
 
         planned = []
@@ -213,12 +230,12 @@ class IdentityMaterialiser(Materialiser):
             planned.append(PlannedEntry(intent, outcome))
 
         # A declared category replaces all configurable files; memory is engine-owned.
-        removals = tuple(sorted(present - RESERVED_IDENTITY_FILES - declared))
+        removals = tuple(
+            sorted(present - RESERVED_IDENTITY_FILES - {"IDENTITY.md"} - declared)
+        )
         return CategoryPlan(entries=tuple(planned), removals=removals)
 
-    async def write(
-        self, ctx: ApplyContext, plan: CategoryPlan
-    ) -> CategoryWriteResult:
+    async def write(self, ctx: ApplyContext, plan: CategoryPlan) -> CategoryWriteResult:
         """Execute the plan: write each changed file, empty each removal.
 
         An ``unchanged`` entry calls nothing — that absence is what the

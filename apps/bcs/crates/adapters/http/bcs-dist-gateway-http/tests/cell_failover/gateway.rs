@@ -111,9 +111,6 @@ impl DistGatewayService for Probe {
     async fn cancel(&self, _: &GatewayCaller, _: CancelTask) -> Result<AdmissionReceipt, GatewayError> {
         self.fail()
     }
-    async fn list_tasks(&self, _: &GatewayCaller, _: ListTasks) -> Result<TaskPage, GatewayError> {
-        self.fail()
-    }
 }
 
 fn probe(cell: &str, grant: &CellGrant) -> CellService {
@@ -216,6 +213,49 @@ async fn served_by(response: axum::response::Response) -> String {
 
 fn refuse_builds(_: String, _: CellGrant) -> std::future::Ready<anyhow::Result<CellService>> {
     panic!("this Gateway must not build a Cell service")
+}
+
+#[tokio::test]
+async fn list_tasks_checks_auth_and_version_without_dispatch_or_forwarding() {
+    let policy = RoutingPolicy::new(["cell-a", "cell-b"]).unwrap();
+    let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));
+    let dispatcher = dispatcher("cell-a", BTreeMap::from([
+        ("cell-b".into(), Url::parse("http://127.0.0.1:9").unwrap()),
+    ]), read, |cell, grant| async move { Ok(probe(&cell, &grant)) });
+    let forwarder = CellForwarder::new(forwarding(), &dispatcher).unwrap();
+    let app = cell_router(CellGatewayConfig::new(GatewayHttpConfig::new("http://localhost")), dispatcher, forwarder);
+    let list = body("ListTasks", json!({"contextId": "s0042.cell-b_7f3a9c1234567890"}));
+    let response = app.clone().oneshot(request().body(Body::from(list.to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let app = app.layer(Extension(caller()));
+    for (version, code) in [("0.3", -32009), ("1.0", -32004)] {
+        let req = request().header("a2a-version", version).body(Body::from(list.to_string())).unwrap();
+        let response = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+        let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(reply["id"], 1);
+        assert_eq!(reply["error"]["code"], code);
+    }
+}
+
+#[tokio::test]
+async fn unconfigured_context_mode_is_refused_before_parsing_a_cell_hint() {
+    let policy = RoutingPolicy::new(["cell-a"]).unwrap();
+    let (_route, read) = watch::channel(loaded(&policy, &RoutingState::initial()));
+    let app = gateway_over(
+        dispatcher("cell-a", BTreeMap::new(), read, refuse_builds),
+        GatewayHttpConfig::new("http://localhost"),
+    );
+    let mut message = new_task();
+    message["params"]["message"]["contextId"] = json!("opaque");
+    message["params"]["metadata"] = json!({"contextMode": "caller_provided"});
+    let response = app.oneshot(request().body(Body::from(message.to_string())).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = to_bytes(response.into_body(), 8192).await.unwrap();
+    let reply: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(reply["id"], 1);
+    assert_eq!(reply["error"]["code"], -32602);
 }
 
 #[tokio::test]
@@ -532,7 +572,7 @@ async fn revokes_an_admitted_rpc_when_its_draining_grant_ends() {
 }
 
 #[tokio::test]
-async fn serves_the_agent_card_without_cell_routing() {
+async fn cell_gateway_does_not_serve_agent_cards_before_or_after_readiness() {
     let policy = RoutingPolicy::new(["cell-a"]).unwrap();
     let (route, read) = watch::channel(RoutingSnapshot::cold(policy.clone()));
     let gateway = gateway(dispatcher("cell-a", BTreeMap::new(), read, refuse_builds));
@@ -546,15 +586,12 @@ async fn serves_the_agent_card_without_cell_routing() {
 
     let response = gateway.clone().oneshot(ready()).await.unwrap();
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let response = gateway.clone().oneshot(card()).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = to_bytes(response.into_body(), 64 * 1024).await.unwrap();
-    let card: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert!(card["supportedInterfaces"].to_string().contains("/a2a/agents/fixture"), "{card}");
+    assert_eq!(gateway.clone().oneshot(card()).await.unwrap().status(), StatusCode::NOT_FOUND);
 
     route.send_replace(loaded(&policy, &RoutingState::initial()));
-    let response = gateway.oneshot(ready()).await.unwrap();
+    let response = gateway.clone().oneshot(ready()).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(gateway.oneshot(card()).await.unwrap().status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

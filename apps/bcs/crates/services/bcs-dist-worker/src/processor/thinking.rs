@@ -70,12 +70,16 @@ impl WorkerProcessor {
             .map_err(store_error)?;
         let artifact_id = ArtifactId(format!(
             "thinking-{}",
-            hex_of(&digest_fields(&[b"thinking:v1", event.did.0.as_bytes()]))
+            hex_of(&digest_fields(&[
+                b"thinking:v1", event.did.0.as_bytes(),
+                &event.holder_epoch.0.to_be_bytes(), &event.seq.0.to_be_bytes(),
+            ]))
         ));
         let change = ArtifactChange {
             source: dispatch.view.spec.source,
             artifact_id,
             class: OutputClass::Thinking,
+            completion: ArtifactCompletion::Completed,
             update: ArtifactUpdate::Upsert {
                 content: Payload::Inline(content),
             },
@@ -106,12 +110,14 @@ impl WorkerProcessor {
             vec![EffectKind::AppendEvents {
                 previous: base.last_event_id,
                 events: vec![OutputEvent {
+                    hop: HopMetadata::new((self.ports.now)().0, dispatch.view.spec.hop.trace_id),
                     tid: metadata.tid.clone(),
                     id,
                     body: OutputBody::Artifact {
                         source: change.source,
                         artifact_id: change.artifact_id,
                         class: change.class,
+                        completion: change.completion,
                         update: change.update,
                     },
                 }],

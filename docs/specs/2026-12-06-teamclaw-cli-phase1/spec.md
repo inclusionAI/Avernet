@@ -190,7 +190,7 @@ flowchart LR
 | **Q1 · 归档命名与原子写** | 采用不可变内容寻址归档 **`cli-bundle.<sha256>.tar.gz`** + 同目录极小指针文件 **`cli-bundle.json`**（字段：`schema_version: 1`、`archive`、`sha256`、`size_bytes`、`cli_codes`、`updated_at`）。完整写入新归档后再原子替换 `cli-bundle.json` 并清理旧归档；Bootloader 启动时直接依据 `cli-bundle.json` 校验 `sha256`，不回查 Backend。 |
 | **Q2 · 路径布局与空状态区分** | 复用平台已按 `{entity_type}_{entity_id}/{bot_id}` 隔离挂载的读写 OSS 目录 `<bot-data>`（按 `/opt/nfs/bot-data`、`/home/admin/nfs/bot-data` 的顺序探测挂载点）。Draft 路径为 **`<bot-data>/cli/draft/{engine}/`**；发布版本路径为 **`<bot-data>/{version}/{engine}/cli/`**（与现有 `MIGRATION_PATH` 同目录，天然支持多实例按各自版本灰度共存与回滚）。卸载最后一个 CLI 时保留空 `cli-bundle.json`（`archive: null`, `cli_codes: []`），以区分「已迁移且清空」与「从未迁移的老 Bot（无文件 → 走旧 NAS fallback）」。 |
 | **Q3 · 装机事实与离线写入策略** | Engine 的 ACLI tools 接口提供装机事实。容器离线/未运行时，市场装卸、技能集 CLI 变更及含 CLI 技能集启停**直接报错拒绝**；停用技能集时提交 `uninstall`，重新启用时提交 `install`。引擎在装卸成功后提交 Draft 快照。 |
-| **Q4 · 发布互斥与恢复失败策略** | 服务 Bot 发布 Build 前检查目标 Bot 无进行中的 CLI 交付任务（有则拒绝并提示稍后重试），随后由 `arca_snapshot_producer` 将 `cli/draft/{engine}/` 作为不透明目录原样复制到 `<bot-data>/{version}/{engine}/cli/`。源目录缺失或为空则跳过。Backend 拒绝符号链接、特殊文件及总大小超过 500 MiB 的目录，完整复制到同级临时目录后一次切换，失败保留已有版本目录。快照内部格式及 `sha256` 校验由 Engine（Adapter + Bootloader）负责。容器冷启动遇到已有快照但校验或恢复失败时：**Verify / Online / Caller 阻断启动（Fail-closed）**，**个人 Bot / Draft 允许降级告警启动**。 |
+| **Q4 · 发布互斥与恢复失败策略** | 服务 Bot 发布 Build 前检查目标 Bot 无进行中的 CLI 交付任务（有则拒绝并提示稍后重试），随后由 `arca_snapshot_producer` 将 `cli/draft/{engine}/` 作为不透明目录原样复制到 `<bot-data>/{version}/{engine}/cli/`。源目录缺失或为空则跳过。Backend 拒绝符号链接、特殊文件及总大小超过 500 MiB 的目录，完整复制到同级临时目录后，内容一致则保持原目录，否则优先重命名或原子交换。挂载盘不支持交换时先同盘备份再切换，期间目录可能短暂不可见，安装失败则尝试回滚，回滚失败保留备份。快照内部格式及 `sha256` 校验由 Engine（Adapter + Bootloader）负责。容器冷启动遇到已有快照但校验或恢复失败时：**Verify / Online / Caller 阻断启动（Fail-closed）**，**个人 Bot / Draft 允许降级告警启动**。 |
 | **Q5 · 旧直连 ARCA 兼容** | 在直连 ARCA 的 `_do_allocate_nas()` 顺手补挂 `/opt/nfs/bot-data`；容器内若未检测到 `<bot-data>` 挂载点则告警，继续本地装卸并保留旧 NAS 数据。本 PR 交付运行时增量迁移。离线迁移作为独立工作项，验收后再下线旧 NAS fallback。 |
 | **Q6 · 老 `cli_tools` 处置** | 本轮保持既有 `cli_tools` 代码只读不动、标明 Deprecated，不再扩展新引擎，后续另起 PR 清理。 |
 | **Q7 · 打包安全边界与增量清理顺序** | 打包沿用 **500 MiB** 单包上限、禁止目录外符号链接逃逸校验、以及与 `acli install/uninstall` 共用的文件锁 `/tmp/agentclaw-cli.lock`。增量 API 遇到旧 NAS 市场 CLI 时，严格按 **「合并旧 NAS 市场 CLI 到 `/opt/agentclaw` → 执行本次 install/uninstall → 写新 `cli-bundle.<sha256>.tar.gz` → 原子更新 `cli-bundle.json` → 最后清理旧 NAS 市场 CLI 路径（不动 Default CLI）」** 顺序执行。 |
@@ -209,7 +209,7 @@ flowchart LR
 
 `managed_cli.enabled` 是唯一部署开关。默认开启，企业部署在 `dev`／`prepub` 开启、`prod` 关闭。已认证调用方可通过 `GET /openapi/v1/bots/market/clis/availability` 读取 `data.visible`。路由注册在 `/{cli_code}` 之前。
 
-市场 Tab／路由和 Bot 工坊技能集 CLI 区块读取同一状态。关闭时，通过常规访问校验的目录、CLI 成员读写、Bot CLI 状态、Direct 装卸及重试请求返回 HTTP `403`（业务码 `403000`）。设备启动继续供给 Default CLI。企业部署验收检查开关、市场显隐及 Gateway schema。 [OpenAPI 契约](../../../apps/backend/docs/openapi-v1/README.zh-CN.md#cli-目录技能集成员与交付)
+市场 Tab／路由和 Bot 工坊技能集 CLI 区块读取同一状态。关闭时探测接口返回 HTTP `200` 和 `data.visible: false`，CLI OpenAPI 继续按原有认证和授权规则提供服务。企业部署验收检查开关、市场显隐及 Gateway schema。 [OpenAPI 契约](../../../apps/backend/docs/openapi-v1/README.zh-CN.md#cli-目录技能集成员与交付)
 
 | 任务 | 交付与验收 |
 | --- | --- |
@@ -324,7 +324,7 @@ flowchart LR
 | `ac_bot_cli_bundle`（新增） | 唯一键 `(avernet_tenant, env, bot_pk, stage, platform_key)`，记录 `bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`cli_codes_json`、`gmt_create`、`gmt_modified`。 |
 | `ac_bot_publish.ext.managed_cli`（复用扩展） | 记录 `schema_version`、`platform_key`、`frozen_cli_codes`、`bundle_sha256`、`oss_key`、`compression`、`size_bytes`、`bundle_cli_codes`、`bundled_from_stage`、`bundled_at`。 |
 | `ObjectPresignPutCapability`（新增可选插件协议） | `sign_put_url(key, expires, content_md5, content_type, forbid_overwrite)` + `object_exists(key)`；企业扩展层使用容器可达 OSS endpoint 签名。 |
-| `GET /openapi/v1/bots/market/clis/availability`（新增） | 返回 `{ visible: bool }`（`managed_cli.enabled`），驱动前后端统一显隐与门禁（注册于 `/{cli_code}` 之前）。 |
+| `GET /openapi/v1/bots/market/clis/availability`（新增） | 返回 `{ visible: bool }`（`managed_cli.enabled`），驱动前端显隐（注册于 `/{cli_code}` 之前）。 |
 | `POST /api/v1/devices/callback/bootstrap-auth`（向后兼容扩展） | 保留既有 `cli_manifest_version`/`cli_manifest_digest`/`cli_codes` 服务 Default CLI；新增 `market_cli_runtime`（含 `install_root`、`strict`、`stage`、`publish_id`、`desired_clis: [{code, acli_pkg}]`、`bundle`），无市场 CLI 时为 `null`。 |
 
 #### 阶段二任务切片（T7–T11）

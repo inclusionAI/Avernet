@@ -21,6 +21,7 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
 
 def _make_service(*, bot_provider=None):
     return CronRelayService(
+        bot_repository=MagicMock(),
         runtime_bindings=MagicMock(),
         collaborators=MagicMock(),
         bot_provider=bot_provider or MagicMock(),

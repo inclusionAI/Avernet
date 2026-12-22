@@ -9,7 +9,7 @@ impl StoreDispatch {
         let result = doc.value.receipt(intent);
         if result.is_some() && doc.value.due.is_some() {
             let shard = KeyLayout::shard_of(&doc.value.view.spec.sid)?;
-            self.register_generation(shard, did, doc.value.receipts.len()).await?;
+            self.register_generation(shard, did, doc.value.receipts.len(), doc.value.expires_at_ms).await?;
         }
         Ok(result)
     }
@@ -19,7 +19,7 @@ impl StoreDispatch {
         source: &EffectSource,
         kind: EffectKind,
     ) -> Result<(Intent, Option<ReceiptResult>), StoreError> {
-        let intent = Intent {
+        let mut intent = Intent {
             identity: completion_identity(source)?,
             effect: source.effect_id.clone(),
             kind,
@@ -34,11 +34,8 @@ impl StoreDispatch {
         if bytes(&intent)? > 80 * 1024 {
             return Err(invalid("dispatch_effect_size"));
         }
-        let verify = || self.io(
-            self.verifier.verify(source, &intent.kind), false, "dispatch_effect_verify",
-        );
         if source.control_revision.is_some() {
-            verify().await?;
+            self.io(self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify").await?;
             return Ok((intent, None));
         }
         if !matches!(intent.kind, EffectKind::CreateDispatch { .. })
@@ -54,7 +51,9 @@ impl StoreDispatch {
         }
         // For create, check the outbox first. A completed replay can instead
         // prove itself by the immutable receipt even after the outbox advanced.
-        if let Err(error) = verify().await
+        if let Err(error) = self.io(
+            self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify",
+        ).await
         {
             if let Some(receipt) = self.confirmed_receipt(&intent).await?
             {
@@ -68,7 +67,7 @@ impl StoreDispatch {
         &self,
         intent: &Intent,
         mut fresh_create: bool,
-    ) -> Result<(ReceiptResult, bool, Option<usize>), StoreError> {
+    ) -> Result<(ReceiptResult, bool, Option<(usize, TimestampMillis)>), StoreError> {
         let did = intent.did()?;
         let key = self.layout.disp(did)?;
         let mut budget = Budget::new();
@@ -84,7 +83,7 @@ impl StoreDispatch {
             if let Some(d) = &current
                 && let Some(receipt) = d.value.receipt(intent)
             {
-                let due_generation = d.value.due.is_some().then_some(d.value.receipts.len());
+                let due_generation = d.value.due.is_some().then_some((d.value.receipts.len(), d.value.expires_at_ms));
                 return Ok((receipt, false, due_generation));
             }
             let (version, mut doc, result) = match current {
@@ -95,6 +94,7 @@ impl StoreDispatch {
                     (
                         None,
                         Document {
+                            expires_at_ms: self.deadlines.get(&spec.sid, &self.layout, self.stores.documents.as_ref()).await?,
                             view: DispatchView {
                                 spec: spec.clone(),
                                 control: DispatchControlState {
@@ -105,6 +105,7 @@ impl StoreDispatch {
                                     holder: None,
                                     phase: DispatchPhase::Created,
                                     remote: None,
+                                    direct_message: None,
                                     confirmed_input_through: None,
                                     cancellation: CancelObservation::NotSent,
                                     outcome: None,
@@ -140,7 +141,7 @@ impl StoreDispatch {
                 .io(&key, self.mutate_disp(&key, version, &doc, patch))
                 .await?
             {
-                return Ok((result, true, Some(doc.receipts.len())));
+                return Ok((result, true, Some((doc.receipts.len(), doc.expires_at_ms))));
             }
         }
     }

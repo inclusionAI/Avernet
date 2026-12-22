@@ -3,6 +3,38 @@
 统一异常来源，供 core 层和 api 层使用。
 """
 
+from __future__ import annotations
+
+import re
+
+import httpx
+
+#: Machine-readable BaaS ``detail.error_code`` tokens safe to log. BaaS error
+#: payloads can echo submitted rule values, so logs keep only this structured
+#: token — never the response body or free-form exception text.
+_BAAS_ERROR_CODE_PATTERN = re.compile(r"[A-Za-z0-9_.-]{1,64}")
+
+
+def safe_baas_error_code(failure: BaseException) -> str:
+    """Return sanitized BaaS ``detail.error_code`` from an exception chain, or ``""``."""
+    cause: BaseException | None = failure
+    for _ in range(10):
+        if isinstance(cause, httpx.HTTPStatusError):
+            try:
+                detail = (cause.response.json() or {}).get("detail")
+                if isinstance(detail, dict):
+                    code = str(detail.get("error_code") or "")
+                    if _BAAS_ERROR_CODE_PATTERN.fullmatch(code):
+                        return code
+            except Exception:
+                return ""
+            return ""
+        cause = getattr(cause, "__cause__", None)
+        if cause is None:
+            return ""
+    return ""
+
+
 
 class DeviceServiceError(Exception):
     """设备服务错误基类 — 供 DeviceService 及其子类使用。

@@ -1,6 +1,7 @@
 //! Direct A2A contracts run against memory and real SQLite transaction stores.
 use std::{sync::Arc, time::Duration};
 use bcs_service_api::*;
+use bcs_service_api::port::repo::chat_run::ChatGatewayRepoPort;
 use bcs_service_api::port::repo::{SessionRepoPort, NewSessionParams, MessageRepoPort};
 use bcs_service_api::port::repo::message_delivery::{MessageDeliveryRepoPort, DeliveryLookup};
 use bcs_message_flow::{BcsMessageFlow, MemoryBotRunContextStore, a2a_chat::{A2aChat, ChatRunStore}};
@@ -20,6 +21,7 @@ mod empty_input;
 
 struct Harness {
     db: Option<Arc<ObservedDb>>,
+    gateway: Arc<dyn ChatGatewayRepoPort>,
     admission_events: Arc<empty_input::AdmissionEvents>,
     contexts: Arc<MemoryBotRunContextStore>,
     flow: Arc<BcsMessageFlow>,
@@ -41,10 +43,14 @@ impl Harness {
     }
 
     async fn with_observer(sql: bool, shared: Option<Arc<ObservedDb>>, observer: Option<Arc<dyn BotTerminalObserverPort>>) -> Self {
+        Self::with_routing(sql, shared, observer, None).await
+    }
+
+    async fn with_routing(sql: bool, shared: Option<Arc<ObservedDb>>, observer: Option<Arc<dyn BotTerminalObserverPort>>, routing: Option<Arc<dyn ChatA2aGrayPolicyPort>>) -> Self {
         let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
         support.registry.set_visibility("bot-observer", "public").await;
         let mut observed_db = None;
-        let (sessions, messages, deliveries, runs): (Arc<dyn SessionRepoPort>, Arc<dyn MessageRepoPort>, Arc<dyn MessageDeliveryRepoPort>, Arc<dyn ChatRunRepoPort>) = if sql {
+        let (sessions, messages, deliveries, runs, gateway): (Arc<dyn SessionRepoPort>, Arc<dyn MessageRepoPort>, Arc<dyn MessageDeliveryRepoPort>, Arc<dyn ChatRunRepoPort>, Arc<dyn ChatGatewayRepoPort>) = if sql {
             let db = shared.unwrap_or_else(|| Arc::new(ObservedDb::new()));
             observed_db = Some(db.clone());
             migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
@@ -52,11 +58,12 @@ impl Harness {
             let messages = Arc::new(bcs_message_store::MySqlMessageStore::sqlite(db.clone(), "dev".into()));
             let runs = Arc::new(bcs_chat_run_store::SqlChatRunRepo::new(db, bcs_db_api::DbSqlFlavor::Sqlite,
                 Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "direct-test:".into(), 60_000, "dev".into()));
-            (sessions, messages.clone(), messages, runs)
+            (sessions, messages.clone(), messages, runs.clone(), runs)
         } else {
             let sessions = Arc::new(bcs_session_store::MemorySessionRepo::new());
             let messages = Arc::new(bcs_message_store::MemoryMessageRepo::new().with_environment("dev".into()).with_session_registry(sessions.session_registry()));
-            (sessions, messages.clone(), messages, Arc::new(bcs_chat_run_store::MemoryChatRunRepo::new()))
+            let runs = Arc::new(bcs_chat_run_store::MemoryChatRunRepo::new());
+            (sessions, messages.clone(), messages, runs.clone(), runs)
         };
         let session_service = Arc::new(bcs_session::SessionManagementServiceImpl::new(sessions.clone(), Arc::new(bcs_group_store::MemoryGroupRepo::new())));
         let policy = Arc::new(LiveDeliveryPolicy::new(deliveries.clone(), Default::default()));
@@ -71,10 +78,17 @@ impl Harness {
         let service = Arc::new(ManagedMessageDelivery::new(deliveries).with_policy(policy.clone()));
         let admission_events = Arc::new(empty_input::AdmissionEvents::default());
         let contexts = Arc::new(MemoryBotRunContextStore::new());
-        let direct = Arc::new(A2aChat::new_with_run_ports(support.bot_delivery.clone(), Arc::new(ChatRunStore::with_repo(runs)), 60_000,
+        let mut direct = A2aChat::new_with_run_ports(support.bot_delivery.clone(), Arc::new(ChatRunStore::with_repo(runs)), 60_000,
             support.registry.clone(), Arc::new(bcs_test_support::NoopEdgeGrantRepo), "dev".to_string(),
             admission_events.clone(), admission_events.clone())
-            .with_bot_run_context(contexts.clone()).with_session_management(session_service.clone()));
+            .with_bot_run_context(contexts.clone()).with_session_management(session_service.clone());
+        if let Some(policy) = routing {
+            direct = direct.with_chat_routing(policy, Some(bcs_domain::a2a::ChatGatewayConfig {
+                base_url: "https://gateway.example.org".into(), token_secret: "gateway".into(),
+                ..Default::default()
+            }), gateway.clone());
+        }
+        let direct = Arc::new(direct);
         let mut flow = BcsMessageFlow::new(support.group.clone(), support.routing.clone(), support.registry.clone(), support.bot_delivery.clone(), support.frontend_delivery.clone())
             .with_message_repo(messages.clone()).with_managed_deliveries(service.clone()).with_session_management(session_service)
             .with_bot_run_context(contexts.clone()).with_direct_chat(direct.clone());
@@ -82,12 +96,11 @@ impl Harness {
         flow.delivery_policy = Some(policy.clone());
         let flow = Arc::new(flow);
         flow.retain_terminal_events();
-        Self { db: observed_db, admission_events, contexts, flow, direct, service, policy, sessions, messages, support }
+        Self { db: observed_db, gateway, admission_events, contexts, flow, direct, service, policy, sessions, messages, support }
     }
 
     async fn submit(&self, id: &str, session: &str) -> ServiceResult<AsyncA2aChatAccepted> {
         self.direct.start_async_chat(AsyncA2aChatCommand {
-            a2a_test_user: None,
             caller: caller(), target_bot_id: "bot-observer".into(), message: format!("request {id}"), from_actor_id: None,
             run_channel_from: None, authenticated_staff_id: None, run_id: id.into(), session_key: session.into(), timeout_ms: 60_000,
             client: Some("bcs-cli/test".into()), tags: vec![], response_mode: ChatResponseMode::Full,
@@ -118,45 +131,177 @@ impl Harness {
 fn caller() -> CallerContext { CallerContext::Bot(BotActor { bot_uuid: "bot-driver".into() }) }
 
 #[tokio::test]
-async fn test_user_dispatches_without_persisting_a_queue_row() {
-    use bcs_service_api::a2a_test_user::A2aTestUserSelection;
-    use bcs_service_api::types::a2a_bot::{A2aBinding, A2aInterface, A2aUpdateMode};
+async fn chat_gateway_keeps_the_admission_route_when_the_allowlist_changes() {
+    use bcs_config_api::{ChatA2aGrayConfig, ChatA2aGrayMode};
+    use bcs_message_flow::CacheChatA2aGrayPolicy;
+    let policy = Arc::new(CacheChatA2aGrayPolicy::new(
+        &ChatA2aGrayConfig { mode: ChatA2aGrayMode::Gray, bot_uuids: vec!["bot-observer".into()], ..Default::default() },
+        Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "chat-test:", "dev"));
+    let harness = Harness::with_routing(true, None, None, Some(policy.clone())).await;
+    let command = |id: &str| AsyncA2aChatCommand {
+        caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
+        from_actor_id: None, run_channel_from: None, authenticated_staff_id: None, run_id: id.into(),
+        session_key: format!("direct:{id}"), timeout_ms: 60_000, client: None, tags: vec!["a".into(), "b".into()],
+        response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
+    };
+    harness.direct.start_bot_chat(command("included")).await.unwrap();
+    policy.replace_gray_bots(A2aGrayScene::DirectA2a, vec![], "tester".into()).await.unwrap();
+    harness.direct.start_bot_chat(command("excluded")).await.unwrap();
+    harness.direct.start_async_chat(command("explicit")).await.unwrap();
+    let runtime = harness.runtime();
+    let included = harness.row("included").await;
+    assert_eq!(included.semantic_projection_json["version"], 2);
+    assert!(!included.semantic_projection_json.to_string().contains("fixture-token"));
+    let prepared = runtime.preparation.prepare(&included).await.unwrap();
+    assert!(matches!(&prepared.command.target, BotDeliveryTarget::A2a { credential_kind, .. }
+        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY));
+    assert!(runtime.preparation.still_valid(&prepared).await);
+    let mut running = included.clone();
+    running.transport_context_json = Some(prepared.transport_context_json.clone());
+    let abort = runtime.preparation.prepare_abort(&running).await.unwrap();
+    assert_eq!(abort.target, prepared.command.target);
+    assert_eq!(abort.run_id.as_deref(), Some("included"));
+    let mut transport = prepared.transport_context_json.clone();
+    transport["policy_version"] = json!(harness.policy.snapshot.read().await.version);
+    let started = harness.service.transition(DeliveryTransitionCommand {
+        caller_dispatch_commit: None, caller_cancel: None, caller_terminal: None,
+        delivery_id: included.delivery_id.clone(), expected_state_version: included.state.state_version,
+        event: DeliveryLifecycleEvent::StartSend,
+        now_ms: bcs_protocol::now_ms() as i64, request_id: None, actor_id: None, reply: None,
+        transport_context_json: Some(transport), deadline_at_ms: included.semantic_projection_json["expires_at_ms"].as_i64(),
+    }).await.unwrap();
+    assert!(matches!(harness.flow.resolve_managed_provider_run(started.run_id.as_deref().unwrap(),
+        "provider", "bot-observer").await, Err(ServiceError::Forbidden(_))));
+    let mut downgraded = included.clone();
+    downgraded.semantic_projection_json.as_object_mut().unwrap().remove("chat_route");
+    assert!(runtime.preparation.prepare(&downgraded).await.is_err());
+    let mut invalid = included.clone();
+    invalid.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://other.example.org");
+    assert!(runtime.preparation.prepare(&invalid).await.is_err());
+    let mut rpc = included.clone();
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["url"] = json!("https://gateway.example.org/rpc");
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare(&rpc).await.is_err());
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("bot-observer");
+    let rpc_prepared = runtime.preparation.prepare(&rpc).await.unwrap();
+    assert!(runtime.preparation.still_valid(&rpc_prepared).await);
+    rpc.transport_context_json = Some(rpc_prepared.transport_context_json);
+    assert_eq!(runtime.preparation.prepare_abort(&rpc).await.unwrap().target, prepared.command.target);
+    rpc.semantic_projection_json["chat_route"]["gateway"]["interface"]["tenant"] = json!("other");
+    assert!(runtime.preparation.prepare_abort(&rpc).await.is_err());
+    let mut changed = included.clone();
+    changed.semantic_projection_json["chat_route"]["owner"]["provider_id"] = json!("changed");
+    assert!(runtime.preparation.prepare(&changed).await.is_err());
+    let bcs_protocol::BcsFrame::Request(frame) = prepared.command.frame else { panic!("missing chat frame") };
+    assert_eq!(frame.params.unwrap()["tags"], json!(["a","b"]));
+    assert!(harness.row("explicit").await.semantic_projection_json.get("chat_route").is_none());
+    policy.replace_gray_bots(A2aGrayScene::DirectA2a, vec!["bot-observer".into()], "tester".into()).await.unwrap();
+    let excluded = harness.row("excluded").await;
+    assert!(matches!(runtime.preparation.prepare(&excluded).await.unwrap().command.target, BotDeliveryTarget::WebSocket { .. }));
+    harness.policy.snapshot.write().await.policy.flow_enabled.direct_a2a = false;
+    harness.direct.start_bot_chat(command("inline")).await.unwrap();
+    harness.support.bot_delivery.fail_for("bot-observer").await;
+    assert!(harness.direct.start_bot_chat(command("failed")).await.is_err());
+    let targets = harness.support.bot_delivery.targets().await;
+    assert_eq!(targets.len(), 2);
+    assert!(targets.iter().all(|target| matches!(target, BotDeliveryTarget::A2a { credential_kind, .. }
+        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY)));
+}
 
-    for sql in [false, true] {
-        let h = Harness::new(sql).await;
-        let target = BotDeliveryTarget::A2a {
-            bot_id: "bot-observer".into(), provider_id: "provider".into(), provider_bot_ref: "weather".into(),
-            interface: A2aInterface {
-                protocol_version: "1.0".into(), url: "https://gateway.example.test/weather".into(), tenant: None,
-                binding: A2aBinding::JsonRpc, update_mode: A2aUpdateMode::Stream,
-            },
-            credential_kind: "downlink_bcs_to_provider".into(),
-            bearer: RedactedToken::new("fixture-token"), card_revision: 1, extensions: vec![],
-        };
-        h.support.registry.set_delivery_target("bot-observer", target).await;
-        let selection = A2aTestUserSelection::new("bot-driver".into(), "12345678".into()).unwrap();
-        let command = AsyncA2aChatCommand {
-            a2a_test_user: Some(selection.clone()), caller: caller(),
-            target_bot_id: "bot-observer".into(), message: "check weather".into(),
-            from_actor_id: None, run_channel_from: None, authenticated_staff_id: None,
-            run_id: "fixture-run".into(), session_key: "a2a-test:fixture-run".into(),
-            timeout_ms: 60_000, client: None, tags: vec![], response_mode: ChatResponseMode::Full,
-            caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
-        };
-        let accepted = h.direct.start_async_chat(command.clone()).await.unwrap();
-        assert!(h.service.lookup(DeliveryLookup::Id(accepted.run_id)).await.unwrap().is_empty());
-        let frames = h.support.bot_delivery.frames().await;
-        assert_eq!(frames.len(), 1);
-        assert!(!format!("{frames:?}").contains("12345678"));
-        assert!(matches!(h.submit("ordinary", &accepted.session_id).await, Err(ServiceError::InvalidOperation { .. })));
+#[tokio::test]
+async fn chat_gateway_inline_cancel_uses_the_persisted_task_after_rollout_stops() {
+    check_gateway_cancel(false, false).await;
+    check_gateway_cancel(true, false).await;
+    check_gateway_cancel(false, true).await;
+}
 
-        h.support.registry.set_delivery_target("bot-observer", support::FakeRegistryService::provider_target("bot-observer")).await;
-        let mut wrong_target = command;
-        wrong_target.run_id = "non-a2a".into();
-        wrong_target.session_key = "a2a-test:non-a2a".into();
-        assert!(matches!(h.direct.start_async_chat(wrong_target).await, Err(ServiceError::Forbidden(_))));
-        assert_eq!(h.support.bot_delivery.frames().await.len(), 1);
+async fn check_gateway_cancel(stream_wins: bool, rpc: bool) {
+    use bcs_service_api::types::a2a_delivery::{A2aContextScope, A2aRunRecord, A2aRunState};
+    let policy = Arc::new(bcs_message_flow::CacheChatA2aGrayPolicy::new(
+        &bcs_config_api::ChatA2aGrayConfig { mode: bcs_config_api::ChatA2aGrayMode::Gray,
+            bot_uuids: vec!["bot-observer".into()], ..Default::default() },
+        Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "inline:", "dev"));
+    let harness = Harness::with_routing(true, None, None, Some(policy.clone())).await;
+    harness.policy.snapshot.write().await.policy.flow_enabled.direct_a2a = false;
+    let run = "inline-cancel";
+    harness.direct.start_bot_chat(AsyncA2aChatCommand {
+        caller: caller(), target_bot_id: "bot-observer".into(), message: "hello".into(),
+        from_actor_id: None, run_channel_from: None, authenticated_staff_id: None, run_id: run.into(),
+        session_key: "direct:cancel".into(), timeout_ms: 60_000, client: None, tags: vec![],
+        response_mode: ChatResponseMode::Full, caller_wait_mode: None, organization_code: None, provider_bypass_headers: vec![],
+    }).await.unwrap();
+    let BotDeliveryTarget::A2a { mut interface, provider_id, provider_bot_ref, bot_id, .. } =
+        harness.support.bot_delivery.targets().await.remove(0) else { panic!("expected A2A"); };
+    let canonical = interface.clone();
+    if rpc {
+        interface.url = "https://gateway.example.org/rpc".into();
+        interface.tenant = Some(bot_id.clone());
     }
+    let runs = &harness.gateway;
+    let mut record = A2aRunRecord {
+        run_id: run.into(), scope: A2aContextScope { bot_id, provider_id, provider_bot_ref, session_id: "direct:cancel".into(),
+            interface_url: interface.url.clone(), tenant: interface.tenant.clone() },
+        interface: interface.clone(), extensions: vec![], remote_task_id: None, context_id: None,
+        context_mode: Default::default(), session_bound: false,
+        state: A2aRunState::Submitting, deadline_ms: 60_000,
+    };
+    record.remote_task_id = Some("task".into());
+    record.context_id = Some("context".into());
+    record.state = A2aRunState::Running;
+    runs.bind_gateway(&record, true).await.unwrap();
+    policy.replace_gray_bots(A2aGrayScene::DirectA2a, vec![], "tester".into()).await.unwrap();
+    let unconfigured = harness.direct.as_ref().clone().with_chat_routing(policy.clone(), None, runs.clone());
+    let error = A2aChatService::cancel_run(&unconfigured, caller(), run).await.unwrap_err();
+    assert!(error.to_string().contains("requires a configured gateway"));
+    assert!(harness.support.bot_delivery.aborts().await.is_empty());
+    if stream_wins {
+        let event = json!({"type":"event","event":"chat.event","payload":{"state":"aborted"}});
+        assert!(harness.direct.record_run_event(run, &event.to_string()).await.unwrap());
+        assert_eq!(harness.status(run).await["state"], "cancelled");
+        return;
+    }
+    A2aChatService::cancel_run(harness.direct.as_ref(), caller(), run).await.unwrap();
+    let aborts = harness.support.bot_delivery.aborts().await;
+    assert_eq!(aborts.len(), 1);
+    assert_eq!(aborts[0].run_id.as_deref(), Some(run));
+    assert!(matches!(&aborts[0].target, BotDeliveryTarget::A2a { credential_kind, interface: selected, .. }
+        if credential_kind == bcs_domain::a2a_auth::CHAT_GATEWAY && selected == &canonical));
+}
+
+#[tokio::test]
+async fn chat_gateway_group_keeps_legacy_even_when_both_policies_are_all() {
+    use bcs_config_api::{ChatA2aGrayConfig, ChatA2aGrayMode, ChatA2aGraySceneConfig};
+    use bcs_message_flow::queued_group::QueuedGroupProjection;
+    use bcs_domain::a2a::{A2aBinding, A2aInterface, A2aUpdateMode};
+    let policy = Arc::new(bcs_message_flow::CacheChatA2aGrayPolicy::new(
+        &ChatA2aGrayConfig { mode: ChatA2aGrayMode::All, group: ChatA2aGraySceneConfig {
+            mode: ChatA2aGrayMode::All, bot_uuids: vec![],
+        }, ..Default::default() }, Arc::new(bcs_cache_local::InMemoryCachePlugin::new()), "group:", "dev"));
+    let harness = Harness::with_routing(true, None, None, Some(policy)).await;
+    let bot = "bot-observer";
+    let group = harness.support.group.get("group-1").await.unwrap();
+    harness.support.registry.set_delivery_target(bot, BotDeliveryTarget::A2a {
+        bot_id: bot.into(), provider_id: "provider".into(), provider_bot_ref: "agent".into(),
+        interface: A2aInterface { protocol_version: "1.0".into(), url: "https://business.example.org".into(),
+            binding: A2aBinding::JsonRpc, tenant: None, update_mode: A2aUpdateMode::Stream },
+        credential_kind: "downlink_bcs_to_provider".into(), bearer: RedactedToken::new("fixture-token"),
+        card_revision: 1, extensions: vec![],
+    }).await;
+    let command = WebSendCommand {
+        caller_execution: None, caller_ingress: None, speaking_lease: None, caller: caller(),
+        group_id: group.id.clone(), session_id: Some("group:session".into()), from_actor_id: "bot-driver".into(),
+        from_name: None, message: "ping".into(), mentions: vec![bot.into()], attachments: None, thinking: None,
+        idempotency_key: None, source_im_message_id: None, channel_sender_identity: None,
+        sender_conn_id: None, provider_bypass_headers: vec![],
+    };
+    let target = RoutingTarget { bot_uuid: bot.into(), url: String::new(), is_driver: false, delivery_type: DeliveryType::Send };
+    let decision = RoutingDecision { targets: vec![target.clone()], mentions: vec![bot.into()], cleaned_message: "ping".into(), hidden_mentions: vec![] };
+    let projection = QueuedGroupProjection::capture(&harness.flow, &group, &command, &decision, &target, "sender".into(), None).await.unwrap();
+    let snapshot = serde_json::to_value(projection).unwrap();
+    assert_eq!(snapshot["version"], 2);
+    let route = &snapshot["chat_route"];
+    assert_eq!(route["owner"], json!({"kind":"web_socket"}));
+    assert!(route.get("gateway").is_none());
 }
 
 #[tokio::test]

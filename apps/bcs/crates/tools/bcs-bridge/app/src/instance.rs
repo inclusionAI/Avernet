@@ -130,7 +130,9 @@ pub async fn run(app: &crate::app::BridgeApp, config_path: &Path, runtime_dir: &
     let observations = bcs_bridge_core::status::BridgeStatus::default();
     let control = tokio::spawn(control_loop(listener, record, phase.clone(), shutdown.clone(), observations.clone()));
     let (ready, initialized) = oneshot::channel();
-    let service = bcs_bridge_core::service::serve_bridge_managed(config, app.engines(), shutdown, Some(ready), observations);
+    let service = bcs_bridge_core::service::serve_bridge_managed_with_services(
+        config, app.engines(), shutdown, Some(ready), observations, app.extra_services(),
+    );
     tokio::pin!(service);
     let result = tokio::select! {
         biased;

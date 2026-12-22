@@ -26,9 +26,12 @@ fn request(from: ShardClaim, target: Instance) -> HandoffRequest {
 
 #[tokio::test(start_paused = true)]
 async fn receiver_in_warmup_rejects_new_handoff_without_mutating_owner() {
+    use bcs_dist_worker::observer::{OwnershipAction, OwnershipResult, WorkerEvent};
     let world = World::new();
     let _a = world.worker("a").await;
     let b = world.worker("b").await;
+    let (sender, events) = std::sync::mpsc::channel();
+    assert!(b.install_observer(move |event| { let _ = sender.send(event); }));
     let claim = world.claim("a").await;
     assert_eq!(
         b.accept_handoff(request(claim.clone(), world.instance("b")))
@@ -36,6 +39,11 @@ async fn receiver_in_warmup_rejects_new_handoff_without_mutating_owner() {
             .unwrap(),
         HandoffOutcome::Rejected
     );
+    assert!(matches!(events.try_recv(), Ok(WorkerEvent::Ownership {
+        action: OwnershipAction::Handoff, outcome: OwnershipResult::Rejected,
+        shard: ShardId(42), epoch: Some(WorkerEpoch(1)), ..
+    })));
+    assert!(events.try_recv().is_err());
     let current = world.store.current(ShardId(42)).await.unwrap().unwrap();
     assert_eq!(current.claim, claim);
     assert!(current.handoff.is_none());

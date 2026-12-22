@@ -348,10 +348,10 @@ def enrich_bot_names(session: Any, rows: list[Any]) -> None:
         row.bot_name = names.get(identity) if identity else None
 
 
-def enrich_trace_labels(session: Any, row: Any) -> Any:
+def enrich_trace_labels(session: Any, row: Any, *, log_session: Any = None) -> Any:
     """Attach optional Bot, group, and task labels to one detached trace row."""
     enrich_bot_names(session, [row])
-    enrich_task_labels(session, [row])
+    enrich_task_labels(session if log_session is None else log_session, [row])
     session_key = row.session_key
     if not session_key:
         return row

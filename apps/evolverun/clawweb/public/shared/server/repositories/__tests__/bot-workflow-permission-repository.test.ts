@@ -2,9 +2,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Database from "better-sqlite3";
 import { SqliteDatabase } from "../../db.js";
-import type { BotDirectory, DirectoryBot } from "../../services/bot-directory.js";
+import type { BotDirectory, DirectoryBot, ExactBotMembershipDirectory } from "../../services/bot-directory.js";
 import type { RunViewScope } from "../../services/run-view-permissions.js";
-import { BotWorkflowPermissionRepository } from "../bot-workflow-permission-repository.js";
+import { BotPermissionAlreadyExists, BotWorkflowPermissionRepository, InvalidWorkflowVersionConfiguration } from "../bot-workflow-permission-repository.js";
 
 describe("BotWorkflowPermissionRepository", () => {
   const databases: Database.Database[] = [];
@@ -13,6 +13,7 @@ describe("BotWorkflowPermissionRepository", () => {
   function createRepo(
     collation: "BINARY" | "NOCASE" | "RTRIM" = "BINARY",
     directory?: Pick<BotDirectory, "listBots">,
+    memberships?: ExactBotMembershipDirectory,
   ) {
     const raw = new Database(":memory:");
     databases.push(raw);
@@ -27,11 +28,15 @@ describe("BotWorkflowPermissionRepository", () => {
         can_execute INTEGER NOT NULL,
         can_edit INTEGER NOT NULL,
         gmt_create INTEGER NOT NULL,
-        gmt_modified INTEGER NOT NULL
+        gmt_modified INTEGER NOT NULL,
+        binding_enabled INTEGER NULL,
+        version_mode TEXT NULL,
+        primary_release_id BIGINT NULL,
+        binding_revision INTEGER NULL
       );
     `);
     const db = new SqliteDatabase(raw);
-    return { repo: new BotWorkflowPermissionRepository(db, directory), db, raw };
+    return { repo: new BotWorkflowPermissionRepository(db, directory, memberships), db, raw };
   }
 
   describe("withDatabase", () => {
@@ -73,6 +78,149 @@ describe("BotWorkflowPermissionRepository", () => {
         });
       } finally { await db.close(); }
     });
+  });
+
+  describe("version configuration", () => {
+    it("stages a service Bot's next fixed release without changing the live binding", async () => {
+      const { db } = createRepo();
+      await db.exec("INSERT INTO bot_workflow_permissions VALUES (1,'bot','owner','wf','pre',1,1,0,0,0,1,'lock',903,5)");
+      const selection = { permissionId: '1', workflowId: 'wf', expectedRevision: '5', primaryReleaseId: '903', targetReleaseId: '904' };
+      const stage = vi.fn(async () => true);
+      const read = vi.fn(async () => selection);
+      const role = { botType: 'service' as const, canManage: true };
+      const repo = new BotWorkflowPermissionRepository(db, undefined, undefined, { environment: 'pre',
+        resolveTarget: async () => role, serviceBots: async () => [], stageFixedRelease: stage, readFixedReleaseTarget: read });
+      const access = await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' });
+      const changed = await repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '904', expected_revision: '5' }, async () => true, access!);
+      expect(stage).toHaveBeenCalledWith(expect.anything(), access, selection);
+      expect(changed).toMatchObject({ primary_release_id: '903', binding_revision: '5', pending_release_id: '904' });
+      expect(await repo.listVersionConfigurations('wf')).toMatchObject([{ primary_release_id: '903', binding_revision: '5' }]);
+      expect((await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' }))?.grant.pending_release_id).toBe('904');
+      const cancelled = await repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '903', expected_revision: '5' }, async () => true, access!);
+      expect(stage).toHaveBeenLastCalledWith(expect.anything(), access, { ...selection, targetReleaseId: '903' });
+      expect(cancelled).toMatchObject({ primary_release_id: '903', binding_revision: '5', pending_release_id: null });
+    });
+
+    it("does not switch the live service Bot when the publication draft port is unavailable", async () => {
+      const { db } = createRepo();
+      await db.exec("INSERT INTO bot_workflow_permissions VALUES (1,'bot','owner','wf','pre',1,1,0,0,0,1,'lock',903,5)");
+      const role = { botType: 'service' as const, canManage: true };
+      const repo = new BotWorkflowPermissionRepository(db, undefined, undefined, { environment: 'pre',
+        resolveTarget: async () => role, serviceBots: async () => [] });
+      const access = await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' });
+      await expect(repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '904', expected_revision: '5' }, async () => true, access!))
+        .rejects.toBeInstanceOf(InvalidWorkflowVersionConfiguration);
+      expect(await repo.listVersionConfigurations('wf')).toMatchObject([{ primary_release_id: '903', binding_revision: '5' }]);
+    });
+    it("increments binding revision without changing ACL, and ACL saves preserve version fields", async () => {
+      const { repo } = createRepo();
+      await repo.upsert({ bot_id: "bot-a", bot_owner_id: "owner-a", workflow_id: "wf", can_view: 1, can_execute: 0, can_edit: 0 });
+
+      const follow = await repo.updateVersionConfiguration(1, "wf", {
+        binding_enabled: 1,
+        version_mode: "follow",
+        primary_release_id: null,
+        expected_revision: null,
+      }, async () => true);
+      expect(follow).toMatchObject({ binding_enabled: 1, version_mode: "follow", primary_release_id: null, binding_revision: "1" });
+
+      const locked = await repo.updateVersionConfiguration(1, "wf", {
+        binding_enabled: 0,
+        version_mode: "lock",
+        primary_release_id: "50",
+        expected_revision: "1",
+      }, async (_workflowId, releaseId) => releaseId === "50");
+      expect(locked).toMatchObject({ can_view: 1, can_execute: 0, can_edit: 0, binding_enabled: 0, version_mode: "lock", primary_release_id: "50", binding_revision: "2" });
+
+      await repo.upsert({ bot_id: "bot-a", bot_owner_id: "owner-a", workflow_id: "wf", can_view: 0, can_execute: 1, can_edit: 1 });
+      let current = await repo.listVersionConfigurations("wf");
+      expect(current[0]).toMatchObject({
+        can_view: 0, can_execute: 1, can_edit: 1,
+        binding_enabled: 0, version_mode: "lock", primary_release_id: "50", binding_revision: "2",
+      });
+
+      const saved = await repo.updateVersionConfiguration(1, "wf", {
+        binding_enabled: 1,
+        version_mode: "follow",
+        primary_release_id: null,
+        expected_revision: "2",
+      }, async () => true);
+      expect(saved).toMatchObject({ can_view: 0, can_execute: 1, can_edit: 1, binding_enabled: 1, version_mode: "follow", primary_release_id: null, binding_revision: "3" });
+    });
+  });
+
+  describe("management create", () => {
+    const grant = { bot_id: "bot-a", bot_owner_id: "owner", workflow_id: "wf", can_view: 1, can_edit: 0, can_execute: 1 };
+    async function managedRepo() {
+      const { repo, db } = createRepo("NOCASE");
+      await db.exec(`CREATE TABLE workflow_specs (workflow_id TEXT PRIMARY KEY COLLATE NOCASE);
+        INSERT INTO workflow_specs VALUES ('wf');
+        CREATE UNIQUE INDEX uk_bot_wf_perm ON bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env)`);
+      return { repo, db };
+    }
+    it("serializes concurrent creates, including nullable owner-level keys", async () => {
+      const { repo } = await managedRepo();
+      for (const bot_id of [null, "bot-a"]) {
+        const create = (can_edit: number) => repo.createManagedPermission({ ...grant, bot_id, can_edit });
+        const results = await Promise.allSettled([create(1), create(0)]);
+        const success = results.findIndex(result => result.status === "fulfilled");
+        expect(success).not.toBe(-1);
+        expect(results[1 - success]).toMatchObject({ status: "rejected", reason: expect.any(BotPermissionAlreadyExists) });
+        const rows = (await repo.listVersionConfigurations("wf")).filter(row => row.bot_id === bot_id);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({ can_edit: 1 - success, binding_revision: null });
+      }
+    });
+    it("refuses workflow aliases and never overwrites a grant on a collated unique-key collision", async () => {
+      const { repo } = await managedRepo();
+      expect(await repo.createManagedPermission({ ...grant, workflow_id: "WF" })).toBeNull();
+      await repo.createManagedPermission(grant);
+      const rows = await repo.listVersionConfigurations("wf");
+      await expect(repo.createManagedPermission({ ...grant, bot_id: "BOT-A", can_edit: 1 })).rejects.toThrow(BotPermissionAlreadyExists);
+      expect(await repo.listVersionConfigurations("wf")).toEqual(rows);
+    });
+  });
+
+  it("updates the displayed ACL row across envs and compares workflow identity exactly", async () => {
+    const { repo, db } = createRepo("NOCASE");
+    await db.exec(`INSERT INTO bot_workflow_permissions
+      (id, bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified, version_mode, binding_enabled, binding_revision)
+      VALUES (1, 'bot-a', 'owner-a', 'wf', 'other-env', 1, 0, 0, 0, 0, 'follow', 1, 3)`);
+    const flags = { can_view: 0, can_execute: 1, can_edit: 1 };
+    expect(await repo.updateAccessById(1, "WF", flags)).toBe(false);
+    expect(await repo.updateAccessById(1, "wf", flags)).toBe(true);
+    expect(await repo.listVersionConfigurations("wf")).toMatchObject([
+      { id: 1, env: "other-env", ...flags, version_mode: "follow", binding_enabled: 1, binding_revision: "3" },
+    ]);
+  });
+
+  it("accepts inherited edit grants only for exact Bot, owner and workflow identities", async () => {
+    const { repo, db } = createRepo("NOCASE", undefined, {
+      listExactMemberships: async () => [{ botId: "team-bot", ownerId: "owner-a" }],
+    });
+    const add = (botId: string, ownerId: string, workflowId: string) => db.exec(`INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, env, can_view, can_execute, can_edit, gmt_create, gmt_modified)
+      VALUES (?, ?, ?, 'dev', 1, 1, 1, 0, 0)`, [botId, ownerId, workflowId]);
+    await add("Team-Bot", "owner-a", "wf");
+    await add("team-bot", "Owner-A", "wf");
+    await add("team-bot", "owner-a", "WF");
+    expect(await repo.hasBindingManagementEditPermission("wf", "collaborator")).toBe(false);
+    await add("team-bot", "owner-a", "wf");
+    expect(await repo.hasBindingManagementEditPermission("wf", "collaborator")).toBe(true);
+  });
+
+  it("never substitutes the presentation directory for absent exact membership evidence", async () => {
+    const listBots = vi.fn(async () => [{ botId: "team-bot", ownerId: "owner" }] as DirectoryBot[]);
+    const { repo } = createRepo("NOCASE", { listBots });
+    await repo.upsert({ bot_id: "team-bot", bot_owner_id: "owner", workflow_id: "wf", can_view: 1, can_edit: 1, can_execute: 0 });
+    expect(await repo.hasBindingManagementEditPermission("wf", "owner")).toBe(true);
+    expect(await repo.hasBindingManagementEditPermission("wf", "member")).toBe(false);
+    expect(listBots).not.toHaveBeenCalled();
+    expect(await repo.hasEditPermission("wf", "member")).toBe(true); // legacy still uses listBots
+    expect(await repo.resolveRunViewScope("wf", "member")).toEqual({ bots: [{ botId: "team-bot", ownerId: "owner" }] });
   });
 
   describe("resolveViewScope", () => {

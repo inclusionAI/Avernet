@@ -6,6 +6,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from secbaas.community.api import ApiResponse
+from secbaas.community.api.bot_runtime import (
+    MessageAttachment as DomainMessageAttachment,
+)
 from secbaas.community.api.bot_runtime import SessionRuntimeStatus
 
 
@@ -94,6 +97,40 @@ class RunAbortResponse(ApiResponse[RunAbortResponseData]):
     data: RunAbortResponseData | None = Field(default=None, description="Response data")
 
 
+class MessageAttachment(BaseModel):
+    """Message attachment for Open API requests"""
+
+    attachment_id: str = Field(..., description="Attachment unique ID", min_length=1)
+    type: Literal["image", "file"] = Field(
+        ..., description="Attachment type: image / file"
+    )
+    file_name: str = Field(..., description="File name", min_length=1)
+    url: str = Field(
+        ...,
+        description="Download URL (temporary credential; do not persist)",
+        min_length=1,
+    )
+    mime_type: str | None = Field(default=None, description="MIME type")
+    size: int | None = Field(default=None, description="File size in bytes", ge=0)
+    sha256: str | None = Field(default=None, description="SHA-256 checksum")
+    expires_at: int | None = Field(
+        default=None, description="Expiration time in milliseconds"
+    )
+
+    def to_domain(self) -> DomainMessageAttachment:
+        """Convert the validated HTTP DTO to the transport-neutral domain model."""
+        return DomainMessageAttachment(
+            attachment_id=self.attachment_id,
+            type=self.type,
+            file_name=self.file_name,
+            url=self.url,
+            mime_type=self.mime_type,
+            size=self.size,
+            sha256=self.sha256,
+            expires_at=self.expires_at,
+        )
+
+
 class MessageRequest(BaseModel):
     """Message delivery request model"""
 
@@ -101,6 +138,9 @@ class MessageRequest(BaseModel):
     bot_id: str = Field(..., description="Bot unique identifier", min_length=1)
     callback_url: str | None = Field(default=None, description="Callback URL")
     message_id: str | None = Field(default=None, description="Message ID")
+    attachments: list[MessageAttachment] | None = Field(
+        default=None, description="Attachment list"
+    )
     metadata: dict[str, Any] | None = Field(
         default=None,
         description=(
@@ -120,6 +160,9 @@ class StreamMessageRequest(BaseModel):
 
     message: str = Field(..., description="User message content", min_length=1)
     bot_id: str = Field(..., description="Bot unique identifier", min_length=1)
+    attachments: list[MessageAttachment] | None = Field(
+        default=None, description="Attachment list"
+    )
     metadata: dict[str, Any] | None = Field(
         default=None,
         description=(

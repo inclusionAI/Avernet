@@ -111,27 +111,12 @@ _cli_story_scrub_service_session() {
     [[ -n "${2:-}" ]] && _cli_story_scrub_group "$2"
 }
 
-# Register one temporary agent through the public /register flow into
-# CLI_STORY_AGENT_UUID / CLI_STORY_AGENT_TOKEN (globals, not stdout: assert
-# helpers print and would corrupt a captured value).
-_cli_story_register_agent() {
-    local name="$1"
-    api_get "/register/token"
-    require_status "terminal story obtains a register token" "200" || return 1
-    local register_token
-    register_token=$(json_path "$RESPONSE" "token")
-    api_post "/register?token=$(urlencode "$register_token")&bot-name=$(urlencode "$name")"
-    require_status "terminal story registers agent $name" "200" || return 1
-    CLI_STORY_AGENT_UUID=$(json_path "$RESPONSE" "bot_uuid")
-    CLI_STORY_AGENT_TOKEN=$(json_path "$RESPONSE" "bot_token")
-    [[ -n "$CLI_STORY_AGENT_UUID" && -n "$CLI_STORY_AGENT_TOKEN" ]]
-}
-
-# Best-effort scrub of the two-agent story's temp dir and both agent bots.
-_cli_story_scrub_agents() {
-    [[ -n "${1:-}" ]] && rm -rf "$1"
-    [[ -n "${2:-}" ]] && api_delete "/bots/$2" >/dev/null 2>&1
-    [[ -n "${3:-}" ]] && api_delete "/bots/$3" >/dev/null 2>&1
+# Token-authenticated CLI errors may echo credentials. Assert only the exit code.
+_cli_story_run_agent() {
+    local desc="$1" rc=0; shift
+    bcs_cli "$@" >/dev/null 2>&1 || rc=$?
+    assert_eq "$desc" "$rc" "0"
+    return "$rc"
 }
 
 # Extract the session id from the terminal-mode `session create` line.
@@ -712,49 +697,70 @@ story_cli_operator_diagnoses_service_and_registration_in_terminal() {
     assert_contains "terminal bot profile names the bot" "$BCS_CLI_STDOUT" "Bot: $BOT_CEO_UUID"
     assert_contains "terminal bot profile lists domains" "$BCS_CLI_STDOUT" "  Domains: "
 
-    local agent_a_uuid agent_a_token agent_b_uuid agent_b_token temp_dir
-    _cli_story_register_agent "cli-terminal-agent-$$-a" || { _cli_story_scrub_service_session "$service_sid" "$group_id"; return 1; }
-    agent_a_uuid="$CLI_STORY_AGENT_UUID"
-    agent_a_token="$CLI_STORY_AGENT_TOKEN"
-    _cli_story_register_agent "cli-terminal-agent-$$-b" || {
+    _cli_story_terminal_agents || {
         _cli_story_scrub_service_session "$service_sid" "$group_id"
-        _cli_story_scrub_agents "" "$agent_a_uuid"
         return 1
     }
-    agent_b_uuid="$CLI_STORY_AGENT_UUID"
-    agent_b_token="$CLI_STORY_AGENT_TOKEN"
 
+    api_delete "/sessions/${service_sid}?bot_id=$(urlencode "bot:${BOT_PM_UUID}")"
+    require_status "terminal service session is cleaned up" "200" || return 1
+    api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
+    require_status "terminal service group is cleaned up" "200"
+}
+
+_cli_story_terminal_agents() {
+    local BOT_FIXTURE_TOKEN="" BCS_CLI_TOKEN="" BCS_CLI_STDOUT="" BCS_CLI_STDERR=""
+    bot_fixture_create "cli-terminal-agent-$$-a" || return 1
+    local agent_a_uuid="$BOT_FIXTURE_UUID" agent_a_token="$BOT_FIXTURE_TOKEN"
+    bot_fixture_create "cli-terminal-agent-$$-b" || {
+        bot_fixture_delete "$agent_a_uuid"
+        return 1
+    }
+    local agent_b_uuid="$BOT_FIXTURE_UUID" agent_b_token="$BOT_FIXTURE_TOKEN"
+    local temp_dir rc=0 cleanup_rc=0
+    if temp_dir="$(mktemp -d)" && [[ -d "$temp_dir" ]]; then
+        _cli_story_check_agents "$temp_dir" "$agent_a_uuid" "$agent_a_token" "$agent_b_uuid" "$agent_b_token" || rc=1
+    else
+        temp_dir=""
+        rc=1
+    fi
+
+    # Attempt both deletions; keep the local session until both GETs confirm 404.
+    bot_fixture_delete "$agent_a_uuid" || cleanup_rc=1
+    bot_fixture_delete "$agent_b_uuid" || cleanup_rc=1
+    [[ "$cleanup_rc" == 0 ]] || return 1
+    if [[ -n "$temp_dir" ]]; then rm -rf -- "$temp_dir" || return 1; fi
+    return "$rc"
+}
+
+_cli_story_check_agents() {
+    local temp_dir="$1" agent_a_uuid="$2" agent_a_token="$3" agent_b_uuid="$4" agent_b_token="$5"
     info "CLI story: bcs-cli connect refuses a mismatched actor (expected failure)"
-    if _cli_story_with_env "BCN_ACTOR_BOT_ID=$agent_a_uuid" -- \
-        "token:$agent_b_token" connect --bot-id "$agent_b_uuid"; then
+    if _cli_story_with_env "BCN_ACTOR_BOT_ID=$agent_a_uuid" "BOT_DATA_DIR=$temp_dir" -- \
+        "token:$agent_b_token" connect --bot-id "$agent_b_uuid" >/dev/null 2>&1; then
         fail "connect accepted a bot id that does not match BCN_ACTOR_BOT_ID"
         TESTS_FAILED=$((TESTS_FAILED + 1))
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        _cli_story_scrub_service_session "$service_sid" "$group_id"
-        _cli_story_scrub_agents "" "$agent_a_uuid" "$agent_b_uuid"
         return 1
     fi
     if [[ "${BCS_CLI_STDERR:-}" == *"--bot-id must match BCN_ACTOR_BOT_ID when connecting"* ]]; then
         pass "connect refuses a bot id that does not match the actor"
         TESTS_PASSED=$((TESTS_PASSED + 1))
     else
-        fail "connect mismatch error was unexpected: $(printf '%s' "${BCS_CLI_STDERR:-}" | head -c 200)"
+        fail "connect mismatch error was unexpected (exit=$BCS_CLI_EXIT)"
         TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
 
-    temp_dir="$(mktemp -d)"
     info "CLI story: bcs-cli connect persisted the local session contract"
-    if _cli_story_with_env "BOT_DATA_DIR=$temp_dir" -- "token:$agent_a_token" connect; then
+    if _cli_story_with_env "BOT_DATA_DIR=$temp_dir" -- "token:$agent_a_token" connect >/dev/null 2>&1; then
         pass "connect accepts a freshly registered agent"
         TESTS_PASSED=$((TESTS_PASSED + 1))
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
     else
-        fail "connect failed for a registered agent: $(printf '%s' "${BCS_CLI_STDERR:-}" | head -c 200)"
+        fail "connect failed for a registered agent (exit=$BCS_CLI_EXIT)"
         TESTS_FAILED=$((TESTS_FAILED + 1))
         TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        _cli_story_scrub_service_session "$service_sid" "$group_id"
-        _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"
         return 1
     fi
     local session_file="$temp_dir/.bcs/session.json"
@@ -773,48 +779,43 @@ story_cli_operator_diagnoses_service_and_registration_in_terminal() {
             "$(cat "$session_file")" "ws://"
     fi
 
-    _cli_story_run_terminal "operator protects the agent in terminal mode" \
-        "token:$agent_a_token" visibility set --value protected || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "operator protects the agent in terminal mode" \
+        "token:$agent_a_token" visibility set --value protected || return 1
     assert_contains "terminal visibility change is acknowledged" \
         "$BCS_CLI_STDOUT" "✓ Visibility set to 'protected'"
 
-    _cli_story_run_terminal "fresh agent has no friends yet" "token:$agent_b_token" friend list || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "fresh agent has no friends yet" "token:$agent_b_token" friend list || return 1
     assert_contains "terminal friend list renders an empty roster" \
         "$BCS_CLI_STDOUT" "Friends (0):"
 
-    _cli_story_run_terminal "peer requests friendship through the terminal" \
-        "token:$agent_b_token" friend request --bot-uuid "$agent_a_uuid" || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "peer requests friendship through the terminal" \
+        "token:$agent_b_token" friend request --bot-uuid "$agent_a_uuid" || return 1
     assert_contains "terminal friend request reports the target" \
         "$BCS_CLI_STDOUT" "✓ Friend request sent to $agent_a_uuid"
     local request_id
     request_id=$(printf '%s' "$BCS_CLI_STDOUT" | sed -n 's/^  Request ID: //p' | head -1)
     assert_not_empty "terminal friend request prints its Request ID" "$request_id"
-    [[ -n "$request_id" ]] || {
-        _cli_story_scrub_service_session "$service_sid" "$group_id"
-        _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"
-        return 1
-    }
+    [[ -n "$request_id" ]] || return 1
 
-    _cli_story_run_terminal "protected agent sees the pending request" "token:$agent_a_token" \
-        friend requests --direction received || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "protected agent sees the pending request" "token:$agent_a_token" \
+        friend requests --direction received || return 1
     assert_contains "terminal pending list shows the request pair" \
         "$BCS_CLI_STDOUT" "$agent_b_uuid → $agent_a_uuid [pending] (id: $request_id)"
     assert_contains "terminal pending list carries the count header" \
         "$BCS_CLI_STDOUT" "Friend requests (1):"
 
-    _cli_story_run_terminal "protected agent accepts the request in terminal mode" \
-        "token:$agent_a_token" friend accept --request-id "$request_id" || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "protected agent accepts the request in terminal mode" \
+        "token:$agent_a_token" friend accept --request-id "$request_id" || return 1
     assert_contains "terminal friend acceptance is acknowledged" \
         "$BCS_CLI_STDOUT" "✓ Friend request accepted"
 
-    _cli_story_run_terminal "protected agent sees its new friend in terminal mode" \
-        "token:$agent_a_token" friend list || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_agent "protected agent sees its new friend in terminal mode" \
+        "token:$agent_a_token" friend list || return 1
     assert_contains "terminal friend list shows the accepted peer" \
         "$BCS_CLI_STDOUT" "($agent_b_uuid)"
-
     # Endpoint diagnostics. _cli_story_with_env isolates the overrides so they
     # cannot leak into later stories in the same e2e shell.
-    _cli_story_run_terminal "operator checks endpoint health" "" health || { _cli_story_scrub_service_session "$service_sid" "$group_id"; _cli_story_scrub_agents "$temp_dir" "$agent_a_uuid" "$agent_b_uuid"; return 1; }
+    _cli_story_run_terminal "operator checks endpoint health" "" health || return 1
     assert_contains "health reports the structured healthy status" \
         "$BCS_CLI_STDOUT" '"status":"healthy"'
 
@@ -842,38 +843,30 @@ story_cli_operator_diagnoses_service_and_registration_in_terminal() {
         TESTS_FAILED=$((TESTS_FAILED + 1))
     fi
     TESTS_TOTAL=$((TESTS_TOTAL + 1))
-
-    rm -rf "$temp_dir"
-    api_delete "/bots/$agent_a_uuid"
-    require_status "terminal story agent A is removed" "200"
-    api_delete "/bots/$agent_b_uuid"
-    require_status "terminal story agent B is removed" "200"
-
-    api_delete "/sessions/${service_sid}?bot_id=$(urlencode "bot:${BOT_PM_UUID}")"
-    require_status "terminal service session is cleaned up" "200" || return 1
-    api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"
-    require_status "terminal service group is cleaned up" "200"
 }
 
-#
-# Critical assertions:
-#   - Delivered chat exposes the completed state and the engine response.
-#   - Cancellation of a terminal run is a documented no-op.
-#   - The unknown-bot failure is a structured submit_failed result, exit 1.
-#   - File lifecycle lines all match the terminal-mode contract, and the
-#     downloaded bytes match the uploaded payload verbatim.
+# Verify the engine reply, terminal cancellation, unknown target and file round trip.
 story_cli_operator_chats_and_shares_files_in_terminal() {
     info "Story: an operator chats and shares session files through the terminal"
 
-    local marker="terminal direct chat $$"
+    local marker="terminal direct chat $$" expected_reply
+    if [[ "${BCS_E2E_CHAT_ENGINE:-mock}" == live ]]; then
+        expected_reply="BCS-E2E-$RANDOM-$RANDOM-$$"
+        marker="Reply with exactly this string and nothing else: $expected_reply"
+    fi
     _cli_story_run "operator delivers a direct chat" PM chat \
         --bot-uuid "$BOT_ENG_UUID" --message "$marker" || return 1
     local delivered_run_id
     delivered_run_id=$(json_path "$BCS_CLI_STDOUT" "run_id")
     assert_not_empty "delivered chat returns a run id" "$delivered_run_id"
     assert_json_eq "delivered chat completes" "$BCS_CLI_STDOUT" "state" "completed"
-    assert_contains "delivered chat carries the engine response" \
-        "$BCS_CLI_STDOUT" "[from OpenAI-compatible Mock Model Server]"
+    if [[ "${BCS_E2E_CHAT_ENGINE:-mock}" == live ]]; then
+        assert_json_eq "live engine returns the requested unique reply" \
+            "$BCS_CLI_STDOUT" "response.content" "$expected_reply"
+    else
+        assert_contains "delivered chat carries the engine response" \
+            "$BCS_CLI_STDOUT" "[from OpenAI-compatible Mock Model Server]"
+    fi
 
     _cli_story_run "operator re-reads the delivered run" PM chat-run status \
         --run-id "$delivered_run_id" || return 1

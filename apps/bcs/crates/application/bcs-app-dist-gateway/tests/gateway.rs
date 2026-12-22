@@ -4,6 +4,12 @@
 
 #[path = "../../../services/bcs-dist-gateway-store/tests/common/mod.rs"]
 mod common;
+#[path = "gateway/external.rs"]
+mod external;
+#[path = "gateway/history.rs"]
+mod history;
+#[path = "gateway/hops.rs"]
+mod hops;
 
 use async_trait::async_trait;
 use bcs_app_dist_gateway::{DistGateway, DistGatewayConfig, parse_session};
@@ -17,7 +23,6 @@ use bcs_service_api::port::repo::distributed::inbox::*;
 use bcs_test_support::contract::distributed::services::dist_gateway_service_contract_tests;
 use common::{FakeWorker, Ports, eid, ports, question, snapshot, status_event, text_event};
 use futures::StreamExt;
-use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -46,13 +51,17 @@ impl DistSessionDirectoryPort for Groups {
             return Err(DirectoryError::NotFound);
         }
         Ok(FrozenSessionProposal {
+            external_session: None,
             // A directory that answers an alias with its canonical id.
             target: match target {
                 SessionTarget::Group { group } => SessionTarget::Group { group: GroupId(group.0.to_lowercase()) },
                 direct => direct.clone(),
             },
             mode_envelope: ModeConfigEnvelope {
-                mode: CollaborationMode::StateMachine,
+                mode: match target {
+                    SessionTarget::DirectAgent { .. } => CollaborationMode::DirectA2a,
+                    SessionTarget::Group { .. } => CollaborationMode::StateMachine,
+                },
                 mode_version: 1,
                 payload: Payload::Inline(serde_json::json!({})),
                 revision: "7".into(),
@@ -113,6 +122,7 @@ fn grp() -> SessionTarget {
 
 fn message(id: &str, text: &str) -> SubmitInput {
     SubmitInput {
+        external_session: None,
         target: grp(),
         message_id: RequestId(id.into()),
         session: None,
@@ -208,7 +218,6 @@ async fn a_future_cursor_restores_the_snapshot_and_follows_when_opted_in() {
         TaskFeedStores {
             documents: p.model.clone(),
             streams: p.stream.clone(),
-            index: p.model.clone(),
             blobs: p.blobs.clone(),
             results: p.results.clone(),
         },
@@ -351,12 +360,14 @@ async fn an_unknown_outcome_names_the_request_and_the_retry_completes() {
         }),
     );
     assert_eq!(
-        g.submit(&me(), message("msg-1", "hello")).await,
+        bcs_observability::with_trace_id(Some("first".into()), g.submit(&me(), message("msg-1", "hello"))).await,
         Err(GatewayError::OutcomeUnknown {
             request_id: RequestId("msg-1".into())
         })
     );
-    let receipt = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("retry".into()),
+        gateway(&p).submit(&me(), message("msg-1", "hello"))).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("first"));
     assert_eq!(g.get_task(&me(), &grp(), &receipt.tid).await.unwrap().content.status, TaskStatus::Submitted);
 }
 
@@ -526,6 +537,7 @@ async fn wait_returns_the_current_view_at_its_timeout_or_when_coverage_never_com
     // bounded cover window ends and the stored view is returned.
     p.worker
         .append(&OutputEvent {
+            hop: Default::default(),
             id: eid(4, 1),
             tid: tid.clone(),
             body: OutputBody::Terminal {
@@ -556,7 +568,8 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
     // The reply names no interaction: the single open one is answered.
     let mut answer = message("msg-2", "B");
     answer.task = Some(tid.clone());
-    let receipt = g.submit(&me(), answer.clone()).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("answer".into()), g.submit(&me(), answer.clone())).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("answer"));
     assert_eq!(receipt.tid, tid);
     assert_eq!(g.submit(&me(), answer).await.unwrap(), receipt);
 
@@ -568,6 +581,7 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
             p.worker.append(&status_event(&tid.0, eid(8, 1), TaskStatus::Working)).await;
             p.worker
                 .append(&OutputEvent {
+                    hop: Default::default(),
                     id: eid(9, 1),
                     tid: tid.clone(),
                     body: OutputBody::Terminal {
@@ -627,7 +641,8 @@ async fn cancel_is_admitted_once_and_refused_for_a_finished_task() {
         request_id: RequestId("req-55".into()),
         reason: None,
     };
-    let receipt = g.cancel(&me(), request.clone()).await.unwrap();
+    let receipt = bcs_observability::with_trace_id(Some("stop".into()), g.cancel(&me(), request.clone())).await.unwrap();
+    assert_eq!(hops::admitted(&p, &receipt).await.trace_id.as_deref(), Some("stop"));
     assert_eq!(g.cancel(&me(), request.clone()).await.unwrap(), receipt);
     assert_eq!(g.cancel(&caller("pa-002"), request.clone()).await, Err(GatewayError::NotFound));
 
@@ -641,43 +656,6 @@ async fn cancel_is_admitted_once_and_refused_for_a_finished_task() {
     assert_eq!(view.content.status, TaskStatus::Canceled);
     let late = CancelTask { request_id: RequestId("req-56".into()), ..request };
     assert_eq!(g.cancel(&me(), late).await, Err(GatewayError::NotCancelable));
-}
-
-#[tokio::test]
-async fn listing_needs_a_session_and_pages_its_tasks() {
-    let p = ports();
-    let g = gateway(&p);
-    let first = g.submit(&me(), message("msg-1", "hello")).await.unwrap();
-    for n in 2..=4 {
-        let mut next = message(&format!("msg-{n}"), "more");
-        next.session = Some(first.sid.clone());
-        g.submit(&me(), next).await.unwrap();
-    }
-    let list = |session: Option<Sid>, after: Option<PageToken>, limit: u32| ListTasks {
-        target: grp(),
-        session,
-        statuses: vec![],
-        after,
-        limit: NonZeroU32::new(limit).unwrap(),
-    };
-    assert_eq!(
-        g.list_tasks(&me(), list(None, None, 10)).await,
-        Err(GatewayError::Invalid { code: "session_filter_required".into() })
-    );
-    let page = g.list_tasks(&me(), list(Some(first.sid.clone()), None, 3)).await.unwrap();
-    assert_eq!(page.tasks.len(), 3);
-    let rest = g.list_tasks(&me(), list(Some(first.sid.clone()), page.next, 3)).await.unwrap();
-    assert_eq!(rest.tasks.len(), 1);
-    assert_eq!(rest.next, None);
-    assert_eq!(
-        g.list_tasks(&caller("pa-002"), list(Some(first.sid.clone()), None, 3)).await,
-        Err(GatewayError::NotFound)
-    );
-    // A malformed page token is invalid input, not a dependency to retry.
-    assert_eq!(
-        g.list_tasks(&me(), list(Some(first.sid.clone()), Some(PageToken("garbage".into())), 3)).await,
-        Err(GatewayError::Invalid { code: "page_token".into() })
-    );
 }
 
 async fn snapshot_stream(g: &DistGateway, tid: &Tid) -> TaskSubscription {
@@ -798,7 +776,6 @@ async fn a_session_is_reached_only_through_the_group_it_was_created_for() {
     answer.target = other.clone();
     answer.task = Some(tid.clone());
     assert_eq!(g.submit(&me(), answer).await, Err(GatewayError::NotFound));
-    // Get, subscribe, wait, cancel and list.
     assert_eq!(g.get_task(&me(), &other, &tid).await, Err(GatewayError::NotFound));
     let subscribe = SubscribeTask { target: other.clone(), tid: tid.clone(), mode: SubscribeMode::Snapshot };
     assert!(matches!(g.subscribe(&me(), subscribe).await, Err(GatewayError::NotFound)));
@@ -811,24 +788,8 @@ async fn a_session_is_reached_only_through_the_group_it_was_created_for() {
         reason: None,
     };
     assert_eq!(g.cancel(&me(), cancel).await, Err(GatewayError::NotFound));
-    let list = ListTasks {
-        target: other,
-        session: Some(sid.clone()),
-        statuses: vec![],
-        after: None,
-        limit: NonZeroU32::new(10).unwrap(),
-    };
-    assert_eq!(g.list_tasks(&me(), list).await, Err(GatewayError::NotFound));
 
     // Nothing was admitted through the wrong group; the right one still works.
-    let listed = ListTasks {
-        target: grp(),
-        session: Some(sid),
-        statuses: vec![],
-        after: None,
-        limit: NonZeroU32::new(10).unwrap(),
-    };
-    assert_eq!(g.list_tasks(&me(), listed).await.unwrap().tasks.len(), 1);
     assert_eq!(g.get_task(&me(), &grp(), &tid).await.unwrap().content.status, TaskStatus::InputRequired);
 }
 

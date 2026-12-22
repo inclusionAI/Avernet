@@ -52,6 +52,7 @@ pub struct BridgeApp {
     engines_without_model_default: BTreeSet<String>,
     initializers: BTreeMap<String, EngineInitializer>,
     deinitializers: BTreeMap<String, EngineInitializer>,
+    extra_services: Vec<Arc<dyn bcs_bridge_core::service::ExtraService>>,
 }
 
 impl BridgeApp {
@@ -76,6 +77,7 @@ impl BridgeApp {
             engines_without_model_default: BTreeSet::new(),
             initializers: BTreeMap::new(),
             deinitializers: BTreeMap::new(),
+            extra_services: Vec::new(),
         })
     }
 
@@ -85,6 +87,7 @@ impl BridgeApp {
     pub fn profile(&self) -> &dyn DeployProfile { self.profile.as_ref() }
     pub fn credentials(&self) -> &dyn CredentialSource { self.credentials.as_ref() }
     pub fn defaults(&self) -> CliDefaults { self.defaults }
+    pub fn extra_services(&self) -> &[Arc<dyn bcs_bridge_core::service::ExtraService>] { &self.extra_services }
 
     /// Whether this engine uses the distribution's CLI model default.
     pub fn uses_registration_model_default(&self, engine: &str) -> bool {
@@ -164,6 +167,12 @@ impl BridgeAppBuilder {
 
     pub fn deinitializer(mut self, engine: &str, cleanup: EngineInitializer) -> Self {
         self.0.deinitializers.insert(engine.to_owned(), cleanup);
+        self
+    }
+
+    /// Register a companion inbound service hosted alongside Provider loops.
+    pub fn extra_service(mut self, service: impl bcs_bridge_core::service::ExtraService + 'static) -> Self {
+        self.0.extra_services.push(Arc::new(service));
         self
     }
 

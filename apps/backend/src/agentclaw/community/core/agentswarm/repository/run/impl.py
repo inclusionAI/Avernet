@@ -21,6 +21,7 @@ from agentclaw.community.core.agentswarm.repository.types import (
 )
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.utils.env_utils import get_current_env
+from agentclaw.community.core.agentswarm.utils.tx_retry import retry_repository
 
 
 def _dumps_valid_json(value: Any) -> str | None:
@@ -29,6 +30,7 @@ def _dumps_valid_json(value: Any) -> str | None:
     return json.dumps(value, ensure_ascii=False, default=str)
 
 
+@retry_repository
 class RunRepository(RunRepositoryProtocol):
 
     def __init__(self, db: DatabasePlugin) -> None:
@@ -292,6 +294,27 @@ class RunRepository(RunRepositoryProtocol):
                 select(func.count()).select_from(om.AcAgentSwarmRunModel).where(
                     om.AcAgentSwarmRunModel.env == get_current_env(),
                     om.AcAgentSwarmRunModel.tenant == tenant,
+                    om.AcAgentSwarmRunModel.status == dm.RunStatus.RUNNING.value,
+                    om.AcAgentSwarmRunModel.is_deleted.is_(False),
+                )
+            ).scalar_one()
+
+    def count_active_runs_for_owner(self, tenant: dm.TenantId,
+                                    owner_id: str) -> int:
+        """Active runs one caller holds inside a tenant.
+
+        Scoped by ``owner_id`` as well as tenant: the per-user cap exists
+        because the tenant count cannot distinguish the colleagues sharing
+        it. Rows written before ``owner_id`` was recorded carry an empty
+        value, so they are counted only under the empty id — never folded
+        into a real caller's total.
+        """
+        with self._db.orm_session() as session:
+            return session.execute(
+                select(func.count()).select_from(om.AcAgentSwarmRunModel).where(
+                    om.AcAgentSwarmRunModel.env == get_current_env(),
+                    om.AcAgentSwarmRunModel.tenant == tenant,
+                    om.AcAgentSwarmRunModel.owner_id == owner_id,
                     om.AcAgentSwarmRunModel.status == dm.RunStatus.RUNNING.value,
                     om.AcAgentSwarmRunModel.is_deleted.is_(False),
                 )

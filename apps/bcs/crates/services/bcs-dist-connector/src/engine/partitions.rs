@@ -13,6 +13,9 @@
 //!   with no owner, or whose owner is `Dead`, is claimed by the best
 //!   HRW-ranked live Connector (others wait `rank x candidate_backoff`). A
 //!   live owner is never displaced; `Unknown` is not `Dead`.
+//!   The partitions are visited concurrently (bounded by
+//!   `ownership_concurrency`), from one member list and one liveness lookup
+//!   per owner.
 //! - **Recovery**: a partition this process just acquired is recovered at
 //!   once: the calls its held index lists are claimed, instead of waiting for
 //!   the Worker to re-post their hints.
@@ -40,6 +43,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use tokio::sync::OnceCell;
 use tokio::time::{Instant, timeout};
 
 /// How many partitions a drain offers at once. Bounded so that a process
@@ -118,6 +123,14 @@ impl Ownership {
     }
 }
 
+/// What the partitions of one ownership round share.
+#[derive(Default)]
+struct Round {
+    /// The member list, `None` inside when it could not be read.
+    candidates: OnceCell<Option<Vec<Instance>>>,
+    liveness: Mutex<BTreeMap<(String, String), Arc<OnceCell<Liveness>>>>,
+}
+
 impl ConnectorEngine {
     /// The partition proof for a dispatch, if this process owns its partition.
     pub(super) fn proof_for(&self, did: &Did) -> Option<ShardClaim> {
@@ -181,101 +194,139 @@ impl ConnectorEngine {
 
     /// One ownership round over every partition; then recovers the
     /// partitions acquired by it (or by an accepted handoff).
+    ///
+    /// The partitions are visited side by side, at most
+    /// `ownership_concurrency` at once. Each has its own owner record, HRW
+    /// stagger and fenced claim, so a cold pool or a dead owner's partitions
+    /// cost the store's round trips once per group instead of once per
+    /// partition. They run inside this future: a drain stops new visits and
+    /// claims, and dropping the round drops every call in flight.
     pub(super) async fn own_partitions(&self) {
         let inner = &self.inner;
-        let me = inner.config.me.clone();
         let count = inner.ports.queue.command_partitions();
+        let round = Round::default();
+        let draining = || inner.draining.load(Ordering::SeqCst);
+        stream::iter((0..count).take_while(|_| !draining()))
+            .map(|partition| self.own_partition(partition, &round))
+            .buffer_unordered(inner.config.ownership_concurrency)
+            .collect::<()>()
+            .await;
+        if draining() {
+            return;
+        }
+        self.recover_acquired().await;
+    }
+
+    /// Confirms, releases or claims one partition.
+    async fn own_partition(&self, partition: u32, round: &Round) {
+        let inner = &self.inner;
+        let me = &inner.config.me;
+        let shard = ShardId(partition);
+        let current = match timeout(inner.config.peer_timeout, inner.ports.partitions.current(shard)).await {
+            Ok(Ok(current)) => current,
+            outcome => {
+                tracing::warn!(partition, ?outcome, "partition owner unreadable; kept as it was");
+                return;
+            }
+        };
+        if let Some(record) = &current {
+            if record.claim.owner.instance == *me {
+                lock(&inner.ownership).keep(partition, record.claim.clone());
+                if let Some(handoff) = &record.handoff {
+                    // Allowed once the former owner is `Dead` (it retires
+                    // right after a handoff); until then this is a no-op.
+                    let cleared = inner.ports.partitions.clear_handoff(&record.claim, &handoff.request_id).await;
+                    tracing::debug!(partition, ?cleared, "handoff mark cleanup");
+                }
+                return;
+            }
+            if lock(&inner.ownership).lose(partition) {
+                tracing::info!(partition, pool = %inner.config.pool.0, owner = %record.claim.owner.instance.node,
+                    epoch = record.claim.owner.epoch.0, "partition lost to another Connector");
+            }
+            if self.owner_liveness(&record.claim.owner.instance, round).await != Liveness::Dead {
+                lock(&inner.ownership).claimable_since.remove(&partition);
+                return;
+            }
+        } else {
+            lock(&inner.ownership).lose(partition);
+        }
         // The member list is read only once a partition needs an owner, and
         // at most once per round: with healthy owners a round reads only the
         // owner records.
-        let mut candidates: Option<Option<Vec<Instance>>> = None;
-        let mut liveness: BTreeMap<(String, String), Liveness> = BTreeMap::new();
-        for partition in 0..count {
-            if inner.draining.load(Ordering::SeqCst) {
-                return;
-            }
-            let shard = ShardId(partition);
-            let current = match timeout(inner.config.peer_timeout, inner.ports.partitions.current(shard)).await {
-                Ok(Ok(current)) => current,
-                outcome => {
-                    tracing::warn!(partition, ?outcome, "partition owner unreadable; kept as it was");
-                    continue;
-                }
-            };
-            if let Some(record) = &current {
-                if record.claim.owner.instance == me {
-                    lock(&inner.ownership).keep(partition, record.claim.clone());
-                    if let Some(handoff) = &record.handoff {
-                        // Allowed once the former owner is `Dead` (it retires
-                        // right after a handoff); until then this is a no-op.
-                        let cleared = inner.ports.partitions.clear_handoff(&record.claim, &handoff.request_id).await;
-                        tracing::debug!(partition, ?cleared, "handoff mark cleanup");
-                    }
-                    continue;
-                }
-                if lock(&inner.ownership).lose(partition) {
-                    tracing::info!(partition, pool = %inner.config.pool.0, owner = %record.claim.owner.instance.node,
-                        epoch = record.claim.owner.epoch.0, "partition lost to another Connector");
-                }
-                let owner = &record.claim.owner.instance;
-                let key = (owner.node.clone(), owner.incarnation.clone());
-                let live = match liveness.get(&key) {
-                    Some(live) => *live,
-                    None => {
-                        let live = inner.ports.membership.liveness(owner).await.unwrap_or(Liveness::Unknown);
-                        liveness.insert(key, live);
-                        live
-                    }
-                };
-                if live != Liveness::Dead {
-                    lock(&inner.ownership).claimable_since.remove(&partition);
-                    continue;
-                }
-            } else {
-                lock(&inner.ownership).lose(partition);
-            }
-            if candidates.is_none() {
-                let listed = self.candidates().await;
-                candidates = Some(listed.map(|c| c.into_iter().map(|m| m.instance).collect()));
-            }
-            let Some(Some(candidates)) = &candidates else {
-                continue;
-            };
-            let Some(rank) = rank_candidates(partition, candidates).iter().position(|i| *i == me) else {
-                continue;
-            };
-            let since = *lock(&inner.ownership).claimable_since.entry(partition).or_insert_with(Instant::now);
-            if since.elapsed() < inner.config.candidate_backoff.saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX)) {
-                continue;
-            }
-            let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
-            let expected = current.map(|r| r.claim.owner.epoch);
-            let previous_epoch = expected.map(|e| e.0);
-            let request = ClaimShard {
-                shard,
-                me: me.clone(),
-                expected_epoch: expected,
-                request_id: RequestId(format!(
-                    "claim:{}:{}:{}:{}",
-                    me.node,
-                    me.incarnation,
-                    partition,
-                    expected.map_or(0, |e| e.0)
-                )),
-            };
-            match timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await {
-                Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
-                    // `previous_*` names the owner this claim replaced (failover), if any.
-                    tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
-                        previous_owner = previous_owner.as_deref(), previous_epoch, "partition claimed");
-                    lock(&inner.ownership).keep(partition, claim);
-                }
-                Ok(Ok(LeaseClaim::Conflict)) => {}
-                // Unknown: the next round reads the record and resolves it.
-                outcome => tracing::warn!(partition, ?outcome, "partition claim outcome unknown"),
-            }
+        let listed = round
+            .candidates
+            .get_or_init(|| async { Some(self.candidates().await?.into_iter().map(|m| m.instance).collect()) })
+            .await;
+        let Some(candidates) = listed else {
+            return;
+        };
+        let Some(rank) = rank_candidates(partition, candidates).iter().position(|i| i == me) else {
+            return;
+        };
+        let since = *lock(&inner.ownership).claimable_since.entry(partition).or_insert_with(Instant::now);
+        if since.elapsed() < inner.config.candidate_backoff.saturating_mul(u32::try_from(rank).unwrap_or(u32::MAX)) {
+            return;
         }
-        self.recover_acquired().await;
+        // The owner read and the lookups took time: a drain that began
+        // meanwhile must not gain a partition it would have to hand over.
+        if inner.draining.load(Ordering::SeqCst) {
+            return;
+        }
+        let previous_owner = current.as_ref().map(|r| r.claim.owner.instance.node.clone());
+        let expected = current.map(|r| r.claim.owner.epoch);
+        let previous_epoch = expected.map(|e| e.0);
+        let request = ClaimShard {
+            shard,
+            me: me.clone(),
+            expected_epoch: expected,
+            request_id: RequestId(format!(
+                "claim:{}:{}:{}:{}",
+                me.node,
+                me.incarnation,
+                partition,
+                expected.map_or(0, |e| e.0)
+            )),
+        };
+        use crate::observer::{ConnectorEvent, OwnershipAction, OwnershipResult};
+        let started = Instant::now();
+        let result = timeout(inner.config.peer_timeout, inner.ports.partitions.claim(request)).await;
+        let (outcome, epoch) = match &result {
+            Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) =>
+                (OwnershipResult::Confirmed, Some(claim.owner.epoch.0)),
+            Ok(Ok(LeaseClaim::Conflict)) => (OwnershipResult::Conflict, previous_epoch),
+            _ => (OwnershipResult::Unknown, previous_epoch),
+        };
+        self.observe(ConnectorEvent::Ownership {
+            action: if expected.is_some() { OwnershipAction::Takeover } else { OwnershipAction::Claim },
+            partition, epoch, outcome, elapsed: started.elapsed(),
+        });
+        match result {
+            Ok(Ok(LeaseClaim::Claimed(claim) | LeaseClaim::AlreadyClaimed(claim))) => {
+                // `previous_*` names the owner this claim replaced (failover), if any.
+                tracing::info!(partition, pool = %inner.config.pool.0, epoch = claim.owner.epoch.0,
+                    previous_owner = previous_owner.as_deref(), previous_epoch, "partition claimed");
+                lock(&inner.ownership).keep(partition, claim);
+            }
+            Ok(Ok(LeaseClaim::Conflict)) => {}
+            // Unknown: the next round reads the record and resolves it.
+            outcome => tracing::warn!(partition, ?outcome, "partition claim outcome unknown"),
+        }
+    }
+
+    /// Whether `owner` is alive: one lookup per instance and round. Partitions
+    /// of the same owner visited at once wait for that lookup. A failed lookup
+    /// is `Unknown`, which is not `Dead`, for the rest of the round.
+    async fn owner_liveness(&self, owner: &Instance, round: &Round) -> Liveness {
+        let cell = lock(&round.liveness)
+            .entry((owner.node.clone(), owner.incarnation.clone()))
+            .or_default()
+            .clone();
+        *cell
+            .get_or_init(|| async {
+                self.inner.ports.membership.liveness(owner).await.unwrap_or(Liveness::Unknown)
+            })
+            .await
     }
 
     /// Claims the calls listed for each partition acquired since the last
@@ -286,6 +337,7 @@ impl ConnectorEngine {
         for partition in partitions {
             let free = inner.config.max_active_calls.saturating_sub(self.live());
             let Some(limit) = u32::try_from(free).ok().and_then(NonZeroU32::new) else {
+                self.observe(crate::observer::ConnectorEvent::AtCapacity);
                 return;
             };
             let listed = inner.ports.queue.held_in(&inner.config.pool, partition, limit).await;
@@ -487,6 +539,24 @@ impl ConnectorEngine {
     /// this process when it is ready and not draining. Otherwise it only
     /// confirms a transfer already committed (a retried request).
     pub(super) async fn accept(&self, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
+        use crate::observer::{ConnectorEvent, OwnershipAction, OwnershipResult};
+        let partition = request.from.shard.0;
+        let previous = request.from.owner.epoch.0;
+        let started = Instant::now();
+        let result = self.receive_handoff(request).await;
+        let (outcome, epoch) = match &result {
+            Ok(HandoffOutcome::Accepted(record)) => (OwnershipResult::Confirmed, record.claim.owner.epoch.0),
+            Ok(HandoffOutcome::Rejected) => (OwnershipResult::Rejected, previous),
+            Ok(HandoffOutcome::Fenced) => (OwnershipResult::Conflict, previous),
+            Err(_) => (OwnershipResult::Unknown, previous),
+        };
+        self.observe(ConnectorEvent::Ownership {
+            action: OwnershipAction::Handoff, partition, epoch: Some(epoch), outcome, elapsed: started.elapsed(),
+        });
+        result
+    }
+
+    async fn receive_handoff(&self, request: HandoffRequest) -> Result<HandoffOutcome, RuntimeError> {
         let inner = &self.inner;
         let partition = request.from.shard.0;
         let source = request.from.owner.instance.node.clone();

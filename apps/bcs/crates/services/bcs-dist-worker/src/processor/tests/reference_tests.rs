@@ -77,6 +77,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
             source: CorrelationKey("source".into()),
             artifact_id: ArtifactId("answer".into()),
             class: OutputClass::Output,
+            completion: ArtifactCompletion::InProgress,
             content: serde_json::json!("x".repeat(length)),
         }],
     };
@@ -109,12 +110,14 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         EffectKind::AppendEvents {
             previous: None,
             events: vec![OutputEvent {
+                hop: Default::default(),
                 id: snapshot.snapshot_event_id.unwrap(),
                 tid: task().tid,
                 body: OutputBody::Artifact {
                     source: display.units[0].source.clone(),
                     artifact_id: display.units[0].artifact_id.clone(),
                     class: OutputClass::Output,
+                    completion: ArtifactCompletion::InProgress,
                     update: ArtifactUpdate::Upsert {
                         content: Payload::Inline(display.units[0].content.clone()),
                     },
@@ -128,7 +131,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: Default::default(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),

@@ -218,6 +218,16 @@ class SkillRepository(
         if old_locator != new_locator:
             raise ValueError("Local Skill replacement cannot change git_path")
 
+        return self.reconcile_synced_local_skill(
+            skill_id=skill_id, owner_id=owner_id, bot_id=bot_id,
+            old_locator=old_locator, new_locator=new_locator, description=description,
+        )
+
+    def reconcile_synced_local_skill(
+        self, *, skill_id: str, owner_id: str, bot_id: str,
+        old_locator: str, new_locator: str, description: str,
+    ) -> dict | None:
+        """Bind an existing row to the factory-selected store after file sync."""
         with self._db.transactional_orm_session() as db:
             verify_runtime_binding_for_write(db, bot_id=bot_id, entity_id=owner_id)
             skill = (
@@ -234,6 +244,10 @@ class SkillRepository(
             )
             if skill is None:
                 return None
+            if old_locator != new_locator:
+                if new_locator.rsplit("/", 1)[-1] != skill.name:
+                    raise ValueError("Synced Local Skill must retain its package name")
+                skill.git_path = f"local://{new_locator}"
             skill.description = description
             skill.user_id = _normalize_user_id(owner_id)
             skill.gmt_modified = func.now()

@@ -530,12 +530,14 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             friend_ext: friend_ext.clone(),
             friend_check_in_strategy,
         };
-        let path = self.bot_info_path(bot_id);
         // 普通存储写入保留头像字段 (bot-avatar Task 3): the control-plane
         // attribute rewrite keeps the record's stored avatar unchanged.
+        let previous_profile = self.read_stored_profile(bot_id).await?;
         let stored = super::profile::StoredBotProfile {
             record: persisted,
-            avatar_url: super::profile::stored_avatar_at(&path).await,
+            avatar_url: previous_profile.as_ref().and_then(|stored| stored.avatar_url.clone()),
+            agent_card: previous_profile.as_ref().and_then(|stored| stored.agent_card.clone()),
+            agent_card_revision: previous_profile.as_ref().map_or(0, |stored| stored.agent_card_revision),
         };
         self.write_stored_profile(bot_id, &stored).await?;
 

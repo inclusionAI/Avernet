@@ -214,10 +214,7 @@ impl WorkerProcessor {
             return Ok(true);
         }
         let before = &slot.acquired.envelope.checkpoint;
-        let spec = slot
-            .spec
-            .as_ref()
-            .ok_or_else(|| err("session_spec_missing"))?;
+        let spec = slot.spec.as_ref();
         let now = (self.ports.now)();
         let candidate = if let Some(task) = before
             .tasks
@@ -282,6 +279,7 @@ impl WorkerProcessor {
                 let metadata = self.metadata(slot, spec, &input.tid).await?;
                 let mut base = before.clone();
                 base.tasks.push_back(TaskProgress {
+                    trace_id: input.hop.trace_id,
                     tid: input.tid,
                     phase: TaskPhase::Queued,
                     input: match input.body {

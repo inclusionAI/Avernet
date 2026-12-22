@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::Clock;
 use bcs_dist_connector_store::{DispatchBoardConfig, StoreDispatchQueue};
-use bcs_dist_store::command::{CommandStreams, DID_FIELD};
+use bcs_dist_store::command::{CommandStreams, encode_notification};
 use bcs_dist_store::layout::KeyLayout;
 use bcs_dist_store::version;
 use bcs_service_api::port::repo::distributed::common::{
@@ -389,6 +389,7 @@ pub fn pool() -> PoolId {
 
 pub fn dispatch_spec(did: &Did) -> DispatchSpec {
     DispatchSpec {
+        hop: HopMetadata::new(2000, Some("trace-a".into())),
         schema_version: 1,
         sid: Sid("s0042.7f3a9c".into()),
         tid: Tid("s0042.7f3a9c.b21e".into()),
@@ -397,7 +398,7 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
         attempt: 1,
         agent: AgentId("agent-analyst".into()),
         pool: pool(),
-        downstream_context: None,
+        downstream_context: remote().context_id,
         request: Payload::Inline(serde_json::json!({"parts": [{"text": "compare"}]})),
         deadline: TimestampMillis(NOW + 300_000),
     }
@@ -566,7 +567,7 @@ pub async fn held_members(store: &Recorder) -> Vec<String> {
         .await
         .unwrap()
         .into_iter()
-        .map(|e| e.member)
+        .map(|e| e.member.strip_prefix("0/").unwrap().to_owned())
         .collect()
 }
 
@@ -595,18 +596,21 @@ impl WorkerFixture {
                 holder: None,
                 phase: DispatchPhase::Created,
                 remote: None,
+                direct_message: None,
                 confirmed_input_through: None,
                 cancellation: CancelObservation::NotSent,
                 outcome: None,
             },
         };
+        let mut document = serde_json::to_value(&view).unwrap();
+        document["expires_at_ms"] = serde_json::json!(0);
         let outcome = self
             .store
             .model
             .mutate_json(
                 &key,
                 WriteCondition::Newer(version::CREATE),
-                JsonMutation::Replace(serde_json::to_value(&view).unwrap()),
+                JsonMutation::Replace(document),
                 Expiry::Persistent,
             )
             .await
@@ -677,8 +681,7 @@ impl WorkerFixture {
 
     pub async fn notify_did(&self, did: &Did) -> StreamId {
         let key = layout().command(&pool(), self.streams.partition_of(did)).unwrap();
-        let mut fields = BTreeMap::new();
-        fields.insert(DID_FIELD.to_owned(), did.0.clone().into_bytes());
+        let fields = encode_notification(did, &dispatch_spec(did).hop, "create").unwrap();
         self.store.model.append(&key, AppendId::Auto, &fields).await.unwrap()
     }
 

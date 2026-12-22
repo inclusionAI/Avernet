@@ -28,6 +28,24 @@ from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts i
 TERMINAL = {S.RUN_FAILED, S.ACCEPTANCE_FAILED, S.ACCEPTANCE_SUCCEED}
 
 
+def project_stopped(snapshot: RuntimeSnapshot) -> None:
+    """Expose a durable stop through the existing closed status vocabulary.
+
+    Active aggregate statuses fail immediately for readers. Existing terminal
+    outcomes and all Stage statuses remain factual; a running Stage fails only
+    after provider cancellation is actually confirmed.
+    """
+
+    snapshot.stopped = True
+    if snapshot.collet.status not in TERMINAL:
+        snapshot.collet = replace(snapshot.collet, status=S.RUN_FAILED)
+    current = snapshot.current()
+    if current.status not in TERMINAL:
+        snapshot.rollouts[snapshot.rollouts.index(current)] = replace(
+            current, status=S.RUN_FAILED
+        )
+
+
 def append_rollout(
     snapshot: RuntimeSnapshot,
     identity: Callable[[str], int],

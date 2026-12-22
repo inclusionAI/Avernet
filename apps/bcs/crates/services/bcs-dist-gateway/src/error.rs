@@ -12,6 +12,9 @@ pub(crate) fn read_error(error: StoreError) -> DistGatewayCoreError {
 /// Error of an admission: an unknown outcome names the input to retry.
 pub(crate) fn admit_error(error: StoreError, input_id: &InputId) -> DistGatewayCoreError {
     match error {
+        StoreError::NotApplied { code } if code == "session_not_found" || code == "insufficient_session_lifetime" => {
+            DistGatewayCoreError::NotFound
+        }
         StoreError::OutcomeUnknown { .. } => DistGatewayCoreError::OutcomeUnknown {
             input_id: input_id.clone(),
         },

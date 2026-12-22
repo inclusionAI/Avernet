@@ -64,7 +64,8 @@
 //!    `engine/partitions.rs`: partition ownership and handoff.
 //! 2. `call.rs`: the actor's life (`run`, `drive`, `follow`, `tick`).
 //! 3. `send.rs` (start, resolve an uncertain start, re-attach),
-//!    `control.rs` (replies and cancels), `report.rs` (events to the inbox).
+//!    `control.rs` (replies and cancels), `context.rs` (durable bindings and
+//!    direct Message replay), `report.rs` (events to the inbox).
 //! 4. [`rules`]: the pure decisions (`DistConnectorCoreService`), testable
 //!    without any store or agent.
 //!
@@ -73,10 +74,11 @@
 //!   from `bcs_dist_encoding::connector`).
 //! - [`config`]: settings and ports.
 //!
-//! The per-call actor lives in the private modules `call`, `send`, `control`
+//! The per-call actor lives in the private modules `call`, `send`, `control`, `context`
 //! and `report`; they all add methods to the one `Call` type.
 
 mod call;
+mod context;
 mod control;
 mod report;
 mod send;
@@ -84,7 +86,9 @@ mod send;
 pub mod config;
 pub mod engine;
 pub mod identity;
+pub mod observer;
 pub mod rules;
 
 pub use config::{ConnectorConfig, ConnectorPorts};
 pub use engine::ConnectorEngine;
+pub use observer::{observe_outbound, observe_resolution};

@@ -26,7 +26,7 @@ def assert_file_count_result(response, world):
     assert response.json()["error_code"] == (200 if result["success"] else 502)
 
 
-def seed_effective_file_count(world, *, stale_engine=False):
+def seed_effective_file_count(world, *, stale_engine=False, timeout_seconds=2.0):
     from agentclaw.community.core.repository.protocols.bot import BotRepository
     from agentclaw.community.core.repository.protocols.build_ignore import BuildIgnoreRepositoryProtocol
 
@@ -37,7 +37,7 @@ def seed_effective_file_count(world, *, stale_engine=False):
         operation="add", path="workspace/runs", modifier="ignore_owner",
     )
     data = {"path": ".", "file_count": 4, "skills_local_file_count": 2, "elapsed_ms": 1,
-            "timeout_seconds": 2.0, "complete": True, "timed_out": False}
+            "timeout_seconds": timeout_seconds, "complete": True, "timed_out": False}
     if not stale_engine:
         data.update(count_mode="effective", rule_source="build_ignore", ignore_revision=config.revision,
                     exclude_local_skills=False)

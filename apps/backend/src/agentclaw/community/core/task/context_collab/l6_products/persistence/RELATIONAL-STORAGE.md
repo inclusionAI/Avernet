@@ -165,7 +165,8 @@ and [SQL/DI regression evidence](../../../../../../../../tests/community/reposit
   lock order.
 - Configuration is closed, bounded [YAML](../product_profile_service/profile_config_yaml.py)
   using `product-profile/config@2`. New writes normalize accepted stages into a
-  readable structured YAML list; existing `config@1` rows, where `stages` is a
+  readable structured YAML list, including an optional nonempty bounded
+  `stage_instruction` when configured; existing `config@1` rows, where `stages` is a
   string, remain readable. Profile `config`
   uses `TEXT`; its complete serialized YAML is limited to 65535 UTF-8 bytes on
   writes and reads, with no truncation. The unique scope/name key is
@@ -269,11 +270,13 @@ control/route facts merely because the business graph has been inserted.
    Event (`product-runtime-stop@1`) in the same transaction as its receipt and
    cancellation intents. `ProductBusinessHistory.stopped` and the runtime snapshot
    reconstruct it by exact current-rollout identity and tenant/env, not by
-   scanning feedback text or replacing success/failure status. New interaction
-   UUIDs cannot reopen it; receipt replay remains available and engine advance
-   skips it. Existing shutdown receipts written before this change are not
-   automatically backfilled. Provider cancellation still requires its real
-   terminal observation.
+   scanning feedback text. Active Collet/current Rollout statuses are projected
+   to the existing `RUN_FAILED` enum immediately so status-only readers do not
+   show an active task; existing terminal outcomes are preserved. Stage status
+   remains unchanged until provider cancellation has a real terminal observation.
+   New interaction UUIDs cannot reopen it; receipt replay remains available and
+   engine advance skips it. Existing shutdown receipts written before this change
+   are not automatically backfilled.
 4. Human RE_DO/OPTIMIZE feedback creates a bounded successor rollout with fresh
    business stage IDs, retains the predecessor relationship, points the Collet at
    the successor and dispatches its first ready stage. A new execution key is

@@ -2,11 +2,13 @@
 mod cancel_fence;
 mod capacity;
 mod commit;
+mod context;
 mod decision;
 mod effects;
 mod encoding;
 mod lifecycle;
 mod references;
+mod terminal_output;
 mod transitions;
 
 #[cfg(test)]
@@ -25,6 +27,7 @@ mod drive;
 mod engine;
 mod events;
 mod observations;
+mod timing;
 mod prepare;
 mod replay;
 mod risk;

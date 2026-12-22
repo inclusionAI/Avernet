@@ -47,7 +47,6 @@ provides:
   - "BotCreateDeploymentMode"
   - "PreparedBotCreate"
   - "BotRepository protocol + impl"
-  - "EngineResolver"
   - "DataInitService"
   - "RenderScreenService"
   - "TeclawProvisionService"
@@ -215,6 +214,21 @@ Create-with-manifest freezes `nick_name` in the durable job's `spec` at submissi
 so background completion does not depend on request identity context. Jobs queued
 before this field was introduced remain readable and fall back to their `user_id`.
 This requires no database migration and does not backfill historical Bot rows.
+
+## Identity inheritance
+
+For manifest creation, `identity_bot_id` selects a live source Bot in the
+same entity. Before persisting the manifest, [create_flow.py](create_flow.py)
+uses [identity_source.py](identity_source.py) to validate the source agent
+code and reject declared CLI or Passport-scoped MCP capabilities outside
+the source grant. Local stdio MCPs fall outside this comparison.
+
+The child skips its own Passport application. Completion re-reads the
+source to obtain the inherited agent code and fails if it cannot resolve
+one. The Bot row records the source in nullable `identity_bot_id` and the
+inherited code in `ext`. Ordinary Bots have no source.
+[BotService](services/bot_service.py) skips Passport destruction for a child
+and refuses to delete a source with live children.
 
 ## Ordinary coding restart
 
@@ -496,3 +510,32 @@ All engines honor the same recycle journal and resource-release/admission lock.
 Deletion holds it across lifecycle recheck, grant withdrawal, release, Passport
 destruction and soft deletion. Already admitted recycle vetoes conflicting
 start/stop/delete/restart/activation; no extra lock type or state machine is added.
+
+## Legacy search disclosure
+
+`POST /api/bots/search` permits discovery of other users' basic Bot metadata.
+It returns full configuration only for the authenticated Owner or a persisted
+`admin`/`member` collaboration queried using that same authenticated user's ID.
+A foreign `collaborator_user_id` is rejected with the legacy error envelope
+(`success=false`, `error_code=403`) before searching. `owner_id` remains a search
+filter and never grants access. Unbound roles are removed, and unrelated results
+use the explicit basic-field allowlist, excluding `ext`, publication snapshots
+and template configuration. See the
+[route regression tests](../../../../../tests/community/api/bot_management/test_search_authorization.py).
+
+## Passport refresh lifecycle admission
+
+Historical Bot and binding records can outlive their sandbox. Passport device
+refresh admits only `ACTIVE` / `PENDING` runtime targets, before device transport
+or recovery observation. Personal refresh checks the Bot and its current binding;
+service refresh checks draft Bot/binding independently from online, verify and
+caller bindings. An inactive draft cannot suppress a live published/caller target.
+
+Inactive targets are logged at INFO and omitted from successful bindings. If all
+existing targets are inactive, the public result contains `skipped: true`, a
+`reason` and `bindings: []`. An inactive Bot is skipped before binding lookup, so
+its log records `binding_status=not_checked`. Running-target failures and missing
+or invalid runtime records retain their existing error semantics. Successful
+receipts and personal/draft recovery observations retain their existing shape;
+this admission check does not add recovery observations to published/caller paths.
+See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).

@@ -109,6 +109,7 @@ async fn seed_avatar(repo: &PersistentBotRepo, id: &str, url: &str) {
 /// A complete profile update for the core's existing-only write.
 fn profile_update(name: &str, avatar: AvatarChange) -> ExistingProfileUpdate {
     ExistingProfileUpdate {
+        agent_card: None,
         capabilities: BotCapabilities {
             name: Some(name.to_string()),
             summary: Some("core profile write".to_string()),
@@ -381,3 +382,47 @@ async fn unconfigured_registries_fail_closed_for_the_profile_and_avatar_contract
         Err(ServiceError::InternalError(_)),
     ));
 }
+
+#[tokio::test]
+async fn generated_profile_card_replaces_old_name_and_corrupt_card_without_relaxing_identity() {
+    use bcs_bot_store::a2a::DbA2aBotStore;
+    use bcs_service_api::types::generated_agent_card::AgentCardTemplate;
+    let (db, _, repo, _) = counted_core().await;
+    seed_avatar(&repo, "generated:owner", "https://example.test/avatar").await;
+    let template = AgentCardTemplate::new("https://runtime.example.test/a2a/agents/{bot_id}".into(), "https://example.test/a2a/rpc".into()).unwrap();
+    let old = template.build("generated:owner", "Previous Name", Some("previous")).unwrap();
+    db.execute(DbStatement::with_params(
+        "UPDATE bcs_bots SET name='Previous Name',agent_card=?,agent_card_revision=1,provider_id='provider',provider_bot_ref='reference',connection_mode='gateway',agent_code='immutable-parent' WHERE bot_uuid=?",
+        vec![old.to_string().into(), "generated:owner".into()],
+    )).await.unwrap();
+    // Match production composition: SQL Provider affiliation is read through
+    // its metadata adapter, not the memory-only local affiliation fallback.
+    let repo = Arc::new(PersistentBotRepo::with_sql_flavor(db.clone(), DbSqlFlavor::Sqlite));
+    let core = BotCore::with_repo(repo.clone())
+        .with_bot_provider_repo(Arc::new(bcs_bot_store::DbProviderStore::sqlite(db.clone())))
+        .with_a2a_cards(Arc::new(
+            DbA2aBotStore::sqlite(db.clone(), bcs_config::resolve_env_str()),
+        ));
+    // Ordinary/no-flag profile requests retain the existing Card-name guard.
+    assert!(core.update_profile_existing("generated:owner", profile_update("New Name", AvatarChange::Keep)).await.is_err());
+    for old_card in [old.to_string(), "{broken-card".to_owned()] {
+        db.execute(DbStatement::with_params("UPDATE bcs_bots SET agent_card=? WHERE bot_uuid=?",
+            vec![old_card.into(), "generated:owner".into()])).await.unwrap();
+        let mut update = profile_update("New Name", AvatarChange::Keep);
+        update.capabilities.summary = Some("".into());
+        update.agent_card = Some(template.build("generated:owner", "New Name", Some("")).unwrap());
+        assert_eq!(core.update_profile_existing("generated:owner", update.clone()).await.unwrap(), ProfileWrite::Updated);
+        let rows = db.query(DbStatement::with_params("SELECT name,agent_card,agent_code FROM bcs_bots WHERE bot_uuid=?",
+            vec!["generated:owner".into()])).await.unwrap();
+        assert_eq!(rows[0].get_string("name").unwrap().as_deref(), Some("New Name"));
+        let card: serde_json::Value = serde_json::from_str(&rows[0].get_string("agent_card").unwrap().unwrap()).unwrap();
+        assert_eq!(card["name"], "New Name");
+        assert_eq!(card["description"], "");
+        assert_eq!(rows[0].get_string("agent_code").unwrap().as_deref(), Some("immutable-parent"));
+        update.capabilities.agent_code = Some("changed-parent".into());
+        assert!(core.update_profile_existing("generated:owner", update).await.is_err());
+    }
+}
+
+#[path = "bot_profile/generated_card_identity.rs"]
+mod generated_card_identity;

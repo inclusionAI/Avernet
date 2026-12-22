@@ -276,9 +276,15 @@ async fn bot_authority_upgrade_preserves_legacy_rows_and_extends_runtime() {
         .find(|row| row.get("version") == Some(&DbValue::I64(47)))
         .expect("dist_immutable_objects present");
     assert_eq!(dist_immutable.get("name"), Some(&DbValue::String("dist_immutable_objects".into())));
+    let retirement = history.iter()
+        .find(|row| row.get("version") == Some(&DbValue::I64(48)))
+        .expect("retire_legacy_friendship present");
+    assert_eq!(retirement.get("name"), Some(&DbValue::String("retire_legacy_friendship".into())));
     let tail = history.last().expect("chain tail present");
-    assert_eq!(tail.get("version"), Some(&DbValue::I64(48)));
-    assert_eq!(tail.get("name"), Some(&DbValue::String("retire_legacy_friendship".into())));
+    assert!(history.iter().any(|row| row.get("version") == Some(&DbValue::I64(49))
+        && row.get("name") == Some(&DbValue::String("collaboration_checkpoint_progress_version".into()))));
+    assert_eq!(tail.get("version"), Some(&DbValue::I64(50)));
+    assert_eq!(tail.get("name"), Some(&DbValue::String("chat_dist_sessions".into())));
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("auth_session_version".into()))), "session version migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("group_agent_cards".into()))), "Group Card migration recorded");
     assert!(history.iter().any(|row| row.get("name") == Some(&DbValue::String("bot_avatar".into()))), "avatar migration recorded");

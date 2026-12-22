@@ -288,15 +288,6 @@ impl TaskReaderPort for Script {
     ) -> BoxStream<'static, Result<FollowItem, StoreError>> {
         self.call("TaskReaderPort::follow", (scope, after))
     }
-
-    async fn list(
-        &self,
-        scope: &TaskScope,
-        filter: TaskFilter,
-        page: PageRequest,
-    ) -> Result<Page<TaskView>, StoreError> {
-        self.call("TaskReaderPort::list", (scope, filter, page))
-    }
 }
 
 #[async_trait]
@@ -514,14 +505,6 @@ impl DistGatewayService for Script {
     ) -> Result<AdmissionReceipt, GatewayError> {
         self.call("DistGatewayService::cancel", (caller, request))
     }
-
-    async fn list_tasks(
-        &self,
-        caller: &GatewayCaller,
-        request: ListTasks,
-    ) -> Result<TaskPage, GatewayError> {
-        self.call("DistGatewayService::list_tasks", (caller, request))
-    }
 }
 
 #[async_trait]
@@ -594,13 +577,5 @@ impl DistGatewayCoreService for Script {
         cursor: TaskCursor,
     ) -> BoxStream<'static, Result<CoreFollowItem, DistGatewayCoreError>> {
         self.call("DistGatewayCoreService::follow_task", (scope, cursor))
-    }
-
-    async fn list_tasks(
-        &self,
-        scope: &TaskScope,
-        query: CoreTaskQuery,
-    ) -> Result<CoreTaskPage, DistGatewayCoreError> {
-        self.call("DistGatewayCoreService::list_tasks", (scope, query))
     }
 }

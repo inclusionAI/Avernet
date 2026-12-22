@@ -53,6 +53,10 @@ def completed(record, result):
     record["status"], record["result"] = "SUCCEEDED", deepcopy(result)
 
 
+def failed(record, reason):
+    record["status"], record["error_msg"] = "FAILED", reason
+
+
 def tick(state: RuntimeState):
     limits = state.snapshot["limits"]
     if state.collet["stopped"]:
@@ -62,6 +66,18 @@ def tick(state: RuntimeState):
         for rollout in state.heads():
             if rollout["status"] not in FINAL:
                 rollout["status"] = "FAILED"
+                rollout["error_msg"] = "deadline_exhausted"
+                failed(
+                    state.invocations.setdefault(f"{rollout['id']}:root", {}),
+                    "deadline_exhausted",
+                )
+                state.journal.append(
+                    {
+                        "kind": "rollout_failed",
+                        "rollout_id": rollout["id"],
+                        "reason": "deadline_exhausted",
+                    }
+                )
         for task in state.tasks.values():
             if task["status"] not in FINAL:
                 task["status"] = "CANCELLED"
@@ -104,11 +120,24 @@ def tick(state: RuntimeState):
             "rollout_id": rollout["id"],
             "relay": False,
         }
+        recruitment = state.snapshot.get("task_recruitment", {})
+        if "initial_target_uuid" in recruitment and rollout["id"] == frame["root_id"]:
+            frame["initial_target_uuid"] = recruitment["initial_target_uuid"]
         record = invocation(
             state, f"{rollout['id']}:root", state.snapshot["body"], frame
         )
         evaluate(state, f"{rollout['id']}:root", record)
+        if record["status"] == "FAILED" and rollout["status"] != "FAILED":
+            reason = record.setdefault("error_msg", "execution_failed")
+            state.journal.append(
+                {
+                    "kind": "rollout_failed",
+                    "rollout_id": rollout["id"],
+                    "reason": reason,
+                }
+            )
         rollout["status"] = record["status"]
+        rollout["error_msg"] = record.get("error_msg", "")
     statuses = {r["status"] for r in state.heads()}
     if statuses <= FINAL:
         state.collet["status"] = "SUCCEEDED" if statuses == {"SUCCEEDED"} else "FAILED"
@@ -133,6 +162,7 @@ def evaluate(state, key, record):
     if record["status"] in FINAL:
         return
     record["status"] = "RUNNING"
+    record.pop("error_msg", None)
     EXECUTORS.execute(state, key, record)
 
 
@@ -145,6 +175,11 @@ def composite(state, key, record):
     elif method == "map":
         children = children * len(params["items"])
     results, child_frame, terminal = [], deepcopy(frame), True
+    # Only the original HandOff sequence's leading open receives this grant.
+    # Never copy it into the swarm frame used to build successor proposals.
+    if "initial_target_uuid" in child_frame:
+        if method != "sequence" or not children or children[0]["method"] != "open":
+            raise Invalid("targeted recruitment requires a leading open")
     active = 0
     for index, child in enumerate(children):
         child_key = key + f"/{index}"
@@ -161,9 +196,10 @@ def composite(state, key, record):
                 terminal = False
                 continue
         current = invocation(state, child_key, child, child_frame)
+        child_frame.pop("initial_target_uuid", None)
         evaluate(state, child_key, current)
         if current["status"] == "FAILED":
-            record["status"] = "FAILED"
+            failed(record, current.get("error_msg", "child_execution_failed"))
             return
         if current["status"] != "SUCCEEDED":
             terminal = False
@@ -186,15 +222,15 @@ def recruit(state, key, record):
     if "participants" in record:
         completed(record, [])
     else:
-        enqueue(
-            record,
-            "recruit",
-            {
-                **record["node"]["params"],
-                "objective": record["frame"]["objective"],
-                "namespace": key,
-            },
-        )
+        frame = record["frame"]
+        payload = {
+            **record["node"]["params"],
+            "objective": frame["objective"],
+            "namespace": key,
+        }
+        if "initial_target_uuid" in frame:
+            payload["target_bot"] = frame["initial_target_uuid"]
+        enqueue(record, "recruit", payload)
 
 
 def stage_method(state, key, record):
@@ -248,6 +284,13 @@ def stage_method(state, key, record):
                 "name": params.get("name", node_key)[-256:],
                 "status": "CREATED",
                 "active_task_id": "",
+                "assignee_type": "",
+                "assignee_uuid": "",
+                "session_id": "",
+                "input": "",
+                "acceptances": [],
+                "artifacts": [],
+                "error_msg": "",
             }
             stage["id"] = state.allocate_stage(stage)
             state.stages.append(stage)
@@ -269,7 +312,8 @@ def stage_method(state, key, record):
             }
             new_task(state, stage, spec)
         stages.append(stage)
-    if any(s["status"] == "BLOCKED" for s in stages):
+    if any(s["status"] in {"BLOCKED", "RUN_BLOCKED"} for s in stages):
+        record["status"] = "RUN_BLOCKED"
         return
     tasks = [state.tasks[s["active_task_id"]] for s in stages]
     if all(t["status"] == "SUCCEEDED" for t in tasks):
@@ -286,7 +330,7 @@ def stage_method(state, key, record):
             ],
         )
     elif any(t["status"] == "FAILED" for t in tasks):
-        record["status"] = "FAILED"
+        failed(record, "task_execution_failed")
 
 
 def new_task(state, stage, spec, predecessor=None):
@@ -311,9 +355,35 @@ def new_task(state, stage, spec, predecessor=None):
         "proposal": None,
     }
     state.tasks[identity] = task
-    stage["active_task_id"], stage["status"] = identity, "RUNNING"
+    stage["active_task_id"], stage["input"] = identity, task["spec"]["objective"]
+    stage["status"] = "RUNNING"
+    stage["error_msg"] = ""
+    stage["acceptances"], stage["artifacts"] = [], []
+    # A Stage row records the frozen task coordinator and, for group work, the
+    # already-created shared session. Direct single-Bot session routes are
+    # attached by the worker only after a real provider result returns.
+    stage["assignee_type"], stage["assignee_uuid"] = "bot", task["spec"]["roster"][0]
+    if task["spec"]["group"] is not None:
+        stage["session_id"] = task["spec"]["group"]["session_id"]
     reserve_dispatch(state, stage, task)
     return task
+
+
+def relay_budget(state, spec):
+    if not spec.get("relay") or not spec.get("swarm_key"):
+        return None
+    record = state.invocations.get(spec["swarm_key"])
+    if record is None:
+        raise Invalid("relay stage budget invocation is missing")
+    maximum = record["node"]["params"].get("max_stages")
+    plan_count = len(record.get("plans", []))
+    if (
+        type(maximum) is not int
+        or not 1 <= maximum <= 100
+        or not 1 <= plan_count <= maximum
+    ):
+        raise Invalid("relay stage budget is corrupt")
+    return plan_count, maximum
 
 
 def reserve_dispatch(state, stage, task):
@@ -332,6 +402,10 @@ def reserve_dispatch(state, stage, task):
         if spec["relay"] or v["operation"] != "plan_next"
     ]
     rollout = next(r for r in state.rollouts if r["id"] == stage["rollout_id"])
+    budget = relay_budget(state, spec)
+    if spec["relay"] and budget is None:
+        raise Invalid("relay task requires a resolvable stage budget")
+    relay_stage, max_relay_stages = budget if budget else (None, None)
     payload = TaskHandoffPayload(
         task["task_id"],
         attempt,
@@ -368,7 +442,15 @@ def reserve_dispatch(state, stage, task):
                 "namespace": task["task_id"] + "/" + attempt,
             }
         ),
-        canonical({"allowed_selection": ["single", "open"]}) if spec["relay"] else None,
+        canonical(
+            {
+                "allowed_selection": ["single", "open"],
+                "relay_stage": relay_stage,
+                "max_relay_stages": max_relay_stages,
+            }
+        )
+        if spec["relay"]
+        else None,
     )
     body = payload.to_dict()
     state.dispatches[attempt] = {
@@ -410,7 +492,7 @@ def swarm(state, key, record):
             ]
             if any(v is None or v["status"] != "SUCCEEDED" for v in dependencies):
                 if any(v and v["status"] == "FAILED" for v in dependencies):
-                    record["status"] = "FAILED"
+                    failed(record, "dependency_execution_failed")
                     return
                 pending = True
                 continue
@@ -440,7 +522,7 @@ def swarm(state, key, record):
             )
             evaluate(state, stage_key, child)
             if child["status"] == "FAILED":
-                record["status"] = "FAILED"
+                failed(record, child.get("error_msg", "child_execution_failed"))
                 return
             pending |= child["status"] != "SUCCEEDED"
             results.extend(child["result"])
@@ -454,7 +536,7 @@ def swarm(state, key, record):
         child = invocation(state, plan_key, plan["node"], plan["frame"])
         evaluate(state, plan_key, child)
         if child["status"] == "FAILED":
-            record["status"] = "FAILED"
+            failed(record, child.get("error_msg", "child_execution_failed"))
             return
         if child["status"] != "SUCCEEDED":
             return
@@ -474,8 +556,9 @@ def swarm(state, key, record):
     if record.get("finished"):
         completed(record, results)
         return
-    if len(plans) >= p["max_stages"]:
-        record["status"] = "FAILED"
+    stage_budget_exhausted = len(plans) >= p["max_stages"]
+    if stage_budget_exhausted and planner == "agent":
+        failed(record, "swarm_stage_budget_exhausted")
         return
     if planner == "agent":
         enqueue(
@@ -510,8 +593,14 @@ def swarm(state, key, record):
         if proposal:
             if proposal["kind"] == "finish":
                 record["finished"] = True
+            elif stage_budget_exhausted:
+                failed(record, "relay_stage_budget_exhausted")
+                return
             else:
                 append_plan(record, proposal, key, True, results)
+        elif stage_budget_exhausted:
+            failed(record, "relay_finish_missing_at_stage_limit")
+            return
 
 
 def append_plan(record, proposal, key, relay=False, dependencies=None):

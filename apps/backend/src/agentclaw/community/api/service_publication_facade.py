@@ -31,6 +31,13 @@ class ServicePublicationFacadeProtocol(Protocol):
         owner_id: str,
     ) -> dict[str, Any]: ...
 
+    def retry_failed_devices(
+        self, bot_id: str, publication_id: int, *, actor_id: str,
+        owner_id: str, max_manual_retries: int = 3,
+    ) -> dict[str, Any]:
+        """Authorize the exact publication and reuse its failed-device retry workflow."""
+        ...
+
     def get_publish_progress(
         self,
         bot_id: str,
@@ -68,13 +75,16 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Roll back a SUCCESS publication to the previous formal version.
+        """Roll back a SUCCESS or FAILED (online-gray / post-publish restart failure)
+        publication to the previous formal version.
 
-        ADMIN-gated. Atomically flips current SUCCESS→DRAFT (recording ``ext.rollback``)
-        and previous UPGRADED→SUCCESS (marking ``rollback_restored_from``), then
-        re-deploys the target version's artifact to the live in-place sandbox and
-        enqueues progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback
-        result (rolled_back/target publish ids + deploy status).
+        ADMIN-gated. Atomically flips current→DRAFT (recording ``ext.rollback``)
+        and restores the previous version — displaced predecessor
+        UPGRADED→SUCCESS (marking ``rollback_restored_from``: 成功/重启失败回滚)
+        or asymmetric no-op (previous kept SUCCESS: 灰度失败回滚) — then re-deploys
+        the target version's artifact to the live in-place sandbox and enqueues
+        progress poll to drive ONLINE_PUB→SUCCESS. Returns the rollback result
+        (rolled_back/target publish ids + deploy status).
         """
         ...
 
@@ -132,6 +142,17 @@ class ServicePublicationFacadeProtocol(Protocol):
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]: ...
+
+    async def scale_service_bot(
+        self,
+        bot_id: str,
+        count: int,
+        *,
+        actor_id: str,
+        entity_id: str,
+    ) -> dict[str, Any]:
+        """Scale a live online service Bot after fail-closed allowlist/CPU checks."""
+        ...
 
     def reset_failed_to_draft(
         self, bot_id: str, version: int, *, actor_id: str, entity_id: str

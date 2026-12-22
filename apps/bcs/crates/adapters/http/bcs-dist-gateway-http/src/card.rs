@@ -1,16 +1,26 @@
 //! The agent card of a target served by this Gateway.
 
-use crate::{AppState, GatewayHttpConfig};
+use crate::{AppState, GatewayEvent, GatewayHttpConfig, GatewayMethod, GatewayObserver};
 use a2a::{AgentCapabilities, AgentCard, AgentInterface};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Extension, Path, State};
 
-pub(crate) async fn handle(State(state): State<AppState>, Path(target): Path<String>) -> Json<AgentCard> {
+pub(crate) async fn handle(
+    State(state): State<AppState>,
+    Path(target): Path<String>,
+    observer: Option<Extension<GatewayObserver>>,
+) -> Json<AgentCard> {
+    if let Some(Extension(observer)) = observer {
+        observer.emit(GatewayEvent::Method(GatewayMethod::AgentCard));
+        if state.direct {
+            observer.emit(GatewayEvent::Agent(&target));
+        }
+    }
     Json(card(&state.config, state.direct, target))
 }
 
-/// The card is static: it needs neither the Gateway service nor a Cell.
-pub(crate) fn card(config: &GatewayHttpConfig, direct: bool, target: String) -> AgentCard {
+/// The non-Cell router builds its static card without calling the Gateway service.
+fn card(config: &GatewayHttpConfig, direct: bool, target: String) -> AgentCard {
     let base = config.public_url.trim_end_matches('/');
     let (url, description) = if direct {
         (format!("{base}/a2a/agents/{target}"), format!("Direct agent {target}"))

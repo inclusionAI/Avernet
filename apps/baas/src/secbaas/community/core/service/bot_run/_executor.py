@@ -39,6 +39,7 @@ from secbaas.community.core.repository.bot_run_queue import BotRunQueueRecord
 from secbaas.community.logger import get_logger
 from secbaas.community.spi.eval_env import EvalSessionLog
 
+from . import _run_outcome as run_outcome
 from ._binding_resolver import BotBindingResolver
 from ._bot_run_utils import (
     CALLER_SANDBOX_META_KEY,
@@ -48,11 +49,11 @@ from ._bot_run_utils import (
     resolve_bot_id,
 )
 from ._bot_service_selector import BotServiceSelector
+from ._chat_errors import exception_ws_error_code
 from ._internal_protocols import (
     RequestExecutor,
     SessionLockService,
 )
-from ._run_outcome import StreamRunOutcomeTracker, record_run_failure
 
 if TYPE_CHECKING:
     from secbaas.community.core.repository.bot_run_queue_chunk import (
@@ -313,11 +314,7 @@ class BotRunRequestExecutor:
         )
         request_type = metadata.get("request_type", "chat")
         stream = metadata.get("stream", "false") == "true"
-        timeout_sec = (
-            metadata.get("timeout")
-            if metadata.get("timeout")
-            else queue_meta.get("timeout")
-        )
+        timeout_sec = metadata.get("timeout") or queue_meta.get("timeout")
         chat_metadata = build_chat_metadata(
             metadata, run.run_id, self._eval_session_log
         )
@@ -343,7 +340,9 @@ class BotRunRequestExecutor:
             return
 
         # 客户端可见性：进入执行即置 baas_bot_run RUNNING（低频，仅一次）。
-        self._repo.update_status(run.run_id, "RUNNING")
+        if not self._repo.mark_running(run.run_id):
+            # An abort/terminal result may have won during binding resolution.
+            return
 
         bot_service = self._bot_service_selector.select(binding_info)
         resolved_bot_id = resolve_bot_id(run.bot_id, binding_info)
@@ -424,8 +423,17 @@ class BotRunRequestExecutor:
         except TimeoutError:
             self._repo.update_timeout(run.run_id, "Task execution timeout")
         except Exception as e:
-            logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
-            record_run_failure(self._repo, run.run_id, e)
+            # 调用方主动中止是预期结果：record_run_failure 仍会落 ABORTED 终态，
+            # 仅把日志从失败降为正常流转，避免把预期中止误报成运行失败。
+            if exception_ws_error_code(e) == "BOT_RUN_ABORTED":
+                logger.info(
+                    "[BotRunExecutor] run aborted by caller run_id=%s: %s",
+                    run.run_id,
+                    e,
+                )
+            else:
+                logger.exception("[BotRunExecutor] failed run_id=%s: %s", run.run_id, e)
+            run_outcome.record_run_failure(self._repo, run.run_id, e)
 
     def _update_error(self, run_id: str, error: str, error_code: str | None) -> None:
         if error_code is None:
@@ -602,7 +610,7 @@ class BotRunRequestExecutor:
                 cache_key, f"{seq}:{stream_chunk.type}", ttl_seconds=120
             )
 
-        tracker = StreamRunOutcomeTracker()
+        tracker = run_outcome.StreamRunOutcomeTracker()
         last_flush_ts = time.monotonic()
 
         def _handle_chunk(chunk: StreamChunk) -> None:
@@ -661,17 +669,15 @@ class BotRunRequestExecutor:
                 ):
                     _flush_buffers()
                     last_flush_ts = time.monotonic()
-        except Exception:
+        except Exception as e:
             _flush_buffers()
-            seq += 1
-            self._chunk_repository.insert_chunk(
-                run_id=run.run_id,
-                seq=seq,
-                chunk_type="error",
-                content="stream execution failed",
+            run_outcome.persist_stream_exception(
+                self._repo,
+                run.run_id,
+                e,
+                _write_chunk,
+                update_error_fn=self._update_error,
             )
-            self._cache_plugin.set(cache_key, f"{seq}:error", ttl_seconds=120)
-            self._repo.update_error(run.run_id, "stream execution failed")
             return
         finally:
             if not next_task.done():

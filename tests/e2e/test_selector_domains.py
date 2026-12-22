@@ -1,5 +1,6 @@
 """Real source ownership regressions for ready Backend Simulator suites."""
 
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -206,6 +207,7 @@ def test_p3bc_source_ownership(source, domain):
     [
         ("/api/cron/{task_id}", "routines"),
         ("/api/channels/{channel_id}", "channels"),
+        ("/openapi/v1/bots/{bot_id}/channels/bcn-bindings/{binding_id}", "channels"),
         ("/api/approvals/mode/get", "approvals"),
         ("/api/harness/diagnose/{scan_id}", "harness"),
         ("/api/desktop/bots/{bot_id}", "desktop"),
@@ -221,3 +223,66 @@ def test_p3bc_route_ownership(route, domain):
     from avernet_e2e.domain_registry import legacy_domain
 
     assert legacy_domain(route) == domain
+
+
+@pytest.mark.parametrize(
+    ("source", "suite"),
+    [
+        (
+            "adapters/http/skill_center/skills_asset_routes.py",
+            "backend-capability-golden",
+        ),
+        ("adapters/http/skill_center/skillsets.py", "backend-capability-golden"),
+        (
+            "adapters/http/skill_center/skills_asset_routes.py",
+            "backend-skill-ownership-golden",
+        ),
+        ("adapters/http/skill_center/skillsets.py", "backend-skill-ownership-golden"),
+        ("adapters/http/openapi_v1/bots/cli_tools.py", "backend-capability-golden"),
+        (
+            "adapters/http/openapi_v1/engine_runtime/sessions/router.py",
+            "backend-conversation-golden",
+        ),
+        (
+            "adapters/http/openapi_v1/bots/engine_config.py",
+            "backend-conversation-golden",
+        ),
+    ],
+)
+def test_golden_suites_selected_for_affected_domains(source, suite):
+    assert (ROOT / COMMUNITY / source).is_file()
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[COMMUNITY + source])
+    assert suite in selection["selected_suites"]
+    assert not selection["unknown_mapping_paths"]
+
+
+def test_manifest_golden_selection_tracks_readiness(monkeypatch):
+    target = "BACKEND-GOLDEN-MANIFEST-001"
+    cases = scan_cases(ROOT)
+    manifest = next(case for case in cases if case.id == target)
+    assert manifest.state == "ready"
+    paths = [COMMUNITY + "adapters/http/openapi_v1/bots/config_manifest.py"]
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=paths)
+    assert "backend-manifest-golden" in selection["selected_suites"]
+    assert target in selection["selected_cases"]
+    assert manifest.pytest_arg in selection["pytest_args"]
+    assert not selection["unknown_mapping_paths"]
+
+    draft = [
+        replace(case, state="draft") if case.id == target else case for case in cases
+    ]
+    monkeypatch.setattr("avernet_e2e.selector.scan_cases", lambda root: draft)
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=paths)
+    # Domain ownership persists, but a draft must never be scheduled.
+    assert "backend-manifest-golden" in selection["selected_suites"]
+    assert manifest.pytest_arg not in selection["pytest_args"]
+    assert target not in selection["selected_cases"]
+    assert not selection["unknown_mapping_paths"]
+
+
+def test_bcn_identity_check_runs_in_full_service_api_suite():
+    path = COMMUNITY + "adapters/http/openapi_v1/channels/bcn_router.py"
+    selection = select_cases(ROOT, base_ref="origin/dev", paths=[path])
+    assert "backend-bcn-channel-bindings" in selection["selected_suites"]
+    assert "BACKEND-BCN-001" in selection["ready_service_api_cases"]
+    assert "BACKEND-BCN-001" not in selection["selected_cases"]

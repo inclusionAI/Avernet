@@ -12,7 +12,7 @@ import { canReadSpaceRecord, registrationSpace, spaceColumns } from "../services
 import type { SkillAssetRepository, SkillBotMetadataRow } from "../repositories/skill-asset-repository.js";
 import { skillEventTestBench } from "../repositories/skill-audit.js";
 import { type ObjectStore } from "../services/object-storage/oss-object-store.js";
-import { editSkillPackage, parseSkillPackage, skillPackageDiff, skillPackagesEquivalent, skillPackageView } from "../services/evolve/skill-package-view.js";
+import { editSkillPackage, parseSkillPackage, skillPackageDiff, skillPackageView } from "../services/evolve/skill-package-view.js";
 
 const versionUpload = multer({
   storage: multer.memoryStorage(),
@@ -324,12 +324,14 @@ export function createSkillAssetsRouter(input: SkillAssetsRouterInput): Router {
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : "Skill 编辑内容不合法" }); return;
     }
-    if (await skillPackagesEquivalent(baseline.content, candidate)) {
+    // Compare full snapshots here so retries can reach their original reservation.
+    const candidateDigest = await skillPackageContentDigest(candidate);
+    if (await skillPackageContentDigest(baseline.content) === candidateDigest) {
       res.status(400).json({ error: "Skill 内容没有变化" }); return;
     }
     const operationId = createHash("sha256").update(JSON.stringify([
       asset.asset_id, requestIdentity.userId, baseVersionId, creationKind,
-      sourceVersion.version_id, await skillPackageContentDigest(candidate),
+      sourceVersion.version_id, candidateDigest,
     ])).digest("hex");
     const versionId = `SKVER-${operationId.slice(0, 32).toUpperCase()}`;
     const existingVersion = await input.repo.findVersion(asset.asset_id, versionId);

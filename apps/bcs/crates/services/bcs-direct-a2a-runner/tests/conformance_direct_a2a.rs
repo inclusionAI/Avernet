@@ -14,6 +14,9 @@ fn spec() -> SessionSpec {
     let agent = AgentId("bot".into());
     let config = json!({"agent": agent});
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("session".into()),
         shard: ShardId(0),
@@ -54,11 +57,11 @@ fn event(kind: AgentEventKind, value: Value) -> RunnerInput {
     }
 }
 
-fn chunk(value: &str, append: bool) -> RunnerInput {
+fn chunk(value: &str, append: bool, last: bool) -> RunnerInput {
     event(
         AgentEventKind::Delta,
         json!({
-            "artifact":{"artifactId":"a", "parts":[{"text": value}]}, "append": append,
+            "artifact":{"artifactId":"a", "parts":[{"text": value}]}, "append": append, "last_chunk": last,
         }),
     )
 }
@@ -81,7 +84,7 @@ impl Task {
             )
             .unwrap();
         let state = DirectA2aRunner
-            .init_task(&spec, &config, &tid(), 2, TimestampMillis(100))
+            .init_task(&spec, &config, &tid(), &Default::default(), TimestampMillis(100))
             .await
             .unwrap();
         Self { spec, config, state }
@@ -93,7 +96,7 @@ impl Task {
                 &self.spec,
                 &self.config,
                 &tid(),
-                2,
+                &Default::default(),
                 &self.state,
                 &[input],
                 TimestampMillis(100),
@@ -115,7 +118,7 @@ impl Task {
         assert_eq!(call.agent, self.config.agent);
         assert_eq!(call.source.0, "agent");
         assert_eq!(call.did.0, "task.agent.1");
-        assert_eq!(call.downstream_context.as_deref(), Some("session:2"));
+        assert_eq!(call.downstream_context, None);
         assert_eq!(call.request, payload);
         assert_eq!(call.deadline, TimestampMillis(850));
         assert_eq!(d.next_deadlines.len(), 1);
@@ -136,15 +139,59 @@ fn upsert(text: &str) -> ArtifactUpdate {
 }
 
 #[tokio::test]
+async fn malformed_chunk_flags_are_rejected_before_show() {
+    let mut task = Task::new().await;
+    task.start().await;
+    for mut payload in [json!({"append":false}), json!({"last_chunk":false}),
+        json!({"append":"true","last_chunk":true}), json!({"append":false,"last_chunk":null})] {
+        payload["artifact"] = json!({"artifactId":"a", "parts":[{"text":"hello"}]});
+        let result = DirectA2aRunner.reduce_task(
+            &task.spec, &task.config, &tid(), &Default::default(), &task.state,
+            &[event(AgentEventKind::Delta, payload)], TimestampMillis(100),
+        ).await;
+        assert!(matches!(result, Err(RunnerError::InvalidWorkflow { .. })));
+    }
+}
+
+#[tokio::test]
+async fn sealed_artifacts_only_accept_one_complete_replacement_per_reattachment() {
+    let mut task = Task::new().await;
+    task.start().await;
+    task.reduce(chunk("hello", false, true)).await;
+    for snapshot in [false, true] {
+        if snapshot {
+            task.reduce(event(AgentEventKind::Snapshot, json!({"task":{"artifacts":[]}}))).await;
+        }
+        for (append, last) in [(true, true), (true, false), (false, false), (false, true)] {
+            let result = DirectA2aRunner.reduce_task(
+                &task.spec, &task.config, &tid(), &Default::default(), &task.state,
+                &[chunk("hello", append, last)], TimestampMillis(100),
+            ).await;
+            if snapshot && !append && last {
+                assert_show(&result.unwrap().actions[0], upsert("hello"));
+            } else {
+                assert!(matches!(result, Err(RunnerError::InvalidWorkflow { code }) if code == "delta_after_completion"));
+            }
+        }
+    }
+    task.reduce(chunk("hello", false, true)).await;
+    let repeated = DirectA2aRunner.reduce_task(
+        &task.spec, &task.config, &tid(), &Default::default(), &task.state,
+        &[chunk("hello", false, true)], TimestampMillis(100),
+    ).await;
+    assert!(matches!(repeated, Err(RunnerError::InvalidWorkflow { code }) if code == "delta_after_completion"));
+}
+
+#[tokio::test]
 async fn delta_snapshot_and_authoritative_final_share_one_output() {
     let mut task = Task::new().await;
     let deadline = task.start().await;
-    let first = task.reduce(chunk("hello", true)).await;
+    let first = task.reduce(chunk("hello", true, false)).await;
     assert_show(&first.actions[0], ArtifactUpdate::AppendText { delta: Payload::Inline(json!("hello")) });
     assert_eq!(first.next_deadlines, vec![deadline]);
-    let d = task.reduce(chunk("!", true)).await;
+    let d = task.reduce(chunk("!", true, false)).await;
     assert_show(&d.actions[0], ArtifactUpdate::AppendText { delta: Payload::Inline(json!("!")) });
-    let d = task.reduce(chunk("replacement", false)).await;
+    let d = task.reduce(chunk("replacement", false, false)).await;
     assert_show(&d.actions[0], upsert("replacement"));
     let d = task
         .reduce(event(
@@ -180,7 +227,7 @@ async fn status_only_and_message_final_preserve_stream() {
     ] {
         let mut task = Task::new().await;
         task.start().await;
-        task.reduce(chunk("partial", false)).await;
+        task.reduce(chunk("partial", false, true)).await;
         let d = task.reduce(event(AgentEventKind::Final, value)).await;
         if let Some(text) = output {
             assert_show(&d.actions[0], upsert(text));
@@ -207,12 +254,13 @@ async fn mixed_parts_survive_stream_projection_and_snapshot() {
         let mut expected = vec![];
         for part in parts {
             let decision = task.reduce(event(AgentEventKind::Delta, json!({
-                "artifact":{"artifactId":"a", "parts":[part.clone()]}, "append":true
+                "artifact":{"artifactId":"a", "parts":[part.clone()]}, "append":true, "last_chunk":expected.len() == 2
             }))).await;
             for action in decision.actions {
-                let ActionIntent::Show { source, artifact_id, class, update, .. } = action else { panic!() };
-                let change = ArtifactChange { source, artifact_id, class, update };
+                let ActionIntent::Show { source, artifact_id, class, completion, update, .. } = action else { panic!() };
+                let change = ArtifactChange { source, artifact_id, class, completion, update };
                 let wire = bcs_dist_a2a_output::A2aOutputAdapter.artifact(&change).unwrap();
+                assert_eq!(wire["last_chunk"], expected.len() == 2);
                 assert_eq!(wire["artifact"]["parts"], json!([part]));
                 display = OutputProjectionService.fold_committed(&display, &[change], &PHASE_ONE_OUTPUT_LIMITS).unwrap();
             }
@@ -323,6 +371,56 @@ async fn thinking_is_ephemeral_and_tools_have_their_own_output_class() {
 }
 
 #[tokio::test]
+async fn restored_tools_ignore_equal_phases_and_reject_conflicts() {
+    async fn rejected(task: &Task, input: RunnerInput, expected: &str) {
+        let decision = DirectA2aRunner.reduce_task(
+            &task.spec, &task.config, &tid(), &Default::default(), &task.state, &[input], TimestampMillis(100),
+        ).await;
+        assert!(matches!(decision, Err(RunnerError::InvalidWorkflow { code }) if code == expected));
+    }
+
+    let mut task = Task::new().await;
+    task.start().await;
+    let start = json!({"toolCallId":"lookup","phase":"start","name":"search","args":{"query":"a"}});
+    let result = json!({"toolCallId":"lookup","phase":"result","name":"search","isError":false});
+    let tool = |record: &Value| event(AgentEventKind::Tool, json!({"tool":record}));
+    task.reduce(tool(&start)).await;
+    assert!(task.reduce(tool(&start)).await.actions.is_empty());
+    let mut renamed = result.clone();
+    renamed["name"] = json!("another-tool");
+    let mut changed_start = start.clone();
+    changed_start["args"]["query"] = json!("b");
+    let mut changed_result = result.clone();
+    changed_result["isError"] = json!(true);
+    rejected(&task, tool(&renamed), "tool_name_changed").await;
+    rejected(&task, tool(&changed_start), "conflicting_tool_record").await;
+    assert_eq!(task.reduce(tool(&result)).await.actions.len(), 1);
+    assert!(task.reduce(tool(&start)).await.actions.is_empty());
+    assert!(task.reduce(tool(&result)).await.actions.is_empty());
+    rejected(&task, tool(&changed_result), "conflicting_tool_record").await;
+
+    let mut restored = Task::new().await;
+    restored.start().await;
+    assert_eq!(restored.reduce(tool(&result)).await.actions.len(), 1);
+    rejected(&restored, tool(&start), "tool_start_after_result").await;
+}
+
+#[tokio::test]
+async fn tool_replay_evidence_fits_the_checkpoint_at_capacity() {
+    let mut task = Task::new().await;
+    task.start().await;
+    let limits = PHASE_ONE_OUTPUT_LIMITS;
+    for index in 0..limits.max_artifacts {
+        for phase in ["start", "result"] {
+            let tool = json!({"toolCallId":index.to_string(),"name":"search","phase":phase});
+            task.reduce(event(AgentEventKind::Tool, json!({"tool":tool}))).await;
+        }
+    }
+    let checkpoint = serde_json::to_vec(&json!({"format_version":1,"value":task.state})).unwrap();
+    assert!(checkpoint.len() <= limits.max_runner_state_bytes as usize);
+}
+
+#[tokio::test]
 async fn tool_units_share_the_artifact_limit_without_silent_truncation() {
     use bcs_dist_projection::OutputProjectionService;
     use bcs_service_api::core::dist_projection::*;
@@ -335,13 +433,13 @@ async fn tool_units_share_the_artifact_limit_without_silent_truncation() {
     // Worker persistence and final restore need only one tool in direct_a2a_chain.
     for index in 0..=limits.max_artifacts {
         let decision = if index == 0 {
-            task.reduce(chunk("keep", false)).await
+            task.reduce(chunk("keep", false, true)).await
         } else {
             task.reduce(event(AgentEventKind::Tool,
-                json!({"tool":{"toolCallId":index.to_string(),"phase":"end"}}))).await
+                json!({"tool":{"toolCallId":index.to_string(),"phase":"result"}}))).await
         };
-        let [ActionIntent::Show { source, artifact_id, class, update, .. }] = decision.actions.as_slice() else { panic!() };
-        let change = ArtifactChange { source: source.clone(), artifact_id: artifact_id.clone(), class: *class, update: update.clone() };
+        let [ActionIntent::Show { source, artifact_id, class, completion, update, .. }] = decision.actions.as_slice() else { panic!() };
+        let change = ArtifactChange { source: source.clone(), artifact_id: artifact_id.clone(), class: *class, completion: *completion, update: update.clone() };
         let result = OutputProjectionService.project_candidate(&display, usage, &[change], &limits);
         if index == limits.max_artifacts {
             assert_eq!(result, Err(ProjectionError::OutputQuotaExceeded { budget: OutputBudget::Artifacts }));
@@ -372,6 +470,34 @@ fn config_requires_the_selected_agent_to_be_authorized() {
             .is_err()
     );
     assert!(runner.parse_and_validate_config(&json!({"agent":"bot"}), &[], &spec.limits).is_err());
+}
+
+#[tokio::test]
+async fn start_uses_only_the_target_agents_assignment_or_frozen_caller_id() {
+    let mut task = Task::new().await;
+    let mut bindings = std::collections::BTreeMap::from([(AgentId("other".into()), "unrelated".into())]);
+    let start = RunnerInput::Start {
+        tid: tid(), deadline: TimestampMillis(850), payload: Payload::Inline(json!("hello")),
+    };
+    for (mode, caller, expected) in [
+        (ContextMode::DownstreamAssigned, None, None),
+        (ContextMode::DownstreamAssigned, None, Some("remote-a")),
+        (ContextMode::CallerProvided, Some("caller/既有-id"), Some("caller/既有-id")),
+    ] {
+        task.spec.context_mode = mode;
+        task.spec.external_context_id = caller.map(str::to_owned);
+        let decision = DirectA2aRunner.reduce_task(
+            &task.spec, &task.config, &tid(), &bindings, &task.state,
+            std::slice::from_ref(&start), TimestampMillis(100),
+        ).await.unwrap();
+        let [ActionIntent::StartDispatch(call)] = &decision.actions[..] else { panic!() };
+        assert_eq!(call.downstream_context.as_deref(), expected);
+        bindings.insert(task.config.agent.clone(), "remote-a".into());
+    }
+    task.spec.external_context_id = None;
+    assert!(DirectA2aRunner.reduce_task(
+        &task.spec, &task.config, &tid(), &bindings, &task.state, &[start], TimestampMillis(100),
+    ).await.is_err());
 }
 
 #[tokio::test]
@@ -411,7 +537,7 @@ async fn a_working_snapshot_closes_an_out_of_band_question() {
 async fn multiple_text_parts_keep_their_boundaries() {
     let parts = json!([{"text":"first"},{"text":"second"}]);
     for (kind, payload) in [
-        (AgentEventKind::Delta, json!({"artifact":{"artifactId":"a","parts":parts},"append":false})),
+        (AgentEventKind::Delta, json!({"artifact":{"artifactId":"a","parts":parts},"append":false,"last_chunk":true})),
         (AgentEventKind::Snapshot, json!({"task":{"artifacts":[{"artifactId":"a","parts":parts}]}})),
         (AgentEventKind::Final, json!({"state":"completed","message":{"parts":parts}})),
     ] {
@@ -440,12 +566,12 @@ async fn format_switches_stay_consistent_with_projection_after_restore() {
     ].into_iter().enumerate() {
         let artifact = json!({"artifactId":"a","parts":parts});
         let (kind, payload) = if snapshot { (AgentEventKind::Snapshot, json!({"task":{"artifacts":[artifact]}})) }
-            else { (AgentEventKind::Delta, json!({"artifact":artifact,"append":append})) };
+            else { (AgentEventKind::Delta, json!({"artifact":artifact,"append":append,"last_chunk":index == 6})) };
         let decision = task.reduce(event(kind, payload)).await;
         for action in decision.actions {
-            let ActionIntent::Show { source, artifact_id, class, update, .. } = action else { panic!() };
+            let ActionIntent::Show { source, artifact_id, class, completion, update, .. } = action else { panic!() };
             display = OutputProjectionService.fold_committed(&display,
-                &[ArtifactChange { source, artifact_id, class, update }], &PHASE_ONE_OUTPUT_LIMITS).unwrap();
+                &[ArtifactChange { source, artifact_id, class, completion, update }], &PHASE_ONE_OUTPUT_LIMITS).unwrap();
         }
         let expected = if (3..=4).contains(&index) || index == 0 { DisplayContentFormat::Json }
             else { DisplayContentFormat::Parts };

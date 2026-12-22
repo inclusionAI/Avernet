@@ -5,6 +5,13 @@ use crate::types::bot_authority::{AuthorityMutation, BotOwnershipView};
 use crate::types::bot_profile::{AvatarChange, BotAvatarMap, ExistingProfileUpdate, ProfileWrite};
 use bcs_domain::Group;
 
+pub type AgentCardSelector = dyn Fn(&[&str]) -> Option<usize> + Send + Sync;
+
+pub struct ConnectorA2aPolicy {
+    pub auth_mode: bcs_domain::a2a::ConnectorAuthMode,
+    pub select_interface: std::sync::Arc<AgentCardSelector>,
+}
+
 pub use bcs_domain::registry::deserialize_skills;
 pub use bcs_domain::{
     AgentCredentials, BindingChannel, BindingChannels, BotCapabilities, BotConnectParams,
@@ -349,10 +356,28 @@ pub trait BotRegistryCoreService: Send + Sync {
         })
     }
 
-    /// Cancellation-only target resolution. May use a previously validated A2A
-    /// Card after refresh failure, but must retain current affiliation, enabled
-    /// Provider/binding/downlink and credential checks. It does not authorize a
-    /// send or infer remote task identity; the adapter cancels a frozen Run.
+    async fn has_enabled_provider_binding(&self, bot_id: &str) -> ServiceResult<bool> {
+        Ok(self.resolve_delivery_target(bot_id).await?.is_gateway())
+    }
+
+    async fn resolve_connector_target(
+        &self, _bot_id: &str, _policy: &ConnectorA2aPolicy,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        Err(ServiceError::InternalError("connector A2A routing unavailable".into()))
+    }
+
+    async fn resolve_chat_target(
+        &self, bot_id: &str, route: &bcs_domain::a2a::ChatRoute, _run_id: &str,
+    ) -> ServiceResult<BotDeliveryTarget> {
+        let target = self.resolve_delivery_target(bot_id).await?;
+        if matches!(route, bcs_domain::a2a::ChatRoute::Legacy) && !matches!(target, BotDeliveryTarget::A2a { .. }) {
+            return Ok(target);
+        }
+        Err(ServiceError::InternalError("chat route unavailable".into()))
+    }
+
+    /// Resolve WebSocket or Provider webhook cancellation. Chat gateway
+    /// cancellation uses the frozen route attached to the original Run.
     async fn resolve_abort_target(&self,bot_id:&str)->ServiceResult<BotDeliveryTarget> {
         self.resolve_delivery_target(bot_id).await
     }

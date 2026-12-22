@@ -34,7 +34,14 @@ pub struct WorkerConfig {
     pub identity: HrwIdentity,
     pub page_size: u32,
     pub max_acquires_per_tick: usize,
+    /// Shards whose ownership one tick visits. A tick that finds shards to
+    /// claim continues past this count, at most once over `shards` and for at
+    /// most one `check_interval`.
     pub max_shards_per_tick: usize,
+    /// Owner reads and claims of an ownership scan that may be in flight at
+    /// once (1 through 64). They use the coordination store's connection pool
+    /// together with heartbeat and recovery: keep this well below its size.
+    pub ownership_concurrency: usize,
     pub max_member_pages: usize,
     pub max_active_sessions: usize,
     pub max_inflight_handoffs: usize,
@@ -56,6 +63,7 @@ impl Default for WorkerConfig {
             page_size: 128,
             max_acquires_per_tick: 32,
             max_shards_per_tick: 32,
+            ownership_concurrency: 16,
             max_member_pages: 32,
             max_active_sessions: 128,
             max_inflight_handoffs: 32,
@@ -78,6 +86,8 @@ impl WorkerConfig {
             || self.page_size > 10_000
             || self.max_acquires_per_tick == 0
             || self.max_shards_per_tick == 0
+            || self.ownership_concurrency == 0
+            || self.ownership_concurrency > 64
             || self.max_member_pages == 0
             || self.max_active_sessions == 0
             || self.max_inflight_handoffs == 0

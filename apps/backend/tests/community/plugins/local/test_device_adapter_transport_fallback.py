@@ -440,6 +440,47 @@ async def test_proxy_timeout_raises_timeout_error(monkeypatch: MonkeyPatch):
 
 
 @pytest.mark.asyncio
+async def test_proxy_504_raises_timeout_error(monkeypatch: MonkeyPatch):
+    """An HTTP 504 from the adapter raises DeviceAdapterTimeoutError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(504, json={"detail": "gateway timeout"})
+
+    _patch_httpx_async_client(monkeypatch, handler)
+    transport = InMemoryDeviceAdapterTransport(
+        default_adapter_url="http://127.0.0.1:20003"
+    )
+    with pytest.raises(DeviceAdapterTimeoutError, match="HTTP 504") as exc_info:
+        await transport._proxy(
+            "http://127.0.0.1:20003", {}, "GET",
+            "/api/cron/t1/runs", None, None, None,
+        )
+    assert isinstance(exc_info.value, TimeoutError)
+
+
+@pytest.mark.asyncio
+async def test_proxy_multipart_504_raises_timeout_error(monkeypatch: MonkeyPatch):
+    """An HTTP 504 on multipart proxy also raises DeviceAdapterTimeoutError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(504, json={"detail": "gateway timeout"})
+
+    _patch_httpx_async_client(monkeypatch, handler)
+    transport = InMemoryDeviceAdapterTransport(
+        default_adapter_url="http://127.0.0.1:20003"
+    )
+    with pytest.raises(DeviceAdapterTimeoutError, match="HTTP 504") as exc_info:
+        await transport._proxy_multipart(
+            "http://127.0.0.1:20003",
+            {},
+            "/api/skills/local/apply",
+            files={"file": ("pkg.zip", b"zip", "application/zip")},
+            data={"skill_name": "demo"},
+        )
+    assert isinstance(exc_info.value, TimeoutError)
+
+
+@pytest.mark.asyncio
 async def test_proxy_204_returns_wrapped_envelope(monkeypatch: MonkeyPatch):
     """A 204 (no content) returns a wrapped envelope dict — the JSON
     decode cannot crash on an empty body."""

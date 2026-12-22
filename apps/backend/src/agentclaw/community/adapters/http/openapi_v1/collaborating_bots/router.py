@@ -18,7 +18,10 @@ from agentclaw.community.adapters.http.openapi_v1.principal import (
     UserIdDep,
 )
 from agentclaw.community.adapters.http.openapi_v1.responses import envelope_errors, page
-from agentclaw.community.api.collaborator_service import CollaboratorServiceProtocol
+from agentclaw.community.api.collaborator_service import (
+    CollaboratorServiceProtocol,
+    PermissionLevel,
+)
 from agentclaw.community.core.bot_collaborator.models import CollaboratorRecord
 from agentclaw.community.core.bot_inventory.errors import BotInventoryPermissionError
 from agentclaw.community.core.bot_inventory.protocols import (
@@ -123,11 +126,16 @@ async def list_collaborating_bots(
         BusinessSpaceContextProtocol
     ),
 ) -> Envelope[Page[CollaboratingBot]]:
-    """List live Bots for which the acting user has a collaborator record.
+    """List live Bots for which the acting user has a *valid* collaborator record.
 
     Owners are deliberately absent: this collection represents collaboration,
     not every Bot the user can operate. Application callers see only exact
     Bot/owner pairs delegated to that application.
+
+    A collaborator row whose standing has lapsed — the user is no longer a
+    member of the Bot's Team Space — is dropped before pagination, the same
+    recheck single-Bot admission applies; such a row would otherwise advertise
+    Bots that answer 404 when opened.
     """
     granted_pairs = caller.granted_bot_owner_pairs()
     if granted_pairs is not None and not granted_pairs:
@@ -140,6 +148,26 @@ async def list_collaborating_bots(
         return page(0, [], request)
 
     relation_by_pk = {relation.bot_pk: relation for relation in relations}
+    # Re-validate each row's standing before pagination with the same batch
+    # permission resolve single-Bot admission uses: a row on a Team Space the
+    # user has left resolves to NONE and must not reach the page, because the
+    # Bot it names answers 404 when opened.
+    standing_rows = await asyncio.to_thread(
+        bot_repo.get_live_bots_by_pks, list(relation_by_pk)
+    )
+    levels = await asyncio.to_thread(
+        collaborators.get_operable_permission_levels,
+        bots=standing_rows,
+        user_id=user_id,
+    )
+    relation_by_pk = {
+        pk: relation
+        for pk, relation in relation_by_pk.items()
+        if levels.get(pk, PermissionLevel.NONE) is not PermissionLevel.NONE
+    }
+    if not relation_by_pk:
+        return page(0, [], request)
+
     total, rows = await asyncio.to_thread(
         bot_repo.page_live_bots_by_pks,
         bot_pks=list(relation_by_pk),

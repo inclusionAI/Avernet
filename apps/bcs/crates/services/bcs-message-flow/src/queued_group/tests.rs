@@ -236,3 +236,24 @@ use super::*;
         let out = serde_json::to_value(&projection).unwrap();
         assert!(out.get("caller_required").is_none(), "an empty protected text stays ordinary");
     }
+
+    #[test]
+    fn mention_projection_strips_only_participant_mentions() {
+        for text_projection in ["routed_mentions", "explicit_mentions"] {
+            let projection: QueuedGroupProjection = serde_json::from_value(serde_json::json!({
+                "version": 1,
+                "driver_bot": "bot-driver", "originator": "bot-driver",
+                "participants": [
+                    {"id": "bot-driver", "name": "Driver", "is_bot": true},
+                    {"id": "bot-observer", "is_bot": true},
+                ],
+                "direct_bot": false, "mentions": ["bot-driver"], "target_tags": [], "sender_name": "Human One",
+                "text_projection": text_projection,
+            })).unwrap();
+            assert_eq!(
+                projection.project_text("@Driver 把结果发到 alice@example.com，@bot-observer 和 @unknown 知悉").unwrap(),
+                "Driver 把结果发到 alice@example.com，bot-observer 和 @unknown 知悉",
+                "{text_projection}"
+            );
+        }
+    }

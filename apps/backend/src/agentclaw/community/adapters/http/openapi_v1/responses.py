@@ -190,6 +190,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
+from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -237,6 +238,7 @@ from agentclaw.community.core.engine_runtime.errors import (
     EngineRuntimeError,
     EngineStageNotLiveError,
     EngineStageReadOnlyError,
+    EngineRestartConflictError,
     EngineUpstreamError,
 )
 from agentclaw.community.core.gateway_principal import PrincipalVerificationError
@@ -301,6 +303,7 @@ from agentclaw.community.core.skill_center.errors import (
     SkillSetControlPlaneLockUnavailableError,
     SkillSetControlPlaneNotFoundError,
     SkillSetRuntimeReconcileError,
+    McpOwnerRequiredError,
     SkillSetAccessDeniedError,
     McpEndpointUnavailableError,
     McpPermissionDeniedError,
@@ -640,6 +643,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     InvalidResourcePathError: (400, "Invalid resource path"),
     LocalSkillNotFoundError: (404, "Not found"),
     SkillSetControlPlaneNotFoundError: (404, "Not found"),
+    McpOwnerRequiredError: (403, McpOwnerRequiredError.MESSAGE),
     SkillSetAccessDeniedError: (403, "Forbidden"),
     McpEndpointUnavailableError: (
         422,
@@ -798,6 +802,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     EngineResourceNotFoundError: (404, "Not found"),
     EngineSessionCursorError: (422, "Invalid session source cursor or window"),
     EngineSessionScanDepthError: (422, "Session source scan depth limit reached; more sessions may exist"),
+    EngineRestartConflictError: (409, "Engine restart conflicts with existing connections"),
     EngineUpstreamError: (502, "Engine service error"),
     # Base of the Engine* errors above — LAST of its group.
     EngineRuntimeError: (500, "Internal error"),
@@ -895,6 +900,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
+    DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
     # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
     # a non-2xx status no service translated — the identity/resources routes
     # leak exactly this, surfacing upstream outages as 500 [Unhandled
@@ -938,6 +944,7 @@ ENVELOPE_ERROR_CODES: dict[type[Exception], int] = {
     RepositoryCatalogSyncFailedError: 502103,
     **errors_skill_center.SKILL_CENTER_ENVELOPE_ERROR_CODES,
     SkillSetControlPlaneLockUnavailableError: 409209,
+    McpOwnerRequiredError: 403201,
     SkillSetAccessDeniedError: 403201,
     McpEndpointUnavailableError: 422211,
     McpPermissionDeniedError: 403202,

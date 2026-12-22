@@ -82,6 +82,7 @@ impl StoreTaskFeed {
     }
 
     async fn row_completed(&self, sid: &Sid, row: &StreamEntry) -> Result<bool, StoreError> {
+        self.ensure_output_expiry(sid, &self.layout.ev(sid)?).await?;
         let (stored, _) = storage::StoredOutput::decode(row)?;
         if stored.effect.sid != *sid { return Err(invalid("output_stream_coverage")); }
         if stored.final_body.is_some() { return Ok(true); }

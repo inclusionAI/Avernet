@@ -152,11 +152,11 @@ Provider 使用稳定的英文接入标识，Bot 名称统一来自 AgentCard.na
 | 查询登记 Card | GET /a2a/agents/{bot_id}/agent-card；ID 在路径中；Provider 从管理 token 获取 |
 | 更新登记 Card | PUT /a2a/agents/{bot_id}/agent-card；JSON body 提交完整 agent_card_url 或 agent_card，或仅 visibility |
 | 刷新登记 Card | POST /a2a/agents/{bot_id}/agent-card:refresh；空 body 或 {}；Provider 从管理 token 获取 |
-| 发起 BCN 异步调用 | POST /a2a/providers/{provider_name}/bots/{bot_name}/chat-async |
+| 发起 BCN 异步调用 | 名称入口已移除；按 Bot ID 使用 POST /bots/{id}/chat-async |
 | 查询 BCN 运行 | GET /a2a/chat/runs/{run_id} |
 | 取消 BCN 运行 | POST /a2a/chat/runs/{run_id}/cancel |
 
-注册及 Card 管理接口通过唯一绑定 Provider 的管理 token 确定归属，路径、query 和 body 均不要求 provider_name；GET 中文参数由 HTTP 客户端编码。业务调用仍显式选择目标 Provider，路径中的 Bot 名称按单个路径段编码。这些是 BCN 管理及调用 API，不是远端 Agent 的标准 A2A RPC。Card 来源二选一、管理凭据与调用凭据的既有语义保持一致；更新不再要求 expected_revision，见 A2A-006。
+注册及 Card 管理接口通过唯一绑定 Provider 的管理 token 确定归属，路径、query 和 body 均不要求 provider_name；GET 中文参数由 HTTP 客户端编码。发起聊天使用注册返回的 Bot ID，不按名称路由。这些是 BCN 管理及调用 API，不是远端 Agent 的标准 A2A RPC。Card 来源二选一、管理凭据与调用凭据的既有语义保持一致；更新不再要求 expected_revision，见 A2A-006。
 
 ### 实施范围与验收标准
 

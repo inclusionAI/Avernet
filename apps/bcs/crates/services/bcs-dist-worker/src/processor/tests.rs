@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 pub(super) fn task() -> TaskProgress {
     TaskProgress {
+        trace_id: Some("trace-a".into()),
         steps: 0,
         tid: Tid("s0001.session.task".into()),
         phase: TaskPhase::Running,
@@ -24,6 +25,9 @@ pub(super) fn task() -> TaskProgress {
 }
 pub(super) fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),
         shard: ShardId(1),
@@ -65,6 +69,7 @@ fn show(text: String) -> ActionIntent {
         source: CorrelationKey("source".into()),
         artifact_id: ArtifactId("answer".into()),
         class: OutputClass::Output,
+        completion: ArtifactCompletion::Completed,
         update: ArtifactUpdate::Upsert {
             content: Payload::Inline(serde_json::json!(text)),
         },
@@ -73,6 +78,7 @@ fn show(text: String) -> ActionIntent {
 fn check(decision: Decision) -> Result<ValidatedDecision, DecisionFailure> {
     validate_decision(
         DecisionContext {
+            enqueued_at_ms: 10,
             spec: &spec(),
             task: &task(),
             display: &DisplaySnapshot {
@@ -126,6 +132,8 @@ fn validated_output_retains_the_original_operation_and_full_display() {
     assert!(matches!(valid.events[0], OutputBody::Artifact { .. }));
 }
 
+mod terminal_confirmation;
+
 #[test]
 fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
     use super::{
@@ -150,7 +158,7 @@ fn sealed_commit_digest_covers_checkpoint_and_rejects_corrupted_late_effects() {
         commit_seq: CommitSeq(1),
         consumed: None,
         tasks: VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
@@ -240,7 +248,7 @@ fn initial() -> Checkpoint {
         commit_seq: CommitSeq(0),
         consumed: None,
         tasks: std::collections::VecDeque::from([task()]),
-        downstream_generation: 0,
+        downstream_contexts: BTreeMap::new(),
         pending_cancel_did: None,
         runner_state: None,
         dispatch_seq: BTreeMap::new(),
@@ -347,7 +355,12 @@ fn finish_requires_archive_confirmation_and_a_separate_terminal_commit() {
         Payload::Inline(serde_json::json!("other result"));
     assert!(archive_confirmed(&mismatched, &metadata, TimestampMillis(11), &proof).is_err(),
         "the archive receipt must match the frozen record, not just its tid");
-    let second = archive_confirmed(&first, &metadata, TimestampMillis(11), &proof).unwrap();
+    let recovered = serde_json::from_slice(&serde_json::to_vec(&first).unwrap()).unwrap();
+    let second = archive_confirmed(&recovered, &metadata, TimestampMillis(11), &proof).unwrap();
+    let EffectKind::AppendEvents { events, .. } = &second.outbox.as_ref().unwrap().effects[0].kind else {
+        panic!("terminal output missing");
+    };
+    assert_eq!(events[0].hop, HopMetadata::new(11, Some("trace-a".into())));
     assert_eq!(second.commit_seq, CommitSeq(2));
     assert_eq!(second.tasks[0].phase, TaskPhase::Done);
     assert_eq!(
@@ -410,6 +423,7 @@ fn a_persisted_snapshot_deadline_flushes_the_last_small_delta_without_new_output
     let display = serde_json::from_value(value.clone()).unwrap();
     let quiet = validate_decision(
         DecisionContext {
+            enqueued_at_ms: 1010,
             spec: &spec(),
             task: &first.tasks[0],
             display: &display,
@@ -633,6 +647,7 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
     let dispatches = BTreeMap::from([(
         did.clone(),
         DispatchSpec {
+            hop: Default::default(),
             schema_version: DISPATCH_SCHEMA_VERSION,
             did,
             sid: spec().sid,
@@ -649,6 +664,7 @@ fn encoded_interaction_metadata_at_the_limit_fits_and_one_more_byte_fails_the_ta
     let ask = |interactions| {
         validate_decision(
             DecisionContext {
+                enqueued_at_ms: 10,
                 spec: &spec(),
                 task: &task(),
                 display: &DisplaySnapshot {
@@ -695,6 +711,7 @@ fn check_dispatch(agent: &str, pool: &str) -> Result<ValidatedDecision, Decision
     session.authorized_agents = vec![AuthorizedAgent { agent: AgentId("agent-a".into()) }];
     validate_decision(
         DecisionContext {
+            enqueued_at_ms: 10,
             spec: &session,
             task: &task(),
             display: &DisplaySnapshot { format_version: 1, units: vec![] },
@@ -725,6 +742,7 @@ fn the_worker_fixes_the_pool_of_each_new_dispatch_from_its_own_configuration() {
             panic!("expected one CreateDispatch effect")
         };
         assert_eq!(spec.pool, PoolId(pool.into()));
+        assert_eq!(spec.hop, HopMetadata::new(10, Some("trace-a".into())));
         assert_eq!(spec.deadline, TimestampMillis(750));
         assert_eq!(spec.agent, AgentId("agent-a".into()));
     }
@@ -749,6 +767,7 @@ fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() 
     assert_eq!(effects.len(), 1);
     let body = serde_json::to_value(&effects[0].kind).unwrap();
     assert_eq!(body["kind"], "publish_working");
+    assert_eq!(body["event"]["hop"], serde_json::json!({"enqueued_at_ms":10,"trace_id":"trace-a"}));
     assert_eq!(body["event"]["id"], body["snapshot"]["snapshot_event_id"]);
     let mut later = initial();
     later.commit_seq = CommitSeq(4);
@@ -756,4 +775,27 @@ fn first_working_is_one_covered_effect_but_a_later_round_keeps_the_prior_head() 
     let effects = make(&later).outbox.unwrap().effects;
     assert!(matches!(&effects[..], [Effect { kind: EffectKind::PublishWorking { previous, event, snapshot }, .. }]
         if *previous == later.last_event_id && snapshot.snapshot_event_id == Some(event.id)));
+}
+
+#[test]
+fn sealing_ignores_hop_fields_but_preserves_nested_business_fields() {
+    use super::{capacity::owner, commit::seal_candidate, transitions::apply_decision};
+    let seal = |trace: &str, at, payload: &str| {
+        let mut base = initial();
+        base.tasks[0].trace_id = Some(trace.into());
+        let mut decision = check_dispatch("agent-a", "pool").unwrap();
+        decision.hop = HopMetadata::new(at, base.tasks[0].trace_id.clone());
+        let EffectKind::CreateDispatch { spec } = &mut decision.effects[0] else { panic!() };
+        spec.hop = decision.hop.clone();
+        spec.request = Payload::Inline(serde_json::json!({"hop":{"trace_id":payload}}));
+        let mut owner = owner();
+        owner.sid = spec.sid.clone();
+        let candidate = apply_decision(&base, &metadata(TaskStatus::Submitted), decision, TimestampMillis(10), None).unwrap();
+        seal_candidate(owner, CommitSeq(0), CommitId("same".into()), candidate, false, 65536).unwrap()
+    };
+    let first = seal("first", 9, "business");
+    let replay = seal("another", 100000, "business");
+    assert_ne!(first.candidate, replay.candidate);
+    assert_eq!(first.content_digest, replay.content_digest);
+    assert_ne!(first.content_digest, seal("first", 9, "changed").content_digest);
 }

@@ -2,7 +2,8 @@
 
 The external-container publish path enriches ``engine_ext`` with a small set of
 backend-owned identity/stage keys (``bot_id`` / ``owner_id`` / ``bot_name`` /
-``stage``). The builder-created identity keys are constant for an artifact;
+``stage``). TeClaw authorization uses the current Bot Owner at delivery;
+immutable entity and resource coordinates remain in the frozen artifact.
 ``stage`` is re-stamped for the final delivery as the version is promoted across
 environments (default: draft → canary → release / eval). A delivery-specific
 promotion may also carry the backend-owned ``default_tag`` alongside the TeClaw
@@ -80,6 +81,24 @@ def enrich_engine_ext(
         KEY_OWNER_ID: "" if owner_id is None else owner_id,
         KEY_BOT_NAME: "" if bot_name is None else str(bot_name),
         KEY_STAGE: STAGE_VALUE[stage],
+    }
+
+
+def with_current_teclaw_owner(
+    config_artifact: dict[str, Any], *, owner_id: str
+) -> dict[str, Any]:
+    """Overlay live authorization identity without rewriting a frozen version.
+
+    Only TeClaw artifacts participate. Legacy payloads without a current Bot
+    owner retain their existing shape; entity, resource refs and all other
+    versioned fields remain unchanged. Copies keep restart/rollback snapshots
+    reusable by subsequent operations.
+    """
+    if config_artifact.get("engine_type") != "teclaw" or not owner_id:
+        return config_artifact
+    return {
+        **config_artifact,
+        "engine_ext": {**(config_artifact.get("engine_ext") or {}), KEY_OWNER_ID: owner_id},
     }
 
 

@@ -101,6 +101,7 @@ impl DistRunnerCoreService for FinishingRunner {
                     source: CorrelationKey("n".into()),
                     artifact_id: ArtifactId("answer".into()),
                     class: OutputClass::Output,
+                    completion: ArtifactCompletion::Completed,
                     update: ArtifactUpdate::Upsert {
                         content: Payload::Inline(serde_json::json!("x".repeat(self.text))),
                     },
@@ -335,7 +336,6 @@ impl Fixture {
             TaskFeedStores {
                 documents: model.clone(),
                 streams: model.clone(),
-                index: model.clone(),
                 blobs: archive.clone(),
                 results: archive.clone(),
             },
@@ -397,6 +397,7 @@ impl Fixture {
             dispatch
         });
         let consumer = Arc::new(FaultConsumer {
+            pause_probe: Default::default(),
             inner: inbox.clone(),
             event_driven: AtomicBool::new(false),
             discard_wakes: AtomicBool::new(false),
@@ -486,6 +487,7 @@ impl Fixture {
             .admit(AdmitRequest {
                 scope: definition.scope.clone(),
                 input: InputEnvelope {
+                    hop: Default::default(),
                     schema_version: 1,
                     sid: definition.sid.clone(),
                     tid: tid.clone(),
@@ -530,6 +532,9 @@ impl Fixture {
 }
 pub fn spec() -> SessionSpec {
     SessionSpec {
+        context_mode: ContextMode::DownstreamAssigned,
+        external_context_id: None,
+        expires_at_ms: TimestampMillis(0),
         schema_version: 1,
         sid: Sid("s0001.session".into()),
         shard: ShardId(1),
@@ -554,6 +559,13 @@ pub fn spec() -> SessionSpec {
         digest: Digest("spec".into()),
         created_at: TimestampMillis(0),
     }
+}
+pub fn expiring_spec() -> SessionSpec {
+    let mut definition = spec();
+    definition.target = SessionTarget::DirectAgent { agent: AgentId("analyst".into()) };
+    definition.mode_envelope.mode = CollaborationMode::DirectA2a;
+    definition.expires_at_ms = TimestampMillis(120_000);
+    definition
 }
 pub fn metadata() -> TaskSnapshot {
     TaskSnapshot {

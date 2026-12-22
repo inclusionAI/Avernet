@@ -35,6 +35,7 @@ pub enum AdmitOutcome {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppendAgentEvent {
+    pub hop: HopMetadata,
     pub sid: Sid,
     pub tid: Tid,
     pub event: AgentEvent,

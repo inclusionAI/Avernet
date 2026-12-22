@@ -236,6 +236,11 @@ async fn dm_web_send_parks_identity_and_marks_the_projection() {
 
 #[tokio::test]
 async fn native_channel_caller_admission_scopes_the_cached_proof() {
+    check_native_channel_caller_admission(false).await;
+    check_native_channel_caller_admission(true).await;
+}
+
+async fn check_native_channel_caller_admission(forward_sender_identity: bool) {
     use bcs_message_flow::queued_group::QueuedGroupPreparation;
     use bcs_service_api::application::caller_execution::{CallerExecution, ExecutionToken};
 
@@ -254,6 +259,12 @@ async fn native_channel_caller_admission_scopes_the_cached_proof() {
         ).unwrap();
         let mut cmd = web_send(Some(ingress));
         cmd.source_im_message_id = Some("im-native".into());
+        cmd.channel_sender_identity = forward_sender_identity.then(|| bcs_service_api::ChannelSenderIdentity {
+            channel_type: "dingtalk".into(),
+            user_id: "1".into(),
+            actor_id: "human_1".into(),
+            display_name: "钉钉花名".into(),
+        });
         cmd.caller_execution = Some(CallerExecution {
             token,
             token_type: "channel-proof".into(),
@@ -279,8 +290,12 @@ async fn native_channel_caller_admission_scopes_the_cached_proof() {
 
     let preparer = QueuedGroupPreparation { flow: Arc::downgrade(&flow), deliveries: managed };
     assert_eq!(row.semantic_projection_json["caller_execution"]["native_env"], row.env);
-    let context = preparer.resolve_caller_dispatch(&row).await;
-    let native = context.expect("protected channel dispatch context").native_credential.unwrap();
+    let context = preparer.resolve_caller_dispatch(&row).await.expect("protected channel dispatch context");
+    assert_eq!(
+        context.channel_sender_identity.as_ref().map(|identity| (identity.user_id.as_str(), identity.display_name.as_str())),
+        forward_sender_identity.then_some(("1", "钉钉花名"))
+    );
+    let native = context.native_credential.unwrap();
     assert_eq!(native.token_type, "channel-proof");
     assert_eq!(native.proof.expose_token(), "original-channel-token");
     let run_id = row.run_id.as_deref().expect("queued Caller run ID");

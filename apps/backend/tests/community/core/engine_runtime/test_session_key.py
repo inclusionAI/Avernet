@@ -161,3 +161,10 @@ def test_a_codec_that_never_implements_encode_cannot_be_constructed():
 
     with pytest.raises(TypeError, match="abstract"):
         _Hollow()
+
+
+@pytest.mark.parametrize("session_id", ["a/b", "a?b", "a#b", "a%2fb", "a\\b", ".", ".."])
+def test_default_codec_keeps_special_ids_inside_one_adapter_path_segment(registry, session_id):
+    encoded = registry.resolve("openclaw").encode(session_id)
+    assert _decode(encoded) == session_id
+    assert not any(character in encoded for character in "/?#%\\")

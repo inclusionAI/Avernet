@@ -15,6 +15,8 @@ pub enum TaskPhase {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TaskProgress {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
     /// Committed Runner reductions, excluding replay and consumed-only work.
     #[serde(default)]
     pub steps: u32,
@@ -109,6 +111,10 @@ pub struct CommittedBatch {
     pub effects: Vec<Effect>,
 }
 
+/// The phase-one checkpoint reserves one encoded pair of identities for
+/// each possible distinct Agent in a full dispatch set.
+pub const MAX_DOWNSTREAM_CONTEXTS: usize = PHASE_ONE_OUTPUT_LIMITS.max_dispatches as usize;
+
 /// State, consumed and outbox are ONE atomic commit. No ephemeral delivery receipt.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Checkpoint {
@@ -117,7 +123,10 @@ pub struct Checkpoint {
     pub consumed: Option<InboxPos>,
     pub tasks: VecDeque<TaskProgress>,
     pub runner_state: Option<TaskRunnerState>,
-    pub downstream_generation: u64,
+    /// First downstream assignment per authorized Agent, retained across tasks.
+    /// Caller-provided context stays in the immutable SessionSpec.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub downstream_contexts: BTreeMap<AgentId, String>,
     pub pending_cancel_did: Option<Did>,
     pub dispatch_seq: BTreeMap<Did, DispatchSequence>,
     pub deadlines: Vec<Deadline>,
@@ -137,7 +146,7 @@ impl Checkpoint {
         Self {
             format_version: Self::FORMAT_VERSION, commit_seq: CommitSeq(0), consumed: None,
             tasks: VecDeque::new(), runner_state: None,
-            downstream_generation: 0, pending_cancel_did: None,
+            downstream_contexts: BTreeMap::new(), pending_cancel_did: None,
             dispatch_seq: BTreeMap::new(), deadlines: Vec::new(),
             deadline_history: BTreeMap::new(), view_drafts: BTreeMap::new(),
             last_event_id: None, outbox: None,

@@ -24,6 +24,11 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.task_han
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.worker import (
     CollaborationWorker,
 )
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.template_admin import (
+    CollaborationTemplateAdmin,
+    CollaborationTemplateCreate,
+    CollaborationTemplatePatch,
+)
 from agentclaw.community.core.task.context_collab.l6_products.collaboration_dsl.options import (
     CollaborationOptions,
 )
@@ -36,6 +41,7 @@ from agentclaw.community.core.task.context_collab.l6_products.persistence.collab
 from agentclaw.community.core.task.context_collab.l6_products.persistence.product_relational_models import (
     ColletRow,
     ColletRolloutRow,
+    EventRow,
 )
 from .fixtures import inline, options, finish
 
@@ -208,6 +214,117 @@ async def test_stop_late_route_cancel_and_restart_no_resend(runtime):
     assert state.collet["stopped"] and state.collet["status"] == "CANCELLED"
     assert next(iter(state.dispatches.values()))["status"] == "CANCELLED"
     assert [call[0] for call in h.host.calls] == ["cancel"]
+
+
+@pytest.mark.asyncio
+async def test_routeless_unknown_stop_can_be_human_settled_and_leaves_pending(runtime):
+    h = runtime
+    _, c = await single(h)
+    work = h.storage.mutate(c.id, h.actor, "dispatch", h.dsl.worker._claim)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    bot = next(iter(dispatch["members"]))
+
+    def routeless_unknown(snapshot):
+        member = snapshot.dispatches[work["attempt_id"]]["members"][work["bot"]]
+        member["status"] = "UNKNOWN"
+        member["route"] = None
+        snapshot.dispatches[work["attempt_id"]]["status"] = "DELIVERY_UNKNOWN"
+
+    h.storage.mutate(c.id, h.actor, "dispatch", routeless_unknown)
+    await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-0", json.dumps({"kind": "stop"})
+    )
+    before_settlement = h.storage.read(c.id, h.actor)
+    assert (
+        before_settlement.dispatches[work["attempt_id"]]["status"] == "CANCEL_PENDING"
+    )
+    assert (
+        before_settlement.dispatches[work["attempt_id"]]["members"][bot]["status"]
+        == "UNKNOWN"
+    )
+    assert c.id in h.storage.pending(100)
+    stop = {
+        "kind": "stop",
+        "settle_routeless": [
+            {
+                "attempt_id": work["attempt_id"],
+                "bot": bot,
+                "operation_id": work["operation_id"],
+            }
+        ],
+    }
+    result = await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-1", json.dumps(stop)
+    )
+    assert result.type.value == "SHUTDOWN"
+    settled = h.storage.read(c.id, h.actor)
+    saved_dispatch = settled.dispatches[work["attempt_id"]]
+    assert saved_dispatch["status"] == "CANCELLED"
+    assert saved_dispatch["members"][bot]["status"] == "CANCELLED"
+    assert saved_dispatch["members"][bot]["route"] is None
+    assert saved_dispatch["members"][bot]["stop_settlement"] == "HUMAN_SETTLED"
+    with h.storage.transaction() as session:
+        root = session.get(ColletRow, c.id)
+        settlement_events = (
+            h.storage.query(session, EventRow)
+            .filter_by(
+                collab_context_id=root.collab_context_id,
+                event_kind="collaboration_dsl.routeless_stop_settled",
+            )
+            .all()
+        )
+        settlement_payload = json.loads(settlement_events[0].payload)
+        settlement_count = len(settlement_events)
+    assert settlement_count == 1
+    assert settlement_payload == {
+        "kind": "routeless_stop_settled",
+        "attempt_id": work["attempt_id"],
+        "bot": bot,
+        "operation_id": work["operation_id"],
+    }
+    assert c.id not in h.storage.pending(100)
+
+    replay = await h.facade.interactive(
+        state.rollouts[0]["id"], "routeless-stop-1", json.dumps(stop)
+    )
+    assert replay.type.value == "SHUTDOWN"
+
+
+@pytest.mark.asyncio
+async def test_routeless_stop_settlement_rejects_a_mismatched_operation(runtime):
+    h = runtime
+    _, c = await single(h)
+    work = h.storage.mutate(c.id, h.actor, "dispatch", h.dsl.worker._claim)
+    state = h.storage.read(c.id, h.actor)
+    dispatch = next(iter(state.dispatches.values()))
+    bot = next(iter(dispatch["members"]))
+
+    def routeless_unknown(snapshot):
+        member = snapshot.dispatches[work["attempt_id"]]["members"][work["bot"]]
+        member["status"] = "UNKNOWN"
+        member["route"] = None
+        snapshot.dispatches[work["attempt_id"]]["status"] = "DELIVERY_UNKNOWN"
+
+    h.storage.mutate(c.id, h.actor, "dispatch", routeless_unknown)
+    stop = {
+        "kind": "stop",
+        "settle_routeless": [
+            {
+                "attempt_id": work["attempt_id"],
+                "bot": bot,
+                "operation_id": "not-the-reserved-operation",
+            }
+        ],
+    }
+    with pytest.raises(Invalid):
+        await h.facade.interactive(
+            state.rollouts[0]["id"], "routeless-stop-mismatch", json.dumps(stop)
+        )
+    assert (
+        h.storage.read(c.id, h.actor).dispatches[work["attempt_id"]]["status"]
+        == "DELIVERY_UNKNOWN"
+    )
 
 
 @pytest.mark.asyncio
@@ -413,58 +530,79 @@ async def test_lineage_corruption_is_not_read_repaired(runtime):
 
 
 @pytest.mark.asyncio
-async def test_custom_template_exact_namespace_publication_and_immutability(runtime):
+async def test_template_record_update_has_no_permission_gate(runtime):
     h = runtime
-    custom = CollaborationTemplate(
-        "relay_central",
-        "1",
-        "product_custom",
-        "todo",
-        'single(candidates=["bot-a"])',
-        {"parameters": {}},
-    )
-    identity = h.dsl.templates.register(custom, h.actor)
-    select = {
-        "kind": "template",
-        "origin": "product_custom",
-        "template_id": "relay_central",
-        "template_version": "1",
-        "parameters": {},
-    }
-    from agentclaw.community.core.task.context_collab.errors import (
-        ContextCollabNotFoundError,
-    )
-
-    with pytest.raises(ContextCollabNotFoundError):
-        await h.facade.create_product_profile(
-            "draft", "", collaboration=CollaborationOptions(select, "todo")
-        )
-    h.dsl.templates.set_status(
-        identity, 1, "ONLINE", h.actor, sample_parameters={}, sample_bindings={}
-    )
-    profile = await h.facade.create_product_profile(
-        "custom", "", collaboration=CollaborationOptions(select, "todo")
-    )
-    assert (
-        len(
-            h.storage.read(
-                (await h.facade.create_product_collet(profile.id, "goal")).id, h.actor
-            ).rollouts
-        )
-        == 1
-    )
-    assert h.dsl.templates.register(custom, h.actor) == identity
-    with pytest.raises(Conflict):
-        h.dsl.templates.register(replace(custom, dsl="single()"), h.actor)
-    other_actor = ActorContext(PrincipalRef("human", "another-user"), "signed")
-    with actor_context_scope(other_actor):
-        assert h.dsl.templates.register(replace(custom, version="2"), other_actor) > 0
-    h.dsl.templates.install_system(h.actor)
+    admin = CollaborationTemplateAdmin(h.dsl.templates)
     with h.storage.transaction() as session:
-        assert (
-            session.query(CollaborationTemplateRow).filter_by(id=identity).one().status
-            == "ONLINE"
+        row = (
+            h.storage.query(session, CollaborationTemplateRow)
+            .order_by(CollaborationTemplateRow.id)
+            .first()
         )
+        assert row is not None and row.status == "ONLINE"
+        record_id, revision = row.id, row.revision
+    result = await admin.update_record(
+        record_id,
+        revision,
+        CollaborationTemplatePatch(description="maintenance note"),
+    )
+    assert (result.template_record_id, result.revision) == (record_id, revision + 1)
+    with h.storage.transaction() as session:
+        updated = session.get(CollaborationTemplateRow, record_id)
+        assert updated.description == "maintenance note"
+        assert updated.revision == revision + 1
+        assert updated.modifier == "system:collaboration-template-api"
+        before_dsl = updated.dsl
+        before_digest = updated.definition_digest
+    with pytest.raises(Conflict):
+        await admin.update_record(
+            record_id,
+            revision,
+            CollaborationTemplatePatch(description="stale write"),
+        )
+    with pytest.raises(Invalid):
+        await admin.update_record(
+            record_id,
+            revision + 1,
+            CollaborationTemplatePatch(dsl="not-context-collab-dsl"),
+        )
+    with h.storage.transaction() as session:
+        unchanged = session.get(CollaborationTemplateRow, record_id)
+        assert unchanged.revision == revision + 1
+        assert unchanged.dsl == before_dsl
+        assert unchanged.definition_digest == before_digest
+
+
+@pytest.mark.asyncio
+async def test_public_selection_accepts_modes_not_templates(runtime):
+    h = runtime
+    for selected in (
+        {
+            "kind": "template",
+            "origin": "product_custom",
+            "template_id": "relay_central",
+            "template_version": "1",
+            "parameters": {},
+        },
+        {
+            "kind": "template",
+            "origin": "system",
+            "template_id": "workflow",
+            "template_version": "2",
+            "parameters": {},
+        },
+    ):
+        with pytest.raises(Invalid, match="standard mode or DSL"):
+            CollaborationOptions(selected, "todo")
+    profile = await h.facade.create_product_profile(
+        "standard-react",
+        "",
+        collaboration=options("relay_central", {"max_rollout_num": 1}),
+    )
+    state = h.storage.read(
+        (await h.facade.create_product_collet(profile.id, "goal")).id, h.actor
+    )
+    assert state.snapshot["definition"]["collaboration"]["mode"] == "CollabModeReact"
 
 
 @pytest.mark.asyncio
@@ -587,10 +725,12 @@ async def test_multi_root_heads_keep_root_order_across_successors(runtime):
     a2 = await redo(a1, "a2")
     await redo(d, "c1")
     result = await h.facade.query_collet_rollout(c.id, False)
-    values = [r.to_dict() for r in result]
-    assert values[0]["id"] == a2 and values[1]["id"] == b
-    assert [r["root_rollout_id"] for r in values] == [a, b, d]
-    assert [r["generation"] for r in values] == [2, 0, 1]
+    values = [r.rollout_id for r in result]
+    heads = h.storage.read(c.id, h.actor).heads()
+    assert values[0] == a2 and values[1] == b
+    assert [r["id"] for r in heads] == values
+    assert [r["root_rollout_id"] for r in heads] == [a, b, d]
+    assert [r["generation"] for r in heads] == [2, 0, 1]
     assert len(await h.facade.query_collet_rollout(c.id)) == 6
 
 
@@ -670,6 +810,45 @@ def test_draft_cas_edit_and_product_template_listing_are_scoped(runtime):
     other = h.dsl.templates.list_for_product("other-product", h.actor)
     assert len(other) == 4
     assert all(row["definition"]["origin"] == "system" for row in other)
+
+
+@pytest.mark.asyncio
+async def test_template_admin_create_is_validated_idempotent_and_conflict_guards(
+    runtime,
+):
+    h = runtime
+    admin = CollaborationTemplateAdmin(h.dsl.templates)
+    definition = CollaborationTemplateCreate(
+        template_key="custom-admin",
+        template_version="1",
+        owner_product_key="todo",
+        name="Custom admin template",
+        description="Created through the trusted maintenance API.",
+        dsl='single(candidates=["bot-a"])',
+        parameter_schema={"parameters": {}},
+        required_capabilities=(),
+    )
+
+    created = await admin.create_record(definition)
+    replay = await admin.create_record(definition)
+    conflict = replace(definition, dsl='single(candidates=["different-bot"])')
+
+    assert created.created is True
+    assert created.revision == 1
+    assert replay.created is False
+    assert replay.template_record_id == created.template_record_id
+    assert replay.revision == created.revision
+    assert replay.definition_digest == created.definition_digest
+    with pytest.raises(Conflict):
+        await admin.create_record(conflict)
+    rows = h.dsl.templates.list_for_product("todo", h.actor)
+    row = next(r for r in rows if r["id"] == created.template_record_id)
+    assert row["status"] == "DRAFT"
+    assert row["revision"] == 1
+
+    invalid = replace(definition, parameter_schema={"parameters": {"bad": {}}})
+    with pytest.raises(Invalid):
+        await admin.create_record(invalid)
 
 
 @pytest.mark.asyncio

@@ -148,6 +148,22 @@ and generic AUTO completion grant ADMIN when creating a collaborator relation.
 Existing collaborator relations and Space member roles are not rewritten; direct
 editor CRUD defaults are unchanged.
 
+## Friend-request withdrawal reconciliation
+
+The collaboration UI cancels a pending friend request in BCN before creating a
+replacement request. After BCN confirms that cancellation, it calls
+`POST /openapi/v1/bots/work-orders/friend-requests/{request_id}/cancel` so the
+applicant's matching local `BOT_FRIEND` work order no longer remains actionable.
+The operation is applicant-scoped and idempotent. To preserve the existing
+public status enum, the work order uses terminal `REJECTED` while every pending
+approver row uses the more precise `CANCELLED` status and both carry
+`Friend request withdrawn by applicant` as the reconciliation remark.
+
+As a compatibility fallback for old clients and interrupted two-step flows, an
+approval callback that receives BCN's explicit terminal-request conflict closes
+the same local work order instead of reporting an upstream 502. Other BCN 409
+responses remain callback failures and are not treated as successful decisions.
+
 ## Stable enum contract
 
 The following values are wire or persistence contracts. They must not be
@@ -189,6 +205,18 @@ read. The adapter never derives one field from the other or reconstructs either
 payload based on `biz_type`. Historical scalar or plain-text rows are exposed
 under `legacy_value` so the response remains object-shaped without losing data.
 
+Read-time display refresh is the one deliberate exception, and it is owned by
+`services/work_order_presentation.py`, not the adapter. For
+`BOT_COLLABORATOR_APPLIED` and `SPACE_JOIN_APPLIED` items, list and detail
+rebuild the applicant copy from the current staff profile (nickname first, the
+stored user id when the profile is unavailable or has no nickname) so aged rows
+that stored a work number render consistently. The guard is the event type and
+does not depend on order status. The service returns a `model_copy`; it never
+writes `content` or `biz_data` back. A failed Staff lookup still allows re-rendering with the
+applicant ID. Space-join items retain their stored copy when the Space name
+is unavailable or the content lacks a valid text envelope. Do not turn this display behavior into a persistence or schema
+change.
+
 | Scenario | Event | Category | Persisted title | API title | Content |
 | --- | --- | --- | --- | --- | --- |
 | Waiting for review | `SPACE_JOIN_APPLIED` | `APPROVAL` | `SPACE_JOIN_PENDING` | `空间加入申请待审批` | `用户「{applicant_name}」申请加入空间「{space_name}」，请及时处理。` |
@@ -227,6 +255,12 @@ the associated work-order status selects the approved or rejected template.
   additionally requires a pending approver record; that policy is unchanged.
 - `unread_count` retains the historical count of all unread notifications for
   compatibility and is not used to calculate `badge_count`.
+- NOTICE aggregate groups retain their stable group pointer after the member
+  reads the notification. A callback producing identical content against that
+  read row is a no-op, so scheduler retries do not reopen the notice. If the
+  business content changes, the repository invokes the pure content factory from
+  `None` and opens a new unread aggregate; the prior read row stays immutable.
+  No schema, list membership or badge rule changes here.
 
 Approval remarks are optional: an omitted or blank value is persisted as
 `null`. Rejection remarks remain required after trimming and are limited to 512

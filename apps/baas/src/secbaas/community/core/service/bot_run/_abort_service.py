@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from secbaas.community.api.bot_runtime import (
     BotRunAbortResult,
     BotRunAlreadyTerminatedError,
@@ -16,8 +18,15 @@ logger = get_logger("core-bot-run")
 class DefaultBotRunAbortService:
     """Cancel running runs through the durable BotRequestWorker surface."""
 
-    def __init__(self, abort_surface: BotRunAbortSurface):
+    def __init__(
+        self, abort_surface: BotRunAbortSurface, cancel_local_run: Callable[[str], None]
+    ):
         self._abort_surface = abort_surface
+        self._cancel_local_run = cancel_local_run
+
+    async def abort_run(self, run_id: str) -> None:
+        await self._abort_surface.abort_run(run_id)
+        self._cancel_local_run(run_id)
 
     async def abort_runs_by_session(
         self, session_id: str, bot_id: str

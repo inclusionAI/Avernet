@@ -534,7 +534,7 @@ async fn partial_index_page_yields_to_the_next_shard_before_draining_a_hot_shard
     // All first-page entries are unreadable. They still use the page budget.
     let pending: Vec<_> = (0..20)
         .map(|i| ZSetEntry {
-            member: format!("1/s0099.session.task.d{i}"),
+            member: format!("1/0/s0099.session.task.d{i}"),
             score: f64::from(i),
         })
         .collect();

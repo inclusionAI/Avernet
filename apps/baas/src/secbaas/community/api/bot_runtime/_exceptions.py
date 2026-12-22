@@ -146,6 +146,27 @@ class TooManyRequestsError(BotServiceError):
         )
 
 
+class BotChatExecutionError(BotServiceError):
+    """Bot 对话执行终态失败异常（error / aborted）。
+
+    在领域边界承载已校验的上游 ``chat_error_code``，供 ``baas_bot_run`` 统一落库，
+    不覆盖 ``BotServiceError`` 的类级 ``error_code``（HTTP 契约保持不变）。
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        chat_error_code: str | None = None,
+        source: str = "chat",
+        aborted: bool = False,
+    ) -> None:
+        self.chat_error_code = chat_error_code
+        self.source = source
+        self.aborted = aborted
+        super().__init__(message)
+
+
 class BotRateLimitError(BotServiceError):
     """下游引擎返回限流拒绝（如 TEClaw Active session / LLM 限流）。
 

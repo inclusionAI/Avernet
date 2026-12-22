@@ -8,7 +8,6 @@ import pytest
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.service.bot_run._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
     NotConnectedError,
 )
 from tests.utils.chat_transport import make_chat_client
@@ -162,8 +161,10 @@ class TestAttachFallbackRunOwnershipLifecycle:
             }
         )
 
-        with pytest.raises(BotSessionError):
-            await task
+        result = await task
+        assert result.failure is not None
+        assert result.failure.category == "error"
+        assert "engine boom" in result.failure.message
         assert "sk-att" not in acc._chat_transport.routed_sessions, (
             "error 终态后标记泄漏"
         )
@@ -354,37 +355,40 @@ class TestAttachFallbackRunOwnershipLifecycle:
     # ─────────── R9：归属释放的时序/key 规范化/终态通道三面 ───────────
 
     @pytest.mark.asyncio
-    async def test_stream_disconnect_while_enqueued_raises_notconnected(
+    async def test_stream_rejected_entry_raises_cleanly_without_corrupting_state(
         self, mock_bot_ws
     ):
-        """R9-F1：流式请求通过入口连接检查后在并发/同 session 排队期间
-        断连——恢复执行必须抛 NotConnectedError，不得被 finally 里未初始化
-        变量的 UnboundLocalError 吞掉真实断连原因。"""
+        """R9-F1：流式请求在入口检查失败（断连或同 session 已在途）时必须直接抛
+        NotConnectedError / ConcurrentSessionError，不触发未初始化变量异常，
+        也不得破坏已登记的 session state。"""
+        from secbaas.community.core.service.bot_run._async_chat_client import (
+            ConcurrentSessionError,
+        )
+        from secbaas.community.core.service.bot_run._session_state import SessionState
+
         acc = make_chat_client(uri="ws://host/ws", max_retries=0)
         acc._chat_transport._client = MagicMock()
         acc._chat_transport._client.connected = True
         acc._chat_transport._client.close = AsyncMock()
 
-        # 先占住同 session 让生成器排队（入口检查此时已通过）
-        async with acc._condition:
-            acc._active_sessions.add("sk-att")
+        existing = SessionState()
+        acc._sessions["sk-att"] = existing
 
         async def consume():
             agen = acc.send_message_stream(
                 "m", session_key="sk-att", attachments=[{"k": 1}], timeout=5.0
             )
-            async for chunk in agen:
+            async for _chunk in agen:
                 pass
 
-        t = asyncio.create_task(consume())
-        await asyncio.sleep(0.1)  # t 已在 condition 排队
-        acc._chat_transport._client.connected = False  # 排队期间断连
-        async with acc._condition:
-            acc._active_sessions.discard("sk-att")
-            acc._condition.notify_all()
+        with pytest.raises(ConcurrentSessionError):
+            await consume()
+        assert acc._sessions.get("sk-att") is existing
 
+        acc._chat_transport._client.connected = False
         with pytest.raises(NotConnectedError):
-            await t
+            await consume()
+        assert acc._sessions.get("sk-att") is existing
         await acc.close()
 
     @pytest.mark.asyncio
@@ -423,8 +427,9 @@ class TestAttachFallbackRunOwnershipLifecycle:
             lambda: len(acc._chat_transport.fallback_client.chat_send_calls) == 2
         )
         acc._chat_transport.fallback_client._event_handlers["chat"](final_frame)
-        content, _payloads = await task
-        assert content == "done"
+        result = await task
+        assert result.ok
+        assert result.content == "done"
         assert "sk-att" not in acc._chat_transport.routed_sessions, (
             "装饰 key 的等待中终态未释放归属"
         )

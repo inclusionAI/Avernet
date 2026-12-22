@@ -130,6 +130,26 @@ def test_retry_converged_returns_terminal_no_enqueue():
     mocks[0].cas_retry.assert_not_called()
 
 
+def test_retry_latched_converged_row_returns_terminal_without_derivation():
+    # The persisted CONVERGED latch is authoritative for retry too: no applies
+    # join, no bot lookup, no cas_retry. A draft-upgrade PENDING window on a
+    # copied bot must never let a derived non-CONVERGED answer slip a direct
+    # retry through and re-trigger provisioning for an already-converged copy.
+    mocks = _mocks()
+    bot_copy_repo, apply_repo, bot_repo, manifest_seam, _ = mocks
+    bot_copy_repo.get_by_dst_bot_id.return_value = _row(
+        status=BotCopyStatus.CONVERGED
+    )
+    # Window state that would derive BOT_STARTED without the latch.
+    apply_repo.recent.return_value = []
+    bot_repo.get_by_id.return_value = {"status": "PENDING"}
+    result = _retry(mocks)
+    assert result is RetryResult.TERMINAL
+    apply_repo.recent.assert_not_called()
+    bot_copy_repo.cas_retry.assert_not_called()
+    manifest_seam.start_job.assert_not_called()
+
+
 def test_retry_unknown_bot_raises_404():
     bot_copy_repo = MagicMock()
     bot_copy_repo.get_by_dst_bot_id.return_value = None

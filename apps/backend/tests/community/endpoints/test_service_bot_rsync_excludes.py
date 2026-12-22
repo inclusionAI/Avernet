@@ -22,8 +22,8 @@ class TestRsyncExcludesLogic:
     """Test rsync excludes configuration logic."""
 
     def test_openclaw_default_excludes_count(self):
-        """OpenClaw引擎默认有25条rsync排除规则"""
-        assert len(_OPENCLAW_RSYNC_EXCLUDES) == 25
+        """OpenClaw引擎默认有34条rsync排除规则"""
+        assert len(_OPENCLAW_RSYNC_EXCLUDES) == 34
 
     def test_claude_code_default_excludes_count(self):
         """ClaudeCode引擎默认有33条rsync排除规则"""
@@ -89,6 +89,8 @@ class TestRsyncExcludesLogic:
     def test_openclaw_default_excludes_content(self):
         """验证OpenClaw默认排除规则包含关键目录"""
         assert "workspace/memory/" in _OPENCLAW_RSYNC_EXCLUDES
+        assert "workspace/skills-pool/skill-center" in _OPENCLAW_RSYNC_EXCLUDES
+        assert "workspace/skills-pool/.pool-ready" in _OPENCLAW_RSYNC_EXCLUDES
         assert "logs/" in _OPENCLAW_RSYNC_EXCLUDES
         assert "agents/*/sessions/" in _OPENCLAW_RSYNC_EXCLUDES
 

@@ -7,6 +7,9 @@
 
 - Independent DocumentCas and RetainedLease contracts; their presence does not
   widen AtomicJson or ordinary TTL guarantees.
+- [FixedExpiry](README.md#fixed-expiry) supplies an absolute creation deadline
+  for documents, mergeable objects and streams. Providers and wrappers expose
+  the same capability through `StorePlugin::fixed_expiry`.
 - DocumentCas includes consistent path projection and ordered patch through
   portable defaults over one consistent read and an atomic exact-version replace.
 - StorePlugin capability declaration and independent ordinary/versioned KV,

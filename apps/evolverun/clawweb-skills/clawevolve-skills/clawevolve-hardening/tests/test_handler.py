@@ -39,6 +39,47 @@ class HardeningHandlerTest(unittest.TestCase):
         Path(value.target).mkdir(parents=True, exist_ok=True)
         return value
 
+    def test_progress_is_optional_and_does_not_change_the_result(self):
+        context = {"resultFile": str(self.root / "result.json")}
+        result = {"summary": "ok", "changed": False}
+
+        def execute(ctx, model):
+            self.assertEqual(model, "GLM-5.2")
+            self.assertIn(ctx["hardeningDiagnosisFile"], handler.core_dispatcher._business_prompt({
+                **ctx, "implementationSkill": "SKILL.md", "inputFile": "input.json",
+            }))
+            Path(ctx["hardeningDiagnosisFile"]).write_text('"checked"')
+            return result
+
+        workers = []
+        thread = handler.threading.Thread
+
+        def track_worker(**kwargs):
+            workers.append(thread(**kwargs))
+            return workers[-1]
+
+        with patch.object(handler.threading, "Thread", side_effect=track_worker), \
+                patch.object(handler.core_dispatcher, "execute_stage_skill", side_effect=execute), \
+                patch.object(handler.runtime, "_http", side_effect=TimeoutError()) as http:
+            try:
+                self.assertIs(handler._execute(args(), context, 2), result)
+            finally:
+                for worker in workers:
+                    worker.join()
+            self.assertEqual(http.call_count, 2)
+            self.assertIn(b'"diagnosis": "checked"', http.call_args.kwargs["body"])
+            self.assertIn(b'"attempt": 2', http.call_args.kwargs["body"])
+
+    def test_invalid_diagnosis_cannot_inject_an_artifact(self):
+        marker = self.root / "diagnosis.json"
+        for text in ['"partial', '{}', '"' + 'a' * 1001 + '"', 'a' * 8200]:
+            marker.write_text(text)
+            self.assertIsNone(handler._read_diagnosis(marker))
+        marker.write_text('"private"')
+        link = self.root / "link"
+        link.symlink_to(marker)
+        self.assertIsNone(handler._read_diagnosis(link))
+
     def test_parser_preserves_an_unquoted_multi_word_goal_from_the_launcher(self):
         parsed = handler._parse_args([
             "/clawevolve-hardening --task-id EV-1 --step-id STEP-1 "

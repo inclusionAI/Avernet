@@ -6,13 +6,15 @@
 - [本地运行细节](references/local.md)
 - [独立评测 Agent 操作说明](SKILL.md)
 
+内部沙箱的 Solo、A2A、主从和对等群评测从 [Skill 的内部沙箱流程](SKILL.md#内部沙箱评测) 进入。在沙箱执行一次命令即可发题、回收会话并输出 result.json。内部连通性 Case 同时执行代码评分和 LLM Rubric；追加 `--report` 可从结果生成 Markdown 报告。
+
 ## 环境准备
 
 以下命令均从 Avernet 仓库根目录执行。准备 Python 3、Node.js 22.19 或更高版本，以及可通过 PATH 调用的 OpenClaw。每次运行默认从 `~/.openclaw/openclaw.json` 读取模型配置，为本轮成员生成各自的配置文件。可通过 `--model-config <文件>` 指定其他模型配置。
 
 ```bash
 BENCH=apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/scripts/bench.py
-CASES=apps/evolverun/bench-case/bcn-bench-case
+CASES=apps/evolverun/bench-case/bcn-bench-case/local
 python3 -m pip install -r apps/evolverun/clawweb-skills/clawevolve-skills/clawbench-bcn/requirements.txt
 ```
 
@@ -38,8 +40,10 @@ Runner 负责本轮被测 Agent 的生命周期。基础服务由使用者管理
 | --- | --- |
 | `solo` | 单个 OpenClaw Agent 直接作答，使用单成员 Profile。 |
 | `manager-worker`（默认） | Runner 将 Prompt 提交为群协作目标，管理者派工、汇总并正式收卷。 |
-| `peer-to-peer` | 群成员用 `bcs_route` 点名交接，入口成员负责正式收卷。 |
-| `a2a` | 基于 BCS 的一对一直聊。入口成员按需用 `bench_consult` 咨询同伴，通过根 ChatRun 提交最终答复。当前工具支持读取工作区材料。 |
+| `peer-to-peer` | 成员可用 `bcs_route` 直接交接，入口成员（Driver）负责正式收卷。 |
+| `a2a` | 每位成员均可用 `bench_consult` 与本轮其他成员直聊。入口成员通过根 ChatRun 返回最终答复。 |
+
+Local P2P 和 A2A 原样复制各成员的 `AGENTS.md`。如需指定交接顺序或交付格式，请在 Case 的 Prompt 或成员 Profile 中说明。
 
 以下命令使用同一份报价选择题和同一个代码评分器。请在设置了上节 `BENCH`、`CASES` 的终端执行：
 

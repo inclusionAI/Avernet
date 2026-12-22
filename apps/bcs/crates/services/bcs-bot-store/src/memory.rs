@@ -60,6 +60,9 @@ mod identity_ops;
 /// the persisted record, outside `BotCapabilities`.
 #[path = "memory_profile.rs"]
 mod profile;
+#[path = "memory_a2a_catalog.rs"]
+mod a2a_catalog;
+pub use a2a_catalog::MemoryA2aCatalogRepo;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -500,6 +503,10 @@ impl BotMetricsSnapshotPort for MemoryBotRepo {
         Ok(counts)
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/reconnect_takeover_memory.rs"]
+mod reconnect_takeover_memory_tests;
 
 #[cfg(test)]
 mod tests {

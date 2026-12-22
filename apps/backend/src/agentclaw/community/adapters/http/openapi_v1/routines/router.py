@@ -286,8 +286,14 @@ async def delete_routine(
     # per-raise, so not in the static ENVELOPE_ERRORS map). The engine result
     # distinguishes timeout-vs-missing only via its error text today; a
     # structured engine error_code would make that precise (follow-up).
+    # A raising engine 404 carries a versioned missing-job marker (see
+    # relay._MISSING_ROUTINE_MARKERS): classify it through the same
+    # call_cron seam get_routine uses, so an already-deleted routine answers
+    # the promised 404 instead of the fixed 502. Any other 404 body keeps the
+    # 502 "Cron relay service error" mapping.
     try:
         result = await call_cron(factory.delete_cron, request=request, actor=actor, check_success=False,
+            missing_resource_detail="Routine not found or delete failed",
             bot_id=bot_id, user_id=owner_id, nick_name=owner_id, task_id=routine_id,
         **target_parameters(runtime_stage, device_uuid, operator_id, actor=actor, user_id=user_id, default_stage="draft"),
         )

@@ -67,5 +67,17 @@ export function useTodoDetailParticipants(spaceId: number | undefined) {
     return map;
   }, [bots]);
 
-  return { owners, ownerBotUserIdMap };
+  const botNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    bots.forEach((bot) => {
+      const botName = bot.name.trim();
+      if (!botName) return;
+      [bot.id, bot.entityId?.trim()].forEach((botId) => {
+        if (botId) map[botId.toLowerCase()] = botName;
+      });
+    });
+    return map;
+  }, [bots]);
+
+  return { owners, ownerBotUserIdMap, botNameMap };
 }

@@ -84,9 +84,14 @@ impl DistOutputAdapterPort for A2aOutputAdapter {
         if append && format == DisplayContentFormat::Json && !value.is_string() {
             return Err(invalid("output_append_requires_text"));
         }
+        let last_chunk = match change.completion {
+            ArtifactCompletion::InProgress => false,
+            ArtifactCompletion::Completed => true,
+        };
         Ok(json!({
             "artifact": artifact(&change.source, &change.artifact_id, change.class, format, value)?,
             "append": append,
+            "last_chunk": last_chunk,
             "metadata": { "node": change.source.0, "class": class_name(change.class) },
         }))
     }

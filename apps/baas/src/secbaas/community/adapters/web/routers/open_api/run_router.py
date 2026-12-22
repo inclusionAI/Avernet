@@ -30,6 +30,7 @@ from secbaas.community.api.bot_runtime import (
     BotChatContext,
     BotNotAvailableError,
     BotNotFoundError,
+    BotRunAbortService,
     BotRunner,
     BotServiceError,
     TooManyRequestsError,
@@ -262,6 +263,9 @@ async def abort_run(
     run_id: str,
     api_key_record: APIKeyRecord = Depends(validate_api_key),
     bot_runner: BotRunner = Depends(Provide[ApplicationContainer.services.bot_runner]),
+    bot_run_abort_service: BotRunAbortService = Depends(
+        Provide[ApplicationContainer.services.bot_run_abort_service]
+    ),
 ) -> RunAbortResponse:
     """Abort run endpoint
 
@@ -307,7 +311,7 @@ async def abort_run(
         else:
             session_id = ""
 
-        await bot_runner.abort(session_id=session_id, run_id=run_id)
+        await bot_run_abort_service.abort_run(run_id)
 
         logger.info(f"abort_run accepted: run_id={run_id}, session_id={session_id}")
 

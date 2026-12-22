@@ -1,17 +1,42 @@
 ---
 name: clawbench-bcn
-description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实群消息与成员证据、按单 Agent 模板进行代码或模型评分并生成成功或失败报告。当前仅支持本地 POC，评测由独立 Agent 完成。
+description: 使用成套 Case/Profile 执行 BCN 群协作评测，归档真实群消息与成员证据、按单 Agent 模板进行代码或模型评分并生成成功或失败报告。支持 local 及内部沙箱四种执行策略，评测由独立 Agent 完成。
 ---
 
 # BCN 群协作评测
 
-你是**独立评测 Agent**，不是被测群的成员。不要参与被测团队作答、修改其协作 Skill，或加入被测群。远程执行属于后续规划，当前尚未实现。
+你是**独立评测 Agent**，不是被测群的成员。不要参与被测团队作答、修改其协作 Skill，或加入被测群。
 
-## 执行评测
+## 内部沙箱评测
+
+用户通过产品资源页上传并解压本版 Skill 和可信 Case。打包时从仓库 `apps/evolverun/bench-case/bcn-bench-case/inhouse/` 选取案例，将各案例目录直接放在包内 `bench-cases/` 下。以下命令从沙箱资源根目录执行，使用既有 Bot 身份及群好友关系。运行环境需要 Python 3、PyYAML、bcs-cli 和已配置模型的 OpenClaw CLI。原生 Singlebox 的动态 OpenClaw Profile 要求 `AGENTS.md`、`IDENTITY.md`、`KNOWLEDGE.md`，启动时将它们复制到成员工作区。当前 in-house Case 只需 `case.md` 和 `profiles/bots.json`。评测 Skill 用成员清单绑定角色和入口，未约定 Agent 主动读取 Case 附带的这三个文件，也不会把它们部署到已有 Bot。
+
+```bash
+python3 skills/clawbench-bcn/scripts/inhouse.py run \
+  --bench-dir bench-cases/task_00_inhouse_connectivity \
+  --members '{"manager":"<Manager Bot ID>","worker":"<Worker Bot ID>"}'
+```
+
+本例按代码检查（80%）和 LLM Rubric（20%）混合评分。评分器从当前 Session 核对派发、回复和正式交付，独立 OpenClaw Judge 核对交付描述与证据是否一致。结果写入 `bench-runs/<run_id>/result.json`，包含分项、模型依据及总分。模型判分失败时保留代码分项，总分留空。需要 Markdown 报告可在同一条命令追加 `--report`，直接从评分结果渲染。归档重评使用 `evaluate --bench-dir <原 Case 目录> --capture <capture.json>`，同样支持 `--report`。
+
+### 沙箱连通性策略
+
+从沙箱 workspace 执行。将下面的身份占位符替换为真实 Bot ID。A2A 使用当前 CLI 身份发私聊，两个 Bot 应已具备通信权限。对等群使用已有好友建群；Solo 只使用当前沙箱的模型，在临时目录执行 OpenClaw。
+
+```bash
+BENCH=skills/clawbench-bcn/scripts/inhouse.py
+python3 "$BENCH" run --strategy solo --bench-dir bench-cases/task_01_inhouse_solo_connectivity --report
+python3 "$BENCH" run --strategy a2a --bench-dir bench-cases/task_02_inhouse_a2a_connectivity --members '{"sender":"<当前 Bot ID>","receiver":"<好友 Bot ID>"}' --report
+python3 "$BENCH" run --strategy peer-to-peer --bench-dir bench-cases/task_03_inhouse_peer_connectivity --members '{"driver":"<Driver Bot ID>","peer":"<同伴 Bot ID>"}' --report
+```
+
+Solo 与直接 A2A 使用本轮运行标识构造短回执。对等群 Case 查验群内请求、同伴生成的回执、Driver 的后续引用和 Session 正式交付。沙箱超时表示评测端停止等待，远端任务可能继续运行。归档重评沿用原 Case 与 capture，自动识别策略。
+
+## 本地执行评测
 
 1. 阅读选定评测资产中的 `case.md`。同目录的 `profiles/` 定义被测成员，Solo 可通过 `--profile-dir` 指定单成员配置。执行前检查 Python 评分代码；其执行环境不是安全沙箱。
 2. 执行 `python3 scripts/bench.py run --mode local --bench-dir <评测资产目录>`，默认主从。可选 `--strategy solo|manager-worker|peer-to-peer|a2a` 和 `--profile-dir <Profile目录>`。可选参数为 `--model-config <openclaw.json>` 和 `--output-dir <输出目录>`；默认模型文件为 `~/.openclaw/openclaw.json`。详见[本地使用说明](references/local.md)。
-3. A2A 直聊使用与群策略相同的基础服务。Runner 只向入口成员发题，入口自行通过 bench_consult 咨询同伴；以根 ChatRun 的最终答复收卷。群模式只检查并复用用户已启动的基础服务；Solo 直接运行隔离 OpenClaw，无需启动 BCS、Backend 或 BAAS。群模式的基础服务缺失时提示显式 setup/start baas backend bcs 并退出，不启动默认 Demo。服务就绪后启动隔离的被测 Agent，一次性提交协作目标，随后归档并清理本次拥有的资源。只向被测群投递 Case 的 Prompt，不投递评分标准。
+3. A2A 直聊使用与群策略相同的基础服务。Runner 只向入口成员发题，所有成员均可通过 bench_consult 自主选择本轮其他成员进行直聊；以根 ChatRun 的最终答复收卷。群模式只检查并复用用户已启动的基础服务；Solo 直接运行隔离 OpenClaw，无需启动 BCS、Backend 或 BAAS。群模式的基础服务缺失时提示显式 setup/start baas backend bcs 并退出，不启动默认 Demo。服务就绪后启动隔离的被测 Agent，一次性提交协作目标，随后归档并清理本次拥有的资源。只向被测群投递 Case 的 Prompt，不投递评分标准。
 4. 查看终端打印的运行目录。**即使退出码为 1 或 2，只要已有归档，也需要生成失败报告。** 退出码 3 表示执行已归档、等待你完成评估，不代表整个 Bench 已成功完成。
 
 ## 评估与报告

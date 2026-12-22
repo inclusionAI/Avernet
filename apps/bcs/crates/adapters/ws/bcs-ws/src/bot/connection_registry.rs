@@ -72,29 +72,55 @@ impl BotConnectionRegistry {
         Self::default()
     }
 
-    pub async fn connect(&self, bot_id: String, tx: mpsc::Sender<String>) {
-        self.connect_with_protocol(bot_id, tx, 1, None).await;
+    pub async fn connect(&self, bot_id: String, tx: mpsc::Sender<String>) -> String {
+        self.connect_with_protocol(bot_id, tx, 1, None).await
     }
 
+    /// Register THIS socket as the Bot's transport slot and return the unique
+    /// connection identity issued to it. An occupied slot is REPLACED — the
+    /// service layer has already authenticated the takeover (a same-token
+    /// reconnect must not stay wedged behind a half-open zombie transport) —
+    /// so the displaced socket's late cleanup needs that identity to recognize
+    /// it no longer owns the entry (`disconnect_owned`) instead of deleting
+    /// the newer connection.
     pub async fn connect_with_protocol(
         &self,
         bot_id: String,
         tx: mpsc::Sender<String>,
         protocol_version: u32,
         client_kind: Option<String>,
-    ) {
+    ) -> String {
         let client_kind = normalize_client_kind(client_kind);
+        let identity = uuid::Uuid::new_v4().to_string();
         self.connections.write().await.insert(
             bot_id,
             BotConnection {
                 tx,
-                identity: uuid::Uuid::new_v4().to_string(),
+                identity: identity.clone(),
                 token_expires_at: None,
                 protocol_version,
                 client_kind,
                 run_sequences: HashMap::new(),
             },
         );
+        identity
+    }
+
+    /// Remove the Bot's transport entry only while it is still owned by the
+    /// connection `identity` was issued to. A socket that has been superseded
+    /// (same-token reconnect takeover, or a scanner disconnect that re-admitted
+    /// a newer socket) must not delete its successor's entry on its late
+    /// cleanup path. Returns `true` only when this connection owned the entry
+    /// and it was removed.
+    pub async fn disconnect_owned(&self, bot_id: &str, identity: &str) -> bool {
+        let mut connections = self.connections.write().await;
+        match connections.get(bot_id) {
+            Some(connection) if connection.identity == identity => {
+                connections.remove(bot_id);
+                true
+            }
+            _ => false,
+        }
     }
 
     pub async fn protocol(&self, bot_id: &str) -> Option<BotConnectionProtocol> {

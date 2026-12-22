@@ -136,7 +136,9 @@ pub fn validate_management_card(card: &Value) -> Result<()> {
     }
     crate::a2a_names::card_bot_name(card)
         .map_err(|_| invalid("agent_card.name", "INVALID_NAME"))?;
-    text(&card["description"], "agent_card.description")?;
+    card["description"]
+        .as_str()
+        .ok_or_else(|| invalid("agent_card.description", "STRING_REQUIRED"))?;
     text(&card["version"], "agent_card.version")?;
     for key in ["defaultInputModes", "defaultOutputModes"] {
         let values = strings(&card[key], &format!("agent_card.{key}"))?;

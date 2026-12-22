@@ -138,3 +138,63 @@ test('无 isOfficial/isRecommended/tagList 的 Skill 不渲染对应徽标', () 
   expect(screen.queryByText('官方')).not.toBeInTheDocument();
   expect(screen.queryByText('推荐')).not.toBeInTheDocument();
 });
+
+// SkillCenter 滚动加载哨兵：hasMore 时点击兜底按钮触发 hook 的 loadMore 续读。
+test('SkillCenter 滚动加载点击兜底按钮触发 loadMore', () => {
+  const loadMore = jest.fn();
+  jest.mocked(useSkillCenterPicker).mockReturnValue({
+    items: [{ id: 'sc-1', name: '滚动加载 Skill', active: false, source: 'skillcenter-market' }],
+    loading: false,
+    error: '',
+    hasMore: true,
+    loadMore,
+    retry: jest.fn(),
+  });
+  render(
+    <CapabilityPickerModal
+      kind="skill"
+      open
+      marketItems={[]}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: '加载更多' }));
+  expect(loadMore).toHaveBeenCalledTimes(1);
+});
+
+// loading 口径锁：SkillCenter 首屏以 useSkillCenterPicker 独立 loading 为准
+// （candidatesLoading 只等 TeamClaw/工坊候选），加载中不得闪「暂无可添加能力」。
+test('SkillCenter 首屏加载中保持 loading 态，不闪空态', () => {
+  jest.mocked(useSkillCenterPicker).mockReturnValue({
+    items: [],
+    loading: true,
+    error: '',
+    hasMore: false,
+    loadMore: jest.fn(),
+    retry: jest.fn(),
+  });
+  render(
+    <CapabilityPickerModal
+      kind="skill"
+      open
+      marketItems={[]}
+      skillCenterItems={[]}
+      workshopItems={[]}
+      myItems={[]}
+      existingIds={[]}
+      onOpenChange={jest.fn()}
+      onConfirm={jest.fn()}
+    />,
+  );
+
+  // 弹窗内多个 role=status（选额行同 role），按文案锚定加载行。
+  expect(screen.getByText('正在加载可引用的 Skill…')).toBeInTheDocument();
+  expect(screen.queryByText('暂无可添加能力')).not.toBeInTheDocument();
+});
+

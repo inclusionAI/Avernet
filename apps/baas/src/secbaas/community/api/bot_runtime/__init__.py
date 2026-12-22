@@ -1,5 +1,6 @@
 from ._exceptions import (
     BotBindingNotFoundError,
+    BotChatExecutionError,
     BotNotAvailableError,
     BotNotFoundError,
     BotRateLimitError,
@@ -34,6 +35,7 @@ from ._models import (
     BotChatContext,
     BotResponse,
     BotRunAbortResult,
+    MessageAttachment,
     MessageContent,
     MessageDeliverRequest,
     MessageInfo,
@@ -56,6 +58,7 @@ from ._ws_connection_info import WsConnectionInfo
 __all__ = [
     # Exceptions
     "BotBindingNotFoundError",
+    "BotChatExecutionError",
     "BotNotAvailableError",
     "BotNotFoundError",
     "BotRateLimitError",
@@ -74,6 +77,7 @@ __all__ = [
     "BotBindingInfo",
     "BotChatContext",
     "BotResponse",
+    "MessageAttachment",
     "MessageContent",
     "MessageDeliverRequest",
     "MessageInfo",

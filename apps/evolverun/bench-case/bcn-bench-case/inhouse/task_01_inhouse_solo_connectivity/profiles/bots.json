@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "entry_member": "solo",
+  "bots": [
+    {
+      "profile": "solo"
+    }
+  ]
+}

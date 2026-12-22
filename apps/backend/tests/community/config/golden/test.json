@@ -285,6 +285,7 @@
       "admin_member_staff_ids": [],
       "aixcore_base_url": "",
       "base_url": "",
+      "staff_info_timeout": 5.0,
       "tenant": "default",
       "timeout": 30
     },

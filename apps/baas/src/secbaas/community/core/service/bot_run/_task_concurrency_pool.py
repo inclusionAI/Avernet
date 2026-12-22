@@ -332,27 +332,18 @@ class TaskConcurrencyPool:
                         )
                 else:
                     await self._global_sem.acquire()
-            except TooManyRequestsError:
-                # 超时或 queue_max 触发的 TooManyRequestsError 需要恢复计数
+            finally:
                 self._queued_count -= 1
-                raise
-            except Exception:
-                self._queued_count -= 1
-                raise
-            self._queued_count -= 1
             acquired_global = True
 
         # 2. 获取 per-key 信号量（排队等待，带剩余超时）
         if self._per_key_max > 0:
-            key_sem = await self._get_or_create_key_sem(key)
             self._queued_count += 1
             try:
+                key_sem = await self._get_or_create_key_sem(key)
                 if deadline is not None:
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
-                        # 全局信号量已获取但 per-key 超时，rollback 全局
-                        if acquired_global and self._global_sem is not None:
-                            self._global_sem.release()
                         logger.warning(
                             "[TaskConcurrencyPool] Timeout (per-key sem): "
                             "key=%s, no time remaining after global acquire",
@@ -369,9 +360,6 @@ class TaskConcurrencyPool:
                             timeout=remaining,
                         )
                     except TimeoutError:
-                        # per-key 超时，rollback 全局信号量
-                        if acquired_global and self._global_sem is not None:
-                            self._global_sem.release()
                         logger.warning(
                             "[TaskConcurrencyPool] Timeout (per-key sem): "
                             "key=%s, active=%d, per_key_max=%d, "
@@ -388,16 +376,13 @@ class TaskConcurrencyPool:
                         )
                 else:
                     await key_sem.acquire()
-            except TooManyRequestsError:
-                self._queued_count -= 1
-                raise
-            except Exception:
-                # acquire 失败时 rollback 全局信号量
+            except BaseException:
+                # 取消同样必须回滚已获取的全局许可，然后原样传播。
                 if acquired_global and self._global_sem is not None:
                     self._global_sem.release()
-                self._queued_count -= 1
                 raise
-            self._queued_count -= 1
+            finally:
+                self._queued_count -= 1
             acquired_key = True
 
         # 3. 成功获取两侧槽位，更新计数

@@ -8,7 +8,6 @@ import pytest
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.service.bot_run._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
 )
 from tests.utils.chat_transport import make_chat_client
 
@@ -191,8 +190,9 @@ class TestV3FallbackDisconnectRecovery:
 
         fallback.simulate_disconnect()
 
-        with pytest.raises(BotSessionError, match="fallback connection lost"):
-            await asyncio.wait_for(task, 2)
+        result = await asyncio.wait_for(task, 2)
+        assert result.failure is not None
+        assert "fallback connection lost" in result.failure.message
         # 不自动重发：断连后 fallback/主连接都没有第二次 chat.send
         assert len(fallback.chat_send_calls) == 1
         assert acc._chat_transport._client.chat_send.await_count == 0
@@ -259,8 +259,8 @@ class TestV3FallbackDisconnectRecovery:
 
         acc._chat_transport.fallback_client.simulate_disconnect()
 
-        with pytest.raises(BotSessionError):
-            await asyncio.wait_for(att_task, 2)
+        att_result = await asyncio.wait_for(att_task, 2)
+        assert att_result.failure is not None
         # A2A 请求不受影响：仍在等待
         await asyncio.sleep(0.1)
         assert not a2a_task.done(), "fallback 断连误杀了 A2A 侧在途请求"
@@ -294,8 +294,8 @@ class TestV3FallbackDisconnectRecovery:
         task1 = await send_att("sk-att-4a", 1)
         first = acc._chat_transport.fallback_client
         first.simulate_disconnect()
-        with pytest.raises(BotSessionError):
-            await asyncio.wait_for(task1, 2)
+        res1 = await asyncio.wait_for(task1, 2)
+        assert res1.failure is not None
 
         created = len(_StubV3Transport.instances)
         task2 = asyncio.create_task(
@@ -324,8 +324,8 @@ class TestV3FallbackDisconnectRecovery:
         await asyncio.sleep(0.05)
         assert not task2.done(), "旧连接迟到通知误杀了新连接的等待方"
         second.simulate_disconnect()
-        with pytest.raises(BotSessionError):
-            await asyncio.wait_for(task2, 2)
+        res2 = await asyncio.wait_for(task2, 2)
+        assert res2.failure is not None
 
     @pytest.mark.asyncio
     async def test_dead_fallback_is_judged_unhealthy_without_notification(

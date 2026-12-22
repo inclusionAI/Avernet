@@ -117,6 +117,10 @@ _NON_ENDPOINT_PATHS: frozenset[str] = frozenset({
     # with the current node generation, deliberately without importing FastAPI,
     # so the guard is testable without instantiating the HTTP stack.
     "task/relay_guard.py",
+    # Declarative per-route lock policy consumed by PublicAPIRoute, like the
+    # authorization_rules tables above. Only endpoint-shape classification is
+    # exempt; the concrete-service import scan still covers this exact file.
+    "openapi_v1/authorization_rules_personal_collaboration.py",
 })
 
 _NON_ENDPOINT_NAME_PATTERNS: tuple[str, ...] = (
@@ -297,6 +301,10 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     # Errors raised by services that the router translates to HTTP:
     "UpgradeDraftRestartError",
     "FileTooLargeError",
+    # Same keystroke as FileTooLargeError, from the same device_filesystem
+    # surface: the routers catch it and map it to the precise 400
+    # "Path is not a directory" (list_dir on a file target).
+    "DevicePathIsNotDirectoryError",
     "InvalidIdentityEntityTypeError", "InvalidIdentityFileTypeError",
     "BotServiceError", "BotInvalidLifecycleStateError", "BotNotFoundError", "BotPermissionError",
     "BotLimitExceededError", "BotNameExistsError", "BotNameInvalidError",
@@ -380,6 +388,11 @@ _CORE_SERVICE_NAMES_OK: frozenset[str] = frozenset({
     "is_readonly",
     "_HIDDEN_BASENAMES", "_HIDDEN_DIRNAMES",
     "_POOL_SKILLS_LOCAL_RELPATH", "_SKILLS_LOCAL_RELPATH",
+    # Same family as the two policy-constant lines above (values, not service
+    # instances): the download-walk rule for the regenerable CPython bytecode
+    # cache directory, owned by the resource-file service and consumed by the
+    # legacy search/zip router's download predicate.
+    "PYCACHE_DIRNAME",
     # The bot-config seam (#1509): the rules each config category enforces,
     # moved out of the router handler bodies that used to own them so that
     # manifest apply runs the same ones instead of a second copy. Same family
@@ -590,3 +603,55 @@ def test_core_service_import_check_covers_flat_core_services(monkeypatch) -> Non
     assert any("core.services.resource_file_service" in o for o in offenders), (
         "imports from core/services/ are still invisible to the layering guard"
     )
+
+
+@pytest.mark.unit
+def test_allowlisted_errors_are_translated_to_http_statuses() -> None:
+    """Allowlist ``Errors`` entries must actually reach an HTTP status.
+
+    The Errors category of ``_CORE_SERVICE_NAMES_OK`` exists because the
+    routers catch those exceptions and translate them through the
+    openapi_v1 envelope table. ``DevicePathIsNotDirectoryError`` was
+    registered alongside ``FileTooLargeError``; pin that both sides of
+    that registration hold — the openapi adapters import it, and the
+    envelope table maps it to its precise 400 — so the allowlist entry
+    cannot go stale silently.
+    """
+    from agentclaw.community.adapters.http.openapi_v1 import responses as openapi_responses
+
+    status_pair = openapi_responses.ENVELOPE_ERRORS[
+        openapi_responses.DevicePathIsNotDirectoryError
+    ]
+    assert status_pair == (400, "Path is not a directory")
+    assert (
+        openapi_responses.ENVELOPE_ERRORS[openapi_responses.FileTooLargeError][0] == 413
+    )
+
+
+@pytest.mark.unit
+def test_allowlisted_pycache_dirname_pins_the_download_walk_contract() -> None:
+    """Allowlist ``Values`` entry ``PYCACHE_DIRNAME`` must stay wired to the
+    download walk.
+
+    The Values category of ``_CORE_SERVICE_NAMES_OK`` exists for policy
+    constants the legacy search/zip router re-imports from the resource-file
+    service. ``PYCACHE_DIRNAME`` was registered for the regenerable CPython
+    bytecode-cache directory; pin both sides of that registration — the
+    service owns the constant, and the legacy download predicate is its one
+    walk-level consumer, pruning exactly that directory segment while
+    system-named directories keep descending — so the allowlist entry cannot
+    go stale silently.
+    """
+    from agentclaw.community.adapters.http.resources import (
+        file_search_download_router,
+    )
+    from agentclaw.community.core.services import resource_file_service
+
+    cache_dir = resource_file_service.PYCACHE_DIRNAME
+    should_descend = file_search_download_router._download_should_descend
+    assert not should_descend(cache_dir), (
+        "the download walk no longer prunes the bytecode-cache directory"
+    )
+    assert not should_descend("scripts/" + cache_dir)
+    assert should_descend(cache_dir + "-notes.md")
+    assert should_descend("state") and should_descend("skills")

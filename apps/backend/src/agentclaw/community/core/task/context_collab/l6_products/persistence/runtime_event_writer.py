@@ -243,7 +243,7 @@ def _stop_event_id(collet) -> str:
 
 
 def product_stopped(session, axes: dict, collet) -> bool:
-    """Reconstruct a stop without scanning receipts or changing lifecycle statuses."""
+    """Reconstruct the stop fact without scanning receipts or inferring status."""
     return (
         session.query(ContextCollabEventModel.id)
         .filter_by(

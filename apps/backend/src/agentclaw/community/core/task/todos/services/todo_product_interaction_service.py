@@ -28,6 +28,9 @@ from agentclaw.community.core.task.context_collab.l4_context_primitives.product_
     AdjustTypeEnum,
     StatusEnum,
 )
+from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
+    EXPLICIT_STOP_COMMAND,
+)
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.contracts import (
     ProductProfileServiceProtocol,
 )
@@ -80,6 +83,7 @@ from agentclaw.community.core.task.todos.services.todo_product_interaction_timel
     _clarification_events,
     _local_events,
     _progress_event,
+    _gate_failure_event,
     _stage_completion_occurred_at,
     _stage_event,
     _stage_occurred_at,
@@ -106,7 +110,10 @@ from agentclaw.community.core.task.todos.stage_outcome_protocol import (
 from agentclaw.community.log import get_logger
 
 _PRODUCT_SOURCE = "todo_product"
-_STOP_MESSAGE = "请停止当前待办执行。"
+# Delivered verbatim as interactive feedback by ``_deliver``, so this message
+# carries the explicit-stop consent grammar (see feedback_shutdown); the
+# product runtime evaluates it exactly like a human stop request.
+_STOP_MESSAGE = EXPLICIT_STOP_COMMAND
 _INTERACTION_TIMEOUT_SECONDS = 5 * 60
 _INTERACTION_WATCHDOG_SECONDS = 6 * 60
 
@@ -151,7 +158,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         todo_stages = await asyncio.to_thread(
             self._todos.list_stages,
             todo_id=normalized_todo,
@@ -221,7 +228,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction_id = build_product_interaction_id()
         interaction = await asyncio.to_thread(
             self._repository.create_interaction_single_flight,
@@ -256,11 +263,10 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
         if type(stage_rollout_id) is not int or stage_rollout_id <= 0:
             raise ValidationError("stage_rollout_id must be a positive integer")
         todo = await asyncio.to_thread(
-            self._todos.get_todo,
+            self._todos.get_todo_for_runtime,
             todo_id=normalized_todo,
-            actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         interaction = await asyncio.to_thread(
             self._repository.get_or_create_system_interaction,
             todo_id=normalized_todo,
@@ -343,7 +349,7 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             todo_id=normalized_todo,
             actor_id=normalized_actor,
         )
-        self._require_product_runtime(todo, normalized_actor)
+        self._require_product_runtime(todo)
         await asyncio.to_thread(
             self._stages.require_cancel_permission,
             todo_id=normalized_todo,
@@ -683,6 +689,10 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                 )
             )
         except Exception:
+            self._logger.exception(
+                "Todo product interaction timeline unavailable todo_id=%s",
+                todo.todo_id,
+            )
             error_code = "product_timeline_unavailable"
 
         events = list(
@@ -802,6 +812,16 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
                             stage_time,
                         )
                     )
+                    if runtime_stage.status is StatusEnum.ACCEPTANCE_FAILED:
+                        events.append(
+                            _gate_failure_event(
+                                todo.todo_id,
+                                visible_stage,
+                                rollout.rollout_id,
+                                runtime_stage,
+                                runtime_stage.updated_at or stage_time,
+                            )
+                        )
                     has_started_stage = True
                 events.extend(
                     _progress_event(
@@ -881,24 +901,14 @@ class TodoProductInteractionService(TodoProductInteractionServiceProtocol):
             reason="Product runtime confirmed shutdown",
         )
 
-    def _require_product_runtime(self, todo: TodoRecord, actor_id: str) -> None:
+    def _require_product_runtime(self, todo: TodoRecord) -> None:
         if not todo.template_id or not todo.template_version_id:
             runtime = resolve_todo_runtime_kind(todo, product_profile_id=None)
         else:
-            detail = self._bot_teams.get_bot_team(
+            revision = self._bot_teams.get_pinned_bot_team_revision(
                 bot_team_id=todo.template_id,
-                actor_id=actor_id,
+                bot_team_revision_id=todo.template_version_id,
             )
-            revision = next(
-                (
-                    revision
-                    for revision in detail.revisions
-                    if revision.bot_team_revision_id == todo.template_version_id
-                ),
-                None,
-            )
-            if revision is None:
-                raise TodoProductInvalidRuntimeBindingError()
             runtime = resolve_todo_runtime_kind(
                 todo, product_profile_id=revision.product_profile_id
             )

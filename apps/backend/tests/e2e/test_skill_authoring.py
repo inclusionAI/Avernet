@@ -279,12 +279,23 @@ def test_git_snapshot(
 ):
     import os
 
-    body = {
-        "git_url": baseline("SIM_TEST_SKILL_GIT_URL"),
-        "branch": baseline("SIM_TEST_SKILL_GIT_BRANCH"),
-    }
-    if subdir := os.environ.get("SIM_TEST_SKILL_GIT_SUBDIR"):
-        body["subdir"] = subdir
+    # Use a released test fixture from this repository. An override must
+    # provide its own expected commit, never infer it from the import response.
+    if os.getenv("SIM_TEST_SKILL_GIT_URL"):
+        body = {
+            "git_url": baseline("SIM_TEST_SKILL_GIT_URL"),
+            "branch": baseline("SIM_TEST_SKILL_GIT_BRANCH"),
+        }
+        if subdir := os.environ.get("SIM_TEST_SKILL_GIT_SUBDIR"):
+            body["subdir"] = subdir
+        commit = baseline("SIM_TEST_SKILL_GIT_COMMIT")
+    else:
+        body = {
+            "git_url": "https://github.com/inclusionAI/Avernet.git",
+            "branch": "task-panel-v1.0.9",
+            "subdir": "apps/backend/tests/community/core/task/singlebox_e2e/skills/arch-analysis",
+        }
+        commit = "5354368d34afefbc9d5aa27eb3ea1e6f94d6f14d"
     headers = {"Idempotency-Key": sim_api.run_id}
 
     def fetch():
@@ -312,6 +323,6 @@ def test_git_snapshot(
     e2e_recorder.expect(
         "pinned commit",
         updated["source_commit_sha"],
-        baseline("SIM_TEST_SKILL_GIT_COMMIT"),
+        commit,
     )
     e2e_recorder.expect("unchanged manifest", api("GET", file)["content"], original)

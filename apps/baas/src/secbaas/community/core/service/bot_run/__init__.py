@@ -12,7 +12,6 @@ from secbaas.community.spi.bot.engine_adapter import extract_session_key_from_pl
 from ._abort_service import DefaultBotRunAbortService
 from ._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
     ConcurrentSessionError,
     NotConnectedError,
 )
@@ -22,18 +21,24 @@ from ._baas_service import BaasBotService, BaasBotServiceConfig
 from ._binding_resolver import BotBindingResolver
 from ._bot_concurrency import BotConcurrencyManager
 from ._bot_run_utils import (
+    BAAS_DEVICE_PROVIDERS,
     binding_data_to_info,
     build_caller_identity_metadata,
     extract_lifecycle_stage,
+    extract_lifecycle_stage_from_tags,
     extract_session_id_from_record,
     parse_bot_id,
     parse_wait_result,
     resolve_bot_id,
     resolve_user_id,
+    strip_agent_main_prefix,
 )
 from ._bot_service_selector import BotServiceSelector
 from ._bot_websocket_client import BotWebSocketClient, ChatRequestError
 from ._caller_service import CallerBotService
+from ._chat_errors import RateLimitChatRequestError
+from ._chat_failure import ChatFailure
+from ._chat_result import ChatResult
 from ._claw_service import BotServiceConfig, ClawBotService
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._executor import BotRunRequestExecutor, ResultGuardExecutor, SerializingExecutor
@@ -46,7 +51,7 @@ from ._internal_protocols import (
 )
 from ._noop_message_dispatcher import NoopMessageDispatcher
 from ._queue_task_message_dispatcher import QueueTaskMessageDispatcher
-from ._run_outcome import record_deliver_failure
+from ._run_outcome import persist_run_failure, record_deliver_failure
 from ._runner import BotBindingNotFoundError, BotRunner
 from ._session_key_matcher import SessionKeyMatcher
 from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
@@ -57,6 +62,7 @@ __all__ = [
     "AsyncChatClient",
     "AsyncChatClientPool",
     "AsyncSessionClient",
+    "BAAS_DEVICE_PROVIDERS",
     "BaasBotService",
     "BaasBotServiceConfig",
     "BotBindingNotFoundError",
@@ -64,10 +70,12 @@ __all__ = [
     "DefaultBotRunAbortService",
     "BotServiceConfig",
     "BotWebSocketClient",
+    "ChatFailure",
     "ChatRequestError",
+    "ChatResult",
+    "RateLimitChatRequestError",
     "ClawBotService",
     "CallerBotService",
-    "BotSessionError",
     "ConcurrentSessionError",
     "NotConnectedError",
     "build_caller_identity_metadata",
@@ -79,6 +87,7 @@ __all__ = [
     "MessageDispatcher",
     "NoopMessageDispatcher",
     "QueueTaskMessageDispatcher",
+    "persist_run_failure",
     "record_deliver_failure",
     "TaskConcurrencyPool",
     "TaskConcurrencySlot",
@@ -88,6 +97,7 @@ __all__ = [
     "parse_bot_id",
     "resolve_bot_id",
     "extract_lifecycle_stage",
+    "extract_lifecycle_stage_from_tags",
     "extract_session_id_from_record",
     "parse_wait_result",
     "BotRequestWorker",
@@ -100,6 +110,7 @@ __all__ = [
     "ResultGuardExecutor",
     "SerializingExecutor",
     "AbortOutcome",
+    "strip_agent_main_prefix",
     "BotRunAbortSurface",
     "extract_session_key_from_planned_id",
 ]

@@ -10,11 +10,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { RecoveryResultDelivery } from "./result-delivery.js";
 import { SessionRecoveryError } from "./errors.js";
 import { sameRecoveryCreation } from "./task-identity.js";
-import { cronJobId } from "./session-identity.js";
+import { cronJobId } from "../common/session-identity.js";
 import { effectResumeAction, effectResumeDispatchExpired, recoveryEffectWait } from "./effect-resume.js";
 import { definitiveEffect, recheckError, recheckUnavailable, validateEffectRecheckJudgment } from "./effect-recheck.js";
 import { recoveryMessagePending } from "./result.js";
-import { noRecoveryClassification, parseOwnerHandoffContent, parseRequest, validateNoRecoveryClassification } from "./validation.js";
+import { noRecoveryClassification, parseOwnerHandoffContent, parseRequest, validateNoInterventionRead, validateNoRecoveryClassification } from "./validation.js";
 import { confirmOwnerRequest, hasAssessmentDelivery, requestOwnerCooperation, validateOwnerHandoffEvidence } from "./owner-cooperation.js";
 import { RecoveryOwnerCards } from "./owner-cards.js";
 import { expireOwnerWait, ownerWaitExpired } from "./owner-expiry.js";
@@ -22,13 +22,11 @@ import type { RecoveryHandbookConfigStore } from "./handbook.js";
 import { recoveryExecutionConfiguration } from "./bot-configuration.js";
 import type { BotDiagnosisRecoveryConfigStore } from "../../monitoring/bot-config-contracts.js";
 import { parseRecoverySimulationBatch, simulationReadTools, validateSimulationKnowledge, type RecoverySimulation, type RecoverySimulationAssessment } from "./simulation.js";
-import { decideRecoveryPlan, validateRecoveryEvidenceReferences, observeRecovery, recoveryTaskResult, resumeRecoveryObservation, submitRecoveryPlan, terminateRecoveryTask } from "./task-state.js";
+import { closeRecoveryForInsufficientEvidence, decideRecoveryPlan, validateRecoveryEvidenceReferences, observeRecovery, recoveryTaskResult, resumeRecoveryObservation, submitRecoveryPlan, terminateRecoveryTask } from "./task-state.js";
 import type { RecoveryActionNotifier, RecoveryActor, RecoveryAcknowledgment, RecoveryExecutionView, RecoveryRequest, RecoveryResult, RecoveryTaskView, RecoveryTermination, SessionRecoveryTaskApi } from "./contracts.js";
 import type { RecoveryAssessment, RecoveryEffectRecheckAck, RecoveryEvidence, RecoveryJudgment, RecoveryLevel, RecoveryPlan, RecoveryTaskResult, RecoveryTimelineEvent, RecoveryStoredTask, RecoveryTaskStore, RecoveryOwnerHandoffContent, RecoveryEffectResumeConfig, RecoveryMaintenanceTask, RecoveryReportSource, RecoveryTaskMutationContext, RecoveryTaskCommitCheck } from "./task-contracts.js";
-
 const EXECUTION_RETRY_DELAYS_MS = [20000, 60000] as const;
 const CRON_WAIT_MS = 5 * 60 * 1000;
-
 import type { RecoveryAgentExecutor, RecoveryTaskNotifier, RecoveryTaskReporter } from './task-ports.js';
 export type { RecoveryAgentExecutor, RecoveryTaskNotifier, RecoveryTaskReporter } from './task-ports.js';
 
@@ -66,7 +64,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
 
   async create(raw: unknown, actor: RecoveryActor, signal?: AbortSignal): Promise<RecoveryAcknowledgment & { task_id: string }> {
     const request = parseRequest(raw);
-    const level = this.level(raw);
+    const level = request.execution_level ?? "approval";
     const creationLogContext: Pick<RecoveryStoredTask, "teamKey" | "quotaPool"> = {};
     try { return await this.createTask(request, actor, level, undefined, signal, creationLogContext); }
     catch (error) {
@@ -94,6 +92,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     return { batch_id: batch.batch_id, items };
   }
 
+
   private async createTask(request: RecoveryRequest, actor: RecoveryActor, level: RecoveryLevel, simulation?: RecoverySimulation, signal?: AbortSignal,
     creationLogContext: Pick<RecoveryStoredTask, "teamKey" | "quotaPool"> = {}): Promise<RecoveryAcknowledgment & { task_id: string }> {
     if (actor.userId !== request.target.entity_id && !actor.isAdmin) this.fail(403, "无权发起目标自愈");
@@ -105,9 +104,10 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       return { event_id: request.event_id, delivery_key: request.delivery_key, status: "accepted", task_id: taskId };
     }
     if (level !== 'debug' && !simulation) await this.deps.authorizeCreation?.(request);
-    const { handbook, modelApiKeyRef, teamKey, quotaPool } = await recoveryExecutionConfiguration(request, this.deps.handbookConfig, this.deps.botConfigurations);
+    const { handbook, modelApiKeyRef, teamKey, quotaPool, recoveryRelease } = await recoveryExecutionConfiguration(request, this.deps.handbookConfig, this.deps.botConfigurations);
     Object.assign(creationLogContext, { teamKey, quotaPool });
     const task: RecoveryStoredTask = { schemaVersion: "session-recovery-task/v1", taskId, request, level, modelApiKeyRef, teamKey, quotaPool, controlPlaneEnvironment: this.deps.controlPlaneEnvironment,
+      ...(recoveryRelease ? { recoveryRelease } : {}),
       status: "running", phase: "assess", version: 1, shared: false, observationDeadlineAt: null, ownerDeadlineAt: null,
       ...(simulation ? { simulation, authorizationScopeDigest: createHash("sha256").update(JSON.stringify({ simulation: simulation.inputDigest, taskId })).digest("hex"), current: { stepId: `${taskId}-1` } } : {}),
       plan: null, judgment: null, evidence: [], timeline: [this.event("created", "service", "收到诊断并创建自愈任务", { request, handbook, initial_intervention: "agent" }),
@@ -194,12 +194,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
         if (value.interventionStatus !== "none" || recoveryMessagePending(value)) {
           this.fail(422, "已有干预、投递或审计状态未确认，不能结束为无需自愈；按现有阶段处理");
         }
-        const reads = new Set(value.timeline.filter(event => event.kind === "operation" && event.payload.status === "succeeded")
-          .map(event => event.payload.raw_tool_call_id ?? event.payload.tool_call_id));
-        if (!value.evidence.some(item => input.evidence_ids.includes(item.evidence_id)
-          && ["session_read", "trajectory_read", "runtime_inspect"].includes(item.source) && reads.has(item.tool_call_id))) {
-          this.fail(422, "无需自愈需引用成功的现场读取，说明正常业务状态或适用的排除条件");
-        }
+        validateNoInterventionRead(value, input);
         return { ...value, ...classification, status: "completed", completionReason: "no_recovery_needed", version: value.version + 1,
           observationDeadlineAt: null, ownerDeadlineAt: null, cronWait: undefined, requiresFreshObservation: false,
           judgment: { delivery: "unconfirmed", response: "unknown", effect: value.judgment?.effect ?? "unknown",
@@ -224,6 +219,9 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       const debugFinished = value.level === "debug" && input.decision !== "environment";
       const observationPhase = value.ownerRequest?.status === "confirmed" && value.ownerRequest.resumePhase === "verify" ? "verify" as const : "observe" as const;
       return { ...value, version: value.version + 1, cronWait: undefined, phase: input.decision === "environment" ? "plan" : observationPhase,
+        // Direct planning after Owner feedback has no new observation. Keep the prior evidence in the timeline.
+        ...(input.decision === "environment" && value.judgment?.effect === "not_recovered"
+          ? { judgment: { ...value.judgment, effect: "unknown" as const, summary: input.summary, evidence_ids: input.evidence_ids } } : {}),
         ...(debugFinished ? { status: "completed" as const, judgment: { delivery: "unconfirmed" as const, response: "unknown" as const, effect: "not_intervened" as const, summary: input.summary, evidence_ids: input.evidence_ids } } : {}),
         observationDeadlineAt: input.decision === "environment" ? null : value.observationDeadlineAt ?? this.now() + this.deps.observationMs,
         timeline: [...value.timeline, this.event("assessment", "agent", input.summary, input)] };
@@ -289,8 +287,6 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     const task = await this.mutate(taskId, version, value => ({ ...value, ...submitRecoveryPlan(value, plan, this.now()),
       timeline: [...value.timeline, this.event("plan", "agent", plan.summary, { plan })] }), finalSummary, source);
     this.notifyGroup(task, "plan");
-    // Temporarily pause one-way Owner DMs while callback cards remain active.
-    // if (task.status === "waiting_owner") await this.notify(task, "plan", plan.summary);
     if (task.status === "waiting_owner") this.logTask(task, "session_recovery_notification", "skipped", {
       channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" });
     if (task.status === "completed") await this.deps.agent.release(task);
@@ -310,13 +306,13 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     const task = await this.mutate(taskId, previous.version, (value, context) => {
       if (value.plan?.digest !== digest) this.fail(409, "方案已变化，请读取当前方案");
       const expired = expireOwnerWait(value, this.now(), context.ownerExpiryEnabled);
-      return expired ?? { ...value, ...decideRecoveryPlan(value, digest, approved, this.now()),
+      return expired ?? { ...value, ...decideRecoveryPlan(value, digest, approved, this.now(), feedback),
         timeline: [...value.timeline, this.event("owner_decision", "owner", approved ? "确认方案并完成配合事项" : "拒绝方案", { digest, approved, cooperation_done: cooperationDone, feedback })] };
     }, undefined, undefined, { ownerWait: true });
     await this.rejectExpiredOwnerAction(task);
-    if (approved) await this.deps.agent.start(task);
+    if (approved || task.status === "running") await this.deps.agent.start(task);
     else await this.deps.agent.release(task);
-    if (!approved) this.notifyGroup(task, "result");
+    if (task.status === "failed") this.notifyGroup(task, "result");
   }
 
   async resume(taskId: string): Promise<void> {
@@ -642,36 +638,40 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     const task = await this.mutate(taskId, previous.version, value => {
       if (value.status !== "running") this.fail(409, "任务已离开执行阶段");
       if (executionId && (value.execution?.executionId !== executionId || value.execution.state === "ended")) this.fail(409, "旧执行已结束");
+      if (failureCode === "INSUFFICIENT_EVIDENCE") return { ...value, ...closeRecoveryForInsufficientEvidence(value, reason),
+        timeline: [...value.timeline, this.event("termination", "agent", reason, { completion_reason: "insufficient_evidence", execution_id: executionId })] };
       const failures = (value.executionRetry?.failures ?? 0) + 1;
       const failedExecutionId = executionId ?? value.execution?.executionId;
       const delay = retryable ? EXECUTION_RETRY_DELAYS_MS[failures - 1] : undefined;
       const summary = delay !== undefined ? `${reason}；已保存进度，${delay / 1000} 秒后重试 AIS 执行（第 ${failures} 次重试）`
-        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次），原任务效果未确认` : reason;
+        : retryable ? `${reason}；AIS 执行重试次数已用尽（失败 ${failures} 次）` : reason;
       return { ...value, status: delay !== undefined ? "running" : "failed", version: value.version + 1,
         executionRetry: { failures, retryAt: delay !== undefined ? this.now() + delay : 0,
           ...(failedExecutionId ? { executionId: failedExecutionId } : {}) },
-        judgment: delay !== undefined ? value.judgment : failureCode === "INSUFFICIENT_EVIDENCE" && value.judgment
-          ? { ...value.judgment, summary } : this.failureJudgment(value, summary),
+        judgment: delay !== undefined ? value.judgment : this.failureJudgment(value, summary),
         timeline: [...value.timeline, this.event("execution", "service", summary, { execution_id: executionId, retryable, failures, retry_at_ms: delay !== undefined ? this.now() + delay : null,
           ...(failureCode ? { failure_code: failureCode } : {}) })] };
     }, finalSummary, source);
     const retrying = !!task.executionRetry?.retryAt;
     logRepairEvent("session-recovery", "session_recovery_task", retrying ? "retry_scheduled"
-      : failureCode && !task.simulation && task.level !== "debug" ? "EXECUTION_FAILED" : "execution_ended", {
+      : failureCode && task.status === "failed" && !task.simulation && task.level !== "debug" ? "EXECUTION_FAILED" : "execution_ended", {
       environment: this.deps.controlPlaneEnvironment, taskId, eventId: task.request.event_id,
       ownerId: task.request.target.entity_id, teamKey: task.teamKey, pool: task.quotaPool ?? "unknown",
       botId: task.request.target.bot_id, targetEnvironment: task.request.target.env, phase: task.phase, status: task.status,
       executionId: task.execution?.executionId, jobId: task.execution?.jobId ?? undefined, attempt: task.executionNo ?? task.executionRetry?.failures,
       ...(retrying ? { retryAtMs: task.executionRetry!.retryAt }
-        : failureCode && !task.simulation && task.level !== "debug" ? { count: 1 } : {}),
-      ...(failureCode ? { errorCode: failureCode } : {}), outcome: "failed" });
+        : failureCode && task.status === "failed" && !task.simulation && task.level !== "debug" ? { count: 1 } : {}),
+      ...(failureCode ? { errorCode: failureCode } : {}), outcome: task.status === "completed" ? "unknown" : "failed" });
     await this.deps.agent.release(task);
     if (task.status === "failed" && failureCode !== "INSUFFICIENT_EVIDENCE") this.notifyGroup(task, "result");
   }
 
   private failureJudgment(task: RecoveryStoredTask, summary: string): RecoveryJudgment {
+    // Planning has not applied a repair. Once application starts, the earlier observation can be stale.
+    const observed = task.judgment?.effect;
+    const effect = observed === "recovered" || (task.phase === "plan" && observed === "not_recovered") ? observed : "unknown";
     return { delivery: task.judgment?.delivery ?? "unconfirmed", response: task.judgment?.response ?? "unknown",
-      effect: task.judgment?.effect === "recovered" ? "recovered" : "unknown", summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
+      effect, summary, evidence_ids: task.evidence.map(item => item.evidence_id) };
   }
 
   async maintenance(assertLease: () => void = () => {}): Promise<void> {
@@ -916,7 +916,6 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     await this.mutate(task.taskId, current.version, value => ({ ...value, version: value.version + 1,
       timeline: [...value.timeline, this.event("notification", "service", sent ? "钉钉通知已发送" : "钉钉通知未确认，请在任务页面处理", { kind, sent })] }));
   }
-  private scheduleOwnerCard(task: RecoveryStoredTask): void { this.ownerCards.schedule(task); }
   private notifyGroup(task: RecoveryStoredTask, kind: Parameters<RecoveryActionNotifier["after"]>[0]["kind"], source?: RecoveryTimelineEvent): void {
     if (task.simulation) return;
     const event = source ?? (kind === "result" && task.completionReason === "owner_handoff"
@@ -947,7 +946,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       }
       if (updated) {
         if (result) this.reportResult(updated, result);
-        if (updated.ownerRequest) this.scheduleOwnerCard(updated);
+        if (updated.ownerRequest) this.ownerCards.schedule(updated);
         if (previous && (previous.status !== updated.status || previous.phase !== updated.phase)) {
           const handoff = updated.timeline.findLast(event => event.kind === "termination")?.payload.handoff as RecoveryOwnerHandoffContent | undefined;
           this.logTask(updated, "session_recovery_task", "state_changed", { status: updated.status,
@@ -965,7 +964,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
 
   /** Called only after the result snapshot and business state have committed. */
   reportResult(task: RecoveryStoredTask, result: RecoveryTaskResult): void {
-    if (!task.simulation && this.ownsTask(task)) this.resultDelivery.send(result);
+    if (task.simulation || !this.ownsTask(task)) return;
+    this.resultDelivery.send(result);
   }
   async dispose(): Promise<void> { await this.resultDelivery.dispose(); }
   private logTask(task: RecoveryStoredTask, job: string, event: string, fields: Parameters<typeof logRepairEvent>[3] = {}): void {
@@ -986,11 +986,6 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
   }
   private canOperate(task: RecoveryStoredTask, actor: RecoveryActor): boolean {
     return task.request.target.entity_id === actor.userId || actor.isAdmin;
-  }
-  private level(raw: unknown): RecoveryLevel {
-    const value = (raw as Record<string, unknown>).execution_level ?? "approval";
-    if (!["debug", "approval", "automatic"].includes(String(value))) this.fail(422, "execution_level 无效");
-    return value as RecoveryLevel;
   }
   private event(kind: RecoveryTimelineEvent["kind"], actor: RecoveryTimelineEvent["actor"], summary: string, payload: Record<string, unknown>): RecoveryTimelineEvent {
     return { event_id: randomUUID(), at_ms: this.now(), kind, actor, summary, payload };

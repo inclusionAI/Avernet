@@ -27,6 +27,16 @@ impl HeldDispatchPort for Held {
     ) -> Result<Option<CancelIntent>, HolderError> {
         self.script.call("record_acceptance", (evidence,))
     }
+    async fn bind_context(&mut self, remote: RemoteTaskRef) -> Result<(), HolderError> {
+        self.script.call("bind_context", (remote,))
+    }
+    async fn record_direct_message(
+        &mut self,
+        operation: SendOperation,
+        message: DirectMessage,
+    ) -> Result<(), HolderError> {
+        self.script.call("record_direct_message", (operation, message))
+    }
     async fn confirm_input(
         &mut self,
         seq: InputSeq,
@@ -34,11 +44,15 @@ impl HeldDispatchPort for Held {
     ) -> Result<IdempotentWrite, HolderError> {
         self.script.call("confirm_input", (seq, evidence))
     }
-    async fn record_cancel(
+    async fn record_cancel_response(
         &mut self,
         observation: CancelObservation,
+        remote: Option<RemoteTaskRef>,
     ) -> Result<IdempotentWrite, HolderError> {
-        self.script.call("record_cancel", (observation,))
+        match remote {
+            Some(task) => self.script.call("record_cancel_response", (observation, task)),
+            None => self.script.call("record_cancel", (observation,)),
+        }
     }
     async fn finish(
         &mut self,
@@ -140,6 +154,9 @@ async fn repeated_claim_must_not_start_a_second_actor() -> ContractResult {
 #[tokio::test]
 async fn command_notification_checks_identity_and_repeated_ack() -> ContractResult {
     let delivery = || CommandDelivery {
+        hop: Default::default(),
+        compensation: false,
+        redelivered: false,
         did: dispatch_view().spec.did,
         backend: BackendId("fixture".into()),
         consumer_generation: "2".into(),
