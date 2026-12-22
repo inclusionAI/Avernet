@@ -19,6 +19,8 @@ import functools
 import threading
 from typing import Literal, ParamSpec, TypeVar
 
+from agentclaw.community.log import get_logger
+
 IoPoolName = Literal["cron", "transport"]
 
 P = ParamSpec("P")
@@ -27,8 +29,8 @@ T = TypeVar("T")
 # Physically isolated bounded pools; tasks in one pool must never synchronously
 # wait on tasks submitted to the same pool.
 _POOL_SPECS: dict[str, tuple[int, str]] = {
-    "cron": (16, "cron-io"),
-    "transport": (32, "adapter-io"),
+    "cron": (8, "cron-io"),
+    "transport": (8, "adapter-io"),
 }
 
 
@@ -52,6 +54,9 @@ class _NamedIoExecutorPool:
                     thread_name_prefix=prefix,
                 )
                 self._executors[pool_name] = executor
+                get_logger().info(
+                    "io_executor.created pool=%s max_workers=%s", pool_name, max_workers
+                )
             return executor
 
     def shutdown(self, *, wait: bool = False) -> None:
