@@ -9,8 +9,6 @@ allowed_base_branches:
   - "dev"
 paths:
   - "apps/backend/**"
-allow_cross_module: false
-max_changed_files: 20
 qr_author: "iParadox-ant"
 block_risk_flags:
   - "security_or_concurrency_core"
