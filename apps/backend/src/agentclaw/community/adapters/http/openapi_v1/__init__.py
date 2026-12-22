@@ -246,6 +246,7 @@ from .task.bbs import read_router as bbs_read_router
 from .task.bbs import browse_open_router
 from .task.feedback import read_router as feedback_read_router
 from .task.todos import router as todo_router
+from .task.todos.usage_stats_router import router as todo_usage_stats_router
 from .task.todos.auto_import_agent_router import (
     router as todo_auto_import_agent_router,
 )
@@ -783,6 +784,11 @@ def build_public_router() -> APIRouter:
     public.include_router(
         todo_auto_import_agent_router,
         responses=ERROR_RESPONSES,
+        dependencies=_PUBLIC_AUTH,
+    )
+    public.include_router(
+        todo_usage_stats_router,
+        responses=USER_SCOPED_ERROR_RESPONSES,
         dependencies=_PUBLIC_AUTH,
     )
     public.include_router(
