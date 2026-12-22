@@ -17,9 +17,9 @@ import re
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Any
 
 from avernet_genome.gene_paths import covers, skill_path
-from typing import Any
 
 from avernet_evolution.strategy_sdk import (
     Candidate,
