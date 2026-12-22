@@ -7,6 +7,22 @@ the original string and timestamp, atomically with target deliveries. Arbitrary
 string bodies for other flows remain invalid. Shared Memory/SQLite repository
 conformance covers the shape, duplicate identity and invalid variants.
 
+Group admission also supports the server's private run_result. Exactly one
+creator Send is bound to a StateMachine/Directed System message with a stable
+Run key. Memory and SQL first deduplicate under the writer lock. A full queue
+defers only a new run_result, committing neither a rejection nor a sequence.
+The internal recovery lookup checks the physical and sender-scoped identities
+and reads at most two delivery rows. SQL performs two SELECTs in one primary
+transaction. The client-key branch uses the existing Session/sender index and
+may examine earlier messages from that sender. The delivery branch uses the
+source index. For new work the existing admission path additionally reads
+capacity, pending context, duplicates and the Session sequence, then commits
+the sequence, canonical message, one Send and any context bindings together.
+Standalone appends reject private results. Both history queries exclude them
+before paging. Canonical ID reads remain internal for Send reconstruction
+and conflict checks. The shared contract runs on Memory, SQLite and both
+MySQL statement protocols via the ignored conformance_run_result_mysql test.
+
 ## Provides
 
 admit_batch commits canonical sources, target admissions, sequence allocation and

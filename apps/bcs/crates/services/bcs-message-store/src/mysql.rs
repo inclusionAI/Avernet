@@ -68,6 +68,7 @@ impl MySqlMessageStore {
         message_id: String,
         stable: bool,
     ) -> Result<PersistedMessage, MessageRepoError> {
+        crate::require_standalone_message(&msg)?;
         let (visibility_domain, audience_kind, audience_actor_ids_json) =
             serialize_visibility(&msg)?;
 
@@ -262,7 +263,7 @@ impl MySqlMessageStore {
 #[path = "mysql_visibility.rs"]
 mod visibility;
 pub(crate) use visibility::serialize_visibility;
-use visibility::row_to_message;
+pub(crate) use visibility::row_to_message;
 
 #[async_trait]
 impl MessageRepoPort for MySqlMessageStore {
@@ -324,6 +325,7 @@ impl MessageRepoPort for MySqlMessageStore {
         command: AppendMessageWithEvent,
     ) -> Result<PersistedMessage, MessageRepoError> {
         let msg = command.message;
+        crate::require_standalone_message(&msg)?;
         let (visibility_domain, audience_kind, audience_actor_ids_json) =
             serialize_visibility(&msg)?;
         if command.event.event.subject.id != command.message_id
@@ -461,7 +463,7 @@ impl MessageRepoPort for MySqlMessageStore {
             "env = ?".to_string(),
             "group_id = ?".to_string(),
             "session_id = ?".to_string(),
-            "message_type <> 'run_reply'".to_string(),
+            "message_type NOT IN ('run_reply', 'run_result')".to_string(),
         ];
 
         if !query.human_view.as_ref().is_some_and(|view| view.scope == bcs_domain::MessageViewScope::Participant) {
@@ -704,7 +706,7 @@ impl MessageRepoPort for MySqlMessageStore {
         let mut conditions = vec![
             "session_id = ?".to_string(),
             "env = ?".to_string(),
-            "message_type <> 'run_reply'".to_string(),
+            "message_type NOT IN ('run_reply', 'run_result')".to_string(),
         ];
 
         match &owner_filter {

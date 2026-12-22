@@ -103,7 +103,7 @@ fn parse_audience(
     }
 }
 
-pub(super) fn row_to_message(row: &bcs_db_api::DbRow) -> Result<PersistedMessage, MessageRepoError> {
+pub(crate) fn row_to_message(row: &bcs_db_api::DbRow) -> Result<PersistedMessage, MessageRepoError> {
     let content_str: String = db_get_column(row, "content")
         .map_err(|e| MessageRepoError::StorageError(format!("content: {}", e)))?;
     let content: serde_json::Value =
@@ -152,7 +152,8 @@ pub(super) fn row_to_message(row: &bcs_db_api::DbRow) -> Result<PersistedMessage
         row.get_string("audience_kind")
             .map_err(|e| MessageRepoError::StorageError(format!("audience_kind: {e}")))?
             .as_deref(),
-        row.get_string("audience_actor_ids_json")
+        // Native MySQL JSON is returned as UTF-8 bytes under both protocols.
+        bcs_db_api::db_get_column_opt::<String>(row, "audience_actor_ids_json")
             .map_err(|e| {
                 MessageRepoError::StorageError(format!("audience_actor_ids_json: {e}"))
             })?

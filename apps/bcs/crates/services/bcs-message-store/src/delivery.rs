@@ -559,6 +559,43 @@ impl MySqlMessageStore {
 
 #[async_trait]
 impl MessageDeliveryRepoPort for MySqlMessageStore {
+    async fn lookup_run_result(
+        &self, session: &str, run_id: &str,
+    ) -> Result<Option<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
+        let key = format!("run-result:{run_id}");
+        let id = bcs_domain::state_machine_history::physical_message_id(&key);
+        // Resolve both identities on the primary. At most two rows from
+        // either table are needed to distinguish absence, replay and conflict.
+        let mut reads = self.db.transaction(vec![
+            DbTransactionStep::Query(DbStatement::with_params(
+                "SELECT * FROM bcs_messages WHERE env = ? AND message_id = ? \
+                 UNION ALL SELECT * FROM bcs_messages WHERE env = ? AND session_id = ? AND sender_id = ? \
+                 AND client_msg_id = ? AND message_id <> ? LIMIT 2",
+                vec![self.env.as_str().into(), id.as_str().into(),
+                     self.env.as_str().into(), session.into(), bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER.into(),
+                     key.into(), id.as_str().into()],
+            )),
+            DbTransactionStep::Query(DbStatement::with_params(
+                "SELECT * FROM bcs_message_deliveries WHERE env = ? AND source_message_id = ? LIMIT 2",
+                vec![self.env.as_str().into(), id.as_str().into()],
+            )),
+        ]).await.map_err(storage)?.into_iter();
+        let (Some(DbTransactionStepResult::Rows(messages)), Some(DbTransactionStepResult::Rows(rows))) =
+            (reads.next(), reads.next()) else { return Err(storage("missing run result lookup")); };
+        match messages.as_slice() {
+            [] if rows.is_empty() => Ok(None),
+            [message] if db_get_column::<String>(message, "session_id").map_err(storage)? == session
+                && db_get_column::<String>(message, "message_id").map_err(storage)? == id
+                && rows.iter().all(|row| db_get_column::<String>(row, "session_id").is_ok_and(|s| s == session)) =>
+                Ok(Some(DeliveryAdmissionResult {
+                message: crate::mysql::row_to_message(message).map_err(storage)?,
+                deliveries: rows.into_iter().map(row_to_delivery).collect::<Result<_, _>>()?,
+                duplicate: true,
+            })),
+            _ => Err(MessageDeliveryRepoError::Conflict),
+        }
+    }
+
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<BoundDeliveryContexts, MessageDeliveryRepoError> {
         let count = self.db.query(DbStatement::with_params("SELECT COUNT(*) AS total FROM bcs_message_deliveries WHERE env = ? AND bound_to_delivery_id = ? AND status = 'bound'", vec![self.env.as_str().into(), carrier.into()])).await.map_err(storage)?;
         let total: i64 = db_get_column(count.first().ok_or_else(|| storage("missing bound count"))?, "total").map_err(storage)?;

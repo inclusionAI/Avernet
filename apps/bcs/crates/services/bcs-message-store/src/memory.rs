@@ -281,7 +281,8 @@ impl MessageRepoPort for MemoryMessageRepo {
         };
 
         let limit = query.limit as usize;
-        let mut filtered: Vec<&PersistedMessage> = entry.messages.iter().filter(|m| m.message_type != "run_reply").collect();
+        let mut filtered: Vec<&PersistedMessage> = entry.messages.iter()
+            .filter(|m| !matches!(m.message_type.as_str(), "run_reply" | "run_result")).collect();
 
         if !query.human_view.as_ref().is_some_and(|view| view.scope == bcs_domain::MessageViewScope::Participant) {
             filtered.retain(|m| m.message_type != bcs_domain::STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE);
@@ -403,7 +404,8 @@ impl MessageRepoPort for MemoryMessageRepo {
         };
 
         let limit = limit as usize;
-        let mut filtered: Vec<&PersistedMessage> = entry.messages.iter().filter(|m| m.message_type != "run_reply").collect();
+        let mut filtered: Vec<&PersistedMessage> = entry.messages.iter()
+            .filter(|m| !matches!(m.message_type.as_str(), "run_reply" | "run_result")).collect();
 
         if !human_view.as_ref().is_some_and(|view| view.scope == bcs_domain::MessageViewScope::Participant) {
             filtered.retain(|m| m.message_type != bcs_domain::STATE_MACHINE_HUMAN_INPUT_PROMPT_MESSAGE_TYPE);
@@ -523,6 +525,7 @@ fn worker_task_display_visible(message: &PersistedMessage, worker_id: &str) -> b
 }
 
 fn validate_new_message_visibility(msg: &NewMessage) -> Result<(), MessageRepoError> {
+    crate::require_standalone_message(msg)?;
     if matches!(
         msg.visibility_domain,
         MessageVisibilityDomain::ManagerWorker | MessageVisibilityDomain::StateMachine | MessageVisibilityDomain::DirectA2a
@@ -558,6 +561,29 @@ mod tests;
 
 #[async_trait]
 impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for MemoryMessageRepo {
+    async fn lookup_run_result(
+        &self, session: &str, run_id: &str,
+    ) -> Result<Option<bcs_service_api::port::repo::message_delivery::DeliveryAdmissionResult>,
+        bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
+        use bcs_service_api::port::repo::message_delivery::{DeliveryAdmissionResult, MessageDeliveryRepoError};
+        let sessions = self.sessions.read().await;
+        let key = format!("run-result:{run_id}");
+        let id = bcs_domain::state_machine_history::physical_message_id(&key);
+        let mut matches = sessions.values().flat_map(|s| &s.messages).filter(|m| m.message_id == id
+            || (m.session_id == session && m.sender_id == bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER
+                && m.client_msg_id.as_ref() == Some(&key)));
+        let deliveries: Vec<_> = sessions.values().flat_map(|s| &s.deliveries).filter(|d| d.source_message_id == id)
+            .take(2).cloned().collect();
+        match (matches.next(), matches.next()) {
+            (None, None) if deliveries.is_empty() => Ok(None),
+            (Some(message), None) if message.message_id == id && message.session_id == session
+                && deliveries.iter().all(|d| d.session_id == session) => Ok(Some(DeliveryAdmissionResult {
+                message: message.clone(), deliveries, duplicate: true,
+            })),
+            _ => Err(MessageDeliveryRepoError::Conflict),
+        }
+    }
+
     async fn bounded_contexts(&self, carrier: &str, limit: usize) -> Result<bcs_service_api::port::repo::message_delivery::BoundDeliveryContexts, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
         let sessions = self.sessions.read().await;
         let mut rows: Vec<_> = sessions.values().flat_map(|s| &s.deliveries).filter(|d| d.bound_to_delivery_id.as_deref() == Some(carrier) && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::Bound).collect();

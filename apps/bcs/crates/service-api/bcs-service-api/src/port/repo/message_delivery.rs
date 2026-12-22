@@ -93,6 +93,8 @@ pub struct AdmitMessageDeliveries {
     /// Ordinary canonical bodies use a text envelope. One-shot Group chat
     /// results may instead retain a StateMachine/Public string with Bot sender
     /// and nonempty Run identity; stores preserve that producer fact verbatim.
+    /// A private run_result uses the StateMachine domain, a System sender,
+    /// a single Directed creator Send, and no display or event companion.
     pub message: NewMessage,
     pub flow_kind: DeliveryFlowKind,
     pub targets: Vec<DeliveryAdmissionTarget>,
@@ -118,6 +120,10 @@ pub struct DeliveryCompareAndSet {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MessageDeliveryRepoError {
+    /// A new private run_result cannot fit. No message, delivery or sequence
+    /// was committed. Existing identities still return their original outcome.
+    #[error("run result admission deferred at capacity")]
+    CapacityDeferred,
     #[error("delivery state changed")]
     Conflict,
     #[error("invalid delivery operation: {0}")]
@@ -128,6 +134,16 @@ pub enum MessageDeliveryRepoError {
 
 #[async_trait]
 pub trait MessageDeliveryRepoPort: Send + Sync {
+    /// Recover the canonical private outcome by producer key and physical ID.
+    /// Return None only when no matching message or delivery exists. Return
+    /// Conflict for ambiguous identity, and preserve empty/extra deliveries
+    /// for the publisher to reject. Callers must compare the original facts.
+    async fn lookup_run_result(
+        &self, _session: &str, _run_id: &str,
+    ) -> Result<Option<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
+        Err(MessageDeliveryRepoError::Storage("run result lookup unavailable".into()))
+    }
+
     /// Atomically admit a same-session initialization batch. Implementations
     /// must not fall back to sequential independent commits.
     async fn admit_batch(&self, _commands: Vec<AdmitMessageDeliveries>) -> Result<Vec<DeliveryAdmissionResult>, MessageDeliveryRepoError> {

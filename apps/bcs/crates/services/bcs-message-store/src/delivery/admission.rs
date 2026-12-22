@@ -4,6 +4,11 @@ use super::*;
 pub(crate) fn validate_admission(
     command: &AdmitMessageDeliveries,
 ) -> Result<(), MessageDeliveryRepoError> {
+    if command.message.message_type == "run_result" {
+        validate_run_result(command)?;
+    } else if command.targets.iter().any(|t| t.semantic_projection_json.get("run_result").is_some()) {
+        return Err(MessageDeliveryRepoError::Invalid("unexpected run result projection".into()));
+    }
     let direct = command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::DirectA2a;
     if direct && (!command.message.group_id.is_empty() || command.targets.len() != 1
         || command.targets[0].kind != DeliveryType::Send || command.message.run_id.is_empty()
@@ -111,6 +116,33 @@ pub(crate) fn validate_admission(
     Ok(())
 }
 
+fn validate_run_result(command: &AdmitMessageDeliveries) -> Result<(), MessageDeliveryRepoError> {
+    use bcs_domain::{MessageAudience, MessageVisibilityDomain, SenderType};
+    let invalid = || MessageDeliveryRepoError::Invalid("invalid private run result".into());
+    let [target] = command.targets.as_slice() else { return Err(invalid()); };
+    let m = &command.message;
+    let key = format!("run-result:{}", m.run_id);
+    if command.flow_kind != bcs_domain::message_delivery::DeliveryFlowKind::Group
+        || command.event.is_some() || command.display_message.is_some()
+        || target.kind != DeliveryType::Send || target.rejection.is_some()
+        || target.semantic_projection_json["run_result"] != true
+        || target.semantic_projection_json["version"] != 1
+        || target.run_id.is_some()
+        || m.run_id.is_empty() || m.sender_type != SenderType::System
+        || m.sender_id != bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER
+        || m.visibility_domain != MessageVisibilityDomain::StateMachine
+        || m.owner_bot_id.as_ref() != Some(&target.target_bot_id)
+        || m.audience != MessageAudience::directed([&target.target_bot_id]).ok()
+        || m.client_msg_id.as_ref() != Some(&key)
+        || command.message_id != bcs_domain::state_machine_history::physical_message_id(&key)
+        || m.content.as_object().is_none_or(|obj| obj.len() != 1)
+        || m.content["text"].as_str().is_none_or(|s| s.is_empty() || s.len() > 4096)
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 pub(crate) fn canonical(command: &AdmitMessageDeliveries, seq: i64) -> PersistedMessage {
     let m = &command.message;
     PersistedMessage {
@@ -168,6 +200,12 @@ pub(crate) fn plan_admission(
         } else if target.kind == DeliveryType::Inject {
             Status::PendingContext
         } else if queued >= target.max_queued as usize {
+            // The collaboration checkpoint owns bounded retries until the
+            // queue accepts this Send. Duplicates were already resolved under
+            // the same capacity lock, including old RejectedCapacity rows.
+            if command.message.message_type == "run_result" {
+                return Err(MessageDeliveryRepoError::CapacityDeferred);
+            }
             Status::RejectedCapacity
         } else {
             Status::Queued

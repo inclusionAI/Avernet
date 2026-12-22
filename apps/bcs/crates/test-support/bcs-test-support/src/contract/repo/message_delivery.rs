@@ -412,6 +412,7 @@ async fn run_reply_contract<T: MessageDeliveryRepoPort + MessageRepoPort>(repo: 
     assert_eq!(repo.get_delivery(&accepted.delivery_id).await?.unwrap().semantic_projection_json, rejected.targets[2].semantic_projection_json);
     assert!(repo.admit(rejected).await?.duplicate);
     state_machine_result_admission(repo).await?;
+    private_run_result_admission(repo).await?;
     Ok(())
 }
 
@@ -468,6 +469,76 @@ async fn state_machine_result_admission<T: MessageDeliveryRepoPort + MessageRepo
             _ => invalid.message.message_type = "unrelated".into(),
         }
         assert!(repo.admit(invalid).await.is_err(), "must not admit arbitrary string canonical bodies: {field}");
+    }
+    Ok(())
+}
+
+pub async fn private_run_result_admission<T: MessageDeliveryRepoPort + MessageRepoPort>(repo: &T)
+    -> Result<(), Box<dyn std::error::Error>> {
+    use bcs_domain::{MessageAudience, MessageOwnerFilter, MessageVisibilityDomain};
+    let mut result = command("run-result:contract-run", &[("creator", DeliveryType::Send)]);
+    result.message.sender_id = bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER.into();
+    result.message.sender_type = SenderType::System;
+    result.message.message_type = "run_result".into();
+    result.message.run_id = "contract-run".into();
+    result.message.content = serde_json::json!({"text":"[State Machine Run Result]\n{\"run_id\":\"contract-run\"}"});
+    result.message.visibility_domain = MessageVisibilityDomain::StateMachine;
+    result.message.audience = Some(MessageAudience::directed(["creator"])?);
+    result.message.owner_bot_id = Some("creator".into());
+    result.targets[0].semantic_projection_json = serde_json::json!({"version":1, "run_result":true});
+    let session = &result.message.session_id;
+    let before = repo.get_current_seq(session).await?;
+    assert!(repo.append_message(result.message.clone()).await.is_err());
+    assert!(repo.append_message_with_id(result.message_id.clone(), result.message.clone()).await.is_err());
+    for field in ["flow", "domain", "creator", "sender", "kind", "body", "id", "key", "projection", "empty", "extra"] {
+        let mut invalid = result.clone();
+        match field {
+            "flow" => invalid.flow_kind = DeliveryFlowKind::System,
+            "domain" => invalid.message.visibility_domain = MessageVisibilityDomain::Chat,
+            "creator" => invalid.targets[0].target_bot_id = "another".into(),
+            "sender" => invalid.message.sender_type = SenderType::Human,
+            "kind" => invalid.targets[0].kind = DeliveryType::Inject,
+            "body" => invalid.message.content["metadata"] = serde_json::json!("forbidden"),
+            "id" => invalid.message_id.push('!'),
+            "key" => invalid.message.client_msg_id = None,
+            "projection" => invalid.targets[0].semantic_projection_json = serde_json::json!({"version":1}),
+            "empty" => invalid.targets.clear(),
+            _ => {
+                let mut target = invalid.targets[0].clone();
+                target.target_bot_id = "observer".into();
+                invalid.targets.push(target);
+            }
+        }
+        assert!(matches!(repo.admit(invalid).await, Err(MessageDeliveryRepoError::Invalid(_))), "{field}");
+    }
+    result.targets[0].max_queued = 0;
+    assert!(matches!(repo.admit(result.clone()).await, Err(MessageDeliveryRepoError::CapacityDeferred)));
+    assert_eq!(repo.get_current_seq(session).await?, before);
+    assert!(repo.lookup_run_result(session, "contract-run").await?.is_none());
+    result.targets[0].max_queued = 1;
+    let committed = repo.admit(result.clone()).await?;
+    assert_eq!(committed.deliveries.len(), 1);
+    assert_eq!(committed.deliveries[0].state.status, Status::Queued);
+    let replay = repo.admit(result.clone()).await?;
+    assert!(replay.duplicate, "deduplicate before applying capacity limits");
+    let recovered = repo.lookup_run_result(session, "contract-run").await?.unwrap();
+    assert!(matches!(repo.lookup_run_result("another-session", "contract-run").await,
+        Err(MessageDeliveryRepoError::Conflict)));
+    assert_eq!(replay.deliveries[0].delivery_id, recovered.deliveries[0].delivery_id);
+    assert_eq!(recovered.message.content, result.message.content);
+    assert_eq!(repo.get_current_seq(session).await?, before + 1);
+    for view in [None, Some(bcs_domain::HumanMessageView {
+        actor_id: "creator".into(), scope: bcs_domain::MessageViewScope::Full,
+        allow_legacy_unclassified_chat: true,
+    })] {
+        let page = repo.list_session_history(session, MessageOwnerFilter::Any, None, view.clone(), None, 100).await?;
+        assert!(page.messages.iter().all(|m| m.message_type != "run_result"));
+        let page = repo.query_messages(bcs_domain::MessageQuery {
+            group_id: result.message.group_id.clone(), session_id: session.clone(), cursor: None,
+            limit: 1, keyword: None, sender_id: None, message_type: Some("run_result".into()),
+            owner_filter: MessageOwnerFilter::Any, time_range: None, visible_from_seq: None, human_view: view,
+        }).await?;
+        assert!(page.messages.is_empty());
     }
     Ok(())
 }

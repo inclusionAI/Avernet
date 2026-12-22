@@ -6,6 +6,17 @@ mod memory_delivery_work;
 pub use memory::MemoryMessageRepo;
 pub use mysql::MySqlMessageStore;
 
+/// A private result is only valid when the queue commits its Send atomically.
+fn require_standalone_message(msg: &bcs_domain::NewMessage)
+    -> Result<(), bcs_service_api::port::repo::MessageRepoError> {
+    if msg.message_type == "run_result" {
+        return Err(bcs_service_api::port::repo::MessageRepoError::StorageError(
+            "private run result requires queue admission".into(),
+        ));
+    }
+    Ok(())
+}
+
 /// Public history never exposes queue-retained capability URLs. Authorized
 /// history services may mint fresh links through the existing file service.
 fn history_projection(mut message: bcs_domain::PersistedMessage) -> bcs_domain::PersistedMessage {
