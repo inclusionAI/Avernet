@@ -34,7 +34,14 @@ def wait_bot_ready(
     deadline = time.monotonic() + timeout_sec
     last: dict[str, Any] | None = None
     while time.monotonic() < deadline:
-        payload = assert_success(client.get(f"/api/bots/{bot_id}/status"))
+        try:
+            status_response = client.get(f"/api/bots/{bot_id}/status")
+        except httpx.TransportError:
+            # Uvicorn and the polling test can race at an HTTP keep-alive
+            # boundary. A GET readiness probe is idempotent, so retry once
+            # instead of letting a live server hiccup fail the acceptance run.
+            status_response = client.get(f"/api/bots/{bot_id}/status")
+        payload = assert_success(status_response)
         last = payload.get("data") or {}
         if last.get("is_ready") is True:
             return last
