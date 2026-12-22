@@ -1,14 +1,20 @@
 #!/bin/bash
 # Case-owned Bots. All mutations happen in the runner, never in $(...) or pipes.
-# Each indexed entry is UUID:attempted:case (Bash 3.2); no tokens on disk.
+# Parallel indexed arrays (Bash 3.2): UUID:attempted:case and current mock owner.
 _bot_pending=()
+_bot_cleanup_users=()
 _bot_case=''
 _bot_signal=0
-_bot_registering=false
+_bot_mutating=false
 
 _bot_signal_exit() {
-    # Do not lose a UUID between receiving the response and recording ownership.
-    if $_bot_registering; then _bot_signal=$1; else exit "$1"; fi
+    # Record the new UUID or changed owner before running EXIT cleanup.
+    if $_bot_mutating; then _bot_signal=$1; else exit "$1"; fi
+}
+
+_bot_finish_mutation() {
+    _bot_mutating=false
+    if [[ $_bot_signal != 0 ]]; then exit "$_bot_signal"; fi
 }
 
 _bot_exit() {
@@ -90,6 +96,7 @@ _bot_register() {
         fi
     done
     _bot_pending+=("$uuid:0:$_bot_case")
+    _bot_cleanup_users+=("$BCS_MOCK_USER_ID")
     info "ephemeral Bot case=$_bot_case uuid=$uuid"
     [[ $HTTP_STATUS == 200 ]] || return 1
     BOT_FIXTURE_UUID=$uuid
@@ -111,34 +118,55 @@ import json, sys, urllib.parse
 mint = json.load(sys.stdin)["token"]
 print(urllib.parse.urlencode({"token": mint, "bot-name": sys.argv[1]}))
 ' "$1") || return 1
-    _bot_registering=true
+    _bot_mutating=true
     _bot_register "$query" || rc=1
-    _bot_registering=false
-    if [[ $_bot_signal != 0 ]]; then exit "$_bot_signal"; fi
+    _bot_finish_mutation
     return "$rc"
+}
+
+# Run a transfer/sync request only for a live fixture in this case. The caller
+# still checks HTTP status and response; a rejected request keeps the old owner.
+bot_fixture_change_owner() {
+    set +x
+    local uuid=$1 new_owner=$2 i rc=0
+    shift 2
+    [[ $BASH_SUBSHELL == 0 && -n $_bot_case && -n $new_owner && $# -gt 0 ]] || return 1
+    _bot_resident "$uuid" && return 1
+    for i in "${!_bot_pending[@]}"; do
+        [[ ${_bot_pending[$i]} == "$uuid:0:$_bot_case" ]] || continue
+        _bot_mutating=true
+        "$@" || rc=$?
+        if [[ $rc == 0 && $HTTP_STATUS == 200 ]]; then
+            _bot_cleanup_users[$i]=$new_owner
+        fi
+        _bot_finish_mutation
+        return "$rc"
+    done
+    return 1
 }
 
 bot_fixture_delete() {
     set +x
-    local uuid=$1 i entry attempted owner status _API_TIMEOUT=15
+    local uuid=$1 i entry attempted case_name status _API_TIMEOUT=15
     [[ $BASH_SUBSHELL == 0 ]] && ! _bot_resident "$uuid" || return 1
     for i in "${!_bot_pending[@]}"; do
         entry=${_bot_pending[$i]}
         [[ ${entry%%:*} == "$uuid" ]] || continue
-        entry=${entry#*:}; attempted=${entry%%:*}; owner=${entry#*:}
-        _bot_pending[$i]="$uuid:1:$owner"
+        entry=${entry#*:}; attempted=${entry%%:*}; case_name=${entry#*:}
+        _bot_pending[$i]="$uuid:1:$case_name"
+        local BCS_MOCK_USER_ID="${_bot_cleanup_users[$i]}"
         api_delete "/bots/$uuid"
         status=$HTTP_STATUS
         if [[ $status == 200 || ( $attempted == 1 && $status == 404 ) ]]; then
             api_get "/bots/$uuid"
             if [[ $HTTP_STATUS == 404 ]]; then
-                unset '_bot_pending[i]'
-                assert_ok "removed ephemeral Bot case=$owner uuid=$uuid (GET 404)" true
+                unset '_bot_pending[i]' '_bot_cleanup_users[i]'
+                assert_ok "removed ephemeral Bot case=$case_name uuid=$uuid (GET 404)" true
                 return 0
             fi
             status="$status GET=$HTTP_STATUS"
         fi
-        assert_ok "cleanup failed case=$owner uuid=$uuid DELETE=$status" false
+        assert_ok "cleanup failed case=$case_name uuid=$uuid DELETE=$status" false
         return 1
     done
     return 1 # Never send a request for an unowned UUID.

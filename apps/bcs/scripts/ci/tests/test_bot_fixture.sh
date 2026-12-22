@@ -29,6 +29,11 @@ if [[ ${1:-} == --child ]]; then
     # One trace per UUID: require DELETE then GET, independent of drain order.
     record() {
         [[ -f $_RESPONSE_FILE && -f $_RESPONSE_HEADERS_FILE ]] || die 'response files removed before cleanup'
+        if [[ $scenario == authority_* ]]; then
+            local expected=$_AU_STAFF_B
+            if [[ $2 == "/bots/$first" ]]; then expected=$current_owner; fi
+            [[ $BCS_MOCK_USER_ID == "$expected" ]] || die "wrong cleanup caller for $1 $2"
+        fi
         case "$2" in
             "/bots/$first"|"/bots/$middle"|"/bots/$last") printf '%s' "$1" >> "$TMPDIR/${2#/bots/}" ;;
             *) touch "$TMPDIR/unexpected"; die 'unexpected or resident bot request' ;;
@@ -36,6 +41,13 @@ if [[ ${1:-} == --child ]]; then
     }
     api_get() {
         if [[ $1 == /register/token ]]; then
+            if [[ $scenario == authority_* ]]; then
+                case $BCS_MOCK_USER_ID in
+                    101) mock_uuid=$first ;;
+                    202) mock_uuid=$middle ;;
+                    *) die 'unexpected registration caller' ;;
+                esac
+            fi
             HTTP_STATUS=200
             RESPONSE='{"token":"dummy-t+/=","expires_at":4102444800}'
         else
@@ -51,7 +63,7 @@ if [[ ${1:-} == --child ]]; then
         HTTP_STATUS=200
         if [[ $scenario == created ]]; then HTTP_STATUS=201; fi
         if [[ $scenario == during_post ]]; then kill -s TERM "$$"; fi
-        if [[ $scenario == missing ]]; then
+        if [[ $scenario == missing || ( $scenario == authority_missing && $mock_uuid == "$middle" ) ]]; then
             RESPONSE="{\"bot_uuid\":\"$mock_uuid\"}"
         else
             RESPONSE="{\"bot_uuid\":\"$mock_uuid\",\"bot_token\":\"dummy-bot\"}"
@@ -67,14 +79,61 @@ if [[ ${1:-} == --child ]]; then
     bot_fixture_install_traps
     bot_fixture_begin "case_$scenario"
     case $scenario in
+        authority_*)
+            BCS_MOCK_USER_ID=101 BCS_E2E_AUTHORITY_STAFF_B=202
+            AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=dummy-signing
+            source "$SCRIPT_DIR/authority.sh"
+            current_owner=101
+            phase=registered
+            # Stub unrelated collaboration assertions, not registration or cleanup.
+            assert_json_eq() { :; }
+            assert_json_array_contains() { :; }
+            assert_contains() { :; }
+            require_status() { [[ $HTTP_STATUS != 500 ]]; }
+            python3() {
+                if [[ $1 == */group_session_ws_probe.py ]]; then printf 'dummy-%s' "$2"
+                else command python3 "$@"; fi
+            }
+            api_request_headers() {
+                HTTP_STATUS=200
+                RESPONSE='{"data":{"expires_at":123,"items":[]}}'
+                case "$1 $2" in
+                    "POST "*/accept)
+                        current_owner=202 phase=accepted
+                        if [[ $scenario == authority_term ]]; then kill -s TERM "$$"; fi ;;
+                    "PUT "*/bots/"$first"/ownership)
+                        [[ $4 == 'X-Avernet-Principal: dummy-app-principal' ]] || { HTTP_STATUS=403; return; }
+                        case $3 in
+                            '{"owner_user_id":"101"}')
+                                if [[ $scenario == authority_fail_first ]]; then HTTP_STATUS=500; return; fi
+                                current_owner=101 phase=restored ;;
+                            '{"owner_user_id":"202"}')
+                                if [[ $scenario == authority_fail_last ]]; then HTTP_STATUS=500; return; fi
+                                current_owner=202 phase=synced ;;
+                        esac ;;
+                esac
+            }
+            rc=0
+            set -x
+            story_authority_user_journey || rc=$?
+            case "$scenario:$phase:$rc" in
+                authority_missing:registered:1|authority_fail_first:accepted:1|\
+                authority_fail_last:restored:1|authority_success:synced:0) ;;
+                *) die 'unexpected authority story outcome' ;;
+            esac
+            bot_fixture_end
+            [[ $BCS_MOCK_USER_ID == 101 && -z $BOT_FIXTURE_TOKEN ]] || die 'leaked authority fixture state'
+            exit 0 ;;
         subshell)
             if result=$(bot_fixture_create lost); then die 'accepted subshell'; fi
             if bot_fixture_delete "$first"; then die 'accepted unowned UUID'; fi
+            if bot_fixture_change_owner "$first" 202 die unowned; then die 'accepted unowned transfer'; fi
             exit 0 ;;
         residents)
             for mock_uuid in "$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
                 if bot_fixture_create collision; then die 'accepted resident'; fi
                 if bot_fixture_delete "$mock_uuid"; then die 'allowed resident deletion'; fi
+                if bot_fixture_change_owner "$mock_uuid" 202 die resident; then die 'allowed resident transfer'; fi
             done
             bot_fixture_end
             exit 0 ;;
@@ -109,6 +168,7 @@ if [[ ${1:-} == --child ]]; then
             if bot_fixture_create duplicate; then die 'accepted duplicate'; fi
             bot_fixture_end ;;
         explicit|success)
+            if result=$(bot_fixture_change_owner "$first" 202 true); then die 'accepted subshell transfer'; fi
             if [[ $scenario == explicit ]]; then bot_fixture_delete "$first"; else bot_fixture_end; fi
             [[ $(<"$TMPDIR/$first") == DG ]] || die 'cleanup deferred until EXIT'
             bot_fixture_end ;;
@@ -123,6 +183,7 @@ if [[ ${1:-} == --child ]]; then
             mock_delete_status=403
             failed_before=$TESTS_FAILED total_before=$TESTS_TOTAL
             if bot_fixture_end > "$TMPDIR/failure" 2>&1; then die 'ignored failed DELETE'; fi
+            if bot_fixture_change_owner "$middle" 202 die retry; then die 'changed retry owner'; fi
             (( TESTS_FAILED > failed_before && TESTS_TOTAL > total_before )) || die 'missing failure count'
             grep -Fq case_retry "$TMPDIR/failure" && grep -Fq "$middle" "$TMPDIR/failure" || die 'missing cleanup evidence'
             [[ $(<"$TMPDIR/$first") == DG && $(<"$TMPDIR/$last") == DG ]] || die 'incomplete drain'
@@ -163,7 +224,7 @@ run_case() {
     mkdir "$dir"
     for path in "$first" "$middle" "$last"; do : > "$dir/$path"; done
     env -i PATH="$PATH" TMPDIR="$dir" "$BASH" "$0" --child "$name" > "$dir/log" 2>&1 || rc=$?
-    if grep -Eq 'dummy-(t|bot)' "$dir"/*; then die "$name leaked a token"; fi
+    if grep -Eq 'dummy-(t|bot|signing|principal|app-principal)' "$dir"/*; then die "$name leaked a token"; fi
     [[ ! -e $dir/unexpected ]] || die "$name attempted an unexpected request"
     if [[ $expected == nonzero ]]; then
         [[ $rc -gt 0 && $rc -lt 99 ]] || die "$name: expected cleanup failure, got $rc"
@@ -175,7 +236,9 @@ run_case() {
         [[ ! -e $path ]] || die "$name left a common.sh response file"
     done < "$dir/files"
     [[ $(<"$dir/$first") == "$trace" ]] || die "$name: expected $trace for first bot"
-    if [[ $name == retry ]]; then
+    if [[ $name == authority_* ]]; then
+        [[ $(<"$dir/$middle") == DG && ! -s $dir/$last ]] || die "$name: wrong target cleanup"
+    elif [[ $name == retry ]]; then
         case $(<"$dir/$middle") in 'D|DG'|'DG|DG') ;; *) die 'wrong retry sequence' ;; esac
         [[ $(<"$dir/$last") == DG ]] || die 'retried an already deleted bot'
     else
@@ -184,6 +247,8 @@ run_case() {
 }
 
 for name in success explicit missing created duplicate assertion normal; do run_case "$name" 0; done
+for name in authority_missing authority_fail_first authority_fail_last authority_success; do run_case "$name" 0; done
+run_case authority_term 143
 run_case residents 0 ''
 run_case unsafe 0 ''
 run_case transport 0 ''

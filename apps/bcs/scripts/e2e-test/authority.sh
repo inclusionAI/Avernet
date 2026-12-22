@@ -49,40 +49,6 @@ E2E_TESTS_STORIES+=("story_authority_user_journey")
 # below, mirroring the Backend-side human pre-seed in production.
 _AU_STAFF_B="${BCS_E2E_AUTHORITY_STAFF_B:-002}"
 
-# Register a bot through the TRUSTED register surface under the
-# given mock user id. Echoes "<bot_uuid> <bot_token>". This both
-# creates a known owned Bot and ensures the `human_<staff>` actor
-# row exists so the Bot can name the human as a manager or
-# transfer target.
-_au_register_fixture_bot() {
-    local staff="$1" name="$2"
-    local mint token enc_token enc_name register
-    mint="$(curl --noproxy '*' -s -S \
-        -H "X-Mock-User-Id: $staff" \
-        -H "X-Mock-Nick-Name: $staff" \
-        "${BCS_API_BASE_URL}/register/token")" || return 1
-    token="$(printf '%s' "$mint" | python3 -c '
-import json, sys
-try:
-    print(json.load(sys.stdin).get("token", ""))
-except Exception:
-    print("")
-' 2>/dev/null)"
-    [[ -n "$token" ]] || return 1
-    enc_token="$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$token")"
-    enc_name="$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=""))' "$name")"
-    register="$(curl --noproxy '*' -s -S -X POST \
-        "${BCS_API_BASE_URL}/register?token=${enc_token}&bot-name=${enc_name}")" || return 1
-    printf '%s' "$register" | python3 -c '
-import json, sys
-try:
-    d = json.load(sys.stdin)
-    print(d.get("bot_uuid", ""), d.get("bot_token", ""))
-except Exception:
-    print("", "")
-' 2>/dev/null
-}
-
 # Request the authority API as the given Gateway Principal.
 # Sets HTTP_STATUS / RESPONSE like the api_* helpers.
 _au_request() {
@@ -92,6 +58,7 @@ _au_request() {
 }
 
 story_authority_user_journey() {
+    set +x
     info "Story: an owner human manages managers and transfers bot ownership"
 
     local prefix="/api/v1/collaboration"
@@ -122,18 +89,11 @@ story_authority_user_journey() {
     # 1. Trusted registration: A's owned Bot and B's own Bot (which
     #    seeds the human_B actor row needed for manager/transfer
     #    targets). Fresh ids per run keep re-runs idempotent.
-    local fixtures owner_bot
-    fixtures=$(_au_register_fixture_bot "$BCS_MOCK_USER_ID" "authority-story-$$-$(date +%s)") || true
-    owner_bot="$(printf '%s' "$fixtures" | awk '{print $1}')"
-    if [ -z "$owner_bot" ]; then
-        fail "trusted registration of the owner fixture bot failed"
-        TESTS_FAILED=$((TESTS_FAILED + 1))
-        TESTS_TOTAL=$((TESTS_TOTAL + 1))
-        return
-    fi
-    _au_register_fixture_bot "$_AU_STAFF_B" "authority-story-b-$$-$(date +%s)" >/dev/null \
-        || { fail "trusted registration of the target human fixture failed"
-             TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1)); return; }
+    local BOT_FIXTURE_TOKEN='' owner_bot
+    bot_fixture_create "authority-story-$$-$(date +%s)" || return 1
+    owner_bot=$BOT_FIXTURE_UUID
+    BCS_MOCK_USER_ID="$_AU_STAFF_B" BCS_MOCK_USER_NICK_NAME="$_AU_STAFF_B" \
+        bot_fixture_create "authority-story-b-$$-$(date +%s)" || return 1
 
     # 2. Ownership read shows the registration-committed owner.
     _au_request GET "${prefix}/bots/${owner_bot}/ownership" "$principal_a"
@@ -249,7 +209,8 @@ assert new - old < 300_000, "renewal stays within the re-stamp gap"' \
     require_status "target human reads the pending transfer" "200" || return
     assert_json_eq "target reads a pending transfer" "$RESPONSE" "data.status" "pending"
 
-    _au_request POST "${transfer_path}/accept" "$principal_b"
+    bot_fixture_change_owner "$owner_bot" "$_AU_STAFF_B" \
+        _au_request POST "${transfer_path}/accept" "$principal_b" || return 1
     require_status "target human accepts the ownership transfer" "200" || return
     assert_json_eq "accept records the accepted status" "$RESPONSE" "data.status" "accepted"
 
@@ -302,8 +263,9 @@ assert new - old < 300_000, "renewal stays within the re-stamp gap"' \
     # Trusted swap B -> A: A's owner edge restores from revoked,
     # A's manager edge is stripped (target 不占 manager 名额), B is
     # fully removed.
-    _au_request PUT "${prefix}/bots/${owner_bot}/ownership" "$app_principal" \
-        "{\"owner_user_id\":\"${BCS_MOCK_USER_ID}\"}"
+    bot_fixture_change_owner "$owner_bot" "$BCS_MOCK_USER_ID" \
+        _au_request PUT "${prefix}/bots/${owner_bot}/ownership" "$app_principal" \
+            "{\"owner_user_id\":\"${BCS_MOCK_USER_ID}\"}" || return 1
     require_status "trusted app syncs the owner" "200" || return
     assert_json_eq "ownership sync reports the change" "$RESPONSE" "data.changed" "true"
     assert_json_eq "ownership sync names the new owner" \
@@ -336,8 +298,9 @@ assert new - old < 300_000, "renewal stays within the re-stamp gap"' \
     _au_request PUT "$transfer_path" "$principal_a"
     require_status "owner initiates a fresh transfer" "201" || return
     assert_json_eq "fresh transfer is pending" "$RESPONSE" "data.status" "pending"
-    _au_request PUT "${prefix}/bots/${owner_bot}/ownership" "$app_principal" \
-        "{\"owner_user_id\":\"${_AU_STAFF_B}\"}"
+    bot_fixture_change_owner "$owner_bot" "$_AU_STAFF_B" \
+        _au_request PUT "${prefix}/bots/${owner_bot}/ownership" "$app_principal" \
+            "{\"owner_user_id\":\"${_AU_STAFF_B}\"}" || return 1
     require_status "ownership sync under a live pending commits" "200" || return
     assert_json_eq "swap under pending reports the change" "$RESPONSE" "data.changed" "true"
     _au_request GET "$transfer_path" "$principal_b"
