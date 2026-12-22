@@ -23,7 +23,7 @@ function setup() {
   const config = { findByKey: vi.fn().mockResolvedValue({ enabled: 1, config_json: JSON.stringify({ routes: { test: { webhook: "https://robot.invalid/send", timeout_seconds: 10 } } }) }) };
   const sender = { send: vi.fn().mockResolvedValue(undefined) };
   const botConfigurations = notificationBotConfig();
-  const deps = { botConfigurations, controlPlaneEnvironment: "pre" as const, tasks, config, sender, publicBaseUrl: "https://service.invalid" };
+  const deps = { botConfigurations, controlPlaneEnvironment: "pre" as const, tasks, config, sender, taskPageUrl: "https://service.invalid/tasks?tab=recovery" };
   return { task, tasks, events, config, sender, botConfigurations, deps, notifier: new SessionRecoveryGroupNotifier(deps) };
 }
 const message = { taskId: "SR-notification", eventId: "call-1", kind: "message" as const };
@@ -62,7 +62,7 @@ it("sends a single permission notice to the configured Bot group from a confirme
   expect(delivery.text).toContain("请申请评审文档的阅读权限。");
   expect(delivery.text).toContain("等待 Owner 处理");
   expect(delivery.text).toContain("已处理，继续任务");
-  expect(delivery.text).toContain("recoveryTaskId=SR-notification");
+  expect(delivery.text).toContain("[查看完整任务与处理记录](https://service.invalid/tasks?tab=recovery&recoveryTaskId=SR-notification)");
 });
 
 it.each([
