@@ -281,8 +281,16 @@ dispatcher-to-Send boundary without native inject.
 - The same repository exposes `RunResultRepoPort` for post-commit delivery.
   Recovery pages contain at most 32 candidate IDs with their earliest claim
   times. A lease token fences updates to the original path and progress.
-  A recovered Direct send in progress becomes Unknown. Managed delivery can
-  reconcile the stable identity with the message queue after restart.
+  A recovered Direct send in progress becomes Unknown. Only Direct attempts
+  have a 90-second deadline. Pending Managed intents reconcile the original
+  key across restarts and recheck current eligibility before a missing Send
+  can be admitted. A Human managing the target Bot can inspect its unique
+  uncertain Send by exact message ID and record a versioned confirmed stop
+  under the strict Session join boundary. Both responses omit the preview
+  and clear the downstream Run ID.
+  `MessageDeliveryRepoPort::has_chat_result_publication` verifies absence of
+  earlier success publications after a definite queue admission rejection.
+  An unsupported or failed check preserves delivery uncertainty.
   Rebuild the runtime, stores and test doubles together for the new fields and
   transition variant. Memory, SQLite and MySQL run the same terminal and
   lease tests in `terminal_contract.rs` and `contract/repo/run_result.rs`.
@@ -654,9 +662,17 @@ disconnect. No Plugin API, transport payload, database schema or config changes
 are required.
 
 The runtime requires `BotDeliveryPort::connection_identity` and
-`deliver_on_connection` for WebSocket Node requests. Missing identity leaves
-the immutable request Pending for progression recovery until its original
-deadline. The service never redirects the send to a replacement socket. Only a
+`deliver_on_connection` for WebSocket Node requests. By default, missing identity
+leaves the immutable request Pending until its original deadline. A one-shot
+Chat can opt in to a shorter wait for single-attempt workers using the positive
+integer `runtime.state_machine.extensions.bcs_ws_worker_wait_ms`. The saved
+Node start anchors this interval across recovery. If the worker is still offline
+after the wait, progression claims the Pending dispatch and checks the connection
+again. It pins a newly available connection or records a fenced rejection and
+resumes normal Node failure. Creator tasks, Runs without a creator, Service
+Sessions, retrying Nodes and ambiguous sends keep their existing deadlines.
+
+The service never redirects a pinned send to a replacement socket. Only a
 retryable `DeliveryNotSent` before local enqueue permits the current active,
 unexpired WebSocket dispatch lease to return Delivering to Pending through
 `StateMachineDispatchResult::ConnectionNotSent`. Attempt, request ID and deadline
@@ -676,8 +692,11 @@ normal retry or Run termination path. No data from a disconnected transport
 is copied into a result. A process restart or leadership loss drops the local
 binding and preserves the original deadline behavior.
 
-The index adds no normal-path database access. An offline scan performs no
-claim writes. Disconnect with no associated work needs no database access.
+The index adds no normal-path database access. Offline scans perform no claim
+writes during the wait. On expiry, a contested claim costs one conditional
+update. A winner also reads the checkpoint once, then uses the existing fenced
+finish and release updates and the ordinary failure path. Disconnect with no
+associated work needs no database access.
 At most four confirmed attempts are reconciled concurrently per process.
 Each starts with a single guarded update. MySQL locks the Run first in the
 same transaction for all failure-action and Judge-input updates, adding one

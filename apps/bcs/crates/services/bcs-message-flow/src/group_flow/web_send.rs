@@ -161,8 +161,17 @@ pub(super) async fn handle_web_send_with_result(
         SenderType::Bot
     };
     let freeze_session = session_snapshot_for_freeze(flow, cmd.session_id.as_deref()).await;
-    let prepared_command = crate::queued_admission::prepare_group_admission_with_message(flow, &group, &cmd, &decision,
-        &sender_display_name, from_bot_owner.clone(), result_message.as_deref().map(|result| (result.id.as_str(), &result.message))).await?;
+    let prepared_command = match crate::queued_admission::prepare_group_admission_with_message(flow, &group, &cmd, &decision,
+        &sender_display_name, from_bot_owner.clone(), result_message.as_deref().map(|result| (result.id.as_str(), &result.message))).await {
+        Ok(command) => command,
+        Err(error) => {
+            // A draining lane may still own a creator Send from an earlier publication.
+            if let Some(result) = result_message.as_deref_mut() {
+                result.creator_send_possible = result.prior_publication_possible(flow).await;
+            }
+            return Err(error);
+        }
+    };
     // F1 (spec §8.2 — recheck R6): the managed row becomes runnable
     // THE MOMENT the durable admission commits (the queue publishes
     // it before this call returns, and any scan may pick it up).
@@ -373,11 +382,8 @@ pub(super) async fn handle_web_send_with_result(
 
     let admission = match prepared_command {
         Some(command) => {
-            if let Some(result) = result_message.as_deref_mut() {
-                // A lost admission acknowledgement can hide a committed Send.
-                result.creator_send_possible = command.targets.iter().any(|t|
-                    t.kind == DeliveryType::Send && t.target_bot_id == cmd.from_actor_id && t.rejection.is_none());
-            }
+            let creator_send_planned = result_message.is_some() && command.targets.iter().any(|t|
+                t.kind == DeliveryType::Send && t.target_bot_id == cmd.from_actor_id && t.rejection.is_none());
             let admitted = flow
                 .managed_deliveries
                 .as_ref()
@@ -403,6 +409,14 @@ pub(super) async fn handle_web_send_with_result(
                     );
                     let unused = if rejected { &operation_run_ids } else { &direct_send_ids };
                     flow.release_output_runs(&operation_id, unused).await;
+                    if let Some(result) = result_message.as_deref_mut() {
+                        result.creator_send_possible = if rejected {
+                            result.prior_publication_possible(flow).await
+                        } else {
+                            // Even an empty read cannot disprove a lost or pending COMMIT.
+                            creator_send_planned
+                        };
+                    }
                     warn!(%operation_id, %error, rejected,
                         "queue admission failed; only proven unused runs released");
                     return Err(ServiceError::InternalError(

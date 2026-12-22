@@ -1,5 +1,6 @@
 //! One-process orchestration of durable state and causal context changes.
 //! No network operation is issued while holding Bot mutation guards.
+use crate::group_flow::run_result;
 use crate::message_delivery::MessageDeliveryCore;
 use async_trait::async_trait;
 use bcs_domain::DeliveryType;
@@ -158,11 +159,13 @@ impl ManagedMessageDelivery {
         let primary = self.repo.get_delivery(&command.delivery_id).await?.ok_or(ManagedDeliveryError::NotFound)?;
         if primary.target_bot_id != owner { return Err(ManagedDeliveryError::Conflict); }
         let mut rows = vec![primary.clone()];
-        if primary.state.kind == DeliveryType::Send && matches!(command.event, Event::CancelRequested | Event::Completed | Event::Failed | Event::TransportRejected | Event::Aborted | Event::PreparationFailed | Event::QueueExpired | Event::DefinitelyNotSent { .. } | Event::ResolveNotSent | Event::ResolveStopped) {
-            rows.extend(self.repo.lookup(DeliveryLookup::Bound(primary.delivery_id.clone())).await?);
-            if !primary.state.may_have_been_sent || matches!(command.event, Event::DefinitelyNotSent { .. } | Event::ResolveNotSent) {
+        let private_start = command.event == Event::StartSend && run_result::private(&primary);
+        if primary.state.kind == DeliveryType::Send && (private_start || matches!(command.event, Event::CancelRequested | Event::Completed | Event::Failed | Event::TransportRejected | Event::Aborted | Event::PreparationFailed | Event::QueueExpired | Event::DefinitelyNotSent { .. } | Event::ResolveNotSent | Event::ResolveStopped)) {
+            let bound = self.repo.lookup(DeliveryLookup::Bound(primary.delivery_id.clone())).await?;
+            if !bound.is_empty() && (!primary.state.may_have_been_sent || matches!(command.event, Event::DefinitelyNotSent { .. } | Event::ResolveNotSent)) {
                 rows.extend(self.repo.lookup(DeliveryLookup::Successor { bot: primary.target_bot_id.clone(), session: primary.session_id.clone(), after_seq: primary.source_session_seq, exclude: primary.delivery_id.clone(), now_ms: command.now_ms }).await?);
             }
+            rows.extend(bound);
         }
         if primary.state.kind == DeliveryType::Inject && primary.state.status == Status::Bound {
             if let Some(id) = &primary.bound_to_delivery_id {
@@ -176,7 +179,12 @@ impl ManagedMessageDelivery {
             if let Some(policy) = &policy { if self.repo.active_count(&primary.target_bot_id).await? >= u64::from(policy.policy.bot(&primary.target_bot_id).max_running) { return Err(ManagedDeliveryError::Conflict); } }
             if let Some(value) = command.transport_context_json.as_ref().and_then(|v| v.get("context_selection")) {
                 let selection: bcs_domain::message_delivery::DeliveryContextSelection = serde_json::from_value(value.clone()).map_err(|_| ManagedDeliveryError::Conflict)?;
-                let contexts = self.repo.bounded_contexts(&primary.delivery_id, selection.max_messages as usize + 1).await?;
+                let contexts = if private_start {
+                    if selection.history_bytes != 0 { return Err(ManagedDeliveryError::Conflict); }
+                    BoundDeliveryContexts { rows: Vec::new(), total: 0 }
+                } else {
+                    self.repo.bounded_contexts(&primary.delivery_id, selection.max_messages as usize + 1).await?
+                };
                 let required = |d: &PersistedMessageDelivery| d.semantic_projection_json.get("required_context").and_then(|v| v.as_bool()) == Some(true);
                 let selected_rows: Vec<_> = contexts.rows.iter().filter(|d| selection.selected.iter().any(|s| s.delivery_id == d.delivery_id)).collect();
                 if selection.version != 1 || !(1..=1024).contains(&selection.max_messages) || !(512..=16_777_216).contains(&selection.max_bytes)
@@ -187,7 +195,11 @@ impl ManagedMessageDelivery {
                     || selection.selected.iter().skip(1).any(|s| s.body_start != 0)
                     || (selection.selected.len() > 1 && selection.selected[0].body_start != 0)
                 { return Err(ManagedDeliveryError::Conflict); }
-                if primary.context_selection_json.as_ref().is_some_and(|old| old != value) { return Err(ManagedDeliveryError::Conflict); }
+                if primary.context_selection_json.as_ref().is_some_and(|old| old != value)
+                    && (!private_start || crate::queued_payload::saved_selection(&primary)
+                        .map_err(|_| ManagedDeliveryError::Conflict)?.as_ref() != Some(&selection)) {
+                    return Err(ManagedDeliveryError::Conflict);
+                }
                 if primary.context_selection_json.is_none() {
                     if let Some(policy) = &policy { if selection.max_messages != policy.policy.max_context_messages || selection.max_bytes != policy.policy.max_context_bytes { return Err(ManagedDeliveryError::Conflict); } }
                 }
@@ -245,11 +257,14 @@ impl ManagedMessageDelivery {
             changed.insert(carrier.delivery_id.clone(), carrier.clone());
             event = Event::WithdrawBoundContext;
         }
-        let outcome = MessageDeliveryCore.transition(
+        let mut outcome = MessageDeliveryCore.transition(
             original.state,
             command.expected_state_version,
             event,
         )?;
+        // Older queues may already have bound Inject rows to this private Send.
+        // Release them atomically with StartSend, before a terminal can consume them.
+        if private_start { outcome.context_action = DeliveryContextAction::Release; }
         let start_abort = matches!(event, Event::StartAbort | Event::ScopeAbortRequested)
             && outcome.request_abort;
         let submitted = event == Event::Submitted
@@ -417,6 +432,7 @@ impl ManagedMessageDelivery {
                                         && d.session_id == context.session_id
                                         && d.state.kind == DeliveryType::Send
                                         && d.state.status == Status::Queued
+                                        && !run_result::private(d)
                                         && !d.state.may_have_been_sent
                                         && d.source_session_seq > context.source_session_seq
                                         && d.expire_at_ms.is_none_or(|t| t > command.now_ms)

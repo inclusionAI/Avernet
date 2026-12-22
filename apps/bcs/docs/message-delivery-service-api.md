@@ -357,13 +357,15 @@ Provider 拒绝本次调用：delivery 直接进入 `failed`、释放 lane 且�
 超时、成功响应体中断/无法解码等仍保持 Unknown，禁止自动重发。终态后的迟到 callback
 不会重新打开 delivery。
 
-离线不是队列的长期等待能力。每次进程启动或 master 接管后，调度器提供固定 10 秒的启动恢复
-窗口，允许 WebSocket Bot 重新连接；窗口内尚未连接的可调度 lane 头保持 `queued`，等待原因是
-`bot_offline`。窗口结束后，只有已满足前序、容量、暂停和限速条件、即将尝试发送的离线 lane 头
-进入 `failed`，未发生网络 I/O，绑定 context 按未发送语义释放。后续 lane 头在成为可调度头时
-执行同样判断，因此不会把离线等待重新做成长时间队列。消息若在准备后、真正写 WebSocket 前
-断线，适配器返回完整 `delivered=false + BotNotConnected`，该 attempt 同样直接 `failed`、不重试；
-只有没有完整结果的传输异常才进入 Unknown。启动恢复窗口是部署竞态保护，不是可配置的业务 TTL。
+每次进程启动或 master 接管后，调度器提供 10 秒的启动恢复窗口，允许 WebSocket Bot 重连。
+仅对尚未开始首次发送的私有 `run_result`，创建者另有从 Send 入队时起算的 15 秒重连窗口。
+两个窗口独立计时，结束时间取较晚者，队列 TTL 到期仍优先过期。等待时原投递保持
+`queued`，等待原因为 `bot_offline`，不增加 `attempt_no`，不占用执行名额。
+重连后按原投递重新核验会话、成员资格和连接。准备时失去连接也适用该等待规则，权限拒绝仍会失败。
+
+窗口结束后，已满足前序、容量、暂停和限速条件的 lane 头若仍离线，进入 `failed`，
+绑定 context 按未发送语义释放。已开始发送后，WebSocket 适配器明确返回
+`delivered=false + BotNotConnected` 时仍直接失败，不重试。无法取得完整结果的传输异常仍进入 Unknown。
 
 进入 Unknown/CancelUnknown 时复用当前 queue_ttl_ms 重新计时；到期后转为 expired 并释放
 lane/容量，保留 may_have_been_sent=true 和 last_error_code=unknown_ttl_expired。
@@ -407,9 +409,8 @@ active Provider 的精确 delivery 取消返回 `exact_abort_not_supported`，�
 
 ### 人工处置 Unknown（2026-09-14）
 
-这是普通 Human API，不是 OpenAPI；不向 Bot、Integration 或 Admin 身份隐式开放。
-调用者必须是当前 session 成员、可见原消息，且为原发送者或目标 Bot 所有者。
-请求示例：
+人工处置仅接受 Human 身份。对于普通消息，调用者必须有当前 Session 访问权、可见原消息，
+且为原发送者或当前能管理目标 Bot 的人。以下示例用于普通消息。
 
 ```json
 {
@@ -435,6 +436,18 @@ active Provider 的精确 delivery 取消返回 `exact_abort_not_supported`，�
   响应丢失后查询状态，不使用更新版本盲目重复处置。
 - 本版不新增告警；人工接口用于 TTL 前提前处置。旧 Unknown 若其持久化 expire_at 已经过期，
   升级后的过期扫描会将其转为 expired。迟到回调不能重新打开终态或产生用户回复。
+
+#### 私有 Run 结果
+
+1. 用原通知的物理消息 ID 查询上述 GET 接口，也可在 POST 查询中只给这一个 ID。
+   生产者键为 `run-result:{run_id}`，超过 64 字节时使用该键的 SHA-256 小写十六进制摘要。
+   只有当前能管理目标 Bot 的 Human 可查询该通知唯一的 `unknown` 或 `cancel_unknown` Send。
+   本人是会话成员时按本人加入序号校验，否则须通过该目标 Bot 访问并按其加入序号校验。
+   两种方式均不使用入会前历史窗口。查询及处置响应省略 `content_preview`，`run_id` 为 null。
+2. 核实下游执行已经停止后，将查询得到的 `delivery_id`、`state_version` 分别用于处置路径及
+   `expected_state_version`，填写非空理由，操作仅允许 `confirmed_stopped`。无法确认时保留占用。
+3. 成功后原投递转为 `cancelled` 并释放容量。该权限随未知状态结束，随后查询仍受私有消息限制。
+   若版本冲突或响应丢失，核对投递状态和处置审计，禁止另发一条通知。
 
 ## 状态与通知
 

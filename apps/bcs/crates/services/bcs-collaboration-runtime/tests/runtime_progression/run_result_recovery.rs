@@ -1,18 +1,19 @@
 use super::*;
 use bcs_service_api::{CancelStateMachineRunCommand, CreatorRunAccess, RunResultCommand,
     RunResultOutcome as Outcome, RunResultPath as Path};
-use bcs_service_api::port::repo::{EventRepoPort, RunResultStatus as Status};
+use bcs_service_api::port::repo::{EventRepoPort, RunResultStatus as Status, RunResultUpdate as Update,
+    StateMachineEventfulTransition, TerminateStateMachineRun};
 
 struct ResultSink {
     path: Path,
-    outcomes: Mutex<VecDeque<Outcome>>,
+    outcomes: Mutex<VecDeque<ServiceResult<Outcome>>>,
     calls: Mutex<Vec<(RunResultCommand, Path)>>,
     decisions: AtomicUsize,
 }
 
 impl ResultSink {
     fn new(path: Path, outcomes: Vec<Outcome>) -> Arc<Self> {
-        Arc::new(Self { path, outcomes: Mutex::new(outcomes.into()), calls: Mutex::default(),
+        Arc::new(Self { path, outcomes: Mutex::new(outcomes.into_iter().map(Ok).collect()), calls: Mutex::default(),
             decisions: AtomicUsize::new(0) })
     }
 }
@@ -30,7 +31,7 @@ impl StateMachineResultPublisherPort for ResultSink {
         -> ServiceResult<Outcome> {
         assert!(!lookup_only);
         self.calls.lock().await.push((cmd, path));
-        Ok(self.outcomes.lock().await.pop_front().expect("unexpected Run result replay"))
+        self.outcomes.lock().await.pop_front().expect("unexpected Run result replay")
     }
 }
 
@@ -207,6 +208,112 @@ async fn unavailable_capacity_waits_then_reuses_original_route_and_payload() {
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0], calls[1]);
     assert_eq!(sink.decisions.load(Ordering::SeqCst), 1);
+}
+
+// Commit an old terminal intent through the real Run CAS without sleeping for 91 seconds.
+async fn old_result(h: &Harness, status: StateMachineRunStatus, path: Option<Path>) -> RunResultCommand {
+    let at = bcs_protocol::now_ms() - 91_000;
+    let aborted = status == StateMachineRunStatus::Aborted;
+    let run = StateMachineRun {
+        run_id: "old-result".into(), root_run_id: None, rerun_of: None, definition_id: "example".into(),
+        definition_version: 1, group_id: "group-1".into(), group_version: 1, session_id: "original-chat".into(),
+        session_activation_count: None, created_by: Some("driver-bot".into()), status: StateMachineRunStatus::Running,
+        input: json!({}), opening_message_override: None, output: None, error: None,
+        created_at: at - 1, updated_at: at - 1, completed_at: None,
+    };
+    let command = RunResultCommand {
+        run_id: run.run_id.clone(), group_id: run.group_id.clone(), session_id: run.session_id.clone(),
+        creator_bot_id: "driver-bot".into(), created_at_ms: at,
+        content: format!("[State Machine Run Result]\n{}", json!({
+            "run_id": run.run_id, "workflow": "example", "status": status, "completed_nodes": [],
+            "reason": if aborted { "user_aborted" } else { "startup_failed" },
+            "node_id": null, "attempt": null,
+        })),
+    };
+    h.store.create_run(run, vec![]).await.unwrap();
+    assert!(h.store.commit_eventful_transition(StateMachineEventfulTransition::TerminateRun(TerminateStateMachineRun {
+        run_id: command.run_id.clone(), status, explicit_cancel: aborted, completed_at_ms: at,
+        error: None, event: None, startup: None, result: Some((command.clone(), vec![])),
+    })).await.unwrap());
+    if let Some(path) = path {
+        let repo = h.store.run_results().unwrap();
+        let lease = repo.claim_result(&command.run_id, "previous".into(), at, at + 10_000).await.unwrap().unwrap();
+        repo.advance_result(&lease, Update::Begin(path), at).await.unwrap().unwrap();
+    }
+    command
+}
+
+#[tokio::test]
+async fn old_managed_results_survive_restarts_and_keep_the_original_command_and_path() {
+    for status in [StateMachineRunStatus::Failed, StateMachineRunStatus::Aborted] {
+        for path in [None, Some(Path::Managed)] {
+            let (mut h, runs) = harness(&[]).await;
+            let cmd = old_result(&h, status, path).await;
+            // A saved Managed path must survive a policy change to Direct.
+            let policy = if path.is_some() { Path::Direct } else { Path::Managed };
+            let sink = ResultSink::new(policy, vec![Outcome::Queued { delivery_id: "one".into() }]);
+            for scanned in [1, 0] {
+                install_runtime(&mut h, runs.clone(), &[]).await;
+                h.runtime = h.runtime.with_result_publisher(sink.clone());
+                let page = h.runtime.recover_state_machine_run_results(None, 32).await.unwrap();
+                assert_eq!(page.scanned, scanned);
+                assert!(page.failures.is_empty());
+            }
+            let c = h.store.run_results().unwrap().get_result(&cmd.run_id).await.unwrap().unwrap();
+            assert_eq!(c.status, Status::Delivered);
+            assert_eq!(c.progress.delivery_id.as_deref(), Some("one"));
+            assert_eq!(h.store.get_run(&cmd.run_id).await.unwrap().unwrap().status, status);
+            assert_eq!(sink.calls.lock().await.as_slice(), &[(cmd, Path::Managed)]);
+            assert_eq!(sink.decisions.load(Ordering::SeqCst), usize::from(path.is_none()));
+        }
+    }
+}
+
+#[tokio::test]
+async fn old_managed_errors_and_capacity_deferrals_back_off_across_restart() {
+    for unavailable in [false, true] {
+        let (mut h, runs) = harness(&[]).await;
+        let cmd = old_result(&h, StateMachineRunStatus::Failed, Some(Path::Managed)).await;
+        let sink = ResultSink::new(Path::Managed, vec![]);
+        sink.outcomes.lock().await.push_back(if unavailable { Err(injected()) } else { Ok(Outcome::Deferred) });
+        h.runtime = h.runtime.with_result_publisher(sink.clone());
+        let before = bcs_protocol::now_ms();
+        let page = h.runtime.recover_state_machine_run_results(None, 32).await.unwrap();
+        assert_eq!(page.failures.len(), usize::from(unavailable));
+        let c = h.store.run_results().unwrap().get_result(&cmd.run_id).await.unwrap().unwrap();
+        assert_eq!(c.status, Status::Pending);
+        assert!(c.progress.next_attempt_at_ms >= before + 8_000);
+        assert_eq!(c.lease_until_ms, Some(c.progress.next_attempt_at_ms));
+        assert!(c.lease_owner.is_none());
+        install_runtime(&mut h, runs, &[]).await;
+        h.runtime = h.runtime.with_result_publisher(sink.clone());
+        let page = h.runtime.recover_state_machine_run_results(None, 32).await.unwrap();
+        assert_eq!((page.scanned, page.reconciled), (1, 0));
+        assert_eq!(sink.calls.lock().await.as_slice(), &[(cmd, Path::Managed)]);
+    }
+}
+
+#[tokio::test]
+async fn old_results_never_replay_direct_io_or_retry_a_terminal_queue_outcome() {
+    for (path, reply, expected) in [
+        (None, None, Status::Failed),
+        (Some(Path::Direct), None, Status::Unknown),
+        (Some(Path::Managed), Some(Outcome::Ineligible), Status::Skipped),
+        (Some(Path::Managed), Some(Outcome::Unknown), Status::Unknown),
+        (Some(Path::Managed), Some(Outcome::Conflict), Status::Failed),
+        (Some(Path::Managed), Some(Outcome::Rejected), Status::Failed),
+    ] {
+        let (mut h, _) = harness(&[]).await;
+        let cmd = old_result(&h, StateMachineRunStatus::Aborted, path).await;
+        let policy = if path.is_none() { Path::Direct } else { Path::Managed };
+        let sink = ResultSink::new(policy, reply.into_iter().collect());
+        h.runtime = h.runtime.with_result_publisher(sink.clone());
+        assert!(h.runtime.recover_state_machine_run_results(None, 32).await.unwrap().failures.is_empty());
+        let c = h.store.run_results().unwrap().get_result(&cmd.run_id).await.unwrap().unwrap();
+        assert_eq!(c.status, expected);
+        assert_eq!(h.runtime.recover_state_machine_run_results(None, 32).await.unwrap().scanned, 0);
+        assert_eq!(sink.calls.lock().await.len(), usize::from(path == Some(Path::Managed)));
+    }
 }
 
 #[tokio::test]

@@ -141,6 +141,9 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if delivery.flow_kind == DeliveryFlowKind::DirectA2a {
             return flow.direct_chat.as_ref().ok_or_else(|| invalid("direct queue preparation unavailable"))?.prepare_direct(&flow, delivery).await;
         }
+        if run_result::private(delivery) {
+            return prepare_queued_group_bounded(&flow, delivery, &[], 0).await;
+        }
         let limits = match &flow.delivery_policy { Some(p) => p.snapshot.read().await.policy.clone(), None => Default::default() };
         let max_messages = delivery.context_selection_json.as_ref().and_then(|v| v.get("max_messages")).and_then(|v| v.as_u64()).unwrap_or(limits.max_context_messages as u64);
         let contexts = self
@@ -733,7 +736,11 @@ async fn prepare_queued_group_bounded(
             flow.bot_delivery
                 .connection_identity(&delivery_target)
                 .await
-                .ok_or_else(|| invalid("queue transport cannot pin current Bot connection"))?,
+                .ok_or_else(|| if projection.run_result {
+                    ServiceError::BotNotConnected(row.target_bot_id.clone())
+                } else {
+                    invalid("queue transport cannot pin current Bot connection")
+                })?,
         ),
         BotDeliveryTarget::HttpProvider { .. } => None,
     };

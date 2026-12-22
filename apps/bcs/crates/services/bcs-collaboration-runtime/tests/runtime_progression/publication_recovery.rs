@@ -1,4 +1,4 @@
-use bcs_service_api::{RunResultCommand, RunResultOutcome, RunResultPath};
+use bcs_service_api::{RunResultCommand, RunResultOutcome, RunResultPath, StateMachineChatResultOutcome as Receipt};
 use super::*;
 use bcs_service_api::{StateMachineChatResultStatus as Status, CancelStateMachineRunCommand};
 
@@ -83,6 +83,54 @@ async fn chat_publication_saved_failure_recovers_without_calling_publisher_again
     assert_eq!(results.len(), 1);
     assert!(results[0].content.contains("publication_failed"));
     assert!(!results[0].content.contains("original result"));
+}
+
+struct ReceiptPublisher(Receipt);
+#[async_trait]
+impl StateMachineResultPublisherPort for ReceiptPublisher {
+    async fn publish_chat_result_with_receipt(&self, _: StateMachineResultPublishCommand) -> Receipt {
+        self.0.clone()
+    }
+    async fn publish_state_machine_result(&self, _: StateMachineResultPublishCommand) -> ServiceResult<()> {
+        panic!("expected the explicit publication receipt")
+    }
+}
+
+#[tokio::test]
+async fn concurrent_recovery_notifies_once_only_for_a_proven_unsent_publication() {
+    for (receipt, unknown) in [
+        (Receipt::Failed { error: "private failure".into() }, false),
+        (Receipt::DeliveryUnknown { error: "private failure".into() }, true),
+    ] {
+        let (mut h, runs) = harness(&[]).await;
+        h.runtime = h.runtime.with_result_publisher(Arc::new(ReceiptPublisher(receipt)));
+        let run = start_chat(&h, single_node_yaml()).await;
+        // Interrupt after saving the receipt but before the terminal Run CAS.
+        runs.fail_run_failure.store(true, Ordering::SeqCst);
+        assert!(terminal(&h, 0, &run, "original result").await.is_err());
+        let saved = h.store.get_chat_result(&run.run_id).await.unwrap().unwrap();
+        assert_eq!(saved.status, Status::Failed);
+        assert_eq!(saved.delivery_unknown, unknown);
+
+        install_runtime(&mut h, runs, &[]).await;
+        let publisher = Arc::new(RecordingResultPublisher::default());
+        h.runtime = h.runtime.with_result_publisher(publisher.clone());
+        tokio::join!(recover(&h), recover(&h));
+        assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+        assert!(publisher.commands.lock().await.is_empty());
+        assert_eq!(h.runtime.recover_state_machine_run_results(None, 32).await.unwrap().scanned, 0);
+        let intent = h.store.run_results().unwrap().get_result(&run.run_id).await.unwrap();
+        let results = publisher.results.lock().await;
+        if unknown {
+            assert!(intent.is_none() && results.is_empty());
+        } else {
+            let notice = intent.unwrap().command;
+            assert_eq!(notice.creator_bot_id, "driver-bot");
+            assert!(notice.content.contains("publication_failed"));
+            assert!(!notice.content.contains("private failure"));
+            assert_eq!(results.as_slice(), &[notice]);
+        }
+    }
 }
 
 struct PausedPublisher { entered: Notify, proceed: Notify, calls: AtomicUsize }

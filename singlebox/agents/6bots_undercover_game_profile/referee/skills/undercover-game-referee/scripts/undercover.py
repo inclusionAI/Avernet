@@ -45,15 +45,16 @@ from uc_state import (
     save_state, skill_dir, state_path,
 )
 from uc_rules import (
-    bluntness_block, check_text, cmd_mask, cmd_my_word, cmd_parse_vote, cmd_render_ping, parse_vote,
-    public_history, public_vote_history, set_speeches, set_votes,
+    bluntness_block, check_text, cmd_mask, cmd_my_word, cmd_parse_vote, parse_vote,
+    public_history, public_vote_history, render_ping, set_speeches, set_votes,
 )
 from uc_graph import (
     PANEL_COMPONENT, UI_CONTEXT_CLOSE, UI_CONTEXT_OPEN, panel_tab_metadata, public_panel_projection,
     render_speak_yaml, render_vote_yaml,
 )
 from uc_runs import (
-    MESSAGES, RUNNING, cmd_render_speak_run, cmd_render_vote_run, confirm_submission, decision,
+    MESSAGES, RUNNING, cmd_render_speak_run, cmd_render_vote_run, commit_outputs,
+    confirm_submission, continuation_blocker, decision,
     is_notice, notice_session, prepare_speak_run, prepare_submission, prepare_vote_run, reconcile, retry_count,
 )
 
@@ -123,8 +124,10 @@ def last_json(text: str) -> dict[str, Any] | None:
 
 def query_bcs(*args: str) -> dict[str, Any]:
     """Only successful structured responses can authorize or confirm a submission."""
-    code, out, _ = bcs_cli("--json", *args)
+    code, out, err = bcs_cli("--json", *args)
     if code:
+        if args[-1] == "--result" and "State-machine request failed (404 " in err:
+            return {"error": "not_found"}
         return {}
     try:
         data = json.loads(out)
@@ -435,6 +438,8 @@ def cmd_status(args: argparse.Namespace) -> None:
         "pending_ping": (ping or {}).get("bot_name") if (ping or {}).get("kind") == "eulogy" else None,
         "next_action": NEXT_ACTION.get(state["phase"], "先跑 status"),
     }
+    if ping and ping.get("rendered"):
+        brief["next_action"] = "遗言任务已生成，不重复派发。等遗言回执，遮蔽后念稿，再开下一轮。"
     if state["phase"] == "FINISHED":
         if state.get("public_result") and not state.get("revealed_at"):
             brief["next_action"] = (
@@ -480,7 +485,7 @@ def record_outputs(args: argparse.Namespace, kind: str) -> None:
             if not reconcile(state, args, query_bcs):
                 die("SUBMISSION_PENDING", MESSAGES["pending"])
         result = set_speeches(state, args) if kind == "speak" else set_votes(state, args)
-        save_state(state)
+        commit_outputs(state, query_bcs)
     emit(result)
 
 
@@ -551,12 +556,12 @@ def cmd_begin(args: argparse.Namespace) -> None:
 def open_run(args: argparse.Namespace, kind: str) -> dict[str, Any]:
     with locked(args.session):
         state = load_state(args.session)
+        if not args.retry and (blocked := continuation_blocker(state, args)):
+            return {"submitted": False, **blocked}
         if state.get("pending_submission"):
             # Refuse the competing invocation even if it proves the first POST succeeded.
             outcome = "reconciled" if reconcile(state, args, query_bcs) else "pending"
             return {"submitted": False, "recovery": outcome, "next_action": MESSAGES[outcome]}
-        if is_notice(args) and not args.retry:
-            die("BAD_ARGS", "运行通知只能核验当前失败，不能开启下一阶段。")
         if args.retry:
             if RUNNING.get(state["phase"]) != kind:
                 if is_notice(args):
@@ -588,6 +593,22 @@ def cmd_open_round(args: argparse.Namespace) -> None:
 
 def cmd_open_vote(args: argparse.Namespace) -> None:
     emit(open_run(args, "vote"), compact=True)
+
+
+def cmd_render_ping(args: argparse.Namespace) -> None:
+    with locked(args.session):
+        state = load_state(args.session)
+        if blocked := continuation_blocker(state, args):
+            emit(blocked)
+            return
+        if state.get("pending_submission") or (state.get("pending_ping") or {}).get("rendered"):
+            emit({"recovery": "ignored", "next_action": MESSAGES["ignored"]})
+            return
+        payload = render_ping(state)
+        if payload["kind"] == "eulogy" and state.pop("settled_run", None):
+            state["pending_ping"]["rendered"] = True
+            save_state(state)
+    emit(payload)
 
 
 def build_public_result(state: dict[str, Any]) -> dict[str, Any]:
@@ -708,6 +729,9 @@ def cmd_reveal(args: argparse.Namespace) -> None:
     # 那一层已经堵死了这条路，但公布答案是不可撤销的动作，值得再拦一道。
     with locked(args.session):
         state = load_state(args.session)
+        if blocked := continuation_blocker(state, args):
+            emit(blocked)
+            return
         if state["phase"] != "FINISHED":
             die("NOT_FINISHED", "本局还没结束，现在不能公布真相。")
         if state.get("revealed_at"):
@@ -717,6 +741,7 @@ def cmd_reveal(args: argparse.Namespace) -> None:
                 "如果你是刚被一个新会话叫醒的，那说明认错局了——新的一局要先 begin。"
                 "如果终局稿已经发出去了，就别再发一遍。",
             )
+        state.pop("settled_run", None)
         if current_stage(state).get("result_file"):
             if not state.get("public_result"):
                 state["public_result"] = build_public_result(state)
@@ -828,10 +853,12 @@ def main() -> None:
     add_notice(p)
     p.set_defaults(func=cmd_open_vote)
 
-    with_session(sub.add_parser("render-ping", help="渲染遗言或预备任务")).set_defaults(
-        func=cmd_render_ping
-    )
-    with_session(sub.add_parser("reveal", help="终局公布真相")).set_defaults(func=cmd_reveal)
+    p = with_session(sub.add_parser("render-ping", help="渲染遗言或预备任务"))
+    add_notice(p)
+    p.set_defaults(func=cmd_render_ping)
+    p = with_session(sub.add_parser("reveal", help="终局公布真相"))
+    add_notice(p)
+    p.set_defaults(func=cmd_reveal)
 
     with_session(sub.add_parser("publish-result", help="重试发布已生成的终局结果，不重复揭晓")).set_defaults(func=cmd_publish_result)
 

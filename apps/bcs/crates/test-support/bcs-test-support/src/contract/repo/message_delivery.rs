@@ -432,7 +432,7 @@ pub async fn direct_a2a_session_registry_contract_tests(repo: &dyn bcs_service_a
         repo.validate_session_registry().await.unwrap();
 }
 
-async fn state_machine_result_admission<T: MessageDeliveryRepoPort + MessageRepoPort>(repo: &T)
+pub async fn state_machine_result_admission<T: MessageDeliveryRepoPort + MessageRepoPort>(repo: &T)
     -> Result<(), Box<dyn std::error::Error>> {
     let mut result = command("state-machine-result:contract-run", &[("result-manager", DeliveryType::Send)]);
     result.message.sender_id = "result-worker".into();
@@ -441,7 +441,14 @@ async fn state_machine_result_admission<T: MessageDeliveryRepoPort + MessageRepo
     result.message.content = serde_json::json!("最终结果");
     result.message.visibility_domain = bcs_domain::MessageVisibilityDomain::StateMachine;
     result.message.audience = Some(bcs_domain::MessageAudience::Public);
+    let session = &result.message.session_id;
+    let sender = &result.message.sender_id;
+    assert!(!repo.has_chat_result_publication(session, sender, "contract-run").await?);
     let admitted = repo.admit(result.clone()).await?;
+    assert!(repo.has_chat_result_publication(session, sender, "contract-run").await?);
+    assert!(!repo.has_chat_result_publication("another-session", sender, "contract-run").await?);
+    assert!(!repo.has_chat_result_publication(session, "another-sender", "contract-run").await?);
+    assert!(!repo.has_chat_result_publication(session, sender, "another-run").await?);
     assert!(!admitted.duplicate);
     assert_eq!(admitted.deliveries.len(), 1);
     assert_eq!(admitted.deliveries[0].state.status, Status::Queued);
@@ -470,6 +477,27 @@ async fn state_machine_result_admission<T: MessageDeliveryRepoPort + MessageRepo
         }
         assert!(repo.admit(invalid).await.is_err(), "must not admit arbitrary string canonical bodies: {field}");
     }
+    // Either stable identity can survive in legacy history. Long Run keys are
+    // hashed only for the physical primary key.
+    let mut legacy = result.message.clone();
+    legacy.run_id = "legacy-result".into();
+    legacy.client_msg_id = Some("state-machine-result:legacy-result".into());
+    repo.append_message(legacy).await?;
+    assert!(repo.has_chat_result_publication(session, sender, "legacy-result").await?);
+    let mut physical = result.message.clone();
+    let long_run = "r".repeat(90);
+    physical.run_id = long_run.clone();
+    physical.client_msg_id = None;
+    let id = bcs_domain::state_machine_history::physical_message_id(&format!("state-machine-result:{long_run}"));
+    repo.append_message_with_id(id, physical).await?;
+    assert!(repo.has_chat_result_publication(session, sender, &long_run).await?);
+    // Even a colliding ordinary chat and its Send do not prove prior publication.
+    let mut chat = command("state-machine-result:ordinary", &[(sender, DeliveryType::Send)]);
+    chat.message.sender_id = sender.clone();
+    chat.message.sender_type = SenderType::Bot;
+    chat.message.run_id = "ordinary".into();
+    repo.admit(chat).await?;
+    assert!(!repo.has_chat_result_publication(session, sender, "ordinary").await?);
     Ok(())
 }
 
@@ -487,6 +515,8 @@ pub async fn private_run_result_admission<T: MessageDeliveryRepoPort + MessageRe
     result.message.owner_bot_id = Some("creator".into());
     result.targets[0].semantic_projection_json = serde_json::json!({"version":1, "run_result":true});
     let session = &result.message.session_id;
+    let context = repo.admit(command("creator-history", &[("creator", DeliveryType::Inject)])).await?
+        .deliveries.remove(0);
     let before = repo.get_current_seq(session).await?;
     assert!(repo.append_message(result.message.clone()).await.is_err());
     assert!(repo.append_message_with_id(result.message_id.clone(), result.message.clone()).await.is_err());
@@ -527,6 +557,20 @@ pub async fn private_run_result_admission<T: MessageDeliveryRepoPort + MessageRe
     assert_eq!(replay.deliveries[0].delivery_id, recovered.deliveries[0].delivery_id);
     assert_eq!(recovered.message.content, result.message.content);
     assert_eq!(repo.get_current_seq(session).await?, before + 1);
+    assert_eq!(repo.get_delivery(&context.delivery_id).await?.unwrap().state.status, Status::PendingContext);
+    assert!(repo.lookup(DeliveryLookup::Bound(committed.deliveries[0].delivery_id.clone())).await?.is_empty());
+    let successor = DeliveryLookup::Successor {
+        bot: "creator".into(), session: session.clone(), after_seq: context.source_session_seq,
+        exclude: context.delivery_id.clone(), now_ms: 200,
+    };
+    assert!(repo.lookup(successor.clone()).await?.is_empty());
+    let mut ordinary = command("creator-ordinary", &[("creator", DeliveryType::Send)]);
+    ordinary.targets[0].max_queued = 2;
+    let next = repo.admit(ordinary).await?.deliveries.remove(0);
+    let candidates = repo.lookup(successor).await?;
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].delivery_id, next.delivery_id);
+    assert_eq!(repo.get_delivery(&context.delivery_id).await?.unwrap().bound_to_delivery_id, Some(next.delivery_id));
     for view in [None, Some(bcs_domain::HumanMessageView {
         actor_id: "creator".into(), scope: bcs_domain::MessageViewScope::Full,
         allow_legacy_unclassified_chat: true,

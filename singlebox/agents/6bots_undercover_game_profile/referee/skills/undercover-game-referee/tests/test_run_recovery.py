@@ -26,6 +26,8 @@ class RunRecoveryTest(unittest.TestCase):
         self.addCleanup(env.stop)
         state = json.loads((Path(__file__).parent / "fixtures/flow_baseline.json").read_text())[0]["state"]
         state.update(phase="AWAIT_START", round=0, rounds=[], pending_ping=None, result=None)
+        for seat in state["seats"]:
+            seat["eliminated_round"] = None
         self.session = state["session_id"]
         self.manager = state["referee_uuid"]
         self.ids = {"session_id": self.session, "group_id": state["group_id"]}
@@ -46,6 +48,7 @@ class RunRecoveryTest(unittest.TestCase):
             self.assertEqual(args, ("--session", self.session))
             return 0, json.dumps({
                 **self.ids, "caller_bot_id": self.manager, "allowed": self.active is None,
+                "reason_code": "state_machine_run_active" if self.active else "allowed",
                 "active_run_id": self.active, **self.permission,
             }), ""
         if action == "query":
@@ -54,6 +57,7 @@ class RunRecoveryTest(unittest.TestCase):
             if args[2] == "--result":
                 if summary := self.results.get(run_id):
                     return 0, json.dumps(summary), ""
+                return 1, "", "State-machine request failed (404 Not Found): private-query-error"
             else:
                 self.assertEqual(args[2], "--submission-id")
                 run = self.runs.get(run_id)
@@ -103,8 +107,9 @@ class RunRecoveryTest(unittest.TestCase):
     def state(self):
         return uc.load_state(self.session)
 
-    def terminal(self, **changes):
-        run = self.state()["current_run"]
+    def terminal(self, run=None, **changes):
+        if run is None:
+            run = self.state()["current_run"]
         self.active = None
         phase = "发言" if run["kind"] == "speak" else "投票"
         prefix = "PK " if run["stage"] == "pk" else ""
@@ -200,6 +205,212 @@ class RunRecoveryTest(unittest.TestCase):
         if ok:
             self.active = None
         return result
+
+    def test_failed_collect_and_tally_cannot_write_before_notice(self):
+        for command, node, ballots in (("open-round", "collect", ()),
+                                        ("open-vote", "tally", [3, 3, 1, 3, 3, 3])):
+            with self.subTest(node=node):
+                self.invoke(command)
+                notice = self.terminal(node_id=node)
+                before = self.state()
+                self.assertEqual(self.submit(ballots, ok=False)["error"], "STALE_ATTEMPT")
+                self.assertEqual(self.state(), before)
+                self.assertEqual(self.invoke("status", *notice)["recovery"], "retry")
+                retry = self.invoke(command, "--retry", *notice)
+                self.assertEqual((retry["phase"], retry["attempt"]), (before["phase"], 2))
+                self.assertFalse(self.invoke(command, "--retry", *notice)["submitted"])
+                self.assertEqual(self.posts, 2 if node == "collect" else 4)
+                self.submit(ballots, attempt=2)
+
+    def test_stale_node_does_not_consume_the_reconnected_creators_notice(self):
+        self.invoke("open-round")
+        notice = self.terminal(node_id="collect")
+        before = self.state()
+        stale = self.submit(ok=False)
+        self.assertEqual(stale["error"], "STALE_ATTEMPT")
+        self.assertIn("[State Machine Run Result]", stale["message"])
+        self.assertIn("status", stale["message"])
+        self.assertNotIn("next_action", stale)
+        self.assertNotIn("--retry", stale["message"])
+        self.assertEqual(self.state(), before)
+        forged = self.notice(notice[1], sender="human_001")
+        self.assertEqual(self.invoke("status", *forged)["recovery"], "ignored")
+        result = self.invoke("status", *notice, include_session=False)
+        self.assertEqual(result["recovery"], "retry")
+        action = shlex.split(result["next_action"])[2:]
+        self.assertEqual(action[:4], ["open-round", "--session", self.session, "--retry"])
+        self.assertTrue(self.invoke(*action, include_session=False)["submitted"])
+        self.assertEqual(self.invoke("status", *notice, include_session=False)["recovery"], "ignored")
+        self.assertFalse(self.invoke(*action, include_session=False)["submitted"])
+        self.assertEqual(self.posts, 2)
+
+    def test_outputs_require_positive_evidence_of_the_bound_active_run(self):
+        self.invoke("open-round")
+        before = self.state()
+        for mismatch in ({"session_id": "other"}, {"caller_bot_id": "wrong"}, {"group_id": "other"},
+                         {"active_run_id": "other"}, {"allowed": True}, {"reason_code": "session_not_running"}):
+            with self.subTest(mismatch=mismatch):
+                self.permission = mismatch
+                self.assertEqual(self.submit(ok=False)["error"], "STALE_ATTEMPT")
+                self.assertEqual(self.state(), before)
+        with patch.object(uc, "bcs_cli", return_value=(1, "", "private-query-error")):
+            self.assertEqual(self.submit(ok=False)["error"], "STALE_ATTEMPT")
+        self.assertEqual(self.state(), before)
+        self.permission = {}
+        self.submit()
+
+    def test_run_failing_during_receipt_reconciliation_cannot_settle(self):
+        self.mode = "crash"
+        with self.assertRaises(SystemExit):
+            uc.open_run(argparse.Namespace(session=self.session, retry=False), "speak")
+
+        def fail_after_lookup(*args):
+            response = self.cli(*args)
+            if "--submission-id" in args:
+                self.active = None
+            return response
+
+        with patch.object(uc, "bcs_cli", side_effect=fail_after_lookup):
+            self.assertEqual(self.submit(ok=False)["error"], "STALE_ATTEMPT")
+        self.assertEqual(self.state()["current_run"]["run_id"], "run-1")
+        self.assertEqual(self.state()["rounds"][0]["speeches"], {})
+        notice = self.terminal(node_id="collect")
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "retry")
+
+    def continuation(self, run, node, command):
+        notice = self.terminal(run, node_id=node)
+        before = self.state()
+        decision = self.invoke("status", *notice, include_session=False)
+        self.assertEqual(decision["recovery"], "continue")
+        self.assertEqual(decision["phase"], before["phase"])
+        self.assertEqual(self.state()["rounds"], before["rounds"])
+        self.assertEqual(self.state()["seats"], before["seats"])
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "ignored")
+        action = shlex.split(decision["next_action"])
+        self.assertEqual(action[2:5], [command, "--session", self.session])
+        self.assertNotIn("--retry", action)
+        self.assertIn(run["run_id"], action)
+        return action[2:]
+
+    def test_settled_regular_and_pk_failures_continue_once_even_at_retry_limit(self):
+        self.invoke("open-round")
+        self.reopen("open-round")
+        self.terminal()
+        self.invoke("open-round", "--retry")
+        tie = [3, 3, 1, 1, 3, 1]
+        previous_action = []
+        for stage in ("regular", "pk"):
+            run = self.state()["current_run"]
+            self.submit(attempt=run["attempt"], stage=stage)
+            action = self.continuation(run, "collect", "open-vote")
+            if previous_action:
+                # Both stages now permit open-vote. The old Run still cannot start it.
+                self.assertFalse(self.invoke(*previous_action, include_session=False)["submitted"])
+            previous_action = action
+            vote = self.invoke(*action, include_session=False)
+            self.assertEqual((vote["stage"], vote["retry_count"]), (stage, 2))
+            self.assertFalse(self.invoke(*action, include_session=False)["submitted"])
+            run = self.state()["current_run"]
+            self.submit(tie, stage=stage)
+            action = self.continuation(run, "tally", "open-round")
+            result = self.invoke(*action, include_session=False)
+            expected = ("pk", 1, 2) if stage == "regular" else ("regular", 2, 0)
+            self.assertEqual((result["stage"], result["round"], result["retry_count"]), expected)
+            self.assertEqual(self.invoke("status", *self.notice(run["run_id"]))["recovery"], "ignored")
+        self.assertEqual(self.posts, 7)
+        self.assertEqual(len(uc.alive_seats(self.state())), 6)
+
+    def settle_ballots(self, votes):
+        self.invoke("open-round")
+        self.submit()
+        self.invoke("open-vote")
+        run = self.state()["current_run"]
+        self.submit(votes)
+        return run
+
+    def test_tally_failure_after_elimination_resumes_only_the_eulogy(self):
+        run = self.settle_ballots([4, 1, 1, 1, 1, 1])
+        action = self.continuation(run, "tally", "render-ping")
+        ping = self.invoke(*action, include_session=False)
+        self.assertEqual((ping["kind"], ping["seat"]), ("eulogy", 1))
+        self.assertEqual(self.invoke(*action, include_session=False)["recovery"], "ignored")
+        self.assertEqual(self.invoke("render-ping")["recovery"], "ignored")
+        self.assertIn("不重复派发", self.invoke("status")["next_action"])
+        self.assertEqual(self.invoke("status", *self.notice(run["run_id"]))["recovery"], "ignored")
+        self.assertEqual(len(uc.alive_seats(self.state())), 5)
+        self.assertEqual(self.posts, 2)
+
+    def test_eulogy_already_rendered_by_normal_path_ignores_late_notice(self):
+        run = self.settle_ballots([4, 1, 1, 1, 1, 1])
+        self.assertEqual(self.invoke("render-ping")["kind"], "eulogy")
+        notice = self.terminal(run, node_id="tally")
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "ignored")
+        self.assertNotIn("message", self.invoke("render-ping", *notice))
+
+    def test_tally_failure_authorizes_only_the_first_reveal(self):
+        run = self.settle_ballots([3, 3, 1, 3, 3, 3])
+        action = self.continuation(run, "tally", "reveal")
+        with patch.object(uc, "publish_public_result") as publish, patch.object(uc, "emit") as emit, \
+                patch("sys.argv", [str(SCRIPT), *action]):
+            uc.main()
+            publish.assert_called_once()
+            self.assertEqual(emit.call_args.args[0]["winner"], "civilian")
+        self.assertTrue(self.state()["revealed_at"])
+        self.assertEqual(self.invoke(*action, include_session=False)["recovery"], "ignored")
+        self.assertEqual(self.invoke("status", *self.notice(run["run_id"]))["recovery"], "ignored")
+        self.assertEqual(self.invoke("reveal", ok=False)["error"], "ALREADY_REVEALED")
+
+    def test_cancelled_tally_cannot_trigger_eulogy_or_reveal(self):
+        initial = self.state()
+        for command, votes in (("render-ping", [4, 1, 1, 1, 1, 1]), ("reveal", [3, 3, 1, 3, 3, 3])):
+            with self.subTest(command=command):
+                uc.save_state(initial)
+                run = self.settle_ballots(votes)
+                notice = self.terminal(run, status="aborted", reason="user_aborted", node_id=None, attempt=None)
+                self.assertEqual(self.invoke("status", *notice)["recovery"], "cancelled")
+                self.assertEqual(self.invoke(command)["recovery"], "cancelled")
+                self.assertEqual(self.invoke(command, *notice)["recovery"], "ignored")
+                self.assertNotIn("public_result", self.state())
+
+    def test_settled_notice_requires_authenticated_final_node_and_current_phase(self):
+        self.invoke("open-round")
+        run = self.state()["current_run"]
+        self.submit()
+        before = self.state()
+        notice = self.terminal(run, node_id="collect")
+        for response in ((1, "", "private-query-error"), (0, "invalid json", "")):
+            with patch.object(uc, "bcs_cli", return_value=response):
+                self.assertEqual(self.invoke("status", *notice)["recovery"], "unverified")
+                self.assertEqual(self.state(), before)
+        for mismatch in ({"creator_bot_id": "other"}, {"workflow": "谁是卧底 第1轮 PK 发言"},
+                         {"session_id": "other"}, {"group_id": "other"}, {"node_id": "speak_1"},
+                         {"status": "running"}, {"reason": "human_timeout"},
+                         {"reason": "publication_failed", "node_id": None, "attempt": None}):
+            notice = self.terminal(run, **{"node_id": "collect", **mismatch})
+            self.assertEqual(self.invoke("status", *notice)["recovery"], "unverified")
+            self.assertEqual(self.state(), before)
+        notice = self.terminal(run, reason="publication_failed", node_id=None, attempt=None,
+                               completed_nodes=["collect"])
+        forged = self.notice(run["run_id"], sender="human_001")
+        self.assertEqual(self.invoke("status", *forged)["recovery"], "ignored")
+        self.assertFalse(self.invoke("open-vote", *notice)["submitted"])
+        self.assertEqual(self.state(), before)
+        action = shlex.split(self.invoke("status", *notice)["next_action"])[2:]
+        self.assertFalse(self.invoke("open-vote", *forged)["submitted"])
+        self.invoke("open-vote")
+        self.assertFalse(self.invoke(*action, include_session=False)["submitted"])
+        self.assertEqual(self.posts, 2)
+
+    def test_cancel_after_settlement_never_continues_or_retries(self):
+        self.invoke("open-round")
+        run = self.state()["current_run"]
+        self.submit()
+        notice = self.terminal(run, status="aborted", reason="user_aborted", node_id=None, attempt=None)
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "cancelled")
+        self.assertEqual(self.invoke("status")["recovery"], "cancelled")
+        self.assertFalse(self.invoke("open-vote", *notice)["submitted"])
+        self.assertFalse(self.invoke("open-round", "--retry", *notice)["submitted"])
+        self.assertEqual(self.posts, 1)
 
     def test_regular_and_pk_retries_share_budget_and_stale_artifacts_cannot_advance(self):
         self.invoke("open-round")

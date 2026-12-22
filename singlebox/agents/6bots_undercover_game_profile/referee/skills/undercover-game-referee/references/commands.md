@@ -11,18 +11,20 @@ uc() { python3 "$SKILL_DIR/scripts/undercover.py" "$@"; }
 
 ## `--session` 什么时候必须给
 
+重连后以最新投递为准。若本次为可信私有运行结果，跳过旧节点，先按
+[SX](phase-machine.md#sx-卡住诊断) 核验。旧节点的 `STALE_ATTEMPT` 不会消费本次结果。
 处理私有运行结果时使用本次投递的 `--session`。仅纯文本头缺少会话 ID 时，
 `status` 可凭本次通知的 `--sender`、`--recipient` 和 `--run-id` 从原创建者专用的
-BCS 终态查询确定会话。重开仍须显式传入会话 ID。
+BCS 终态查询确定会话。后续恢复命令仍须显式传入会话 ID。
 
 **一个协作群可以连着开好几个会话，每个会话是独立的一局**，而状态文件是按会话落盘的、
 上一局的不会消失。所以会话 ID 是"这一局是哪一局"的唯一凭据，只能从把我叫醒的
-GroupContext 里抄。纯文本投递没有会话 ID 时，沿用本次节点指令或已核验的 status 重开命令中的会话 ID。
+GroupContext 里抄。纯文本投递没有会话 ID 时，沿用本次节点指令或已核验的 status 恢复命令中的会话 ID。
 
 | 命令 | `--session` |
 | --- | --- |
 | `status` `begin` `init` `reveal` `finish` `my-word` | **必须给。** 它们是一局的入口和出口，也是新会话里第一条会被调用的命令 |
-| `open-* --retry`、`speeches-set`、`votes-set` | 必须显式保留会话 ID。旧激活可能在新局开局后才到达 |
+| `open-* --retry`、`speeches-set`、`votes-set`、私有结果返回的恢复命令 | 必须显式保留会话 ID。旧激活可能在新局开局后才到达 |
 | 其余（正常 `open-*`、`render-*`、`mask`、`parse-vote`） | 可以省。没有运行时会话时只允许本机唯一一局未结束的游戏，有两局同时在跑就报 `AMBIGUOUS_SESSION` |
 
 `--group` 一律可以省：取会话 ID 冒号前面那一段（`bcs_grp_xxxx:yyyy` → `bcs_grp_xxxx`）。
@@ -55,7 +57,7 @@ GroupContext 里抄。纯文本投递没有会话 ID 时，沿用本次节点指
 | `finish` | `session complete`，统一运行环境并支持关闭重试 | S4 |
 | `open-vote` | `collaborate permission` + `render-vote-run` + `collaborate run` | S3 / SX |
 
-它们会自己调 `bcs-cli`（认证仍由 CLI 负责，脚本不碰 token）。下面的 `render-*` 是维护者测试用的底层命令，主持人运行时不调用。
+它们会自己调 `bcs-cli`（认证仍由 CLI 负责，脚本不碰 token）。`render-speak-run` 和 `render-vote-run` 仅供维护者测试。
 
 ## 脱敏约定
 
@@ -122,7 +124,8 @@ uc init --session S --referee-uuid R --human human_123 \
 uc status --session S --sender FROM_BOT_ID --recipient R --run-id RUN_ID
 ```
 
-仅在 `recovery=retry` 时调用返回的 `next_action`。原样保留这组参数，
+只有 `recovery=retry` 或 `recovery=continue` 时才原样执行返回的完整 `next_action` 一次，保留上述四个参数。
+`retry` 重开未结算的阶段。`continue` 补做已结算后的下一步，不加 `--retry`，不重新计票或播报旧稿。
 不要把 BCS 节点 attempt 当作游戏尝试号，也不要补写消息里缺失的身份。
 
 ### `open-round`
@@ -248,9 +251,10 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 - `open-round` / `render-speak-run` 在 `AWAIT_PK_SPEAK_START` 开同轮 PK，不增加 round；重试在 `PK_SPEAK_RUNNING` 使用 --retry。
 - `open-vote` / `render-vote-run` 在 `AWAIT_PK_VOTE_START` 开 PK 投票；重试在 `PK_VOTE_RUNNING` 使用 --retry。重试只使当前 PK 阶段产物作废。
 - `speeches-set` / `votes-set` 使用节点固定的 `--round R --stage regular|pk --attempt N`。缺省 stage=regular，常规和 PK 均须带当前节点指定的 round 与 attempt。WRONG_STAGE / STALE_ROUND / STALE_ATTEMPT 说明产物过期，停止且不修改参数重交。
+- 对已绑定的运行，两个命令在持锁写入前通过 `collaborate permission` 核对会话、群、主持人和当前活动 Run。不匹配或无法确认时拒绝结算，不念稿。
 - PK 发言仍限 25 字且允许基于公开信息辩解；发言保存于独立 PK 记录。PK 投票由所有存活玩家参加，脚本仅接受 PK 候选且禁止自投、弃权；违规票作废不补投。
 - 两次发言、票面及各自 renders 分别保存。PK 的文件路径使用 pk-speak / pk-vote，终局文件为 `undercover-result-v1-rN-pk-aM.json`，普通文件名保持原样。
-- 当前 `status` 返回 PK 阶段及 next_action；所有 collect/tally 的收尾纪律保持，下一运行只在回灌后提交。
+- collect/tally 内不得提交下一运行。正常等待回灌，回灌缺失时只按 SX 核验后的 `continue` 命令补做。
 
 ### `render-ping`
 
@@ -264,8 +268,9 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 
 回执拿到之后先过 `mask` 再念，见下条。
 
-**不要在开票节点里做这件事。** 开票节点只负责念稿；派唤醒源在开票稿发出去之后的那次
-激活里做（S4b）。判据是 `status` 里 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空。
+**不要在开票节点里派任务。** 开票稿回灌后，若 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空，按 S4b 派遗言。
+私有结果仅按 `recovery=continue` 返回的完整 `render-ping` 命令补做，只给出局 Bot 派一次。
+同一局同一轮已生成遗言任务后，再次调用返回 `recovery=ignored`，不要再派。任务生成不代表玩家已收到。
 
 派任务只有 `bcs_assign_task` 这一个办法。**不要去查 `bcs --help`，不要用 `bcs chat`**
 ——那是一对一会话，会脱离本局，而且它的回执不是任务回执。

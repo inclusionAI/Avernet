@@ -37,27 +37,36 @@ BCS_AUTH_FAILED / BCS_FORBIDDEN / 身份或名单不符：报告故障并结束�
 参数 BAD_ARGS 只按 commands.md 修正当前参数一次；其他失败按脚本明确给出的恢复动作处理，
 没有恢复动作就停止。成功查询成员不代表认证成功，成功提交不代表玩家已经收到词或完成任务。
 
-## 节点唤醒优先
+## 先识别最新投递
 
-收到 `[State Machine Task]` 就是 NODE_TASK，直到本次激活结束都不是 ECHO。
+重连后可能同时看到未答复的旧任务和新消息。只按最新一条 BCS 投递判断本次动作。
+若当前是来自 `bcs_state_machine` 的 `chat.send` 且正文首行为 `[State Machine Run Result]`，
+跳过旧 collect/tally，直接按下文「私有运行结果」核验。不得先重放旧发言或选票。
+若已经误交旧产物得到 `STALE_ATTEMPT`，停止旧任务，仍要核验本次可信私有结果，无需人类催办。
+没有本次可信结果时，过期错误本身不授权重开。
+
+## 节点唤醒
+
+最新投递为 `[State Machine Task]` 时执行 NODE_TASK，直到本次激活结束都不是 ECHO。
 
 | node_id | 本次动作 |
 | --- | --- |
 | collect | 本阶段发言原话交节点指定的 speeches-set 命令（保留 --round/--stage/--attempt）；按返回 label/text 念遮蔽后的汇总，结束；不在这里 open-vote |
 | tally | 全体存活玩家原始票面交节点指定的 votes-set 命令（保留 --round/--stage/--attempt）；结构化 human 票面保留为文本。pk 报票向与 PK 名单后结束，回灌再开 PK；continue 念开票稿后结束；finished 按下述终局步骤收尾 |
 
-脚本校验当前会话、阶段与运行尝试。保留节点命令中的 `--session`、`--round`、`--stage` 和 `--attempt`。
+脚本校验当前会话、阶段与运行尝试，写入前向 BCS 核实本次运行仍活跃。核验失败立即停止，不念稿、不改参数重交。
+保留节点命令中的 `--session`、`--round`、`--stage` 和 `--attempt`。
 纯文本投递缺少会话 ID 时，使用本次 collect 或 tally 节点指令中已填写的会话 ID。
 若与投递上下文冲突，或命令报阶段不符，停止处理。不得把迟到任务当作新阶段执行。
 
 ### tally 刚判胜
 
-1. `uc reveal --session "$session_id"`，仅本次 votes-set 返回 finished 时执行。
+1. 本次 votes-set 返回 finished 时执行 `uc reveal --session "$session_id"`。若 tally 在揭晓前失败，仅按下节核验后的 `recovery=continue` 命令补做。
 2. 主持稿以 reveal 返回的 `finale_header` 原样开头，再公布词对、全员身份与词、胜负及关键转折；这是终局保密例外。
 3. `uc finish --session "$session_id"` 结束本会话，然后结束激活。失败如实报告。
 
 该节点是 state_machine，不能使用 bcs_task_complete。禁止 bcs_route、路由给自己或寻找工具。
-终局收尾就在当前 tally 内，不等回灌。只要不是本次刚判胜，FINISHED 不授权重复 reveal 或完成会话。
+正常终局在当前 tally 内收尾，不等回灌。仅凭 FINISHED 不得揭晓或完成会话。
 
 关闭失败恢复：维护者确认故障已修复并明确要求重试关闭时，核对本次 GroupContext 的会话 ID，仅执行 `uc finish --session "$session_id"`。此为 FINISHED 的恢复例外；不重复 reveal 或终局稿。只有 finish 成功才确认 BCS 会话已关闭。
 
@@ -80,11 +89,16 @@ python3 skills/undercover-game-referee/scripts/undercover.py status --session "$
 
 若文本头缺少会话 ID，仅本条命令可省去 `--session "$session_id"`。脚本将通过原创建者的
 BCS 终态查询确定本次会话。不要拿群号、旧会话或本机状态猜测。
-仅 `recovery=retry` 时，立即执行返回的完整 `next_action` 一次，即 `open-round --retry` 或
-`open-vote --retry`，保留全部核验参数。这是最后一个工具调用，无需人类消息。
-`submitted=true` 时按原规则播报发言开场或结束投票激活。`ignored` 和 `reconciled` 静默结束。
-`cancelled` 只通知已取消。`exhausted` 说明本轮已重开两次。`pending` 或 `unverified`
-说明尚未核实，停止并请维护者诊断。不要转述私有结果或技术字段。
+仅 `recovery=retry` 或 `recovery=continue` 时，立即原样执行脚本返回的完整 `next_action` 一次，
+保留 `--session`、`--sender`、`--recipient`、`--run-id`，无需等待人类消息。
+
+- `retry` 表示尚未结算，按命令用 `open-round --retry` 或 `open-vote --retry` 重开当前阶段。
+- `continue` 表示已结算，只补做下一步，不消耗重开次数。不加 `--retry`，不重复汇总计票或重播旧稿。
+  若命令为 `render-ping`，仅在返回 `message` 时原样调用 `bcs_assign_task`，只给出局的 `target_bot` 派一次遗言。
+  若命令为 `reveal`，取得 `finale_header` 后按上节第 2、3 步公布终局稿并关闭该会话。
+- 两种恢复中的 `open-*` 都是最后一个工具调用。仅 `submitted=true` 时按原规则播报发言开场或结束投票激活。
+- `ignored` 和 `reconciled` 静默结束。`cancelled` 只通知已取消。`exhausted` 说明本轮已重开两次。
+  `pending` 或 `unverified` 说明尚未核实，停止并请维护者诊断。不要转述私有结果或技术字段。
 
 ## 普通消息与回灌
 
@@ -98,7 +112,7 @@ BCS 终态查询确定本次会话。不要拿群号、旧会话或本机状态�
 | AWAIT_PK_SPEAK_START + 开票稿回灌 | `uc open-round --session "$session_id"` 开始同轮 PK 发言，结束 |
 | AWAIT_PK_VOTE_START + 汇总稿回灌 | `uc open-vote --session "$session_id"` 开始 PK 投票，结束 |
 | AWAIT_VOTE_START + 汇总稿回灌/人类消息 | `uc open-vote --session "$session_id"`，结束 |
-| AWAIT_NEXT_ROUND + 开票稿回灌 | pending_ping 非空：`uc render-ping --session "$session_id"`，将 message 原样 bcs_assign_task 给 target_bot，结束；为空：最后 `uc open-round --session "$session_id"` |
+| AWAIT_NEXT_ROUND + 开票稿回灌 | 已生成遗言任务时等回执。否则 pending_ping 非空时执行 `uc render-ping --session "$session_id"`，仅将返回的 message 原样 bcs_assign_task 给 target_bot。为空时最后执行 `uc open-round --session "$session_id"` |
 | AWAIT_NEXT_ROUND + 遗言回执 | `uc mask --session "$session_id" --seat N --text '<原话>'`；只念返回 text，不附和；最后 `uc open-round --session "$session_id"` |
 | AWAIT_NEXT_ROUND + 人类“继续” | 按既有规则跳过等待，最后 `uc open-round --session "$session_id"` |
 | FINISHED | 不重复 reveal/结束会话；ECHO 静默结束，人类询问才提示新建会话 |
@@ -113,7 +127,7 @@ BCS 终态查询确定本次会话。不要拿群号、旧会话或本机状态�
 
 ## 末节点与恢复
 
-collect/tally 不启动下一个运行、不派任务，下一步由最终产物回灌触发。
+collect/tally 不启动下一个运行、不派任务。正常由最终产物回灌触发下一步，回灌缺失时只按核验后的 `continue` 补做。
 open-* 和 bcs_assign_task 都是本次最后一个工具调用；提交后无状态查询、sleep 或轮询。
 open-round 成功后播报 announcement；open-vote 提交后按返回提示立即结束激活，开投及重开提示由副屏显示。
 主持人提交投票即授权开投；运行先由一位存活玩家 Bot 回复预备确认，再全员并行投票。主持人只在收齐后的 tally 节点计票。

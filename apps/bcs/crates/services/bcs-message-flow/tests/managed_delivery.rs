@@ -493,6 +493,141 @@ async fn cancellation_rebinds_to_existing_successor_and_invalidates_prepared_pay
     Ok(())
 }
 
+const PRIVATE_BODY: &str = "[State Machine Run Result]\n{\"run_id\":\"private\"}";
+
+fn private_result() -> AdmitMessageDeliveries {
+    let mut command = admit("run-result:private", DeliveryType::Send);
+    command.message.sender_id = bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER.into();
+    command.message.sender_type = SenderType::System;
+    command.message.message_type = "run_result".into();
+    command.message.run_id = "private".into();
+    command.message.content = serde_json::json!({"text": PRIVATE_BODY});
+    command.message.visibility_domain = bcs_domain::MessageVisibilityDomain::StateMachine;
+    command.message.audience = Some(bcs_domain::MessageAudience::directed(["bot"]).unwrap());
+    command.message.owner_bot_id = Some("bot".into());
+    command.targets[0].semantic_projection_json["run_result"] = true.into();
+    command
+}
+
+fn image_context() -> AdmitMessageDeliveries {
+    let mut context = admit("prior-image", DeliveryType::Inject);
+    context.message.content["attachments"][0]["type"] = "image".into();
+    context
+}
+
+async fn assert_history_and_image(
+    repo: &MemoryMessageRepo,
+    ordinary_id: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let carrier = repo.get_delivery(ordinary_id).await?.unwrap();
+    let contexts = repo.lookup(DeliveryLookup::Bound(ordinary_id.into())).await?;
+    assert_eq!(contexts.len(), 1);
+    let payload = read_queued_payload(repo, &carrier, &contexts).await?;
+    assert!(payload.text.contains("prior-image"));
+    assert!(!payload.text.contains(PRIVATE_BODY));
+    assert_eq!(payload.attachments.len(), 2);
+    assert_eq!(payload.attachments[0].attachment_id, "prior-image");
+    assert_eq!(payload.attachments[1].attachment_id, "ordinary");
+    Ok(())
+}
+
+#[tokio::test]
+async fn private_run_result_leaves_pending_history_and_image_for_next_send()
+-> Result<(), Box<dyn std::error::Error>> {
+    let repo = Arc::new(MemoryMessageRepo::new());
+    let service = ManagedMessageDelivery::new(repo.clone());
+    let context = service.admit(image_context()).await?.deliveries.remove(0);
+    let result = service.admit(private_result()).await?.deliveries.remove(0);
+    let bound = repo.lookup(DeliveryLookup::Bound(result.delivery_id.clone())).await?;
+    assert!(bound.is_empty());
+    let payload = read_queued_payload(repo.as_ref(), &result, &bound).await?;
+    assert_eq!(payload.text, PRIVATE_BODY);
+    assert!(payload.attachments.is_empty());
+    let mut start = transition(&result, Event::StartSend);
+    start.transport_context_json = Some(serde_json::json!({"context_selection": payload.selection}));
+    let started = service.transition(start).await?;
+    service.transition(transition(&started, Event::Completed)).await?;
+    let pending = repo.get_delivery(&context.delivery_id).await?.unwrap();
+    assert_eq!(pending.state.status, Status::PendingContext);
+    assert_eq!(pending.state.state_version, context.state.state_version);
+    let next = service.admit(admit("ordinary", DeliveryType::Send)).await?.deliveries.remove(0);
+    assert_history_and_image(&repo, &next.delivery_id).await
+}
+
+#[tokio::test]
+async fn cancellation_skips_private_run_result_and_rebinds_history_to_ordinary_send()
+-> Result<(), Box<dyn std::error::Error>> {
+    let repo = Arc::new(MemoryMessageRepo::new());
+    let service = ManagedMessageDelivery::new(repo.clone());
+    service.admit(image_context()).await?;
+    let first = service.admit(admit("first", DeliveryType::Send)).await?.deliveries.remove(0);
+    let result = service.admit(private_result()).await?.deliveries.remove(0);
+    let next = service.admit(admit("ordinary", DeliveryType::Send)).await?.deliveries.remove(0);
+    service.transition(transition(&first, Event::CancelRequested)).await?;
+    let bound = repo.lookup(DeliveryLookup::Bound(result.delivery_id.clone())).await?;
+    assert!(bound.is_empty());
+    let payload = read_queued_payload(repo.as_ref(), &result, &bound).await?;
+    assert_eq!(payload.text, PRIVATE_BODY);
+    assert!(payload.attachments.is_empty());
+    assert_eq!(repo.get_delivery(&result.delivery_id).await?.unwrap().state.state_version, result.state.state_version);
+    assert_eq!(repo.get_delivery(&next.delivery_id).await?.unwrap().state.state_version, next.state.state_version + 1);
+    assert_history_and_image(&repo, &next.delivery_id).await
+}
+
+#[tokio::test]
+async fn rebuilt_private_run_result_releases_legacy_binding_without_reading_history()
+-> Result<(), Box<dyn std::error::Error>> {
+    check_legacy_result(false).await?;
+    check_legacy_result(true).await
+}
+
+async fn check_legacy_result(safe_retry: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let repo = Arc::new(MemoryMessageRepo::new());
+    let service = ManagedMessageDelivery::new(repo.clone());
+    let mut context = service.admit(image_context()).await?.deliveries.remove(0);
+    let mut result = service.admit(private_result()).await?.deliveries.remove(0);
+    // Recreate the old persisted queue before dispatch or after DefinitelyNotSent.
+    let expected_state_version = context.state.state_version;
+    context.state.state_version += 1;
+    context.state.status = Status::Bound;
+    context.bound_to_delivery_id = Some(result.delivery_id.clone());
+    if safe_retry {
+        let expected_state_version = result.state.state_version;
+        result.state.state_version += 1;
+        result.attempt_no = 1;
+        result.context_selection_json = Some(serde_json::json!({
+            "version": 1, "max_messages": 12, "max_bytes": 4096, "bound_count": 1, "history_bytes": 100,
+            "selected": [{"delivery_id": context.delivery_id, "state_version": context.state.state_version, "body_start": 0}]
+        }));
+        repo.commit_transition(vec![DeliveryCompareAndSet { expected_state_version, delivery: result.clone() }], None).await?;
+    }
+    repo.commit_transition(vec![DeliveryCompareAndSet { expected_state_version, delivery: context }], None).await?;
+    let next = service.admit(admit("ordinary", DeliveryType::Send)).await?.deliveries.remove(0);
+    let bound = repo.lookup(DeliveryLookup::Bound(result.delivery_id.clone())).await?;
+    assert_eq!(bound.len(), 1);
+    let payload = bcs_message_flow::queued_payload::read_queued_payload_with_projection(
+        repo.as_ref(), &result, &bound, |row, text| {
+            assert_eq!(row.delivery_id, result.delivery_id);
+            Ok(text.into())
+        },
+    ).await?;
+    assert_eq!(payload.text, PRIVATE_BODY);
+    assert!(payload.attachments.is_empty());
+    assert!(payload.selection.selected.is_empty());
+    assert_eq!(payload.selection.bound_count, 0);
+    assert_eq!(payload.selection.history_bytes, 0);
+    let mut start = transition(&result, Event::StartSend);
+    start.transport_context_json = Some(serde_json::json!({"context_selection": payload.selection}));
+    let started = service.transition(start).await?;
+    assert_eq!(started.context_selection_json, Some(serde_json::to_value(&payload.selection)?));
+    if safe_retry {
+        assert_eq!((payload.selection.max_messages, payload.selection.max_bytes), (12, 4096));
+    }
+    assert!(repo.lookup(DeliveryLookup::Bound(result.delivery_id)).await?.is_empty());
+    service.transition(transition(&started, Event::Completed)).await?;
+    assert_history_and_image(&repo, &next.delivery_id).await
+}
+
 #[tokio::test]
 async fn bound_context_cannot_be_withdrawn_after_send_start()
 -> Result<(), Box<dyn std::error::Error>> {

@@ -114,39 +114,8 @@ struct RecordingIo {
     fail_registration: bool,
 }
 
-struct AvailabilityPreparation {
-    inner: Arc<RecordingIo>,
-    available: Arc<std::sync::atomic::AtomicBool>,
-}
-
-#[async_trait]
-impl ManagedDeliveryPreparationService for AvailabilityPreparation {
-    async fn is_available(&self, _: &str) -> bool {
-        self.available.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    async fn prepare(
-        &self,
-        row: &PersistedMessageDelivery,
-    ) -> ServiceResult<PreparedManagedDelivery> {
-        self.inner.prepare(row).await
-    }
-
-    async fn before_send(
-        &self,
-        row: &PersistedMessageDelivery,
-        command: &BotDeliveryCommand,
-    ) -> ServiceResult<()> {
-        self.inner.before_send(row, command).await
-    }
-
-    async fn prepare_abort(
-        &self,
-        row: &PersistedMessageDelivery,
-    ) -> ServiceResult<BotAbortDeliveryCommand> {
-        self.inner.prepare_abort(row).await
-    }
-}
+#[path = "delivery_runtime/offline.rs"]
+mod offline;
 
 #[tokio::test]
 async fn transport_not_sent_is_terminal_unless_explicitly_retryable() -> Result<(), Box<dyn std::error::Error>> {
@@ -237,71 +206,6 @@ async fn explicit_delivery_rejection_is_terminal_releases_lane_and_is_not_retrie
     wait_status(&service, "successor", Status::Dispatching).await?;
     assert_eq!(transport.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
 
-    stop.send(true)?;
-    task.await??;
-    Ok(())
-}
-
-#[tokio::test]
-async fn startup_recovery_grace_bridges_reconnect_but_does_not_queue_offline_bots(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let service = Arc::new(ManagedMessageDelivery::new(Arc::new(MemoryMessageRepo::new())));
-    service.admit(command("reconnect", "lane")).await?;
-    let io = Arc::new(RecordingIo {
-        service: service.clone(),
-        sent: Default::default(),
-        aborts: Default::default(),
-        fail_send: false,
-        fail_registration: false,
-    });
-    let available = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let mut worker = runtime(service.clone(), io.clone());
-    worker.preparation = Arc::new(AvailabilityPreparation {
-        inner: io.clone(),
-        available: available.clone(),
-    });
-    worker.config.startup_recovery_grace = Duration::from_millis(200);
-    let (stop, shutdown) = tokio::sync::watch::channel(false);
-    let task = tokio::spawn(worker.run(shutdown));
-    tokio::time::timeout(Duration::from_secs(1), async {
-        loop {
-            let row = service.snapshot(None).await.unwrap().remove(0);
-            if row.wait_reason
-                == Some(bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await?;
-    available.store(true, std::sync::atomic::Ordering::SeqCst);
-    wait_status(&service, "reconnect", Status::Dispatching).await?;
-    assert_eq!(io.sent.lock().await.as_slice(), ["reconnect"]);
-    stop.send(true)?;
-    task.await??;
-
-    let service = Arc::new(ManagedMessageDelivery::new(Arc::new(MemoryMessageRepo::new())));
-    service.admit(command("offline", "lane")).await?;
-    let io = Arc::new(RecordingIo {
-        service: service.clone(),
-        sent: Default::default(),
-        aborts: Default::default(),
-        fail_send: false,
-        fail_registration: false,
-    });
-    let mut worker = runtime(service.clone(), io.clone());
-    worker.preparation = Arc::new(AvailabilityPreparation {
-        inner: io.clone(),
-        available: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    });
-    worker.config.startup_recovery_grace = Duration::from_millis(10);
-    let (stop, shutdown) = tokio::sync::watch::channel(false);
-    let task = tokio::spawn(worker.run(shutdown));
-    let failed = wait_status(&service, "offline", Status::Failed).await?;
-    assert!(!failed.state.may_have_been_sent);
-    assert_eq!(failed.attempt_no, 0);
-    assert!(io.sent.lock().await.is_empty());
     stop.send(true)?;
     task.await??;
     Ok(())

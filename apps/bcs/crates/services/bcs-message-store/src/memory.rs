@@ -561,6 +561,25 @@ mod tests;
 
 #[async_trait]
 impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for MemoryMessageRepo {
+    async fn has_chat_result_publication(
+        &self, session: &str, sender: &str, run_id: &str,
+    ) -> Result<bool, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {
+        let key = format!("state-machine-result:{run_id}");
+        let id = bcs_domain::state_machine_history::physical_message_id(&key);
+        let sessions = self.sessions.read().await;
+        let Some(saved) = sessions.get(session) else { return Ok(false); };
+        if saved.messages.iter().any(|m| m.sender_id == sender && m.run_id == run_id
+            && m.sender_type == bcs_domain::SenderType::Bot && m.message_type == "chat"
+            && m.visibility_domain == Some(MessageVisibilityDomain::StateMachine)
+            && m.audience == Some(MessageAudience::Public)
+            && (m.message_id == id || m.client_msg_id.as_ref() == Some(&key))) {
+            return Ok(true);
+        }
+        Ok(saved.deliveries.iter().any(|d| d.source_message_id == id && d.target_bot_id == sender
+            && d.state.kind == bcs_domain::DeliveryType::Send)
+            && !sessions.values().flat_map(|s| &s.messages).any(|m| m.message_id == id))
+    }
+
     async fn lookup_run_result(
         &self, session: &str, run_id: &str,
     ) -> Result<Option<bcs_service_api::port::repo::message_delivery::DeliveryAdmissionResult>,
@@ -613,7 +632,7 @@ impl bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort for 
             Q::LanePendingContexts { bot, session } => d.target_bot_id == *bot && d.session_id == *session && d.state.kind == bcs_domain::DeliveryType::Inject && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::PendingContext,
             Q::LanePendingContextCarrier { bot, session, now_ms } => d.target_bot_id == *bot && d.session_id == *session && d.state.kind == bcs_domain::DeliveryType::Inject && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::PendingContext && d.expire_at_ms.is_none_or(|at| at > *now_ms),
             Q::Message(id) => d.source_message_id == *id,
-            Q::Successor { bot, session, after_seq, exclude, now_ms } => d.target_bot_id == *bot && d.session_id == *session && d.source_session_seq > *after_seq && d.delivery_id != *exclude && d.state.kind == bcs_domain::DeliveryType::Send && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::Queued && !d.state.may_have_been_sent && d.expire_at_ms.is_none_or(|t| t > *now_ms),
+            Q::Successor { bot, session, after_seq, exclude, now_ms } => d.target_bot_id == *bot && d.session_id == *session && d.source_session_seq > *after_seq && d.delivery_id != *exclude && d.state.kind == bcs_domain::DeliveryType::Send && d.state.status == bcs_domain::message_delivery::MessageDeliveryStatus::Queued && !d.state.may_have_been_sent && d.expire_at_ms.is_none_or(|t| t > *now_ms) && d.semantic_projection_json.get("run_result").is_none(),
         }).take(match scope { Q::BotPending(_) | Q::LanePending { .. } | Q::LanePendingContextCarrier { .. } | Q::Successor { .. } => 1, Q::BotPendingContexts(_) | Q::LanePendingContexts { .. } => 100, _ => usize::MAX }).collect())
     }
     async fn queued_bots(&self, after: &str, limit: usize) -> Result<Vec<String>, bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoError> {

@@ -426,6 +426,7 @@ impl MySqlMessageStore {
                     }
                 }
                 queued_counts.insert(target.target_bot_id.clone(), count.max(0) as usize);
+                if command.message.message_type == "run_result" { continue; }
                 let context = self.db.query(DbStatement::with_params("SELECT * FROM bcs_message_deliveries WHERE env = ? AND target_bot_id = ? AND session_id = ? AND kind = 'inject' AND status = 'pending_context' AND (expire_at_ms IS NULL OR expire_at_ms > ?)", vec![self.env.as_str().into(), target.target_bot_id.as_str().into(), command.message.session_id.as_str().into(), command.now_ms.into()])).await.map_err(storage)?;
                 for row in context { let row = row_to_delivery(row)?; if !rows.iter().any(|d| d.delivery_id == row.delivery_id) { rows.push(row); } }
             }
@@ -559,6 +560,30 @@ impl MySqlMessageStore {
 
 #[async_trait]
 impl MessageDeliveryRepoPort for MySqlMessageStore {
+    async fn has_chat_result_publication(
+        &self, session: &str, sender: &str, run_id: &str,
+    ) -> Result<bool, MessageDeliveryRepoError> {
+        let key = format!("state-machine-result:{run_id}");
+        let id = bcs_domain::state_machine_history::physical_message_id(&key);
+        // A replica can lag a prior commit. Check both identities and any
+        // surviving creator Send in one primary snapshot, without loading bodies.
+        let result = self.db.transaction(vec![DbTransactionStep::Query(DbStatement::with_params(
+            "SELECT 1 AS present FROM bcs_messages WHERE env = ? AND session_id = ? AND sender_id = ? \
+             AND run_id = ? AND sender_type = 'bot' AND message_type = 'chat' \
+             AND visibility_domain = 'state_machine' AND audience_kind = 'public' \
+             AND (message_id = ? OR client_msg_id = ?) \
+             UNION ALL SELECT 1 AS present FROM bcs_message_deliveries d WHERE d.env = ? AND d.session_id = ? \
+             AND d.source_message_id = ? AND d.target_bot_id = ? AND d.kind = 'send' \
+             AND NOT EXISTS (SELECT 1 FROM bcs_messages m WHERE m.env = d.env AND m.message_id = d.source_message_id) LIMIT 1",
+            vec![self.env.as_str().into(), session.into(), sender.into(), run_id.into(), id.as_str().into(), key.into(),
+                self.env.as_str().into(), session.into(), id.as_str().into(), sender.into()],
+        ))]).await.map_err(storage)?;
+        match result.as_slice() {
+            [DbTransactionStepResult::Rows(rows)] => Ok(!rows.is_empty()),
+            _ => Err(storage("missing Chat result lookup")),
+        }
+    }
+
     async fn lookup_run_result(
         &self, session: &str, run_id: &str,
     ) -> Result<Option<DeliveryAdmissionResult>, MessageDeliveryRepoError> {
@@ -631,7 +656,9 @@ impl MessageDeliveryRepoPort for MySqlMessageStore {
             DeliveryLookup::Message(id) => { params.push(id.into()); "source_message_id = ?" }
             DeliveryLookup::Successor { bot, session, after_seq, exclude, now_ms } => {
                 params.extend([bot.into(), session.into(), after_seq.into(), exclude.into(), now_ms.into()]);
-                "target_bot_id = ? AND session_id = ? AND source_session_seq > ? AND delivery_id <> ? AND kind = 'send' AND status = 'queued' AND may_have_been_sent = 0 AND (expire_at_ms IS NULL OR expire_at_ms > ?) ORDER BY source_session_seq LIMIT 1"
+                // Admission reserves this key for private Sends. A missing path
+                // is SQL NULL on both MySQL and SQLite, independent of JSON boolean casts.
+                "target_bot_id = ? AND session_id = ? AND source_session_seq > ? AND delivery_id <> ? AND kind = 'send' AND status = 'queued' AND may_have_been_sent = 0 AND (expire_at_ms IS NULL OR expire_at_ms > ?) AND JSON_EXTRACT(semantic_projection_json, '$.run_result') IS NULL ORDER BY source_session_seq LIMIT 1"
             }
         };
         self.db.query(DbStatement::with_params(format!("SELECT * FROM bcs_message_deliveries WHERE env = ? AND {predicate}"), params)).await.map_err(storage)?.into_iter().map(row_to_delivery).collect()

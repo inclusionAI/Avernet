@@ -1,6 +1,7 @@
 //! Authorized public projections and per-target cancellation.
 use crate::BcsMessageFlow;
-use crate::group_flow::human_controls_bot;
+use crate::group_flow::{human_controls_bot, run_result};
+use bcs_domain::message_delivery::{MessageDeliveryStatus as Status, PersistedMessageDelivery};
 use bcs_domain::{PersistedMessage, Session};
 use bcs_service_api::{ActorKind, CallerContext, ServiceError, ServiceResult};
 use bcs_service_api::{
@@ -13,7 +14,6 @@ pub async fn cancel_latest_queued(
     flow: &BcsMessageFlow,
     command: CancelLatestQueuedMessageCommand,
 ) -> ServiceResult<CancelLatestQueuedMessageOutcome> {
-    use bcs_domain::message_delivery::MessageDeliveryStatus as Status;
     use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
     use bcs_service_api::port::repo::message_delivery::{
         DeliveryLookup, MessageDeliveryRepoError,
@@ -142,11 +142,43 @@ pub async fn cancel_latest_queued(
     })
 }
 
+// This is authority to settle an uncertain Send, never to read the message.
+// A non-member must have access through this exact Bot, including its join point.
+async fn authorize_result_control(
+    flow: &BcsMessageFlow,
+    caller: &CallerContext,
+    session: &Session,
+    access: &SessionAccess,
+    message: &PersistedMessage,
+) -> ServiceResult<()> {
+    let denied = || ServiceError::Forbidden("private run result delivery".into());
+    let CallerContext::Human(human) = caller else { return Err(denied()); };
+    let owner = message.owner_bot_id.as_deref().ok_or_else(denied)?;
+    if message.session_id != session.id || message.group_id != session.group_id
+        || session.session_kind != bcs_domain::SessionKind::Chat {
+        return Err(denied());
+    }
+    let viewer = match access {
+        SessionAccess::Member if human_controls_bot(flow, &human.staff_no, owner).await? => &human.actor_id,
+        SessionAccess::ThroughControlledBots(bots) if bots.iter().any(|bot| bot == owner) => owner,
+        _ => return Err(denied()),
+    };
+    if joined_sequence(session, viewer).is_some_and(|joined| message.session_seq < joined) {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+fn result_control_view(row: &PersistedMessageDelivery) -> DeliveryStatusView {
+    let mut view = DeliveryStatusView::from(row);
+    view.run_id = None;
+    view
+}
+
 pub async fn resolve(
     flow: &BcsMessageFlow,
     command: bcs_service_api::ResolveMessageDeliveryCommand,
 ) -> ServiceResult<DeliveryStatusView> {
-    use bcs_domain::message_delivery::MessageDeliveryStatus as Status;
     use bcs_service_api::{DeliveryResolution, core::message_delivery::DeliveryLifecycleEvent as Event};
     let CallerContext::Human(human) = &command.caller else {
         return Err(ServiceError::Forbidden("manual resolution requires a Human".into()));
@@ -162,23 +194,25 @@ pub async fn resolve(
     let message = repo.get_message_by_id(&session.id, &command.message_id).await
         .map_err(|_| ServiceError::InternalError("message ownership lookup failed".into()))?
         .ok_or_else(|| ServiceError::InvalidOperation { message: "message not found".into(), request_id: None })?;
-    visible(
-        flow,
-        &command.caller,
-        &session,
-        &access,
-        &actor,
-        &message,
-        SequenceAccess::Joined,
-    )
-    .await?;
+    let private = message.message_type == "run_result";
+    if private {
+        authorize_result_control(flow, &command.caller, &session, &access, &message).await?;
+        if !matches!(command.resolution, DeliveryResolution::ConfirmedStopped) {
+            return Err(ServiceError::Forbidden("private result requires a confirmed stop".into()));
+        }
+    } else {
+        visible(flow, &command.caller, &session, &access, &actor, &message, SequenceAccess::Joined).await?;
+    }
     let service = flow.managed_deliveries.as_ref()
         .ok_or_else(|| ServiceError::Conflict("message is not queue-managed".into()))?;
-    let row = service.lookup(bcs_service_api::port::repo::message_delivery::DeliveryLookup::Message(command.message_id.clone())).await
-        .map_err(|_| ServiceError::InternalError("delivery resolution lookup failed".into()))?
-        .into_iter().find(|row| row.delivery_id == command.delivery_id && row.session_id == session.id)
+    let rows = service.lookup(bcs_service_api::port::repo::message_delivery::DeliveryLookup::Message(command.message_id.clone())).await
+        .map_err(|_| ServiceError::InternalError("delivery resolution lookup failed".into()))?;
+    if private && (rows.len() != 1 || !run_result::matches_send(&message, &rows[0])) {
+        return Err(ServiceError::Forbidden("private run result delivery".into()));
+    }
+    let row = rows.into_iter().find(|row| row.delivery_id == command.delivery_id && row.session_id == session.id)
         .ok_or_else(|| ServiceError::Conflict("delivery not found".into()))?;
-    if message.sender_id != actor
+    if !private && message.sender_id != actor
         && !human_controls_bot(flow, &human.staff_no, &row.target_bot_id).await?
     {
         return Err(ServiceError::Forbidden("only the sender or the current manager of the target Bot can resolve delivery".into()));
@@ -209,6 +243,7 @@ pub async fn resolve(
     }
     tracing::info!(actor_id = %actor, delivery_id = %updated.delivery_id, session_id = %updated.session_id,
         resolution = ?command.resolution, state_version = updated.state.state_version, "delivery manually resolved");
+    if private { return Ok(result_control_view(&updated)); }
     Ok(DeliveryStatusView::from(&updated).with_content_preview(Some(&message.content)))
 }
 
@@ -493,6 +528,14 @@ pub async fn query(
                 message.sender_id == actor && message.client_msg_id.as_ref() == Some(client)
             });
             if selected {
+                // One exact ID supplies the version needed for manual resolution.
+                // Never include private results in ordinary previews or bulk reads.
+                if message.message_type == "run_result" && query.message_ids.len() == 1 && rows.len() == 1
+                    && matches!(row.state.status, Status::Unknown | Status::CancelUnknown)
+                    && run_result::matches_send(&message, row) {
+                    authorize_result_control(flow, &query.caller, &session, &access, &message).await?;
+                    return Ok(vec![result_control_view(row)]);
+                }
                 let sequence = match history_access {
                     Some(sequence) => sequence,
                     None => {

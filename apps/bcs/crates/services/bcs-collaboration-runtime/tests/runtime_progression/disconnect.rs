@@ -4,7 +4,9 @@ use bcs_service_api::StateMachineDispatchStatus as Status;
 const BOT: &str = "driver-bot";
 
 struct Connections {
+    bot: &'static str,
     current: StdMutex<Option<&'static str>>,
+    reconnect_after_probe: AtomicBool,
     accepted: Arc<RecordingDelivery>,
     send_error: StdMutex<Option<ServiceError>>,
     pause: AtomicBool,
@@ -19,8 +21,11 @@ impl BotDeliveryPort for Connections {
     }
 
     async fn connection_identity(&self, target: &BotDeliveryTarget) -> Option<String> {
-        assert_eq!(target.bot_id(), BOT);
-        self.current.lock().unwrap().map(str::to_string)
+        assert_eq!(target.bot_id(), self.bot);
+        let mut current = self.current.lock().unwrap();
+        let id = current.map(str::to_string);
+        if self.reconnect_after_probe.swap(false, Ordering::SeqCst) { *current = Some("b"); }
+        id
     }
 
     async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection: &str) -> ServiceResult<BotDeliveryResult> {
@@ -28,7 +33,7 @@ impl BotDeliveryPort for Connections {
         if let Some(error) = self.send_error.lock().unwrap().take() {
             *self.current.lock().unwrap() = Some("b");
             return if matches!(error, ServiceError::DeliveryNotSent { .. }) {
-                Ok(BotDeliveryResult { target_bot_id: BOT.into(), delivered: false, error: Some(error) })
+                Ok(BotDeliveryResult { target_bot_id: self.bot.into(), delivered: false, error: Some(error) })
             } else {
                 Err(error)
             };
@@ -47,13 +52,18 @@ impl BotDeliveryPort for Connections {
 }
 
 async fn setup() -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>) {
+    setup_for(test_group(), BOT).await
+}
+
+async fn setup_for(fixture: Group, bot: &'static str) -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>) {
     let (mut h, runs) = harness(&[]).await;
     let io = Arc::new(Connections {
+        bot, reconnect_after_probe: AtomicBool::new(false),
         current: StdMutex::new(Some("a")), accepted: h.delivery.clone(), pause: AtomicBool::new(false),
         send_error: StdMutex::new(None), enqueued: Notify::new(), release: Notify::new(),
     });
     let group = Arc::new(GroupStore::new());
-    group.upsert(test_group()).await.unwrap();
+    group.upsert(fixture).await.unwrap();
     let sink = Arc::new(RecordingResultPublisher::default());
     h.runtime = test_runtime!(h.definitions.clone(), h.store.clone(), runs, h.store.clone(), group,
         h.sessions.clone(), io.clone(), noop_judge()).with_result_publisher(sink.clone());
@@ -152,6 +162,95 @@ async fn offline_pending_dispatch_waits_without_lease_writes_and_demotion_is_not
     h.runtime.handle_bot_disconnect(BOT, "b", &|| false).await.unwrap();
     terminal(&h, 0, &run, "finished").await.unwrap();
     assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    assert!(sink.results.lock().await.is_empty());
+}
+
+async fn offline_worker(attempts: i32, wait: Option<u64>)
+    -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>, StateMachineRun) {
+    let group = session_collaboration_group(GroupStrategy::ManagerWorker);
+    let (h, io, sink) = setup_for(group.clone(), "worker-bot").await;
+    *io.current.lock().unwrap() = None;
+    let session = h.sessions.create_or_reactivate(CreateOrReactivateCommand {
+        group_id: group.id, session_id: None,
+        params: NewSessionParams { session_kind: SessionKind::Chat, participants: group.participants, ..Default::default() },
+    }).await.unwrap().session;
+    let mut yaml = single_node_yaml().replace("driver-bot", "worker-bot")
+        .replace("max_attempts: 3", &format!("max_attempts: {attempts}"));
+    if let Some(ms) = wait {
+        yaml = yaml.replace("graph_mode: acyclic", &format!("graph_mode: acyclic\n    extensions: {{bcs_ws_worker_wait_ms: {ms}}}"));
+    }
+    let mut cmd = command(yaml, false);
+    cmd.session_id = Some(session.id);
+    cmd.caller_id = Some(BOT.into());
+    let run = h.runtime.start_state_machine_run(cmd).await.unwrap().view.run;
+    (h, io, sink, run)
+}
+
+#[tokio::test]
+async fn offline_worker_preserves_default_and_multi_attempt_deadlines() {
+    for (attempts, wait) in [(1, None), (2, Some(1))] {
+        let (h, _, sink, run) = offline_worker(attempts, wait).await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        recover(&h).await;
+        let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+        assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
+        assert!(sink.results.lock().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn offline_worker_wait_rechecks_the_connection_under_claim() {
+    for reconnect in [false, true] {
+        let (h, io, sink, run) = offline_worker(1, Some(250)).await;
+        let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+        assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
+        assert_eq!(pending.payload.deadline_ms - pending.payload.started_at_ms, 60_000);
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        let now = bcs_protocol::now_ms();
+        let owner = h.store.claim_node_dispatch(&run.run_id, "answer", 0, "other".into(), now, now + 5000).await.unwrap().unwrap();
+        recover(&h).await;
+        assert!(sink.results.lock().await.is_empty());
+        assert!(h.store.release_node_dispatch(&owner).await.unwrap());
+        io.reconnect_after_probe.store(reconnect, Ordering::SeqCst);
+        recover(&h).await;
+        recover(&h).await;
+        let saved = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+        assert_eq!(saved.payload, pending.payload);
+        assert!(saved.lease_owner.is_none());
+        let status = h.store.get_run(&run.run_id).await.unwrap().unwrap().status;
+        let notices = sink.results.lock().await;
+        if reconnect {
+            assert_eq!((saved.status, status), (Status::Delivered, StateMachineRunStatus::Running));
+            assert_eq!(h.delivery.commands.lock().await.len(), 1);
+            assert!(notices.is_empty());
+        } else {
+            assert_eq!((saved.status, status), (Status::Failed, StateMachineRunStatus::Failed));
+            assert!(h.delivery.commands.lock().await.is_empty());
+            assert_eq!(notices.len(), 1);
+            let result: Value = serde_json::from_str(notices[0].content.lines().nth(1).unwrap()).unwrap();
+            assert_eq!(result["reason"], "node_failed");
+            assert_eq!(result["node_id"], "answer");
+        }
+    }
+}
+
+#[tokio::test]
+async fn worker_wait_rejects_invalid_values_and_never_shortens_creator_wait() {
+    let (h, io, sink) = setup().await;
+    *io.current.lock().unwrap() = None;
+    let yaml = |value: &str| single_node_yaml().replace("max_attempts: 3", "max_attempts: 1")
+        .replace("graph_mode: acyclic", &format!("graph_mode: acyclic\n    extensions: {{bcs_ws_worker_wait_ms: {value}}}"));
+    for value in ["0", "-1", "true", "'1000'"] {
+        let cmd = run_result_recovery::chat(&h, yaml(value)).await;
+        let error = h.runtime.start_state_machine_run(cmd).await.unwrap_err();
+        assert!(error.to_string().contains("bcs_ws_worker_wait_ms"), "{error}");
+    }
+    let cmd = run_result_recovery::chat(&h, yaml("1")).await;
+    let run = h.runtime.start_state_machine_run(cmd).await.unwrap().view.run;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    recover(&h).await;
+    let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
     assert!(sink.results.lock().await.is_empty());
 }
 

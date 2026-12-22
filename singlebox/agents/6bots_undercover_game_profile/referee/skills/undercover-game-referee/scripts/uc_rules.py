@@ -254,7 +254,6 @@ def set_speeches(state: dict[str, Any], args: argparse.Namespace) -> dict[str, A
             }
         )
     state["phase"] = "AWAIT_PK_VOTE_START" if is_pk(state) else "AWAIT_VOTE_START"
-    state.pop("current_run", None)
 
     return {
         "phase": state["phase"],
@@ -389,7 +388,6 @@ def set_votes(state: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]
     else:
         state["result"] = {"winner": winner, "reason": reason, "round": state["round"]}
         state["phase"] = "FINISHED"
-    state.pop("current_run", None)
 
     return {
         "phase": state["phase"],
@@ -456,8 +454,7 @@ def history_block(state: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def cmd_render_ping(args: argparse.Namespace) -> None:
-    state = load_state(args.session)
+def render_ping(state: dict[str, Any]) -> dict[str, Any]:
     ping = state["pending_ping"]
     if not ping:
         die("NO_PING", "当前没有待发的遗言或预备任务。")
@@ -495,24 +492,22 @@ def cmd_render_ping(args: argparse.Namespace) -> None:
             "下一轮由你第一个发言。收到请只回一句不超过 15 个字的话，表示你准备好了，"
             "符合你自己的性格。不要提词语、身份或任何推理。"
         )
-    emit(
-        {
-            "kind": ping["kind"],
-            "seat": ping["seat"],
-            "target_bot": ping["bot_name"],
-            "player": ping["player"],
-            "label": label_of(state, ping["seat"]),
-            "message": message,
-            "note": "用 bcs_assign_task 把 message 原样发给 target_bot；它的回执会把你叫醒开下一轮。"
-            + (
-                "遗言回执拿到之后先过一道遮蔽再念："
-                f"mask --seat {ping['seat']} --text '它的原话'，只念返回的 text。"
-                "遗言里的怀疑是出局者的个人看法，转述就行，不要附和、不要评价。"
-                if ping["kind"] == "eulogy"
-                else ""
-            ),
-        }
-    )
+    return {
+        "kind": ping["kind"],
+        "seat": ping["seat"],
+        "target_bot": ping["bot_name"],
+        "player": ping["player"],
+        "label": label_of(state, ping["seat"]),
+        "message": message,
+        "note": "用 bcs_assign_task 把 message 原样发给 target_bot；它的回执会把你叫醒开下一轮。"
+        + (
+            "遗言回执拿到之后先过一道遮蔽再念："
+            f"mask --seat {ping['seat']} --text '它的原话'，只念返回的 text。"
+            "遗言里的怀疑是出局者的个人看法，转述就行，不要附和、不要评价。"
+            if ping["kind"] == "eulogy"
+            else ""
+        ),
+    }
 
 
 def cmd_my_word(args: argparse.Namespace) -> None:

@@ -7,14 +7,19 @@ use bcs_service_api::port::repo::{RunResultCheckpoint as Checkpoint, RunResultRe
     RunResultStatus as Status, RunResultUpdate as Update};
 
 const LEASE_MS: u64 = 10_000;
-const DEADLINE_MS: u64 = 90_000;
+const DIRECT_DEADLINE_MS: u64 = 90_000;
 
 fn retry(c: &Checkpoint, now: u64) -> Update {
-    let delay = 1000 << c.progress.attempts.saturating_sub(1).min(3);
-    let deadline = c.command.created_at_ms.saturating_add(DEADLINE_MS);
+    let deadline = c.command.created_at_ms.saturating_add(DIRECT_DEADLINE_MS);
     if now >= deadline {
-        return if c.progress.sending { Update::Rejected } else { Update::Expired };
+        // A policy read may fail before the path is known. Keep both routing
+        // and Managed admission failures off the hot scan after a long outage.
+        return match c.progress.path {
+            Some(Path::Direct) => Update::Rejected,
+            _ => Update::Retry { at_ms: now.saturating_add(8_000) },
+        };
     }
+    let delay = 1000 << c.progress.attempts.saturating_sub(1).min(3);
     Update::Retry { at_ms: now.saturating_add(delay).min(deadline) }
 }
 
@@ -27,15 +32,12 @@ impl CollaborationRuntime {
         let store = self.result_store()?;
         let now = bcs_protocol::now_ms();
         let until = now.saturating_add(LEASE_MS);
-        let Some(mut c) = store.claim_result(run_id, Uuid::new_v4().to_string(), now, until).await? else {
+        let Some(c) = store.claim_result(run_id, Uuid::new_v4().to_string(), now, until).await? else {
             return Ok(());
         };
-        // On expiry, even a policy change must not turn a possibly sent Direct
-        // attempt into a new Send. Managed requests receive a final lookup only.
-        let expired = now >= c.command.created_at_ms.saturating_add(DEADLINE_MS);
-        if c.progress.sending || (expired && c.progress.path != Some(Path::Managed)) {
-            let stop = if c.progress.sending { Update::Unknown } else { Update::Expired };
-            return self.finish_result(&c, stop).await;
+        // A lost Direct acknowledgement is uncertain even after a policy change.
+        if c.progress.sending {
+            return self.finish_result(&c, Update::Unknown).await;
         }
 
         let publisher = self.result_publisher.as_ref().ok_or_else(||
@@ -50,16 +52,17 @@ impl CollaborationRuntime {
                 }
             },
         };
-        if !expired {
-            let Some(started) = store.advance_result(&c, Update::Begin(path), bcs_protocol::now_ms()).await? else {
-                return Ok(());
-            };
-            c = started;
+        let now = bcs_protocol::now_ms();
+        if path == Path::Direct && now >= c.command.created_at_ms.saturating_add(DIRECT_DEADLINE_MS) {
+            return self.finish_result(&c, Update::Expired).await;
         }
+        let Some(c) = store.advance_result(&c, Update::Begin(path), now).await? else { return Ok(()); };
         let remaining = until.saturating_sub(bcs_protocol::now_ms());
         if remaining == 0 { return Ok(()); }
+        // Managed publishing always reconciles the original key first. Only a
+        // missing admission can reach live eligibility checks and a new Send.
         let published = tokio::time::timeout(Duration::from_millis(remaining),
-            publisher.publish_run_result(c.command.clone(), path, expired)).await;
+            publisher.publish_run_result(c.command.clone(), path, false)).await;
         let now = bcs_protocol::now_ms();
         let change = match published {
             Ok(Ok(Outcome::Queued { delivery_id })) => Update::Queued { delivery_id },
@@ -69,15 +72,9 @@ impl CollaborationRuntime {
             Ok(Ok(Outcome::Rejected)) => Update::Rejected,
             Ok(Ok(Outcome::Conflict)) => Update::Conflict,
             Ok(Ok(Outcome::Unknown)) => Update::Unknown,
-            Ok(Ok(Outcome::Missing)) if expired => Update::Expired,
             Ok(Ok(Outcome::Missing)) => Update::Conflict,
             Ok(Err(error)) => {
-                // A managed error can mean "committed, acknowledgement lost".
-                // Keep reconciling read-only after the deadline if lookup fails.
-                let update = if path == Path::Managed && now >= c.command.created_at_ms.saturating_add(DEADLINE_MS) {
-                    Update::Retry { at_ms: now.saturating_add(8_000) }
-                } else { retry(&c, now) };
-                self.finish_result(&c, update).await?;
+                self.finish_result(&c, retry(&c, now)).await?;
                 return Err(error.into());
             }
             Err(_) => {

@@ -4,7 +4,7 @@ use bcs_config_api::{MysqlDbConfig, StatementProtocol};
 use bcs_db_api::{DbPlugin, DbStatement, DbValue, db_get_column};
 use bcs_db_mysql::{MysqlDbManager, MysqlDbPlugin};
 use bcs_message_store::MySqlMessageStore;
-use bcs_test_support::contract::repo::message_delivery::private_run_result_admission;
+use bcs_test_support::contract::repo::message_delivery::{private_run_result_admission, state_machine_result_admission};
 use mysql_async::Opts;
 use std::sync::Arc;
 
@@ -59,7 +59,11 @@ async fn mysql_private_run_result_contract() -> Result<(), Box<dyn std::error::E
         db.execute(DbStatement::new(
             "INSERT INTO bcs_group_sessions (session_id, group_id, env, participants) VALUES ('contract-group:abcd1234', 'contract-group', 'dev', '[]')",
         )).await?;
-        let result = private_run_result_admission(&MySqlMessageStore::new(db.clone(), "dev".into())).await;
+        let repo = MySqlMessageStore::new(db.clone(), "dev".into());
+        let result = async {
+            state_machine_result_admission(&repo).await?;
+            private_run_result_admission(&repo).await
+        }.await;
         for table in TABLES {
             db.execute(DbStatement::new(format!("DROP TABLE `{table}`"))).await?;
         }

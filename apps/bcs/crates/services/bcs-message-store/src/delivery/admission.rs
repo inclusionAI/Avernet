@@ -261,7 +261,9 @@ pub(crate) fn plan_admission(
             transport_context_json: None,
             context_selection_json: None,
         };
-        if status == Status::Queued {
+        // A private result wakes the creator with a fixed protocol body.
+        // Keep pending Inject rows for the next ordinary Send in this lane.
+        if status == Status::Queued && command.message.message_type != "run_result" {
             for context in existing.iter().filter(|d| {
                 d.env == env
                     && d.target_bot_id == target.target_bot_id

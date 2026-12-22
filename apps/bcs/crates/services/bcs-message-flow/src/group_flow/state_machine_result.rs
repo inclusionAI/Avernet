@@ -13,6 +13,23 @@ pub(super) struct ResultMessage {
 }
 
 impl ResultMessage {
+    /// A rejection rules out this attempt only. A previous managed or mixed
+    /// publication under the same producer key may already have woken the creator.
+    pub async fn prior_publication_possible(&self, flow: &BcsMessageFlow) -> bool {
+        let Some(repo) = flow.message_repo.clone().and_then(|repo| repo.delivery_repository()) else {
+            return true;
+        };
+        match repo.has_chat_result_publication(
+            &self.message.session_id, &self.message.sender_id, &self.message.run_id,
+        ).await {
+            Ok(present) => present,
+            Err(_) => {
+                warn!(run_id = %self.message.run_id, "could not exclude a prior Chat result publication");
+                true
+            }
+        }
+    }
+
     pub fn validate(&self, saved: &PersistedMessage) -> ServiceResult<()> {
         let wanted = &self.message;
         if saved.group_id != wanted.group_id || saved.session_id != wanted.session_id

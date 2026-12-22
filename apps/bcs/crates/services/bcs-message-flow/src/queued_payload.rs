@@ -23,6 +23,20 @@ pub(crate) fn required_context(row: &PersistedMessageDelivery) -> bool {
         && row.semantic_projection_json.get("required_context").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
+pub(crate) fn saved_selection(row: &PersistedMessageDelivery) -> Result<Option<DeliveryContextSelection>, serde_json::Error> {
+    let Some(raw) = &row.context_selection_json else { return Ok(None); };
+    let mut saved: DeliveryContextSelection = serde_json::from_value(raw.clone())?;
+    // An older writer could freeze history before DefinitelyNotSent returned
+    // the private Send to Queued. Keep its limits, but never replay that history.
+    if saved.version == 1 && saved.bound_count > 0 && row.state.status == MessageDeliveryStatus::Queued
+        && row.attempt_no > 0 && !row.state.may_have_been_sent && crate::group_flow::run_result::private(row) {
+        saved.bound_count = 0;
+        saved.history_bytes = 0;
+        saved.selected.clear();
+    }
+    Ok(Some(saved))
+}
+
 pub async fn read_queued_payload(
     repo: &dyn MessageRepoPort,
     carrier: &PersistedMessageDelivery,
@@ -60,6 +74,10 @@ pub async fn read_bounded_queued_payload(
     {
         return Err("queued carrier required".into());
     }
+    // A private result has only its canonical body, even if an older queue
+    // attached context. StartSend releases those bindings in the same CAS.
+    let private = crate::group_flow::run_result::private(carrier);
+    let (contexts, total) = if private { (&[][..], 0) } else { (contexts, total) };
     let mut contexts: Vec<_> = contexts.iter().collect();
     contexts.sort_by_key(|d| (!required_context(d), std::cmp::Reverse(d.source_session_seq)));
     let required_count = contexts.iter().filter(|d| required_context(d)).count();
@@ -79,7 +97,7 @@ pub async fn read_bounded_queued_payload(
             return Err("invalid bound context".into());
         }
     }
-    let saved: Option<DeliveryContextSelection> = carrier.context_selection_json.clone().map(serde_json::from_value).transpose().map_err(|_| "invalid context selection")?;
+    let saved = saved_selection(carrier).map_err(|_| "invalid context selection")?;
     let (max_messages, max_bytes) = saved.as_ref().map_or((max_messages, max_bytes), |s| (s.max_messages, s.max_bytes));
     let budget = usize::try_from(max_bytes).map_err(|_| "invalid context budget")?;
     if max_messages == 0 || budget < 512 || total < contexts.len() as u64 { return Err("invalid context limits or count".into()); }
@@ -164,7 +182,7 @@ pub async fn read_bounded_queued_payload(
     if saved.as_ref().is_some_and(|s| s != &selection) { return Err("context selection changed".into()); }
     let source = repo.get_message_by_id(&carrier.session_id, &carrier.source_message_id).await.map_err(|_| "canonical source read failed")?.ok_or("canonical source missing")?;
     if source.group_id != carrier.group_id || source.session_seq != carrier.source_session_seq { return Err("canonical source scope mismatch".into()); }
-    if source.message_type == "run_result" && !crate::group_flow::run_result::matches_send(&source, carrier) {
+    if (private || source.message_type == "run_result") && !crate::group_flow::run_result::matches_send(&source, carrier) {
         return Err("private run result cannot be used as another message's payload".into());
     }
     let body = project(carrier, canonical_text(&source)?)?;

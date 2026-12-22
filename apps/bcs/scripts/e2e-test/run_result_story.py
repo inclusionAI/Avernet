@@ -22,7 +22,9 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "docs/specs/2026-12-21-state-machine-manager-wakeup"))
 from reproduce import BCS, STORIES, begin, register_players, stop
 from fixed_loop_story import bot_node, segment
+from private_result_context import PrivateResultContext
 from result_queue_story import ResultQueueStory
+from run_result_expiry import RunResultExpiry
 
 
 class IsolatedBcs(unittest.TestCase):
@@ -71,7 +73,7 @@ class IsolatedBcs(unittest.TestCase):
         self.story.wait("isolated BCS", healthy, bool)
 
 
-class RunResultStory(IsolatedBcs):
+class RunResultStory(PrivateResultContext, RunResultExpiry, IsolatedBcs):
     def setUp(self):
         super().setUp()
         # Keep the HTTP receiver, DB and signing keys alive across BCS restarts.
@@ -250,13 +252,16 @@ class RunResultStory(IsolatedBcs):
         self.fail_task(third, bot)
         self.check_private_result("failed", "node_failed", "speak_3", 0, ["speak_1", "speak_2"])
 
-    def fail_task(self, request, bot):
+    def fail_task(self, request, bot, *, status=200):
         response = self.story.wait("player failure", lambda: self.story.post("/bot/events", {
             "run_id": request["body"]["id"], "state": "error", "message": {"text": "private-provider-error"},
         }, headers={"X-BCN-Provider-Id": self.story.provider["provider_id"],
-                    "Authorization": "Bearer " + bot["bot_runtime_token"]}, status=(200, 409)),
+                    "Authorization": "Bearer " + bot["bot_runtime_token"]}, status=(status, 409)),
             lambda body: body.get("error") != "transport_conflict")
-        self.assertTrue(response["ok"])
+        if status == 500:
+            self.assertEqual(response["error"], "internal_error")
+        else:
+            self.assertTrue(response["ok"])
 
     def test_creator_notified_only_after_worker_retries_exhausted(self):
         worker = self.story.observer
@@ -317,6 +322,83 @@ class RunResultStory(IsolatedBcs):
         self.assertFalse(self.sends(self.story.driver))
         self.assertFalse(any(self.key in json.dumps(r["body"]) for r in self.story.captured()))
 
+    def test_restart_unknown_private_send_requires_audited_stop(self):
+        self.begin(bot_only=True)
+        self.assertIsNone(self.story.test_policy.get("queue_ttl_ms"))
+        self.assertEqual(self.story.test_policy["bots"][self.manager]["max_running"], 1)
+        self.cancel("private-cancellation")
+        self.next_send(self.story.driver)  # Provider received it, but never sends a callback.
+        self.story.wait("managed handoff", self.checkpoints, lambda rows: rows[0][1] == "delivered")
+        self.assertEqual(self.deliveries(), [(self.key, "send", "dispatching")])
+        self.server.kill()
+        self.server.wait(timeout=5)
+        self.start_server()
+        self.story.wait("unknown after restart", self.deliveries,
+                        lambda rows: rows == [(self.key, "send", "unknown")])
+        [(other,)] = self.db.execute(
+            "SELECT session_id FROM bcs_group_sessions WHERE group_id=? AND session_id<>?",
+            (self.story.groups[-1], self.sid)).fetchall()
+        for sid in (self.sid, other):
+            self.story.post(f"/sessions/{sid}/chat", {"message": f"continue-{sid}"})
+        self.story.wait("both sessions blocked", lambda: self.db.execute(
+            "SELECT session_id FROM bcs_message_deliveries WHERE target_bot_id=? AND kind='send' "
+            "AND status='queued' AND (session_id=? OR wait_reason='bot_capacity')",
+            (self.manager, self.sid)).fetchall(), lambda rows: sorted(rows) == sorted([(self.sid,), (other,)]))
+
+        path = f"/openapi/v1/collaboration/messages/{segment(self.key)}/deliveries"
+        lookup = path + f"?session_id={segment(self.sid)}"
+        [row] = self.story.request(lookup)
+        self.assertEqual((row["status"], row["target_bot_id"]), ("unknown", self.manager))
+        self.assertEqual(row["delivery_id"], self.progress()["delivery_id"])
+        query = f"/openapi/v1/collaboration/sessions/{segment(self.sid)}/message-deliveries/query"
+        self.assertEqual(self.story.post(query, {"message_ids": [self.key]}), [row])
+        self.story.post(query, {"message_ids": [self.key, "unrelated"]}, status=403)
+        self.assertEqual(self.story.post(query, {"client_msg_id": self.key}), [])
+        self.story.post(path + "/cancel", {"session_id": self.sid}, status=403)
+        resolve = path + f"/{segment(row['delivery_id'])}/resolve"
+        version = row["state_version"]
+        proof = {"session_id": self.sid, "expected_state_version": version,
+                 "resolution": "confirmed_stopped", "reason": "Provider verified execution stopped"}
+        self.story.post(resolve, {**proof, "expected_state_version": version - 1}, status=409)
+        self.story.post(resolve, {**proof, "resolution": "confirmed_not_sent"}, status=403)
+        self.story.post(resolve, {**proof, "reason": " "}, status=400)
+        self.story.post(resolve, proof, headers={"Authorization": "Bearer " + self.story.driver["bot_runtime_token"]},
+                        status=403)
+        self.assertEqual(self.story.request(lookup), [row])
+        resolved = self.story.post(resolve, proof)
+        self.assertEqual((resolved["status"], resolved["state_version"]), ("cancelled", version + 1))
+        for view in (row, resolved):
+            self.assertNotIn("content_preview", view)
+            self.assertIsNone(view["run_id"])
+            for marker in ("[State Machine Run Result]", "workflow", "private-cancellation", proof["reason"]):
+                self.assertNotIn(marker, json.dumps(view))
+        self.story.post(resolve, proof, status=409)
+        self.story.request(lookup, status=403)
+        [(metadata, expiry)] = self.db.execute(
+            "SELECT transport_context_json,expire_at_ms FROM bcs_message_deliveries WHERE source_message_id=?",
+            (self.key,)).fetchall()
+        self.assertIsNone(expiry)
+        audit = json.loads(metadata)["manual_resolution"]
+        self.assertEqual(audit["actor_id"], "human_001")
+        self.assertEqual(audit["previous_state_version"], version)
+        self.assertEqual(audit["resolution"], proof["resolution"])
+        self.assertEqual(audit["reason"], proof["reason"])
+        self.assertGreater(audit["resolved_at_ms"], 0)
+
+        def sends():
+            return [r for r in self.story.captured() if r["body"].get("method") == "chat.send"
+                    and r["body"]["to_bot"]["provider_bot_ref"] == self.story.driver["provider_bot_ref"]]
+        resumed = []
+        for index in (1, 2):
+            request = self.story.wait("manager resumes", sends, lambda rows: len(rows) > index)[index]
+            sid = request["body"]["session_id"]
+            self.assertIn(f"continue-{sid}", json.dumps(request["body"]["message"]))
+            resumed.append(sid)
+            self.story.callback(request, self.story.driver, "done")
+        self.assertCountEqual(resumed, [self.sid, other])
+        self.assertEqual(len(sends()), 3)
+        self.check_terminal("aborted")
+
     def test_capacity_recovery(self):
         self.begin(bot_only=True)
         # Fill the manager's one-slot queue using a different Chat in this group.
@@ -346,7 +428,7 @@ class RunResultStory(IsolatedBcs):
         self.story.callback(filler[0], self.story.driver, "drained")
         self.check_private_result("aborted", "user_aborted")
 
-    def interrupt_handoff(self, *, before_admission=False):
+    def interrupt_handoff(self, *, before_admission=False, player_error=False):
         # Restrict fault injection to the temporary database created by this test.
         with closing(sqlite3.connect(self.work / "bcs.db")) as db:
             if before_admission:
@@ -361,8 +443,12 @@ class RunResultStory(IsolatedBcs):
                     WHEN NEW.operation_kind = 'run_result' AND NEW.status = 'delivered'
                     BEGIN SELECT RAISE(ABORT, 'injected lost acknowledgement'); END
                 """)
-        self.cancel("private-cancellation", status=500)
-        self.check_terminal("aborted")
+        if player_error:
+            self.fail_task(self.first, self.story.observer, status=500)
+            self.check_terminal("failed")
+        else:
+            self.cancel("private-cancellation", status=500)
+            self.check_terminal("aborted")
         self.assertEqual(self.checkpoints()[0][1], "pending")
 
     def restart(self, *, managed):
@@ -406,6 +492,17 @@ class RunResultStory(IsolatedBcs):
         self.assertFalse(self.deliveries())
         self.assertEqual(len(self.sends(self.story.driver)), 1)
         self.check_terminal("aborted")
+
+    def check_private_context(self, *, rebind):
+        self.begin()
+        self.queue_private_result(self.story.groups[-1], self.story.observer["bot_uuid"], self.run_id,
+                                  lambda: self.fail_task(self.first, self.story.observer), rebind)
+        notice = self.next_send(self.story.driver)
+        self.check_private_body(notice["body"], self.run_id)
+        self.story.callback(notice, self.story.driver, "received")
+        ordinary = self.next_send(self.story.driver, index=1)
+        self.check_ordinary_body(ordinary["body"])
+        self.story.callback(ordinary, self.story.driver, "done")
 
 
 if __name__ == "__main__":

@@ -34,7 +34,10 @@ time before sending. Conflict, rejection, empty admission and legacy failure
 propagate before publication acknowledgement. Queue payload reconstruction reads
 these strings both as Send sources and bound Inject context. Fully managed
 replays reuse durable deliveries; mixed replays fail as ambiguous because legacy
-recipients have no durable delivery ledger. Runtime retry policy is unchanged.
+recipients have no durable delivery ledger. After a definite admission rejection
+the publisher checks the primary for a prior publication under the original
+producer key. Only confirmed absence permits a failure notification. A lost
+commit acknowledgement, a prior result or a failed check preserves uncertainty.
 
 Failed and explicitly aborted Chat Runs use a separate server-only creator Send.
 The collaboration checkpoint fixes the delivery path before handoff. Managed
@@ -46,6 +49,13 @@ Both paths require an active Group, a running Chat and exact Bot membership in
 the Group and Session. Each authorization reads the uncached Group snapshot
 to reject a removed or muted Bot even when the display cache still lists it.
 The queue repeats authorization at preparation and immediately before I/O.
+The private Send carries only the canonical result text. Admission and
+rebinding leave Inject history and images for the next ordinary Send. For
+older queued results with existing bindings, preparation skips those bodies
+and StartSend atomically releases the bindings or moves them to a queued
+ordinary successor. A legacy private Send requeued as definitely unsent retains
+its frozen limits but drops any selected history. Other retries must match
+their frozen selection exactly.
 The private source has no public message event, Inject,
 display companion, delivery preview, IM hint or failure broadcast. Legacy
 Provider transcript projection removes the State Machine envelope from history.
@@ -74,11 +84,15 @@ explicit DeliveryNotSent result can consume the safe-retry budget. Transport
 errors without a complete downstream result remain Unknown, and late callbacks
 cannot reopen the terminal delivery.
 
-Bot offline state is not a durable waiting policy. Each scheduler/master epoch
-allows a bounded startup grace for WebSocket Bots to reconnect; an otherwise
-eligible queued head that remains offline after the grace fails before send and
-releases its bound context. A disconnect reported by the WebSocket delivery
-adapter after send-start is also an explicit terminal rejection, not Unknown.
+Each scheduler/master epoch allows a bounded startup grace for WebSocket Bots
+to reconnect. A private StateMachine `run_result` also gets 15 seconds from
+durable Send admission for its creator to reconnect before the first attempt.
+The two windows overlap. Queue expiry still applies. The original Send stays
+queued with reason `bot_offline` and takes no active slot. Preparation runs
+again against the current connection and authorization on reconnect.
+An eligible head still offline after the applicable windows fails before send
+and releases its bound context. A disconnect explicitly rejected by the
+WebSocket adapter after send-start remains a terminal failure.
 
 LiveDeliveryPolicy reconciles newer durable versions under the management snapshot
 write lock. Bootstrap invokes this every five seconds on the master to observe
@@ -122,6 +136,12 @@ history window for recorded join anchors (one bounded repository resolution per 
 StateMachine reads use their existing owner/audience rules without a Chat window.
 Missing legacy join anchors stay unrestricted by sequence; cancellation and manual
 resolution retain the strict join boundary. No View Actor override is added.
+For a private run_result, a Human currently managing the target Bot can
+inspect the unique Unknown or CancelUnknown Send by exact message ID and
+record a confirmed stop. Both operations enforce the strict join boundary
+on the Human or the exact controlled Bot used to access the Session. They
+omit the preview and clear the downstream Run ID. The original result stays
+private and the audited version check allows only one terminal transition.
 Queue status reads and targeted frontend events also enforce Human participant scope/audience; queueing does not bypass visibility.
 
 Storage-only retries preserve scheduler work/results across transient DB failures,

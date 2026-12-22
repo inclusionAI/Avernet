@@ -25,7 +25,7 @@
 | `AWAIT_NEXT_ROUND` **且 `pending_ping` 非空**（有 Bot 出局，要念遗言） | 其余（`ECHO` / `HUMAN_MSG`） | [S4b 派遗言任务](#s4b-派遗言任务) |
 | `AWAIT_NEXT_ROUND` **且 `pending_ping` 为空**（PK 无人出局、常规零有效票或出局的是人类） | 其余（`ECHO` / `HUMAN_MSG`） | [S4c 直接开下一轮](#s4c-直接开下一轮) |
 | `AWAIT_NEXT_ROUND` | `HUMAN_MSG` 说"继续" | 跳过遗言，直接做 S5 的第 2 步 |
-| `FINISHED` | 任意 | 只说一句"本局已结束，新建会话再来一局"。**不 `reveal`、不 `bcs_task_complete`、不调任何脚本**——终局稿在 S4 里已经说过了 |
+| `FINISHED` | 普通唤醒 | ECHO 静默结束，人类询问才提示新建会话。不重复揭晓或完成会话。私有运行结果只走 SX |
 
 任何格子里没写的组合：说清当前进行到哪、人类可以做什么，**不推进**。
 
@@ -170,9 +170,8 @@ uc open-vote
      **玩家只交了票号，没有理由，不许替他们编。**
      此分支 `tie` 为真表示 PK 仍平票或零有效票：本轮无人出局，不追加 PK。
    - `finished` → 先 `uc reveal --session "$session_id"`，再说"终局"那段，然后执行 `uc finish --session "$session_id"` 结束会话，失败如实报告。当前 tally 是 state_machine 上下文，不提供 `bcs_task_complete`；禁止 `bcs_route` 或路由给自己寻找工具。
-     **这是全局唯一一处可以 `reveal` 和结束会话的地方**：只有在我自己刚跑完 `votes-set`、
-     它返回 `finished` 的这次激活里才做。被唤醒时看到 `FINISHED` 而这次激活里我一轮都没
-     主持过，那不是终局，是认错局。
+     若 tally 在揭晓前失败，仅凭 SX 核验后返回的 `recovery=continue` 和完整 `reveal` 命令补做。
+     单独看到 `FINISHED` 不得揭晓。
 3. **这个节点里只做上面两件事。** 不要在这里派任务、不要调 `bcs_assign_task`，也不要开下一轮、不要提交任何运行——这里和 S2 的汇总节点是同一条纪律：我此刻就是投票运行的
    末节点，在里面提交下一个运行就是等自己让路（脚本会报 `IN_TALLY_NODE`）。下一轮的唤醒源在 S4b 安排。
 4. 以上作为这个节点的产物输出，结束激活。
@@ -184,9 +183,8 @@ uc open-vote
 **只在有 Bot 出局、要念遗言的那一轮走这里。** PK 无人出局、常规零有效票或出局的是人类玩家时，
 `pending_ping` 是空的——那一轮不派任何任务，走 [S4c](#s4c-直接开下一轮)。
 
-开票稿会以我的身份发成群消息，再回灌成一次针对我的唤醒——**那次激活就是派遗言的地方**。
-判据不是"这次是不是回灌"，而是 `status` 里 **`phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空**。
-不管这次是谁把我叫醒的，只要满足这个条件，第一件事就是：
+普通唤醒按上表进入 S4b 时，若 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空，执行下列命令。
+私有运行结果仅按 SX 返回的完整 `render-ping` 命令执行，保留核验参数。已派遗言不重复派发。
 
 ```bash
 uc render-ping --session "$session_id"
@@ -274,17 +272,20 @@ python3 skills/undercover-game-referee/scripts/undercover.py status --session "$
 
 文本投递头没有会话 ID 时，仅此命令可去掉 `--session "$session_id"`，其余三个参数必须保留。
 脚本从原创建者专用的终态查询取得本次会话，来源或接收者不符时停止，不猜测旧会话。
-重开一律按返回的完整命令显式传会话 ID。
+仅 `retry` 和 `continue` 可以执行返回的完整 `next_action` 命令一次，保留 `--session`、`--sender`、`--recipient` 和 `--run-id`。
 
 脚本用原创建者身份向 BCS 查询终态摘要，对照已确认的会话、群、主持人、轮次、
 常规或 PK、发言或投票、游戏尝试及运行 ID。旧结果即使属于同一轮也不能推进新阶段。
-普通投票已进入 `AWAIT_PK_SPEAK_START` 时忽略旧投票失败，等开票稿回灌后正常 `open-round`。
+本地已结算而同一次 collect/tally 或其结果发布失败时，脚本可补一次缺失的唤醒。
+例如常规平票已进入 `AWAIT_PK_SPEAK_START`，按 `continue` 命令开启同轮 PK，不重新计票。
+后继运行已启动、遗言已发起或已开始揭晓时，忽略原运行的通知。
 
 | recovery | 仅执行以下动作 |
 | --- | --- |
-| `retry` | 原样执行 `next_action` 一次，保留全部身份参数。尚未汇总的发言用 `open-round --retry`，尚未计票的投票用 `open-vote --retry`，常规与 PK 相同 |
+| `retry` | 尚未汇总的发言用 `open-round --retry`，尚未计票的投票用 `open-vote --retry`，常规与 PK 相同 |
+| `continue` | 已结算，按命令开投、开 PK 或开下一轮，不加 `--retry`，不扣重开次数，不重播旧稿。若返回 `render-ping`，成功后按 S4b 只给出局 Bot 派一次遗言。若返回 `reveal`，成功后按 S4 公布终局稿并 `finish` |
 | `ignored` / `reconciled` | 过期、重复、不匹配或已有提交回执。静默结束，不开下一阶段 |
-| `cancelled` | 告知本次运行已主动取消，不重开 |
+| `cancelled` | 告知本次运行已主动取消，不重开、不继续 |
 | `exhausted` | 说明本轮已经重开两次，停止并建议新建会话 |
 | `pending` / `unverified` | 提交或终态待核实，请维护者诊断。禁止重复提交、改状态或改用渲染命令 |
 

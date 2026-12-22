@@ -123,26 +123,35 @@ impl CollaborationRuntime {
         // The transport contract has no uniform idempotent redelivery guarantee.
         // A send marker survives lost ACKs and write failures; never resend it.
         if saved.status == StateMachineDispatchStatus::Delivering { return Ok(()); }
-        // Offline is not an accepted request. Keep the original Pending
-        // checkpoint and deadline for the existing progression scanner. Check
-        // before claiming to avoid lease writes on every offline tick.
+        // A missing connection is not a lost ACK. Only an opted-in, single-attempt
+        // Chat worker can be rejected early. Use the saved start across scans and
+        // restarts, and avoid lease writes while there is still time to reconnect.
         let connection = if p.target == StateMachineDispatchTarget::WebSocket {
             let target = BotDeliveryTarget::WebSocket { bot_id: p.assignee_bot_id.clone() };
-            let Some(id) = self.bot_delivery.connection_identity(&target).await else { return Ok(()); };
-            Some(id)
+            let id = self.bot_delivery.connection_identity(&target).await;
+            if id.is_none() {
+                let CollaborationRuntimeDefinition::StateMachine(machine) = &compiled.definition.runtime else { return Ok(()); };
+                let Some(wait) = crate::definition::ws_worker_wait_ms(machine)? else { return Ok(()); };
+                if run.session_activation_count.is_some() || node.max_attempts != 1
+                    || !run.created_by.as_ref().is_some_and(|creator| !creator.trim().is_empty() && creator != &p.assignee_bot_id)
+                    || now < p.started_at_ms.saturating_add(wait) {
+                    return Ok(());
+                }
+            }
+            id
         } else {
             None
         };
         let Some(claim) = self.runs.claim_node_dispatch(&run.run_id, node_id, attempt,
             Uuid::new_v4().to_string(), now, now.saturating_add(30_000).min(p.deadline_ms)).await? else { return Ok(()); };
-        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim, connection.as_deref(), node.max_attempts).await;
+        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim, connection, node.max_attempts).await;
         // Release errors remain visible. This never clears the send marker or a newer owner.
         self.runs.release_node_dispatch(&claim).await?;
         result
     }
 
     async fn send_claimed_node_dispatch(&self, compiled: &CompiledStateMachine, group: &Group, run: &StateMachineRun,
-        claim: &StateMachineDispatchClaim, connection: Option<&str>, max_attempts: i32) -> Result<(), CollaborationRuntimeError> {
+        claim: &StateMachineDispatchClaim, mut connection: Option<String>, max_attempts: i32) -> Result<(), CollaborationRuntimeError> {
         let p = &claim.payload;
         let frame: BcsFrame = serde_json::from_value(p.request.clone()).map_err(|_| CollaborationRuntimeError::InvalidRequest("invalid persisted dispatch request".into()))?;
         if !matches!(&frame, BcsFrame::Request(request) if request.id == p.delivery_request_id && request.method == "chat.send") {
@@ -163,6 +172,16 @@ impl CollaborationRuntime {
                 return Err(error.into());
             }
         };
+        // A worker may have reconnected while the Pending lease was acquired.
+        // Reject only under this claim, before recording a send or correlation.
+        if p.target == StateMachineDispatchTarget::WebSocket && connection.is_none() {
+            connection = self.bot_delivery.connection_identity(&target).await;
+            if connection.is_none() {
+                return self.reject_claimed_dispatch(compiled, group, run, claim,
+                    "worker remained offline while awaiting WebSocket dispatch".into()).await;
+            }
+        }
+        let connection = connection.as_deref();
         self.runs.upsert_delivery_correlation(StateMachineDeliveryCorrelation {
             state_machine_run_id: p.run_id.clone(), node_id: p.node_id.clone(), attempt: p.attempt, assignee_bot_id: p.assignee_bot_id.clone(),
             delivery_request_id: p.delivery_request_id.clone(), bot_delivery_run_id: None,

@@ -150,6 +150,14 @@ pub(crate) fn project_definition_graph(
     })
 }
 
+pub(crate) fn ws_worker_wait_ms(machine: &StateMachineDefinition) -> Result<Option<u64>, CollaborationRuntimeError> {
+    let Some(value) = machine.extensions.get("bcs_ws_worker_wait_ms") else { return Ok(None); };
+    match value.as_u64() {
+        Some(ms) if ms > 0 => Ok(Some(ms)),
+        _ => invalid("state_machine.extensions.bcs_ws_worker_wait_ms must be a positive integer"),
+    }
+}
+
 pub fn validate_definition(
     mut definition: CollaborationDefinition,
 ) -> Result<CompiledStateMachine, CollaborationRuntimeError> {
@@ -205,6 +213,7 @@ pub fn validate_definition(
     if state_machine.nodes.is_empty() {
         return invalid("state_machine.nodes must not be empty");
     }
+    ws_worker_wait_ms(state_machine)?;
     if let Some(channel) = &state_machine.human_input_channel {
         if channel.channel_type.trim().is_empty() {
             return invalid("state_machine.human_input_channel.channel_type must not be empty");

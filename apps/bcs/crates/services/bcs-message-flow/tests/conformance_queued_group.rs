@@ -317,6 +317,140 @@ async fn manual_resolution_checks_human_scope_ownership_and_version() {
 }
 
 #[tokio::test]
+async fn private_result_reports_a_lost_creator_connection_before_send_start() {
+    use bcs_message_flow::queued_group::prepare_queued_group;
+    use bcs_service_api::{
+        BotDeliveryCommand, BotDeliveryPort, BotDeliveryResult, BotDeliveryTarget,
+        ManagedMessageDeliveryService, RunResultCommand, RunResultOutcome, RunResultPath,
+        ServiceError, ServiceResult,
+    };
+
+    // The scheduler observed an online creator, but no connection can be pinned.
+    struct LostConnection;
+    #[async_trait::async_trait]
+    impl BotDeliveryPort for LostConnection {
+        async fn is_available(&self, _: &BotDeliveryTarget) -> bool { true }
+        async fn deliver(&self, _: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
+            panic!("preparation must not send")
+        }
+    }
+
+    let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let group = support.group.get("group-1").await.unwrap();
+    let session = test_session("group-1:private", "group-1", group.participants);
+    let repo = Arc::new(bcs_message_store::MemoryMessageRepo::new());
+    let service = Arc::new(bcs_message_flow::managed_delivery::ManagedMessageDelivery::new(repo.clone()));
+    let flow = BcsMessageFlow::new(support.group, support.routing, support.registry,
+        Arc::new(LostConnection), support.frontend_delivery)
+        .with_message_repo(repo).with_managed_deliveries(service.clone())
+        .with_session_management(Arc::new(StaticSessionManagement::new(session.clone())));
+    let notice = RunResultCommand {
+        session_id: session.id, group_id: session.group_id, creator_bot_id: "bot-driver".into(),
+        run_id: "private".into(), content: "[State Machine Run Result]\n{\"run_id\":\"private\"}".into(),
+        created_at_ms: 1,
+    };
+    assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed, false).await.unwrap(),
+        RunResultOutcome::Queued { .. }));
+    let row = service.snapshot(None).await.unwrap().pop().unwrap();
+    assert!(matches!(prepare_queued_group(&flow, &row, &[]).await,
+        Err(ServiceError::BotNotConnected(bot)) if bot == row.target_bot_id));
+}
+
+#[tokio::test]
+async fn private_result_resolution_requires_the_exact_bot_and_join_boundary_and_only_one_winner() {
+    use bcs_domain::message_delivery::MessageDeliveryStatus as Status;
+    use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
+    use bcs_service_api::{
+        DeliveryResolution, DeliveryStatusQuery, DeliveryTransitionCommand, ManagedMessageDeliveryService,
+        ResolveMessageDeliveryCommand, RunResultCommand, RunResultOutcome, RunResultPath, ServiceError,
+    };
+
+    for (events, status) in [
+        (vec![Event::StartSend, Event::TransportUnknown], Status::Unknown),
+        (vec![Event::StartSend, Event::CancelRequested, Event::AbortUnconfirmed], Status::CancelUnknown),
+    ] {
+        let support = support::FlowTestSupport::new_group_with_driver_and_observer().await;
+        let group = support.group.get("group-1").await.unwrap();
+        let mut session = test_session("group-1:private", "group-1", group.participants);
+        session.participants.push(bcs_domain::Participant::human("human_4", bcs_domain::ParticipantRole::Observer));
+        let hook = bcs_test_support::lazy_authority_chain().hook;
+        hook.seed_owner("bot-driver", "2");
+        hook.seed_manager("bot-driver", "1");
+        hook.seed_owner("bot-observer", "3");
+        hook.seed_manager("bot-observer", "2");
+        let repo = Arc::new(bcs_message_store::MemoryMessageRepo::new());
+        let service = Arc::new(bcs_message_flow::managed_delivery::ManagedMessageDelivery::new(repo.clone()));
+        let mut flow = BcsMessageFlow::new(support.group, support.routing, support.registry,
+            support.bot_delivery, support.frontend_delivery)
+            .with_message_repo(repo).with_managed_deliveries(service.clone())
+            .with_session_management(Arc::new(StaticSessionManagement::new(session.clone())))
+            .with_bot_authority_hook(Some(hook));
+        let notice = RunResultCommand {
+            session_id: session.id.clone(), group_id: session.group_id.clone(), creator_bot_id: "bot-driver".into(),
+            run_id: "private".into(), content: "[State Machine Run Result]\n{\"run_id\":\"private\"}".into(),
+            created_at_ms: 1,
+        };
+        assert!(matches!(flow.publish_run_result(notice, RunResultPath::Managed, false).await.unwrap(),
+            RunResultOutcome::Queued { .. }));
+        let mut row = service.snapshot(None).await.unwrap().pop().unwrap();
+        for event in events {
+            row = service.transition(DeliveryTransitionCommand {
+                delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version, event,
+                now_ms: chrono::Utc::now().timestamp_millis(), request_id: None, actor_id: None, reply: None,
+                transport_context_json: None, deadline_at_ms: None,
+            }).await.unwrap();
+        }
+        assert_eq!(row.state.status, status);
+        let seq = row.source_session_seq;
+        let human = |staff: &str| CallerContext::Human(HumanActor {
+            actor_id: format!("human_{staff}"), staff_no: staff.into(),
+        });
+        let query = |staff| DeliveryStatusQuery {
+            caller: human(staff), session_id: row.session_id.clone(),
+            message_ids: vec![row.source_message_id.clone()], client_msg_id: None,
+        };
+        let stop = |staff| ResolveMessageDeliveryCommand {
+            caller: human(staff), session_id: row.session_id.clone(), message_id: row.source_message_id.clone(),
+            delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version,
+            resolution: DeliveryResolution::ConfirmedStopped, reason: "verified downstream stop".into(),
+        };
+        for (staff, joins) in [
+            ("4", json!({"human_4": seq})), // Membership without management.
+            ("3", json!({"bot-observer": seq})), // Controls only the other Bot.
+            ("1", json!({"human_1": seq + 1, "bot-driver": seq})), // Member joined late.
+            ("2", json!({"bot-driver": seq + 1, "bot-observer": seq})), // Cannot borrow another Bot's join.
+        ] {
+            session.participant_join_seq = Some(joins);
+            flow = flow.with_session_management(Arc::new(StaticSessionManagement::new(session.clone())));
+            assert!(matches!(flow.query_message_deliveries(query(staff)).await, Err(ServiceError::Forbidden(_))));
+            assert!(matches!(flow.resolve_message_delivery(stop(staff)).await, Err(ServiceError::Forbidden(_))));
+        }
+        assert_eq!(service.active_count("bot-driver").await.unwrap(), 1);
+        session.participant_join_seq = Some(json!({"human_1": seq, "bot-driver": seq}));
+        flow = flow.with_session_management(Arc::new(StaticSessionManagement::new(session)));
+        for staff in ["1", "2"] {
+            let views = flow.query_message_deliveries(query(staff)).await.unwrap();
+            assert_eq!(views.len(), 1);
+            assert_eq!(views[0].state_version, row.state.state_version);
+            assert!(views[0].run_id.is_none() && views[0].content_preview.is_none());
+        }
+        let race = tokio::join!(flow.resolve_message_delivery(stop("1")), flow.resolve_message_delivery(stop("2")));
+        let (resolved, actor) = match race {
+            (Ok(view), Err(ServiceError::Conflict(_))) => (view, "human_1"),
+            (Err(ServiceError::Conflict(_)), Ok(view)) => (view, "human_2"),
+            other => panic!("expected one successful resolution and one conflict: {other:?}"),
+        };
+        assert_eq!((resolved.status, resolved.state_version), (Status::Cancelled, row.state.state_version + 1));
+        assert!(resolved.run_id.is_none() && resolved.content_preview.is_none());
+        assert_eq!(service.active_count("bot-driver").await.unwrap(), 0);
+        let saved = service.snapshot(None).await.unwrap().pop().unwrap();
+        let metadata = saved.transport_context_json.unwrap();
+        assert_eq!(metadata["manual_resolution"]["actor_id"], actor);
+        assert_eq!(metadata["manual_resolution"]["previous_state_version"], row.state.state_version);
+    }
+}
+
+#[tokio::test]
 async fn conformance_queued_group_preparation_and_ingress() {
     use bcs_domain::{DeliveryType, NewMessage, SenderType};
     use bcs_message_flow::queued_group::{

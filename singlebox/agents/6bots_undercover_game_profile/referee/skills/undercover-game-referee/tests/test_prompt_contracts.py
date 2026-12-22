@@ -196,6 +196,14 @@ class PromptContractsTest(unittest.TestCase):
                     self.assertEqual(result["run_id"], "test-run")
                     yaml_text = Path(submit.call_args.args[1]).read_text()
                     run_input = json.loads(Path(submit.call_args.args[2]).read_text())
+                    # Fresh and retried phases bound only the wait for a worker connection.
+                    self.assertIn(
+                        "    extensions: {bcs_ws_worker_wait_ms: 15000}\n"
+                        "    defaults:\n"
+                        "      node_timeout_ms: 420000\n"
+                        "      max_attempts: 1\n",
+                        yaml_text.partition("    nodes:\n")[0],
+                    )
                     self.assertNotIn("vote_ready", yaml_text)
                     self.assertNotIn("准备完成", yaml_text)
                     if kind == "speak":
@@ -272,6 +280,16 @@ class PromptContractsTest(unittest.TestCase):
                 self.assertIn("pending_submission", after)
                 self.assertEqual(after["phase"], phase)
                 emit.assert_not_called()
+
+    def test_reconnected_referee_routes_the_latest_result_before_old_node_tasks(self) -> None:
+        referee = PROFILES / "referee"
+        for file in ("AGENTS.md", "skills/undercover-game-referee/SKILL.md"):
+            with self.subTest(file=file):
+                text = (referee / file).read_text()
+                for required in ("最新", "chat.send", "bcs_state_machine", "[State Machine Run Result]",
+                                 "STALE_ATTEMPT", "--sender", "--recipient", "--run-id", "next_action"):
+                    self.assertIn(required, text)
+                self.assertLess(text.index("[State Machine Run Result]"), text.index("NODE_TASK"))
 
     def test_player_common_instructions_are_consistent(self) -> None:
         players = sorted(PROFILES.glob("player-*"))

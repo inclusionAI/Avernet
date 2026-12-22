@@ -29,6 +29,7 @@ pub enum DeliveryLookup {
     /// At most one live context: expiration filtering must precede LIMIT.
     LanePendingContextCarrier { bot: String, session: String, now_ms: i64 },
     Message(String),
+    /// First queued Send eligible to carry released context. Skip private Run results before limiting.
     Successor { bot: String, session: String, after_seq: i64, exclude: String, now_ms: i64 },
 }
 
@@ -134,6 +135,16 @@ pub enum MessageDeliveryRepoError {
 
 #[async_trait]
 pub trait MessageDeliveryRepoPort: Send + Sync {
+    /// On a definitive admission rejection, check the authoritative store for
+    /// an earlier one-shot Chat result (physical ID or sender-scoped producer
+    /// key), including an orphaned creator Send. Only false proves absence.
+    /// A prior publication is not proof of delivery, especially for legacy I/O.
+    async fn has_chat_result_publication(
+        &self, _session: &str, _sender: &str, _run_id: &str,
+    ) -> Result<bool, MessageDeliveryRepoError> {
+        Err(MessageDeliveryRepoError::Storage("Chat result lookup unavailable".into()))
+    }
+
     /// Recover the canonical private outcome by producer key and physical ID.
     /// Return None only when no matching message or delivery exists. Return
     /// Conflict for ambiguous identity, and preserve empty/extra deliveries

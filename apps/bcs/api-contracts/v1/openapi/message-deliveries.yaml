@@ -188,6 +188,10 @@ MessageDeliveriesPath:
       apply a Chat join window. Private-message and Human audience checks remain
       mandatory; any forbidden selected source rejects the request. Read access
       does not expand cancellation or manual-resolution permissions.
+      For a private run_result in unknown or cancel_unknown, a Human currently
+      managing the target Bot with Session access from the time of the message
+      may read resolution metadata only. The response omits content_preview
+      and returns null for run_id.
     x-avernet-security:
       user: required
       app: required
@@ -245,6 +249,9 @@ SessionMessageDeliveriesQueryPath:
       apply a Chat join window. Private-message and Human audience checks remain
       mandatory; any forbidden selected source rejects the request. Read access
       does not expand cancellation or manual-resolution permissions.
+      Exactly one message ID can select the same redacted resolution metadata
+      as the single-message endpoint for an uncertain private run_result.
+      Multiple IDs and client-message lookups do not grant this access.
     x-avernet-security:
       user: required
       app: required
@@ -423,6 +430,12 @@ MessageDeliveryResolvePath:
     operationId: resolve_message_delivery
     tags: ["Collaboration / Sessions"]
     summary: Record a Human resolution for an uncertain target delivery.
+    description: >-
+      A private run_result only accepts confirmed_stopped for the unique
+      unknown or cancel_unknown Send. The Human must currently manage its
+      target Bot and meet the strict Session join boundary. Verify downstream
+      execution has stopped before submitting the current state version and
+      reason. The response omits content_preview and returns null for run_id.
     x-avernet-security:
       user: required
       app: required

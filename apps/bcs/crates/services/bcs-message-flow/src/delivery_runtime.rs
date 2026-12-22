@@ -3,7 +3,7 @@
 use crate::message_delivery::MessageDeliveryCore;
 use bcs_domain::{
     DeliveryType,
-    message_delivery::{MessageDeliveryStatus as Status, PersistedMessageDelivery},
+    message_delivery::{DeliveryWaitReason, MessageDeliveryStatus as Status, PersistedMessageDelivery},
 };
 use bcs_protocol::BcsFrame;
 use bcs_service_api::core::message_delivery::{
@@ -66,6 +66,18 @@ fn now_ms() -> i64 {
 }
 
 const TASK_ABORT_RESERVE: Duration = Duration::from_secs(5 * 60);
+
+// A creator can lose its connection while executing the very node whose
+// failure wakes it. Use the durable Send admission time, not the Run terminal
+// time, the scheduler epoch or the last wait-reason update.
+const RUN_RESULT_RECONNECT_MS: i64 = 15_000;
+
+fn waiting_for_creator(row: &PersistedMessageDelivery, now: i64) -> bool {
+    row.attempt_no == 0
+        && !row.state.may_have_been_sent
+        && crate::group_flow::run_result::private(row)
+        && now < row.created_at_ms.saturating_add(RUN_RESULT_RECONNECT_MS)
+}
 
 fn run_timeout_for(row: &PersistedMessageDelivery, provider_timeout: Duration) -> Duration {
     let is_worker_task = row.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::Task
@@ -275,14 +287,17 @@ impl DeliveryRuntime {
                         let rate_ready = epoch.elapsed().as_millis() as u64 >= last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms);
                         let transport_ready = !paused && active < policy.max_running && rate_ready;
                         let online = if transport_ready { self.bot_available(&bot).await } else { true };
+                        // Storage retries can outlast a reconnect window. Judge this
+                        // offline observation at its own timestamp, not after the lookup.
+                        let checked_at = now_ms();
                         let selected = MessageDeliveryCore.select(DeliveryScheduleSnapshot {
                             entries: &entries, max_running: policy.max_running.saturating_sub(active).max(1), bot_online: online,
-                            paused, now_ms: now_ms(), monotonic_now_ms: epoch.elapsed().as_millis() as u64,
+                            paused, now_ms: checked_at, monotonic_now_ms: epoch.elapsed().as_millis() as u64,
                             next_send_tick_ms: last_send.get(&bot).copied().unwrap_or(0).saturating_add(policy.min_send_interval_ms), after_session_id: None,
                             preparing_delivery_ids: &preparing,
                         })?;
                         if active >= policy.max_running {
-                            storage!(self.service.update_wait_reasons(entries.iter().map(|d| (d.delivery_id.clone(), bcs_domain::message_delivery::DeliveryWaitReason::BotCapacity)).collect(), now_ms()));
+                            storage!(self.service.update_wait_reasons(entries.iter().map(|d| (d.delivery_id.clone(), DeliveryWaitReason::BotCapacity)).collect(), now_ms()));
                             continue;
                         }
                         if selected.action.is_none()
@@ -290,17 +305,19 @@ impl DeliveryRuntime {
                             && !online
                             && epoch.elapsed() >= self.config.startup_recovery_grace
                         {
-                            let offline_ids: BTreeSet<_> = selected.waiting.iter()
-                                .filter(|(_, reason)| *reason == bcs_domain::message_delivery::DeliveryWaitReason::BotOffline)
-                                .map(|(id, _)| id.clone())
-                                .collect();
-                            let waiting: Vec<_> = selected.waiting.iter()
-                                .filter(|(id, _)| !offline_ids.contains(id))
-                                .cloned()
-                                .collect();
-                            storage!(self.service.update_wait_reasons(waiting.clone(), now_ms()));
-                            for delivery_id in offline_ids {
-                                let Some(row) = storage!(self.get(&delivery_id)) else { continue; };
+                            // One projection lookup for the page of at most eight heads.
+                            let (offline, mut waiting): (Vec<_>, Vec<_>) = selected.waiting.into_iter()
+                                .partition(|(_, reason)| *reason == DeliveryWaitReason::BotOffline);
+                            let ids: Vec<_> = offline.into_iter().map(|(id, _)| id).collect();
+                            let rows = storage!(self.service.lookup(DeliveryLookup::Ids(ids.clone())));
+                            for row in rows {
+                                if row.state.status != Status::Queued { continue; }
+                                if waiting_for_creator(&row, checked_at) {
+                                    if row.wait_reason != Some(DeliveryWaitReason::BotOffline) {
+                                        waiting.push((row.delivery_id, DeliveryWaitReason::BotOffline));
+                                    }
+                                    continue;
+                                }
                                 tracing::warn!(
                                     delivery_id = %row.delivery_id,
                                     bot_id = %row.target_bot_id,
@@ -309,6 +326,7 @@ impl DeliveryRuntime {
                                 );
                                 storage!(self.transition(event(&row, Event::PreparationFailed)));
                             }
+                            storage!(self.service.update_wait_reasons(waiting.clone(), now_ms()));
                             continue;
                         }
                         storage!(self.service.update_wait_reasons(selected.waiting.clone(), now_ms()));
@@ -337,11 +355,14 @@ impl DeliveryRuntime {
                     match result {
                         WorkResult::Prepared(prepared_row, result) => {
                             preparing.remove(&prepared_row.delivery_id);
+                            let checked_at = now_ms();
                             let Some(current) = storage!(self.get(&prepared_row.delivery_id)) else { continue; };
                             let row = &current;
                             if row.state.state_version != prepared_row.state.state_version || row.state.status != Status::Queued { continue; }
                             let mut prepared = match result {
                                 Ok(prepared) => prepared,
+                                Err(bcs_service_api::ServiceError::BotNotConnected(id))
+                                    if id == row.target_bot_id && waiting_for_creator(row, checked_at) => continue,
                                 Err(_) => { storage!(self.transition(event(row, Event::PreparationFailed))); continue; }
                             };
                             let bot = &row.target_bot_id;
@@ -367,6 +388,7 @@ impl DeliveryRuntime {
                                 && transport_ready
                                 && !online
                                 && epoch.elapsed() >= self.config.startup_recovery_grace
+                                && !waiting_for_creator(row, now_ms())
                             {
                                 tracing::warn!(
                                     delivery_id = %row.delivery_id,

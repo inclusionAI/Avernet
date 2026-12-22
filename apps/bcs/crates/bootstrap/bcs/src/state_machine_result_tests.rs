@@ -18,6 +18,8 @@ async fn unconfigured_message_flow_does_not_prewrite_chat_result_history() {
 mod flow_support;
 #[path = "../../../services/bcs-message-flow/tests/support/session.rs"]
 mod session_support;
+#[path = "../../../services/bcs-message-flow/tests/support/failing_delivery.rs"]
+mod failing_delivery;
 #[path = "run_result_tests.rs"]
 mod run_result;
 
@@ -449,6 +451,121 @@ async fn authorized_group_owner_receives_its_one_shot_result_with_queue_on_or_of
             }
         }
     }
+}
+
+#[tokio::test]
+async fn publication_receipt_distinguishes_closed_admission_from_prior_creator_send() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    let (publisher, messages, managed, delivery, _) = publication_fixture(true).await;
+    let mut command = publication_command();
+    command.sender_bot_id = "bot-driver".into();
+    managed.set_admission_available(false);
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::Failed { .. }), "{receipt:?}");
+    assert!(managed.snapshot(None).await.unwrap().is_empty());
+    assert_eq!(messages.get_current_seq(&command.session_id).await.unwrap(), 0);
+    assert!(delivery.frames().await.is_empty());
+
+    managed.set_admission_available(true);
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::Published), "{receipt:?}");
+    let rows = managed.snapshot(None).await.unwrap();
+    assert_eq!(rows.iter().filter(|row| row.target_bot_id == command.sender_bot_id
+        && row.state.kind == bcs_service_api::DeliveryType::Send && row.state.status == Status::Queued).count(), 1);
+    managed.set_admission_available(false);
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{receipt:?}");
+    command.run_id = "fresh-result".into();
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::Failed { .. }), "{receipt:?}");
+    assert_eq!(managed.snapshot(None).await.unwrap().len(), rows.len());
+    assert_eq!(messages.get_current_seq(&command.session_id).await.unwrap(), 1);
+    assert!(delivery.frames().await.is_empty());
+}
+
+#[tokio::test]
+async fn publication_receipt_checks_prior_result_while_draining_a_disabled_lane() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    let (publisher, _, managed, delivery, flow) = publication_fixture(true).await;
+    let mut command = publication_command();
+    command.sender_bot_id = "bot-driver".into();
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::Published), "{receipt:?}");
+    let admitted = managed.snapshot(None).await.unwrap().len();
+    drop(publisher);
+    let mut flow = Arc::try_unwrap(flow).ok().unwrap();
+    flow.group_delivery_limits.clear();
+    let publisher = MessageFlowStateMachineResultPublisher::new(Arc::new(flow));
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{receipt:?}");
+    command.run_id = "fresh-while-draining".into();
+    let receipt = publisher.publish_chat_result_with_receipt(command).await;
+    assert!(matches!(receipt, Receipt::Failed { .. }), "{receipt:?}");
+    assert_eq!(managed.snapshot(None).await.unwrap().len(), admitted);
+    assert!(delivery.frames().await.is_empty());
+}
+
+#[tokio::test]
+async fn publication_receipt_requires_authoritative_absence_after_rejection() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    let (publisher, _, _, delivery, flow) = publication_fixture(true).await;
+    drop(publisher);
+    // No schema: a failed primary read must never count as an empty result.
+    let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    let repo = Arc::new(MySqlMessageStore::sqlite(db, "dev".into()));
+    let managed = Arc::new(bcs_message_flow::managed_delivery::ManagedMessageDelivery::new(repo.clone()));
+    managed.set_admission_available(false);
+    let flow = Arc::try_unwrap(flow).ok().unwrap().with_message_repo(repo).with_managed_deliveries(managed);
+    let publisher = MessageFlowStateMachineResultPublisher::new(Arc::new(flow));
+    let mut command = publication_command();
+    command.sender_bot_id = "bot-driver".into();
+    let receipt = publisher.publish_chat_result_with_receipt(command).await;
+    assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{receipt:?}");
+    assert!(delivery.frames().await.is_empty());
+}
+
+#[tokio::test]
+async fn publication_receipt_preserves_uncertainty_on_storage_errors_and_lost_commit_ack() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    for stage in ["admit", "admit_after_commit"] {
+        let (publisher, messages, managed, delivery, flow) = publication_fixture(true).await;
+        drop(publisher);
+        let flow = Arc::try_unwrap(flow).ok().unwrap();
+        let fault = Arc::new(failing_delivery::FailingDelivery::new(managed.clone()));
+        fault.arm(stage, 1);
+        let publisher = MessageFlowStateMachineResultPublisher::new(Arc::new(flow.with_managed_deliveries(fault.clone())));
+        let mut command = publication_command();
+        command.sender_bot_id = "bot-driver".into();
+        let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+        assert_eq!(fault.remaining(), 0);
+        assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{stage}: {receipt:?}");
+        let committed = stage == "admit_after_commit";
+        let rows = managed.snapshot(None).await.unwrap();
+        assert_eq!(rows.iter().filter(|row| row.target_bot_id == command.sender_bot_id
+            && row.state.kind == bcs_service_api::DeliveryType::Send).count(), usize::from(committed));
+        assert_eq!(messages.get_current_seq(&command.session_id).await.unwrap(), i64::from(committed));
+        assert!(delivery.frames().await.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn publication_receipt_preserves_legacy_creator_send_after_switch_to_closed_queue() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    let (publisher, _, managed, delivery, flow) = publication_fixture(false).await;
+    let mut command = publication_command();
+    command.sender_bot_id = "bot-driver".into();
+    let receipt = publisher.publish_chat_result_with_receipt(command.clone()).await;
+    assert!(matches!(receipt, Receipt::Published), "{receipt:?}");
+    drop(publisher);
+    let flow = Arc::try_unwrap(flow).ok().unwrap()
+        .with_managed_deliveries(managed.clone())
+        .with_group_delivery_limits(BTreeMap::from([("bot-driver".into(), 10)]));
+    managed.set_admission_available(false);
+    let publisher = MessageFlowStateMachineResultPublisher::new(Arc::new(flow));
+    let receipt = publisher.publish_chat_result_with_receipt(command).await;
+    assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{receipt:?}");
+    assert_eq!(delivery.targets().await.iter().filter(|target| target.bot_id() == "bot-driver").count(), 1);
+    assert!(managed.snapshot(None).await.unwrap().is_empty());
 }
 
 #[tokio::test]

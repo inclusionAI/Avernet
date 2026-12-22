@@ -224,6 +224,28 @@ async fn conformance_sqlite_delivery_repo() -> Result<(), Box<dyn std::error::Er
 }
 
 #[tokio::test]
+async fn chat_result_lookup_preserves_orphaned_creator_send_on_primary() -> Result<(), Box<dyn std::error::Error>> {
+    use bcs_service_api::port::repo::message_delivery::MessageDeliveryRepoPort;
+    let db = Arc::new(LocalSqliteDbPlugin::new()?);
+    migrations::run_sqlite_migrations(db.as_ref()).await?;
+    db.execute(DbStatement::new(
+        "INSERT INTO bcs_message_deliveries (delivery_id,env,source_message_id,target_bot_id,session_id,group_id,\
+         source_session_seq,flow_kind,kind,status,state_version,may_have_been_sent,available_at_ms,created_at_ms,\
+         updated_at_ms,attempt_no,semantic_projection_json) VALUES ('orphan','dev','state-machine-result:prior',\
+         'creator','session','g',1,'group','send','completed',4,1,1,1,1,1,'{}')",
+    )).await?;
+    let recording = Arc::new(RecordingQueries { inner: db, queries: Default::default() });
+    let repo = MySqlMessageStore::sqlite(recording.clone(), "dev".into());
+    assert!(repo.has_chat_result_publication("session", "creator", "prior").await?);
+    assert!(!repo.has_chat_result_publication("session", "observer", "prior").await?);
+    assert!(!repo.has_chat_result_publication("other", "creator", "prior").await?);
+    let other = MySqlMessageStore::sqlite(recording.clone(), "other".into());
+    assert!(!other.has_chat_result_publication("session", "creator", "prior").await?);
+    assert!(recording.queries.lock().unwrap().is_empty(), "a replica read cannot establish absence");
+    Ok(())
+}
+
+#[tokio::test]
 async fn pooled_file_sqlite_preserves_contract_and_concurrent_capacity() -> Result<(), Box<dyn std::error::Error>> {
     use bcs_domain::{DeliveryType, NewMessage, SenderType};
     use bcs_domain::message_delivery::{DeliveryFlowKind, MessageDeliveryStatus as Status};

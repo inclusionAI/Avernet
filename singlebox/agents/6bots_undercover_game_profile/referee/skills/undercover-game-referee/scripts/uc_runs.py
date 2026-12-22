@@ -60,6 +60,7 @@ def _advance(state: dict[str, Any], kind: str, retry: bool) -> dict[str, Any]:
             "renders": {},
         })
     state["phase"] = ("PK_" if is_pk(state) else "") + kind.upper() + "_RUNNING"
+    state.pop("settled_run", None)
     renders = current_stage(state).setdefault("renders", {})
     renders[kind] = renders.get(kind, 0) + 1
     if kind == "vote":
@@ -191,6 +192,54 @@ def _same_session(state: dict[str, Any], data: dict[str, Any], owner: str) -> bo
             and data.get(owner) == state["referee_uuid"])
 
 
+def commit_outputs(state: dict[str, Any], query: Query) -> None:
+    """The rules have computed the result in memory. Check BCS before persisting it."""
+    if run := state.get("current_run"):
+        # A missing --result is not evidence of a live Run. Only the matching
+        # active slot can authorize this write, even after receipt reconciliation.
+        permission = query("collaborate", "permission", "--session", state["session_id"])
+        if (not _same_session(state, permission, "caller_bot_id")
+                or permission.get("allowed") is not False
+                or permission.get("reason_code") != "state_machine_run_active"
+                or not _identifier(run.get("run_id"))
+                or permission.get("active_run_id") != run["run_id"]):
+            die("STALE_ATTEMPT", "无法确认本次运行仍在进行，未写入产物。停止旧节点。"
+                "仅当最新投递是 BCS 头确认来自 bcs_state_machine 的 [State Machine Run Result] 时，"
+                "立即按私有运行结果规则执行 status 核验，无需人类催办。否则停止。")
+        # The final node still owes BCS a reply. Preserve its original scope
+        # even when a regular ballot has already created the PK stage.
+        state["settled_run"] = {**run, "phase": state["phase"]}
+        del state["current_run"]
+    save_state(state)
+
+
+def _continuation(state: dict[str, Any], run_id: str) -> str:
+    """Match the one settled phase whose normal echo might never arrive."""
+    run = state.get("settled_run")
+    if (not run or run["run_id"] != run_id or run["phase"] != state["phase"]
+            or state.get("current_run") or state.get("pending_submission") or state.get("terminal_run")
+            or not state["rounds"] or run["round"] != state["round"] or run_id in state.get("processed_runs", {})):
+        return ""
+    rnd = current_round(state)
+    phase = state["phase"]
+    pk = is_pk(state) and phase != "AWAIT_PK_SPEAK_START"
+    stage = rnd["pk"] if pk else rnd
+    if (rnd["round"] != run["round"] or run["stage"] != ("pk" if pk else "regular")
+            or stage["renders"].get(run["kind"]) != run["attempt"]):
+        return ""
+    if run["kind"] == "speak" and stage["speeches"] and phase in ("AWAIT_VOTE_START", "AWAIT_PK_VOTE_START"):
+        return "open-vote"
+    if run["kind"] != "vote" or not stage.get("tallied"):
+        return ""
+    if phase == "AWAIT_NEXT_ROUND" and (state.get("pending_ping") or {}).get("kind") == "eulogy":
+        return "render-ping"
+    if phase in ("AWAIT_PK_SPEAK_START", "AWAIT_NEXT_ROUND"):
+        return "open-round"
+    if phase == "FINISHED" and not state.get("revealed_at") and not state.get("public_result"):
+        return "reveal"
+    return ""
+
+
 def _matches_current(state: dict[str, Any], run_id: str) -> bool:
     active = state.get("current_run")
     kind = RUNNING.get(state["phase"])
@@ -206,22 +255,38 @@ def _matches_current(state: dict[str, Any], run_id: str) -> bool:
             and active == {"run_id": run_id, **run_scope(state, kind)})
 
 
-def _terminal_decision(state: dict[str, Any], run_id: str, query: Query) -> str:
-    if not _matches_current(state, run_id):
+def _terminal_decision(state: dict[str, Any], run_id: str, query: Query, continuation: str) -> str:
+    if continuation:
+        run = state["settled_run"]
+        if run.get("continuation"):
+            return "ignored"
+    elif _matches_current(state, run_id):
+        run = state["current_run"]
+    else:
         return "ignored"
     summary = query("collaborate", "query", "--run", run_id, "--result")
+    if continuation and summary.get("error") == "not_found":
+        # A successful Run has no private terminal checkpoint.
+        return "ignored"
     if not _same_session(state, summary, "creator_bot_id") or summary.get("run_id") != run_id:
         return "unverified"
     if summary.get("status") == "aborted" and summary.get("reason") == "user_aborted":
         return "cancelled"
     reason = summary.get("reason")
-    label = "发言" if state["current_run"]["kind"] == "speak" else "投票"
-    name = f"谁是卧底 第{state['round']}轮 " + ("PK " if is_pk(state) else "") + label
+    label = "发言" if run["kind"] == "speak" else "投票"
+    name = f"谁是卧底 第{run['round']}轮 " + ("PK " if run["stage"] == "pk" else "") + label
     if summary.get("workflow") != name and not (reason == "startup_failed" and summary.get("workflow") == "unknown"):
         return "unverified"
     if summary.get("status") != "failed" or reason not in (
         "node_failed", "human_timeout", "startup_failed", "publication_failed",
     ):
+        return "unverified"
+    if continuation:
+        final = "collect" if run["kind"] == "speak" else "tally"
+        completed = summary.get("completed_nodes")
+        if ((reason == "node_failed" and summary.get("node_id") == final)
+                or (reason == "publication_failed" and isinstance(completed, list) and final in completed)):
+            return "continue"
         return "unverified"
     # summary.attempt is a node attempt. Only this game's confirmed renders
     # count against the budget, including retries before PK started.
@@ -238,25 +303,46 @@ MESSAGES = {
 }
 
 
+def continuation_blocker(state: dict[str, Any], args: argparse.Namespace) -> dict[str, str]:
+    """Only the action issued by status can consume a private wake-up."""
+    if is_notice(args) and not (
+        _valid_source(state, args)
+        and state.get("settled_run", {}).get("continuation") == args.command
+        and _continuation(state, args.run_id) == args.command
+    ):
+        return {"recovery": "ignored", "next_action": MESSAGES["ignored"]}
+    if state.get("terminal_run") == "cancelled":
+        return {"recovery": "cancelled", "next_action": MESSAGES["cancelled"]}
+    return {}
+
+
 def decision(state: dict[str, Any], args: argparse.Namespace, query: Query) -> dict[str, Any]:
     """Called under the game lock for both status and retry, never trusts status alone."""
     current = state.get("current_run", {})
     notice = is_notice(args)
+    command = ""
     if notice and not _valid_source(state, args):
         outcome = "ignored"
     elif state.get("pending_submission"):
         outcome = "pending"
     else:
         run_id = args.run_id if notice else current.get("run_id", "")
-        outcome = _terminal_decision(state, run_id, query)
-        if outcome in ("retry", "cancelled", "exhausted") and not state.get("terminal_run"):
+        command = _continuation(state, run_id) if notice else ""
+        outcome = _terminal_decision(state, run_id, query, command)
+        if outcome == "continue":
+            state["settled_run"]["continuation"] = command
+            save_state(state)
+        elif outcome in ("retry", "cancelled", "exhausted") and not state.get("terminal_run"):
             # A late collect/tally can race the interval between status and retry.
             state["terminal_run"] = outcome
             save_state(state)
     if outcome == "retry":
         command = "open-round" if current["kind"] == "speak" else "open-vote"
+    if outcome in ("retry", "continue"):
         argv = ["python3", "skills/undercover-game-referee/scripts/undercover.py",
-                command, "--session", state["session_id"], "--retry"]
+                command, "--session", state["session_id"]]
+        if outcome == "retry":
+            argv.append("--retry")
         if notice:
             argv += ["--sender", args.sender, "--recipient", args.recipient, "--run-id", args.run_id]
         return {"recovery": outcome, "next_action": shlex.join(argv)}

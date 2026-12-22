@@ -216,6 +216,13 @@ nodes:
 - `node_timeout_ms: 0` disables the timeout. `max_attempts` values below 1 are
   normalized to 1 by the current runtime; prefer explicit positive values for
   readable authoring YAML.
+- In a one-shot Chat, `runtime.state_machine.extensions.bcs_ws_worker_wait_ms`
+  optionally limits how long a single-attempt Bot task waits for its worker's
+  WebSocket connection. Use a positive integer in milliseconds. The wait starts
+  when the node starts. If the request is still pending and the worker is still
+  offline on the next scan after this interval, dispatch fails. The creator's
+  own tasks, HTTP providers and requests already sent keep their normal deadlines.
+  Omitting this key keeps the original node deadline. Older runtimes ignore it.
 
 ## Human input node
 

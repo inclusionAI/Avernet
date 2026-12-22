@@ -18,13 +18,14 @@ import unittest
 from websockets.sync.client import connect
 
 from run_result_story import IsolatedBcs
+from private_result_context import PrivateResultContext
 from reproduce import SKILL
 
 
 HEADER = "[State Machine Run Result]"
 
 
-class UndercoverRecovery(IsolatedBcs):
+class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
     def connect_bot(self, token=""):
         url = self.story.args.base_url.replace("http:", "ws:") + "/ws/bot"
         socket = self.enterContext(connect(url, proxy=None, open_timeout=5, close_timeout=2))
@@ -39,8 +40,8 @@ class UndercoverRecovery(IsolatedBcs):
         self.sockets[bot] = socket
         return bot
 
-    def receive(self, bot):
-        deadline = time.monotonic() + 12
+    def receive(self, bot, timeout=12):
+        deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             frame = json.loads(self.sockets[bot].recv(timeout=deadline - time.monotonic()))
             if frame.get("method") == "chat.send":
@@ -51,12 +52,12 @@ class UndercoverRecovery(IsolatedBcs):
             self.assertNotIn(HEADER, json.dumps(frame))
         self.fail("no chat.send")
 
-    def reply(self, frame, text):
+    def reply(self, frame, text, *, state="final"):
         params = frame["params"]
         bot = params["session_context"]["recipient"]
         self.sockets[bot].send(json.dumps({"type": "event", "event": "chat", "payload": {
             "runId": frame["id"], "sessionId": params["bcs_session_id"],
-            "seq": 1, "ts": int(time.time() * 1000), "state": "final", "content": text,
+            "seq": 1, "ts": int(time.time() * 1000), "state": state, "content": text,
         }}))
 
     def uc(self, command, *args, error=None, lose_receipt=False, include_session=True):
@@ -150,7 +151,7 @@ class UndercoverRecovery(IsolatedBcs):
                         lambda pending: [n["node_id"] for n in pending] == [node])
         self.story.post(path + f"/nodes/{node}/respond", {"content": text})
 
-    def finish_stage(self, run, vote=False, attempt=1, first_done=False):
+    def final_node(self, run, vote=False, attempt=1, done_through=0):
         # A 3:3 vote moves the game into PK. The regular vote must no longer
         # authorize a retry once that decision has been recorded.
         if vote:
@@ -162,7 +163,7 @@ class UndercoverRecovery(IsolatedBcs):
             target = self.bot_seats[1] if seat in voters else self.bot_seats[0]
             text = f"我投{target}号" if vote else f"常在身边{seat}"
             outputs[str(seat)] = text
-            if first_done and seat == 1:
+            if seat <= done_through:
                 continue
             node = f"{kind}_{seat}"
             if seat == self.human:
@@ -185,8 +186,12 @@ class UndercoverRecovery(IsolatedBcs):
             seat = label.removeprefix(f"[{kind}_").removesuffix("]")
             received[seat] = content
         self.assertEqual(received, outputs)
-        summary = self.uc(command, "--round", "1", "--stage", "regular",
-                          "--attempt", str(attempt), "--json", json.dumps(received))
+        return final, [command, "--round", "1", "--stage", "regular",
+                       "--attempt", str(attempt), "--json", json.dumps(received)]
+
+    def finish_stage(self, run, vote=False, attempt=1, done_through=0):
+        final, command = self.final_node(run, vote, attempt, done_through)
+        summary = self.uc(*command)
         self.assertEqual(summary["phase"], "AWAIT_PK_SPEAK_START" if vote else "AWAIT_VOTE_START")
         self.reply(final, "summary")
         echo = self.receive(self.manager)
@@ -205,8 +210,8 @@ class UndercoverRecovery(IsolatedBcs):
             "WHERE source_message_id=?", (key,)).fetchall(),
             lambda rows: [row for row in rows if row[0] == "send"] == [("send", "completed", self.manager)])
 
-    def notice(self, run, status, reason, node=None):
-        frame = self.receive(self.manager)
+    def notice(self, run, status, reason, node=None, *, timeout=12):
+        frame = self.receive(self.manager, timeout)
         params = frame["params"]
         context = params["session_context"]
         self.assertEqual(params["bcs_session_id"], self.sid)
@@ -240,14 +245,17 @@ class UndercoverRecovery(IsolatedBcs):
             (self.sid,)).fetchall()
 
     def recover(self, original, node, frame, *, vote=False):
-        run = original["run_id"]
-        before = self.runs()
         player = frame["params"]["session_context"]["recipient"]
         self.assertNotEqual(player, self.manager)
         started = time.monotonic()
         # Cut TCP without a WebSocket close frame, as on an abrupt process exit.
         self.sockets[player].socket.shutdown(socket.SHUT_RDWR)
-        result, args = self.notice(run, "failed", "node_failed", node)
+        return self.recover_disconnected(original, node, player, started, frame, vote=vote)
+
+    def recover_disconnected(self, original, node, player, started, frame=None, *, vote=False):
+        run = original["run_id"]
+        before = self.runs()
+        result, args = self.notice(run, "failed", "node_failed", node, timeout=60)
         # The same body from an ordinary participant is not an activation.
         forged = ["--sender", "human_001", *args[2:]]
         self.assertEqual(self.uc("status", *forged)["recovery"], "ignored")
@@ -261,6 +269,7 @@ class UndercoverRecovery(IsolatedBcs):
         self.assertEqual(action[2:], [command, "--session", self.sid, "--retry", *args])
         replacement = self.uc(*action[2:], include_session=False, lose_receipt=vote)
         elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 60, "replacement Run was not confirmed within a minute of disconnect")
         self.assertTrue(replacement["submitted"])
         self.assertNotEqual(replacement["run_id"], run)
         for key in ("phase", "round", "stage", "kind"):
@@ -271,7 +280,8 @@ class UndercoverRecovery(IsolatedBcs):
         self.reply(result, "received")
         self.wait_delivery(f"run-result:{run}")
         self.assertEqual(self.connect_bot(self.tokens[player]), player)
-        self.reply(frame, "stale-player-output")
+        if frame is not None:
+            self.reply(frame, "stale-player-output")
         replay = self.uc("status", *args)
         self.assertEqual(replay["recovery"], "ignored")
         self.assertEqual(replay["replacement_run_id"], replacement["run_id"])
@@ -288,6 +298,114 @@ class UndercoverRecovery(IsolatedBcs):
                                          "WHERE artifact_text LIKE '%stale-player-output%'").fetchall())
         print(f"WS {node} to confirmed replacement {elapsed:.3f}s, retry_count=1", flush=True)
         return args
+
+    def check_final_node_failure(self, *, vote, settled):
+        original = self.uc("open-round")
+        if vote:
+            self.finish_stage(original["run_id"])
+            original = self.uc("open-vote")
+        run = original["run_id"]
+        before = self.runs()
+        final, command = self.final_node(run, vote)
+        settled_phase = "AWAIT_PK_SPEAK_START" if vote else "AWAIT_VOTE_START"
+        if settled:
+            self.assertEqual(self.status(run), "running")
+            self.assertEqual(self.uc(*command)["phase"], settled_phase)
+
+        self.reply(final, "final node failed", state="error")
+        self.story.wait("failed Run", lambda: self.status(run), lambda status: status == "failed")
+        if not settled:
+            # Replay the original inputs after BCS failed the Run, before the
+            # referee has processed the notification or marked it terminal.
+            self.uc(*command, error="STALE_ATTEMPT")
+        notice, args = self.notice(run, "failed", "node_failed", "tally" if vote else "collect")
+        self.assertIsNone(self.db.execute("SELECT 1 FROM bcs_message_deliveries WHERE source_message_id=?",
+                                          (f"state-machine-result:{run}",)).fetchone())
+        decision = self.uc("status", "--full", *args)
+        self.assertEqual(decision["eliminated"], [])
+        self.assertEqual(decision["retry_count"], 0)
+        if settled:
+            self.assertEqual((decision["phase"], decision["recovery"]), (settled_phase, "continue"))
+            expected = "open-round" if vote else "open-vote"
+            phase = "PK_SPEAK_RUNNING" if vote else "VOTE_RUNNING"
+        else:
+            self.assertEqual((decision["phase"], decision["recovery"]), (original["phase"], "retry"))
+            self.assertEqual(decision["current_run"]["run_id"], run)
+            expected = "open-vote" if vote else "open-round"
+            phase = original["phase"]
+        action = shlex.split(decision["next_action"])
+        self.assertEqual(action[:3], ["python3", "skills/undercover-game-referee/scripts/undercover.py", expected])
+        if settled:
+            self.assertEqual(self.uc("status", *args)["recovery"], "ignored")
+        successor = self.uc(*action[2:], include_session=False)
+        self.assertTrue(successor["submitted"])
+        self.assertEqual((successor["round"], successor["phase"]), (1, phase))
+        self.assertEqual((successor["attempt"], successor["retry_count"]), (1, 0) if settled else (2, 1))
+        self.reply(notice, "received")
+        self.wait_delivery(f"run-result:{run}")
+        replay = self.uc("status", *args)
+        self.assertEqual(replay["recovery"], "ignored")
+        self.assertEqual(replay["current_run"]["run_id"], successor["run_id"])
+        self.assertEqual(replay["retry_count"], successor["retry_count"])
+        self.assertFalse(self.uc(*action[2:], include_session=False)["submitted"])
+        self.assertEqual(self.runs(), before + [(successor["run_id"], self.gid, self.manager)])
+
+    def test_collect_failure_before_settlement(self):
+        self.check_final_node_failure(vote=False, settled=False)
+
+    def test_referee_reconnects_after_collect_disconnect(self):
+        # Outlive the scheduler's 10s startup grace before disconnecting the
+        # creator. Only a per-notification wait can protect this Send.
+        startup_grace_end = time.monotonic() + 10
+        run = self.uc("open-round")["run_id"]
+        self.final_node(run)
+        time.sleep(max(0, startup_grace_end - time.monotonic()))
+        started = time.monotonic()
+        self.sockets[self.manager].socket.shutdown(socket.SHUT_RDWR)
+        key = f"run-result:{run}"
+        progress, = self.story.wait("managed result handoff", lambda: self.db.execute(
+            "SELECT progress_json FROM bcs_collaboration_delivery_checkpoints "
+            "WHERE aggregate_id=? AND operation_kind='run_result' AND status='delivered'",
+            (run,)).fetchone(), bool)
+        handoff = json.loads(progress)
+        self.assertEqual(handoff["path"], "managed")
+
+        def sends():
+            return self.db.execute(
+                "SELECT delivery_id,status,attempt_no FROM bcs_message_deliveries WHERE source_message_id=?",
+                (key,)).fetchall()
+
+        # Reproduce the observed outage of about 7.4s including the time
+        # spent detecting the lost collect callback and handing off the Send.
+        time.sleep(max(0, started + 7.5 - time.monotonic()))
+        self.assertEqual(sends(), [(handoff["delivery_id"], "queued", 0)])
+        self.assertEqual(self.connect_bot(self.tokens[self.manager]), self.manager)
+        notice, args = self.notice(run, "failed", "node_failed", "collect")
+        decision = self.uc("status", *args)
+        self.assertEqual(decision["recovery"], "retry")
+        action = shlex.split(decision["next_action"])
+        self.assertEqual(action[2:], ["open-round", "--session", self.sid, "--retry", *args])
+        successor = self.uc(*action[2:], include_session=False)
+        elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 60)
+        self.assertTrue(successor["submitted"])
+        self.assertEqual((successor["round"], successor["attempt"], successor["retry_count"]), (1, 2, 1))
+        self.reply(notice, "received")
+        self.wait_delivery(key)
+        self.finish_stage(successor["run_id"], attempt=2)
+        self.assertEqual(sends(), [(handoff["delivery_id"], "completed", 1)])
+        self.assertEqual(self.runs(), [(run, self.gid, self.manager),
+                                       (successor["run_id"], self.gid, self.manager)])
+        print(f"WS referee disconnect to confirmed replacement {elapsed:.3f}s, retry_count=1", flush=True)
+
+    def test_tally_failure_before_settlement(self):
+        self.check_final_node_failure(vote=True, settled=False)
+
+    def test_collect_failure_after_settlement(self):
+        self.check_final_node_failure(vote=False, settled=True)
+
+    def test_tally_failure_after_settlement(self):
+        self.check_final_node_failure(vote=True, settled=True)
 
     def test_speech(self):
         original = self.uc("open-round")
@@ -349,6 +467,42 @@ class UndercoverRecovery(IsolatedBcs):
         self.wait_delivery("run-result:" + pk["run_id"])
         self.assertEqual(self.runs(), before)
 
+    def disconnect_next_speaker(self, run):
+        first = self.node(run, "speak_1")
+        node = f"speak_{self.bot_seats[1]}"
+        player, = self.db.execute(
+            "SELECT assignee_bot_id FROM bcs_state_machine_node_runs WHERE run_id=? AND node_id=?",
+            (run, node)).fetchone()
+        self.assertNotIn(player, (self.manager, first["params"]["session_context"]["recipient"]))
+        started = time.monotonic()
+        self.sockets[player].socket.shutdown(socket.SHUT_RDWR)
+        time.sleep(0.5)
+        self.reply(first, "常在身边1")
+        if self.human == 2:
+            self.human_input(run, "speak_2", "常在身边2")
+        self.story.wait("offline speaker pending", lambda: self.db.execute(
+            "SELECT n.status,n.node_timeout_ms,c.status FROM bcs_state_machine_node_runs n "
+            "JOIN bcs_collaboration_delivery_checkpoints c ON c.aggregate_id=n.run_id "
+            "AND c.node_id=n.node_id AND c.aggregate_attempt=n.attempt "
+            "WHERE n.run_id=? AND n.node_id=? AND c.operation_kind='bot_dispatch'",
+            (run, node)).fetchone(), lambda row: row == ("running", 420000, "pending"))
+        print(f"WS {node} pending {time.monotonic() - started:.3f}s after disconnect", flush=True)
+        return node, player, started
+
+    def test_next_speaker_stays_offline_until_replacement(self):
+        original = self.uc("open-round")
+        node, player, started = self.disconnect_next_speaker(original["run_id"])
+        self.recover_disconnected(original, node, player, started)
+
+    def test_next_speaker_reconnects_while_pending(self):
+        run = self.uc("open-round")["run_id"]
+        _, player, _ = self.disconnect_next_speaker(run)
+        time.sleep(3)
+        self.assertEqual(self.connect_bot(self.tokens[player]), player)
+        self.finish_stage(run, done_through=self.bot_seats[1] - 1)
+        self.assertEqual(self.runs(), [(run, self.gid, self.manager)])
+        self.assertFalse(self.db.execute("SELECT 1 FROM bcs_messages WHERE message_type='run_result'").fetchall())
+
     def test_grace_and_undispatched_player(self):
         result = self.uc("open-round")
         run = result["run_id"]
@@ -367,9 +521,26 @@ class UndercoverRecovery(IsolatedBcs):
         self.assertEqual(self.status(run), "running", self.db.execute(
             "SELECT node_id,status,runtime_phase FROM bcs_state_machine_node_runs WHERE run_id=?",
             (run,)).fetchall())
-        self.finish_stage(run, first_done=True)
+        self.finish_stage(run, done_through=1)
         self.assertEqual(self.uc("status")["phase"], "AWAIT_VOTE_START")
+        # No failure checkpoint exists for a completed Run.
+        stale = self.uc("status", "--sender", "bcs_state_machine", "--recipient", self.manager, "--run-id", run)
+        self.assertEqual(stale["recovery"], "ignored")
         self.assertFalse(self.db.execute("SELECT 1 FROM bcs_messages WHERE message_type='run_result'").fetchall())
+
+    def check_private_context(self, *, rebind):
+        run = self.uc("open-round")["run_id"]
+        player = self.node(run, "speak_1")["params"]["session_context"]["recipient"]
+        other = next(bot for bot in self.sockets if bot not in (self.manager, player))
+        self.queue_private_result(self.gid, other, run,
+                                  lambda: self.sockets[player].socket.shutdown(socket.SHUT_RDWR), rebind)
+        notice = self.receive(self.manager)
+        params = notice["params"]
+        self.assertEqual(params["session_context"]["message"], self.check_private_body(params, run))
+        self.reply(notice, "received")
+        ordinary = self.receive(self.manager)
+        self.check_ordinary_body(ordinary["params"])
+        self.reply(ordinary, "done")
 
 
 if __name__ == "__main__":

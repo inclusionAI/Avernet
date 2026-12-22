@@ -10,7 +10,7 @@ from typing import Any
 
 from uc_state import (
     BOT_NODE_TIMEOUT_MS, CONTENDED_NODE_TIMEOUT_MS, HUMAN_NODE_TIMEOUT_MS, NODE_MAX_ATTEMPTS,
-    SPEECH_MAX_CHARS, VOTE_MAX_CHARS, actor_id_for, alive_seats, current_stage, is_pk, label_of,
+    SPEECH_MAX_CHARS, VOTE_MAX_CHARS, WS_WORKER_WAIT_MS, actor_id_for, alive_seats, current_stage, is_pk, label_of,
     seat_of, speech_seats, submission_scope, work_dir,
 )
 from uc_rules import (
@@ -253,6 +253,7 @@ def render_speak_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         "  state_machine:\n"
         "    version: 1\n"
         "    graph_mode: acyclic\n"
+        f"    extensions: {{bcs_ws_worker_wait_ms: {WS_WORKER_WAIT_MS}}}\n"
         "    defaults:\n"
         f"      node_timeout_ms: {BOT_NODE_TIMEOUT_MS}\n"
         f"      max_attempts: {NODE_MAX_ATTEMPTS}\n"
@@ -399,6 +400,7 @@ def render_vote_yaml(state: dict[str, Any]) -> tuple[str, list[str]]:
         "  state_machine:\n"
         "    version: 1\n"
         "    graph_mode: acyclic\n"
+        f"    extensions: {{bcs_ws_worker_wait_ms: {WS_WORKER_WAIT_MS}}}\n"
         "    defaults:\n"
         f"      node_timeout_ms: {BOT_NODE_TIMEOUT_MS}\n"
         f"      max_attempts: {NODE_MAX_ATTEMPTS}\n"
