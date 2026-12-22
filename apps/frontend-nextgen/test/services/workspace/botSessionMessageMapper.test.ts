@@ -19,6 +19,14 @@ describe('mapBotSessionMessages', () => {
     ]);
     expect(out[0].role).toBe('system');
   });
+  // wire-bot-message-feedback 锚定：ChatMessage.id 必须原样等于后端 message_id，
+  // 点赞/点踩提交以该 id 作为 URL 路径参数（后端唯一键 message_id+user_id+env 的组成部分）。
+  // 若映射层未来引入前缀/换形，反馈会挂错消息，此测试即为回归闸门。
+  it('ChatMessage.id 原样保留后端 message_id（反馈路径参数锚定）', () => {
+    const out = mapBotSessionMessages(items);
+    expect(out.map((message) => message.id)).toEqual(['m1', 'm2']);
+    expect(out.every((message, index) => message.id === items[index === 0 ? 1 : 0].message_id)).toBe(true);
+  });
   it('tool_use 与同 call_id 的 tool_result 合并为历史工具卡片', () => {
     const out = mapBotSessionMessages([
       { message_id: 'u1', session_id: 's', role: 'user', content: 'hi', gmt_create: '2026-08-14T09:00:00+00:00' },

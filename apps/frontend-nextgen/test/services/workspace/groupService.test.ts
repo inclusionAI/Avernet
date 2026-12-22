@@ -914,4 +914,37 @@ describe('human_mention_notify_mode（@Human 通知来源）', () => {
     expect(res.ok).toBe(false);
     expect((res as { error: { code: string } }).error.code).toBe('GROUP_CONFLICT');
   });
+
+  it('PATCH 409 non_public_participant（公开群开关被成员 Bot 未公开拒绝）映射可操作提示而非刷新误导', async () => {
+    // 通道 B BackendRequestError.data = 信封体:{ code:40900, data:{ error_code:'non_public_participant' } }
+    // (apps/bcs v1_group_service::update 业务约束:All Bot participants must be public ...)。
+    gc.updateGroup.mockRejectedValue({
+      status: 409,
+      data: {
+        code: 40900,
+        message: 'All Bot participants must be public before Group visibility is public',
+        data: { error_code: 'non_public_participant' },
+      },
+    });
+
+    const res = await groupService.updateGroup('g9', { visibility: 'public' });
+
+    expect(res.ok).toBe(false);
+    expect((res as { error: { code: string } }).error.code).toBe('GROUP_PARTICIPANT_NOT_PUBLIC');
+    expect((res as { error: { friendlyMessage: string } }).error.friendlyMessage).toMatch(
+      /未公开的 Bot 成员/,
+    );
+  });
+
+  it('PATCH 409 其他 error_code 不误吃 non_public_participant 分支（UNKNOWN 照旧走通用冲突）', async () => {
+    gc.updateGroup.mockRejectedValue({
+      status: 409,
+      data: { code: 40900, data: { error_code: 'some_other_constraint' } },
+    });
+
+    const res = await groupService.updateGroup('g9', { visibility: 'public' });
+
+    expect(res.ok).toBe(false);
+    expect((res as { error: { code: string } }).error.code).toBe('GROUP_CONFLICT');
+  });
 });

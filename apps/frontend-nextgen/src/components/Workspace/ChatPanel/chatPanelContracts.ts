@@ -9,8 +9,23 @@ import type { ChatBridge, ChatMessage, PanelAction, PanelHandle } from '@tc-chat
 import type { CommandConfig, FileChipConfig, SenderRef, SubmitContext } from '@tc-chat/ui/es/Sender';
 import type { ReactNode, RefObject } from 'react';
 
+/** 会话级反馈定位参数：提交点赞/点踩时随消息一起上报后端。 */
+export interface ChatMessageFeedbackContext {
+  /** 消息所属会话 key（sessionId） */
+  sessionKey?: string;
+  /** Bot 真实 ID（非复合 botId 的 head，见 botSessionService.splitBotId） */
+  botId?: string;
+  /** Bot 归属人（与 botId 组成后端唯一 `${botId}:${ownerId}` 复合键） */
+  ownerId?: string;
+}
+
 export interface ChatPanelProps {
   target: ConversationTarget | null;
+  /**
+   * Bot 单聊消息反馈上下文（点赞/点踩，wire-bot-message-feedback）。
+   * 仅普通 Bot 单聊会话由页面装配传入；客服/演示/群聊缺省不渲染反馈按钮。
+   */
+  feedbackContext?: ChatMessageFeedbackContext | null;
   /** 当前查看身份，用于在消息区展示真实发送者名称，避免使用有歧义的「你」。 */
   viewer?: IdentityView | null;
   /** 当前认证 human，用于按 message senderId 决定用户消息名称。 */

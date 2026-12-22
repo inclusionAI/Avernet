@@ -1249,7 +1249,7 @@ literals the routes actually publish:
 
 <!-- reserved-component-names -->
 ```text
-aicoding  all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  copy  collaborations  connection  engine  identity
+aicoding  all  approvals  authorized  authorized-apps  catalog  ceiling  check-name  classifications  copy  collaborations  connection  engine  identity
 loadtest  local  logs  market  metadata  mcp  models  resources  routines  service-envs  sessions  skills  spaces
 source-credentials  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
@@ -1260,10 +1260,10 @@ Eight of those thirty — `approvals`, `connection`, `engine`, `identity`,
 retiring addresses**. Bot-first addressing moved every bot-scoped component out
 of that segment. The tenant-level Skill Workbench status route now keeps
 `skills` current at this level, so once the deprecated addresses are removed the
-list is the twenty-two that remain:
+list is the twenty-three that remain:
 
 ```text
-aicoding  all  authorized  authorized-apps  catalog  ceiling  check-name  collaborations  loadtest  local  logs  market  metadata  mcp  skills
+aicoding  all  authorized  authorized-apps  catalog  ceiling  check-name  classifications  collaborations  loadtest  local  logs  market  metadata  mcp  skills
 source-credentials  spaces  with-manifest  work-order-notifications  work-orders
 template-queries  template-config-for-others  restart-for-others  status-for-others
 ```
