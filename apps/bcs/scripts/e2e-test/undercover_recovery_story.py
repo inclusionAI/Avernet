@@ -75,7 +75,8 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
             # Only the POST changes identity or loses its acknowledgment.
             if reject_launch:
                 player = next(bot for bot in self.tokens if bot != self.manager)
-                env.update(POST_BOT=player, POST_TOKEN=self.tokens[player])
+                env["POST_BOT"] = player
+                env["POST_TOKEN"] = self.tokens[player]
             wrapper = self.work / "bcs-cli"
             wrapper.write_text(
                 '#!/bin/sh\ncase " $* " in\n'
