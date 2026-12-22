@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase, runMigrations } from '@avernet/clawweb-shared/server/db';
 import { mysqlDialect } from '@avernet/clawweb-shared/server/db/dialect';
+import { BotWorkflowPermissionRepository } from '@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository';
 import { WorkflowLaunchError, type LaunchInput, type LaunchReceipt, type WorkflowLaunchHost } from '../../contracts/workflow-launch.js';
 import { WorkflowLaunchService } from '../workflow-launch.js';
 import { resolveWorkflowLaunchCommit } from '../workflow-launch-commit.js';
@@ -388,6 +389,28 @@ describe('default workflow YAML policy', () => {
   });
 });
 
+it('routes a disabled historical binding to trusted receipt recovery without authorizing a new launch', async () => {
+  vi.stubEnv('SERVER_ENV', 'prod');
+  try {
+    const repo = new BotWorkflowPermissionRepository(db);
+    const policy = () => repo.checkExecutePermission(identity.botId, identity.ownerId, input.workflowId, true);
+    expect(await policy()).toEqual({ allowed: true, hasRecords: true, launchPolicy: 'managed' });
+    const request = await prepared();
+    const accepted = await service.admit(host, request);
+    await grantUpdate('binding_enabled = 0');
+    expect(await policy()).toEqual({ allowed: false, hasRecords: true, launchPolicy: 'managed' });
+    const replay = { ...accepted, created: false };
+    expect(await service.prepare(host, input)).toEqual(replay);
+    expect(await service.admit(host, request)).toEqual(replay);
+    await expect(service.prepare({ ...host, authorizeReceipt: async () => false }, input)).rejects.toMatchObject({ status: 403 });
+    await expect(service.prepare(host, { ...input, launchKey: 'new-launch' })).rejects.toMatchObject({ status: 409 });
+    await expect(service.admit(host, { ...request, launchKey: 'new-launch' })).rejects.toMatchObject({ status: 409 });
+    await mirror(replay);
+    expect(await service.bind(host, { ...input, admissionId: replay.admissionId, flowId })).toEqual({ ...replay, flowId });
+    expect(await stored()).toHaveLength(1);
+  } finally { vi.unstubAllEnvs(); }
+});
+
 describe('explicitly disabled follow', () => {
   // Frozen v1 hashes for the original launch key and a disabled follow of deploy #5.
   // The same candidate must fail without a receipt and replay with one.
@@ -514,6 +537,32 @@ describe('durable follow admissions', () => {
       FROM bot_workflow_permissions WHERE env = 'prod'`)).toEqual([
       { binding_enabled: null, version_mode: null, binding_revision: null, primary_release_id: null }]);
     expect(await stored()).toHaveLength(1);
+  });
+
+  it('preserves an older all-NULL admission when its grant is migrated to explicit follow before DB routing', async () => {
+    vi.stubEnv('SERVER_ENV', 'prod');
+    try {
+      await db.exec('UPDATE workflow_deploy_history SET is_active = (deploy_number = 5)');
+      const policy = () => new BotWorkflowPermissionRepository(db).checkExecutePermission(identity.botId, identity.ownerId, input.workflowId, true);
+      expect(await policy()).toEqual({ allowed: true, hasRecords: true, launchPolicy: 'legacy' });
+      // An older opted-in host could admit an all-NULL policy despite its
+      // future DB-routing classification. Migration must preserve its journal.
+      const request = await prepared();
+      const winner = await service.admit(host, request);
+      expect(winner).toMatchObject({ created: true, bindingRevision: 'unconfigured', releaseId });
+      expect(await policy()).toEqual({ allowed: true, hasRecords: true, launchPolicy: 'legacy' });
+      const original = await stored();
+      await grantUpdate("binding_enabled = 1, version_mode = 'follow', binding_revision = 1");
+      expect(await policy()).toEqual({ allowed: true, hasRecords: true, launchPolicy: 'managed' });
+      const replay = { ...winner, created: false };
+      expect(await service.prepare(host, input)).toEqual(replay);
+      expect(await service.admit(host, request)).toEqual(replay);
+      expect(await service.prepare(host, { ...input, launchKey: 'fresh' })).toMatchObject({ kind: 'candidate', bindingRevision: '1' });
+      expect(await stored()).toEqual(original);
+      await mirror(winner);
+      expect(await service.bind(host, { ...input, admissionId: winner.admissionId, flowId })).toEqual({ ...replay, flowId });
+      expect(await stored()).toHaveLength(1);
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('attests the original deploy behind a rollback, admits once and binds the frozen receipt after a switch to lock', async () => {

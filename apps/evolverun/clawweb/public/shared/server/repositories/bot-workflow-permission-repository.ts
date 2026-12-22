@@ -483,8 +483,8 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     );
   }
 
-  async checkExecutePermission(botId: string, botOwnerId: string, workflowId: string): Promise<BotExecuteDecision> {
-    return checkBotWorkflowExecutePermission(this.db, botId, botOwnerId, workflowId, this.bindingTargets);
+  async checkExecutePermission(botId: string, botOwnerId: string, workflowId: string, includeLaunchPolicy = false): Promise<BotExecuteDecision> {
+    return checkBotWorkflowExecutePermission(this.db, botId, botOwnerId, workflowId, this.bindingTargets, includeLaunchPolicy);
   }
 
   async checkPermission(
