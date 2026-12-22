@@ -627,9 +627,21 @@ runtime stores no longer read or write those fields. This retirement adds no
 schema migration. Stop old binaries to prevent legacy scanners and callbacks
 from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-policies/spec.md`.
 
-This retirement is a breaking Rust Service API change: bcs-service-api is version
-1.0.0. Group/Session consumers and implementations must rebuild together; Plugin
-API versions and State Machine contracts are unchanged.
+The retirement shipped as bcs-service-api 1.0.0. Group/Session consumers and
+implementations had to rebuild together. That change retained the Plugin API
+versions and State Machine contracts.
+
+## Rust Service API 2.0.0 compatibility
+
+State Machine failure reporting requires a `guard` on
+`FailStateMachineNodeAttempt` and a `human_timeout` fact on
+`StateMachineNodeAttemptFailure`. Update struct literals and exhaustive
+matches for `TerminateRun`, `ConnectionNotSent`, `DeliveryUnknown` and
+`CapacityDeferred`. Rebuild the runtime, repositories, MessageFlow, adapters,
+bootstrap and test doubles together. The private result, creator reads and
+disconnect notification are each at their first contract revision (v1).
+The Rust major version does not change the HTTP or WS protocol versions,
+Plugin APIs or database schema.
 
 ## State Machine dispatch connection loss (v1 Service API)
 
