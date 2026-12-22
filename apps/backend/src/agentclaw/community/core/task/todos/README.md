@@ -79,6 +79,26 @@ that Stage, a nonempty instruction is prepended to the readable task description
 Completion reporting, acceptance verification and the prerequisite-skill message
 do not consume it.
 
+An approval-required BotTeam node may additionally configure one
+`review_notify_bot_id`. The Bot must be live in the same Space, is validated when the
+immutable revision is created, and the ID/pair participates in the template definition.
+This is notification configuration only: it is not an executor candidate, changes no
+Todo permission model, and historical revisions without the field remain unchanged. The
+dedicated `TodoBotTeamReviewNotifyScheduler` scans active manual Product Todos under its
+own distributed lease, not the state-synchronizer lease. When a pinned revision node
+requires approval and its matching Protocol Stage reaches the true manual-review wait
+(`RUN_FINISHED`), the scheduler sends one `bot_team_review_required` event through
+OpenApiBotPort to the configured Bot. The event carries the Todo title, description,
+source binding URL, team/revision identity, current stage and artifacts, and a bounded
+review deep link. Delivery state is persisted in
+`ac_todo_bot_team_review_notification`, keyed by the deterministic
+`todo_id / stage_rollout_id / review_bot_id` target; a `sent` row blocks a new send,
+while `failed` rows are claimed again by later ticks. The same identity remains the
+transport `message_id` for remote-side idempotency. A missing configured Bot or
+transport failure is isolated and retried without changing the Todo or Protocol
+state. If OpenApiBotPort is not available, the scheduler resolves to a fail-closed
+no-op instead of inventing delivery.
+
 `TodoProductCreationServiceProtocol` and `TodoProductCreationService` provide the
 shared Bot/BotTeam creation and runtime start seam. A BotTeam Todo pins the selected
 published revision, expands its stages, and stores the responsible Human as the
@@ -297,12 +317,18 @@ The Interactions endpoint is actor/content-centric and richer: it includes the H
 The Artifacts endpoint remains the runtime-owned inventory and content source. Legacy Context Todos read their separately persisted rows. Product Collet Todos flatten the focused latest rollout returned by `ProductProfileServiceProtocol.query_collet_rollout(collet_id, all_rollout=False)` by default; `include_history=true` flattens every rollout instead. Public rows carry `stage_code` so clients group latest artifacts by stage without inferring ownership from execution IDs. The content route dispatches to the runtime that owns the Todo: Context Todos read their persisted Todo artifact row, while Product Collet Todos validate stage membership against all historical rollouts before delegating to the stage-only Object-file Protocol. Product file rows use their uploaded `artifact_id` when the Protocol reports it; file bytes still go through the same content route rather than being flattened into list payloads.
 
 The `/api/v1/collaboration/tasks/todos` list read and
-`/api/v1/collaboration/tasks/todos/{todo_id}` detail read are also callable by
-an Agent without a browser Cookie. They require the gateway-signed
-`X-Avernet-Principal` header naming the same end user as the `user_id` request
-field. They are not anonymous: signature, user identity, Todo ownership, and
-Space-membership checks still use the reused public read handlers. Other
-`/api/v1` Todo mirrors keep the browser-login requirement.
+`/api/v1/collaboration/tasks/todos/{todo_id}` detail read support two access
+paths. The existing signed-user path remains available and continues to
+require the gateway-signed `X-Avernet-Principal` header naming the same end
+user as the `user_id` request field. A Bot/Agent may instead use
+`viewer_author_type=BOT` and `viewer_author_id=<bot_id>` without a browser
+Cookie, JWT, or Gateway signing key. This BOT path is not anonymous: the Bot
+must exist uniquely and have a valid owner, and that owner must be a member of
+the addressed Space. The Bot itself does not need to belong to that Space.
+Todo ownership and Space checks remain enforced. Other `/api/v1` Todo routes,
+including writes and execution-credential reads, keep their existing
+authentication requirements; `/openapi/v1` Human reads retain their verified
+principal and named-user checks.
 
 The `/api/v1/collaboration/tasks/todos/{todo_id}/artifacts` inventory read and
 its `/{artifact_id}/content` file read support the active Agent execution
@@ -320,7 +346,13 @@ import mode, bounded source metadata, and source URL. It requires no browser
 Cookie, Gateway principal, or `user_id`, but it is not anonymous: both
 `todo_execution_id` and `X-Todo-Execution-Token` are mandatory, and the
 execution must belong to the Todo in the URL. A manually created Todo returns
-`source_type="manual"` with no import mode or source URL.
+`source_type="manual"` with no import mode or source URL. The route also
+supports the BOT viewer mode used by the detail read: with
+`viewer_author_type=BOT` and `viewer_author_id=<bot_id>`, it resolves the
+unique live Bot's owner, requires that owner to be a member of the Todo Space,
+and reads the source through the resulting actor. A request with neither an
+execution credential nor a BOT viewer pair is rejected as invalid input;
+the browser `user_id` path is not a source access mode.
 
 An interaction may persist `reply_to_event_id` and structured `mentions` in the
 same `user_interaction.posted` event payload. The reply ID must identify a

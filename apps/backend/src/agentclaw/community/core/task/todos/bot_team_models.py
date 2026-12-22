@@ -71,6 +71,8 @@ class BotTeamNode:
         BotTeamGateFailureAction.HUMAN_INTERVENTION
     )
     stage_instruction: str = ""
+    # Empty means no extra Bot notification; this is a single Space Bot identity.
+    review_notify_bot_id: str | None = None
 
 
 @dataclass(frozen=True)

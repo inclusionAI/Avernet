@@ -130,6 +130,21 @@ class TodoTemplateDefinitionValidator:
             raise TodoTemplateValidationError(
                 "stage stage_instruction must not exceed 4000 characters"
             )
+        review_notify_bot_id = stage.review_notify_bot_id
+        if review_notify_bot_id is not None:
+            if stage.stage_kind is not TodoStageKind.BOT:
+                raise TodoTemplateValidationError(
+                    "only Bot stages may configure review_notify_bot_id"
+                )
+            if (
+                not isinstance(review_notify_bot_id, str)
+                or not review_notify_bot_id.strip()
+                or len(review_notify_bot_id) > 256
+            ):
+                raise TodoTemplateValidationError(
+                    "stage review_notify_bot_id must be non-empty text "
+                    "within 256 characters"
+                )
 
         candidates = stage.executor_candidates
         if candidates:

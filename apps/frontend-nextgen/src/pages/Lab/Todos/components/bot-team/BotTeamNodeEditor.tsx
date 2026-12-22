@@ -70,6 +70,54 @@ function BotMultiSelect({
   );
 }
 
+const REVIEW_NOTIFY_NONE = '__review_notify_none__';
+
+function ReviewNotifyBotSelect({
+  node,
+  bots,
+  editable,
+  onUpdate,
+}: {
+  node: BotTeamNode;
+  bots: TodoBotOption[];
+  editable: boolean;
+  onUpdate: (update: Partial<BotTeamNode>) => void;
+}) {
+  const selectedBotId = node.reviewNotifyBotId?.trim() || '';
+  const options = selectedBotId && !bots.some((bot) => bot.botId === selectedBotId)
+    ? [...bots, { botId: selectedBotId, botName: selectedBotId }]
+    : bots;
+  return (
+    <div className="space-y-1.5 text-xs font-medium text-foreground">
+      <span className="block">审核通知 Bot</span>
+      <Select
+        value={selectedBotId || REVIEW_NOTIFY_NONE}
+        disabled={!editable}
+        onValueChange={(value) =>
+          onUpdate({
+            reviewNotifyBotId: value === REVIEW_NOTIFY_NONE ? '' : value,
+          })
+        }
+      >
+        <SelectTrigger aria-label="审核通知 Bot">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={REVIEW_NOTIFY_NONE}>不通知</SelectItem>
+          {options.map((bot) => (
+            <SelectItem key={bot.botId} value={bot.botId}>
+              {bot.botName}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <span className="block text-[11px] font-normal text-muted-foreground">
+        进入审核时通知当前空间内的这个 Bot；选择不通知则不发送额外消息。
+      </span>
+    </div>
+  );
+}
+
 export function BotTeamNodeEditor({
   node,
   nodeIndex,
@@ -126,11 +174,24 @@ export function BotTeamNodeEditor({
                   size="sm"
                   checked={node.approvalRequired}
                   disabled={!editable}
-                  onCheckedChange={(approvalRequired) => onUpdate({ approvalRequired })}
+                  onCheckedChange={(approvalRequired) =>
+                    onUpdate({
+                      approvalRequired,
+                      ...(approvalRequired ? {} : { reviewNotifyBotId: '' }),
+                    })
+                  }
                 />
                 <span>{node.approvalRequired ? '需人工审批' : '无需审批'}</span>
               </div>
             </div>
+            {node.approvalRequired ? (
+              <ReviewNotifyBotSelect
+                node={node}
+                bots={bots}
+                editable={editable}
+                onUpdate={onUpdate}
+              />
+            ) : null}
           </div>
           <label className="block space-y-1.5 border-t border-divider pt-4 text-xs font-medium text-foreground">
             <span>完成门禁</span>
