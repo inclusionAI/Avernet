@@ -1,5 +1,8 @@
 use std::sync::Arc;
 
+#[path = "support/provider_history.rs"]
+mod provider_history;
+
 use bcs_message_flow::a2a_chat::ChatRunStore;
 use bcs_message_flow::{
     A2aChat, BcsGroupFusion, BcsGroupMessageHistory, BcsMessageFlow, MemoryBotRunContextStore,

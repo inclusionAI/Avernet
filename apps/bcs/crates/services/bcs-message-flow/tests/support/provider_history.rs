@@ -7,7 +7,7 @@ use bcs_service_api::{
 };
 use serde_json::{Value, json};
 
-#[path = "../../../test-support/message_flow_contract_support.rs"]
+#[path = "../../../../test-support/message_flow_contract_support.rs"]
 mod support;
 
 const PRIVATE: &str = "[from:BCS State Machine][State Machine Run Result]\n{\"run_id\":\"hidden\"}";
