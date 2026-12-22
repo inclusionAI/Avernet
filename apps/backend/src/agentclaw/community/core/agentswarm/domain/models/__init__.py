@@ -18,7 +18,7 @@ from agentclaw.community.core.agentswarm.domain.models.ids import (
 )
 from agentclaw.community.core.agentswarm.domain.models.enums import (
     AgentKind, AgentStatus, BotState, DecisionKind, FinishReason, GuardKind,
-    INVALID_DECISION_KIND,
+    INVALID_DECISION_KIND, PARKED_ATTEMPT_RESULT_STATUS,
     LlmCallKind, MessageRole, ProviderKind, RunOptions, RunStatus, StreamEventKind, DispatchStatus,
     TerminationReason, WaitMode, WorkerOutcomeKind,
     WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
@@ -53,6 +53,7 @@ __all__ = [
     "StructuredOutput", "FinalAnswer", "MessageContent", "GuardDetails",
     "RunStatus", "AgentStatus", "AgentKind", "BotState", "MessageRole",
     "GuardKind", "TerminationReason", "DecisionKind", "WaitMode",
+    "PARKED_ATTEMPT_RESULT_STATUS",
     "LlmCallKind", "WorkerOutcomeKind", "DispatchStatus", "FinishReason",
     "StreamEventKind",
     "TokenUsage", "AcceptanceGap", "TaskEnvelope", "SubagentResult",

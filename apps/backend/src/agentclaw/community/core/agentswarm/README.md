@@ -301,10 +301,18 @@ multi-pod deployments).
   for runs past their wall-clock deadline. Every sweep action emits
   `guard_event(kind=stuck, details="orphan")`. Multi-pod sweeps converge:
   re-enqueue is guarded by `uk_job_run`, terminal writes are
-  `claim_epoch`-fenced (D28). The same sweep then destroys personas of
-  terminal runs whose attempt ledger still holds a non-DESTROYED row, found
-  by one ledger query (`list_runs_with_undestroyed_bindings`, keyset-paged)
-  rather than a probe per terminal run. Each worker hosts the loop, so a
+  `claim_epoch`-fenced (D28). The same sweep destroys personas in two
+  passes, each one keyset-paged ledger query rather than a probe per run.
+  First, terminal runs whose attempt ledger still holds a non-DESTROYED row
+  (`list_runs_with_undestroyed_bindings`). Second, RUNNING runs still holding
+  a *settled* attempt — a recorded result that is not the parked wait-state
+  (`list_runs_with_settled_undestroyed_bindings`): a persona lives one attempt
+  (D-J) and is spent the moment that attempt ends, so the in-run pass reclaims
+  one whose own `teardown` lost (a failed platform delete, or a pod gone
+  between the result journal and the `finally`) instead of holding its bot,
+  device and quota until the run ends. That pass returns nothing in the steady
+  state, and it never touches an in-flight attempt (no result yet) or a parked
+  one (its authorization window is the wait). Each worker hosts the loop, so a
   sweep takes the `agentswarm:reaper:{env}` cache lock first: a busy lock
   skips the tick, and a cache outage sweeps unlocked, as every step is
   idempotent. Disable with `maintenance.enabled=false`.

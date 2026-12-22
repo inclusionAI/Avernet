@@ -89,6 +89,13 @@ class DecisionKind(StrEnum):
 INVALID_DECISION_KIND = "invalid_decision"
 
 
+# Ledger spelling of the parked wait-state's diagnostic write. Unlike every
+# other recorded attempt result, it does NOT settle the attempt: the persona
+# is still needed, because its authorization window IS the wait. Reconcilers
+# that destroy "finished" attempts must therefore read this one as live.
+PARKED_ATTEMPT_RESULT_STATUS = "PARKED_AWAITING_AUTHORIZATION"
+
+
 class WaitMode(StrEnum):
     ALL = "all"
     ANY = "any"
