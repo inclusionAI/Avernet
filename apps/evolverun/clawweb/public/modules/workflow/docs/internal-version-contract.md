@@ -292,9 +292,9 @@ does not change timeout/epoch implementations or deployment requirements; the
 existing [terminal admission and release gate](../../../../docs/workflow-timeout-write-policy.md)
 remain authoritative.
 
-## Bot workflow launch v1 (opt-in)
+## Bot workflow launch v1 (historical journal protocol, opt-in)
 
-The new POST routes under `/api/internal/workflow-launch` are independent of the
+The historical POST routes under `/api/internal/workflow-launch` are independent of the
 existing permissions, deployment and Run APIs. They always require an engine
 signature, including on a dev loopback socket. `resolveWorkflowLaunchHost` must
 supply an independently authenticated tenant, environment, Bot and owner; never
@@ -360,3 +360,158 @@ host without either capability may continue to use single-version grants if
 the rollout table is positively absent. A present rollout requires evidence,
 even after cutover. Stop new admissions before rollback and preserve receipt
 routing, previous Packs and checkpoints. See [commit evidence](workflow-launch-commit.md).
+
+
+## Bot bound Run launch (zero rollout/admission tables, opt-in)
+
+`POST /api/internal/workflow-launch/resolve` accepts exactly the same `LaunchInput`
+(`workflowId`, `launchKey`, `requestHash`) as `prepare`. It returns only the existing
+flat `LaunchCandidate` shape (`kind: "candidate"`, `candidateHash`,
+`bindingRevision`, `release`); it never returns `follow`, a receipt or a Run.
+The read grants no execution right. Use the exact returned immutable deployment
+and commit to load and verify the Pack before registration.
+
+The existing `resolveWorkflowLaunchHost(request)` resolver is also used for the
+registration request. Its optional port is:
+
+```ts
+authorizeBoundRun?(tx: IDatabase, workflowId: string): Promise<{
+  permissionId: string;
+  generation: string;
+  side: 'primary' | 'previous';
+  process?: LaunchProcess;
+} | null>;
+```
+
+This is a **host authority contract**, not a BaaS adapter implemented by public
+ClawWeb. The host must establish authoritative, tenant-scoped serving-process,
+publication and revocation eligibility under the supplied transaction fence.
+Return `null` for a denied, retired or stopped process; never return `primary`
+merely because `previous_release_id` was cleared. If supplied, `process` must
+be online/admitted and match the returned generation. The host also provides
+`resolveCommit` as above and a positive `canFollowPublished(tx)` for configured
+follow. The existing historical methods remain in the host type for compatibility;
+this path calls neither `authorizeReceipt` nor `authorizeNew`.
+
+Public ClawWeb locks and rechecks the exact executable `bot_workflow_permissions`
+row by ID, checks Bot, owner, environment and workflow equality, policy and
+revision, and selects the indicated primary or previous immutable release. A
+previous side requires a distinct valid previous release on a locked grant.
+A confirmed enabled follow (or untouched all-NULL policy) selects the single
+active published deployment, following rollback to its original release. Explicit
+disablement, absent grants, invalid bindings, unknown side, missing commit evidence
+and unavailable authority never imply follow. The candidate fingerprint commits
+to the intent, grant, revision, generation, side, both release IDs, immutable
+publication bytes and commit, and process/activation evidence where applicable.
+It is intentionally distinct from a historical admission candidate.
+
+To register, reuse `POST /api/internal/runs` with the existing pending Run body
+and **one optional top-level** extension:
+
+```json
+{
+  "workflowLaunch": {
+    "workflowId": "invoice",
+    "launchKey": "native-invocation-id",
+    "requestHash": "<64 lowercase hex>",
+    "candidateHash": "<64 lowercase hex>",
+    "packDigest": "sha256:<64 lowercase hex>",
+    "workflowDigest": "sha256:<64 lowercase hex>"
+  }
+}
+```
+
+Do not combine this with `workflowAdmission`, a repair/trial registration,
+ordinary request-association. For `parent_relation`, the existing parent authority,
+link and dispatch-claim checks also run in the same transaction. The Run must be `pending`,
+with `runRegistration: "pending"` in `state_json`. Its workflow/version/deploy
+columns, deploy-history pin (release ID, workflow/Pack identity, tag, commit,
+version/deploy number and both digests) and executable snapshot identity and
+canonical digest must match the request and the fresh selection. The server also
+compares the top-level node IDs, order, dependencies (absent means empty), and
+executor kinds with the selected deployment, not merely the submitted digest.
+`projectWorkflowSnapshot` deliberately preserves the raw authoring JSON; ClawMind
+normalizes execution defaults (including trigger rules, retry and output
+contracts), migrates historical aliases, and handles historical releases that
+omit editor metadata and YAML version. A full raw projection digest comparison
+would deny valid engine checkpoints. The signed, verified engine must therefore
+perform the complete normalized release/Pack comparison and verify archive commit,
+manifest and file digest; public ClawWeb does not reproduce that engine normalizer
+or fetch the Pack. The structural graph check is defense in depth, not proof of
+all executor parameters or nested semantics.
+
+The Run gate requires an engine signature even on loopback and independently
+resolves the host. The host fence, locking grant/release reads, candidate
+revalidation, launch-key and Run ID lookup, Run insert, snapshot association and ready-index
+sync share one DB transaction. The Run's origin Bot label, if supplied, must
+match the authenticated host scope; otherwise the server fills it. Registration
+preserves the `workflowLaunch` envelope in the existing `state_json`; if the
+engine already supplied the same envelope in that state, its original bytes are
+retained. The engine must carry the envelope through subsequent state checkpoints; normal
+mirror and retry checkpoint writes reject changing/removing it. Bound Runs cannot
+be reassigned to another origin Bot. Reusing the same native
+`flow_id` and matching evidence returns the existing Run with HTTP 200, never a
+new dispatch right. A new successful insert returns HTTP 201. Both successful
+responses have the normal `{success:true,data:{...run,workflowLaunch}}` shape,
+with the exact six-field envelope echoed at `data.workflowLaunch` and the
+validated `data.parent_relation` when applicable. A client must confirm the
+echo, native ID and exact pending checkpoint, and treat only a confirmed 201
+as new registration ownership (never a generic 2xx from an older server).
+Replays must pass the current gate; stale evidence never becomes an
+execution right. While a registered Run remains retained, the exact grant-locked
+lookup uses existing indexed origin Bot/workflow columns and the stored launch
+key to reject every different native ID with that key (409), even with a different
+request hash or serving generation. The descriptive Run `env` label is not
+an authority namespace: the fence is conservatively shared across environments
+in the same tenant-isolated database for that Bot/workflow. This is not a durable
+invocation journal after Run deletion/archival or out-of-band checkpoint changes.
+Retain Runs and their launch identity for the delivery replay window. The engine
+must reconcile uncertain results rather than mint another dispatch attempt.
+
+Wire negotiation: `/api/internal/bot-workflow-permissions/check` with
+`includeLaunchPolicy: true` returns optional `launchProtocol: "admission" |
+"registration"` on **managed** decisions, allowed or denied. The second optional
+argument of `createInternalBotWorkflowPermissionsRouter(repo, launchProtocol)`
+and public `createClawWebBootstrap({ launchProtocol })` receive readiness from
+trusted server composition, never the request or per-request host proof.
+Omission retains historical admission routing. Do not advertise registration
+before the host has deployed its authoritative BaaS provisioning and retirement
+fences; OCB remains on admission until then. Once advertised, a denied or
+unavailable resolve/registration must not downgrade to admission.
+
+For composition, the optional tenth/final parameter of `createInternalRunsRouter`
+is `BoundRunRegistrationHost` (`{ resolveHost: ResolveWorkflowLaunchHost;
+requireSignature: RequestHandler }`). Pass the same host resolver as the launch
+router and strict engine-signature middleware. Public bootstrap wires its
+existing optional resolver this way; absence of the resolver, strict signature
+middleware or `authorizeBoundRun` denies gated registration. No fallback to
+legacy Run insertion or v1 admission occurs on failure. An exact-release pin
+without the extension is rejected unless it is a historical admission pin;
+ordinary legacy registrations and `prepare`/`admit`/`bind` remain supported.
+Opted-in engines must never downgrade an unsuccessful resolve/registration to
+those older paths.
+
+`resolve` does not read either historical table. Gated `/runs` never uses
+`workflow_instance_rollouts` and never writes `workflow_launch_admissions`.
+If the historical journal still exists, registration refuses any existing receipt
+for the same authenticated scoped launch key (bound or unbound), regardless of
+request hash. SQLite checks table presence before reading; MySQL/ZDAS uses an
+exact-key locking read and tolerates only exact table absence (not access or
+storage failure). The journal is exclusion evidence, never authorization.
+No new schema or schema deletion is part of this contract. The grant still requires the binding
+columns from v171 and v173, and existing Run and publication prerequisites.
+Legacy clients using the historical journal protocol still require their old
+tables. Mixed-version deployment must keep those tables until historical calls
+are no longer needed; this contract alone does not retire them.
+
+
+**Mixed-version prerequisite:** Do not enable this protocol for a binding while
+an old plugin can still submit new unmarked legacy Runs for that binding. Some
+historical writers omit both the registration envelope and the exact release pin;
+they are indistinguishable from ordinary historical registrations at this public
+route without independently verified serving identity. A client-provided
+`origin_bot_id`, workflow label, `state_json`, shared signature or loopback address
+is not such identity. The deploying host must positively fence legacy new-start
+traffic for enrolled bindings (and retain necessary historical mirror/recovery
+writes separately) before enabling registration-only launches. This public change
+does not claim that prerequisite has been provided by a live BaaS/host adapter.

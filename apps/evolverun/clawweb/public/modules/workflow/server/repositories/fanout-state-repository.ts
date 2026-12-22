@@ -11,6 +11,7 @@ import type { IDatabase, FlowControlAppConfig } from '@avernet/clawweb-shared/se
 import { FlowRunLinkRepository } from '@avernet/clawweb-shared/server/repositories/flow-run-link-repository';
 import { approvalReadyFlowSql } from './approval-ready-sql.js';
 import { syncReadyForFlow } from './approval-ready-write.js';
+import { unchangedWorkflowLaunch } from '../contracts/workflow-launch.js';
 import { hasAuditedRetryOwner } from './legacy-retry-write-fence.js';
 
 type ObjectValue = Record<string, unknown>;
@@ -290,6 +291,7 @@ function assertNoNewKeyConflicts(state: ObjectValue, nodeId: string, current: Gr
   }
 }
 function mergeMirror(current: ObjectValue, incoming: ObjectValue): ObjectValue {
+  conflict(unchangedWorkflowLaunch(current, incoming), 'Workflow launch identity is immutable');
   const { subworkflowFanouts: _untrustedGroups, ...rest } = incoming;
   if (Object.hasOwn(current, 'fanoutOrigin')) {
     conflict(!Object.hasOwn(incoming, 'fanoutOrigin') || equal(current.fanoutOrigin, incoming.fanoutOrigin),

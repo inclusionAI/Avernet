@@ -19,6 +19,7 @@ import { createInternalRunsRouter } from "@avernet/workflow/server/routes/intern
 import { createInternalScheduledTriggersRouter } from "@avernet/workflow/server/routes/internal/scheduled-triggers";
 import { ScheduledTriggerRepository } from "@avernet/workflow/server/repositories/scheduled-trigger-repository";
 import { createInternalWorkflowLaunchRouter, type ResolveWorkflowLaunchHost } from "@avernet/workflow/server/routes/internal/workflow-launch";
+import type { WorkflowLaunchProtocol } from "@avernet/workflow/server/contracts/workflow-launch";
 import { WorkflowLaunchService } from "@avernet/workflow/server/services/workflow-launch";
 import { createInternalBotWorkflowPermissionsRouter } from "@avernet/workflow/server/routes/internal/bot-workflow-permissions";
 import { createReadyPollPolicyProvider } from "@avernet/workflow/server/config/approval-ready-poll-provider";
@@ -127,6 +128,9 @@ export type UnifiedSaveHost = Readonly<{
 export function createClawWebBootstrap(options: {
   /** No enrollment or identity inference from the browser, dev defaults or unsigned request metadata. */
   resolveWorkflowLaunchHost?: ResolveWorkflowLaunchHost;
+  /** Trusted route readiness only. Do not advertise registration until legacy
+   * starts and serving-process lifecycle are fenced by the integrated host. */
+  launchProtocol?: WorkflowLaunchProtocol;
   /** Dedicated single-tenant scheduler only. Never grant this via a browser request. */
   enableSignedScheduler?: boolean;
   sessionRecovery?: SessionRecoveryRuntime;
@@ -375,10 +379,11 @@ export function createClawWebBootstrap(options: {
       const flowControlRepo = new FlowControlRepository(db);
       const execStepLogRepo = new ExecutionStepLogRepository(db);
       const auditedRetry = await createAuditedRetryCanary(db, options.auditedRetryCanary, ordinaryPublicKeyB64);
-      const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
-        auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout);
-      // Expose only the fenced result-save operations, not the legacy node writers.
       const requireSignature = createRequiredInternalEngineSignature(ordinaryPublicKeyB64);
+      const runsRouter = createInternalRunsRouter(flowRunRepo, nodeExecRepo, resolveFlowControlConfig(), {}, undefined,
+        auditedRetry?.delivery, auditedRetry?.audit, auditedRetry?.nodes, auditedRetry?.closeout,
+        options.resolveWorkflowLaunchHost ? { resolveHost: options.resolveWorkflowLaunchHost, requireSignature } : undefined);
+      // Expose only the fenced result-save operations, not the legacy node writers.
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_BLOCK_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveBlockHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_DISPATCH_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveDispatchHandler(nodeExecRepo));
       app.put(`/api/internal/node-executions${NODE_RESULT_SAVE_FAILED_PATH}`, internalEngineRateLimit, requireSignature, createNodeResultSaveFailedHandler(nodeExecRepo));
@@ -389,7 +394,8 @@ export function createClawWebBootstrap(options: {
       }
       app.use("/api/internal/workflow-launch", internalEngineRateLimit, requireSignature,
         createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), options.resolveWorkflowLaunchHost));
-      app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo));
+      app.use("/api/internal/bot-workflow-permissions", internalEngineRateLimit, engineAuth, createInternalBotWorkflowPermissionsRouter(botPermRepo,
+        options.launchProtocol));
       const facadeRepo = new FacadeBindingRepository(db);
       // Public Host has no trusted user/directory adapter for this discovery service.
       app.use("/api/workflows", createExecutableWorkflowsRouter({

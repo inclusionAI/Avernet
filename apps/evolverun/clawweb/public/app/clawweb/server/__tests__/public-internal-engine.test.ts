@@ -516,6 +516,54 @@ it('admits the exact locked V3 instead of active V8; signed replay cannot create
   expect((await (await call('prepare', { ...launchInput, launchKey: 'new-event' })).json()).release.version).toBe(8);
 });
 
+it('wires the same optional zero-table authority into signed resolve and Run registration', async () => {
+  const workflowId = launchInput.workflowId;
+  const spec = { id: workflowId, nodes: [{ executor: { type: 'done' }, id: 'done' }], title: 'Fixed' };
+  const specJson = JSON.stringify(spec);
+  raw.exec('DROP TABLE workflow_launch_admissions; DROP TABLE workflow_instance_rollouts');
+  raw.prepare(`INSERT INTO workflow_deploy_history (id,pack_id,workflow_id,deploy_number,version,tag_name,action,spec_json,is_active)
+      VALUES (903,'sample',?,13,3,?,'deploy',?,1)`).run(workflowId, `deploy/${workflowId}/#13`, specJson);
+  raw.exec("UPDATE bot_workflow_permissions SET binding_enabled=1,version_mode='lock',primary_release_id=903,binding_revision=5");
+  const grant = raw.prepare('SELECT CAST(id AS TEXT) AS id FROM bot_workflow_permissions WHERE bot_id=?').get('engine') as { id: string };
+  const authorizeBoundRun = vi.fn(async () => ({ permissionId: grant.id, generation: 'process-1', side: 'primary' as const }));
+  const authorizeNew = vi.fn(async () => { throw new Error('historical gate must not be used'); });
+  const resolveHost = vi.fn(async () => ({ tenantId: 't', env: 'dev', ownerId: 'owner', botId: 'engine',
+    authorizeReceipt: async () => false, authorizeNew, authorizeBoundRun, resolveCommit: async () => 'f'.repeat(40) }));
+  await start('dev', publicKeyB64, { resolveWorkflowLaunchHost: resolveHost, launchProtocol: 'registration' });
+  const check = { ...permission, includeLaunchPolicy: true };
+  const checkPolicy = async () => (await post('/bot-workflow-permissions/check', check, signed(check))).json();
+  const managed = { allowed: true, hasRecords: true, launchPolicy: 'managed', launchProtocol: 'registration' };
+  expect(await checkPolicy()).toEqual(managed);
+  raw.exec('UPDATE bot_workflow_permissions SET binding_enabled=0');
+  expect(await checkPolicy()).toEqual({ ...managed, allowed: false });
+  raw.exec('UPDATE bot_workflow_permissions SET binding_enabled=1');
+  expect((await post('/bot-workflow-permissions/check', check)).status).toBe(401);
+  expect((await (await post('/bot-workflow-permissions/check', permission, signed(permission))).json())).toEqual({ allowed: true, hasRecords: true });
+  expect(resolveHost).not.toHaveBeenCalled();
+  expect(authorizeBoundRun).not.toHaveBeenCalled();
+  const resolved = await post('/workflow-launch/resolve', launchInput, signed(launchInput));
+  expect(resolved.status).toBe(200);
+  const candidate = await resolved.json();
+  expect(candidate).toMatchObject({ kind: 'candidate', release: { releaseId: '903', version: 3, deployNumber: 13 } });
+  const workflowDigest = `sha256:${createHash('sha256').update(`${specJson}\n`).digest('hex')}`;
+  const packDigest = `sha256:${'4'.repeat(64)}`;
+  const run = { ...insert, flow_id: 'bound-public-run', workflow_id: workflowId, status: 'pending', workflow_version: 3,
+    workflow_deploy_number: 13, workflowLaunch: { ...launchInput, candidateHash: candidate.candidateHash, workflowDigest, packDigest },
+    state_json: JSON.stringify({ workflowId, workflowVersion: 3, workflowSnapshot: spec, runRegistration: 'pending',
+      workflowPin: { workflowId, publishedWorkflowId: workflowId, releaseId: '903', workflowVersion: 3, deployNumber: 13,
+        source: 'deploy-history', packId: 'sample', tagName: `deploy/${workflowId}/#13`, publishedCommit: 'f'.repeat(40), workflowDigest, packDigest } }),
+  };
+  expect((await post('/runs', run)).status).toBe(401);
+  const registered = await post('/runs', run, signed(run));
+  expect(registered.status).toBe(201);
+  expect((await registered.json()).data.workflowLaunch).toEqual(run.workflowLaunch);
+  expect((await post('/runs', run, signed(run))).status).toBe(200);
+  expect(authorizeNew).not.toHaveBeenCalled();
+  expect(authorizeBoundRun).toHaveBeenCalledTimes(3);
+  expect(resolveHost).toHaveBeenCalledTimes(3);
+  expect(raw.prepare('SELECT flow_id,status FROM flow_runs').all()).toEqual([{ flow_id: 'bound-public-run', status: 'pending' }]);
+});
+
 it('mounts the scheduler only by explicit host opt-in and never accepts unsigned requests', async () => {
   await start('dev', publicKeyB64, { enableSignedScheduler: true });
   const path = `${base}/scheduled-triggers/workflow/child-workflow/running-count`;

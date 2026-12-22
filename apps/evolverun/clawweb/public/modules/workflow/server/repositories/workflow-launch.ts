@@ -1,4 +1,5 @@
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { isMissingLegacyTable } from './legacy-retry-write-fence.js';
 import type { WorkflowDeployHistoryRow } from './workflow-deploy-history-repository.js';
 
 // SQLite transactions already use BEGIN IMMEDIATE. MySQL locking reads use the
@@ -56,6 +57,35 @@ export async function readAdmission(tx: IDatabase, launchHash: string, forUpdate
   const [row] = await tx.query<AdmissionRow>(`SELECT launch_hash, request_hash, admission_id, descriptor_json, flow_id
     FROM workflow_launch_admissions WHERE launch_hash = ?${lock(tx, forUpdate)}`, [launchHash]);
   return row;
+}
+
+/** Historical admissions are exclusion evidence only, never bound-run authority.
+ * The table may legitimately be absent. On MySQL read the exact key directly:
+ * information_schema can hide a table the connection lacks SELECT privileges on. */
+export async function hasHistoricalLaunchAdmission(tx: IDatabase, launchHash: string): Promise<boolean> {
+  if (tx.dbType === 'sqlite') {
+    const exists = await tx.query(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, ['workflow_launch_admissions']);
+    if (!exists.length) return false;
+  }
+  try { return !!await readAdmission(tx, launchHash, true); }
+  catch (error) {
+    if (isMissingLegacyTable(tx, error, 'workflow_launch_admissions')) return false;
+    throw error;
+  }
+}
+
+/** A current read under the exact grant lock fences different native IDs for one
+ * delivery. Retain indexed origin/workflow predicates; compare string identities
+ * byte-exactly rather than relying on the database's default collation. The
+ * Run's env column is a descriptive label, not an authenticated namespace. */
+export async function readBoundLaunchAttempts(tx: IDatabase, originBotId: string, workflowId: string, launchKey: string) {
+  const mysql = tx.dialect.driver === 'mysql2';
+  const extracted = `JSON_EXTRACT(state_json, '$.workflowLaunch.launchKey')`;
+  const key = `(CASE WHEN JSON_VALID(state_json) THEN ${mysql ? `JSON_UNQUOTE(${extracted})` : extracted} ELSE NULL END)`;
+  const exact = (field: string) => mysql ? `BINARY ${field} = BINARY ?` : `${field} COLLATE BINARY = ?`;
+  return tx.query<{ flow_id: string }>(`SELECT flow_id FROM flow_runs WHERE origin_bot_id = ? AND workflow_id = ?
+    AND ${exact('origin_bot_id')} AND ${exact('workflow_id')} AND ${exact(key)} LIMIT 2${lock(tx, true)}`,
+  [originBotId, workflowId, originBotId, workflowId, launchKey]);
 }
 
 function duplicate(error: unknown): boolean {
