@@ -140,7 +140,7 @@ impl SessionManagementService for SessionManagementServiceImpl {
     }
 
     async fn get(&self, session_id: &str) -> Result<Option<Session>, SessionUseCaseError> {
-        Ok(self.repo.get(session_id).await)
+        Ok(self.repo.try_get(session_id).await?)
     }
 
     async fn belongs_to_group(
