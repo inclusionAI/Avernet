@@ -90,7 +90,10 @@ requires approval and its matching Protocol Stage reaches the true manual-review
 (`RUN_FINISHED`), the scheduler sends one `bot_team_review_required` event through
 OpenApiBotPort to the configured Bot. The event carries the Todo title, description,
 source binding URL, team/revision identity, current stage and artifacts, and a bounded
-review deep link. Delivery state is persisted in
+review deep link. The transport envelope uses the same Bot-session sender
+conventions as Product Stage dispatch, including the actual review Bot owner in
+`sender_options.from` and the `online` lifecycle stage, so the notification appears
+as the Bot's received message and still starts its run. Delivery state is persisted in
 `ac_todo_bot_team_review_notification`, keyed by the deterministic
 `todo_id / stage_rollout_id / review_bot_id` target; a `sent` row blocks a new send,
 while `failed` rows are claimed again by later ticks. The same identity remains the

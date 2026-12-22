@@ -263,6 +263,10 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
                 bot_id=compose_bot_identity(review_bot_id, owner_id),
                 message=json.dumps(event, ensure_ascii=False, sort_keys=True),
                 metadata={
+                    # Match the Product Stage dispatch envelope. BaaS renders the
+                    # sender identity in the Bot session and still starts the run.
+                    "sender_options": {"from": owner_id},
+                    "lifecycle_stage": "online",
                     "bot_team_review_required": {
                         "message_id": message_id,
                         "todo_id": todo.todo_id,
