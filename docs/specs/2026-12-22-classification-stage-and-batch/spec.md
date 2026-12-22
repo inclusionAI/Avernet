@@ -82,6 +82,18 @@ single endpoint did not already have.
 
 ## Acceptance and validation
 
+The batch route is registered on every cross-cutting gate the openapi_v1
+surface maintains: the AUTHORIZATION and ADMISSION tables (NoCheck /
+AdmissionMode.REFUSED, both refusing machine callers), the endpoint
+coverage baseline (framework-registered happy + error cases in
+`test_openapi_bot_classification.py`), the published-document lint (no
+double-backtick quoting in schema text), the explicit-user-id exemption
+list (tenant-wide, not user-scoped), the path-convention `_BOT_FREE`
+literal set and the README reserved-Bot-name list (`classifications`),
+and the gateway service-backed contract snapshot
+(`service_backed_rule01_GET_api_bots_id_classification` now carries
+`stage`).
+
 Backend: `resolve_classification_stages` unit tests cover draft / verify-only
 (validating and retained-with-ACTIVE-binding) / online / online+verify
 concurrent→online / unbound-validating-blocks-retained / malformed-binding
