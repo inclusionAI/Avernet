@@ -11,7 +11,7 @@ const toolRoutes = {
 
 type ExecutionApi<T> = {
   verify(taskId: string, executionId: string, ticket: string, control?: boolean, forBootstrap?: boolean): Promise<T>;
-  bootstrap(task: T, hint?: boolean): Promise<unknown>;
+  bootstrap(task: T, hint?: boolean, teOutputLimit?: boolean): Promise<unknown>;
   heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string): Promise<unknown>;
   toolGet(task: T, id: string): Promise<unknown>;
 } & Record<typeof toolRoutes[keyof typeof toolRoutes], (task: T, body: Record<string, unknown>) => Promise<unknown>>;

@@ -108,8 +108,8 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
     if (!executionId) recheckError("recheck_conflict");
     return accepted(executionId);
   }
-  async bootstrap(task: RecoveryStoredTask, assessmentHint = false) {
-    const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.recovery, assessmentHint);
+  async bootstrap(task: RecoveryStoredTask, assessmentHint = false, teOutputLimit = false) {
+    const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.recovery, assessmentHint, teOutputLimit);
     return context;
   }
   async report(task: RecoveryStoredTask, body: Record<string, unknown>) {

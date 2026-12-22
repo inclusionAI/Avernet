@@ -13,7 +13,7 @@ async function setup() {
   const scope = { operation: outputOperation, target: configRevision, from: 4096, to: 8192 };
   const dispatch = vi.fn(async () => {});
   request.mockClear();
-  return { request, scope, dispatch, run: () => increaseOutputLimit(runtime, target, scope, dispatch) };
+  return { request, scope, dispatch, run: (revalidate = async () => {}) => increaseOutputLimit(runtime, target, scope, revalidate, dispatch) };
 }
 
 it.each([0, -2, 4096, 8192.1, "8192", 2 ** 32])("rejects an invalid new limit %s", async to => {
@@ -41,9 +41,20 @@ it("does not retry a failed reconcile or claim success on a stale readback", asy
   for (const success of [false, true]) {
     const { run, request, dispatch } = await setup();
     request.mockResolvedValueOnce({ status: 200, body: original })
+      .mockResolvedValueOnce({ status: 200, body: original })
       .mockResolvedValueOnce({ status: 200, body: { success } });
     expect(await run()).toMatchObject({ status: "unknown" });
     expect(dispatch).toHaveBeenCalledOnce();
     expect(request.mock.calls.filter(([call]) => !!call.upload)).toHaveLength(1);
   }
+});
+
+it("stops when an administrator changes the model during the final target check", async () => {
+  const { request, run, dispatch } = await setup();
+  const changed = { ...original, selected_model: "new-model" };
+  await expect(run(async () => {
+    request.mockResolvedValue({ status: 200, body: changed });
+  })).rejects.toMatchObject({ status: 409 });
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(request.mock.calls.map(([call]) => call.path)).toEqual(["/api/v1/file/read", "/api/v1/file/read"]);
 });

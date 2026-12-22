@@ -1,5 +1,5 @@
-import { allowOutputChange } from "./teclaw-output-limit.js";
 import { outputOperation } from "../common/teclaw-output-limit.js";
+import { allowOutputChange } from "./teclaw-output-limit.js";
 import type { BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { AgentExecutionService } from "../common/agent-execution.js";
 import { bootstrapTimeline, bootstrapTools, planProtocol, redactLead } from "../common/bootstrap-context.js";
@@ -31,11 +31,14 @@ export function bootstrapCreatedEvent(event: RecoveryTimelineEvent, request: Rec
 /** One bounded, credential-free projection for the worker and its tools. */
 export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExecutionService, deliveryKey: string,
   deps: { bcsSessionLookup?: unknown; logs?: unknown; trajectory?: BotSessionTrajectoryReader; nasRoots?: readonly string[] },
-  assessmentHint = false) {
+  assessmentHint = false, teOutputLimit = false) {
   const { execution: rawExecution, aisExecution: _ais, interventionStatus: _intervention, interventionAuditComplete: _auditCoverage, effectWait: _effectWait, effectResumeSlot: _effectSlot, sessionReadCoverage, noRecoveryReadFacts: _reasonFacts, trajectoryIndexReads, ...business } = task;
   const recheck = rawExecution?.effectRecheck;
   const { ticketDigest: _digest, effectRecheck: _recheck, ...execution } = task.status === "canceled" && !recheck ? executions.end(rawExecution!) : rawExecution!;
   // Control authentication also accepts ended workers so they can see the exit signal.
+  // Older gray packages cannot resolve the model chapter. Opt in per worker without changing the frozen selection.
+  const includeOutputLimit = teOutputLimit && allowOutputChange(task);
+  const handbook = savedRecoveryHandbook(task);
   const includeDiagnosis = assessmentHint && task.status === "running" && task.phase === "assess" && !recheck
     && (execution.state === "dispatching" || execution.state === "running");
   return { ...(recheck ? { effectRecheck: true } : {}), taskId: task.taskId, stepId: task.current!.stepId, executionId: execution.executionId, deliveryKey, task: { ...business, request: bootstrapRequest(business.request, includeDiagnosis), execution,
@@ -45,14 +48,15 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
       sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
       timeline: bootstrapTimeline(business.timeline, event => bootstrapCreatedEvent(event, business.request)),
       evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
-    }, handbook: savedRecoveryHandbook(task),
+    }, handbook: includeOutputLimit && handbook && ["TC.MODEL", "TC.ENGINE"].includes(handbook.category ?? "")
+      ? { ...handbook, chapters: [...new Set([...handbook.chapters, "common/model/handbook.md"])] } : handbook,
     ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)
       ? { assessmentReviewProgress: true, noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
     assessmentReviewProtocol: ASSESSMENT_REVIEW_PROTOCOL, assessmentReviewCorrections: ASSESSMENT_REVIEW_CORRECTIONS,
     assessmentReviews: currentAssessmentReviews(task),
     timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"],
-    planProtocol: allowOutputChange(task) ? { ...planProtocol, allowedOperations: [...planProtocol.allowedOperations, outputOperation],
-      outputLimit: "model.output_limit 仅调高当前 Bot 输出上限，须 Owner 批准。读取 /config/teclaw.json，operationScope 的 target 填 configRevision，from 填 outputLimit，to 填新值。单独提交该动作，apply_action 仅引用 actionId。" } : planProtocol,
+    planProtocol: includeOutputLimit ? { ...planProtocol, allowedOperations: [...planProtocol.allowedOperations, outputOperation],
+      outputLimit: "model.output_limit 仅调高当前 Bot 输出上限，须 Owner 批准。以 engine_read 和 teOutputLimit=true 读取 /config/teclaw.json，operationScope 的 target 填 configRevision，from 填 outputLimit，to 填新值。单独提交该动作，apply_action 仅引用 actionId。" } : planProtocol,
     tools: bootstrapTools(task, deps, { hasSession: true, readOnly: !!recheck, canWrite: !recheck && !task.simulation,
       canReadTrajectory: !!deps.trajectory && (!task.simulation || deps.trajectory.supportsHistoricalBoundary === true) }) };
 }

@@ -435,7 +435,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
         sessionKey: task.request.session_key, offset: Number(offset), limit: Number(limit), traceId: body.trace_id as string | undefined, maxBytes: 128 * 1024,
         observationId: body.observation_id as string | undefined, field: body.field as "input" | "output" | undefined,
         contentOffset: body.content_offset as number | undefined, contentLimit: body.content_limit as number | undefined,
-        ...(this.protocol.allowOutputChange?.(task) ? { modelOutputEvidence: true } : {}),
+        ...(body.teOutputLimit === true && this.protocol.allowOutputChange?.(task) ? { modelOutputEvidence: true } : {}),
         ...(ocAssessmentEvidence ? { ocAssessmentEvidence } : {}),
         ...(faultAtMs === undefined ? {} : { faultAtMs }),
         ...(task.simulation ? { until: { atMs: task.simulation.cutoffAtMs, traceId: task.simulation.cutoffNode.traceId,
@@ -477,8 +477,9 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       }
       if (task.request.target.engine === "TE" && body.operation === "engine_read") {
         const request = body.request as EngineOperation | undefined;
-        if (this.protocol.allowOutputChange?.(task) && request?.method === "POST" && request.path === "/api/v1/file/read"
-          && (request.body as { file_path?: unknown })?.file_path === configPath) {
+        if (body.teOutputLimit === true) {
+          if (!this.protocol.allowOutputChange?.(task) || request?.method !== "POST" || request.path !== "/api/v1/file/read"
+            || (request.body as { file_path?: unknown })?.file_path !== configPath) fail(403, "当前任务或读取范围不支持检查 Teclaw 输出上限");
           BotEngineOperations.validate("teclaw", request, false);
           return inspectOutputLimit(this.deps.runtime, task.runtimeTarget!.target);
         }
@@ -544,8 +545,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
             || (latest.execution?.leaseExpiresAt ?? 0) <= Math.floor(this.now() / 1000)
             || latest.phase !== "apply" || !latest.plan?.approvedAt || latest.plan.digest !== task.plan?.digest
             || !this.protocol.allowOutputChange?.(latest)) fail(409, "目标或授权已变化，未修改输出上限");
-          markDispatched();
-        }), { approvedScope: scope, validateNewWrite: () => validateRecoveryAction(action) });
+        }, markDispatched), { approvedScope: scope, validateNewWrite: () => validateRecoveryAction(action) });
     }
     const command = body.command;
     const engineOperation = body.engineOperation;

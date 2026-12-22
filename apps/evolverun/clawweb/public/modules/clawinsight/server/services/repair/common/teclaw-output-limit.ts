@@ -39,12 +39,12 @@ async function readConfig(runtime: BotRuntime, target: ResolvedBotTarget) {
 
 export async function inspectOutputLimit(runtime: BotRuntime, target: ResolvedBotTarget) {
   const { config, revision, limit, model } = await readConfig(runtime, target);
-  return { status: "success", httpStatus: 200, body: config, configRevision: revision, outputLimit: limit, defaulted: model.max_output_tokens === undefined,
+  return { status: "success", httpStatus: 200, configRevision: revision, outputLimit: limit, defaulted: model.max_output_tokens === undefined,
     selectedModel: typeof config.selected_model === "string" ? config.selected_model : null };
 }
 
 export async function increaseOutputLimit(runtime: BotRuntime, target: ResolvedBotTarget,
-  scope: RecoveryActionScope, beforeUpload: () => Promise<void>) {
+  scope: RecoveryActionScope, revalidate: () => Promise<void>, markDispatched: () => void) {
   validateOutputChange(scope);
   const { config, model, revision, limit } = await readConfig(runtime, target);
   if (revision !== scope.target || scope.from !== limit) {
@@ -53,7 +53,14 @@ export async function increaseOutputLimit(runtime: BotRuntime, target: ResolvedB
   const updated = { ...config, model_config: { ...model, max_output_tokens: scope.to } };
   const content = JSON.stringify(updated);
   if (Buffer.byteLength(content) > 2 * 1024 * 1024) throw new RuntimeTaskError(422, "teclaw_config_too_large", "配置超过上传限制");
-  await beforeUpload();
+  await revalidate();
+  // Teclaw only supports whole-file uploads. Catch edits during authorization/target checks.
+  // There is no atomic precondition for an external edit between the final read and upload.
+  const latest = await readConfig(runtime, target);
+  if (latest.revision !== revision) {
+    throw new RuntimeTaskError(409, "teclaw_config_changed", "写入前配置已变化，未上传");
+  }
+  markDispatched();
   const response = await runtime.request({ target, method: "POST", path: "/api/v1/file/upload", timeoutMs: 30000,
     upload: { targetPath: configPath, filename: "teclaw.json", content, encoding: "utf8" } });
   // A failed upload may already have written NAS before the engine reconciled its settings.

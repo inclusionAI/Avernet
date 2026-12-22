@@ -70,7 +70,7 @@ export interface SessionRecoveryTaskApi extends SessionRecoveryApi {
 export interface SessionRecoveryAgentApi {
   readonly handleAisStatus: AisStatusHandler;
   verify(taskId: string, executionId: string, ticket: string, control?: boolean, forBootstrap?: boolean): Promise<RecoveryStoredTask>;
-  bootstrap(task: RecoveryStoredTask, assessmentHint?: boolean): Promise<unknown>;
+  bootstrap(task: RecoveryStoredTask, assessmentHint?: boolean, teOutputLimit?: boolean): Promise<unknown>;
   heartbeat(taskId: string, executionId: string, ticket: string, sessionId?: string): Promise<unknown>;
   sessionRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;
   trajectoryRead(task: RecoveryStoredTask, body: Record<string, unknown>): Promise<unknown>;

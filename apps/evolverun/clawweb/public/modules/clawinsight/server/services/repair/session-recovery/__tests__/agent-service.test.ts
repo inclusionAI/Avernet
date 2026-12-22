@@ -404,24 +404,42 @@ it("records unknown guidance delivery with its transport code without exposing m
   expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_");
 });
 
-it("binds a Teclaw output change to the gray Bot, original config and Owner decision even on automatic tasks", async () => {
+it("scopes Teclaw output inspection to opted-in gray workers and requires Owner approval for an increase", async () => {
   target = { ...target, activeEngine: "teclaw", provider: "teclaw" };
   const ack = await service.create({ ...request, target: { ...request.target, engine: "TE" }, execution_level: "automatic" }, actor);
   const load = async () => (await tasks.find(ack.task_id))!;
   await vi.waitFor(async () => expect((await load()).execution?.jobId).toBe("job-1"));
   const original = await load();
-  const allowed = async () => (await agent.bootstrap(await load()) as { planProtocol: { allowedOperations: readonly string[] } }).planProtocol.allowedOperations;
-  expect(await allowed()).not.toContain("model.output_limit");
+  const supported = async (optIn = true) => "outputLimit" in (await agent.bootstrap(await load(), false, optIn)).planProtocol;
+  expect(await supported()).toBe(false);
   await tasks.update(ack.task_id, original.version, current => ({ ...current, version: current.version + 1,
     phase: "plan", recoveryRelease: "clawevolve-session-recovery-gray-20261222103000" }));
-  expect(await allowed()).toContain("model.output_limit");
+  expect(await supported(false)).toBe(false);
+  expect(await supported()).toBe(true);
+  const gray = await load();
+  for (const excluded of [
+    { controlPlaneEnvironment: "prod" as const }, { level: "debug" as const },
+    { recoveryRelease: "clawevolve-session-recovery" }, { recoveryRelease: "clawevolve-session-recovery-gray-bad" },
+    { simulation: { batchId: "batch", cutoffAtMs: 1, cutoffNode: { traceId: "historical" }, inputDigest: "digest" } },
+  ]) {
+    const bootstrap = await agent.bootstrap({ ...gray, ...excluded }, false, true);
+    expect(bootstrap.planProtocol).not.toHaveProperty("outputLimit");
+  }
+  const trajectory = vi.fn().mockResolvedValue({ read_scope: "observations", observations: [] });
+  (agent as any).deps.trajectory = { read: trajectory };
+  await agent.trajectoryRead(await load(), { clientRequestId: "legacy", purpose: "legacy", trace_id: "trace" });
+  expect(trajectory.mock.calls[0][0]).not.toHaveProperty("modelOutputEvidence");
+  await agent.trajectoryRead(await load(), { clientRequestId: "new", purpose: "new", trace_id: "trace", teOutputLimit: true });
+  expect(trajectory.mock.calls[1][0]).toMatchObject({ modelOutputEvidence: true });
   const config = { selected_model: "sample", model_config: { max_input_bytes: 30000 }, plugins: ["unchanged"] };
   const updated = { ...config, model_config: { ...config.model_config, max_output_tokens: 16384 } };
   const send = vi.mocked(runtime.request);
   send.mockResolvedValueOnce({ status: 200, body: config });
-  const read = await agent.inspect(await load(), { clientRequestId: "limits", purpose: "检查上限", operation: "engine_read",
+  const read = await agent.inspect(await load(), { clientRequestId: "limits", teOutputLimit: true, purpose: "检查上限", operation: "engine_read",
     request: { method: "POST", path: "/api/v1/file/read", body: { file_path: "/config/teclaw.json" } } });
   expect(read.result).toMatchObject({ outputLimit: 8192, defaulted: true });
+  expect(read.result).not.toHaveProperty("body");
+  expect(JSON.stringify(await agent.toolGet(await load(), read.toolCallId))).not.toContain("plugins");
   const scope = { operation: "model.output_limit", target: (read.result as {configRevision: string}).configRevision, from: 8192, to: 16384 };
   const plan = { summary: "提高输出上限", basis: "输出耗尽", verification: "新轨迹", scope: "当前 Bot",
     actions: [{ actionId: "raise", operationScope: scope, summary: "8192 → 16384", risk: "增加耗时", rollback: "删除新增字段", verification: "回读配置" }],
@@ -433,13 +451,14 @@ it("binds a Teclaw output change to the gray Bot, original config and Owner deci
   await expect(agent.apply(planned, apply)).rejects.toMatchObject({ status: 403 });
   await service.decide(planned.taskId, planned.plan!.digest, true, actor);
   await expect(agent.apply(await load(), { ...apply, command: "true" })).rejects.toMatchObject({ status: 403 });
-  send.mockResolvedValueOnce({ status: 200, body: config }).mockResolvedValueOnce({ status: 200, body: { success: true } })
+  send.mockResolvedValueOnce({ status: 200, body: config }).mockResolvedValueOnce({ status: 200, body: config })
+    .mockResolvedValueOnce({ status: 200, body: { success: true } })
     .mockResolvedValueOnce({ status: 200, body: updated });
   const applied = await agent.apply(await load(), apply);
   expect(applied).toMatchObject({ status: "succeeded", result: { outputLimit: 16384, previousDefault: true } });
   expect((await agent.apply(await load(), apply)).toolCallId).toBe(applied.toolCallId);
-  expect(send).toHaveBeenCalledTimes(4);
-  expect(send.mock.calls[2][0]).toMatchObject({ target: { botId: "default" }, path: "/api/v1/file/upload",
+  expect(send).toHaveBeenCalledTimes(5);
+  expect(send.mock.calls[3][0]).toMatchObject({ target: { botId: "default" }, path: "/api/v1/file/upload",
     upload: { targetPath: "/config/teclaw.json", content: JSON.stringify(updated) } });
   expect(JSON.stringify(await agent.toolGet(await load(), applied.toolCallId))).not.toContain("plugins");
 });
