@@ -301,6 +301,12 @@ pub async fn run() -> Result<()> {
     // and resolver errors keep collapsing to an empty URL on this path.
     let bcs_url = resolve_bcs_url(&cli).unwrap_or_default();
 
+    // Record the exact endpoint the client will use. The internal local
+    // AgentPass provider validates this value before releasing credentials, so
+    // it must be the resolved URL (not a second argv scan that could disagree
+    // with the endpoint the request is actually sent to).
+    oauth::set_target_url(&bcs_url);
+
     // Determine cookie: CLI arg > env var
     let bcs_cookie = cli.cookie.or_else(|| std::env::var("BCS_COOKIE").ok());
 
