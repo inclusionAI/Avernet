@@ -6,6 +6,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 
+from agentclaw.community.core.bot_chat.log_database import log_request
 from agentclaw.community.adapters.http.openapi_v1.contracts import Envelope
 from agentclaw.community.adapters.http.openapi_v1.dependencies import (
     Principal,
@@ -35,7 +36,7 @@ from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPI
 router = APIRouter(
     prefix="/openapi/v1/bots/logs",
     tags=["bot-logs"],
-    dependencies=[Depends(refuse_app_only_caller)],
+    dependencies=[Depends(refuse_app_only_caller), Depends(log_request)],
     route_class=PublicAPIRoute,
 )
 

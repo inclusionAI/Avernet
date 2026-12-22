@@ -17,6 +17,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from avernet_genome.gene_paths import persona_path
 
+from agentclaw.community.core.bot_chat.log_database import log_operation
 from agentclaw.community.core.bot_genome.genome_registry_protocol import (
     GenomeRegistryProtocol,
 )
@@ -103,6 +104,7 @@ class DefaultBotExperienceExporter:
         self._genome_registry = genome_registry
         self._feedback_loader = feedback_loader
 
+    @log_operation()
     def _export_sessions(
         self, spec: BotExperienceSnapshotSpec, experience_dir: Path
     ) -> int:

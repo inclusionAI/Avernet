@@ -40,6 +40,7 @@ from agentclaw.community.core.repository.implementations.chat.db_writes import (
     _decimal_for_column_or_none,
 )
 from agentclaw.community.core.repository.protocols.chat import BotChatDbRepositoryProtocol
+from agentclaw.community.core.bot_chat.log_database import ChatLogDatabases
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
@@ -108,7 +109,8 @@ class BotChatDbRepository(
     """Synchronous DB repository for bot-chat queries."""
 
     @inject
-    def __init__(self, db: DatabasePlugin) -> None:
+    def __init__(self, db: DatabasePlugin, logs: ChatLogDatabases | None = None) -> None:
+        self._logs = logs or ChatLogDatabases()
         self._db = db
 
     def _safe_json_loads(self, value: str | None, default: Any = None) -> Any:
@@ -463,9 +465,9 @@ class BotChatDbRepository(
         if not values:
             return False
 
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             group_rows = (
-                session.query(BcsGroupSession)
+                business.query(BcsGroupSession)
                 .filter(
                     BcsGroupSession.env == get_current_env(),
                     BcsGroupSession.session_id.in_(
@@ -482,7 +484,7 @@ class BotChatDbRepository(
             group_ids = {row.group_id for row in group_rows}
             group_session_ids = [
                 row.session_id
-                for row in session.query(BcsGroupSession).filter(
+                for row in business.query(BcsGroupSession).filter(
                     BcsGroupSession.env == get_current_env(),
                     BcsGroupSession.group_id.in_(group_ids),
                 ).all()
@@ -516,7 +518,7 @@ class BotChatDbRepository(
                 .all()
             )
             owner_match = (
-                session.query(BotModel.id)
+                business.query(BotModel.id)
                 .filter(
                     BotModel.entity_id == user_id,
                     BotModel.bot_id.in_(bot_ids),
@@ -529,7 +531,7 @@ class BotChatDbRepository(
                 return True
 
             collaborator_match = (
-                session.query(BotCollaboratorModel.id)
+                business.query(BotCollaboratorModel.id)
                 .filter(
                     BotCollaboratorModel.user_id == user_id,
                     BotCollaboratorModel.bot_id.in_(bot_ids),
@@ -546,12 +548,12 @@ class BotChatDbRepository(
         preferred_biz_task_id: str | None = None,
     ) -> None:
         """Batch-fill display labels for one final response page."""
-        with self._db.orm_session() as session:
-            enrich_group_labels(session, rows)
+        with self._logs.read_sessions(self._db) as (session, business):
+            enrich_group_labels(business, rows)
             enrich_task_labels(
                 session, rows, preferred_biz_scene, preferred_biz_task_id
             )
-            enrich_bot_names(session, rows)
+            enrich_bot_names(business, rows)
 
     def list_traces(
         self,
@@ -573,7 +575,7 @@ class BotChatDbRepository(
         query_scope: QueryScope = QueryScope.OWNER,
     ) -> tuple[list[ConversationSession], int]:
         """List traces from DB with pagination."""
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             # Build query conditions
             conditions = [
                 AwLangfuseTrace.gmt_trace >= from_ms,
@@ -630,7 +632,7 @@ class BotChatDbRepository(
 
             group_sessions: dict[str, str | None] = {}
             if group_id:
-                group_sessions = list_group_sessions(session, group_id)
+                group_sessions = list_group_sessions(business, group_id)
                 if not group_sessions:
                     return [], 0
                 conditions.append(AwLangfuseTrace.session_id.in_(group_sessions))
@@ -666,8 +668,8 @@ class BotChatDbRepository(
             )
 
             detached = [self._detach_trace_row(row) for row in rows]
-            enrich_group_labels(session, detached, group_id, group_sessions)
-            enrich_bot_names(session, detached)
+            enrich_group_labels(business, detached, group_id, group_sessions)
+            enrich_bot_names(business, detached)
             for row in detached:
                 if biz_scene or biz_task_id:
                     row.match_sources = ["biz_ref"]
@@ -694,7 +696,7 @@ class BotChatDbRepository(
         include_output_match: bool = False,
         query_scope: QueryScope = QueryScope.OWNER,
     ) -> tuple[list[ConversationSession], int]:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             conditions = [
                 AcOtelLogTrace.start_time_ms >= from_ms,
                 AcOtelLogTrace.start_time_ms <= to_ms,
@@ -732,7 +734,7 @@ class BotChatDbRepository(
                 )
             group_sessions: dict[str, str | None] = {}
             if group_id:
-                group_sessions = list_group_sessions(session, group_id)
+                group_sessions = list_group_sessions(business, group_id)
                 if not group_sessions:
                     return [], 0
                 conditions.append(AcOtelLogTrace.session_key.in_(group_sessions))
@@ -760,8 +762,8 @@ class BotChatDbRepository(
                 self._detach_ocb_trace_row(row)
                 for row in rows
             ]
-            enrich_group_labels(session, detached, group_id, group_sessions)
-            enrich_bot_names(session, detached)
+            enrich_group_labels(business, detached, group_id, group_sessions)
+            enrich_bot_names(business, detached)
             ref_trace_ids = task_refs.get("trace_id", set())
             ref_session_ids = task_refs.get("session_id", set())
             ref_session_keys = task_refs.get("session_key", set())
@@ -795,29 +797,29 @@ class BotChatDbRepository(
 
     def get_trace(self, trace_id: str) -> Any | None:
         """Get single trace by ID."""
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             row = (
                 session.query(AwLangfuseTrace)
                 .filter(AwLangfuseTrace.trace_id == trace_id)
                 .first()
             )
             return (
-                enrich_trace_labels(session, self._detach_trace_row(row))
+                enrich_trace_labels(business, self._detach_trace_row(row), log_session=session)
                 if row is not None
                 else None
             )
 
     def get_ocb_trace(self, trace_id: str) -> Any | None:
-        with self._db.orm_session() as session:
+        with self._logs.read_sessions(self._db) as (session, business):
             row = session.query(AcOtelLogTrace).filter(AcOtelLogTrace.trace_id == trace_id).first()
             return (
-                enrich_trace_labels(session, self._detach_ocb_trace_row(row))
+                enrich_trace_labels(business, self._detach_ocb_trace_row(row), log_session=session)
                 if row is not None
                 else None
             )
 
     def list_ocb_observations(self, trace_id: str) -> list[ConversationObservation]:
-        with self._db.orm_session() as session:
+        with self._logs.database(self._db).orm_session() as session:
             rows = (
                 session.query(AcOtelLogObservation)
                 .filter(AcOtelLogObservation.trace_id == trace_id)
@@ -827,7 +829,7 @@ class BotChatDbRepository(
             return self._build_observation_tree(rows)
 
     def list_legacy_observations(self, trace_id: str) -> list[ConversationObservation]:
-        with self._db.orm_session() as session:
+        with self._logs.database(self._db).orm_session() as session:
             rows = (
                 session.query(AwLangfuseObservation)
                 .filter(AwLangfuseObservation.trace_id == trace_id)

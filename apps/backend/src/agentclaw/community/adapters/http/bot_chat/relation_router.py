@@ -2,14 +2,15 @@
 
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 
+from agentclaw.community.core.bot_chat.log_database import log_request
 from agentclaw.community.core.repository.protocols.chat import BotChatDbRepositoryProtocol
 from agentclaw.community.core.bot_chat.schemas import ApiResponse
 from agentclaw.community.di import Injected
 
-router = APIRouter(prefix="/api/bot-chat", tags=["bot-chat"])
+router = APIRouter(prefix="/api/bot-chat", tags=["bot-chat"], dependencies=[Depends(log_request)])
 
 
 class LogRelationRef(BaseModel):

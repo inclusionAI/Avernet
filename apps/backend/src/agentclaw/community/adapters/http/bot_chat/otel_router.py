@@ -6,10 +6,11 @@ import os
 from hashlib import sha256
 from typing import Any
 
-from fastapi import APIRouter, Body, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from agentclaw.community.core.bot_chat.log_database import log_request
 from agentclaw.community.core.repository.protocols.chat import BotChatDbRepositoryProtocol
 from agentclaw.community.core.bot_chat.schemas import ApiResponse
 from agentclaw.community.di import Injected
@@ -19,7 +20,7 @@ logger = get_logger()
 # SOFAPy derives backend-agent-logs.log/error/fatal files from this logger name.
 agent_log_logger = get_logger("backend-agent-logs")
 
-router = APIRouter(prefix="/api/bot-chat/otel", tags=["bot-chat"])
+router = APIRouter(prefix="/api/bot-chat/otel", tags=["bot-chat"], dependencies=[Depends(log_request)])
 
 
 def _write_agent_log(level: int, message: str, **fields: Any) -> None:
