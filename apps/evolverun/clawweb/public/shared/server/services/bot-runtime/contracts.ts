@@ -19,8 +19,6 @@ export interface BotSessionTrajectoryReader {
     maxBytes?: number; observationId?: string; field?: "input" | "output"; contentOffset?: number; contentLimit?: number;
     /** Enable OpenClaw trajectory evidence for a live recovery assessment. */
     ocAssessmentEvidence?: boolean;
-    /** Include only normalized model output counters and termination reasons in live Teclaw summaries. */
-    modelOutputEvidence?: boolean;
     /** Observed fault time used to find the original trace by ID or in a session list. */
     faultAtMs?: number;
     /** Optional exact user-message match in the scoped trace input; never infer it from previews or tool output. */
