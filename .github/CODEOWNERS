@@ -185,3 +185,6 @@
 /.github/workflows/task-design-guard.yml @regrecall @xsandyguo
 /apps/backend/scripts/task_design_guard.py @regrecall @xsandyguo
 /apps/backend/scripts/task_design_guard.json @regrecall @xsandyguo
+
+# Declarative Verifier auto-merge policy files (protected by respective module owners)
+/.github/auto-merge/backend.yml @totalfrank @xianmuyq @FreddieSun
