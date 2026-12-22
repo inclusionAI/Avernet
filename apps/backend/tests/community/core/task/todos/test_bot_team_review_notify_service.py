@@ -330,6 +330,8 @@ async def test_notifies_configured_space_bot_on_real_review_wait() -> None:
     assert event["stage"]["artifacts"] == [_ARTIFACT.to_dict()]
     assert event["review"]["bot_id"] == "bot_notify"
     assert UUID(call["message_id"]).version == 5
+    assert call["metadata"]["sender_options"] == {"from": "bot_owner"}
+    assert call["metadata"]["lifecycle_stage"] == "online"
     assert call["metadata"]["bot_team_review_required"]["stage_rollout_id"] == 123
 
 
