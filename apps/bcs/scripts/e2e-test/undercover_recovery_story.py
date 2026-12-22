@@ -62,7 +62,8 @@ class UndercoverRecovery(IsolatedBcs):
     def uc(self, command, *args, error=None, lose_receipt=False, include_session=True):
         env = {"PATH": str(self.binary.parent) + os.pathsep + os.environ["PATH"],
                "HOME": str(self.work), "BOT_DATA_DIR": str(self.work),
-               "BCN_BOT_TOKEN": self.tokens[self.manager], "BCN_BOT_UUID": self.manager,
+               "BCN_BOT_TOKEN": self.tokens[self.manager],
+               "BCN_BOT_UUID": self.manager,
                "BCS_API_BASE_URL": self.story.args.base_url, "NO_PROXY": "127.0.0.1"}
         if lose_receipt:
             # Run the actual CLI once. Only its submission response is lost.

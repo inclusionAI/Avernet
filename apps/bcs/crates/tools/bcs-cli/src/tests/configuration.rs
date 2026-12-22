@@ -81,7 +81,7 @@ fn test_normalize_bcs_ws_url_keeps_existing_ws_endpoints() {
 #[test]
 fn test_token_discovery_priority_cli_first() {
     // CLI arg should take highest priority
-    let explicit_token = "explicit-token-123";
+    let explicit_token = "test-token";
     let result = discover_token(Some(explicit_token));
     assert!(result.is_ok());
     assert_eq!(result.unwrap(), explicit_token);
@@ -134,7 +134,7 @@ fn test_token_discovery_from_session_file() {
     let session_file = bcs_dir.join("session.json");
     let session_content = json!({
         "bot_uuid": "bot-test-789",
-        "token": "file-token-789",
+        "token": "file-token",
         "bcs_url": "ws://localhost:21000/ws/bot"
     });
     let mut file = std::fs::File::create(&session_file).unwrap();
@@ -167,7 +167,7 @@ fn test_token_discovery_from_session_file() {
     }
 
     assert!(result.is_ok());
-    assert_eq!(result.unwrap(), "file-token-789");
+    assert_eq!(result.unwrap(), "file-token");
 }
 
 /// Test token discovery priority: CLI arg overrides env var

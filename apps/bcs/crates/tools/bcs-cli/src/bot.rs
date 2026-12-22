@@ -150,17 +150,16 @@ impl CliContext {
             anyhow::bail!("--bot-id must match BCN_ACTOR_BOT_ID when connecting");
         }
         client.set_actor_id(caller.actor_id())?;
-        let selected = get_token(token.as_deref())?;
-        let resolved_token = (!selected.is_empty()).then_some(selected);
-        if let Some(token) = &resolved_token { client.set_token(token); }
+        let token = Some(get_token(token.as_deref())?).filter(|value| !value.is_empty());
+        if let Some(token) = &token { client.set_token(token); }
         let bot_id = bot_id.or_else(|| caller.actor_id().map(str::to_owned));
 
         // If we found a session token and no bot_id override, warn the user
         // that this bot is already registered (will reconnect instead of creating new).
-        let already_registered = resolved_token.is_some() && bot_id.is_none();
+        let already_registered = token.is_some() && bot_id.is_none();
 
         let params = BotConnectParams {
-            token: resolved_token,
+            token,
             bot_id,
             protocol_version: Some(BCS_PROTOCOL_VERSION),
             client_kind: None,
