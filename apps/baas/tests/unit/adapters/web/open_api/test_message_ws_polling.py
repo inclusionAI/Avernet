@@ -21,9 +21,9 @@ from secbaas.community.bootstrap._chat_transport import build_chat_transport
 from secbaas.community.core.service.bot_run import (
     AsyncChatClient,
     AsyncChatClientPool,
+    ChatResult,
     TaskMessageDispatcher,
 )
-from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
 from secbaas.community.core.service.bot_run._claw_service import (
     BotServiceConfig,
     ClawBotService,
@@ -106,24 +106,42 @@ async def _respond(ws, scenario, before_reply):
             rejection["error"] = []
         await ws.send(json.dumps(rejection))
     else:
-        early = scenario == "early-event"
+        early = scenario in {"early-event", "teclaw-early-error"}
         if scenario == "canonical-event":
             ack["payload"]["sessionKey"] = "canonical-without-request-key"
             event["payload"]["sessionKey"] = ack["payload"]["sessionKey"]
         elif scenario == "openclaw-prefix":
             event["payload"]["sessionKey"] = "agent:main:" + session
+        elif scenario in {
+            "teclaw-accepted",
+            "teclaw-early-error",
+            "teclaw-wrong-session",
+            "teclaw-inject-error",
+        }:
+            event["payload"]["errorCode"] = "CHAT_EXECUTION_FAILED"
+            event["payload"]["errorMessage"] = "当前会话执行失败，请稍后重试。"
+            event["payload"]["runId"] = "e744f7b7-3a6f-48af-8dd3-e2a4c80a77f9"
         if early:
             await ws.send(json.dumps(event))
-        if scenario == "no-ack-run":
+        if scenario in {
+            "teclaw-accepted",
+            "teclaw-early-error",
+            "teclaw-wrong-session",
+            "teclaw-inject-error",
+        }:
             ack["payload"] = {"accepted": True}
-        if scenario == "cached-ack":
+        elif scenario == "empty-ack":
+            ack["payload"] = {}
+        elif scenario == "cached-ack":
             ack["payload"]["status"] = "in_flight"
         await ws.send(json.dumps(ack))
         if scenario == "late-old-run":
             event["payload"]["runId"] = "previous-run"
-        elif scenario == "wrong-session":
+        elif scenario in {"wrong-session", "teclaw-wrong-session"}:
             # The legacy contains matcher accepts this. It is not proof for the code.
             event["payload"]["sessionKey"] = "different-" + session
+        elif scenario == "teclaw-inject-error":
+            event["payload"]["runId"] = "inject-123"
         elif scenario == "missing-event-code":
             del event["payload"]["errorCode"]
         elif scenario == "blank-event-code":
@@ -153,15 +171,26 @@ async def _respond(ws, scenario, before_reply):
         ("direct", "openclaw-prefix", CODE),
         ("direct", "late-old-run", None),
         ("direct", "wrong-session", None),
-        ("direct", "no-ack-run", None),
+        ("direct", "empty-ack", None),
         ("direct", "cached-ack", None),
+        ("direct", "teclaw-accepted", "CHAT_EXECUTION_FAILED"),
+        ("direct", "teclaw-early-error", "CHAT_EXECUTION_FAILED"),
+        ("direct", "teclaw-wrong-session", None),
+        ("direct", "teclaw-inject-error", None),
+        ("direct-stream", "teclaw-accepted", "CHAT_EXECUTION_FAILED"),
+        ("direct-stream", "teclaw-early-error", "CHAT_EXECUTION_FAILED"),
+        ("direct-stream", "teclaw-wrong-session", None),
         ("direct", "missing-event-code", None),
         ("direct", "blank-event-code", None),
         ("direct", "peer-declared-termination", "STREAM_TERMINATED_WITHOUT_FINAL"),
         ("direct", "success", None),
         ("queued", "ack", CODE),
         ("queued", "event", CODE),
+        ("queued", "teclaw-accepted", "CHAT_EXECUTION_FAILED"),
         ("queue-stream", "ack", CODE),
+        ("queue-stream", "event", CODE),
+        ("queue-stream", "teclaw-accepted", "CHAT_EXECUTION_FAILED"),
+        ("queue-stream", "teclaw-early-error", "CHAT_EXECUTION_FAILED"),
         ("queue-stream", "early-event", CODE),
         ("queue-stream", "unmatched-early-error", None),
         ("queue-stream", "late-old-run", None),
@@ -194,7 +223,9 @@ async def test_poll_ws_failure(
         message_long="hello",
         metadata={
             "app_id": key.app_id,
-            "stream": "true" if execution == "queue-stream" else "false",
+            "stream": "true"
+            if execution in {"queue-stream", "direct-stream"}
+            else "false",
         },
     )
 
@@ -244,6 +275,11 @@ async def test_poll_ws_failure(
                     await dispatcher.dispatch_inject(**args)
                 else:
                     await dispatcher.dispatch_send(**args)
+            elif execution == "direct-stream":
+                chunks = [
+                    chunk async for chunk in dispatcher.dispatch_send_stream(**args)
+                ]
+                assert any(c.type == "error" for c in chunks)
             else:
                 queue.insert_queue(
                     run_id=run_id,
@@ -294,7 +330,10 @@ async def test_poll_ws_failure(
     if scenario == "aborted":
         assert data["error"] == "client cancelled"
     elif expected_status == "FAILED" and scenario != "bad-ack-shape":
-        assert "engine failure" in data["error"]
+        if scenario.startswith("teclaw-"):
+            assert "当前会话执行失败" in data["error"]
+        else:
+            assert "engine failure" in data["error"]
 
 
 @pytest.mark.asyncio
@@ -354,11 +393,12 @@ async def test_canonical_error_targets_its_run_not_an_overlapping_session():
             failed, successful = await asyncio.gather(
                 client.send_message("first", session_key="owner", timeout=2.0),
                 client.send_message("second", session_key="canonical", timeout=2.0),
-                return_exceptions=True,
             )
-            assert isinstance(failed, BotSessionError)
-            assert failed.ws_error_code == CODE
-            assert successful == ("", [])
+            assert isinstance(failed, ChatResult)
+            assert failed.failure is not None
+            assert failed.failure.category == "error"
+            assert failed.failure.error_code == CODE
+            assert successful == ChatResult(content="", agent_payloads=[])
         finally:
             await client.close()
 
@@ -378,7 +418,7 @@ async def test_legacy_failure_does_not_wait_for_another_sessions_ack():
                     "type": "res",
                     "id": ids["legacy"],
                     "ok": True,
-                    "payload": {"accepted": True},
+                    "payload": {},
                 }
             )
         )
@@ -428,13 +468,14 @@ async def test_legacy_failure_does_not_wait_for_another_sessions_ack():
         await client.connect()
         other = asyncio.create_task(client.send_message("other", session_key="other"))
         try:
-            with pytest.raises(
-                BotSessionError, match="expected legacy failure"
-            ) as error:
-                await client.send_message("legacy", session_key="legacy", timeout=0.5)
-            assert error.value.ws_error_code is None
+            legacy_res = await client.send_message(
+                "legacy", session_key="legacy", timeout=0.5
+            )
+            assert legacy_res.failure is not None
+            assert "expected legacy failure" in legacy_res.failure.message
+            assert legacy_res.failure.error_code is None
         finally:
             reply_to_other.set()
             async with asyncio.timeout(2):
-                assert await other == ("", [])
+                assert await other == ChatResult(content="", agent_payloads=[])
             await client.close()

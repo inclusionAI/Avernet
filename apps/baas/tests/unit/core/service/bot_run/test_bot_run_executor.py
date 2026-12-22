@@ -17,6 +17,7 @@ from secbaas.community.api.bcn import Attachment
 from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotChatContext,
+    BotChatExecutionError,
     BotResponse,
     BotServiceError,
 )
@@ -29,7 +30,9 @@ from secbaas.community.core.service.bot_run import BotBindingResolver
 from secbaas.community.core.service.bot_run._bot_run_utils import (
     CALLER_SANDBOX_META_KEY,
 )
-from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
+from secbaas.community.core.service.bot_run._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+)
 from secbaas.community.core.service.bot_run._executor import (
     BotRunRequestExecutor,
     _rebuild_context,
@@ -1959,23 +1962,84 @@ async def test_executor_stream_interaction_and_error_chunks_written_inline():
 
 
 def _caller_abort_error() -> BotServiceError:
-    """构造 translate_send_error 的对外形态：``raise ... from`` 使
-    ``BotServiceError.__cause__`` 指向带 ``ws_error_code="BOT_RUN_ABORTED"``
-    的 ``BotSessionError``（引擎 aborted 终态经 _raise_terminal_error 抛出）。"""
-    inner = BotSessionError("aborted", ws_error_code="BOT_RUN_ABORTED")
-    try:
-        raise BotServiceError("Failed to send message: aborted") from inner
-    except BotServiceError as exc:
-        return exc
+    """构造领域边界的引擎 aborted 终态异常。"""
+    return BotChatExecutionError(
+        "Failed to send message: aborted",
+        chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+        aborted=True,
+    )
 
 
 def _engine_error_state_error(message: str) -> BotServiceError:
-    """构造引擎 error 终态（无 ws_error_code）的对外形态：仍须按失败处理。"""
-    inner = BotSessionError(message)
-    try:
-        raise BotServiceError(f"Failed to send message: {message}") from inner
-    except BotServiceError as exc:
-        return exc
+    """构造引擎 error 终态（无 chat_error_code）的对外形态：仍须按失败处理。"""
+    return BotChatExecutionError(f"Failed to send message: {message}")
+
+
+@pytest.mark.asyncio
+async def test_executor_stream_exception_preserves_error_code_and_rate_limit():
+    """queued-stream 异常经统一 persist_run_failure 保留 chat_error_code 与 RATE_LIMIT。"""
+    from secbaas.community.api.bot_runtime import BotRateLimitError
+
+    for exc, expected_method, expected_code in [
+        (
+            BotChatExecutionError(
+                "Failed to send message: CHAT_EXECUTION_FAILED",
+                chat_error_code="CHAT_EXECUTION_FAILED",
+            ),
+            "update_error",
+            "CHAT_EXECUTION_FAILED",
+        ),
+        (
+            BotRateLimitError(
+                "too many active sessions",
+                error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+            ),
+            "update_rate_limit",
+            "ACTIVE_SESSION_LIMIT_EXCEEDED",
+        ),
+    ]:
+        repo = MagicMock()
+        repo.mark_running.return_value = True
+        repo.get_by_run_id.return_value = _run(
+            run_id="r-stream-err",
+            bot_id="bot-1",
+            metadata={"stream": "true"},
+            message_long="hi",
+        )
+        chunk_repo = MagicMock()
+        cache = MagicMock()
+        bot_svc = MagicMock()
+
+        async def _raising_stream(*args, _exc=exc, **kwargs):
+            raise _exc
+            yield  # pragma: no cover
+
+        bot_svc.send_message_stream = _raising_stream
+        executor = BotRunRequestExecutor(
+            run_repository=repo,
+            binding_resolver=MagicMock(
+                resolve_binding=AsyncMock(return_value=_binding())
+            ),
+            bot_service_selector=MagicMock(select=MagicMock(return_value=bot_svc)),
+            chunk_repository=chunk_repo,
+            cache_plugin=cache,
+            api_key_repository=_api_key_repo(),
+            eval_session_log=MagicMock(),
+        )
+        await executor.execute(
+            _queue_rec(run_id="r-stream-err", bot_id="bot-1", session_id="s-1")
+        )
+
+        if expected_method == "update_error":
+            repo.update_error.assert_called_once_with(
+                "r-stream-err", "stream execution failed", error_code=expected_code
+            )
+        else:
+            repo.update_rate_limit.assert_called_once_with(
+                run_id="r-stream-err",
+                error="too many active sessions",
+                error_code=expected_code,
+            )
 
 
 def _make_send_executor(

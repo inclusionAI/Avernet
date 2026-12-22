@@ -9,7 +9,6 @@
 - Per-key Lock：同一 sandbox_id 的并发请求串行等锁，不同 sandbox_id 互不阻塞
 - 池有总容量上限（max_size），超出时 LRU 淘汰最久未使用且无活跃会话的单条连接
 - 空闲缩容：同一 sandbox_id 下多余的空闲连接可被回收
-- 每条连接可配置并发信号量（max_concurrent_per_conn）和 sessionKey 排队超时（session_key_timeout）
 - 重连中的连接会被跳过，不分配给新请求
 """
 
@@ -59,7 +58,7 @@ class AsyncChatClientPool:
         )
         client = await pool.get(sandbox_id, uri, headers)
         # 直接使用 client，无需 release
-        content, events = await client.send_message(...)
+        result = await client.send_message(...)
 
         # 程序退出时
         await pool.close_all()
@@ -84,8 +83,8 @@ class AsyncChatClientPool:
             transport_factory: 由 bootstrap 注入的传输工厂
             max_size: 池中最大总连接数，超出时 LRU 淘汰
             max_conns_per_sandbox: 每个 sandbox_id 最多维护的连接数
-            max_concurrent_per_conn: 每条连接最大并发会话数，0 表示不限
-            session_key_timeout: 同一 sessionKey 并发等待超时（秒）
+            max_concurrent_per_conn: 已弃用的兼容参数（不再下发给 AsyncChatClient）
+            session_key_timeout: 已弃用的兼容参数（不再下发给 AsyncChatClient）
             max_retries: WS 断连后自动重连次数，0 表示不重试
             retry_base_backoff: 重连退避基数（秒）
             system_config_service: 系统配置服务，用于创建连接时读取运行开关
@@ -244,8 +243,6 @@ class AsyncChatClientPool:
             )
             new_client = AsyncChatClient(
                 transport=transport,
-                max_concurrent_sessions=self._max_concurrent_per_conn,
-                session_key_timeout=self._session_key_timeout,
                 max_retries=self._max_retries,
                 retry_base_backoff=self._retry_base_backoff,
                 ignore_case=ignore_case,

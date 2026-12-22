@@ -1775,7 +1775,8 @@ def test_proxypass_route_prefix_survives_to_card_and_rpc():
             assert acc.transport_name == "a2a", (
                 f"probing must hit prefixed card: hello={hello}"
             )
-            content, _events = await acc.send_message(session_key="s", message="hi")
+            result = await acc.send_message(session_key="s", message="hi")
+            assert result.ok
             base_url = acc._chat_transport._client.base_url
             await acc.close()
             return base_url
@@ -2163,8 +2164,9 @@ def test_attachment_hitl_answer_routes_via_v3_and_run_resumes():
                         },
                     },
                 )
-                content, _events = await asyncio.wait_for(task, 5)
-                assert content == "resumed-after-approval"
+                result = await asyncio.wait_for(task, 5)
+                assert result.ok
+                assert result.content == "resumed-after-approval"
                 assert "hitl-1" not in acc._chat_transport.routed_sessions
                 await acc.close()
                 return service

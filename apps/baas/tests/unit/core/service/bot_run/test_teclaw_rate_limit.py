@@ -35,17 +35,22 @@ from secbaas.community.core.service.bot_run._async_session_client import (
     SessionClientHttpError,
 )
 from secbaas.community.core.service.bot_run._chat_errors import (
-    BotSessionRateLimitError,
     ChatRequestError,
+    RateLimitChatRequestError,
+    build_chat_request_error,
     exception_ws_error_code,
     is_rate_limit_error,
+)
+from secbaas.community.core.service.bot_run._chat_failure import (
+    ChatFailure,
+    default_rate_limit_error_code,
 )
 from secbaas.community.core.service.bot_run._executor import BotRunRequestExecutor
 from secbaas.community.core.service.bot_run._runner import BotRunner
 from secbaas.community.core.service.bot_run._task_message_dispatcher import (
     TaskMessageDispatcher,
 )
-from secbaas.community.core.service.bot_run._ws_failure import WsErrorChunk, WsFrame
+from secbaas.community.core.service.bot_run._ws_failure import WsFrame
 from secbaas.community.core.service.sse._default_converter import (
     DefaultStreamConverter,
 )
@@ -328,12 +333,15 @@ class TestWsRateLimitHandling:
 
         transport.send = AsyncMock(side_effect=_fake_send)
 
-        with pytest.raises(BotSessionRateLimitError) as exc_info:
-            await client.send_message("hi", session_key="sess-llm", timeout=5.0)
-
-        err = exc_info.value
-        assert str(err) == "本次模型调用失败，请更换模型或稍后重试。"
-        assert err.ws_error_code == "LLM_CALL_RATE_LIMIT_EXCEEDED"
+        result = await client.send_message("hi", session_key="sess-llm", timeout=5.0)
+        assert result.failure is not None
+        assert result.failure.category == "rate_limit"
+        assert result.failure.message == "本次模型调用失败，请更换模型或稍后重试。"
+        assert result.failure.error_code is None
+        assert (
+            default_rate_limit_error_code(result.failure.error_code)
+            == "LLM_CALL_RATE_LIMIT_EXCEEDED"
+        )
 
     @pytest.mark.asyncio
     async def test_ws_llm_rate_limit_stream_terminates_on_rate_limit_frame(
@@ -482,17 +490,47 @@ class TestSseAndBcnUplinkRateLimit:
         uplink.send_event.assert_awaited_once()
 
     def test_rate_limit_error_helpers(self) -> None:
-        err = ChatRequestError(
-            "chat.send failed",
-            error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
-            error_message="限流",
-            retryable=True,
-            ws_error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
-            details={"scope": "bot"},
-            retry_after_ms=1500,
+        err = build_chat_request_error(
+            WsFrame(
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+                        "message": "限流",
+                        "retryable": True,
+                        "details": {"scope": "bot"},
+                        "retryAfterMs": 1500,
+                    },
+                },
+                connection=object(),
+            )
         )
+        assert isinstance(err, RateLimitChatRequestError)
         assert is_rate_limit_error(err) is True
         assert exception_ws_error_code(err) == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+
+        # Pure type-driven check: plain ChatRequestError is NOT treated as rate limit
+        plain = ChatRequestError(
+            "chat.send failed", error_code="ACTIVE_SESSION_LIMIT_EXCEEDED"
+        )
+        assert is_rate_limit_error(plain) is False
+
+        # inject path uses the same wire classifier
+        inject_err = build_chat_request_error(
+            WsFrame(
+                {
+                    "ok": False,
+                    "error": {
+                        "code": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+                        "message": "限流",
+                    },
+                },
+                connection=object(),
+            ),
+            method="chat.inject",
+        )
+        assert isinstance(inject_err, RateLimitChatRequestError)
+        assert "chat.inject failed" in str(inject_err)
 
 
 class TestRouterHttp429Propagation:
@@ -587,11 +625,11 @@ class TestReviewRegressions:
 
         transport.send = AsyncMock(side_effect=_fake_send)
 
-        with pytest.raises(BotSessionRateLimitError) as exc_info:
-            await client.send_message("hi", session_key="sess-race", timeout=5.0)
-
-        assert str(exc_info.value) == "本次模型调用失败，请更换模型或稍后重试。"
-        assert exc_info.value.ws_error_code == "ACTIVE_SESSION_LIMIT_EXCEEDED"
+        result = await client.send_message("hi", session_key="sess-race", timeout=5.0)
+        assert result.failure is not None
+        assert result.failure.category == "rate_limit"
+        assert result.failure.message == "本次模型调用失败，请更换模型或稍后重试。"
+        assert result.failure.error_code == "ACTIVE_SESSION_LIMIT_EXCEEDED"
 
     def test_queue_fallback_maps_rate_limit_status_to_rate_limit_chunk(self) -> None:
         """P3-1: Queue fallback must preserve rate_limit semantics."""
@@ -690,8 +728,8 @@ class TestCoverageEdgeCases:
         assert exception_ws_error_code(wrapped) == "ACTIVE_SESSION_LIMIT_EXCEEDED"
         assert is_rate_limit_error(wrapped) is True
 
-        # to_bot_rate_limit_error: rate-limit vs non-rate-limit
-        rl_req_err = ChatRequestError(
+        # to_bot_rate_limit_error: RateLimitChatRequestError vs plain ChatRequestError
+        rl_req_err = RateLimitChatRequestError(
             "fail",
             error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
             error_message="满",
@@ -707,55 +745,121 @@ class TestCoverageEdgeCases:
         )
         assert to_bot_rate_limit_error(plain_req_err) is None
 
-        # translate_send_error branches
+        # translate_chat_failure & translate_send_error branches
+        from secbaas.community.core.service.bot_run._chat_errors import (
+            translate_chat_failure,
+        )
+
         mark_failed = MagicMock()
-        res_session_rl = translate_send_error(
-            BotSessionRateLimitError("llm rl"),
-            "s1",
-            "bs1",
-            mark_failed,
-            str,
-            RuntimeError,
+        res_session_rl = translate_chat_failure(
+            ChatFailure(category="rate_limit", message="llm rl"),
+            session_id="s1",
+            baas_session_id="bs1",
+            mark_failed=mark_failed,
         )
         assert isinstance(res_session_rl, BotRateLimitError)
+        assert res_session_rl.error_code == "LLM_CALL_RATE_LIMIT_EXCEEDED"
 
         res_chat_rl = translate_send_error(
             rl_req_err, "s1", "bs1", mark_failed, str, RuntimeError
         )
         assert isinstance(res_chat_rl, BotRateLimitError)
 
-        # chat_request_error_chunk without error code
+        # chat_request_error_chunk without verified ws_error_code (e.g. A2A synthetic code)
         no_code_chunk = chat_request_error_chunk(ChatRequestError("fail"))
         assert no_code_chunk.type == "error"
-        assert not isinstance(no_code_chunk, WsErrorChunk)
+        assert no_code_chunk.metadata is None
+
+        a2a_chunk = chat_request_error_chunk(
+            ChatRequestError(
+                "chat.send failed: TRANSPORT_ERROR - boom",
+                error_code="TRANSPORT_ERROR",
+                error_message="boom",
+                ws_error_code=None,
+            )
+        )
+        assert a2a_chunk.type == "error"
+        assert a2a_chunk.metadata is None
 
     def test_run_outcome_tracker_and_duplicate_terminal_guard(self) -> None:
         from secbaas.community.core.service.bot_run._run_outcome import (
             StreamRunOutcomeTracker,
-            apply_terminal_event,
+            apply_terminal_failure,
         )
         from secbaas.community.core.service.bot_run._session_state import SessionState
 
-        # apply_terminal_event no-op when chat_complete already set
+        # apply_terminal_failure no-op when chat_complete already set
         state = SessionState()
         state.chat_complete.set()
         emit = MagicMock()
-        apply_terminal_event(state, "sk", "msg", "chat", emit, tracer=MagicMock())
+        apply_terminal_failure(
+            state,
+            "sk",
+            ChatFailure(category="error", message="msg", source="chat"),
+            emit,
+            tracer=MagicMock(),
+        )
         emit.assert_not_called()
 
-        # StreamRunOutcomeTracker: WsErrorChunk with rate-limit code -> update_rate_limit
+        # ChatFailure.category single-source-of-truth normalization:
+        # error + rate-limit code -> upgrades to rate_limit (direct & via with_error_code)
+        upgraded = ChatFailure(
+            category="error",
+            message="rl",
+            error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+        )
+        assert upgraded.category == "rate_limit"
+        assert upgraded.is_rate_limit is True
+        chunk = upgraded.to_stream_chunk()
+        assert chunk.type == "rate_limit"
+        assert chunk.metadata == {
+            "stopReason": "rate_limit",
+            "error_code": "ACTIVE_SESSION_LIMIT_EXCEEDED",
+        }
+
+        upgraded_via_with = ChatFailure(category="error", message="rl").with_error_code(
+            "LLM_CALL_RATE_LIMIT_EXCEEDED"
+        )
+        assert upgraded_via_with.category == "rate_limit"
+        assert upgraded_via_with.is_rate_limit is True
+
+        # Normalization never fabricates a code when rate_limit has no code
+        bare_rl = ChatFailure(category="rate_limit", message="rl")
+        assert bare_rl.error_code is None
+
+        # StreamRunOutcomeTracker: upgraded rate-limit chunk -> update_rate_limit
         repo = MagicMock()
         tracker = StreamRunOutcomeTracker()
-        tracker.observe(
-            WsErrorChunk(
-                type="error",
-                content="rl",
-                error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
-            )
-        )
+        tracker.observe(upgraded.to_stream_chunk())
         tracker.finalize(repo, "r1", extra=None)
         repo.update_rate_limit.assert_called_once_with(
             run_id="r1", error="rl", error_code="ACTIVE_SESSION_LIMIT_EXCEEDED"
+        )
+
+        # record_deliver_failure: rate-limit keeps user-facing message (no class prefix),
+        # while plain errors keep type-name prefix for diagnostics
+        from secbaas.community.core.service.bot_run._run_outcome import (
+            record_deliver_failure,
+        )
+
+        repo_rl = MagicMock()
+        record_deliver_failure(
+            repo_rl,
+            "r-rl",
+            BotRateLimitError(
+                "当前限流，请稍后重试", error_code="ACTIVE_SESSION_LIMIT_EXCEEDED"
+            ),
+        )
+        repo_rl.update_rate_limit.assert_called_once_with(
+            run_id="r-rl",
+            error="当前限流，请稍后重试",
+            error_code="ACTIVE_SESSION_LIMIT_EXCEEDED",
+        )
+
+        repo_err = MagicMock()
+        record_deliver_failure(repo_err, "r-err", RuntimeError("boom"))
+        repo_err.update_error.assert_called_once_with(
+            run_id="r-err", error="RuntimeError: boom"
         )
 
         # StreamRunOutcomeTracker: plain error without update_error_fn -> repo.update_error
@@ -763,9 +867,7 @@ class TestCoverageEdgeCases:
         tracker2 = StreamRunOutcomeTracker()
         tracker2.observe(StreamChunk(type="error", content="boom"))
         tracker2.finalize(repo2, "r2", extra=None)
-        repo2.update_error.assert_called_once_with(
-            run_id="r2", error="boom", error_code=None
-        )
+        repo2.update_error.assert_called_once_with(run_id="r2", error="boom")
 
     def test_teclaw_retry_after_and_retryable_helpers(self) -> None:
         from secbaas.community.plugins.bot.engine_adapter.teclaw.real._real_teclaw import (

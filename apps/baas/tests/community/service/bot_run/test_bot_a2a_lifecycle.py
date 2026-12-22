@@ -136,8 +136,9 @@ def test_attachment_hitl_answer_routes_via_v3_and_run_resumes():
                         },
                     },
                 )
-                content, _events = await asyncio.wait_for(task, 5)
-                assert content == "resumed-after-approval"
+                result = await asyncio.wait_for(task, 5)
+                assert result.ok
+                assert result.content == "resumed-after-approval"
                 assert "hitl-1" not in acc._chat_transport.routed_sessions
                 await acc.close()
                 return service
