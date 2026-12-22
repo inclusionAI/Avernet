@@ -240,6 +240,14 @@ mkdir -p "$cov_dir"
 : > "$cli_coverage_log"
 export BCS_CLI_COVERAGE_LOG="$cli_coverage_log"
 bash "$bcs_dir/scripts/e2e-test/e2e.sh" || e2e_status=$?
+# Recovery and history scenarios need their own loopback servers and fresh
+# SQLite stores. Singlebox already installs websockets and PyYAML for BaaS.
+story_python="$repo_root/apps/baas/.venv/bin/python"
+[[ -x "$story_python" ]] || story_python=python3
+for story in run_result_story undercover_recovery_story group_history_story collaboration_management_story; do
+  BCS_BINARY="$cov_dir/llvm-cov-target/debug/bcs" \
+    "$story_python" -B "$bcs_dir/scripts/e2e-test/$story.py" || e2e_status=$?
+done
 # Exercise channel plugins through a separate real server without enabling a
 # test ingress on the shared production-composition Singlebox instance.
 bash "$bcs_dir/scripts/caller_e2e_coverage.sh" || e2e_status=$?

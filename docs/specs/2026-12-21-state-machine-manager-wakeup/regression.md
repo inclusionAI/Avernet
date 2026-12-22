@@ -17,6 +17,20 @@
 
 首次预推送扫描在拆分后的 CLI 和测试中报告 39 处疑似凭据。逐行核对为 34 处 Rust 可选字符串声明、3 处运行时表达式和 2 处测试值。修正[扫描器](../../../devops/hook/check_secrets.py)对私有字段和函数参数中 `Option<String>`、`Option<&str>` 的识别，保留字面量、同行其他赋值和已知凭据格式的检查。CLI 保留空值过滤和默认取值逻辑，测试使用显式占位值，WS 测试单独列出运行时令牌引用。`python -B -m pytest -p no:cacheprovider -q devops/hook/test_check_secrets.py` 通过 10 项，目标分支到 `c00090aefc` 的凭据复扫通过。完整预推送结果另列于 PR 验证栏。
 
+### 联合覆盖率复测
+
+在 `128abff075` 首次跑完联合覆盖率统计，BCS 行覆盖率为 49.04%，方法覆盖率为 43.71%，HTTP 路由 167/167，CLI 叶命令 66/66。变更行只覆盖了 5,234/10,760（48.64%）。原有的恢复脚本独立运行，未把 BCS 子进程和主持人 CLI 的执行记录纳入联合报告。迁移前的会话历史投影也没有被默认的持久化读路径触发。
+
+[联合入口](../../../apps/bcs/scripts/e2e_coverage.sh)现在使用本轮插桩程序运行以下故事。每个用例在临时目录启动独立的回环服务，沿用同一轮的 LLVM 输出目录。任何一个故事失败都会使门禁失败。路由和 CLI 命令覆盖率仍由原有共享栈测量。
+
+- [私有结果](../../../apps/bcs/scripts/e2e-test/run_result_story.py)和 [WS 恢复](../../../apps/bcs/scripts/e2e-test/undercover_recovery_story.py)复测通知、重启、玩家断线和同阶段重开。增加单节点两次尝试的场景，第一次失败后验证原 Run 仍在继续，第二次失败才产生唯一通知。
+- [历史消息](../../../apps/bcs/scripts/e2e-test/group_history_story.py)用临时配置模拟迁移前会话。Bot 通过 WS 提供历史，用户和 Bot 通过 HTTP 查询，验证成员权限、分页前过滤、旧队列格式、公开引用及工具元数据。
+- [协作管理](../../../apps/bcs/scripts/e2e-test/collaboration_management_story.py)通过 CLI 和 HTTP 验证参与者绑定、版本冲突、重启后的历史、原版本重跑、创建者回执与取消结果的权限边界。
+
+Singlebox 使用准备 BaaS 时安装的 Python 3.12、websockets 和 PyYAML。独立运行时可使用带上述依赖的 `python3`。复跑完整门禁前需确保本机的 `LOG_FORMAT` 与 BCSFuse 的 Python 日志格式兼容，并使用未被本地配置覆盖的模拟模型。
+
+覆盖率脚本的回归测试曾固定断言排除清单有 17 项。上游 `c6f0012094` 拆分 Bot 存储时已经加入 7 个路径。本次改为逐项核对原有 24 个路径，保留文件存在性和可达性检查。未更改任何排除项或阈值。运行 `python -B -m pytest -p no:cacheprovider -q apps/bcs/scripts/test_changed_line_cov.py`，19 项通过。
+
 ## 第三、四阶段环境
 
 2026-12-22（本地时间）。分支 `docs/2610-manager-wakeup`，基准提交 `5c40602d0f6645d853871fa7fbd6a09cd3fb0671` 加本地第二至四阶段工作树。设计与授权范围见[实现说明](spec.md)，改动前的对照见[基线](research.md)。

@@ -65,6 +65,8 @@ class UndercoverRecovery(IsolatedBcs):
                "BCN_BOT_TOKEN": self.tokens[self.manager],
                "BCN_BOT_UUID": self.manager,
                "BCS_API_BASE_URL": self.story.args.base_url, "NO_PROXY": "127.0.0.1"}
+        if profile := os.environ.get("LLVM_PROFILE_FILE"):
+            env["LLVM_PROFILE_FILE"] = profile
         if lose_receipt:
             # Run the actual CLI once. Only its submission response is lost.
             wrapper = self.work / "bcs-cli"

@@ -21,7 +21,7 @@ from urllib.error import URLError
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "docs/specs/2026-12-21-state-machine-manager-wakeup"))
 from reproduce import BCS, STORIES, begin, register_players, stop
-from fixed_loop_story import segment
+from fixed_loop_story import bot_node, segment
 from result_queue_story import ResultQueueStory
 
 
@@ -34,6 +34,8 @@ class IsolatedBcs(unittest.TestCase):
         self.env = dict(SERVER_ENV="local", RUST_LOG="info", NO_COLOR="1", BCS_AUTH_MOCK="1",
                         BCS_DATA_DIR=str(self.work), AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE=secrets.token_hex(32),
                         BCS_SECRET_BCN_GROUP_SESSION_WS_JWT=secrets.token_hex(32))
+        if profile := os.environ.get("LLVM_PROFILE_FILE"):
+            self.env["LLVM_PROFILE_FILE"] = profile
         config = (BCS / "configs/bcs-config-local.toml").read_text()
         self.assertIn('bind = "127.0.0.1"', config)
         self.assertIn('path = "bcs.db"', config)
@@ -128,7 +130,8 @@ class RunResultStory(IsolatedBcs):
                          ([f"state_machine.run.{status}"], [] if status == "completed" else [self.key]),
                          f"manager deliveries={len(self.deliveries())}, Sends={len(self.sends(self.story.driver))}")
 
-    def check_private_result(self, status, reason, node=None, attempt=None, completed=()):
+    def check_private_result(self, status, reason, node=None, attempt=None, completed=(),
+                             *, workflow="谁是卧底 第1轮 发言"):
         self.check_terminal(status)
         [(_, data, actor)] = self.events()
         self.assertEqual(json.loads(actor)["type"], "system")
@@ -145,7 +148,7 @@ class RunResultStory(IsolatedBcs):
         header, raw = text.splitlines()
         self.assertEqual(header, "[State Machine Run Result]")
         self.assertEqual(json.loads(raw), {
-            "run_id": self.run_id, "workflow": "谁是卧底 第1轮 发言", "status": status,
+            "run_id": self.run_id, "workflow": workflow, "status": status,
             "node_id": node, "attempt": attempt, "reason": reason, "completed_nodes": list(completed),
         })
         self.assertTrue(any(text in block.get("text", "") for block in request["body"]["message"]["content"]))
@@ -244,13 +247,59 @@ class RunResultStory(IsolatedBcs):
         self.story.post(self.path + "/nodes/speak_2/respond", {"content": "private-human-input"})
         bot = self.story.bots[2]
         third = self.next_send(bot)
+        self.fail_task(third, bot)
+        self.check_private_result("failed", "node_failed", "speak_3", 0, ["speak_1", "speak_2"])
+
+    def fail_task(self, request, bot):
         response = self.story.wait("player failure", lambda: self.story.post("/bot/events", {
-            "run_id": third["body"]["id"], "state": "error", "message": {"text": "private-provider-error"},
+            "run_id": request["body"]["id"], "state": "error", "message": {"text": "private-provider-error"},
         }, headers={"X-BCN-Provider-Id": self.story.provider["provider_id"],
                     "Authorization": "Bearer " + bot["bot_runtime_token"]}, status=(200, 409)),
             lambda body: body.get("error") != "transport_conflict")
         self.assertTrue(response["ok"])
-        self.check_private_result("failed", "node_failed", "speak_3", 0, ["speak_1", "speak_2"])
+
+    def test_creator_notified_only_after_worker_retries_exhausted(self):
+        worker = self.story.observer
+        group = self.story.post("/groups", {
+            "driver_bot": self.manager, "label": "Review",
+            "participants": [{"bot_uuid": bot} for bot in (self.manager, worker["bot_uuid"], "human_001")],
+        })
+        self.sid = self.story.post(f"/groups/{group['id']}/sessions", {"session_title": "Review"})["session_id"]
+        # Both the default session and the new session occupy the creator's
+        # single delivery slot until their opening messages are acknowledged.
+        for index in range(2):
+            opening = self.story.wait("session opening", lambda: [
+                row for row in self.story.captured() if row["body"].get("method") == "chat.send"
+                and row["body"]["to_bot"]["provider_bot_ref"] == self.story.driver["provider_bot_ref"]
+            ], lambda rows: len(rows) > index)[index]
+            self.story.callback(opening, self.story.driver, "ready")
+        [(self.opening,)] = self.db.execute(
+            "SELECT delivery_id FROM bcs_message_deliveries WHERE session_id=? AND target_bot_id=?",
+            (self.sid, self.manager)).fetchall()
+        self.story.post("/control/provider/clear", mock=True)
+        definition = {
+            "name": "Review", "participants": {"worker": {"required": True}},
+            "runtime": {"kind": "state_machine", "state_machine": {
+                "defaults": {"max_attempts": 2},
+                "nodes": {"review": {**bot_node("Review"), "final_output": True}},
+            }},
+        }
+        run = self.story.post(f"/sessions/{self.sid}/state-machine-runs", {
+            "definition_yaml": json.dumps(definition), "input": {"question": "Review this release"},
+            "participant_bindings": {"worker": {"source": "manual", "bot_ids": [worker["bot_uuid"]]}},
+        }, headers={"Authorization": "Bearer " + self.story.driver["bot_runtime_token"]})
+        self.run_id = run["run"]["run_id"]
+        self.path = f"/state-machine-runs/{self.run_id}"
+        self.key = f"run-result:{self.run_id}"
+        first = self.next_send(worker)
+        self.fail_task(first, worker)
+        retry = self.next_send(worker, index=1)
+        self.assertNotEqual(first["body"]["id"], retry["body"]["id"])
+        self.assertEqual(self.story.request(self.path)["run"]["status"], "running")
+        self.assertFalse(self.events() or self.checkpoints() or self.sends(self.story.driver))
+        self.fail_task(retry, worker)
+        self.check_private_result("failed", "node_failed", "review", 1, workflow="Review")
+        self.assertEqual(len(self.sends(worker)), 2)
 
     def test_close_session_before_dispatch(self):
         self.begin(bot_only=True)
