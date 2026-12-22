@@ -38,6 +38,7 @@ from agentclaw.community.core.task.todos.bot_team_review_notify_service import (
     UnavailableTodoBotTeamReviewNotifyService,
 )
 from agentclaw.community.core.task.todos.models import TodoMode, TodoRecord, TodoStatus
+from agentclaw.community.core.task.todos.source_models import TodoSourceInput
 
 
 class _Rollouts(list):
@@ -83,8 +84,8 @@ def _todo(status: TodoStatus = TodoStatus.PENDING_ACTION) -> TodoRecord:
         template_version_id="team_v1",
         product_collet_id=9,
         owner_id="review_owner",
-        source_type="dima",
-        source_url="https://project.example/dima/1",
+        source_type="manual",
+        source_url=None,
         mode=TodoMode.MANUAL,
     )
 
@@ -133,14 +134,29 @@ def _runtime(status: StatusEnum = StatusEnum.RUN_FINISHED):
 
 
 class _Todos:
-    def __init__(self, todos: tuple[TodoRecord, ...]) -> None:
+    def __init__(
+        self,
+        todos: tuple[TodoRecord, ...],
+        sources: dict[str, TodoSourceInput] | None = None,
+    ) -> None:
         self.todos = todos
         self.calls: list[dict[str, Any]] = []
+        self.sources = sources if sources is not None else {
+            "todo_1": TodoSourceInput(
+                source_type="dima",
+                container_id="project_1",
+                item_id="1",
+                url="https://project.example/dima/1",
+            )
+        }
 
     def list_product_todos_by_statuses(self, **kwargs):
         self.calls.append(kwargs)
         excluded = set(kwargs["excluded_todo_ids"])
         return tuple(item for item in self.todos if item.todo_id not in excluded)
+
+    def get_source_binding(self, *, todo_id: str) -> TodoSourceInput | None:
+        return self.sources.get(todo_id)
 
 
 class _BotTeams:
@@ -325,6 +341,7 @@ async def test_notifies_configured_space_bot_on_real_review_wait() -> None:
         "?focus=interaction&source=bot_team_review"
     )
     assert event["todo"]["content"] == "请审核当前节点产物。"
+    assert event["todo"]["source_type"] == "dima"
     assert event["todo"]["source_url"] == "https://project.example/dima/1"
     assert event["team"]["bot_team_id"] == "team_1"
     assert event["stage"]["artifacts"] == [_ARTIFACT.to_dict()]

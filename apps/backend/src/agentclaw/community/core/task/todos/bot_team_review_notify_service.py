@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 import json
 from typing import Any
@@ -215,6 +215,7 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
             return _NotifyOutcome()
         node, stage = matches[0]
 
+        todo = await self._project_todo_source(todo)
         review_bot_id = (node.review_notify_bot_id or "").strip()
         if not review_bot_id:
             return _NotifyOutcome()
@@ -307,6 +308,25 @@ class TodoBotTeamReviewNotifyService(TodoBotTeamReviewNotifyServiceProtocol):
             review_bot_id,
         )
         return _NotifyOutcome(candidate=True, sent=True)
+
+    async def _project_todo_source(self, todo: TodoRecord) -> TodoRecord:
+        """Project the persisted source binding into the notification input.
+
+        Product scheduler scans return raw Todo rows. Source type and URL are
+        display/runtime projections backed by ac_todo_source_binding, so this
+        notification must read that binding before sending the Dima facts.
+        """
+        source = await asyncio.to_thread(
+            self._todos.get_source_binding,
+            todo_id=todo.todo_id,
+        )
+        if source is None:
+            return todo
+        return replace(
+            todo,
+            source_type=source.source_type,
+            source_url=source.url or None,
+        )
 
     async def _query_runtime(self, todo: TodoRecord):
         actor_id = todo.owner_id or todo.created_by
