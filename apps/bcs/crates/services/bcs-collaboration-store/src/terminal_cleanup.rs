@@ -116,8 +116,8 @@ impl MySqlCollaborationStore {
                 "operation_kind IN ('bot_dispatch', 'chat_result') AND status IN ('pending', 'delivering')",
                 "status = 'superseded', lease_owner = NULL, lease_until_ms = NULL"),
             ("bcs_state_machine_node_runs", "node_id",
-                "(runtime_phase IS NOT NULL OR recovery_lease_owner IS NOT NULL OR recovery_lease_until_ms IS NOT NULL)",
-                "runtime_phase = NULL, recovery_lease_owner = NULL, recovery_lease_until_ms = NULL"),
+                "(runtime_phase <> 'human_timeout' OR recovery_lease_owner IS NOT NULL OR recovery_lease_until_ms IS NOT NULL)",
+                "runtime_phase = CASE WHEN runtime_phase = 'human_timeout' THEN runtime_phase END, recovery_lease_owner = NULL, recovery_lease_until_ms = NULL"),
         ] {
             let run_key = if key == "operation_key" { "aggregate_id" } else { "run_id" };
             let fence = format!("EXISTS (SELECT 1 FROM bcs_state_machine_runs r WHERE r.env = {table}.env AND r.run_id = {table}.{run_key} AND {TERMINAL})");

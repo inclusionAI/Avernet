@@ -19,6 +19,9 @@ pub enum StateMachineChatResultStatus { Pending, Delivering, Delivered, Failed, 
 pub struct StateMachineChatResultCheckpoint {
     pub payload: StateMachineChatResultPayload,
     pub status: StateMachineChatResultStatus,
+    /// A deadline expired after the send barrier or the publisher reported
+    /// an uncertain outcome. The creator may already have received this result.
+    pub delivery_unknown: bool,
     pub lease_owner: Option<String>,
     pub lease_token: i64,
     pub lease_until_ms: Option<u64>,
@@ -35,4 +38,9 @@ pub struct StateMachineChatResultClaim {
 }
 
 #[derive(Debug, Clone)]
-pub enum StateMachineChatResultOutcome { Published, Failed { error: String } }
+pub enum StateMachineChatResultOutcome {
+    Published,
+    Failed { error: String },
+    /// The publisher cannot prove the result was unsent. Only valid after Begin.
+    DeliveryUnknown { error: String },
+}

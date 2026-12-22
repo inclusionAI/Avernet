@@ -1,11 +1,12 @@
 use super::*;
 use bcs_service_api::{StateMachineDispatchPayload, StateMachineDispatchTarget, StateMachineDispatchStatus as Status,
-    StateMachineDispatchResult as ResultFact, FailStateMachineNodeAttempt, StateMachineFailureAction};
+    StateMachineDispatchResult as ResultFact, FailStateMachineNodeAttempt, StateMachineFailureGuard, StateMachineFailureAction};
 
 pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
     let mut run = test_run(); run.run_id = "dispatch-contract".into(); run.session_id = "dispatch-session".into();
     run.status = StateMachineRunStatus::Running;
-    let ids = ["accepted", "unsent", "unknown", "rejected", "deadline", "retry", "cancel", "early_event", "ack_race"];
+    let ids = ["accepted", "unsent", "unknown", "rejected", "deadline", "retry", "cancel", "early_event", "ack_race",
+        "lost", "responded", "provider", "disconnect_race", "pin_race"];
     let nodes = ids.into_iter().map(|id| {
         let mut node = test_node(); node.run_id = run.run_id.clone(); node.node_id = id.into(); node.status = StateMachineNodeStatus::Pending;
         node.attempt = 0; node.assignee_bot_id = Some("bot".into()); node.node_timeout_ms = Some(1000); node.max_attempts = 3; node
@@ -16,7 +17,9 @@ pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
         assert!(store.mark_node_running_if_run_active(&run.run_id, id, 0, delivery.clone(), 100).await.unwrap());
         let payload = StateMachineDispatchPayload { run_id: run.run_id.clone(), node_id: id.into(), attempt: 0,
             group_id: run.group_id.clone(), session_id: run.session_id.clone(), assignee_bot_id: "bot".into(), delivery_request_id: delivery.clone(),
-            target: StateMachineDispatchTarget::WebSocket, request: json!({"id": delivery, "method": "chat.send", "prompt": "原请求"}),
+            target: if id == "provider" { StateMachineDispatchTarget::HttpProvider {
+                provider_id: "provider".into(), provider_bot_ref: "ref".into(), protocol_version: "v1".into(),
+            } } else { StateMachineDispatchTarget::WebSocket }, request: json!({"id": delivery, "method": "chat.send", "prompt": "原请求"}),
             started_at_ms: 100, deadline_ms: 1100 };
         let mut wrong = payload.clone(); wrong.session_id = "other".into();
         assert!(!store.save_node_dispatch(wrong).await.unwrap());
@@ -26,7 +29,7 @@ pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
         assert_eq!(store.get_node_dispatch(&run.run_id, id, 0).await.unwrap().unwrap().payload, payload);
     }
     let r = run.run_id.as_str();
-    let expiry = |id: &str, at| FailStateMachineNodeAttempt { run_id: r.into(), node_id: id.into(), attempt: 0,
+    let expiry = |id: &str, at| FailStateMachineNodeAttempt { guard: StateMachineFailureGuard::Attempt, run_id: r.into(), node_id: id.into(), attempt: 0,
         error: "original dispatch deadline".into(), completed_at_ms: at, action: StateMachineFailureAction::Retry };
     assert!(!store.expire_node_dispatch(expiry("missing", 1100)).await.unwrap());
     let (a, b) = tokio::join!(store.claim_node_dispatch(r, "accepted", 0, "a".into(), 110, 150),
@@ -78,7 +81,7 @@ pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
     assert!(!store.expire_node_dispatch(expiry("rejected", 1100)).await.unwrap());
 
     let stale = store.claim_node_dispatch(r, "retry", 0, "old".into(), 110, 150).await.unwrap().unwrap();
-    assert!(store.fail_node_attempt_with_action(FailStateMachineNodeAttempt { run_id: r.into(), node_id: "retry".into(), attempt: 0,
+    assert!(store.fail_node_attempt_with_action(FailStateMachineNodeAttempt { guard: StateMachineFailureGuard::Attempt, run_id: r.into(), node_id: "retry".into(), attempt: 0,
         error: "timeout".into(), completed_at_ms: 111, action: StateMachineFailureAction::Retry }).await.unwrap());
     assert!(store.schedule_node_retry(r, "retry", 0, 1).await.unwrap());
     assert!(!store.begin_node_dispatch_send(&stale, 112).await.unwrap());
@@ -104,6 +107,19 @@ pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
     assert_eq!(saved.status, if ack { Status::Delivered } else { Status::Superseded });
     assert_eq!(node.status, if ack { StateMachineNodeStatus::Running } else { StateMachineNodeStatus::Failed });
     assert!(saved.lease_owner.is_none());
+    disconnected_attempt_contract(store, r).await;
+    let pin = store.claim_node_dispatch(r, "pin_race", 0, "owner".into(), 110, 200).await.unwrap().unwrap();
+    assert!(!store.finish_node_dispatch(&pin, ResultFact::ConnectionNotSent, 112).await.unwrap());
+    assert!(store.begin_node_dispatch_send(&pin, 113).await.unwrap());
+    assert!(!store.finish_node_dispatch(&pin, ResultFact::ConnectionNotSent, 200).await.unwrap());
+    assert!(store.finish_node_dispatch(&pin, ResultFact::ConnectionNotSent, 114).await.unwrap());
+    let next = store.claim_node_dispatch(r, "pin_race", 0, "next".into(), 115, 200).await.unwrap().unwrap();
+    assert!(next.token > pin.token);
+    assert_eq!(next.payload, pin.payload);
+    assert!(store.begin_node_dispatch_send(&next, 116).await.unwrap());
+    assert!(!store.finish_node_dispatch(&pin, ResultFact::ConnectionNotSent, 117).await.unwrap());
+    assert!(store.finish_node_dispatch(&next, ResultFact::Accepted, 118).await.unwrap());
+    assert!(!store.finish_node_dispatch(&next, ResultFact::ConnectionNotSent, 119).await.unwrap());
     let cancel = store.claim_node_dispatch(r, "cancel", 0, "owner".into(), 110, 150).await.unwrap().unwrap();
     assert!(store.update_run_status(r, StateMachineRunStatus::Aborted, None, None, 120, Some(120)).await.unwrap());
     assert!(!store.begin_node_dispatch_send(&cancel, 121).await.unwrap());
@@ -114,6 +130,51 @@ pub(super) async fn dispatch_contract(store: &dyn StateMachineRunRepoPort) {
     }
     assert_eq!(store.get_node_dispatch(r, "accepted", 0).await.unwrap().unwrap().status, Status::Delivered);
     assert_eq!(store.get_node_dispatch(r, "rejected", 0).await.unwrap().unwrap().status, Status::Failed);
+}
+
+// Shared by Memory, SQLite, real MySQL text and prepared statements.
+async fn disconnected_attempt_contract(store: &dyn StateMachineRunRepoPort, run: &str) {
+    for node in ["lost", "responded", "provider", "disconnect_race"] {
+        let claim = store.claim_node_dispatch(run, node, 0, "owner".into(), 110, 200).await.unwrap().unwrap();
+        let fail = |bot: &str, request: &str, token| FailStateMachineNodeAttempt {
+            run_id: run.into(), node_id: node.into(), attempt: 0, error: "disconnected".into(),
+            completed_at_ms: 150, action: StateMachineFailureAction::Retry,
+            guard: StateMachineFailureGuard::Disconnected {
+                assignee_bot_id: bot.into(), delivery_request_id: request.into(), dispatch_token: token,
+            },
+        };
+        let id = &claim.payload.delivery_request_id;
+        let command = fail("bot", id, claim.token);
+        assert!(!store.fail_node_attempt_with_action(command.clone()).await.unwrap());
+        assert!(store.begin_node_dispatch_send(&claim, 111).await.unwrap());
+        assert!(!store.fail_node_attempt_with_action(command.clone()).await.unwrap());
+        if node == "provider" {
+            assert!(!store.finish_node_dispatch(&claim, ResultFact::ConnectionNotSent, 112).await.unwrap());
+        }
+        assert!(store.finish_node_dispatch(&claim, ResultFact::Accepted, 112).await.unwrap());
+        for mismatch in [fail("Bot", id, claim.token), fail("bot", "other", claim.token), fail("bot", id, claim.token + 1)] {
+            assert!(!store.fail_node_attempt_with_action(mismatch).await.unwrap());
+        }
+        match node {
+            "responded" => {
+                assert!(store.begin_node_judging(run, node, 0, "accepted".into(), None).await.unwrap());
+                assert!(!store.fail_node_attempt_with_action(command).await.unwrap());
+                assert_eq!(store.get_node_run(run, node).await.unwrap().unwrap().artifact_text.as_deref(), Some("accepted"));
+            }
+            "provider" => assert!(!store.fail_node_attempt_with_action(command).await.unwrap()),
+            "disconnect_race" => {
+                let (ack, failure) = tokio::join!(store.begin_node_judging(run, node, 0, "race".into(), None),
+                    store.fail_node_attempt_with_action(command));
+                assert_ne!(ack.unwrap(), failure.unwrap());
+            }
+            _ => {
+                assert!(store.fail_node_attempt_with_action(command.clone()).await.unwrap());
+                assert!(!store.fail_node_attempt_with_action(command.clone()).await.unwrap());
+                assert!(store.schedule_node_retry(run, node, 0, 1).await.unwrap());
+                assert!(!store.fail_node_attempt_with_action(command).await.unwrap());
+            }
+        }
+    }
 }
 
 #[tokio::test]
@@ -166,7 +227,7 @@ async fn sqlite_dispatch_expiry_rolls_back_node_failure_when_checkpoint_write_fa
         target: StateMachineDispatchTarget::WebSocket, request: json!({"id": request_id}), started_at_ms: 100, deadline_ms: 120100 }).await.unwrap());
     let claim = store.claim_node_dispatch(&run.run_id, &node.node_id, 0, "owner".into(), 110, 500).await.unwrap().unwrap();
     assert!(store.begin_node_dispatch_send(&claim, 111).await.unwrap());
-    let expiry = FailStateMachineNodeAttempt { run_id: run.run_id.clone(), node_id: node.node_id.clone(), attempt: 0,
+    let expiry = FailStateMachineNodeAttempt { guard: StateMachineFailureGuard::Attempt, run_id: run.run_id.clone(), node_id: node.node_id.clone(), attempt: 0,
         error: "original timeout".into(), completed_at_ms: 120100, action: StateMachineFailureAction::Retry };
     db.execute(DbStatement::new("CREATE TRIGGER fail_dispatch_expiry BEFORE UPDATE ON bcs_collaboration_delivery_checkpoints WHEN NEW.status = 'superseded' BEGIN SELECT RAISE(ABORT, 'expiry failure'); END")).await.unwrap();
     assert!(store.expire_node_dispatch(expiry.clone()).await.is_err());

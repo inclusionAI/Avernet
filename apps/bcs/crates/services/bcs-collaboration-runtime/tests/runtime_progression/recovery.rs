@@ -18,8 +18,14 @@ mod opening_recovery_tests;
 #[path = "dispatch_recovery.rs"]
 mod dispatch_recovery_tests;
 
+#[path = "disconnect.rs"]
+mod disconnect;
+
 #[path = "recovery_sqlite.rs"]
 mod sqlite_restart_tests;
+
+#[path = "run_result_recovery.rs"]
+mod run_result_recovery;
 
 #[path = "publication_recovery.rs"]
 mod publication_recovery_tests;
@@ -105,6 +111,15 @@ fn injected() -> ServiceError { ServiceError::InternalError("injected progressio
 
 #[async_trait]
 impl StateMachineRunRepoPort for FaultyRuns {
+    async fn list_expired_running_node_runs(&self, now: u64, grace: u64, limit: usize) -> ServiceResult<Vec<StateMachineNodeRun>> {
+        self.inner.list_expired_running_node_runs(now, grace, limit).await
+    }
+    fn run_results(&self) -> Option<&dyn bcs_service_api::port::repo::RunResultRepoPort> {
+        self.inner.run_results()
+    }
+    async fn completed_node_ids(&self, run: &str) -> ServiceResult<Vec<String>> {
+        self.inner.completed_node_ids(run).await
+    }
     async fn fail_missing_startup(&self, command: bcs_service_api::FailStateMachineStartup) -> ServiceResult<bool> { self.inner.fail_missing_startup(command).await }
     async fn get_startup_failure(&self, run: &str) -> ServiceResult<Option<bcs_service_api::StateMachineStartupFailure>> { self.inner.get_startup_failure(run).await }
     async fn fail_missing_dispatch(&self, run: &str, node: &str, attempt: i32, now: u64) -> ServiceResult<bool> { self.inner.fail_missing_dispatch(run, node, attempt, now).await }
@@ -206,6 +221,8 @@ impl StateMachineRunRepoPort for FaultyRuns {
     async fn commit_eventful_transition(&self, transition: bcs_service_api::port::repo::StateMachineEventfulTransition) -> ServiceResult<bool> {
         if matches!(&transition, bcs_service_api::port::repo::StateMachineEventfulTransition::FinishJudge(_))
             && self.fail_judge_finish.swap(false, Ordering::SeqCst) { return Err(injected()); }
+        if matches!(&transition, bcs_service_api::port::repo::StateMachineEventfulTransition::TerminateRun(_))
+            && self.fail_run_failure.swap(false, Ordering::SeqCst) { return Err(injected()); }
         self.inner.commit_eventful_transition(transition).await
     }
 
@@ -297,7 +314,6 @@ impl StateMachineRunRepoPort for FaultyRuns {
             std::future::pending::<()>().await;
         }
         if status == StateMachineRunStatus::Completed && self.fail_finalize.swap(false, Ordering::SeqCst) { return Err(injected()); }
-        if status == StateMachineRunStatus::Failed && self.fail_run_failure.swap(false, Ordering::SeqCst) { return Err(injected()); }
         self.inner.update_run_status(run, status, output, error, at, completed).await
     }
     async fn upsert_delivery_correlation(&self, correlation: StateMachineDeliveryCorrelation) -> ServiceResult<()> { self.inner.upsert_delivery_correlation(correlation).await }

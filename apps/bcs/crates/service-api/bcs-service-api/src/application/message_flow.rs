@@ -383,9 +383,33 @@ pub trait MessageFlowService: Send + Sync {
         _downstream_run_id: Option<&str>,
     ) -> ServiceResult<()> { Ok(()) }
 
+    /// Internal server-only handoff. See StateMachineResultPublisherPort.
+    async fn run_result_path(&self, _cmd: &crate::RunResultCommand) -> ServiceResult<crate::RunResultPath> {
+        Err(service_not_configured("run result routing"))
+    }
+
+    async fn publish_run_result(
+        &self, _cmd: crate::RunResultCommand, _path: crate::RunResultPath, _lookup_only: bool,
+    ) -> ServiceResult<crate::RunResultOutcome> {
+        Err(service_not_configured("run result delivery"))
+    }
+
     /// Publish a one-shot Run's immutable chat result. Managed targets are
     /// accepted durably; legacy targets must acknowledge synchronous delivery.
     /// History identity is stable; ambiguous legacy calls must not be replayed.
+    async fn publish_chat_result_with_receipt(
+        &self, cmd: crate::StateMachineResultPublishCommand,
+    ) -> crate::StateMachineChatResultOutcome {
+        // Legacy implementations may have sent to the creator before another
+        // target failed. Only an explicit not-sent error proves otherwise.
+        use crate::StateMachineChatResultOutcome as Receipt;
+        match self.publish_state_machine_result(cmd).await {
+            Ok(()) => Receipt::Published,
+            Err(error @ ServiceError::DeliveryNotSent { .. }) => Receipt::Failed { error: error.to_string() },
+            Err(error) => Receipt::DeliveryUnknown { error: error.to_string() },
+        }
+    }
+
     async fn publish_state_machine_result(
         &self,
         _cmd: crate::StateMachineResultPublishCommand,

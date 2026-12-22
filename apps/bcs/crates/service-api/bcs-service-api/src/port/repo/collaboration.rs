@@ -55,6 +55,20 @@ pub enum StateMachineFailureAction {
     FailRun,
 }
 
+/// Additional facts required in the same Running-attempt CAS as the failure.
+/// A disconnected request is tied to the exact accepted dispatch lease. Its
+/// opaque connection identity never leaves the dispatching process.
+#[derive(Debug, Clone)]
+pub enum StateMachineFailureGuard {
+    Attempt,
+    HumanTimeout,
+    Disconnected {
+        assignee_bot_id: String,
+        delivery_request_id: String,
+        dispatch_token: i64,
+    },
+}
+
 #[derive(Debug, Clone)]
 pub struct FailStateMachineNodeAttempt {
     pub run_id: String,
@@ -63,6 +77,7 @@ pub struct FailStateMachineNodeAttempt {
     pub error: String,
     pub completed_at_ms: u64,
     pub action: StateMachineFailureAction,
+    pub guard: StateMachineFailureGuard,
 }
 
 #[derive(Debug, Clone)]
@@ -71,6 +86,8 @@ pub struct StateMachineNodeAttemptFailure {
     /// None identifies a legacy failure without a durable continuation decision.
     /// Recovery must not infer its action from the error text or current policy.
     pub action: Option<StateMachineFailureAction>,
+    /// The exact failed attempt's timeout fact, independent of the error text.
+    pub human_timeout: bool,
 }
 
 /// Internal Node lease, independent of delivery correlation and attempt identity.
@@ -119,7 +136,30 @@ pub enum CreateStateMachineRerunOutcome {
 }
 
 #[derive(Debug, Clone)]
+pub struct TerminateStateMachineRun {
+    pub run_id: String,
+    /// Only Failed and Aborted are accepted.
+    pub status: StateMachineRunStatus,
+    /// User cancellation cannot overtake the successful Chat send barrier.
+    /// A system Session closure may still fence outstanding work.
+    pub explicit_cancel: bool,
+    pub error: Option<String>,
+    pub completed_at_ms: u64,
+    /// If present, apply the original missing-fact guard and use its saved error.
+    pub startup: Option<super::FailStateMachineStartup>,
+    pub event: Option<AppendEventRecord>,
+    /// Frozen private command and the exact unredacted completed_node_ids page
+    /// used to render it. Only the command is persisted.
+    pub result: Option<(crate::RunResultCommand, Vec<String>)>,
+}
+
+#[derive(Debug, Clone)]
 pub enum StateMachineEventfulTransition {
+    /// CAS Pending/Running to Failed/Aborted, appending the optional public
+    /// Event, startup fact and private result intent in the same transaction.
+    /// A false result means no writes. Recheck the Run and refresh the summary
+    /// if concurrent Node completion changed the page before the Run lock.
+    TerminateRun(TerminateStateMachineRun),
     AcceptHistory(AcceptStateMachineHistory),
     /// Commit the fenced Judge result, terminal Node, audit and optional public
     /// completion Event in one local transaction. Input is read from the Node.
@@ -273,6 +313,16 @@ pub trait GroupRuntimeBindingRepoPort: Send + Sync {
 
 #[async_trait]
 pub trait StateMachineRunRepoPort: Send + Sync {
+    /// The result handoff repository must share the Run's transactional store.
+    fn run_results(&self) -> Option<&dyn super::RunResultRepoPort> { None }
+
+    /// Raw completed Node IDs in binary order, scoped to this Run and environment.
+    /// Return at most STATE_MACHINE_NODE_BATCH_LIMIT IDs plus one for truncation.
+    /// Never load or return artifacts to render the private terminal summary.
+    async fn completed_node_ids(&self, _run_id: &str) -> ServiceResult<Vec<String>> {
+        Err(crate::ServiceError::InternalError("completed node lookup unavailable".into()))
+    }
+
     /// Return the committed immutable fact without re-reading the normal write.
     async fn accept_history_message(&self, _command: AcceptStateMachineHistory) -> ServiceResult<Option<StateMachineHistoryCheckpoint>> {
         Err(crate::ServiceError::InternalError("atomic history acceptance unavailable".into()))
@@ -415,6 +465,9 @@ pub trait StateMachineRunRepoPort: Send + Sync {
     }
     /// Fence result by active Run/Node/attempt, owner/token and lease expiry.
     /// Accepted requires Delivering; a local rejection may finish Pending too.
+    /// ConnectionNotSent requires explicit proof a pinned request never
+    /// entered the transport. Restore Pending without changing the deadline,
+    /// payload or attempt. Never apply this to an uncertain send.
     async fn finish_node_dispatch(&self, _claim: &StateMachineDispatchClaim, _result: StateMachineDispatchResult, _now: u64) -> ServiceResult<bool> {
         Err(crate::ServiceError::InternalError("Dispatch completion is not configured".into()))
     }
@@ -668,7 +721,10 @@ pub trait StateMachineRunRepoPort: Send + Sync {
     /// In the same Running-attempt CAS, persist Failed, its error/time and the
     /// selected action. Requires an active Run; false leaves every fact intact.
     /// A Retry action must have a remaining attempt. Never fall back to the
-    /// legacy action-less write when this capability is missing.
+    /// legacy action-less write when this capability is missing. HumanTimeout
+    /// requires an expired HumanInput without an accepted response. Disconnected
+    /// requires the exact delivered Bot dispatch, still waiting for output,
+    /// with no accepted artifact (including history or Judge input).
     async fn fail_node_attempt_with_action(
         &self,
         _command: FailStateMachineNodeAttempt,

@@ -1,3 +1,4 @@
+use bcs_service_api::{RunResultCommand, RunResultOutcome, RunResultPath};
 use super::*;
 use bcs_service_api::{StateMachineChatResultStatus as Status, CancelStateMachineRunCommand};
 
@@ -58,6 +59,8 @@ async fn chat_publication_lost_ack_does_not_resend_and_fails_at_original_deadlin
     let failed = h.store.get_run(&run.run_id).await.unwrap().unwrap();
     assert_eq!(failed.status, StateMachineRunStatus::Failed);
     assert!(failed.error.unwrap().contains("delivery may be unknown"));
+    assert!(publisher.results.lock().await.is_empty(), "an uncertain success must not wake the creator again");
+    assert!(h.store.run_results().unwrap().get_result(&run.run_id).await.unwrap().is_none());
     assert_eq!(publisher.commands.lock().await.len(), 1);
     assert_eq!(h.sessions.get(&run.session_id).await.unwrap().unwrap().status, SessionStatus::Running);
 }
@@ -76,11 +79,27 @@ async fn chat_publication_saved_failure_recovers_without_calling_publisher_again
     recover(&h).await;
     assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
     assert!(publisher.commands.lock().await.is_empty());
+    let results = publisher.results.lock().await;
+    assert_eq!(results.len(), 1);
+    assert!(results[0].content.contains("publication_failed"));
+    assert!(!results[0].content.contains("original result"));
 }
 
 struct PausedPublisher { entered: Notify, proceed: Notify, calls: AtomicUsize }
 #[async_trait]
 impl StateMachineResultPublisherPort for PausedPublisher {
+    async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
+        Ok(RunResultPath::Direct)
+    }
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+        -> ServiceResult<RunResultOutcome> {
+        assert_eq!(path, RunResultPath::Direct);
+        assert!(!lookup_only);
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        assert!(cmd.content.contains("user_aborted"));
+        Ok(RunResultOutcome::Delivered)
+    }
+
     async fn publish_state_machine_result(&self, _: StateMachineResultPublishCommand) -> ServiceResult<()> {
         self.calls.fetch_add(1, Ordering::SeqCst); self.entered.notify_one();
         self.proceed.notified().await; Ok(())
@@ -88,7 +107,7 @@ impl StateMachineResultPublisherPort for PausedPublisher {
 }
 
 #[tokio::test]
-async fn chat_publication_concurrent_recovery_and_cancel_fence_late_ack() {
+async fn chat_publication_in_flight_fences_concurrent_cancel_and_recovery() {
     let (mut h, _) = harness(&[]).await;
     let publisher = Arc::new(PausedPublisher { entered: Notify::new(), proceed: Notify::new(), calls: AtomicUsize::new(0) });
     h.runtime = h.runtime.with_result_publisher(publisher.clone());
@@ -97,10 +116,12 @@ async fn chat_publication_concurrent_recovery_and_cancel_fence_late_ack() {
     tokio::select! { result = &mut foreground => panic!("unexpected completion: {result:?}"), () = publisher.entered.notified() => {} }
     recover(&h).await;
     assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
-    h.runtime.cancel_state_machine_run(CancelStateMachineRunCommand { run_id: run.run_id.clone(), reason: None }).await.unwrap();
+    let cancel = h.runtime.cancel_state_machine_run(CancelStateMachineRunCommand { run_id: run.run_id.clone(), reason: None }).await;
+    assert!(matches!(cancel, Err(CollaborationRuntimeError::Conflict(_))));
     publisher.proceed.notify_one(); foreground.await.unwrap();
-    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Aborted);
-    assert_ne!(h.store.get_chat_result(&run.run_id).await.unwrap().unwrap().status, Status::Delivered);
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    assert_eq!(h.store.get_chat_result(&run.run_id).await.unwrap().unwrap().status, Status::Delivered);
+    assert!(h.store.run_results().unwrap().get_result(&run.run_id).await.unwrap().is_none());
     recover(&h).await;
     assert_eq!(publisher.calls.load(Ordering::SeqCst), 1);
 }

@@ -1,9 +1,9 @@
-//! Immutable Bot requests and short dispatch leases. Delivering is never resent.
+//! Immutable Bot requests and short leases. Uncertain sends are never retried.
 use super::*;
 use bcs_service_api::{StateMachineDispatchPayload, StateMachineDispatchCheckpoint, StateMachineDispatchClaim,
     StateMachineDispatchStatus as Status, StateMachineDispatchResult};
 
-fn key(run: &str, node: &str, attempt: i32) -> String { format!("smnode:{run}:{node}:{attempt}:dispatch") }
+pub(super) fn key(run: &str, node: &str, attempt: i32) -> String { format!("smnode:{run}:{node}:{attempt}:dispatch") }
 fn payload_key(p: &StateMachineDispatchPayload) -> String { key(&p.run_id, &p.node_id, p.attempt) }
 fn invalid(message: &str) -> ServiceError { ServiceError::InternalError(message.into()) }
 fn validate(p: &StateMachineDispatchPayload) -> ServiceResult<()> {
@@ -19,7 +19,7 @@ fn same(saved: &StateMachineDispatchPayload, requested: &StateMachineDispatchPay
     if saved != requested { return Err(ServiceError::Conflict("Node dispatch payload is immutable".into())); }
     Ok(true)
 }
-fn active(inner: &StoreInner, p: &StateMachineDispatchPayload) -> bool {
+pub(super) fn active(inner: &StoreInner, p: &StateMachineDispatchPayload) -> bool {
     inner.runs.get(&p.run_id).is_some_and(|r| r.status == StateMachineRunStatus::Running
         && r.group_id == p.group_id && r.session_id == p.session_id)
         && inner.nodes.get(&(p.run_id.clone(), p.node_id.clone())).is_some_and(|n|
@@ -81,6 +81,12 @@ impl MemoryCollaborationStore {
         if !owns(saved, claim) || !(saved.status == Status::Delivering
             || (saved.status == Status::Pending && matches!(result, StateMachineDispatchResult::Rejected { .. }))) { return Ok(false); }
         match result {
+            StateMachineDispatchResult::ConnectionNotSent => {
+                if !matches!(saved.payload.target, bcs_service_api::StateMachineDispatchTarget::WebSocket) {
+                    return Ok(false);
+                }
+                saved.status = Status::Pending;
+            }
             StateMachineDispatchResult::Accepted => { saved.status = Status::Delivered; saved.delivered_at_ms = Some(now); }
             StateMachineDispatchResult::Rejected { error } => { saved.status = Status::Failed; saved.error = Some(error); }
         }
@@ -182,6 +188,13 @@ impl MySqlCollaborationStore {
     }
     pub(super) async fn finish_dispatch(&self, claim: &StateMachineDispatchClaim, result: StateMachineDispatchResult, now: u64) -> ServiceResult<bool> {
         let (status, error, allowed) = match &result {
+            StateMachineDispatchResult::ConnectionNotSent => {
+                let allowed = match self.flavor {
+                    DbSqlFlavor::Mysql => "status = 'delivering' AND JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.target.kind')) = 'web_socket'",
+                    DbSqlFlavor::Sqlite => "status = 'delivering' AND json_extract(payload_json, '$.target.kind') = 'web_socket'",
+                };
+                ("pending", None, allowed)
+            }
             StateMachineDispatchResult::Accepted => ("delivered", None, "status = 'delivering'"),
             StateMachineDispatchResult::Rejected { error } => ("failed", Some(error.as_str()), "status IN ('pending', 'delivering')"),
         };
@@ -217,6 +230,7 @@ impl MySqlCollaborationStore {
 
 impl MemoryCollaborationStore {
     pub(super) async fn expire_dispatch(&self, command: FailStateMachineNodeAttempt) -> ServiceResult<bool> {
+        if !matches!(command.guard, StateMachineFailureGuard::Attempt) { return Ok(false); }
         let mut inner = self.inner.write().await;
         let operation = key(&command.run_id, &command.node_id, command.attempt);
         let Some(saved) = inner.dispatches.get(&operation) else { return Ok(false); };
@@ -235,6 +249,7 @@ impl MemoryCollaborationStore {
 
 impl MySqlCollaborationStore {
     pub(super) async fn expire_dispatch(&self, command: FailStateMachineNodeAttempt) -> ServiceResult<bool> {
+        if !matches!(command.guard, StateMachineFailureGuard::Attempt) { return Ok(false); }
         let action = failure_action_name(command.action);
         let operation = key(&command.run_id, &command.node_id, command.attempt);
         let lock = if self.flavor == DbSqlFlavor::Mysql { " FOR UPDATE" } else { "" };

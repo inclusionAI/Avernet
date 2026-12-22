@@ -18,6 +18,8 @@ pub mod lifecycle;
 pub mod plugin;
 pub mod port;
 pub mod repo;
+#[path = "repo/run_result.rs"]
+pub mod run_result;
 pub mod provider_registration_core;
 pub mod bot_registration_create;
 pub mod bot_registration_chain;

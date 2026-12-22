@@ -326,33 +326,6 @@ async fn sqlite_activation_and_event_are_atomic_with_prompt() {
     );
 }
 
-struct HistoryCostDb {
-    inner: Arc<dyn DbPlugin>,
-    calls: Mutex<Vec<(&'static str, usize)>>,
-}
-#[async_trait]
-impl DbPlugin for HistoryCostDb {
-    async fn query(&self, statement: DbStatement) -> DbResult<Vec<DbRow>> {
-        let rows = self.inner.query(statement).await?;
-        self.calls.lock().await.push(("query", rows.len()));
-        Ok(rows)
-    }
-    async fn execute(&self, statement: DbStatement) -> DbResult<DbExecuteResult> {
-        self.calls.lock().await.push(("execute", 1));
-        self.inner.execute(statement).await
-    }
-    async fn transaction(
-        &self,
-        steps: Vec<DbTransactionStep>,
-    ) -> DbResult<Vec<DbTransactionStepResult>> {
-        self.calls.lock().await.push(("transaction", steps.len()));
-        self.inner.transaction(steps).await
-    }
-    async fn health_check(&self) -> DbResult<DbHealth> {
-        self.inner.health_check().await
-    }
-}
-
 #[tokio::test]
 async fn history_normal_retry_and_pending_scan_have_bounded_database_cost() {
     use bcs_service_api::port::repo::MessageRepoPort;
@@ -361,7 +334,7 @@ async fn history_normal_retry_and_pending_scan_have_bounded_database_cost() {
         .await
         .unwrap();
     inner.execute(DbStatement::new("INSERT INTO bcs_group_sessions (env,session_id,group_id,participants,current_msg_seq) VALUES ('test','group-1:abcdef12','group-1','[]',0)")).await.unwrap();
-    let db = Arc::new(HistoryCostDb {
+    let db = Arc::new(SqlCostDb {
         inner: inner.clone(),
         calls: Mutex::new(Vec::new()),
     });
@@ -465,7 +438,7 @@ async fn terminal_history_repair_is_batched_durable_and_retries_failed_confirmat
     {
         let inner = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());
         bootstrap_migrations::run_sqlite_migrations(inner.as_ref()).await.unwrap();
-        let db = Arc::new(HistoryCostDb { inner: inner.clone(), calls: Mutex::new(Vec::new()) });
+        let db = Arc::new(SqlCostDb { inner: inner.clone(), calls: Mutex::new(Vec::new()) });
         let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
         for id in &ids {
             let mut run = test_run(); run.run_id = id.clone(); run.status = StateMachineRunStatus::Completed;
@@ -486,7 +459,7 @@ async fn terminal_history_repair_is_batched_durable_and_retries_failed_confirmat
     }
     {
         let inner = Arc::new(LocalSqliteDbPlugin::new_file(&path).unwrap());
-        let db = Arc::new(HistoryCostDb { inner, calls: Mutex::new(Vec::new()) });
+        let db = Arc::new(SqlCostDb { inner, calls: Mutex::new(Vec::new()) });
         let store = MySqlCollaborationStore::sqlite(db.clone(), "test".into());
         assert!(store.list_unrepaired_history_runs(&ids).await.unwrap().is_empty());
         assert_eq!(&*db.calls.lock().await, &[("query", 32)], "completed Runs need one bounded marker lookup after restart");

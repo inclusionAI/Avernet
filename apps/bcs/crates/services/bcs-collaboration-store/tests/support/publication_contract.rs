@@ -3,7 +3,7 @@ use bcs_service_api::{StateMachineChatResultPayload as Payload, StateMachineChat
     StateMachineChatResultOutcome as Outcome, StateMachineResultPublishCommand};
 
 pub(super) async fn publication_contract(store: &dyn StateMachineRunRepoPort) {
-    for case in ["ack", "unknown", "pending", "failed", "cancel", "race", "unfinished"] {
+    for case in ["ack", "unknown", "reported", "pending", "failed", "cancel", "race", "unfinished"] {
         let mut run = test_run(); run.run_id = format!("publication-{case}"); run.session_id = format!("publication-session-{case}");
         run.status = StateMachineRunStatus::Running; run.created_by = Some("original-bot".into());
         let r = run.run_id.as_str();
@@ -33,6 +33,8 @@ pub(super) async fn publication_contract(store: &dyn StateMachineRunRepoPort) {
         assert!(!store.finish_chat_result(old, Outcome::Published, 160).await.unwrap());
         assert!(!store.release_chat_result(old).await.unwrap());
         assert!(!store.expire_chat_result(r, 999).await.unwrap());
+        let uncertain = || Outcome::DeliveryUnknown { error: "saved rejection".into() };
+        assert!(!store.finish_chat_result(&new, uncertain(), 160).await.unwrap());
         if case == "cancel" {
             store.update_run_status(r, StateMachineRunStatus::Aborted, None, None, 160, Some(160)).await.unwrap();
             assert!(!store.begin_chat_result_send(&new, 170).await.unwrap());
@@ -53,6 +55,15 @@ pub(super) async fn publication_contract(store: &dyn StateMachineRunRepoPort) {
                     assert_eq!(saved.status, Status::Delivered); assert_eq!(saved.delivered_at_ms, Some(170));
                     assert!(saved.lease_owner.is_none());
                 }
+                "reported" => {
+                    // Same error text as a definite rejection, different delivery fact.
+                    assert!(store.finish_chat_result(&new, uncertain(), 170).await.unwrap());
+                    assert!(!store.finish_chat_result(&new, Outcome::Published, 171).await.unwrap());
+                    let saved = store.get_chat_result(r).await.unwrap().unwrap();
+                    assert_eq!(saved.status, Status::Failed);
+                    assert_eq!(saved.error.as_deref(), Some("saved rejection"));
+                    assert!(saved.lease_owner.is_none());
+                }
                 "failed" => {
                     assert!(store.finish_chat_result(&new, Outcome::Failed { error: "saved rejection".into() }, 170).await.unwrap());
                     assert_eq!(store.get_chat_result(r).await.unwrap().unwrap().error.as_deref(), Some("saved rejection"));
@@ -71,6 +82,8 @@ pub(super) async fn publication_contract(store: &dyn StateMachineRunRepoPort) {
             }
         }
         assert!(store.save_chat_result(payload).await.unwrap());
+        let saved = store.get_chat_result(r).await.unwrap().unwrap();
+        assert_eq!(saved.delivery_unknown, matches!(case, "unknown" | "reported") || (case == "race" && saved.status == Status::Failed));
         assert!(!store.finish_chat_result(&new, Outcome::Published, 1001).await.unwrap());
         if matches!(case, "pending" | "unknown") {
             assert_eq!(store.get_chat_result(r).await.unwrap().unwrap().status, Status::Failed);

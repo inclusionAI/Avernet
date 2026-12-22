@@ -43,6 +43,24 @@ result command. Success acknowledges durable Group admission for managed targets
 and synchronous acceptance for legacy targets, never Bot completion. Publication
 must reject conflicting facts, empty admission and rejected/failed targets.
 Stable history identity does not promise idempotent legacy network delivery.
+The runtime calls `publish_chat_result_with_receipt` to distinguish a proven
+rejection from partial or uncertain creator delivery. A failed publication with
+a possible creator Send returns DeliveryUnknown, even when a different recipient
+caused the error. Legacy ports without this evidence conservatively classify
+errors as DeliveryUnknown unless the port returned DeliveryNotSent.
+
+Private terminal notices use the v1 RunResultCommand Service API. The collaboration
+runtime freezes the creator, original scope, timestamp and sanitized text, records
+the selected RunResultPath, and invokes StateMachineResultPublisherPort through
+bootstrap and MessageFlowService. Neither inbound HTTP nor WS accepts the command.
+Managed handoff reconciles by Run before any new admission. Queued transfers
+responsibility to the scheduler. Direct delivery requires a durable sending
+marker and distinguishes an explicit rejection from an uncertain attempt.
+Only proven unsent attempts may be deferred. Existing publishers that implement
+only completed-result routing return a configuration error on the new methods.
+MessageDeliveryRepoPort adds a fail-closed lookup and CapacityDeferred for new
+private notices. Consumers matching repository errors exhaustively must rebuild
+with this variant. No Plugin API, migration or public message endpoint changes.
 
 ## Provides
 
@@ -94,7 +112,8 @@ dispatcher-to-Send boundary without native inject.
 
 - Terminal Run cleanup has an independent bounded Run-ID page. Each write
   rechecks terminal state, retires unfinished dispatch/Chat work and clears
-  Node phase/lease without deleting payloads, outcomes or fencing tokens.
+  transient Node phase/lease without deleting failure facts, payloads,
+  outcomes or fencing tokens. Private `run_result` intents remain independent.
   Partial writes are resumable; cleanup performs no external IO.
 - HumanInput recovery reuses saved request text/target/deadline. The Channel
   repository CAS from NotificationPending to Notifying grants one external
@@ -239,6 +258,37 @@ dispatcher-to-Send boundary without native inject.
   Memory and SQL share failure/retry/eventful conformance tests. SQL eventful CAS
   races may surface the existing Conflict error and are retried by a later scan.
 
+- StateMachine Run result v1 extends the Rust Service API. The runtime supplies
+  `human_timeout` to the failed-attempt CAS only for a HumanInput timeout.
+  The CAS verifies the deadline and absence of an accepted answer. SQL records
+  the cause in the Failed Node's existing `runtime_phase` field. Retry clears
+  it. Legacy failures without this marker retain the generic Node cause.
+- `StateMachineRunRepoPort` accepts `TerminateRun` for Failed and Aborted.
+  Only the first Pending/Running transition commits. The public Event, optional
+  missing-startup fact and eligible Chat creator's private `run_result` intent
+  commit with the Run. The summary carries at most 200 completed Node IDs.
+  A binary-ordered lookahead ID detects truncation. A concurrent completion
+  changing that page invalidates the CAS and requires the caller to refresh.
+  The original missing-fact grace and repair checks still apply. Explicit
+  cancellation and starting a successful Chat result send contend for the
+  same Run lock. Cancellation loses once the Chat result reaches Delivering
+  or Delivered. Expiry of Delivering or a publisher's `DeliveryUnknown`
+  outcome saves Failed with the explicit `delivery_unknown` marker in
+  `progress_json`. This marker prevents another
+  private send after recovery, including via cancellation. Pending expiry and
+  acknowledged failure carry no marker. System Session closure can still
+  fence late callbacks.
+- The same repository exposes `RunResultRepoPort` for post-commit delivery.
+  Recovery pages contain at most 32 candidate IDs with their earliest claim
+  times. A lease token fences updates to the original path and progress.
+  A recovered Direct send in progress becomes Unknown. Managed delivery can
+  reconcile the stable identity with the message queue after restart.
+  Rebuild the runtime, stores and test doubles together for the new fields and
+  transition variant. Memory, SQLite and MySQL run the same terminal and
+  lease tests in `terminal_contract.rs` and `contract/repo/run_result.rs`.
+  No database migration or DB Plugin API change is required. Drain active Runs
+  before reverting to writers that do not maintain these facts.
+
 - A separate terminal-Run recovery page scans Running ServiceInvocation Sessions
   by exclusive Session id, then completes only the Run's saved activation from
   its immutable snapshot and persisted terminal result. Session application and
@@ -370,6 +420,12 @@ MessageFlowService exposes Human-only environment-wide delivery-policy read/repl
 - Default `Noop*` implementations used to keep contract boundaries explicit in tests and local wiring.
 - Current-session state-machine permission/start contracts and the outbound
   result-publisher port used to return a completed one-shot result to chat.
+- `CollaborationRuntimeService` adds fail-closed v1 creator reads for the native
+  Bot HTTP adapter and CLI. Only the original active Chat member can recover a
+  saved terminal summary or verify an exact submission UUID. The runtime reads
+  the environment-scoped Run, current Session, Group authorization snapshot and
+  Bot registry. Terminal lookup additionally reads one checkpoint by key. No
+  history scan, new storage, Plugin API or HumanInput permission change is needed.
 - V1 `AuthenticatedCaller` contract types that preserve User, Bot, App, and
   AccessKey context without retaining transport metadata or credentials.
 - Session-scoped Workbench connection-token use cases, exact-session connect
@@ -574,3 +630,47 @@ from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-po
 This retirement is a breaking Rust Service API change: bcs-service-api is version
 1.0.0. Group/Session consumers and implementations must rebuild together; Plugin
 API versions and State Machine contracts are unchanged.
+
+## State Machine dispatch connection loss (v1 Service API)
+
+The local Bot adapter reports the authenticated Bot, opaque connection identity
+and a local epoch probe to `CollaborationRuntimeService::handle_bot_disconnect`.
+There is no remotely callable command. The default implementation for services
+without dispatch tracking retains normal deadlines. Bootstrap already shares
+one collaboration runtime and Bot delivery registry between dispatch and
+disconnect. No Plugin API, transport payload, database schema or config changes
+are required.
+
+The runtime requires `BotDeliveryPort::connection_identity` and
+`deliver_on_connection` for WebSocket Node requests. Missing identity leaves
+the immutable request Pending for progression recovery until its original
+deadline. The service never redirects the send to a replacement socket. Only a
+retryable `DeliveryNotSent` before local enqueue permits the current active,
+unexpired WebSocket dispatch lease to return Delivering to Pending through
+`StateMachineDispatchResult::ConnectionNotSent`. Attempt, request ID and deadline
+stay fixed. An uncertain pinned send retains Delivering. Existing HTTP Provider
+dispatch and callbacks do not use this path.
+
+The runtime indexes in-flight attempts by connection and by Run, retaining
+identifiers until completion, failure, retirement or disconnect. Registration
+precedes enqueue. A disconnect drains only that Bot and connection, waits two
+seconds for callbacks and joins outstanding acceptance writes independently
+until their original lease deadlines. Only a confirmed acceptance can attempt
+the `StateMachineFailureGuard::Disconnected` CAS. The store requires an active
+Run, current running Node attempt, matching assignee, request and delivered
+WebSocket checkpoint lease token, waiting for provider output with no accepted
+artifact. A winning CAS persists the existing failure action and resumes the
+normal retry or Run termination path. No data from a disconnected transport
+is copied into a result. A process restart or leadership loss drops the local
+binding and preserves the original deadline behavior.
+
+The index adds no normal-path database access. An offline scan performs no
+claim writes. Disconnect with no associated work needs no database access.
+At most four confirmed attempts are reconciled concurrently per process.
+Each starts with a single guarded update. MySQL locks the Run first in the
+same transaction for all failure-action and Judge-input updates, adding one
+indexed read per update to share the completion and termination lock order.
+Only a winner loads Run, snapshot and Group and resumes ordinary progression.
+Tests cover the inbound use case in `bcs-collaboration-runtime/tests/runtime_progression/disconnect.rs`
+and the Memory, SQLite and MySQL store CAS in
+`bcs-collaboration-store/tests/support/dispatch_contract.rs`.

@@ -1,3 +1,4 @@
+use bcs_service_api::{RunResultCommand, RunResultOutcome, RunResultPath};
 use super::*;
 use bcs_db_api::DbValue;
 use bcs_service_api::StateMachineChatResultStatus as Status;
@@ -5,10 +6,22 @@ use bcs_service_api::StateMachineChatResultStatus as Status;
 struct PersistedPublisher { db: Arc<LocalSqliteDbPlugin>, reject: bool }
 #[async_trait]
 impl StateMachineResultPublisherPort for PersistedPublisher {
+    async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
+        Ok(RunResultPath::Direct)
+    }
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+        -> ServiceResult<RunResultOutcome> {
+        assert_eq!(path, RunResultPath::Direct);
+        assert!(!lookup_only);
+        assert!(cmd.content.contains("publication_failed"));
+        assert!(!cmd.content.contains("跨进程原始结果"));
+        Ok(RunResultOutcome::Delivered)
+    }
+
     async fn publish_state_machine_result(&self, cmd: StateMachineResultPublishCommand) -> ServiceResult<()> {
         self.db.execute(DbStatement::with_params("INSERT INTO test_publications (payload) VALUES (?)",
             vec![DbValue::from(serde_json::to_string(&cmd).unwrap())])).await.unwrap();
-        if self.reject { Err(ServiceError::InternalError("saved publisher failure".into())) } else { Ok(()) }
+        if self.reject { Err(ServiceError::DeliveryNotSent { code: "publication_rejected", retryable: false }) } else { Ok(()) }
     }
 }
 
@@ -57,6 +70,8 @@ async fn publication_child(path: &str, case: &str, prepare: bool) {
         let status = if matches!(case, "unknown" | "failed") { StateMachineRunStatus::Failed } else { StateMachineRunStatus::Completed };
         assert_eq!(store.get_run(&run.run_id).await.unwrap().unwrap().status, status);
         assert_eq!(sessions.get(&run.session_id).await.unwrap().unwrap().status, SessionStatus::Running);
+        let result = store.run_results().unwrap().get_result(&run.run_id).await.unwrap();
+        assert_eq!(result.is_some(), case == "failed", "an expired in-flight success is uncertain");
         let calls = db.query(DbStatement::new("SELECT payload FROM test_publications")).await.unwrap();
         assert_eq!(calls.len(), 1, "publisher must not be replayed after restart");
         let payload: StateMachineResultPublishCommand = serde_json::from_str(&bcs_db_api::db_get_column::<String>(&calls[0], "payload").unwrap()).unwrap();

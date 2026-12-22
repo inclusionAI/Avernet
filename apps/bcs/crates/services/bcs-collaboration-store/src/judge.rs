@@ -127,12 +127,12 @@ const ACTIVE_RUN: &str = "EXISTS (SELECT 1 FROM bcs_state_machine_runs r WHERE r
 
 impl MySqlCollaborationStore {
     pub(super) async fn begin_judging(&self, run: &str, id: &str, attempt: i32, artifact: String, responder: Option<String>) -> ServiceResult<bool> {
-        let changed = self.db.execute(DbStatement::with_params(format!(
+        let changed = self.update_run_child(run, DbStatement::with_params(format!(
             "UPDATE bcs_state_machine_node_runs SET runtime_phase = 'judging', artifact_text = ?, responded_by = ?, error_message = NULL, recovery_lease_owner = NULL, recovery_lease_until_ms = NULL, {} \
              WHERE env = ? AND run_id = ? AND node_id = ? AND attempt = ? AND status = 'running' AND record_status = 'active' AND artifact_text IS NULL AND (runtime_phase IS NULL OR runtime_phase IN ('dispatch_pending', 'waiting_provider')) AND {ACTIVE_RUN}", self.flavor.set_modified_now()),
             vec![DbValue::from(artifact.as_str()), DbValue::from(responder.as_deref()), DbValue::from(self.env.as_str()), DbValue::from(run), DbValue::from(id), DbValue::from(attempt)]
         )).await.map_err(|error| ServiceError::InternalError(format!("Judge input save: {error}")))?;
-        if changed.affected_rows > 0 { return Ok(true); }
+        if changed { return Ok(true); }
         let rows = self.db.query(DbStatement::with_params(format!(
             "SELECT artifact_text, responded_by FROM bcs_state_machine_node_runs WHERE env = ? AND run_id = ? AND node_id = ? AND attempt = ? \
              AND status = 'running' AND runtime_phase = 'judging' AND record_status = 'active' AND {ACTIVE_RUN}"),
@@ -185,7 +185,10 @@ pub(super) fn finish_sql(store: &MySqlCollaborationStore, command: &FinishStateM
     };
     let retry_guard = if action == Some("retry") { " AND attempt >= 0 AND attempt < 2147483647 AND attempt + 1 < max_attempts" } else { "" };
     let (event_type, payload) = audit(&command.result)?;
-    Ok(vec![
+    let mut steps = Vec::new();
+    if store.flavor == DbSqlFlavor::Mysql { steps.push(store.lock_run(&claim.run_id)); }
+    let node_step = steps.len();
+    steps.extend([
         DbTransactionStep::Query(DbStatement::with_params(format!(
             "SELECT run_id, node_id FROM bcs_state_machine_node_runs WHERE env = ? AND run_id = ? AND node_id = ? AND attempt = ? \
              AND status = 'running' AND runtime_phase = 'judging' AND artifact_text IS NOT NULL AND record_status = 'active' \
@@ -199,12 +202,13 @@ pub(super) fn finish_sql(store: &MySqlCollaborationStore, command: &FinishStateM
              WHERE env = ? AND run_id = ? AND node_id = ? AND attempt = ?", store.flavor.set_modified_now()),
             vec![DbTransactionParam::value(status), DbTransactionParam::value(DbValue::from(outcome)), DbTransactionParam::value(DbValue::from(error)),
                 DbTransactionParam::value(DbValue::from(action)), DbTransactionParam::value(command.completed_at_ms), DbTransactionParam::value(store.env.as_str()),
-                DbTransactionParam::query_result(0, 0, "run_id"), DbTransactionParam::query_result(0, 0, "node_id"), DbTransactionParam::value(claim.attempt)])),
+                DbTransactionParam::query_result(node_step, 0, "run_id"), DbTransactionParam::query_result(node_step, 0, "node_id"), DbTransactionParam::value(claim.attempt)])),
         DbTransactionStep::Execute(DbStatement::with_transaction_params(
             "INSERT INTO bcs_collaboration_events (env, state_machine_run_id, node_id, attempt, event_type, payload_json, created_at_ms, record_status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
-            vec![DbTransactionParam::value(store.env.as_str()), DbTransactionParam::query_result(0, 0, "run_id"), DbTransactionParam::query_result(0, 0, "node_id"),
+            vec![DbTransactionParam::value(store.env.as_str()), DbTransactionParam::query_result(node_step, 0, "run_id"), DbTransactionParam::query_result(node_step, 0, "node_id"),
                 DbTransactionParam::value(claim.attempt), DbTransactionParam::value(event_type), DbTransactionParam::value(payload.to_string()), DbTransactionParam::value(command.completed_at_ms)])),
-    ])
+    ]);
+    Ok(steps)
 }
 
 pub(super) fn accept_history_input(inner: &mut StoreInner, run: &str, id: &str, attempt: i32) {

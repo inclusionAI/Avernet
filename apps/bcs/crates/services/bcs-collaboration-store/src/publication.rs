@@ -3,7 +3,7 @@ use super::*;
 use bcs_service_api::{StateMachineChatResultPayload as Payload, StateMachineChatResultCheckpoint as Checkpoint,
     StateMachineChatResultClaim as Claim, StateMachineChatResultStatus as Status, StateMachineChatResultOutcome as Outcome};
 
-fn key(run: &str) -> String { format!("smrun:{run}:chat-result") }
+pub(super) fn key(run: &str) -> String { format!("smrun:{run}:chat-result") }
 fn invalid(message: &str) -> ServiceError { ServiceError::InternalError(message.into()) }
 fn validate(p: &Payload) -> ServiceResult<()> {
     let c = &p.command;
@@ -30,6 +30,8 @@ fn validate_lease(owner: &str, now: u64, until: u64) -> ServiceResult<()> {
     }
     Ok(())
 }
+fn unknown_progress() -> serde_json::Value { serde_json::json!({"delivery_unknown": true}) }
+
 const EXPIRED: &str = "Chat result publication deadline reached; delivery may be unknown and is not retried";
 
 impl MemoryCollaborationStore {
@@ -43,7 +45,7 @@ impl MemoryCollaborationStore {
             || inner.nodes.values().any(|n| n.run_id == c.run_id && !matches!(n.status, StateMachineNodeStatus::Completed | StateMachineNodeStatus::Skipped)) {
             return Ok(false);
         }
-        inner.publications.insert(c.run_id.clone(), Checkpoint { payload, status: Status::Pending,
+        inner.publications.insert(c.run_id.clone(), Checkpoint { payload, status: Status::Pending, delivery_unknown: false,
             lease_owner: None, lease_token: 0, lease_until_ms: None, error: None, delivered_at_ms: None });
         Ok(true)
     }
@@ -78,6 +80,11 @@ impl MemoryCollaborationStore {
         match result {
             Outcome::Published => { saved.status = Status::Delivered; saved.delivered_at_ms = Some(now); }
             Outcome::Failed { error } => { saved.status = Status::Failed; saved.error = Some(error); }
+            Outcome::DeliveryUnknown { error } => {
+                saved.status = Status::Failed;
+                saved.error = Some(error);
+                saved.delivery_unknown = true;
+            }
         }
         saved.lease_owner = None; saved.lease_until_ms = None;
         Ok(true)
@@ -87,6 +94,7 @@ impl MemoryCollaborationStore {
         if !active(&inner, run) { return Ok(false); }
         let Some(saved) = inner.publications.get_mut(run) else { return Ok(false); };
         if !matches!(saved.status, Status::Pending | Status::Delivering) || saved.payload.deadline_ms > now { return Ok(false); }
+        saved.delivery_unknown = saved.status == Status::Delivering;
         saved.status = Status::Failed; saved.error = Some(EXPIRED.into());
         saved.lease_owner = None; saved.lease_until_ms = None;
         Ok(true)
@@ -122,13 +130,20 @@ impl MySqlCollaborationStore {
     }
     pub(super) async fn get_publication(&self, run: &str) -> ServiceResult<Option<Checkpoint>> {
         let rows = self.db.query(DbStatement::with_params(
-            "SELECT aggregate_kind, aggregate_id, operation_kind, payload_json, status, created_at_ms, deadline_ms, lease_owner, lease_token, lease_until_ms, last_error, delivered_at_ms FROM bcs_collaboration_delivery_checkpoints WHERE env = ? AND operation_key = ?",
+            "SELECT aggregate_kind, aggregate_id, operation_kind, payload_json, progress_json, status, created_at_ms, deadline_ms, lease_owner, lease_token, lease_until_ms, last_error, delivered_at_ms FROM bcs_collaboration_delivery_checkpoints WHERE env = ? AND operation_key = ?",
             vec![DbValue::from(self.env.as_str()), DbValue::from(key(run))])).await.map_err(db_error)?;
         rows.first().map(|row| {
             let string = |name: &str| db_get_column::<String>(row, name).map_err(db_error);
             let payload: Payload = serde_json::from_str(&string("payload_json")?).map_err(|e| invalid(&format!("invalid Chat result payload: {e}")))?;
             validate(&payload)?;
             let status: Status = serde_json::from_value(serde_json::Value::String(string("status")?)).map_err(|_| invalid("invalid Chat result status"))?;
+            let delivery_unknown = if let Some(progress) = db_get_column_opt::<String>(row, "progress_json").map_err(db_error)? {
+                if status != Status::Failed || serde_json::from_str::<serde_json::Value>(&progress).ok()
+                    != Some(unknown_progress()) {
+                    return Err(invalid("invalid Chat result progress"));
+                }
+                true
+            } else { false };
             let lease_owner = db_get_column_opt::<String>(row, "lease_owner").map_err(db_error)?;
             let lease_until_ms = db_get_column_opt::<u64>(row, "lease_until_ms").map_err(db_error)?;
             let lease_token = db_get_column::<i64>(row, "lease_token").map_err(db_error)?;
@@ -141,17 +156,17 @@ impl MySqlCollaborationStore {
                 || (status == Status::Failed) != error.is_some() || (status == Status::Delivered) != delivered_at_ms.is_some() {
                 return Err(invalid("invalid Chat result checkpoint state"));
             }
-            Ok(Checkpoint { payload, status, lease_owner, lease_token, lease_until_ms, error, delivered_at_ms })
+            Ok(Checkpoint { payload, status, delivery_unknown, lease_owner, lease_token, lease_until_ms, error, delivered_at_ms })
         }).transpose()
     }
     pub(super) async fn claim_publication(&self, run: &str, owner: String, now: u64, until: u64) -> ServiceResult<Option<Claim>> {
         validate_lease(&owner, now, until)?;
-        let changed = self.db.execute(DbStatement::with_params(format!(
+        let changed = self.update_run_child(run, DbStatement::with_params(format!(
             "UPDATE bcs_collaboration_delivery_checkpoints SET lease_owner = ?, lease_token = lease_token + 1, lease_until_ms = ? \
              WHERE env = ? AND operation_key = ? AND operation_kind = 'chat_result' AND status = 'pending' AND deadline_ms > ? AND deadline_ms >= ? \
              AND (lease_until_ms IS NULL OR lease_until_ms <= ?) AND {ACTIVE}"),
             vec![DbValue::from(owner.as_str()), DbValue::from(until), DbValue::from(self.env.as_str()), DbValue::from(key(run)), DbValue::from(now), DbValue::from(until), DbValue::from(now)])).await.map_err(db_error)?;
-        if changed.affected_rows == 0 { return Ok(None); }
+        if !changed { return Ok(None); }
         let Some(saved) = self.get_publication(run).await? else { return Ok(None); };
         if saved.lease_owner.as_ref() != Some(&owner) || saved.lease_until_ms != Some(until) || saved.status != Status::Pending { return Ok(None); }
         Ok(Some(Claim { payload: saved.payload, owner, token: saved.lease_token, lease_until_ms: until }))
@@ -161,31 +176,37 @@ impl MySqlCollaborationStore {
     }
     pub(super) async fn begin_publication(&self, claim: &Claim, now: u64) -> ServiceResult<bool> {
         let mut params = self.publication_fence(claim); params.extend([DbValue::from(now), DbValue::from(now)]);
-        let changed = self.db.execute(DbStatement::with_params(format!(
+        self.update_run_child(&claim.payload.command.run_id, DbStatement::with_params(format!(
             "UPDATE bcs_collaboration_delivery_checkpoints SET status = 'delivering' WHERE env = ? AND operation_key = ? \
              AND lease_owner = ? AND lease_token = ? AND lease_until_ms = ? AND lease_until_ms > ? AND deadline_ms > ? \
-             AND status = 'pending' AND operation_kind = 'chat_result' AND {ACTIVE}"), params)).await.map_err(db_error)?;
-        Ok(changed.affected_rows > 0)
+             AND status = 'pending' AND operation_kind = 'chat_result' AND {ACTIVE}"), params)).await.map_err(db_error)
     }
     pub(super) async fn finish_publication(&self, claim: &Claim, result: Outcome, now: u64) -> ServiceResult<bool> {
-        let (status, error, allowed) = match &result {
-            Outcome::Published => ("delivered", None, "status = 'delivering'"),
-            Outcome::Failed { error } => ("failed", Some(error.as_str()), "status IN ('pending', 'delivering')"),
+        let (status, error, progress, allowed) = match &result {
+            Outcome::Published => ("delivered", None, None, "status = 'delivering'"),
+            Outcome::Failed { error } => ("failed", Some(error.as_str()), None, "status IN ('pending', 'delivering')"),
+            Outcome::DeliveryUnknown { error } => (
+                "failed", Some(error.as_str()), Some(unknown_progress().to_string()), "status = 'delivering'",
+            ),
         };
-        let mut params = vec![DbValue::from(status), DbValue::from(error), optional_u64_value(if status == "delivered" { Some(now) } else { None })];
+        let mut params = vec![DbValue::from(status), DbValue::from(error), DbValue::from(progress.as_deref()),
+            optional_u64_value((status == "delivered").then_some(now))];
         params.extend(self.publication_fence(claim)); params.push(DbValue::from(now));
-        let changed = self.db.execute(DbStatement::with_params(format!(
-            "UPDATE bcs_collaboration_delivery_checkpoints SET status = ?, last_error = ?, delivered_at_ms = ?, lease_owner = NULL, lease_until_ms = NULL \
+        self.update_run_child(&claim.payload.command.run_id, DbStatement::with_params(format!(
+            "UPDATE bcs_collaboration_delivery_checkpoints SET status = ?, last_error = ?, progress_json = ?, delivered_at_ms = ?, lease_owner = NULL, lease_until_ms = NULL \
              WHERE env = ? AND operation_key = ? AND lease_owner = ? AND lease_token = ? AND lease_until_ms = ? AND lease_until_ms > ? \
-             AND {allowed} AND operation_kind = 'chat_result' AND {ACTIVE}"), params)).await.map_err(db_error)?;
-        Ok(changed.affected_rows > 0)
+             AND {allowed} AND operation_kind = 'chat_result' AND {ACTIVE}"), params)).await.map_err(db_error)
     }
     pub(super) async fn expire_publication(&self, run: &str, now: u64) -> ServiceResult<bool> {
-        let changed = self.db.execute(DbStatement::with_params(format!(
-            "UPDATE bcs_collaboration_delivery_checkpoints SET status = 'failed', last_error = ?, lease_owner = NULL, lease_until_ms = NULL \
+        // MySQL evaluates single-table assignments left to right. Capture
+        // the previous send barrier before overwriting the status.
+        self.update_run_child(run, DbStatement::with_params(format!(
+            "UPDATE bcs_collaboration_delivery_checkpoints SET \
+             progress_json = CASE WHEN status = 'delivering' THEN ? ELSE NULL END, \
+             status = 'failed', last_error = ?, lease_owner = NULL, lease_until_ms = NULL \
              WHERE env = ? AND operation_key = ? AND operation_kind = 'chat_result' AND status IN ('pending', 'delivering') AND deadline_ms <= ? AND {ACTIVE}"),
-            vec![DbValue::from(EXPIRED), DbValue::from(self.env.as_str()), DbValue::from(key(run)), DbValue::from(now)])).await.map_err(db_error)?;
-        Ok(changed.affected_rows > 0)
+            vec![DbValue::from(unknown_progress().to_string()),
+                DbValue::from(EXPIRED), DbValue::from(self.env.as_str()), DbValue::from(key(run)), DbValue::from(now)])).await.map_err(db_error)
     }
     pub(super) async fn release_publication(&self, claim: &Claim) -> ServiceResult<bool> {
         let changed = self.db.execute(DbStatement::with_params(

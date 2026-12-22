@@ -1,3 +1,4 @@
+use bcs_service_api::{RunResultCommand, RunResultOutcome, RunResultPath};
 use super::super::{
     BcsFrame,
     BotDeliveryCommand,
@@ -85,6 +86,15 @@ impl BotRunContextPort for RecordingBotRunContext {
 
 #[async_trait]
 impl BotDeliveryPort for RecordingDelivery {
+    async fn connection_identity(&self, _: &BotDeliveryTarget) -> Option<String> {
+        Some("test-connection".into())
+    }
+
+    async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection: &str) -> ServiceResult<BotDeliveryResult> {
+        assert_eq!(connection, "test-connection");
+        self.deliver(cmd).await
+    }
+
     async fn is_available(&self, _target: &BotDeliveryTarget) -> bool {
         true
     }
@@ -106,6 +116,15 @@ pub(in super::super) struct RejectingDelivery {
 
 #[async_trait]
 impl BotDeliveryPort for RejectingDelivery {
+    async fn connection_identity(&self, _: &BotDeliveryTarget) -> Option<String> {
+        Some("test-connection".into())
+    }
+
+    async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection: &str) -> ServiceResult<BotDeliveryResult> {
+        assert_eq!(connection, "test-connection");
+        self.deliver(cmd).await
+    }
+
     async fn is_available(&self, _target: &BotDeliveryTarget) -> bool {
         true
     }
@@ -145,11 +164,23 @@ impl FrontendDeliveryPort for RecordingFrontendDelivery {
 
 #[derive(Default)]
 pub(in super::super) struct RecordingResultPublisher {
+    pub(in super::super) results: Mutex<Vec<RunResultCommand>>,
     pub(in super::super) commands: Mutex<Vec<StateMachineResultPublishCommand>>,
 }
 
 #[async_trait]
 impl StateMachineResultPublisherPort for RecordingResultPublisher {
+    async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
+        Ok(RunResultPath::Direct)
+    }
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+        -> ServiceResult<RunResultOutcome> {
+        assert_eq!(path, RunResultPath::Direct);
+        assert!(!lookup_only);
+        self.results.lock().await.push(cmd);
+        Ok(RunResultOutcome::Delivered)
+    }
+
     async fn publish_state_machine_result(
         &self,
         cmd: StateMachineResultPublishCommand,
@@ -163,13 +194,22 @@ pub(in super::super) struct FailingResultPublisher;
 
 #[async_trait]
 impl StateMachineResultPublisherPort for FailingResultPublisher {
+    async fn run_result_path(&self, _: &RunResultCommand) -> ServiceResult<RunResultPath> {
+        Ok(RunResultPath::Direct)
+    }
+    async fn publish_run_result(&self, cmd: RunResultCommand, path: RunResultPath, lookup_only: bool)
+        -> ServiceResult<RunResultOutcome> {
+        assert_eq!(path, RunResultPath::Direct);
+        assert!(!lookup_only);
+        assert!(cmd.content.contains("publication_failed"));
+        Ok(RunResultOutcome::Rejected)
+    }
+
     async fn publish_state_machine_result(
         &self,
         _cmd: StateMachineResultPublishCommand,
     ) -> ServiceResult<()> {
-        Err(ServiceError::InternalError(
-            "simulated result persistence failure".to_string(),
-        ))
+        Err(ServiceError::DeliveryNotSent { code: "publication_rejected", retryable: false })
     }
 }
 

@@ -106,7 +106,7 @@ pub use repo::{
     ChannelBindingRepoPort, CollaborationDefinitionRecord, CollaborationEventRecord,
     CollaborationEventRepoPort, CollaborationTemplateEntry, CollaborationTemplateRepoPort,
     ConversationSessionRepoPort, CreateOrganizationRecord, CreateStateMachineRerun,
-    CreateStateMachineRerunOutcome, EventRepoPort, FailStateMachineNodeAttempt,
+    CreateStateMachineRerunOutcome, EventRepoPort, FailStateMachineNodeAttempt, StateMachineFailureGuard,
     FinishStateMachineJudge, FriendRepoPort, FriendRequestRepoPort, GroupRepoPort,
     GroupRuntimeBindingRepoPort, HumanInputEnqueueDisposition, HumanInputRequestRepoPort,
     ImParticipantRepoPort, ListOrganizationMembersPageQuery, ListOrganizationMembersQuery,
@@ -130,5 +130,8 @@ pub use session_channel_outbound::{
     StateMachineTerminalEvent, StateMachineTerminalStatus,
 };
 pub use state_machine_metrics::*;
-pub use state_machine_result::{StateMachineResultPublishCommand, StateMachineResultPublisherPort};
+pub use state_machine_result::{
+    RunResultCommand, RunResultOutcome, RunResultPath,
+    StateMachineResultPublishCommand, StateMachineResultPublisherPort,
+};
 pub mod agent_identity;

@@ -14,6 +14,8 @@ pub mod bot_actor_config;
 pub mod bot_control_plane;
 pub mod channel;
 pub mod chat_run;
+mod run_result;
+pub use run_result::*;
 pub mod collaboration;
 pub mod collaboration_dispatch;
 pub use collaboration_dispatch::{
@@ -53,8 +55,8 @@ pub use channel::{
 pub use collaboration::{
     CollaborationDefinitionRecord, CollaborationEventRecord, CollaborationEventRepoPort,
     CreateStateMachineRerun, CreateStateMachineRerunOutcome, GroupRuntimeBindingRepoPort,
-    MarkHumanNodeRunningCommand, StateMachineDefinitionRepoPort, StateMachineEventfulTransition,
-    FailStateMachineNodeAttempt, StateMachineFailureAction, StateMachineNodeAttemptFailure,
+    MarkHumanNodeRunningCommand, StateMachineDefinitionRepoPort, StateMachineEventfulTransition, TerminateStateMachineRun,
+    FailStateMachineNodeAttempt, StateMachineFailureGuard, StateMachineFailureAction, StateMachineNodeAttemptFailure,
     FinishStateMachineJudge, StateMachineJudgeClaim, StateMachineJudgeResult,
     StateMachineOpeningPayload, StateMachineOpeningCheckpoint,
     StateMachineExecutionPlanSnapshot, StateMachineRunSnapshot,

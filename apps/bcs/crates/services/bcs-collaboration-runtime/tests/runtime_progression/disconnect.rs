@@ -1,0 +1,226 @@
+use super::*;
+use bcs_service_api::StateMachineDispatchStatus as Status;
+
+const BOT: &str = "driver-bot";
+
+struct Connections {
+    current: StdMutex<Option<&'static str>>,
+    accepted: Arc<RecordingDelivery>,
+    send_error: StdMutex<Option<ServiceError>>,
+    pause: AtomicBool,
+    enqueued: Notify,
+    release: Notify,
+}
+
+#[async_trait]
+impl BotDeliveryPort for Connections {
+    async fn is_available(&self, _: &BotDeliveryTarget) -> bool {
+        self.current.lock().unwrap().is_some()
+    }
+
+    async fn connection_identity(&self, target: &BotDeliveryTarget) -> Option<String> {
+        assert_eq!(target.bot_id(), BOT);
+        self.current.lock().unwrap().map(str::to_string)
+    }
+
+    async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection: &str) -> ServiceResult<BotDeliveryResult> {
+        assert_eq!(self.connection_identity(&cmd.target).await.as_deref(), Some(connection));
+        if let Some(error) = self.send_error.lock().unwrap().take() {
+            *self.current.lock().unwrap() = Some("b");
+            return if matches!(error, ServiceError::DeliveryNotSent { .. }) {
+                Ok(BotDeliveryResult { target_bot_id: BOT.into(), delivered: false, error: Some(error) })
+            } else {
+                Err(error)
+            };
+        }
+        let result = self.accepted.deliver(cmd).await;
+        if self.pause.swap(false, Ordering::SeqCst) {
+            self.enqueued.notify_one();
+            self.release.notified().await;
+        }
+        result
+    }
+
+    async fn deliver(&self, _: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
+        panic!("must not redirect to an unpinned connection")
+    }
+}
+
+async fn setup() -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>) {
+    let (mut h, runs) = harness(&[]).await;
+    let io = Arc::new(Connections {
+        current: StdMutex::new(Some("a")), accepted: h.delivery.clone(), pause: AtomicBool::new(false),
+        send_error: StdMutex::new(None), enqueued: Notify::new(), release: Notify::new(),
+    });
+    let group = Arc::new(GroupStore::new());
+    group.upsert(test_group()).await.unwrap();
+    let sink = Arc::new(RecordingResultPublisher::default());
+    h.runtime = test_runtime!(h.definitions.clone(), h.store.clone(), runs, h.store.clone(), group,
+        h.sessions.clone(), io.clone(), noop_judge()).with_result_publisher(sink.clone());
+    (h, io, sink)
+}
+
+async fn start(h: &Harness, attempts: i32) -> StateMachineRun {
+    let yaml = single_node_yaml().replace("max_attempts: 3", &format!("max_attempts: {attempts}"));
+    h.runtime.start_state_machine_run(run_result_recovery::chat(h, yaml).await).await.unwrap().view.run
+}
+
+#[tokio::test]
+async fn conformance_connection_loss_waits_for_acceptance_and_notifies_once() {
+    let (h, io, sink) = setup().await;
+    io.pause.store(true, Ordering::SeqCst);
+    let (run, _) = tokio::join!(start(&h, 1), async {
+        io.enqueued.notified().await;
+        *io.current.lock().unwrap() = Some("b");
+        let (a, b, ()) = tokio::join!(
+            h.runtime.handle_bot_disconnect(BOT, "a", &|| false),
+            h.runtime.handle_bot_disconnect(BOT, "a", &|| false),
+            async {
+                // The grace expires before the acceptance write. A Delivering
+                // checkpoint must neither fail nor lose the disconnect fact.
+                tokio::time::sleep(Duration::from_millis(2100)).await;
+                assert!(sink.results.lock().await.is_empty());
+                io.release.notify_one();
+            });
+        a.unwrap();
+        b.unwrap();
+    });
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+    assert_eq!(h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap().status, Status::Delivered);
+    terminal(&h, 0, &run, "late output").await.unwrap();
+    recover(&h).await;
+    let calls = sink.results.lock().await;
+    assert_eq!(calls.len(), 1);
+    let result: Value = serde_json::from_str(calls[0].content.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(result["reason"], "node_failed");
+    assert_eq!(result["attempt"], 0);
+    assert_eq!(result["node_id"], "answer");
+    assert!(h.store.get_node_run(&run.run_id, "answer").await.unwrap().unwrap().artifact_text.is_none());
+}
+
+#[tokio::test]
+async fn callback_during_grace_wins_and_disconnect_cannot_revive_run() {
+    let (h, io, sink) = setup().await;
+    let run = start(&h, 1).await;
+    *io.current.lock().unwrap() = Some("b");
+    let (loss, _) = tokio::join!(h.runtime.handle_bot_disconnect(BOT, "a", &|| false), async {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        terminal(&h, 0, &run, "finished").await.unwrap();
+    });
+    loss.unwrap();
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    assert_eq!(sink.commands.lock().await.len(), 1);
+    assert!(sink.results.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn retry_uses_new_generation_and_rejects_old_attempt_callback() {
+    let (h, io, sink) = setup().await;
+    let run = start(&h, 2).await;
+    *io.current.lock().unwrap() = Some("b");
+    h.runtime.handle_bot_disconnect("other-bot", "a", &|| false).await.unwrap();
+    h.runtime.handle_bot_disconnect(BOT, "old", &|| false).await.unwrap();
+    assert_eq!(h.delivery.commands.lock().await.len(), 1);
+    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+    assert_eq!(h.delivery.commands.lock().await.len(), 2);
+    terminal(&h, 0, &run, "old result").await.unwrap();
+    let node = h.store.get_node_run(&run.run_id, "answer").await.unwrap().unwrap();
+    assert_eq!((node.status, node.attempt), (StateMachineNodeStatus::Running, 1));
+    assert!(node.artifact_text.is_none());
+    terminal(&h, 1, &run, "new result").await.unwrap();
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    assert!(sink.results.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn offline_pending_dispatch_waits_without_lease_writes_and_demotion_is_not_a_failure() {
+    let (h, io, sink) = setup().await;
+    *io.current.lock().unwrap() = None;
+    let run = start(&h, 1).await;
+    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+    for _ in 0..5 { recover(&h).await; }
+    let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
+    assert!(h.delivery.commands.lock().await.is_empty());
+    *io.current.lock().unwrap() = Some("b");
+    recover(&h).await;
+    let sent = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!(sent.status, Status::Delivered);
+    assert_eq!(sent.payload, pending.payload);
+    h.runtime.handle_bot_disconnect(BOT, "b", &|| true).await.unwrap();
+    h.runtime.handle_bot_disconnect(BOT, "b", &|| false).await.unwrap();
+    terminal(&h, 0, &run, "finished").await.unwrap();
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    assert!(sink.results.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn pin_lost_before_enqueue_recovers_only_a_provably_unsent_request() {
+    let (h, io, sink) = setup().await;
+    *io.send_error.lock().unwrap() = Some(ServiceError::DeliveryNotSent { code: "connection_lost", retryable: true });
+    let run = start(&h, 1).await;
+    let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!(pending.status, Status::Pending);
+    assert!(pending.lease_owner.is_none());
+    assert!(h.delivery.commands.lock().await.is_empty());
+    recover(&h).await;
+    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+    let sent = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!(sent.status, Status::Delivered);
+    assert_eq!(sent.payload, pending.payload);
+    assert_eq!(sent.lease_token, pending.lease_token + 1);
+    terminal(&h, 0, &run, "current reply").await.unwrap();
+    assert!(sink.results.lock().await.is_empty());
+
+    let (h, io, _) = setup().await;
+    *io.send_error.lock().unwrap() = Some(ServiceError::InternalError("receipt uncertain".into()));
+    let cmd = run_result_recovery::chat(&h, single_node_yaml()).await;
+    assert!(h.runtime.start_state_machine_run(cmd).await.is_err());
+    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+    recover(&h).await;
+    let run = h.store.list_running_runs(None, 1).await.unwrap().remove(0);
+    let unknown = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+    assert_eq!(unknown.status, Status::Delivering);
+    assert!(h.delivery.commands.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn stalled_confirmation_does_not_block_other_verified_requests() {
+    let (h, io, sink) = setup().await;
+    let accepted = start(&h, 1).await;
+    io.pause.store(true, Ordering::SeqCst);
+    let (pending, _) = tokio::join!(start(&h, 1), async {
+        io.enqueued.notified().await;
+        let (loss, ()) = tokio::join!(h.runtime.handle_bot_disconnect(BOT, "a", &|| false), async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while sink.results.lock().await.is_empty() {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.expect("confirmed request must progress while the other ACK is blocked");
+            assert_eq!(h.store.get_run(&accepted.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+            io.release.notify_one();
+        });
+        loss.unwrap();
+    });
+    assert_eq!(h.store.get_run(&pending.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+    assert_eq!(sink.results.lock().await.len(), 2);
+}
+
+#[tokio::test]
+async fn demotion_during_callback_grace_prevents_a_late_failure_write() {
+    let (h, _, sink) = setup().await;
+    let run = start(&h, 1).await;
+    let demoted = AtomicBool::new(false);
+    let lost = || demoted.load(Ordering::SeqCst);
+    let (result, ()) = tokio::join!(biased;
+        h.runtime.handle_bot_disconnect(BOT, "a", &lost),
+        async { demoted.store(true, Ordering::SeqCst); }
+    );
+    result.unwrap();
+    assert!(sink.results.lock().await.is_empty());
+    let node = h.store.get_node_run(&run.run_id, "answer").await.unwrap().unwrap();
+    assert_eq!((node.status, node.attempt), (StateMachineNodeStatus::Running, 0));
+    terminal(&h, 0, &run, "finished").await.unwrap();
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+}

@@ -6,7 +6,11 @@ use bcs_service_api::{CreateStateMachineRerun, CreateStateMachineRerunOutcome};
 use bcs_service_api::port::repo::StateMachineRunSnapshot;
 use mysql_async::Opts;
 
-const TABLES: [&str; 10] = ["bcs_messages", "bcs_collaboration_delivery_checkpoints", "bcs_collaboration_events", "bcs_collaboration_definition_blobs", "bcs_collaboration_definitions", "bcs_group_sessions",
+const TABLES: [&str; 19] = [
+    "bcs_event_subscriptions", "bcs_event_subscription_revisions", "bcs_event_scope_epochs",
+    "bcs_event_streams", "bcs_events", "bcs_event_fanout_targets", "bcs_event_deliveries",
+    "bcs_event_delivery_attempts", "bcs_event_subscription_audits",
+    "bcs_messages", "bcs_collaboration_delivery_checkpoints", "bcs_collaboration_events", "bcs_collaboration_definition_blobs", "bcs_collaboration_definitions", "bcs_group_sessions",
     "bcs_state_machine_definition_snapshots", "bcs_state_machine_node_runs", "bcs_state_machine_runs", "bcs_session_registry"];
 
 #[tokio::test]
@@ -46,6 +50,9 @@ async fn real_mysql_fixed_loop_snapshot_and_rerun_contract() {
         for sql in include_str!("../fixtures/mysql_pre_loop.sql").split(';').map(str::trim).filter(|sql| !sql.is_empty()) {
             db.execute(DbStatement::new(sql)).await.unwrap();
         }
+        for sql in include_str!("../../../../../migrations/mysql/009_eventing.sql").split(';').map(str::trim).filter(|sql| !sql.is_empty()) {
+            db.execute(DbStatement::new(sql)).await.unwrap();
+        }
         let result = exercise(db.clone(), snapshot).await;
         for table in TABLES {
             db.execute(DbStatement::new(format!("DROP TABLE `{table}`"))).await.unwrap();
@@ -70,6 +77,10 @@ async fn exercise(db: Arc<MysqlDbPlugin>, snapshot: StateMachineRunSnapshot) -> 
     }
     assert_eq!(serde_json::from_str::<serde_json::Value>(&bcs_db_api::db_get_column::<String>(&legacy, "snapshot_json")?)?, json!({"version": 1}));
     let store = MySqlCollaborationStore::new(db.clone(), "test".into());
+    eprintln!("running RunResult terminal contract");
+    bcs_test_support::contract::run_result::run_result_repo_port_contract_tests(&store).await?;
+    bcs_test_support::contract::run_result::state_machine_run_repo_port_contract_tests(&store).await?;
+    terminal_contract::contract(&store, &DbEventStore::mysql(db.clone())).await;
     history_contract::contract(&store).await;
     history_contract::provider_output_contract(&store, db.as_ref()).await;
     judge_contract::judge_contract(&store, &store).await;

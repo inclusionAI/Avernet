@@ -37,7 +37,7 @@ impl CollaborationRuntime {
             Status::Superseded => return Ok(false),
             Status::Failed => {
                 let error = saved.error.ok_or_else(|| CollaborationRuntimeError::InvalidRequest("Chat result failure has no saved error".into()))?;
-                self.fail_run(run, format!("state-machine result publication failed: {error}")).await?;
+                self.fail_run(run, format!("state-machine result publication failed: {error}"), Termination::Publication { delivery_unknown: saved.delivery_unknown }).await?;
                 return Ok(false);
             }
             Status::Pending | Status::Delivering => {}
@@ -61,7 +61,7 @@ impl CollaborationRuntime {
             Status::Superseded => Ok(false),
             Status::Failed => {
                 let error = saved.error.ok_or_else(|| CollaborationRuntimeError::InvalidRequest("Chat result failure has no saved error".into()))?;
-                self.fail_run(run, format!("state-machine result publication failed: {error}")).await?;
+                self.fail_run(run, format!("state-machine result publication failed: {error}"), Termination::Publication { delivery_unknown: saved.delivery_unknown }).await?;
                 Ok(false)
             }
             Status::Pending | Status::Delivering => Ok(false),
@@ -82,10 +82,9 @@ impl CollaborationRuntime {
         if !self.runs.begin_chat_result_send(claim, bcs_protocol::now_ms()).await? { return Ok(()); }
         let remaining = claim.lease_until_ms.saturating_sub(bcs_protocol::now_ms());
         let publisher = self.result_publisher.as_ref().expect("checked publisher");
-        let result = tokio::time::timeout(Duration::from_millis(remaining), publisher.publish_state_machine_result(cmd.clone())).await;
+        let result = tokio::time::timeout(Duration::from_millis(remaining), publisher.publish_chat_result_with_receipt(cmd.clone())).await;
         let outcome = match result {
-            Ok(Ok(())) => Outcome::Published,
-            Ok(Err(error)) => Outcome::Failed { error: error.to_string() },
+            Ok(receipt) => receipt,
             // The lease expires with the call. Recovery must wait for the saved
             // deadline and fail uncertainty; it cannot accept this as an ACK.
             Err(_) => {

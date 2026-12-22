@@ -95,6 +95,7 @@ pub use application::collaboration_runtime::{
     CollaborationDefinitionValidationDiagnostic, CollaborationDefinitionValidationOutcome,
     CollaborationDefinitionValidationSummary, CollaborationRuntimeError,
     CollaborationRuntimeService, ConfigureGroupRuntimeCommand, ConfigureGroupRuntimeOutcome,
+    CreatorRunAccess, CreatorRunResult, CreatorSubmission, RunResultSummary,
     DefinitionYamlSource, GroupCollaborationDefinitionView, HandleBotTerminalEventCommand,
     HandleBotTerminalEventOutcome, HandleSessionHumanInputCommand,
     HandleSessionHumanInputOutcome, HumanResponseSource, HumanRunAccessCommand,
@@ -194,7 +195,7 @@ pub use application::{
     UpdateOrganizationMemberProfileCommand,
 };
 pub use port::{
-    FailStateMachineNodeAttempt, StateMachineFailureAction, StateMachineNodeAttemptFailure,
+    FailStateMachineNodeAttempt, StateMachineFailureGuard, StateMachineFailureAction, StateMachineNodeAttemptFailure,
     FinishStateMachineJudge, StateMachineJudgeClaim, StateMachineJudgeResult,
     StateMachineOpeningPayload, StateMachineOpeningCheckpoint,
     StateMachineDispatchPayload, StateMachineDispatchTarget, StateMachineDispatchStatus,
@@ -240,6 +241,7 @@ pub use port::{
     RelationRepoPort, RunFallbackDelivery,
     SessionChannelDeliveryOutcome, SessionChannelOutboundPort,
     SessionRepoPort, StateMachineDefinitionRepoPort, StateMachineResultPublishCommand,
+    RunResultCommand, RunResultOutcome, RunResultPath,
     StateMachineResultPublisherPort, StateMachineRunRepoPort, StateMachineTerminalEvent,
     StateMachineTerminalStatus, UserIdentity, UserIdentityRepoPort,
     UpdateSessionParticipantMessageViewScopeWithEvent,

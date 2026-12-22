@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::application::group_message::SessionHistoryResult;
-use crate::application::message_flow::ChatEventState;
 use crate::core::ServiceError;
 use crate::port::{JudgeArtifact, JudgeDecision};
 use crate::types::{
@@ -471,60 +470,14 @@ pub struct RerunStateMachineOutcome {
     pub created: bool,
 }
 
-#[derive(Debug, Clone)]
-pub struct CancelStateMachineRunCommand {
-    pub run_id: String,
-    pub reason: Option<String>,
-}
-
-/// One bounded progression sweep. Failures are returned per Run so a corrupt
-/// snapshot or failed write cannot starve later Runs or be reported as success.
-#[derive(Debug, Clone, Default)]
-pub struct StateMachineProgressionRecoveryPage {
-    pub scanned: usize,
-    /// Successful reconciliation passes, including Runs already waiting safely.
-    pub reconciled: usize,
-    pub next_run_id: Option<String>,
-    pub failures: Vec<StateMachineProgressionRecoveryFailure>,
-}
-
-#[derive(Debug, Clone)]
-pub struct StateMachineProgressionRecoveryFailure {
-    pub run_id: String,
-    pub error: String,
-}
-
-/// Bounded Service Session completion sweep, independent of Running Run pages.
-/// `completed` counts CAS winners only; unrelated or newer activations are skipped.
-#[derive(Debug, Clone, Default)]
-pub struct StateMachineSessionRecoveryPage {
-    pub scanned: usize,
-    pub completed: usize,
-    pub next_session_id: Option<String>,
-    pub failures: Vec<StateMachineSessionRecoveryFailure>,
-}
-
-#[derive(Debug, Clone)]
-pub struct StateMachineSessionRecoveryFailure {
-    pub session_id: String,
-    pub error: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct HandleBotTerminalEventCommand {
-    pub bot_id: String,
-    pub run_id: String,
-    pub event_type: String,
-    pub event_payload: Value,
-    pub state: ChatEventState,
-    pub bcs_session_id: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct HandleBotTerminalEventOutcome {
-    pub consumed: bool,
-    pub view: Option<StateMachineRunView>,
-}
+mod creator;
+pub use creator::{CreatorRunAccess, CreatorRunResult, CreatorSubmission, RunResultSummary};
+mod termination;
+pub use termination::{
+    CancelStateMachineRunCommand, HandleBotTerminalEventCommand, HandleBotTerminalEventOutcome,
+    StateMachineProgressionRecoveryFailure, StateMachineProgressionRecoveryPage,
+    StateMachineSessionRecoveryFailure, StateMachineSessionRecoveryPage,
+};
 
 #[async_trait]
 pub trait CollaborationRuntimeService: Send + Sync {
@@ -567,6 +520,25 @@ pub trait CollaborationRuntimeService: Send + Sync {
         &self,
         run_id: &str,
     ) -> Result<Option<StateMachineRunView>, CollaborationRuntimeError>;
+
+    /// v1 Bot-only projection of an existing private failure/abort notice.
+    /// Never falls back to a Run view or grants HumanInput access.
+    async fn get_creator_run_result(
+        &self,
+        _access: CreatorRunAccess,
+    ) -> Result<CreatorRunResult, CollaborationRuntimeError> {
+        Err(CollaborationRuntimeError::Forbidden("creator lookup unavailable".into()))
+    }
+
+    /// Confirm that this creator's original Run has the exact caller-generated
+    /// UUID in input.submission_id. No input, output or node details are returned.
+    async fn verify_creator_submission(
+        &self,
+        _access: CreatorRunAccess,
+        _submission_id: &str,
+    ) -> Result<CreatorSubmission, CollaborationRuntimeError> {
+        Err(CollaborationRuntimeError::Forbidden("creator lookup unavailable".into()))
+    }
 
     async fn rerun_state_machine_run(
         &self,
@@ -799,6 +771,21 @@ pub trait CollaborationRuntimeService: Send + Sync {
         bot_delivery_run_id: String,
     ) -> Result<(), CollaborationRuntimeError>;
 
+    /// v1. The local transport lost this exact authenticated connection.
+    /// Run policy belongs to the runtime. Implementations without a dispatch
+    /// index have no work to reconcile and keep the normal deadline path.
+    /// The supplied probe reads only the original connection epoch. Check it
+    /// again after waiting for a callback or acceptance. Leadership loss
+    /// retires the local binding without failing the attempt.
+    async fn handle_bot_disconnect(
+        &self,
+        _bot_id: &str,
+        _connection_id: &str,
+        _leadership_lost: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), CollaborationRuntimeError> {
+        Ok(())
+    }
+
     async fn handle_bot_terminal_event(
         &self,
         cmd: HandleBotTerminalEventCommand,
@@ -934,6 +921,14 @@ pub trait CollaborationRuntimeService: Send + Sync {
         -> Result<StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
         let _ = (after_run_id, limit);
         Err(CollaborationRuntimeError::InvalidRequest("terminal cleanup is not configured".into()))
+    }
+
+    /// Resume unacknowledged private Chat Run results, including terminal Runs.
+    /// The cursor is exclusive and independent of active execution and terminal IM.
+    async fn recover_state_machine_run_results(&self, after_run_id: Option<String>, limit: usize)
+        -> Result<StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
+        let _ = (after_run_id, limit);
+        Err(CollaborationRuntimeError::InvalidRequest("Run result recovery is not configured".into()))
     }
 
     /// Recover persisted terminal IM intents, including already completed

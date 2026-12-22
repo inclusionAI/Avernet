@@ -1,13 +1,13 @@
 use super::*;
 use bcs_event_store::MemoryEventStore;
-use bcs_service_api::{FailStateMachineNodeAttempt, StateMachineFailureAction, ServiceError};
+use bcs_service_api::{FailStateMachineNodeAttempt, StateMachineFailureGuard, StateMachineFailureAction, ServiceError};
 
 fn assert_cas_lost(result: bcs_service_api::ServiceResult<bool>) {
     assert!(matches!(result, Ok(false) | Err(ServiceError::Conflict(_))), "{result:?}");
 }
 
 fn failure(node: &str, action: StateMachineFailureAction) -> FailStateMachineNodeAttempt {
-    FailStateMachineNodeAttempt { run_id: "failure-run".into(), node_id: node.into(), attempt: 0,
+    FailStateMachineNodeAttempt { guard: StateMachineFailureGuard::Attempt, run_id: "failure-run".into(), node_id: node.into(), attempt: 0,
         error: "saved failure".into(), completed_at_ms: 100, action }
 }
 
@@ -85,12 +85,17 @@ async fn mysql_failure_action_write_is_one_cas_and_errors_propagate() {
     let db = Arc::new(RecordingDb::default());
     let store = MySqlCollaborationStore::new(db.clone(), "test".into());
     store.fail_node_attempt_with_action(failure("retry", StateMachineFailureAction::Retry)).await.unwrap();
-    let writes = db.executes.lock().await;
-    assert_eq!(writes.len(), 1);
-    assert!(writes[0].sql().contains("failure_action = ?"));
-    assert!(writes[0].sql().contains("attempt = ? AND status = 'running'"));
-    assert!(writes[0].sql().contains("r.status = 'running'"));
-    assert_eq!(writes[0].params()[2], DbValue::from("retry"));
+    assert!(db.executes.lock().await.is_empty());
+    let transactions = db.transactions.lock().await;
+    assert_eq!(transactions.len(), 1);
+    let [DbTransactionStep::Query(lock), DbTransactionStep::Execute(write)] = transactions[0].as_slice()
+        else { panic!("expected Run lock followed by one Node CAS"); };
+    assert!(lock.sql().contains("FROM bcs_state_machine_runs"));
+    assert!(lock.sql().contains("FOR UPDATE"));
+    assert!(write.sql().contains("failure_action = ?"));
+    assert!(write.sql().contains("attempt = ? AND status = 'running'"));
+    assert!(write.sql().contains("r.status = 'running'"));
+    assert_eq!(write.params()[2], DbValue::from("retry"));
     let failed = MySqlCollaborationStore::new(Arc::new(AlwaysFailDb), "test".into());
     assert!(failed.fail_node_attempt_with_action(failure("retry", StateMachineFailureAction::Retry)).await.is_err());
     assert!(failed.get_node_attempt_failure("failure-run", "retry", 0).await.is_err());

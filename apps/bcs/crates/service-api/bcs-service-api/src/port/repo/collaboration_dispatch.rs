@@ -51,4 +51,10 @@ pub struct StateMachineDispatchClaim {
 }
 
 #[derive(Debug, Clone)]
-pub enum StateMachineDispatchResult { Accepted, Rejected { error: String } }
+pub enum StateMachineDispatchResult {
+    Accepted,
+    Rejected { error: String },
+    /// A pinned transport proved that it never enqueued the request.
+    /// Only the current unexpired send claim may return it to Pending.
+    ConnectionNotSent,
+}

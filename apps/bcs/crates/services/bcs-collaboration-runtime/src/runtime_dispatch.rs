@@ -113,7 +113,7 @@ impl CollaborationRuntime {
             let error = format!("state-machine node '{node_id}' dispatch reached its original deadline {}", p.deadline_ms);
             let retry = attempt >= 0 && attempt.checked_add(1).is_some_and(|next| next < node.max_attempts.max(1));
             if self.runs.expire_node_dispatch(FailStateMachineNodeAttempt {
-                run_id: run.run_id.clone(), node_id: node_id.into(), attempt, error, completed_at_ms: now,
+                run_id: run.run_id.clone(), node_id: node_id.into(), attempt, error, completed_at_ms: now, guard: StateMachineFailureGuard::Attempt,
                 action: if retry { StateMachineFailureAction::Retry } else { StateMachineFailureAction::FailRun },
             }).await? {
                 Box::pin(self.resume_failed_node(compiled, group, run, node_id, attempt)).await?;
@@ -123,16 +123,26 @@ impl CollaborationRuntime {
         // The transport contract has no uniform idempotent redelivery guarantee.
         // A send marker survives lost ACKs and write failures; never resend it.
         if saved.status == StateMachineDispatchStatus::Delivering { return Ok(()); }
+        // Offline is not an accepted request. Keep the original Pending
+        // checkpoint and deadline for the existing progression scanner. Check
+        // before claiming to avoid lease writes on every offline tick.
+        let connection = if p.target == StateMachineDispatchTarget::WebSocket {
+            let target = BotDeliveryTarget::WebSocket { bot_id: p.assignee_bot_id.clone() };
+            let Some(id) = self.bot_delivery.connection_identity(&target).await else { return Ok(()); };
+            Some(id)
+        } else {
+            None
+        };
         let Some(claim) = self.runs.claim_node_dispatch(&run.run_id, node_id, attempt,
             Uuid::new_v4().to_string(), now, now.saturating_add(30_000).min(p.deadline_ms)).await? else { return Ok(()); };
-        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim).await;
+        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim, connection.as_deref(), node.max_attempts).await;
         // Release errors remain visible. This never clears the send marker or a newer owner.
         self.runs.release_node_dispatch(&claim).await?;
         result
     }
 
     async fn send_claimed_node_dispatch(&self, compiled: &CompiledStateMachine, group: &Group, run: &StateMachineRun,
-        claim: &StateMachineDispatchClaim) -> Result<(), CollaborationRuntimeError> {
+        claim: &StateMachineDispatchClaim, connection: Option<&str>, max_attempts: i32) -> Result<(), CollaborationRuntimeError> {
         let p = &claim.payload;
         let frame: BcsFrame = serde_json::from_value(p.request.clone()).map_err(|_| CollaborationRuntimeError::InvalidRequest("invalid persisted dispatch request".into()))?;
         if !matches!(&frame, BcsFrame::Request(request) if request.id == p.delivery_request_id && request.method == "chat.send") {
@@ -169,8 +179,18 @@ impl CollaborationRuntime {
         info!(run_id = %run.run_id, group_id = %group.id, session_id = %run.session_id, node_id = %p.node_id,
             attempt = p.attempt, assignee_bot_id = %p.assignee_bot_id, delivery_request_id = %p.delivery_request_id,
             "state_machine: node dispatch started");
-        let delivered = self.bot_delivery.deliver(BotDeliveryCommand { target, run_id: p.delivery_request_id.clone(), frame,
-            delivery_kind: BotDeliveryKind::TaskDispatch, provider_transport: bcs_service_api::ProviderTransportPreference::SseFirst, provider_bypass_headers: Vec::new() }).await;
+        let command = BotDeliveryCommand { target, run_id: p.delivery_request_id.clone(), frame,
+            delivery_kind: BotDeliveryKind::TaskDispatch, provider_transport: bcs_service_api::ProviderTransportPreference::SseFirst, provider_bypass_headers: Vec::new() };
+        // Register before enqueue so a disconnect racing the durable ACK
+        // retains the exact attempt. Never redirect a pinned send on reconnect.
+        let confirmation = if let Some(id) = connection {
+            let Some(tx) = self.pinned_dispatches.register(id, claim, max_attempts) else { return Ok(()); };
+            Some(tx)
+        } else { None };
+        let delivered = match connection {
+            Some(id) => self.bot_delivery.deliver_on_connection(command, id).await,
+            None => self.bot_delivery.deliver(command).await,
+        };
         let (target_bot, accepted, error) = match &delivered {
             Ok(result) => (Some(result.target_bot_id.clone()), result.delivered, result.error.as_ref().map(|error| error.to_string())),
             Err(error) => (None, false, Some(error.to_string())),
@@ -180,6 +200,22 @@ impl CollaborationRuntime {
         info!(run_id = %run.run_id, group_id = %group.id, session_id = %run.session_id, node_id = %p.node_id,
             attempt = p.attempt, assignee_bot_id = %p.assignee_bot_id, delivery_request_id = %p.delivery_request_id,
             delivered = accepted, error = ?error, "state_machine: node dispatch completed");
+        if connection.is_some() && (!accepted || target_bot.as_deref() != Some(p.assignee_bot_id.as_str())) {
+            self.pinned_dispatches.retire_attempt(&p.run_id, &p.node_id, p.attempt);
+            let not_sent = match delivered {
+                Ok(ref result) if result.target_bot_id != p.assignee_bot_id => {
+                    return Err(CollaborationRuntimeError::InvalidRequest("dispatch acknowledgement target mismatch".into()));
+                }
+                Ok(ref result) => matches!(result.error, Some(ServiceError::DeliveryNotSent { retryable: true, .. })),
+                Err(ServiceError::DeliveryNotSent { retryable, .. }) => retryable,
+                // An uncertain result keeps the Delivering barrier and original deadline.
+                Err(cause) => return Err(cause.into()),
+            };
+            if not_sent {
+                self.runs.finish_node_dispatch(claim, StateMachineDispatchResult::ConnectionNotSent, bcs_protocol::now_ms()).await?;
+                return Ok(());
+            }
+        }
         if !accepted {
             let error = format!("state-machine node delivery failed for bot '{}': {}", p.assignee_bot_id,
                 error.unwrap_or_else(|| "delivery target did not accept the request".into()));
@@ -188,7 +224,16 @@ impl CollaborationRuntime {
         }
         // A terminal event may already have advanced the Node. A stale ACK is
         // not authority to alter that newer state; its checkpoint can be retired.
-        self.runs.finish_node_dispatch(claim, StateMachineDispatchResult::Accepted, bcs_protocol::now_ms()).await?;
+        let finished = self.runs.finish_node_dispatch(claim, StateMachineDispatchResult::Accepted, bcs_protocol::now_ms()).await;
+        if let Some(confirmation) = confirmation {
+            if matches!(finished, Ok(true)) {
+                // A terminal callback can already have retired the receiver.
+                let _ = confirmation.send(());
+            } else {
+                self.pinned_dispatches.retire_attempt(&p.run_id, &p.node_id, p.attempt);
+            }
+        }
+        finished?;
         self.runs.supersede_inactive_node_dispatches(&run.run_id).await?;
         Ok(())
     }

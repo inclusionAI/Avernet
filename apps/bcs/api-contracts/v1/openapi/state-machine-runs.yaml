@@ -788,6 +788,12 @@ CancelStateMachineRunPath:
     operationId: cancel_state_machine_run
     tags: ["Collaboration / State Machine Runs"]
     summary: Cancel a state machine run and return the resulting run view.
+    description: |
+      Cancellation of an active Chat Run returns 409 once successful result
+      publication is in flight or acknowledged. This prevents a second,
+      contradictory notification. A terminal Run returns its existing view.
+      The cancellation reason is never copied to the public terminal event
+      or the private notification to the original creator Bot.
     x-avernet-security:
       user: required
     parameters:
