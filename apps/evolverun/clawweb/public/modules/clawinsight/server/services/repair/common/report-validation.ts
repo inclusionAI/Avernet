@@ -151,7 +151,7 @@ export function validatePlanTransport(task: ExecutionTask, plan: RecoveryPlan) {
   if (Array.isArray(plan?.actions))
     for (const action of plan.actions) {
       if (!action || typeof action !== "object") fail(422, "方案操作格式无效");
-      if (action.operationScope?.operation === outputLimitOperation && (task.request.target.engine !== "TE" || !("tc_fault_label" in task.request) || task.simulation))
+      if (action.operationScope?.operation === outputLimitOperation && (task.request.target.engine !== "TE" || !("tc_fault_label" in task.request) || task.simulation || task.execution?.effectRecheck))
         fail(422, "仅 TE 方案支持调整模型输出上限");
       if (task.request.target.engine === "TE" && (action.type === "container_command" || action.command !== undefined))
         fail(422, "TE 不提供 Shell，需使用声明接口或在方案中说明 Owner 配合事项");

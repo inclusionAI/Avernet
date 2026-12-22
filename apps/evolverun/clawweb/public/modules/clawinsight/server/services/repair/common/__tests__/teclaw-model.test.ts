@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { TeclawModel } from "../agent-tools/teclaw-model.js";
 import type { ExecutionTask, RecoveryPlan } from "../execution-contracts.js";
+import { recoveryToolResult } from "../tool-result.js";
 import { validatePlanTransport } from "../report-validation.js";
 import { recoveryTargetSnapshot } from "../runtime-target.js";
 
@@ -15,11 +16,13 @@ function fixture() {
   const config = { model_config: { max_output_tokens: 8192 }, other: { nested: true } };
   const request = vi.fn<BotRuntime["request"]>().mockResolvedValue({ status: 200, body: config });
   const pin = vi.fn(async () => device);
-  const backup = vi.fn(async () => "backup");
+  const backup = vi.fn(async () => "a".repeat(25) + "13800000000" + "b".repeat(28));
   const model = new TeclawModel({ request }, { resolve: async () => logical, resolveTeclawDevice: pin }, backup);
   const dispatched = vi.fn();
   async function approved() {
     const { configRevision } = await model.inspect(task);
+    expect(configRevision).toMatch(/^[a-f0-9]{8}(?:-[a-f0-9]{8}){7}$/);
+    expect(recoveryToolResult("runtime_inspect", { configRevision })).toEqual({ configRevision });
     return (to = 16384) => model.increase(task, { operation: "model.output_limit", target: configRevision, from: 8192, to },
       async () => task, () => 10000, dispatched);
   }
@@ -31,7 +34,9 @@ it("does not supply a selected model and verifies every field after upload", asy
   const updated = { ...f.config, model_config: { max_output_tokens: 16384 } };
   f.request.mockImplementation(async input => input.upload ? { status: 200, body: { success: true } } :
     { status: 200, body: f.dispatched.mock.calls.length ? { ...updated, other: {} } : f.config });
-  expect(await apply()).toMatchObject({ status: "unknown", backupSha256: "backup" });
+  const receipt = await apply();
+  expect(recoveryToolResult("apply_action", receipt)).toMatchObject({ status: "unknown", backupSha256: receipt.backupSha256 });
+  expect(receipt.backupSha256.replaceAll("-", "")).toBe(await f.backup.mock.results[0].value);
   expect(f.backup).toHaveBeenCalledWith("task", f.config);
   expect(f.request.mock.calls.map(([input]) => input.upload?.content).filter(Boolean)).toEqual([JSON.stringify(updated)]);
 });
@@ -57,7 +62,7 @@ it.each([{}, { data: {}, model_config: {} }, { model_config: [], selected_model:
 
 it("rejects output changes for other engines and full Repair before approval", () => {
   const { task } = fixture();
-  const plan = { actions: [{ operationScope: { operation: "model.output_limit", target: "a".repeat(64), from: 8192, to: 16384 } }] } as RecoveryPlan;
+  const plan = { actions: [{ operationScope: { operation: "model.output_limit", target: Array(8).fill("aaaaaaaa").join("-"), from: 8192, to: 16384 } }] } as RecoveryPlan;
   expect(() => validatePlanTransport(task, plan)).not.toThrow();
   const fullRepair = { ...task, request: { ...task.request, description: "repair", inputDigest: "digest" } };
   Reflect.deleteProperty(fullRepair.request, "tc_fault_label");
