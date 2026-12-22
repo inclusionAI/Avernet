@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import type { IDatabase } from "@avernet/clawweb-shared/server/db";
+import { exactText } from "@avernet/clawweb-shared/server/db/exact-text";
 import type { BotWorkflowPermissionRepository } from "@avernet/clawweb-shared/server/repositories/bot-workflow-permission-repository";
 import type { RunViewScope, RunViewBot } from "@avernet/clawweb-shared/server/services/run-view-permissions";
 import { runViewScopeCanRead } from "@avernet/clawweb-shared/server/services/run-view-permissions";
@@ -47,18 +48,25 @@ export async function resolveRunViewRestriction(
 }
 
 /** SQL predicate over flow_runs.origin_bot_id for a Bot-limited scope — the same
- * grant shape runs.sql applies (exact "botId:ownerId", wildcard "botId:%"). */
-export function runViewGrantSql(bots: RunViewBot[]): { sql: string; args: unknown[] } {
+ * grant shape runs.sql applies (exact "botId:ownerId", wildcard "botId:*").
+ * Both sides compare byte-for-byte case-sensitive: exactText casts the stored
+ * column and the granted prefix to BLOB/BINARY, because LIKE is ASCII-case-
+ * insensitive on SQLite and MySQL while runViewScopeCanRead compares with
+ * case-sensitive `===`/`startsWith` — a granted "bot-1:*" must not admit a
+ * stored "BOT-1:owner-a" that the JS predicate rejects. */
+export function runViewGrantSql(db: IDatabase, bots: RunViewBot[]): { sql: string; args: unknown[] } {
   const grants: string[] = [];
   const args: unknown[] = [];
   for (const { botId, ownerId } of bots) {
     if (ownerId === "*") {
-      // length > botId + ':' keeps the SQL predicate equivalent to
-      // runViewScopeCanRead, which requires a non-empty owner suffix.
-      grants.push("(origin_bot_id LIKE ? ESCAPE '!' AND length(origin_bot_id) > ?)");
-      args.push(`${botId.replace(/[!%_]/g, "!$&")}:%`, botId.length + 1);
+      // A wildcard grant authorizes exactly the "botId:" prefix followed by a
+      // non-empty owner suffix, mirroring runViewScopeCanRead's startsWith plus
+      // length guard. substr instead of LIKE removes case-insensitive collations
+      // and wildcard escaping from the comparison entirely.
+      grants.push(`(${exactText(db, "substr(origin_bot_id, 1, ?)")} = ${exactText(db, "?")} AND length(origin_bot_id) > ?)`);
+      args.push(`${botId}:`.length, `${botId}:`, botId.length + 1);
     } else {
-      grants.push("origin_bot_id = ?");
+      grants.push(`${exactText(db, "origin_bot_id")} = ${exactText(db, "?")}`);
       args.push(`${botId}:${ownerId}`);
     }
   }
@@ -69,8 +77,8 @@ export function runViewGrantSql(bots: RunViewBot[]): { sql: string; args: unknow
 }
 
 /** flow_id IN (readable runs) SQL fragment, usable inside a WHERE/AND. */
-export function runViewFlowGuardSql(bots: RunViewBot[]): { sql: string; args: unknown[] } {
-  const grants = runViewGrantSql(bots);
+export function runViewFlowGuardSql(db: IDatabase, bots: RunViewBot[]): { sql: string; args: unknown[] } {
+  const grants = runViewGrantSql(db, bots);
   return { sql: `flow_id IN (SELECT flow_id FROM flow_runs WHERE ${grants.sql})`, args: grants.args };
 }
 

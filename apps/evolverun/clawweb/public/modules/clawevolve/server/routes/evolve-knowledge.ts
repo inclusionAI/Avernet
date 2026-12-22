@@ -281,7 +281,7 @@ export function createEvolveKnowledgeRouter(
         if (!restriction) return;
         if (restriction.restricted) {
           readableFlows = await readableRunFlowIds(_db, workflowId, restriction.scope);
-          flowGuardSql = runViewFlowGuardSql(restriction.scope.bots);
+          flowGuardSql = runViewFlowGuardSql(_db, restriction.scope.bots);
         }
       }
       const flowId = textOrNull(req.query.flowId);
@@ -569,7 +569,7 @@ export function createEvolveKnowledgeRouter(
       // so occurrence counts and totals aggregate the scoped rows exactly).
       const weakLinkRestriction = await resolveRunViewRestriction(req, res, botPermRepo, workflowId);
       if (!weakLinkRestriction) return;
-      const flowGuardSql = weakLinkRestriction.restricted ? runViewFlowGuardSql(weakLinkRestriction.scope.bots) : undefined;
+      const flowGuardSql = weakLinkRestriction.restricted ? runViewFlowGuardSql(_db, weakLinkRestriction.scope.bots) : undefined;
       const limit = positiveInt(req.query.limit, 50, 200);
       const offset = Math.max(Number(req.query.offset ?? 0) || 0, 0);
       const result = await repo.listWeakLinks({ workflowId, limit, offset, flowGuardSql });

@@ -16,6 +16,7 @@ import { aggregateDiagnoses, timeValue } from './evolution-utils'
 import { groupDiagnoses, useIssueGroups, useSelectedIssueGroup } from './issue-groups'
 import IssueDetailDrawer, { ApplyTaskStatusBadge, SuggestionActions, SUGGESTION_STATUS } from './IssueDetailDrawer'
 import { repairBatches } from '../../api/repair-batches'
+import { refetchIntervalUntilPermissionError } from '../../api/read-permission'
 import { repairReadError } from '../../api/repair-read-error'
 import IssueIdentity, { issueModeLabel } from './IssueIdentity'
 import { repairSignatureKey, type RepairCandidatesResponse, type RepairInboxItem } from '../../../server/contracts/repair-workbench'
@@ -184,15 +185,28 @@ function DiagnosisPanel({
   const previewSignatures = JSON.stringify(data?.groups.map(group => group.signature) ?? [])
   const previewSourceVersion = JSON.stringify(data?.groups.map(group => group.inputDigest) ?? [])
   const queryClient = useQueryClient()
+  // Repair batches legitimately require whole-workflow run view permission
+  // (repair-authorization.ts): a viewer who only Bot-inherited the workflow is
+  // denied 403 by design, while a read-only whole-workflow viewer is still
+  // served read-only candidates by the same server contract. The frontend
+  // therefore sends one candidates query per opened repair panel regardless of
+  // edit rights and lets the server adjudicate (retry:false never stopped the
+  // interval); after any 401/403 the auto refresh stops instead of repeating
+  // the same legitimate denial every minute, the explicit repairReadError
+  // notice stays up, and manual retries keep working. Issue and evidence data
+  // keeps its own permitted refresh above.
+  const repairQueryEnabled = repairOpen && (!!data || isError) && accessReady
   const repairQuery = useQuery({
     queryKey: ['repair-issue-previews', workflowId, includeHistorical, canEdit, repairRefresh, previewSignatures, previewSourceVersion],
     queryFn: () => repairBatches.candidates(workflowId, { versionScope: 'current', state: 'all', page: 1, pageSize: 1, includeHistorical,
       previewSignatures: JSON.parse(previewSignatures) }),
-    enabled: repairOpen && (!!data || isError) && accessReady,
-    staleTime: 30_000, gcTime: 300_000, retry: false, refetchInterval: 60_000,
+    enabled: repairQueryEnabled,
+    staleTime: 30_000, gcTime: 300_000, retry: false,
+    refetchInterval: refetchIntervalUntilPermissionError(60_000),
   })
   const repairData = accessReady && !repairQuery.isError ? repairQuery.data ?? null : null
-  const repairLoading = repairQuery.isPending || repairQuery.isFetching || !accessReady || updatingIssues
+  const repairLoading = !accessReady || updatingIssues
+    || (repairQueryEnabled && (repairQuery.isPending || repairQuery.isFetching))
   const repairError = repairQuery.error ? repairReadError(repairQuery.error) : ''
 
   const previousRepairScope = useRef({ queryClient, workflowId, includeHistorical, canEdit, repairRefresh })
@@ -303,8 +317,9 @@ function DiagnosisPanel({
   const hasHistorical = historicalItemIds.length > 0
   const generationReason = targetChanged ? '当前生效版本已变化，请核对生成目标；选择与要求已保留。' : activeSnapshot !== undefined && activeSnapshot?.status !== 'resolved' ? '尚无可确认的当前部署版本，可查看历史记录。' : draftNeedsCheck ? '正在确认草稿是否创建成功，请勿重复提交。'
     : repairError ? '修复数据读取失败，请重试后再生成。'
+    : !canEdit ? '你只有查看权限，不能生成修复草稿。'
     : repairLoading || !repairData ? '正在读取修复权限与任务状态…'
-    : !canEdit || !repairData.canEdit ? '你只有查看权限，不能生成修复草稿。'
+    : !repairData.canEdit ? '你只有查看权限，不能生成修复草稿。'
     : !repairData.capabilities.generation ? '生成服务尚未接入，暂不能生成草稿；仍可查看和选择建议。'
     : repairBusy ? '正在提交，请稍候。'
     : !selectedRepairIds.length ? '在问题下勾选要采用的建议，可跨问题、跨页多选。' : ''
