@@ -2,7 +2,6 @@
 
 import json
 import os
-import secrets
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +14,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[2]
 TEMP = 'bot_12345678'
 RESIDENT = 'bot_23456789'
+# FakeBCS never authenticates. This public marker detects accidental copies
+# of fixture token fields without generating or storing a credential.
+SESSION_MARKER = 'dummy-singlebox-session-leak-marker'
 
 # Stub the process boundary, not manifest parsing, path resolution or HTTP.
 SHELL = r'''
@@ -55,7 +57,6 @@ class BotLifecycleTests(unittest.TestCase):
         self.bots = []
         self.sessions = {}
         self.files = []
-        self.secret = secrets.token_hex(20)
         self.calls = []
         self.early_removal = []
         case = self
@@ -65,7 +66,7 @@ class BotLifecycleTests(unittest.TestCase):
                 pass
 
             def respond(self):
-                path = self.path.replace(case.secret, '<redacted>')
+                path = self.path.replace(SESSION_MARKER, '<redacted>')
                 case.calls.append((self.command, path))
                 # Observe local state *before* replying, including to the GET.
                 for session, data in case.sessions.items():
@@ -100,7 +101,8 @@ class BotLifecycleTests(unittest.TestCase):
         directory = self.runtime / 'profiles' / profile
         session = directory / '.bcs' / 'session.json'
         session.parent.mkdir(parents=True)
-        data = dict(bot_uuid=uuid, token=self.secret + '-' + profile, api_base_url=self.url)
+        data = dict(bot_uuid=uuid, token=SESSION_MARKER + '-' + profile, api_base_url=self.url)
+        session.touch(mode=0o600, exist_ok=False)
         session.write_text(json.dumps(data))
         self.sessions[session] = data
         for parent in (directory, session.parent, self.runtime / 'workspaces' / profile):
@@ -128,10 +130,10 @@ class BotLifecycleTests(unittest.TestCase):
             capture_output=True, text=True, timeout=20, check=False,
         )
         output = result.stdout + result.stderr
-        if self.secret in output:
+        if SESSION_MARKER in output:
             self.fail('Bot token leaked in diagnostics or xtrace')
         for path in self.root.rglob('*'):
-            if path not in self.sessions and path.is_file() and self.secret.encode() in path.read_bytes():
+            if path not in self.sessions and path.is_file() and SESSION_MARKER.encode() in path.read_bytes():
                 self.fail('Bot token persisted outside the session')
         self.assertGreaterEqual(result.returncode, 0, output)
         self.assertNotIn(result.returncode, (126, 127), output)
@@ -230,9 +232,9 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         data['api_base_url'] = self.url
         original = path.with_name('original')
-        original.write_text(json.dumps(data))
+        path.write_text(json.dumps(data))
+        path.rename(original)
         self.sessions[original] = data
-        path.unlink()
         path.symlink_to(original)
         self.invoke('bots_purge', '', 'false', ok=False)
         self.assertEqual(self.calls, [])
