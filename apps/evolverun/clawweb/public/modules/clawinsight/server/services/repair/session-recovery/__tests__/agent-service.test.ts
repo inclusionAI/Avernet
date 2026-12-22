@@ -422,7 +422,7 @@ it("backs up and changes only the approved TE output limit on one pinned device"
   const config = { selected_model: "sample", model_config: { max_input_bytes: 30000 }, plugins: ["unchanged"] };
   const updated = { ...config, model_config: { ...config.model_config, max_output_tokens: 16384 } };
   const send = vi.mocked(runtime.request);
-  send.mockResolvedValueOnce({ status: 200, body: config });
+  send.mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) });
   const read = await agent.inspect(await load(), { clientRequestId: "limits", purpose: "检查上限", operation: "teclaw_model" });
   expect(read.result).toMatchObject({ outputLimit: 8192, defaulted: true });
   const scope = { operation: "model.output_limit", target: (read.result as {configRevision: string}).configRevision, from: 8192, to: 16384 };
@@ -436,9 +436,9 @@ it("backs up and changes only the approved TE output limit on one pinned device"
   await expect(agent.apply(planned, apply)).rejects.toMatchObject({ status: 403 });
   await service.decide(planned.taskId, planned.plan!.digest, true, actor);
   await expect(agent.apply(await load(), { ...apply, command: "true" })).rejects.toMatchObject({ status: 403 });
-  send.mockResolvedValueOnce({ status: 200, body: config }).mockResolvedValueOnce({ status: 200, body: config })
+  send.mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) }).mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) })
     .mockResolvedValueOnce({ status: 200, body: { success: true } })
-    .mockResolvedValueOnce({ status: 200, body: updated });
+    .mockResolvedValueOnce({ status: 200, body: JSON.stringify(updated) });
   const applied = await agent.apply(await load(), apply);
   expect(applied).toMatchObject({ status: "succeeded", result: { outputLimit: 16384, previousDefault: true } });
   expect((await agent.apply(await load(), apply)).toolCallId).toBe(applied.toolCallId);
@@ -447,7 +447,7 @@ it("backs up and changes only the approved TE output limit on one pinned device"
     upload: { targetPath: "/config/teclaw.json", content: JSON.stringify(updated) } });
   const { backupSha256 } = applied.result as { backupSha256: string };
   const backup = await artifacts.getObject(`evolution/session-recovery/${ack.task_id}/${backupSha256.replaceAll("-", "")}.json`);
-  expect(JSON.parse(backup.content.toString())).toEqual(config);
+  expect(JSON.parse(backup.content.toString())).toBe(JSON.stringify(config, null, 2));
   expect(JSON.stringify(read.result)).not.toContain("plugins");
   expect(JSON.stringify(await agent.toolGet(await load(), applied.toolCallId))).not.toContain("plugins");
 });

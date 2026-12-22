@@ -41,6 +41,8 @@ export type ShellResult = {
   stdout: string; stderr: string; durationMs: number | null; error?: string;
 };
 export type HttpInput = {
+  /** Read a BaaS file as UTF-8 without coercing its JSON numbers. */
+  responseType?: "text";
   target: RuntimeTarget; method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string; port?: number; body?: unknown; upload?: { targetPath: string; content: string; filename?: string; encoding?: "utf8" | "base64"; fields?: Record<string, string> }; timeoutMs?: number;
 };
