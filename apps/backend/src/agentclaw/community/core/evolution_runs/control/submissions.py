@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 from avernet_evolution.core.evolution_strategy.params_schema import validate
+from avernet_genome.gene_paths import split
 
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
@@ -17,6 +18,51 @@ from .policy import MountedPolicy
 from .protocols import Failure
 from .releases import identity_owner
 from .repositories import resolve_targets
+
+
+def bot_options(target, args):
+    require({"kind", "bot_id"} <= set(target) <= {"kind", "bot_id", "allowlist"})
+    days, limit = args.get("days", 14), args.get("limit", 50)
+    sessions, feedback = (
+        args.get("include_sessions", False),
+        args.get("include_feedback", False),
+    )
+    require(
+        type(days) is int
+        and 1 <= days <= 90
+        and type(limit) is int
+        and 1 <= limit <= 500
+        and type(sessions) is bool
+        and type(feedback) is bool,
+        "invalid_experience",
+    )
+    options = dict(
+        days=days, limit=limit, include_sessions=sessions, include_feedback=feedback
+    )
+    if "allowlist" in target:
+        rules = target["allowlist"]
+        require(isinstance(rules, list) and 1 <= len(rules) <= 64, "invalid_allowlist")
+        genes = []
+        for rule in rules:
+            require(isinstance(rule, str) and len(rule) <= 512, "invalid_allowlist")
+            gene = rule.removesuffix("/**")
+            try:
+                category, parts = split(gene)
+            except ValueError:
+                require(False, "invalid_allowlist")
+            require(
+                category in {"persona", "skills", "resources"}
+                and all(
+                    part not in ("", ".", "..")
+                    and not set("/\\\x00").intersection(part)
+                    for part in parts
+                )
+                and gene not in genes,
+                "invalid_allowlist",
+            )
+            genes.append(gene)
+        options["allowed_genes"] = genes
+    return options
 
 
 def evaluation(config, kind, cfg: MountedPolicy):
@@ -155,7 +201,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
                     scope, params, cfg.strategy_identity, owner, rules
                 )
     else:
-        require(set(target) == {"kind", "bot_id"})
+        options = bot_options(target, args)
         addresses = [
             a
             for a, o in cfg.bot_targets.items()
@@ -169,11 +215,25 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "owner_id": "",
             "actor_id": owner,
             "bot_type": "service",
-            "include_sessions": False,
-            "limit": 50,
+            **options,
         }
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**exp))
+        if options["include_sessions"] or options["include_feedback"]:
+            require(bot.owner_id == owner, "owner_required", Failure.DENIED)
         exp.update(owner_id=bot.owner_id, revision_ref=ctx.parent(bot))
+        refs = {
+            ref.name: ref.revision for ref in ctx.bots.registry.get().list_refs(bot)
+        }
+        exp.update(
+            draft_only=True,
+            draft_base=refs.get("draft"),
+            active_base=refs.get("active"),
+        )
+        require(
+            exp["active_base"] in (None, exp["revision_ref"]),
+            "target_changed",
+            Failure.CONFLICT,
+        )
         kwargs.update(bot_experience=exp)
         goal = args.get("goal", "")
         if info.get("template"):
@@ -183,6 +243,13 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "agent_backend": "host",
             "goal": goal,
             "target_path": cfg.bot_target_path,
+            "days": options["days"],
+            "limit": options["limit"],
+            **(
+                {"allowed_genes": options["allowed_genes"]}
+                if "allowed_genes" in options
+                else {}
+            ),
         }
     config = request.get("evaluation")
     ev = (

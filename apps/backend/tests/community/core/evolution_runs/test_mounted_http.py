@@ -167,6 +167,7 @@ def api():
     )
     bots = Mock()
     bots.resolve.return_value.owner_id = owner
+    bots.registry.get.return_value.list_refs.return_value = []
     bots.registry.get.return_value.get_revision.return_value.revision.id = "parent"
     service = Service(
         cfg=cfg,
@@ -854,3 +855,53 @@ def test_score_only_run_and_fork(api, monkeypatch):
         ]
         == 3
     )
+
+
+def test_bot_assets_and_history(api):
+    target = {
+        "kind": "bot",
+        "bot_id": "target",
+        "allowlist": ["persona/**", "skills/foo", "resources/**"],
+    }
+    params = {
+        "goal": "ask for details",
+        "days": 7,
+        "limit": 25,
+        "include_sessions": True,
+        "include_feedback": True,
+    }
+    body = {
+        "strategy_ref": "examples/goal@1.0.0",
+        "execution_mode": "strategy_and_eval",
+        "target": target,
+        "params": params,
+        "evaluation": {
+            "profile_ref": "keywords",
+            "cases": [{"turns": ["remember", "recall"], "keywords": ["ok"]}],
+        },
+    }
+    rid = api.request("POST", "/runs", 202, json=body)["run_id"]
+    spec = api.journal[rid]["payload"]["spec"]
+    exp = spec["bot_experience"]
+    assert (
+        exp["allowed_genes"]
+        == spec["params"]["allowed_genes"]
+        == ["persona", "skills/foo", "resources"]
+    )
+    assert exp["days"] == 7 and exp["limit"] == 25
+    assert exp["include_sessions"] and exp["include_feedback"] and exp["draft_only"]
+    for invalid in ({"days": True}, {"limit": 501}, {"include_sessions": 1}):
+        api.request("POST", "/runs", 422, json=body | {"params": params | invalid})
+    for invalid in (
+        ["engine_config"],
+        ["skills/%2E%2E"],
+        ["persona/*"],
+        ["memory"],
+        [],
+    ):
+        api.request(
+            "POST",
+            "/runs",
+            422,
+            json=body | {"target": target | {"allowlist": invalid}},
+        )

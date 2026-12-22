@@ -7,6 +7,13 @@ from agentclaw.community.core.bot_genome.errors import (
     NotPromotable,
     RefConflict,
 )
+from agentclaw.community.core.bot_genome.models import (
+    Provenance,
+    ProvenanceKind,
+    RefMover,
+    RefUpdate,
+    RevisionStatus,
+)
 from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
     ManualPromotionAuthorization,
 )
@@ -19,6 +26,35 @@ from .protocols import Failure, Rejected
 from .repositories import verified_patches
 from .review import review_evidence
 from .submissions import candidate_id
+
+
+def save_draft(registry, bot, rev, snapshot, review):
+    """Keep publication separate. A competing edit must never be overwritten."""
+    refs = {ref.name: ref.revision for ref in registry.list_refs(bot)}
+    require(
+        rev.status == RevisionStatus.CANDIDATE
+        and rev.parent == snapshot.revision_ref
+        and refs.get("active") == snapshot.active_base
+        and snapshot.draft_base in (None, rev.parent),
+        "target_changed",
+        Failure.CONFLICT,
+    )
+    if refs.get("draft") != rev.id:
+        require(
+            refs.get("draft") == snapshot.draft_base, "target_changed", Failure.CONFLICT
+        )
+        try:
+            registry.move_ref(
+                bot,
+                RefUpdate(
+                    "draft", rev.id, snapshot.draft_base, reason=review["reason"]
+                ),
+                actor=Provenance(ProvenanceKind.USER, review["operator"]),
+                mover=RefMover.OWNER,
+            )
+        except RefConflict as exc:
+            raise Rejected(Failure.CONFLICT, "target_changed") from exc
+    return {"status": "draft", "revision": rev.id, "parent_revision": rev.parent}
 
 
 def deliver(ctx, row, op):
@@ -59,6 +95,15 @@ def deliver(ctx, row, op):
             "target_changed",
             Failure.CONFLICT,
         )
+        if spec["bot_experience"].get("draft_only"):
+            receipt = save_draft(
+                registry,
+                bot,
+                rev,
+                BotExperienceSnapshotSpec(**spec["bot_experience"]),
+                review,
+            )
+            return ctx.objects.write(record, receipt | {"at": now()}, immutable=True)
         auth = ManualPromotionAuthorization(
             id=auth_id,
             candidate_id=rev.patch_digest,

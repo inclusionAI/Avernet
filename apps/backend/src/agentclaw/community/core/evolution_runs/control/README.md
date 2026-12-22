@@ -52,6 +52,29 @@ Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
 when changing persistence, dispatch or recovery.
 
+## Bot runs
+
+A Bot run without `target.allowlist` keeps the single-file strategy. A list of
+canonical gene prefixes such as `persona/**`, `skills/demo/**` and `resources/**`
+enables the [multi-file strategy](../../../../../../../evolution/examples/image-strategies/bot-goal-rsi).
+The list limits edits. It does not filter readable text files. The strategy
+bundle must support `allowed_genes`. Only existing UTF-8 text members are editable.
+The exporter excludes engine configuration, shared skills and binary members.
+A text member larger than 512 KiB, more than 10,000 files
+or over 128 MiB of text fails the snapshot.
+
+The owner can request `params.include_sessions` and `params.include_feedback`
+separately. Both default to false. The window is 1–90 days (default 14), and
+`limit` is 1–500 per source (default 50). Feedback is scoped to the current
+environment, target Bot and owner. Registered parameter schemas must declare
+the options used by the request.
+
+Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
+a separate session per case. Keywords are checked against the final answer.
+For new OpenAPI Bot runs, owner-approved delivery moves only the Genome
+`draft` ref with a compare-and-swap. An unrelated existing draft or a changed
+active revision blocks delivery. No live Bot is published by this operation.
+
 ## Run timeouts
 
 Set `budget.strategy_timeout_s` on `POST /runs` as an integer number of
