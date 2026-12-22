@@ -1,0 +1,19 @@
+{
+  "spec_version": "1.0",
+  "event_id": "evt-run-aborted-3",
+  "event_type": "state_machine.run.aborted",
+  "schema_version": "1.0",
+  "source": "bcs",
+  "occurred_at": "2026-12-21T10:10:00.000Z",
+  "recorded_at": "2026-12-21T10:10:00.004Z",
+  "subject": { "type": "state_machine.run", "id": "run-3" },
+  "scope": { "group_id": "group-1", "session_id": "session-1", "run_id": "run-3" },
+  "stream": { "key": "state-machine-run:run-3", "sequence": 4 },
+  "actor": { "type": "system", "id": "bcs-runtime" },
+  "correlation_id": "run-3",
+  "data": {
+    "status": "aborted",
+    "reason": "user_aborted",
+    "completed_at": "2026-12-21T10:10:00.000Z"
+  }
+}

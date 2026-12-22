@@ -12,6 +12,10 @@ EventSubscriptionScope:
 
 EventPayload:
   type: object
+  description: >-
+    The state_machine.* and state_machine.run.* filters include state_machine.run.failed
+    and state_machine.run.aborted. Both payload modes expose only terminal metadata and
+    reason codes for these events. The creator's private notification is never projected.
   additionalProperties: false
   properties:
     mode:

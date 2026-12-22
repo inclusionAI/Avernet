@@ -82,6 +82,8 @@
     { "$ref": "#/$defs/StateMachineRunCreatedEvent" },
     { "$ref": "#/$defs/StateMachineRunStartedEvent" },
     { "$ref": "#/$defs/StateMachineRunCompletedEvent" },
+    { "$ref": "#/$defs/StateMachineRunFailedEvent" },
+    { "$ref": "#/$defs/StateMachineRunAbortedEvent" },
     { "$ref": "#/$defs/StateMachineNodeStartedEvent" },
     { "$ref": "#/$defs/StateMachineNodeCompletedEvent" },
     { "$ref": "#/$defs/StateMachineNodeRetryScheduledEvent" },
@@ -322,6 +324,24 @@
         "data": { "$ref": "#/$defs/StateMachineRunCompletedData" }
       }
     },
+    "StateMachineRunFailedEvent": {
+      "type": "object",
+      "required": ["event_type", "data", "actor"],
+      "properties": {
+        "event_type": { "const": "state_machine.run.failed" },
+        "actor": { "properties": { "type": { "const": "system" } } },
+        "data": { "$ref": "#/$defs/StateMachineRunFailedData" }
+      }
+    },
+    "StateMachineRunAbortedEvent": {
+      "type": "object",
+      "required": ["event_type", "data", "actor"],
+      "properties": {
+        "event_type": { "const": "state_machine.run.aborted" },
+        "actor": { "properties": { "type": { "const": "system" } } },
+        "data": { "$ref": "#/$defs/StateMachineRunAbortedData" }
+      }
+    },
     "StateMachineNodeStartedEvent": {
       "type": "object",
       "required": ["event_type", "data"],
@@ -492,6 +512,29 @@
         "completed_at": { "$ref": "#/$defs/Timestamp" },
         "output": { "$ref": "#/$defs/ContentProjection" },
         "duration_ms": { "$ref": "#/$defs/NonNegativeInteger" }
+      }
+    },
+    "StateMachineRunFailedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason", "completed_at"],
+      "dependentRequired": { "node_id": ["attempt"], "attempt": ["node_id"] },
+      "properties": {
+        "status": { "const": "failed" },
+        "reason": { "enum": ["node_failed", "human_timeout", "startup_failed", "publication_failed"] },
+        "completed_at": { "$ref": "#/$defs/Timestamp" },
+        "node_id": { "$ref": "#/$defs/OpaqueId" },
+        "attempt": { "$ref": "#/$defs/NonNegativeInteger" }
+      }
+    },
+    "StateMachineRunAbortedData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason", "completed_at"],
+      "properties": {
+        "status": { "const": "aborted" },
+        "reason": { "enum": ["user_aborted", "session_closed"] },
+        "completed_at": { "$ref": "#/$defs/Timestamp" }
       }
     },
     "StateMachineLoopFrame": {

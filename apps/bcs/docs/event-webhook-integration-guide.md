@@ -176,9 +176,23 @@ state_machine.run.completed
 | `state_machine.node.started` | 一个节点的某次 attempt 开始 | `scope.run_id`；`data.run_id`、`node_id`、`attempt`、`predecessor_node_ids?`、`assignee_id?`、`started_at` |
 | `state_machine.node.completed` | 一个节点的某次 attempt 成功完成 | `scope.run_id`；`data.run_id`、`node_id`、`attempt`、`outcome`、`output`、`completed_at`、`duration_ms` |
 | `state_machine.run.completed` | 整个 Run 成功完成 | `scope.run_id`；`data.completed_at`、`output`、`duration_ms` |
+| `state_machine.run.failed` | 整个 Run 失败 | `scope.run_id`、`data.status=failed`、`reason`、`completed_at`、`node_id?`、`attempt?` |
+| `state_machine.run.aborted` | Run 被取消或因会话关闭终止 | `scope.run_id`、`data.status=aborted`、`reason`、`completed_at` |
 
-多节点状态机会为每个实际执行的节点分别发送
-`state_machine.node.started` 和 `state_machine.node.completed`。
+每个 Run 只产生一种终态事件。已有 `state_machine.*` 和 `state_machine.run.*` 订阅也会收到这两种新增事件。
+使用严格事件枚举的接收端应先升级。按 `event_id` 去重，用 `scope.run_id` 关联原 Run。
+
+失败原因包括节点执行失败（`node_failed`）、人类输入超时（`human_timeout`）、
+启动失败（`startup_failed`）和成功结果发布失败（`publication_failed`）。仅在能定位到失败节点时，
+事件同时提供 `node_id` 和从 0 开始的 `attempt`。仍在重试的节点不会触发 Run 失败事件。
+取消原因区分显式取消（`user_aborted`）与系统关闭（`session_closed`）。
+
+失败和取消事件在 `metadata_only`、`full` 两种模式下都只包含上述事实，使用 system actor。
+原始错误、人工取消文案、输入和产物不会出现在这些事件中。在 Chat 会话中，给原 Run 创建者 Bot
+的私有 Send 不产生 `message.created`，收到终态事件也不能据此判断 Bot 是否已收到或处理通知。
+
+多节点状态机会为每个实际执行的节点发送 `state_machine.node.started`，
+该节点成功完成时发送 `state_machine.node.completed`。
 新产生的 `state_machine.node.started` 始终包含 `predecessor_node_ids`，表示定义中指向该节点的
 全部直接前序节点；初始节点为 `[]`。该字段是为了兼容既有已存储事件而保持 schema 可选，接入方读取
 旧事件时应把缺省值按“拓扑未知”处理，不应等同于初始节点。

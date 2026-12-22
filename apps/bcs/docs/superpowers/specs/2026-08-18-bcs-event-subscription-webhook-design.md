@@ -952,7 +952,7 @@ status、latency、error category、stream key hash。日志不得记录完整 U
 
 - event type 使用小写 dot-separated 名称；
 - `created` 表示资源从不存在或不可用进入已提交、可读状态；
-- `completed` 只表示成功终态；失败、取消和超时事件延期，不在 MVP Contract 中预注册；
+- `completed` 只表示成功终态。State Machine Run 的失败与取消分别使用 `failed` 和 `aborted`；
 - participant 使用 actor-neutral 命名，不能继续假设所有成员都是 Bot；
 - Event data 只放本次事实所需的最小字段；
 - 每个 Event 的 `schema_version` 首版为 `1.0`；
@@ -1001,6 +1001,13 @@ thinking 或原始工具参数。
 | `state_machine.run.created` | run 与定义快照持久化完成 | run | `definition_id`, `definition_version`, `run_mode`, `status=running` |
 | `state_machine.run.started` | run 开始调度首批节点 | run | `run_mode`, `started_at`, `input` |
 | `state_machine.run.completed` | run 首次进入 Completed | run | `completed_at`, `output`, `duration_ms` |
+| `state_machine.run.failed` | run 首次进入 Failed | run | `status=failed`, `reason`, `completed_at`, `node_id?`, `attempt?` |
+| `state_machine.run.aborted` | run 首次进入 Aborted | run | `status=aborted`, `reason`, `completed_at` |
+
+失败与取消事件使用 system actor，随 Run 终态在同一事务中写入。只有首次提交终态的操作产生事件。
+失败节点的 `node_id` 和从 0 开始的 `attempt` 成对出现。两类事件均只提供原因枚举，
+不携带输入、产物、错误原文、取消文案或私有通知。已有 `state_machine.*` 和 `state_machine.run.*`
+订阅匹配这两种新类型。
 
 `run_mode`：
 

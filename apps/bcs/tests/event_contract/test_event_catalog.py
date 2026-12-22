@@ -279,6 +279,35 @@ def test_metadata_only_fixtures_never_expose_content_or_derived_identifiers() ->
         assert not exposed, f"{path.name} exposes metadata-only keys: {sorted(exposed)}"
 
 
+@pytest.mark.parametrize("status", ["failed", "aborted"])
+def test_run_terminal_events_only_accept_public_facts(status, schema_registry):
+    schema, registry = schema_registry
+    validator = Draft202012Validator(schema, registry=registry)
+    event = _load_json(next(FIXTURE_ROOT.glob(f"state_machine.run.{status}.*.json")))
+    validator.validate(event)
+    data = event["data"]
+    assert not validator.is_valid({**event, "actor": {"type": "human", "id": "user-1"}})
+    for key in ("input", "output", "workflow", "completed_nodes", "error", "cancellation_reason"):
+        assert not validator.is_valid({**event, "data": {**data, key: "private"}}), key
+    for key in ("status", "reason", "completed_at"):
+        assert not validator.is_valid({**event, "data": {k: v for k, v in data.items() if k != key}})
+    for change in ({"reason": "raw error"}, {"status": "completed"},
+                   {"reason": "node_failed" if status == "aborted" else "user_aborted"}):
+        assert not validator.is_valid({**event, "data": {**data, **change}})
+    if status == "failed":
+        for key in ("node_id", "attempt"):
+            assert not validator.is_valid({**event, "data": {k: v for k, v in data.items() if k != key}})
+        assert not validator.is_valid({**event, "data": {**data, "attempt": -1}})
+        reasons = ("node_failed", "human_timeout", "startup_failed", "publication_failed")
+    else:
+        reasons = ("user_aborted", "session_closed")
+    for reason in reasons:
+        fields = {"status": status, "reason": reason, "completed_at": data["completed_at"]}
+        if reason in ("node_failed", "human_timeout"):
+            fields.update(node_id="speak_2", attempt=0)
+        validator.validate({**event, "data": fields})
+
+
 def test_full_fixtures_exclude_internal_reasoning_credentials_and_urls() -> None:
     fixture_paths = sorted(FIXTURE_ROOT.glob("*.full.json"))
     assert fixture_paths

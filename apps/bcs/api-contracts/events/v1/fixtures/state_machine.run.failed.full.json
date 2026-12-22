@@ -1,0 +1,21 @@
+{
+  "spec_version": "1.0",
+  "event_id": "evt-run-failed-2",
+  "event_type": "state_machine.run.failed",
+  "schema_version": "1.0",
+  "source": "bcs",
+  "occurred_at": "2026-12-21T10:09:00.000Z",
+  "recorded_at": "2026-12-21T10:09:00.004Z",
+  "subject": { "type": "state_machine.run", "id": "run-2" },
+  "scope": { "group_id": "group-1", "session_id": "session-1", "run_id": "run-2" },
+  "stream": { "key": "state-machine-run:run-2", "sequence": 6 },
+  "actor": { "type": "system", "id": "bcs-runtime" },
+  "correlation_id": "run-2",
+  "data": {
+    "status": "failed",
+    "reason": "human_timeout",
+    "completed_at": "2026-12-21T10:09:00.000Z",
+    "node_id": "speak_2",
+    "attempt": 0
+  }
+}
