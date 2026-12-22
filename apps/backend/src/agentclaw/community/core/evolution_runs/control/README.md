@@ -19,6 +19,9 @@ provides:
   - ReleaseStore
   - MountedRegistry
   - StrategyBotLease
+  - MountedBotEvaluation
+  - BotEvalBinding
+  - BotEvalPair
 consumes:
   - RunJournal
   - BotPlatform
@@ -53,6 +56,13 @@ and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_m
 when changing persistence, dispatch or recovery.
 
 ## Bot runs
+
+The [mounted Bot runner](bot_evaluation.py) selects evidence, validates the
+patch against the frozen Genome, records the candidate and runs both arms.
+It owns session continuity, keyword scoring, diffs and journaled results.
+A deployment resolves authorized targets, validates its storage paths and
+supplies a scoped pair of disposable bindings. It must verify the release
+and reclaim both environments before results are published.
 
 A Bot run without `target.allowlist` keeps the single-file strategy. A list of
 canonical gene prefixes such as `persona/**`, `skills/demo/**` and `resources/**`

@@ -1,0 +1,530 @@
+"""Mounted Bot evaluation, independent of deployment, release storage and device APIs."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import time
+from abc import ABC, abstractmethod
+from contextlib import AbstractAsyncContextManager
+from dataclasses import dataclass, replace
+from difflib import unified_diff
+from pathlib import Path
+
+from avernet_genome.gene_paths import covers
+from avernet_genome.patch_models import GenomePatch
+
+from agentclaw.community.core.bot_genome.errors import RevisionNotFound
+from agentclaw.community.core.bot_genome.models import (
+    BotRef,
+    Provenance,
+    ProvenanceKind,
+    RevisionStatus,
+    RunScope,
+)
+from ..baas_eval_env_runtime import BaasEvalEnvRuntime, EvalEnvProvisionerProtocol
+from ..eval_runtime_protocol import EvalCase, EvalTargetRequest
+from ..experience_exporter import (
+    BotExperienceSnapshotSpec,
+    DefaultBotExperienceExporter,
+    genome_text_files,
+)
+from ..protocols import RunConflict
+from .cases import conditions, parse_cases
+
+LEGACY_TARGET = "persona/SOUL.md"
+
+
+class EvalParentMismatch(ValueError):
+    """The deployment or Genome differs from the frozen input."""
+
+
+def _digest(data: bytes) -> str:
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def _soul(registry, bot, revision_id):
+    spec = registry.get_revision(bot, revision_id).spec
+    (entry,) = (file for file in spec.persona if file.type == "SOUL.md")
+    data = registry.read_content(bot, entry.digest)
+    if _digest(data) != entry.digest:
+        raise EvalParentMismatch("invalid Genome blob")
+    return data
+
+
+def check_edits(patch, manifest, snapshot):
+    rules = tuple(snapshot.allowed_genes) or (LEGACY_TARGET,)
+    if patch.base != manifest["id"] or (
+        snapshot.allowed_genes and patch.base != snapshot.revision_ref
+    ):
+        raise ValueError("wrong Genome base")
+    if not 1 <= len(patch.ops) <= (32 if snapshot.allowed_genes else 1):
+        raise ValueError("invalid asset count")
+    seen = set()
+    for op in patch.ops:
+        if (
+            op.op != "file.edit"
+            or op.target in seen
+            or not any(covers(rule, op.target) for rule in rules)
+            or (snapshot.allowed_genes and op.target not in manifest["text_files"])
+            or (not snapshot.allowed_genes and op.target != LEGACY_TARGET)
+        ):
+            raise ValueError("candidate outside frozen Bot scope")
+        seen.add(op.target)
+    return rules
+
+
+def _assets(registry, bot, revision_id):
+    spec = registry.get_revision(bot, revision_id).spec
+    return genome_text_files(spec, lambda digest: registry.read_content(bot, digest))
+
+
+def _asset_diff(old, new):
+    return "".join(
+        line if line.endswith("\n") else line + "\n\\ No newline at end of file\n"
+        for gene in sorted(old)
+        for line in unified_diff(
+            old[gene].decode().splitlines(keepends=True),
+            new[gene].decode().splitlines(keepends=True),
+            fromfile=f"a/{gene}",
+            tofile=f"b/{gene}",
+            n=0,
+        )
+    ).encode()
+
+
+class BotEvalBinding(ABC):
+    """One revision and its case-local transcripts, backed by a deployment provisioner."""
+
+    tag: str
+    version_id: int
+    binding_id: int
+    device_id: str
+
+    def __init__(self, bot: BotRef, registry):
+        self.bot = bot
+        self.registry = registry
+        self.transcripts: dict[str, list[dict[str, str]]] = {}
+
+    @abstractmethod
+    async def exchange(
+        self, *, sandbox_id: str, session_id: str | None, prompt: str, seed: int
+    ) -> tuple[str, str]:
+        """Send a turn through this binding and return its session ID and answer."""
+
+    async def send_message(self, *, bot_id, sandbox_id, session_id, prompt, seed):
+        if bot_id != self.bot.bot_id or (
+            session_id is not None and session_id not in self.transcripts
+        ):
+            raise ValueError("unknown evaluation session")
+        sid, answer = await self.exchange(
+            sandbox_id=sandbox_id, session_id=session_id, prompt=prompt, seed=seed
+        )
+        if not sid or not isinstance(answer, str) or not answer.strip():
+            raise ValueError("missing evaluation session or answer")
+        if session_id is None:
+            if sid in self.transcripts:
+                raise ValueError("missing or reused evaluation session")
+            self.transcripts[sid] = []
+        elif sid != session_id:
+            raise ValueError("evaluation session changed during conversation")
+        self.transcripts[sid].extend(
+            (
+                {"role": "user", "content": prompt},
+                {"role": "assistant", "content": answer},
+            )
+        )
+        return {"session_id": sid}
+
+    async def list_messages(self, *, session_id):
+        return list(self.transcripts[session_id])
+
+    async def score(self, case, transcript):
+        ok = all(
+            word.casefold() in transcript[-1]["content"].casefold()
+            for word in case.expected_keywords
+        )
+        return ok, float(ok)
+
+    def runtime(self) -> BaasEvalEnvRuntime:
+        if not isinstance(self, EvalEnvProvisionerProtocol):
+            raise TypeError("the binding must provide an evaluation environment")
+        return BaasEvalEnvRuntime(
+            provisioner=self,
+            spec_loader=self,
+            session_api=self,
+            scorer=self,
+            renew_every_n_cases=9,
+        )
+
+    def evidence(self, results, cases):
+        return {
+            "tag": self.tag,
+            "version_id": self.version_id,
+            "binding_id": self.binding_id,
+            "device_sha256": _digest(self.device_id.encode()),
+            "revision": results[0].revision_id,
+            "cases": [
+                {
+                    "case_id": r.case_id,
+                    "turn_count": len(r.transcript) // 2,
+                    "session_sha256": _digest(r.session_id.encode())
+                    if r.session_id
+                    else None,
+                    "passed": None if r.error else r.passed,
+                    "matches": [
+                        word.casefold() in r.transcript[-1]["content"].casefold()
+                        for word in case.expected_keywords
+                    ]
+                    if not r.error
+                    else [],
+                }
+                for r, case in zip(results, cases, strict=True)
+            ],
+        }
+
+    def load_revision(self, revision_id):
+        return self.registry.get_revision(self.bot, revision_id).spec, self
+
+    def read(self, digest):
+        return self.registry.read_content(self.bot, digest)
+
+
+@dataclass(frozen=True)
+class BotEvalPair:
+    parent: BotEvalBinding
+    candidate: BotEvalBinding
+    publish_id: int
+    version: int
+    message_timeout_s: int
+
+
+class MountedBotEvaluation(ABC):
+    """Own snapshot selection, candidate commit, paired rollout, journal and verified evidence."""
+
+    def __init__(
+        self,
+        *,
+        registry,
+        chats,
+        feedback,
+        evaluator_ref: str,
+        ttl_minutes: int,
+        max_duration_s: int,
+    ):
+        self.registry, self.chats, self.feedback = registry, chats, feedback
+        self.evaluator_ref = evaluator_ref
+        self.ttl_minutes = ttl_minutes
+        self.max_duration_s = max_duration_s
+        self.tasks: dict[str, asyncio.Task] = {}
+
+    @abstractmethod
+    def resolve(self, spec: BotExperienceSnapshotSpec) -> BotRef:
+        """Authorize this actor and resolve an unambiguous target Bot."""
+
+    @abstractmethod
+    def validate_target(self, gene: str) -> None:
+        """Reject any member this deployment cannot materialize safely."""
+
+    @abstractmethod
+    def open_pair(
+        self,
+        bot: BotRef,
+        snapshot: BotExperienceSnapshotSpec,
+        old: dict[str, bytes],
+        new: dict[str, bytes],
+    ) -> AbstractAsyncContextManager[BotEvalPair]:
+        """Stage disposable bindings, verify the release on exit and reclaim all resources."""
+
+    def _feedback(self, spec):
+        if self.feedback is None or spec.actor_id != spec.owner_id:
+            raise PermissionError(
+                "feedback requires the Bot owner and a feedback provider"
+            )
+        rows = self.feedback.get().recent_for_user(
+            bot_id=spec.bot_id, user_id=spec.owner_id, days=spec.days, limit=spec.limit
+        )
+        return [
+            {
+                "id": str(row.id),
+                "feedback_type": row.feedback_type,
+                "reason": row.reason,
+                "comment": row.comment,
+                "user_message_content": row.user_message_content,
+                "message_content": row.message_content,
+                "updated_at": row.updated_at.isoformat(),
+            }
+            for row in rows
+        ]
+
+    def export_to_input_dir(self, spec, input_dir: Path):
+        bot = self.resolve(spec)
+        registry = self.registry.get()
+        try:
+            parent = registry.get_revision(bot, spec.revision_ref)
+        except RevisionNotFound:
+            if spec.revision_ref != "active":
+                raise
+            # A first capture records a draft only; it never moves active.
+            parent = asyncio.run(
+                registry.capture(
+                    bot, created_by=Provenance(ProvenanceKind.USER, spec.actor_id)
+                )
+            ).revision
+        frozen = replace(
+            spec,
+            owner_id=bot.owner_id,
+            entity_type=bot.entity_type,
+            revision_ref=parent.revision.id,
+            persona_only="" if spec.allowed_genes else LEGACY_TARGET,
+        )
+        if frozen.draft_only and (frozen.include_sessions or frozen.include_feedback):
+            if frozen.actor_id != bot.owner_id or (
+                frozen.include_feedback and self.feedback is None
+            ):
+                raise PermissionError("Bot history unavailable")
+        counts = DefaultBotExperienceExporter(
+            chat_repo=self.chats.get() if spec.include_sessions else None,
+            # Old queued runs lacked an explicit feedback choice. Never opt them in on upgrade.
+            feedback_loader=self._feedback
+            if spec.draft_only and spec.include_feedback
+            else None,
+            genome_registry=registry,
+        ).export_to_input_dir(frozen, input_dir)
+        if spec.allowed_genes and not counts["genome_files"]:
+            raise ValueError("target Genome has no editable text assets")
+        if (
+            not spec.allowed_genes
+            and not (input_dir / "parent_genome/files" / LEGACY_TARGET).is_file()
+        ):
+            raise ValueError("target Genome has no readable SOUL.md")
+        (input_dir / "parent_genome/owner.json").write_text(
+            json.dumps({"owner": bot.owner_id})
+        )
+        return counts
+
+    async def launch(self, row, journal, store):
+        payload = row["payload"]
+        if (
+            row["state"] != "running"
+            or payload.get("phase") != "eval_queued"
+            or payload.get("bot_eval_started")
+        ):
+            return
+        # Fence before the first external side effect. Never replay an uncertain CREATE.
+        try:
+            claimed = await asyncio.to_thread(
+                journal.move, row, "running", payload | {"bot_eval_started": True}
+            )
+        except RunConflict:
+            return
+        rid = row["id"]
+        task = asyncio.create_task(
+            self._execute(claimed, journal, store), name=f"rsi-eval-{rid}"
+        )
+        self.tasks[rid] = task
+        task.add_done_callback(lambda _: self.tasks.pop(rid, None))
+
+    async def shutdown(self):
+        tasks = list(self.tasks.values())
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _execute(self, row, journal, store):
+        p = row["payload"]
+        try:
+            async with asyncio.timeout(
+                min(
+                    self.max_duration_s,
+                    p["mount_state"]["eval_deadline_ts"] - time.time() - 10,
+                )
+            ):
+                await self.evaluate(row, journal, store)
+        except (Exception, asyncio.CancelledError) as exc:
+            # Never write answers, credentials or upstream response bodies into journal errors.
+            try:
+                current = await asyncio.to_thread(journal.get, row["scope"], row["id"])
+                if current and current["state"] == "running":
+                    await asyncio.to_thread(
+                        journal.move,
+                        current,
+                        "failed",
+                        current["payload"]
+                        | {
+                            "phase": "failed",
+                            "error": f"bot_eval:{type(exc).__name__}",
+                        },
+                    )
+            except RunConflict:
+                pass
+
+    async def evaluate(self, row, journal, store):
+        rid, p = row["id"], row["payload"]
+        spec = p["spec"]
+        cases = parse_cases(spec["bot_eval_cases"])
+        if (
+            spec["conditions_sha256"] != conditions(cases)
+            or spec["evaluator_ref"] != self.evaluator_ref
+        ):
+            raise ValueError("unexpected evaluation conditions")
+        root = f"rsi/runs/{rid}"
+
+        async def read(key):
+            return await asyncio.to_thread(store.read_bytes, f"{root}/{key}")
+
+        manifest = json.loads(await read("input/parent_genome/manifest.json"))
+        owner = json.loads(await read("input/parent_genome/owner.json"))["owner"]
+        snapshot = replace(
+            BotExperienceSnapshotSpec(**spec["bot_experience"]), owner_id=owner
+        )
+        bot = await asyncio.to_thread(self.resolve, snapshot)
+        raw = await read("output/candidate/genome_patch.json")
+        if _digest(raw) != p["candidate"]["patch_sha256"]:
+            raise ValueError("Genome patch changed after settlement")
+        patch = GenomePatch.model_validate_json(raw)
+        rules = check_edits(patch, manifest, snapshot)
+        for op in patch.ops:
+            self.validate_target(op.target)
+        if spec["operator"] != snapshot.actor_id:
+            raise PermissionError("invalid evaluation operator")
+        registry = self.registry.get()
+        record = await registry.commit_patch(
+            bot,
+            patch,
+            created_by=Provenance(
+                ProvenanceKind.STRATEGY_RUN,
+                spec["strategy_ref"],
+                run_id=rid,
+                principal=snapshot.actor_id,
+            ),
+            status=RevisionStatus.CANDIDATE,
+            run=RunScope(rid, spec["strategy_ref"], rules),
+        )
+        candidate_id = record.revision.revision.id
+        p = p | {"parent_revision": patch.base, "candidate_revision": candidate_id}
+        row = await asyncio.to_thread(journal.move, row, "running", p)
+        request = EvalTargetRequest(
+            run_id=rid,
+            bot_id=bot.bot_id,
+            owner_id=owner,
+            actor_id=snapshot.actor_id,
+            bot_version=patch.base,
+            bot_type=bot.bot_type,
+            engine_type=bot.engine_type,
+            parent_revision_id=patch.base,
+            candidate_revision_id=candidate_id,
+            cases=tuple(
+                EvalCase(
+                    str(i),
+                    tuple(r["turns"]) if "turns" in r else (r["prompt"],),
+                    tuple(r["keywords"]),
+                )
+                for i, r in enumerate(cases)
+            ),
+            conditions_sha256=spec["conditions_sha256"],
+            ttl_minutes=self.ttl_minutes,
+        )
+        if snapshot.allowed_genes:
+            old = await asyncio.to_thread(_assets, registry, bot, patch.base)
+            new = await asyncio.to_thread(_assets, registry, bot, candidate_id)
+            if (
+                manifest["text_files"]
+                != {k: hashlib.sha256(v).hexdigest() for k, v in old.items()}
+                or old.keys() != new.keys()
+                or {k for k in old if old[k] != new[k]}
+                != {op.target for op in patch.ops}
+            ):
+                raise EvalParentMismatch("Genome changed outside frozen files")
+            # Verify the released bytes and the remote binding for each patch member.
+            old = {op.target: old[op.target] for op in patch.ops}
+            new = {k: new[k] for k in old}
+        else:
+            old = {
+                LEGACY_TARGET: await asyncio.to_thread(_soul, registry, bot, patch.base)
+            }
+            new = {
+                LEGACY_TARGET: await asyncio.to_thread(
+                    _soul, registry, bot, candidate_id
+                )
+            }
+            if old[LEGACY_TARGET] != await read(
+                f"input/parent_genome/files/{LEGACY_TARGET}"
+            ):
+                raise EvalParentMismatch("frozen parent file changed")
+
+        def check_revisions():
+            child = registry.get_revision(bot, candidate_id).revision
+            if (
+                child.parent != patch.base
+                or child.status != RevisionStatus.CANDIDATE
+                or self.resolve(snapshot) != bot
+            ):
+                raise EvalParentMismatch("Bot or candidate changed")
+
+        await asyncio.to_thread(check_revisions)
+        async with self.open_pair(bot, snapshot, old, new) as bindings:
+            parent, child = bindings.parent, bindings.candidate
+            report, before, after = await parent.runtime().evaluate_isolated_pair(
+                request, child.runtime()
+            )
+            await asyncio.to_thread(check_revisions)
+
+        diff_path = (
+            "evaluation/genome.diff"
+            if snapshot.allowed_genes
+            else "evaluation/SOUL.md.diff"
+        )
+        diff = _asset_diff(old, new)
+        pair = {
+            "diff_file": f"{root}/eval/output/{diff_path}",
+            "publish_id": bindings.publish_id,
+            "version": bindings.version,
+            "message_timeout_s": bindings.message_timeout_s,
+            "parent": parent.evidence(before, request.cases),
+            "candidate": child.evidence(after, request.cases),
+            "patch_file": f"{root}/output/candidate/genome_patch.json",
+        }
+        pair_bytes = json.dumps(pair, sort_keys=True).encode()
+        pair_path = "evaluation/pair.json"
+        data = report.model_dump_json().encode()
+        path = "evaluation/comparison.json"
+        result = {
+            "io_mode": "mount_v1",
+            "stage": "evaluate",
+            "run_id": rid,
+            "attempt": 1,
+            "ref": self.evaluator_ref,
+            "status": "completed",
+            "evaluation_kind": "comparison",
+            "report_file": path,
+            "files": {
+                path: _digest(data),
+                pair_path: _digest(pair_bytes),
+                diff_path: _digest(diff),
+            },
+        }
+        for name, body in ((path, data), (pair_path, pair_bytes), (diff_path, diff)):
+            await asyncio.to_thread(
+                store.write_bytes, f"{root}/eval/output/{name}", body
+            )
+            if await read(f"eval/output/{name}") != body:
+                raise ValueError("evaluation evidence readback mismatch")
+        # Fence the verified comparison before exposing the completion marker to the poller.
+        await asyncio.to_thread(
+            journal.move,
+            row,
+            "running",
+            p
+            | {
+                "bot_eval_pair": pair,
+                "comparison": report.model_dump(mode="json"),
+                "evidence": result["files"],
+            },
+        )
+        await asyncio.to_thread(
+            store.write_bytes,
+            f"{root}/eval/output/result.json",
+            json.dumps(result).encode(),
+        )

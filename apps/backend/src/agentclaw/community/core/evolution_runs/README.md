@@ -22,10 +22,10 @@ at `eval_queued`. Cases stay out of the strategy job. The host supplies the
 paired comparison through the usual evaluation output directory.
 [`evaluate_isolated_pair`](baas_eval_env_runtime.py) provisions two environments
 in sequence with different tags, binding IDs and sandbox IDs. Both revisions
-are prepared before concurrent rollouts. Sessions cannot be reused. Cleanup
+are prepared before concurrent rollouts. Turns in a case continue the same session. Distinct cases and revisions never share one. Cleanup
 runs in reverse order on success, failure and cancellation.
 
-The host journals the comparison, `bot_eval_pair` and evidence digests before
+The [mounted Bot runner](control/bot_evaluation.py) journals the comparison, `bot_eval_pair` and evidence digests before
 writing the completion marker. The [loop](mount_loop.py) checks them against
 the run, revisions and cases. PASS stops at `await_human_approval` with a
 recommendation. Other verdicts mark the round `evaluation_blocked` and obey
