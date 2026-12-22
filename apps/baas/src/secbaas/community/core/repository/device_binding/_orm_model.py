@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, Column, DateTime, String, Text, func
+from sqlalchemy import BigInteger, Column, DateTime, Index, String, Text, func
 
 from secbaas.community.spi.database import Base
 
@@ -7,6 +7,15 @@ from ._record import DeviceBindingRecord
 
 class DeviceBindingModel(Base):
     __tablename__ = "ac_entity_device_binding"
+
+    # Mirrors sqls/migrate_20261222_device_binding_env_entity_index.sql.
+    # list_bindings paginates with (env, entity_id) predicates and no
+    # entity_type, so (env, entity_id) must converge without going through
+    # the entity_type column required by idx_env_entity_status's column
+    # order; keep this declaration and the migration in sync.
+    __table_args__ = (
+        Index("idx_env_entity_id", "env", "entity_id"),
+    )
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     gmt_create = Column(DateTime, nullable=False, server_default=func.now())

@@ -1,0 +1,21 @@
+-- One-time MySQL/MariaDB index addition for the device-binding table.
+-- Requires human/DBA approval and an online DDL window; pipelines must NOT
+-- apply it automatically.
+--
+-- Background: the count+list pagination in
+-- OrmDeviceBindingRepository.list_bindings filters on (env, entity_id) with
+-- no entity_type predicate. The existing idx_env_entity_status(env,
+-- entity_type, entity_id, status) therefore converges only on its leading
+-- env column and the planner falls back to scanning the whole env partition
+-- per execution. Adding idx_env_entity_id(env, entity_id) lets both SQLs
+-- range-seek the entity slice directly (the implicit primary-key suffix of a
+-- secondary index also serves the ORDER BY id DESC pagination within the
+-- (env, entity_id) range).
+--
+-- Acceptance: per-execution physical range rows drop by >= 90% vs the
+-- observed full-partition scan baseline, and the two SQLs' combined tenant
+-- CPU share falls below 0.1%.
+--
+-- Rollback: ALTER TABLE ac_entity_device_binding DROP INDEX idx_env_entity_id;
+ALTER TABLE `ac_entity_device_binding`
+  ADD INDEX `idx_env_entity_id` (`env`, `entity_id`);
