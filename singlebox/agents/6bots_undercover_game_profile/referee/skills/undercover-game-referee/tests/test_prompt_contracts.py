@@ -42,6 +42,9 @@ class PromptContractsTest(unittest.TestCase):
                 with self.subTest(round=fixture["state"]["round"], kind=kind):
                     state = fixture["state"]
                     text, bindings = render(state)
+                    command = "speeches-set" if kind == "speak" else "votes-set"
+                    self.assertIn(f"{command} --session {state['session_id']} --round {state['round']}", text)
+                    self.assertNotIn("<当前会话ID>", text)
                     expected = fixture[kind]
                     self.assertEqual(without_bot_instructions(text), expected["yaml"])
                     self.assertEqual(bindings, expected["bindings"])
@@ -58,7 +61,7 @@ class PromptContractsTest(unittest.TestCase):
         state["round"] = round_number
         state["rounds"][0]["round"] = round_number
         undercover.save_state(state)
-        args = argparse.Namespace(session=state["session_id"], json=json.dumps({
+        args = argparse.Namespace(session=state["session_id"], round=round_number, attempt=1, json=json.dumps({
             str(seat): f"我投{target}号" if target is not None else "我弃权"
             for seat, target in enumerate(targets, 1)
         }))
@@ -172,10 +175,19 @@ class PromptContractsTest(unittest.TestCase):
                     ) if kind == "speak" else "AWAIT_VOTE_START"
                     if kind == "vote" and retry:
                         state["phase"] = "VOTE_RUNNING"
+                    if retry:
+                        state["current_run"] = {"kind": kind, "stage": "regular", "round": 1,
+                                                "attempt": 1, "run_id": "first"}
+                    label = "发言" if kind == "speak" else "投票"
+                    scope = {"session_id": state["session_id"], "group_id": state["group_id"]}
+                    failed = {**scope, "creator_bot_id": "referee-1", "run_id": "first", "status": "failed",
+                              "reason": "node_failed", "workflow": f"谁是卧底 第1轮 {label}"}
+                    receipt = {"run": {**scope, "created_by": "referee-1", "run_id": "test-run"}}
                     undercover.save_state(state)
-                    with patch.object(undercover, "require_run_slot"), \
+                    with patch.object(undercover, "query_bcs", return_value=failed), \
+                         patch.object(undercover, "require_run_slot"), \
                          patch.object(undercover, "self_lock_hint", return_value=None), \
-                         patch.object(undercover, "submit_run", return_value={"run_id": "test-run"}) as submit, \
+                         patch.object(undercover, "submit_run", return_value=receipt) as submit, \
                          patch.object(undercover, "emit") as emit:
                         command(argparse.Namespace(session=state["session_id"], retry=retry))
                     submit.assert_called_once()
@@ -245,17 +257,20 @@ class PromptContractsTest(unittest.TestCase):
                             self.assertNotIn(secret, blocks["vote_start"])
 
     def test_failed_submission_does_not_emit_success_handoff(self) -> None:
-        for command, prepare in ((undercover.cmd_open_round, "prepare_speak_run"),
-                                 (undercover.cmd_open_vote, "prepare_vote_run")):
+        for command, phase in ((undercover.cmd_open_round, "AWAIT_NEXT_ROUND"),
+                               (undercover.cmd_open_vote, "AWAIT_VOTE_START")):
             with self.subTest(command=command.__name__):
-                payload = dict.fromkeys(("yaml_path", "input_path", "panel_params_path", "panel_tab", "bindings"))
+                state = copy.deepcopy(self.fixtures[0]["state"])
+                state["phase"] = phase
+                undercover.save_state(state)
                 with patch.object(undercover, "require_run_slot"), \
-                     patch.object(undercover, "self_lock_hint", return_value=None), \
-                     patch.object(undercover, prepare, return_value=payload), \
                      patch.object(undercover, "submit_run", side_effect=RuntimeError("delivery failed")), \
                      patch.object(undercover, "emit") as emit:
                     with self.assertRaisesRegex(RuntimeError, "delivery failed"):
-                        command(argparse.Namespace(session="test-session", retry=False))
+                        command(argparse.Namespace(session=state["session_id"], retry=False))
+                after = undercover.load_state(state["session_id"])
+                self.assertIn("pending_submission", after)
+                self.assertEqual(after["phase"], phase)
                 emit.assert_not_called()
 
     def test_player_common_instructions_are_consistent(self) -> None:

@@ -1,6 +1,6 @@
 # 脚本命令参考
 
-`scripts/undercover.py` 是本局事实层的全部实现。所有命令都输出 JSON，第一个字段是 `ok`。
+`scripts/undercover.py` 是本局事实层的入口。所有命令都输出 JSON，第一个字段是 `ok`。
 
 ```bash
 SKILL_DIR="skills/undercover-game-referee"
@@ -11,14 +11,19 @@ uc() { python3 "$SKILL_DIR/scripts/undercover.py" "$@"; }
 
 ## `--session` 什么时候必须给
 
+处理私有运行结果时使用本次投递的 `--session`。仅纯文本头缺少会话 ID 时，
+`status` 可凭本次通知的 `--sender`、`--recipient` 和 `--run-id` 从原创建者专用的
+BCS 终态查询确定会话。重开仍须显式传入会话 ID。
+
 **一个协作群可以连着开好几个会话，每个会话是独立的一局**，而状态文件是按会话落盘的、
 上一局的不会消失。所以会话 ID 是"这一局是哪一局"的唯一凭据，只能从把我叫醒的
-GroupContext 里抄。
+GroupContext 里抄。纯文本投递没有会话 ID 时，沿用本次节点指令或已核验的 status 重开命令中的会话 ID。
 
 | 命令 | `--session` |
 | --- | --- |
 | `status` `begin` `init` `reveal` `finish` `my-word` | **必须给。** 它们是一局的入口和出口，也是新会话里第一条会被调用的命令 |
-| 其余（`open-*`、`*-set`、`render-*`、`mask`、`parse-vote`） | 可以省，脚本只落到**本机唯一一局还没结束**的游戏上；有两局同时在跑就报 `AMBIGUOUS_SESSION` |
+| `open-* --retry`、`speeches-set`、`votes-set` | 必须显式保留会话 ID。旧激活可能在新局开局后才到达 |
+| 其余（正常 `open-*`、`render-*`、`mask`、`parse-vote`） | 可以省。没有运行时会话时只允许本机唯一一局未结束的游戏，有两局同时在跑就报 `AMBIGUOUS_SESSION` |
 
 `--group` 一律可以省：取会话 ID 冒号前面那一段（`bcs_grp_xxxx:yyyy` → `bcs_grp_xxxx`）。
 只有 `begin` 和 `init` 有这个参数。
@@ -87,7 +92,7 @@ uc init --session S --referee-uuid R --human human_123 \
 ```
 
 重新查询当前 session，校验主持人与完整 worker 名单、人类 Present 状态，再检查协作权限；通过后才抽词对、随机座位、随机身份。返回 `seating`（座位号 + 名字 + 是不是人类）、`human_seat`、
-`human_word`、`referee_uuid`。同一局重复调会被拒，除非 `--force`。
+`human_word`、`referee_uuid`。同一局重复调会被拒，已绑定运行或提交待查证时即使 `--force` 也不允许覆盖。
 
 **`human_word` 是人类玩家自己那个词**，也是全场唯一一个我可以说出口的词：群聊是我和他
 的私密双人频道，Bot 收不到。发牌时念给他一次（S1 第 2 步），别的座位的词脚本不会给我。
@@ -109,6 +114,17 @@ uc init --session S --referee-uuid R --human human_123 \
 `--full` 额外给 `eliminated`、`human_seat`、`renders`、`result`。`renders` 是本轮各运行渲染
 过几次，例如 `{"speak": 1, "vote": 2}` 表示投票重开过一次——只在卡住诊断时需要。
 
+`current_run` 包含当前确认的运行 ID、轮次、常规或 PK、发言或投票和游戏尝试。
+`retry_count` 为整轮已确认的重开数。提交未决时 status 只查证此前提交，不会重新提交。
+私有运行结果按 [SX](phase-machine.md#sx-卡住诊断) 传入来源和 ID。
+
+```bash
+uc status --session S --sender FROM_BOT_ID --recipient R --run-id RUN_ID
+```
+
+仅在 `recovery=retry` 时调用返回的 `next_action`。原样保留这组参数，
+不要把 BCS 节点 attempt 当作游戏尝试号，也不要补写消息里缺失的身份。
+
 ### `open-round`
 
 ```bash
@@ -121,7 +137,7 @@ uc open-round --session S [--retry]
 运行直接从首位存活玩家开始，没有主持人入口节点。成功返回还包含公开 announcement，
 原样播报后结束激活。发牌告知在调用前发出，submitted=true 不代表玩家已完成。
 
-槽位被占时返回 `RUN_SLOT_BUSY`，**这时状态没有任何改动**，可以安全重试。
+槽位被占时返回 `RUN_SLOT_BUSY`，未提交新运行，不扣减预算。结束激活，不轮询。
 
 例外是 phase 还停在 `AWAIT_NEXT_ROUND` 的那次：那说明投票运行没收尾，绝大多数时候是因为
 我把 S4 和 S5 挤进了同一次激活——我此刻就是那个运行的末节点。这时返回的是 **`IN_TALLY_NODE`**，
@@ -159,12 +175,12 @@ uc render-speak-run --session S [--retry]
 返回 `yaml_path`、`input_path`、`binding_args`、`attempt`，以及一条拼好的 `run_command`。
 **仅供维护者测试；主持人不能用它绕过 open-round 失败。**
 
-`--retry` 用来重开当前这一轮：只能在 `SPEAK_RUNNING` 且本轮发言还没收齐时调，**轮次不推进、本轮记录不重建**，只是把同一份 YAML 重渲染一次。上一次提交的运行失败了才用它——运行失败不会唤醒我，所以这条路只会从 SX 卡住诊断走进来。
+`--retry` 仅用于离线测试重渲染。已绑定真实运行或提交待核实时禁止用测试渲染覆盖。
 
 ### `speeches-set`
 
 ```bash
-uc speeches-set --session S --json '{"1":"...","2":"..."}' [--flag 3=谈论了身份]
+uc speeches-set --session S --round R --stage regular --attempt N --json '{"1":"...","2":"..."}' [--flag 3=谈论了身份]
 ```
 
 可在 `SPEAK_RUNNING` / `PK_SPEAK_RUNNING` 调。常规提交全体存活玩家，PK 仅提交 PK 玩家。
@@ -191,12 +207,12 @@ uc render-vote-run --session S [--retry]
 可在 `AWAIT_VOTE_START` / `AWAIT_PK_VOTE_START` 调，同样渲染即推进，到对应的 `VOTE_RUNNING` / `PK_VOTE_RUNNING`。返回字段同
 `render-speak-run`。**仅供维护者测试；主持人不能用它绕过 open-vote 失败。**
 
-`--retry` 用来重开当前这一轮的投票，只能在 `VOTE_RUNNING` 调。**没有它，卡住诊断走不通**——不带 `--retry` 时阶段卫兵只认 `AWAIT_VOTE_START`，而这时 phase 早就是 `VOTE_RUNNING` 了。重开后之前投过的票作废，要向人类说明。
+`--retry` 仅用于离线测试重渲染。主持人真实重开走 SX 的 `open-vote --retry`。
 
 ### `votes-set`
 
 ```bash
-uc votes-set --session S --json '{"1":"我投3号","2":"我弃权"}'
+uc votes-set --session S --round R --stage regular --attempt N --json '{"1":"我投3号","2":"我弃权"}'
 ```
 
 外层 JSON 的键是本轮座位号，值是各自的原始票面字符串。Human 结构化票面已经是
@@ -231,7 +247,7 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 
 - `open-round` / `render-speak-run` 在 `AWAIT_PK_SPEAK_START` 开同轮 PK，不增加 round；重试在 `PK_SPEAK_RUNNING` 使用 --retry。
 - `open-vote` / `render-vote-run` 在 `AWAIT_PK_VOTE_START` 开 PK 投票；重试在 `PK_VOTE_RUNNING` 使用 --retry。重试只使当前 PK 阶段产物作废。
-- `speeches-set` / `votes-set` 使用节点固定的 `--round R --stage regular|pk --attempt N`。缺省 stage=regular 兼容旧普通节点；PK 必须携带匹配的 round 与 attempt。WRONG_STAGE / STALE_ROUND / STALE_ATTEMPT 说明产物过期，停止且不修改参数重交。
+- `speeches-set` / `votes-set` 使用节点固定的 `--round R --stage regular|pk --attempt N`。缺省 stage=regular，常规和 PK 均须带当前节点指定的 round 与 attempt。WRONG_STAGE / STALE_ROUND / STALE_ATTEMPT 说明产物过期，停止且不修改参数重交。
 - PK 发言仍限 25 字且允许基于公开信息辩解；发言保存于独立 PK 记录。PK 投票由所有存活玩家参加，脚本仅接受 PK 候选且禁止自投、弃权；违规票作废不补投。
 - 两次发言、票面及各自 renders 分别保存。PK 的文件路径使用 pk-speak / pk-vote，终局文件为 `undercover-result-v1-rN-pk-aM.json`，普通文件名保持原样。
 - 当前 `status` 返回 PK 阶段及 next_action；所有 collect/tally 的收尾纪律保持，下一运行只在回灌后提交。

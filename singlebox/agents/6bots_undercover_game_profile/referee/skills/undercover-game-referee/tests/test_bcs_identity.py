@@ -35,9 +35,11 @@ class BcsIdentityTest(unittest.TestCase):
         }
 
     def cli(self, *args, **kwargs):
-        if args[:2] == ("session", "get"):
+        self.assertEqual(args[0], "--json")
+        if args[1:3] == ("session", "get"):
             return 0, json.dumps(self.session), ""
-        return 0, '{"allowed":true}', ""
+        return 0, json.dumps({"allowed": True, "group_id": "group", "session_id": self.session["id"],
+                             "caller_bot_id": "host-id"}), ""
 
     def invoke(self, *args):
         out = io.StringIO()
@@ -89,9 +91,14 @@ class BcsIdentityTest(unittest.TestCase):
         self.assertEqual(result["error"], "ROSTER_MISMATCH")
         self.assertFalse(uc.state_path("group:game").exists())
 
+    def save_ready_game(self):
+        uc.save_state({"phase": "AWAIT_START", "group_id": "group", "session_id": "group:game",
+                       "referee_uuid": "host-id"})
+
     def test_failed_cli_cannot_grant_permission_from_stdout(self):
+        self.save_ready_game()
         with patch.object(uc, "bcs_cli", return_value=(1, '{"allowed":true}', "failed")) as cli:
-            result = self.invoke("open-round", "--session", "group:game", "--retry")
+            result = self.invoke("open-round", "--session", "group:game")
         self.assertEqual(result["error"], "PERMISSION_UNREADABLE")
         self.assertEqual(cli.call_count, 1)
 
@@ -102,11 +109,12 @@ class BcsIdentityTest(unittest.TestCase):
         self.assertFalse(uc.state_path("group:game").exists())
 
     def test_cli_preserves_runtime_configuration_and_classifies_auth(self):
+        self.save_ready_game()
         for status, expected in ((401, "BCS_AUTH_FAILED"), (403, "BCS_FORBIDDEN")):
             response = subprocess.CompletedProcess([], 1, "", f"HTTP {status}: private diagnostic")
             with patch.object(uc.subprocess, "run", return_value=response) as run:
-                result = self.invoke("open-round", "--session", "group:game", "--retry")
-            self.assertEqual(run.call_args.args[0][:3], ["bcs-cli", "collaborate", "permission"])
+                result = self.invoke("open-round", "--session", "group:game")
+            self.assertEqual(run.call_args.args[0][:4], ["bcs-cli", "--json", "collaborate", "permission"])
             self.assertEqual(result["error"], expected)
             self.assertNotIn("private diagnostic", json.dumps(result))
             self.assertEqual(run.call_count, 1)

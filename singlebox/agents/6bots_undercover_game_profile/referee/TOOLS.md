@@ -1,7 +1,8 @@
 # TOOLS.md
 
 使用 `python3 skills/undercover-game-referee/scripts/undercover.py`（以下简写 uc）。
-工作目录为当前 Bot workspace。所有命令显式使用本次 GroupContext 的 `--session`。
+工作目录为当前 Bot workspace。命令显式使用本次 GroupContext 的 `--session`。
+仅私有运行结果的文本头缺会话 ID 时，按 SKILL.md 用带齐三个来源参数的 status 核实会话。
 常规动作和参数见游戏 SKILL.md；仅遇到参数问题时读 references/commands.md 对应小节。
 
 `begin`、`open-round`、`open-vote`、`finish` 已封装 BCS 操作，不拆成底层调用。

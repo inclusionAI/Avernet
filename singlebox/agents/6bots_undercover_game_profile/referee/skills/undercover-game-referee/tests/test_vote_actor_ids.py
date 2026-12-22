@@ -57,7 +57,7 @@ class VoteActorIdsTest(unittest.TestCase):
                     payload = {str(seat): "我弃权" for seat in self.state["rounds"][0]["order"]}
                     payload["4"] = raw
                     with patch.object(undercover, "emit"):
-                        undercover.cmd_votes_set(argparse.Namespace(session=self.state["session_id"], json=json.dumps(payload)))
+                        undercover.cmd_votes_set(argparse.Namespace(session=self.state["session_id"], round=1, attempt=1, json=json.dumps(payload)))
                     rnd = undercover.load_state(self.state["session_id"])["rounds"][0]
                     self.assertEqual(rnd["votes"]["4"]["raw"], raw)
                     self.assertEqual(rnd["votes"]["4"]["target"], target)
@@ -79,7 +79,7 @@ class VoteActorIdsTest(unittest.TestCase):
                 payload = {str(seat): "我弃权" for seat in self.state["rounds"][0]["order"]}
                 payload["4"] = raw
                 with patch.object(undercover, "emit"):
-                    undercover.cmd_votes_set(argparse.Namespace(session=self.state["session_id"], json=json.dumps(payload)))
+                    undercover.cmd_votes_set(argparse.Namespace(session=self.state["session_id"], round=1, attempt=1, json=json.dumps(payload)))
                 rnd = undercover.load_state(self.state["session_id"])["rounds"][0]
                 self.assertIsNone(rnd["votes"]["4"]["target"])
                 self.assertEqual(rnd["votes"]["4"]["display"], display)

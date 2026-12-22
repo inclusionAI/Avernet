@@ -75,7 +75,9 @@ class UndercoverPanelParamsTest(unittest.TestCase):
             self.assertNotIn(forbidden, payload)
 
     def test_stable_non_closable_tab_reuses_identity_but_not_run_files(self) -> None:
-        self.state["phase"] = "AWAIT_VOTE_START"; undercover.save_state(self.state)
+        self.state["phase"] = "AWAIT_VOTE_START"
+        self.state["rounds"][0]["votes"] = {}
+        undercover.save_state(self.state)
         first = undercover.prepare_vote_run(self.state["session_id"], retry=False)
         second = undercover.prepare_vote_run(self.state["session_id"], retry=True)
         self.assertEqual(first["panel_tab"]["id"], second["panel_tab"]["id"])
@@ -91,11 +93,11 @@ class UndercoverPanelParamsTest(unittest.TestCase):
         undercover.save_state(self.state)
         payload = undercover.prepare_speak_run(self.state["session_id"], retry=False)
         command = shlex.split(payload["run_command"])
-        with patch.object(undercover, "bcs_cli", return_value=(0, '{"run_id":"run-created"}', "")) as bcs_cli:
+        with patch.object(undercover, "bcs_cli", return_value=(0, '{"run":{"run_id":"run-created"}}', "")) as bcs_cli:
             result = undercover.submit_run(self.state["session_id"], payload["yaml_path"], payload["input_path"], payload["panel_params_path"], payload["panel_tab"], payload["bindings"])
         self.assertEqual(command[command.index("--panel-component") + 1], "bcsPanel.UndercoverGamePanel")
         self.assertEqual(command[command.index("--session") + 1], self.state["session_id"])
-        self.assertEqual(result["run_id"], "run-created")
+        self.assertEqual(result["run"]["run_id"], "run-created")
         self.assertEqual(list(bcs_cli.call_args.args), command[1:])
 
     def _ui_contexts(self, yaml_text: str) -> list[dict[str, object]]:
