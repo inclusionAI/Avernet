@@ -135,6 +135,8 @@ export function mapParticipant(dto: {
   mode: 'auto' | 'muted' | 'present' | 'absent';
   message_view_scope?: 'full' | 'participant';
   avatar_url?: string | null;
+  /** 服务 bot 指定路由的建群阶段快照；见 ParticipantView.tags。 */
+  tags?: string[];
 }): ParticipantView {
   const actorId = safeString(dto.actor_id);
   const participant: ParticipantView = {
@@ -146,6 +148,7 @@ export function mapParticipant(dto: {
     mode: isParticipantMode(dto.mode) ? dto.mode : 'auto',
   };
   if (isMessageViewScope(dto.message_view_scope)) participant.messageViewScope = dto.message_view_scope;
+  if (Array.isArray(dto.tags) && dto.tags.length) participant.tags = dto.tags;
   return participant;
 }
 

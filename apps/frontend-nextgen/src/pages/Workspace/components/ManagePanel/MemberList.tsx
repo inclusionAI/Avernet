@@ -12,13 +12,35 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui';
+import { type BadgeTone } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { GroupView, IdentityView, ParticipantView } from '@/domain/collaboration';
 import { resolveAuthenticatedDisplayName } from '@/domain/userIdentity';
+import type { BotMemberClassification } from '@/services/workspace/botClassificationService';
 import { imageAvatarSource } from '@/utils/avatarSource';
 import { MoreHorizontal, Plus, UserX } from 'lucide-react';
 import { useState } from 'react';
 import { AddMemberDialog } from './AddMemberDialog';
+
+/** 服务 bot 阶段徽标：实时分类 stage 优先，建群 tags 快照兜底。 */
+export function resolveServiceBotStage(
+  participant: ParticipantView,
+  classifications: Map<string, BotMemberClassification> | undefined,
+): 'draft' | 'verify' | 'online' | null {
+  if (participant.kind !== 'bot') return null;
+  const classified = classifications?.get(participant.actorId);
+  if (classified) return classified.botType === 'service' ? classified.stage ?? 'draft' : null;
+  // 老后端（批量接口缺省）时降级:tags 只在服务 bot 指定路由时被写入，有值即可信。
+  const tag = participant.tags?.find((value) => value === 'draft' || value === 'verify' || value === 'online');
+  return tag ?? null;
+}
+
+const SERVICE_BOT_STAGE_META: Record<'draft' | 'verify' | 'online', { label: string; tone: BadgeTone }> = {
+  // 草稿=warning、试运行=primary（蓝信息态）、正式运行=success，沿 BotStatusCell 语义先例。
+  draft: { label: '草稿', tone: 'warning' },
+  verify: { label: '试运行', tone: 'primary' },
+  online: { label: '正式运行', tone: 'success' },
+};
 
 export interface MemberListProps {
   participants: ParticipantView[];
@@ -36,6 +58,8 @@ export interface MemberListProps {
   headerLabel?: string;
   groupKind: GroupView['kind'];
   showMode?: boolean;
+  /** 成员 bot 的实时分类与阶段（useParticipantClassifications）；缺省走 tags 快照降级。 */
+  classifications?: Map<string, BotMemberClassification>;
   /**
    * 徽标档位（验收微调）：
    * - full：群管理列表默认——类型 + 角色 + 状态 + 视角全量徽标。
@@ -105,6 +129,7 @@ export function MemberList({
   groupKind,
   showMode = false,
   badgePolicy = 'full',
+  classifications,
   onAddMany,
   onRemove,
 }: MemberListProps) {
@@ -160,8 +185,12 @@ export function MemberList({
             const showRoleBadge = badgePolicy === 'full' || managementRole;
             const collapseModeBadge = badgePolicy === 'full';
             const showScopeBadge = badgePolicy === 'full' && !!scope;
-            // 存在可收起标签（角色/状态/视角）时渲染「...」展开入口；仅类型标签的行不渲染。
-            const hasCollapsible = showRoleBadge || (collapseModeBadge && !!modeLabel) || showScopeBadge;
+            // 服务 bot 阶段徽标（实时 stage/tags 快照，见 resolveServiceBotStage）；两档徽标均保留。
+            const serviceStage = resolveServiceBotStage(participant, classifications);
+            const serviceStageMeta = serviceStage ? SERVICE_BOT_STAGE_META[serviceStage] : null;
+            // 存在可收起标签（角色/状态/视角/阶段）时渲染「...」展开入口；仅类型标签的行不渲染。
+            const hasCollapsible =
+              showRoleBadge || (collapseModeBadge && !!modeLabel) || showScopeBadge || !!serviceStageMeta;
             return (
               <div
                 key={participant.actorId}
@@ -209,6 +238,11 @@ export function MemberList({
                   {showScopeBadge && scope ? (
                     <MessageViewScopeBadge scope={scope} className={COLLAPSE_OPTIONAL} />
                   ) : null}
+                  {serviceStageMeta ? (
+                    <Badge tone={serviceStageMeta.tone} className={COLLAPSE_OPTIONAL}>
+                      {serviceStageMeta.label}
+                    </Badge>
+                  ) : null}
                   {hasCollapsible ? (
                     <TooltipProvider delayDuration={250}>
                       <Tooltip>
@@ -230,6 +264,9 @@ export function MemberList({
                           ) : null}
                           {collapseModeBadge && modeLabel ? (
                             <Badge tone={getModeTone(participant)}>{modeLabel}</Badge>
+                          ) : null}
+                          {serviceStageMeta ? (
+                            <Badge tone={serviceStageMeta.tone}>{serviceStageMeta.label}</Badge>
                           ) : null}
                           {showScopeBadge && scope ? <MessageViewScopeBadge scope={scope} /> : null}
                         </TooltipContent>

@@ -220,6 +220,9 @@ def _seed_ambiguous_default_bots(world):
             "data": {
                 "bot_id": "bot_cross_owner_service",
                 "bot_type": "service",
+                # Seeded without publications: the newest-record stage rule
+                # resolves a bare service Bot to draft.
+                "stage": "draft",
             },
         },
     ),
@@ -247,6 +250,7 @@ def get_bot_classification_cross_owner():
             "data": {
                 "bot_id": "default",
                 "bot_type": "service",
+                "stage": "draft",
             },
         },
     ),

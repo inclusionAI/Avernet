@@ -1,6 +1,7 @@
 import { Button, Card } from '@/components/ui';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import type { GroupView, IdentityView, SessionView } from '@/domain/collaboration';
+import { useParticipantClassifications } from '@/pages/Workspace/hooks/useParticipantClassifications';
 import type { PolicyResult } from '@/services/workspace/groupService';
 import type { DomainResult } from '@/services/workspace/identityService';
 import { Link as LinkIcon, LogOut, Trash2 } from 'lucide-react';
@@ -50,6 +51,8 @@ export function SessionManagePanel(props: SessionManagePanelProps) {
   } = props;
   const [shareOpen, setShareOpen] = useState(false);
   const shareAnchorRef = useRef<HTMLButtonElement | null>(null);
+  // 会话成员 bot 的服务类型与实时阶段（与群管理面板同一数据源，会话切换时重取）。
+  const classifications = useParticipantClassifications(session.participants);
   // 会话级权限判断：driver/manager 或会话创建者可删除会话，其他成员可退出会话。
   // 参考 open-claw：isCreator（createdBy === 当前身份）|| isDriver/Manager（participants role）。
   const isCreator = !!session.createdBy && !!activeIdentity && session.createdBy === activeIdentity.id;
@@ -134,6 +137,7 @@ export function SessionManagePanel(props: SessionManagePanelProps) {
               groupKind={props.groupKind}
               showMode
               badgePolicy="session"
+              classifications={classifications}
               onAddMany={handleAddMany}
               onRemove={props.onRemoveMember}
             />
