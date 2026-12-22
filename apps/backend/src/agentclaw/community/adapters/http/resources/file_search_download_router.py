@@ -54,6 +54,14 @@ from agentclaw.community.core.services.resource_file_service import (
     _SKILLS_LOCAL_RELPATH,
     is_readonly,
 )
+from agentclaw.community.core.resources.search_policy import (
+    SEARCH_MAX_ENTRIES,
+    search_should_descend,
+)
+
+# Compatibility for existing internal tests/callers; policy ownership moved to
+# core so the legacy and OpenAPI search surfaces cannot drift again.
+_search_should_descend = search_should_descend
 
 # Per-file cap for the Arca zip download (same Arca whole-file-into-memory concern as
 # the single-file download guard, which now lives in ArcaDeviceFileSystem). Kept as a
@@ -121,33 +129,6 @@ def _passes_search_filter(rel_path: str) -> bool:
     return True
 
 
-def _search_should_descend(ws_dir_rel: str) -> bool:
-    """Whether the search walk should descend into directory ``ws_dir_rel``
-    (workspace-relative).  Mirrors :func:`_passes_search_filter`'s hidden rules
-    but answers the *traversal* question so we never walk into big system
-    subtrees (``state``/``skills``/``conf``/``*_conf``) — only the browsable
-    ``skills/skills-local`` subtree survives.  Keeps search scoped to exactly
-    what the resource browser shows, instead of walking the whole tree and
-    filtering after (which timed out on large workspaces).
-    """
-    segments = ws_dir_rel.split("/")
-    if any(seg.startswith(".") for seg in segments):
-        return False
-    if segments[0] not in _HIDDEN_DIRNAMES:
-        return True
-    # Hidden system dir: descend only along the skills/skills-local path so the
-    # injected subtree stays reachable; everything else under it is pruned.
-    return any(
-        ws_dir_rel == local_path.split("/")[0]
-        or ws_dir_rel == local_path
-        or ws_dir_rel.startswith(local_path + "/")
-        for local_path in (
-            _SKILLS_LOCAL_RELPATH,
-            _POOL_SKILLS_LOCAL_RELPATH,
-        )
-    )
-
-
 def _download_should_descend(ws_dir_rel: str) -> bool:
     """Whether the *download* walk should descend into directory ``ws_dir_rel``
     (workspace-relative).
@@ -163,8 +144,6 @@ def _download_should_descend(ws_dir_rel: str) -> bool:
     hidden-tree pruning.
     """
     return PYCACHE_DIRNAME not in ws_dir_rel.split("/")
-
-
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/files", tags=["resource-files"])
@@ -426,8 +405,8 @@ async def search_files(
     if device_fs is not None:
         entries = await _walk_device_fs(
             device_fs, path,
-            should_descend=_search_should_descend,
-            max_entries=_SEARCH_MAX_RESULTS,
+            should_descend=search_should_descend,
+            max_entries=SEARCH_MAX_ENTRIES,
         )
         if entries is None:
             return FileListResponse(path=path, items=[])
