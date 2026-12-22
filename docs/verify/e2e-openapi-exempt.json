@@ -4,6 +4,11 @@
       "route": "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
       "reason": "Success-regret rollback re-deploys the predecessor version's artifact to the live in-place sandbox (atomic rollback_flip + execute_rollback + progress poll). A faithful e2e needs a two-version SUCCESS chain (v1 release -> upgrade -> v2 release) then a real rollback re-deploy, which is heavy and flaky on the simulator; tracked as a follow-up under Dima 2026120400121211306. The route's read-only companion GET /can-rollback is covered by BACKEND-PUBLISH-003 (initial draft ineligible).",
       "expires_at": "2027-03-08"
+    },
+    {
+      "route": "POST /openapi/v1/bots/classifications/queries",
+      "reason": "Bounded batch read for collaboration member panels only: it resolves stage badges (draft/verify/online) for a page of member addresses via the same repository rules as the single GET /bots/{bot_id}/classification, without which the panel reader would need a MEMBER-level relationship it does not have. A faithful e2e requires a live collaboration group holding service Bots published across mixed stages (draft + verifying + online publications on the simulator device farm), which is heavy panel plumbing rather than route behavior; the batch semantics are covered by unit suites (tests/community/repository/bot/test_classification_stages.py, tests/community/adapters/http/openapi_v1/test_bot_classification.py, tests/community/endpoints/test_openapi_bot_classification.py) and the frontend fan-out/dedupe/stale-discard paths by jest (useParticipantClassifications, botClassificationService).",
+      "expires_at": "2027-03-22"
     }
   ]
 }
