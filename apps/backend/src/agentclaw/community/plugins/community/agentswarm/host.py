@@ -381,8 +381,10 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         by default: the subagent never addresses a conversation by name, which
         is what keeps a retried or respawned turn from inheriting an orphaned
         one. ``continue_session`` is the deliberate exception — an eval retry
-        re-prompting the same Bot, which must keep what the first leg
-        established.
+        re-prompting the same Bot about an answer it actually gave, which must
+        keep what the first leg established. A retry after an *empty* reply is
+        not that case and stays ``FRESH``: there is nothing in the conversation
+        worth keeping.
         """
         mode = (SessionMode.CONTINUE if continue_session
                 else SessionMode.FRESH)
