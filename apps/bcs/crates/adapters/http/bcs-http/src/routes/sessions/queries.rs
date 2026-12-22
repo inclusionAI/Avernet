@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use axum::{
     Json,
     extract::{Path, Query, State},
@@ -8,13 +10,14 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use bcs_domain::ActorKind;
+use bcs_service_api::Session;
+use bcs_service_api::types::bot_authority::BotRoleQuery;
 
 use crate::routes::group_messages::{GroupChatCaller, resolve_group_chat_caller};
 use crate::state::HttpAppState;
 
-use super::{
-    human_controls_bot_response, resolve_collector_bot, session_error_to_response, session_to_json,
-};
+use super::collections::can_act_as_participant;
+use super::{resolve_collector_bot, session_error_to_response, session_to_json};
 
 // ---------------------------------------------------------------
 // GET /groups/{id}/sessions
@@ -124,98 +127,13 @@ pub async fn list_sessions_for_group(
         .into_response();
     }
 
-    let sessions = match state
-        .services
-        .session_management
-        .list_by_group(
-            &group_id,
-            params.status,
-            params.offset,
-            params.limit,
-            params.q.as_deref(),
-            params.participant.as_deref(),
-        )
-        .await
-    {
-        Ok(v) => v,
-        Err(e) => return session_error_to_response(&e),
+    let caller = match resolve_group_chat_caller(&state, &headers, &uri).await {
+        Ok(caller) => caller,
+        Err(error) => return error.into_response(),
     };
-
-    // Resolve caller for visibility filtering. Temp participants (caller
-    // added only to a session, not to group.participants) can only see
-    // sessions they themselves are in. Formal group members see all.
-    //
-    // Bug fix #11: Human caller must be expanded to {actor_id, ...owned bots}
-    // so a Human who owns a driver-bot in the group is treated as formal
-    // (legacy server.rs:12767-12782).
-    let caller_actor = resolve_group_chat_caller(&state, &headers, &uri).await.ok();
-    let caller_ids: Vec<String> = match &caller_actor {
-        Some(GroupChatCaller::Bot { bot_uuid }) => vec![bot_uuid.clone()],
-        Some(GroupChatCaller::Human(h)) => {
-            // Human caller expands to {actor_id, controlled
-            // Bots} (bot-authority plan Task 6.5): the live
-            // authority hook decides per candidate Bot; the
-            // legacy `list_bots_by_creator` expansion is gone.
-            let mut controlled: Vec<String> = Vec::new();
-            let mut candidates: Vec<String> = Vec::new();
-            if let Some(g) = state.services.group.get(&group_id).await {
-                candidates.extend(
-                    g.participants
-                        .iter()
-                        .filter(|p| p.actor_kind == ActorKind::Bot)
-                        .map(|p| p.bot_uuid.clone()),
-                );
-            }
-            for session in &sessions {
-                candidates.extend(
-                    session
-                        .participants
-                        .iter()
-                        .filter(|p| p.actor_kind == ActorKind::Bot)
-                        .map(|p| p.bot_uuid.clone()),
-                );
-            }
-            candidates.sort();
-            candidates.dedup();
-            for bot_id in candidates {
-                match human_controls_bot_response(&state, &h.staff_no, &bot_id).await {
-                    Ok(true) => controlled.push(bot_id),
-                    Ok(false) => {}
-                    Err(response) => return response,
-                }
-            }
-            let mut ids = vec![h.actor_id.clone()];
-            ids.extend(controlled);
-            ids
-        }
-        None => Vec::new(),
-    };
-    let is_formal_member = if caller_ids.is_empty() {
-        false
-    } else if let Some(g) = state.services.group.get(&group_id).await {
-        caller_ids
-            .iter()
-            .any(|id| g.participants.iter().any(|p| p.bot_uuid == *id))
-    } else {
-        false
-    };
-
-    // When participant filter is already applied by the service layer,
-    // visibility is implicitly scoped. Otherwise, temp participants
-    // only see sessions they belong to.
-    let visible: Vec<_> = if is_formal_member || params.participant.is_some() {
-        sessions
-    } else if !caller_ids.is_empty() {
-        sessions
-            .into_iter()
-            .filter(|s| {
-                caller_ids
-                    .iter()
-                    .any(|id| s.participants.iter().any(|p| p.bot_uuid == *id))
-            })
-            .collect()
-    } else {
-        sessions
+    let visible = match list_visible_sessions(&state, &group_id, &params, &caller).await {
+        Ok(sessions) => sessions,
+        Err(response) => return response,
     };
 
     let items: Vec<Value> = visible.iter().map(session_to_json).collect();
@@ -264,6 +182,132 @@ pub async fn list_sessions_for_group(
         "group_id": group_id,
     }))
     .into_response()
+}
+
+async fn list_visible_sessions(
+    state: &HttpAppState,
+    group_id: &str,
+    params: &ListSessionsQuery,
+    caller: &GroupChatCaller,
+) -> Result<Vec<Session>, Response> {
+    // A cached group detail can outlive a membership change.
+    let group = state
+        .services
+        .group
+        .read_authorization_snapshot(group_id)
+        .await
+        .map_err(|_| authorization_unavailable())?
+        .filter(|g| g.live);
+    let members = group.as_ref().map(|g| g.participants.as_slice()).unwrap_or_default();
+
+    let actor_id = match caller {
+        GroupChatCaller::Bot { bot_uuid } => bot_uuid,
+        GroupChatCaller::Human(h) => &h.actor_id,
+    };
+    let group_bots: HashSet<_> = members
+        .iter()
+        .filter(|p| p.actor_kind == ActorKind::Bot)
+        .map(|p| p.actor_id.as_str())
+        .collect();
+    let is_formal_member = members.iter().any(|p| p.actor_id == *actor_id)
+        || !controlled_bots(state, caller, &group_bots).await?.is_empty();
+
+    // For non-members the group Bot checks above already ruled out control.
+    // Check any other requested actor with the same policy as collections.
+    if !is_formal_member
+        && let Some(id) = params.participant.as_deref()
+        && (group_bots.contains(id) || !can_act_as_participant(state, caller, id).await?)
+    {
+        return Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"error": "forbidden"})),
+        )
+            .into_response());
+    }
+    if group.is_none() {
+        return Ok(Vec::new());
+    }
+
+    let sessions = state
+        .services
+        .session_management
+        .list_by_group(
+            group_id,
+            params.status,
+            params.offset,
+            params.limit,
+            params.q.as_deref(),
+            params.participant.as_deref(),
+        )
+        .await
+        .map_err(|e| session_error_to_response(&e))?;
+
+    if is_formal_member {
+        return Ok(sessions);
+    }
+
+    // Recheck the session roster even when the store applied a participant filter.
+    let visible_ids = match (params.participant.as_ref(), caller) {
+        (Some(id), _) => HashSet::from([id.clone()]),
+        (None, GroupChatCaller::Bot { .. }) => HashSet::from([actor_id.clone()]),
+        (None, GroupChatCaller::Human(_)) => {
+            let session_bots = sessions
+                .iter()
+                .flat_map(|s| &s.participants)
+                .filter(|p| p.is_bot() && !group_bots.contains(p.bot_uuid.as_str()))
+                .map(|p| p.bot_uuid.as_str())
+                .collect();
+            let mut ids = controlled_bots(state, caller, &session_bots).await?;
+            ids.insert(actor_id.clone());
+            ids
+        }
+    };
+    Ok(sessions
+        .into_iter()
+        .filter(|s| s.participants.iter().any(|p| visible_ids.contains(&p.bot_uuid)))
+        .collect())
+}
+
+async fn controlled_bots(
+    state: &HttpAppState,
+    caller: &GroupChatCaller,
+    bots: &HashSet<&str>,
+) -> Result<HashSet<String>, Response> {
+    let GroupChatCaller::Human(human) = caller else {
+        return Ok(HashSet::new());
+    };
+    if bots.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let queries: Vec<_> = bots
+        .iter()
+        .map(|&id| BotRoleQuery {
+            user_id: human.staff_no.clone(),
+            bot_id: id.to_string(),
+        })
+        .collect();
+    let roles = state
+        .services
+        .bot_authority_hook
+        .roles_for(&queries)
+        .await
+        .map_err(|_| authorization_unavailable())?;
+    if roles.len() != queries.len() {
+        return Err(authorization_unavailable());
+    }
+    Ok(queries
+        .into_iter()
+        .zip(roles)
+        .filter_map(|(query, role)| role.map(|_| query.bot_id))
+        .collect())
+}
+
+fn authorization_unavailable() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        Json(serde_json::json!({"error": "session authorization unavailable"})),
+    )
+        .into_response()
 }
 
 // ---------------------------------------------------------------

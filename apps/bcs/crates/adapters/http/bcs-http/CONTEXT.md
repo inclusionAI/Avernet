@@ -128,6 +128,20 @@ participant field cannot leak into legacy JSON; list/detail keep their
 pre-avatar projections. V1 surfaces under `/openapi/v1/collaboration`
 are served by `bcs-api-http` and do carry `avatar_url`.
 
+## Legacy group session visibility
+
+[`GET /groups/{id}/sessions`](src/routes/sessions/queries.rs) requires a Bot
+or Human identity. The ordinary list rejects anonymous requests with 401
+before reading group or session data. Formal members, including Humans who
+control a group Bot, can list all sessions in the group. Other callers see
+only sessions they participate in directly or through a controlled Bot.
+For these callers, selecting another actor with `participant` requires
+control of that Bot. Unauthorized selections return 403.
+
+The [collection rules](src/routes/sessions/collections.rs) still apply to
+`collected=true` even for formal members. See the
+[session route tests](tests/cases/session_handler_edges/lifecycle.rs).
+
 ## Service Session policy retirement
 
 Service Sessions retain creation, authorization, completion, completion events,
