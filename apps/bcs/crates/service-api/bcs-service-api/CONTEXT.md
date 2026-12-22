@@ -708,10 +708,19 @@ update. A winner also reads the checkpoint once, then uses the existing fenced
 finish and release updates and the ordinary failure path. Disconnect with no
 associated work needs no database access.
 At most four confirmed attempts are reconciled concurrently per process.
-Each starts with a single guarded update. MySQL locks the Run first in the
-same transaction for all failure-action and Judge-input updates, adding one
-indexed read per update to share the completion and termination lock order.
-Only a winner loads Run, snapshot and Group and resumes ordinary progression.
+Each starts with one guarded update. A storage error on this update permits
+three retries after 100, 250 and 500 ms. The handler retains the same request,
+attempt and dispatch token, releases the worker while sleeping and rechecks
+the original leader epoch after each acquisition. It never resends the task.
+MySQL locks the Run first in the same transaction, adding one indexed read per
+update. Persistent errors therefore cost at most four guarded updates and four
+Run lock reads per confirmed attempt. SQLite needs only the updates.
+
+A zero-row update ends reconciliation. Only the winner loads Run, snapshot
+and Group and resumes progression. An already committed failure, including
+one whose receipt was lost, remains recoverable by the progression scanner.
+Exhaustion returns the storage error and leaves any still-running attempt on
+its original timeout path.
 Tests cover the inbound use case in `bcs-collaboration-runtime/tests/runtime_progression/disconnect.rs`
 and the Memory, SQLite and MySQL store CAS in
 `bcs-collaboration-store/tests/support/dispatch_contract.rs`.

@@ -56,6 +56,10 @@ pub(super) struct FaultyRuns {
     fail_retry: AtomicBool,
     fail_run_failure: AtomicBool,
     fail_failure_write: AtomicBool,
+    disconnect_failures: AtomicUsize,
+    lose_disconnect_receipt: AtomicBool,
+    disconnect_writes: StdMutex<Vec<FailStateMachineNodeAttempt>>,
+    disconnect_write_failed: Notify,
     fail_judge_claim: AtomicBool,
     fail_judge_finish: AtomicBool,
     fail_opening_save: AtomicBool,
@@ -87,6 +91,9 @@ impl FaultyRuns {
             fail_dispatch_save: AtomicBool::new(false), fail_dispatch_claim: AtomicBool::new(false),
             fail_send_marker: AtomicBool::new(false), pause_after_send_marker: AtomicBool::new(false), fail_dispatch_finish: AtomicBool::new(false), fail_finalize: AtomicBool::new(false),
             fail_retry: AtomicBool::new(false), fail_run_failure: AtomicBool::new(false), fail_failure_write: AtomicBool::new(false),
+            disconnect_failures: AtomicUsize::new(0), lose_disconnect_receipt: AtomicBool::new(false),
+            disconnect_writes: StdMutex::new(Vec::new()),
+            disconnect_write_failed: Notify::new(),
             fail_judge_claim: AtomicBool::new(false), fail_judge_finish: AtomicBool::new(false),
             fail_opening_save: AtomicBool::new(false), fail_opening_mark: AtomicBool::new(false),
             hide_opening: AtomicBool::new(false), pause_start: AtomicBool::new(false),
@@ -276,6 +283,17 @@ impl StateMachineRunRepoPort for FaultyRuns {
         self.inner.fail_node_attempt(run, node, attempt, error, at).await
     }
     async fn fail_node_attempt_with_action(&self, command: FailStateMachineNodeAttempt) -> ServiceResult<bool> {
+        if matches!(&command.guard, bcs_service_api::StateMachineFailureGuard::Disconnected { .. }) {
+            self.disconnect_writes.lock().unwrap().push(command.clone());
+            if self.disconnect_failures.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                self.disconnect_write_failed.notify_one();
+                return Err(injected());
+            }
+            if self.lose_disconnect_receipt.swap(false, Ordering::SeqCst) {
+                assert!(self.inner.fail_node_attempt_with_action(command).await?);
+                return Err(injected());
+            }
+        }
         if self.fail_failure_write.swap(false, Ordering::SeqCst) { return Err(injected()); }
         self.inner.fail_node_attempt_with_action(command).await
     }

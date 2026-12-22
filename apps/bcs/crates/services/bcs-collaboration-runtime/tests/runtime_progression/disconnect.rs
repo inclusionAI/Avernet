@@ -384,3 +384,6 @@ async fn demotion_during_callback_grace_prevents_a_late_failure_write() {
     terminal(&h, 0, &run, "finished").await.unwrap();
     assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
 }
+
+#[path = "disconnect_recovery.rs"]
+mod disconnect_recovery;

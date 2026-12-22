@@ -122,10 +122,7 @@ impl CollaborationRuntime {
                 // Failed, cancelled or unconfirmed IO keeps its original deadline.
                 return Ok(());
             }
-            let _permit = self.pinned_dispatches.workers.acquire().await.expect("disconnect workers");
-            // A demotion may occur during the grace, ACK wait or worker wait.
-            if leadership_lost() { return Ok(()); }
-            self.fail_disconnected_attempt(bot, &run, &node, request).await.inspect_err(|_| {
+            self.fail_disconnected_attempt(bot, &run, &node, request, leadership_lost).await.inspect_err(|_| {
                 warn!(run_id = %run, node_id = %node, "state_machine: disconnect reconciliation failed");
             })
         }).collect::<FuturesUnordered<_>>();
@@ -137,11 +134,11 @@ impl CollaborationRuntime {
     }
 
     async fn fail_disconnected_attempt(&self, bot: &str, run_id: &str, node_id: &str,
-        dispatch: Dispatch) -> Result<(), CollaborationRuntimeError> {
+        dispatch: Dispatch, leadership_lost: &(dyn Fn() -> bool + Sync)) -> Result<(), CollaborationRuntimeError> {
         let attempt = dispatch.attempt;
-        // Do not read then infer delivery from Running. The CAS itself checks
-        // the accepted dispatch, current assignee, request, lease and artifact.
-        if !self.runs.fail_node_attempt_with_action(FailStateMachineNodeAttempt {
+        // The socket has already been drained. Keep the exact accepted
+        // request and token until the guarded write has a definitive outcome.
+        let failure = FailStateMachineNodeAttempt {
             run_id: run_id.into(), node_id: node_id.into(), attempt,
             guard: StateMachineFailureGuard::Disconnected {
                 assignee_bot_id: bot.into(), delivery_request_id: dispatch.request_id.clone(),
@@ -149,7 +146,27 @@ impl CollaborationRuntime {
             },
             action: StateMachineFailureAction::FailRun,
             completed_at_ms: bcs_protocol::now_ms(), error: "Bot disconnected while awaiting output".into(),
-        }).await? { return Ok(()); }
+        };
+        let mut backoff_ms = [100, 250, 500].into_iter();
+        let _permit = loop {
+            let permit = self.pinned_dispatches.workers.acquire().await.expect("disconnect workers");
+            // Grace, ACK, backoff and worker waits may all span a demotion.
+            if leadership_lost() { return Ok(()); }
+            match self.runs.fail_node_attempt_with_action(failure.clone()).await {
+                Ok(true) => break permit,
+                // A callback, timeout or an earlier write with a lost receipt
+                // has won. Durable Failed nodes use normal progression recovery.
+                Ok(false) => return Ok(()),
+                Err(error @ ServiceError::InternalError(_)) => {
+                    let Some(delay) = backoff_ms.next() else { return Err(error.into()); };
+                    drop(permit);
+                    warn!(run_id, node_id, attempt, delay_ms = delay,
+                        "state_machine: retrying disconnected attempt write");
+                    tokio::time::sleep(Duration::from_millis(delay)).await;
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
         info!(run_id, node_id, attempt, bot_id = bot, delivery_request_id = %dispatch.request_id,
             "state_machine: disconnected Bot attempt failed");
         let run = self.runs.get_run(run_id).await?

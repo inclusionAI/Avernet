@@ -20,6 +20,7 @@ from contextlib import closing
 from websockets.sync.client import connect
 
 from run_result_story import IsolatedBcs
+from fixed_loop_story import bot_node
 from private_result_context import PrivateResultContext
 from reproduce import SKILL
 
@@ -476,6 +477,71 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
         original = self.uc("open-round")
         self.recover(original, "speak_1", self.node(original["run_id"], "speak_1"))
         self.assertEqual(self.uc("status")["phase"], "AWAIT_VOTE_START")
+
+    def test_ordinary_workflow_accepts_original_callback_after_disconnect_grace(self):
+        player = next(bot for bot in self.tokens if bot != self.manager)
+        definition = {
+            "name": "Review", "participants": {"worker": {"required": True}},
+            "runtime": {"kind": "state_machine", "state_machine": {
+                "defaults": {"max_attempts": 2, "node_timeout_ms": 60000},
+                "nodes": {"review": {**bot_node("Review"), "final_output": True}},
+            }},
+        }
+        response = self.story.post(f"/sessions/{self.sid}/state-machine-runs", {
+            "definition_yaml": json.dumps(definition), "input": {"question": "Review this release"},
+            "participant_bindings": {"worker": {"source": "manual", "bot_ids": [player]}},
+        }, headers={"Authorization": "Bearer " + self.tokens[self.manager]})
+        run = response["run"]["run_id"]
+        frame = self.node(run, "review")
+        self.sockets[player].close()
+        self.assertEqual(self.connect_bot(self.tokens[player]), player)
+        # An ordinary workflow keeps its original callback beyond the
+        # two-second grace used for opted-in requests.
+        time.sleep(2.5)
+        self.reply(frame, "original review")
+        self.story.wait("original callback accepted", lambda: self.status(run), lambda status: status == "completed")
+        self.assertEqual(self.db.execute(
+            "SELECT attempt,delivery_request_id FROM bcs_state_machine_node_runs "
+            "WHERE run_id=? AND node_id='review'", (run,)).fetchone(), (0, frame["id"]))
+        self.assertFalse(self.db.execute("SELECT 1 FROM bcs_messages WHERE message_type='run_result'").fetchall())
+
+    def test_disconnect_retries_transient_node_failure_write(self):
+        original = self.uc("open-round")
+        run, node = original["run_id"], "speak_1"
+        frame = self.node(run, node)
+        player = frame["params"]["session_context"]["recipient"]
+        self.assertNotEqual(player, self.manager)
+        self.assertEqual(self.db.execute(
+            "SELECT json_extract(snapshot_json, '$.runtime.state_machine.extensions.bcs_ws_worker_wait_ms') "
+            "FROM bcs_state_machine_definition_snapshots WHERE run_id=?", (run,)).fetchone(), (15000,))
+        # SQLite executes this Node CAS as a single autocommit statement.
+        # RAISE(FAIL) keeps the marker inserted by the BEFORE trigger but
+        # prevents the Node update. The next attempt can proceed immediately.
+        with closing(sqlite3.connect(self.work / "bcs.db")) as db:
+            db.execute("CREATE TABLE disconnect_fault (request_id TEXT PRIMARY KEY)")
+            db.execute("""
+                CREATE TRIGGER fail_first_disconnect BEFORE UPDATE OF status ON bcs_state_machine_node_runs
+                WHEN OLD.node_id = 'speak_1' AND OLD.attempt = 0 AND OLD.status = 'running'
+                  AND OLD.runtime_phase = 'waiting_provider' AND OLD.artifact_text IS NULL
+                  AND NEW.status = 'failed' AND NEW.failure_action = 'fail_run'
+                  AND NOT EXISTS (SELECT 1 FROM disconnect_fault)
+                BEGIN
+                    INSERT INTO disconnect_fault VALUES (OLD.delivery_request_id);
+                    SELECT RAISE(FAIL, 'injected transient disconnect write failure');
+                END
+            """)
+            try:
+                started = time.monotonic()
+                self.sockets[player].socket.shutdown(socket.SHUT_RDWR)
+                self.story.wait("injected disconnect CAS failure", lambda: self.db.execute(
+                    "SELECT request_id FROM disconnect_fault").fetchall(), lambda rows: rows == [(frame["id"],)])
+            finally:
+                db.execute("DROP TRIGGER fail_first_disconnect")
+                db.execute("DROP TABLE disconnect_fault")
+        self.recover_disconnected(original, node, player, started, frame)
+        self.assertEqual(self.db.execute(
+            "SELECT target_bot_id,status,attempt_no FROM bcs_message_deliveries WHERE source_message_id=?",
+            (f"run-result:{run}",)).fetchall(), [(self.manager, "completed", 1)])
 
     def test_third_failure_stops_manual_and_automatic_retries(self):
         current = self.uc("open-round")
