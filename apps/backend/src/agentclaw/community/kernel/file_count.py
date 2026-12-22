@@ -20,6 +20,9 @@ class FileCountPolicy:
 
     paths: tuple[str, ...]
     ignore_revision: int
+    engine: str = ""
+    excludes: tuple[str, ...] = ()
+    include_runtime_artifacts: bool = False
 
     def metadata(self) -> dict:
         return {"count_mode": "effective", "rule_source": "build_ignore",

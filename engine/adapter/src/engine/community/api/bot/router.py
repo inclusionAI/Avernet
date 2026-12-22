@@ -12,7 +12,7 @@ from fastapi_injector import Injected
 from engine.community.api.bot.schemas import BotConfigRequest
 from engine.community.api.response import ApiResponse
 from engine.community.shared.credentials import get_credentials_service
-from engine.community.core.publish_ignore.models import ExpectedTarget, PublishIgnoreQuery, PublishIgnoreRequest, PublishIgnoreError
+from engine.community.core.publish_ignore.models import DraftPathsQuery, ExpectedTarget, PublishSymlinkQuery, PublishIgnoreQuery, PublishIgnoreRequest, PublishIgnoreError
 from engine.community.core.publish_ignore.protocol import PublishIgnoreService
 
 router = APIRouter(prefix="/api/bot", tags=["bot"])
@@ -130,3 +130,37 @@ async def update_bot_config(request: BotConfigRequest) -> ApiResponse:
         },
         message="更新成功"
     )
+
+
+@router.post("/publish-symlinks")
+async def query_publish_symlinks(
+    request: PublishSymlinkQuery,
+    service: PublishIgnoreService = Injected(PublishIgnoreService),
+) -> ApiResponse:
+    try:
+        result = await asyncio.to_thread(service.symlinks, request)
+    except PublishIgnoreError as exc:
+        log.warning("publish_symlinks.rejected request_id=%s code=%s", request.request_id, exc.code)
+        raise HTTPException(status_code=exc.status, detail=exc.code) from exc
+    except Exception as exc:
+        log.error("publish_symlinks.failed request_id=%s type=%s", request.request_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="SCAN_FAILED") from exc
+    log.info("publish_symlinks.checked request_id=%s count=%d", request.request_id, len(result["conflicts"]))
+    return ApiResponse(success=True, data=result)
+
+
+@router.post("/publish-draft-paths")
+async def query_draft_paths(
+    request: DraftPathsQuery,
+    service: PublishIgnoreService = Injected(PublishIgnoreService),
+) -> ApiResponse:
+    try:
+        result = await asyncio.to_thread(service.draft_paths, request)
+    except PublishIgnoreError as exc:
+        log.warning("publish_draft.rejected request_id=%s code=%s", request.request_id, exc.code)
+        raise HTTPException(status_code=exc.status, detail=exc.code) from None
+    except Exception as exc:
+        log.error("publish_draft.failed request_id=%s type=%s", request.request_id, type(exc).__name__)
+        raise HTTPException(status_code=500, detail="SCAN_FAILED") from None
+    log.info("publish_draft.scanned request_id=%s count=%d", request.request_id, len(result["paths"]))
+    return ApiResponse(success=True, data=result)
