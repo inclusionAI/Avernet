@@ -281,11 +281,7 @@ impl A2aTaskDriver {
         if let Some(context) = &record.context_id { message["contextId"] = json!(context); }
         let mut configuration=json!({"acceptedOutputModes":["text/plain"]});
         if record.interface.update_mode==bcs_service_api::types::a2a::A2aUpdateMode::Poll { configuration["returnImmediately"]=json!(true); }
-        let mut payload = json!({"message":message,"configuration":configuration});
-        if record.context_mode == bcs_service_api::types::a2a::ChatGatewayContextMode::CallerProvided {
-            payload["metadata"] = json!({"contextMode":"caller_provided"});
-        }
-        let request = serde_json::from_value(payload)?;
+        let request = serde_json::from_value(json!({"message":message,"configuration":configuration}))?;
         let attempts = if record.extensions.iter().any(|uri|uri == DEDUP_EXTENSION) { 2 } else { 1 };
         let mut received = None;
         for attempt in 0..attempts {

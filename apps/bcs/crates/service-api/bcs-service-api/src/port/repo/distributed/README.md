@@ -25,15 +25,16 @@ to resolve the logical agent's current route and credentials. Gateway calls
 and to freeze the initial session proposal. Worker loads the immutable mode
 configuration and executes admitted inputs.
 
-Hosts accepting `params.metadata.contextMode = "caller_provided"` first authorize
+Hosts accepting caller-provided `message.contextId` values first authorize
 the target and resolve `(SessionTarget, external_context_id)` through the
 [external session directory](../../external_session.rs). On a miss, the
 [router](../../../../../../application/bcs-app-dist-gateway/src/external.rs)
 generates a separate SID for the selected Home Cell. Concurrent claimants use
 the winning reservation, including its original creation time and deadline.
 Task admission can complete a previously interrupted reservation. Calls with a
-task ID use the frozen target and context directly. Every new caller-provided
-task needs its mode marker, even if the external ID resembles a routing SID.
+task ID use the frozen target and context directly. For each new task in
+the same session the caller supplies the same external ID. Hosts that
+distinguish external IDs by format reserve the internal routing SID format.
 
 `SessionSpec.expires_at_ms` is required. Zero keeps the session permanently.
 Positive values bound all session-local guarantees, including recovery and

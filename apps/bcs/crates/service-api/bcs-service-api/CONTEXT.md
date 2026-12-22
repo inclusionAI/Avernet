@@ -5,11 +5,11 @@
 `ChatGatewayConfig` adds `context_mode` (`downstream_assigned` by default, or
 `caller_provided`) and `is_configured()`. `A2aRunRecord` carries the resolved
 `context_mode` and whether `bcs_chat_dist_sessions` already holds a bound
-session. When `caller_provided` is selected, fresh sessions send the local BCS
-`session_id` as `message.contextId` together with top-level
-`metadata.contextMode = "caller_provided"` on every new task, while existing
-sessions whose stored `dist_session_id` differs from `session_id` retain their
-established `downstream_assigned` context.
+session. When `caller_provided` is selected, fresh sessions use the local BCS
+`session_id` as `message.contextId` on every new task. The mode stays local
+and the [delivery driver](../../application/bcs-app-a2a-delivery/CONTEXT.md)
+omits `metadata.contextMode`. Sessions whose stored `dist_session_id` differs
+from `session_id` retain their established `downstream_assigned` context.
 
 ## Version 15.0.0 — distributed A2A session identities
 
