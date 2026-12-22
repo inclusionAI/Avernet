@@ -136,6 +136,31 @@ class SwarmRunHandler:
         self._destroy_run_bot_personas(run_id, tenant)
         return True
 
+    def reconcile_live_run_cleanup(self, run_id: RunId, tenant: TenantId) -> bool:
+        """Destroy spent personas of a still-RUNNING run.
+
+        The complement of ``ensure_run_cleanup``: there the run is over and
+        every persona goes; here the run is live, so only attempts that
+        already recorded an outcome are destroyed and in-flight or parked
+        ones are left to their slice (``destroy_settled_run_bots`` owns that
+        filter). Safe from any pod, any number of times — the destroy path
+        converges per ledger row. Returns True when it ran the sweep, False
+        for a run that is gone or already terminal (the terminal pass owns
+        that run).
+        """
+        run = self._run_repo.get(run_id, tenant)
+        if run is None or run.status is not RunStatus.RUNNING:
+            return False
+        try:
+            self._runtime.dispose_settled_run_agents_bots(run)
+        except Exception:
+            logger.exception(
+                "[agentswarm][swarm] in-run spent-persona cleanup failed "
+                "for run=%s", run_id,
+            )
+            return False
+        return True
+
     def force_stuck(self, run_id: RunId, tenant: TenantId, claim_epoch: int,
                     error: str, worker_id: str | None = None) -> bool:
         """D40 reclaim circuit breaker: transition a poison run to terminal STUCK.

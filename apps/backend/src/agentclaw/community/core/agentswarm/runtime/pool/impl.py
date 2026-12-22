@@ -8,7 +8,7 @@ from typing import Any
 
 from agentclaw.community.core.agentswarm.domain.models import (
     AgentId, AgentStatus, BotState, IdempotencyKey,
-    NonRetryableProvisioningError, Run,
+    NonRetryableProvisioningError, PARKED_ATTEMPT_RESULT_STATUS, Run,
     SubagentResult, TaskEnvelope, TenantId, AgentSpec, AgentKind,
 )
 from dataclasses import dataclass
@@ -72,8 +72,10 @@ _BREAKER_WAIT_MAX_SECONDS = 900.0
 # Ledger spelling for the parked wait-state transition: one
 # diagnostic write on entry to the gate (the same attempt row a later
 # COMPLETED/FAILED result overwrites via journal_attempt_result) — never
-# a FAILED/TIMEOUT entry, never per-recheck spam.
-_PARK_LEDGER_STATUS = "PARKED_AWAITING_AUTHORIZATION"
+# a FAILED/TIMEOUT entry, never per-recheck spam. The spelling itself is
+# domain vocabulary: the in-run destroy pass must recognise it as "not
+# settled" without importing a repository, so both sides read one constant.
+_PARK_LEDGER_STATUS = PARKED_ATTEMPT_RESULT_STATUS
 
 
 @dataclass
@@ -290,6 +292,20 @@ class SubagentRuntime:
         if disposer is None:
             return []
         return disposer(run, agents)
+
+    def dispose_settled_run_agents_bots(self, run: Run) -> list[str]:
+        """In-run counterpart of ``dispose_run_agents_bots``: spent personas only.
+
+        The run is still RUNNING and its other agents are still working, so
+        this passes no agent rows and the factory destroys nothing but the
+        attempts that already recorded an outcome — the belt that reclaims
+        a persona whose in-process teardown lost. Optional method on the
+        factory seam, so a test double without it is a no-op.
+        """
+        disposer = getattr(self._factory, "destroy_settled_run_bots", None)
+        if disposer is None:
+            return []
+        return disposer(run)
 
     async def _worker_loop(self) -> None:
         while not self._slice_lost.is_set():
