@@ -61,6 +61,10 @@ from agentclaw.community.core.resources.service import (
     DirectoryTooLargeError,
     ResourceNotFoundError,
 )
+from agentclaw.community.core.resources.search_policy import (
+    SEARCH_MAX_ENTRIES,
+    search_should_descend,
+)
 from agentclaw.community.core.resources.services.file_service import (
     FileNode,
     admission_refusal,
@@ -100,8 +104,6 @@ _HIDDEN_DIRNAMES = PROTECTED_ROOT_DIRS
 # the sibling ``*.py`` sources the archive already carries, so skipping the
 # directory loses no user content.
 PYCACHE_DIRNAME = "__pycache__"
-
-
 def is_readonly(path: str) -> bool:
     """Whether a file/dir is read-only (cannot delete): dotfiles, or an OpenClaw
     identity ``.md`` file in the workspace root."""
@@ -492,6 +494,7 @@ class ResourceFileService(ResourceFilePort):
         queue = [path]
         visited: set[str] = set()
         matches: list[dict[str, Any]] = []
+        scanned_entries = 0
         while queue:
             current = queue.pop(0)
             if current in visited:
@@ -500,26 +503,28 @@ class ResourceFileService(ResourceFilePort):
             entries = await device_fs.list_dir(self._logical(current)) or []
             for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
                 rel = self._rel_path(current, entry)
-                if not rel:
-                    continue
-                if bool(entry.get("is_dir", False)):
-                    queue.append(rel)
-                    continue
                 name = str(entry.get("name", ""))
-                if needle not in name.casefold():
+                if not rel or not name or name.startswith("."):
                     continue
-                if len(matches) >= limit:
+                scanned_entries += 1
+                if bool(entry.get("is_dir", False)):
+                    if search_should_descend(rel):
+                        queue.append(rel)
+                elif needle in name.casefold():
+                    if len(matches) >= limit:
+                        return matches, True
+                    matches.append({
+                        "name": name,
+                        "path": rel,
+                        "absolute_path": entry.get("absolute_path") or entry.get("path") or self._logical(rel),
+                        "is_dir": False,
+                        "readonly": is_readonly(rel),
+                        "size": entry.get("size"),
+                        "size_human": entry.get("size_human"),
+                        "modified_at": entry.get("modified_at"),
+                    })
+                if scanned_entries >= SEARCH_MAX_ENTRIES:
                     return matches, True
-                matches.append({
-                    "name": name,
-                    "path": rel,
-                    "absolute_path": entry.get("absolute_path") or entry.get("path") or self._logical(rel),
-                    "is_dir": False,
-                    "readonly": is_readonly(rel),
-                    "size": entry.get("size"),
-                    "size_human": entry.get("size_human"),
-                    "modified_at": entry.get("modified_at"),
-                })
         return matches, False
 
     async def read_file(
