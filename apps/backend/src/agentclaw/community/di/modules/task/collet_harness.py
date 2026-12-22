@@ -34,9 +34,25 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
 from agentclaw.community.core.task.context_collab.l6_products.product_profile_service.ports import (
     ProductInteractionActivity,
 )
+from agentclaw.community.core.task.task_discovery.frontend_url import ConfigFrontendUrlProvider
+from agentclaw.community.core.task.task_center.collab_sync import CollaborationSync
+from agentclaw.community.core.task.task_center.task_service import TaskService
+from agentclaw.community.core.task.task_runner.client.ports import OpenApiBotPort
+from agentclaw.community.core.task.context_collab.l6_products.collaboration_runtime.service import DslProductRuntime
 
 
 class ColletHarnessModule(Module):
+    @singleton
+    @provider
+    def task_projection(
+        self, runtime: DslProductRuntime, tasks: TaskService,
+        products: ProductProfileServiceProtocol, bot: OpenApiBotPort,
+        frontend: ConfigFrontendUrlProvider,
+    ) -> CollaborationSync:
+        return CollaborationSync(
+            runtime.storage, tasks, products, bot, frontend, runtime.artifact_reader
+        )
+
     @singleton
     @provider
     def activity(

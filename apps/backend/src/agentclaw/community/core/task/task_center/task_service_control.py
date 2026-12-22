@@ -5,6 +5,8 @@ unchanged. Control actions do not own intake, execution, or delivery recovery.
 """
 from __future__ import annotations
 
+import asyncio
+
 from agentclaw.community.core.task.domain.errors import TaskStateError
 from agentclaw.community.core.task.domain.models import (
     AcceptanceResult,
@@ -35,6 +37,12 @@ class TaskServiceControlMixin:
         revive a stopped baton.
         """
         graph = self._graph.query_task_dashboard(task_id)
+        from ..task_context.collab_projection import owns
+        if owns(graph):
+            from .collab_entry import _control
+            if not _control.get() or not self._collaboration_sync:
+                raise TaskStateError("collaboration stop requires trusted Entry context")
+            return await self._collaboration_sync.stop(_control.get(), task_id, reason, operator)
         if graph.status is Status.CANCELLED:
             return TaskStopResult(
                 task_id=task_id,
@@ -147,4 +155,9 @@ class TaskServiceControlMixin:
             failure_reason=failure_reason,
             extend_props_patch=extend_props_patch,
         )
+        from .collab_entry import _control
+        if _control.get() is not None:
+            if not self._collaboration_sync:
+                raise TaskStateError("collaboration projection unavailable")
+            return await asyncio.to_thread(self._collaboration_sync.decide, _control.get(), patch)
         return await self._centralized_adapter.on_report(patch)
