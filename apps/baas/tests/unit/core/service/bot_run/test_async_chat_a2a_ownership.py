@@ -8,7 +8,6 @@ import pytest
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.service.bot_run._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
     NotConnectedError,
 )
 from tests.utils.chat_transport import make_chat_client
@@ -162,8 +161,10 @@ class TestAttachFallbackRunOwnershipLifecycle:
             }
         )
 
-        with pytest.raises(BotSessionError):
-            await task
+        result = await task
+        assert result.failure is not None
+        assert result.failure.category == "error"
+        assert "engine boom" in result.failure.message
         assert "sk-att" not in acc._chat_transport.routed_sessions, (
             "error 终态后标记泄漏"
         )
@@ -423,8 +424,9 @@ class TestAttachFallbackRunOwnershipLifecycle:
             lambda: len(acc._chat_transport.fallback_client.chat_send_calls) == 2
         )
         acc._chat_transport.fallback_client._event_handlers["chat"](final_frame)
-        content, _payloads = await task
-        assert content == "done"
+        result = await task
+        assert result.ok
+        assert result.content == "done"
         assert "sk-att" not in acc._chat_transport.routed_sessions, (
             "装饰 key 的等待中终态未释放归属"
         )

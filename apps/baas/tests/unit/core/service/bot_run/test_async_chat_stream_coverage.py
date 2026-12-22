@@ -57,7 +57,8 @@ class TestOnDisconnect:
         chunk = state.stream_queue.get_nowait()
         assert chunk.type == "error"
         assert chunk.content == f"connection lost ({detail})"
-        assert state.error_message == f"connection lost ({detail})"
+        assert state.terminal_failure is not None
+        assert state.terminal_failure.message == f"connection lost ({detail})"
 
     def test_on_disconnect_restores_session_trace_context(self, mock_bot_ws):
         from unittest.mock import patch
@@ -409,8 +410,9 @@ class TestSendMessageAdditional:
 
         mock_bot_ws_instance.chat_send.side_effect = fire_complete
 
-        content, _ = await client.send_message("hi", session_key="sk1")
-        assert content == ""
+        result = await client.send_message("hi", session_key="sk1")
+        assert result.ok
+        assert result.content == ""
 
 
 class TestReconnectLoop:

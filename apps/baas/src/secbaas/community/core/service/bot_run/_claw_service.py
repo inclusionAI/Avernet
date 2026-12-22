@@ -34,6 +34,7 @@ from secbaas.community.logger import get_logger
 from secbaas.community.spi.bot.engine_adapter import extract_session_key_from_planned_id
 from secbaas.community.spi.secret import SecretStorePlugin
 
+from . import _chat_errors as chat_errors
 from ._async_chat_client import ConcurrentSessionError
 from ._async_chat_client_pool import AsyncChatClientPool
 from ._async_session_client import AsyncSessionClient
@@ -246,7 +247,7 @@ class ClawBotService(BotService):
         try:
             auth_token = context.build_auth_token() if context else None
             app_id = context.app_id if context else None
-            content, _agent_events = await client.send_message(
+            result = await client.send_message(
                 message=message,
                 session_key=session_id,
                 wait_result=wait_result,
@@ -256,15 +257,13 @@ class ClawBotService(BotService):
                 chat_metadata=chat_metadata,
                 attachments=attachments,
             )
-            return BotResponse(content=content)
-        except TimeoutError:
+            return chat_errors.unwrap_chat_result(result, session_id=session_id)
+        except (BotServiceError, TimeoutError):
             raise
-        except ConcurrentSessionError as e:
-            raise BotServiceError(
-                f"Concurrent request on session {session_id}: {e}"
-            ) from e
         except Exception as e:
-            raise BotServiceError(f"Failed to send message: {e}") from e
+            raise chat_errors.translate_claw_send_error(
+                e, session_id, ConcurrentSessionError
+            ) from e
 
     async def send_message_stream(
         self,
@@ -387,7 +386,7 @@ class ClawBotService(BotService):
         except BotServiceError:
             raise
         except Exception as e:
-            raise BotServiceError(f"Failed to inject message: {e}") from e
+            raise chat_errors.translate_inject_error(e) from e
 
     async def get_messages(
         self,

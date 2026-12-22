@@ -59,7 +59,7 @@ class AsyncChatClientPool:
         )
         client = await pool.get(sandbox_id, uri, headers)
         # 直接使用 client，无需 release
-        content, events = await client.send_message(...)
+        result = await client.send_message(...)
 
         # 程序退出时
         await pool.close_all()

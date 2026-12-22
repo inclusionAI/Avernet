@@ -5,14 +5,19 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from secbaas.community.api.bot_runtime import BotChatExecutionError
 from secbaas.community.api.sse import StreamChunk
 from secbaas.community.core.service.bot_run._abort_service import (
     DefaultBotRunAbortService,
 )
-from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
+from secbaas.community.core.service.bot_run._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+    ChatFailure,
+)
 from secbaas.community.core.service.bot_run._run_outcome import (
     StreamRunOutcomeTracker,
     record_run_failure,
+    resolve_terminal_failure,
 )
 from secbaas.community.core.service.bot_run._task_message_dispatcher import (
     TaskMessageDispatcher,
@@ -142,7 +147,13 @@ async def test_exact_abort_propagates_persistence_failure(repo, queue):
 def test_engine_abort_outcome_is_not_completion():
     repository = MagicMock()
     record_run_failure(
-        repository, "run", BotSessionError("cancelled", ws_error_code="BOT_RUN_ABORTED")
+        repository,
+        "run",
+        BotChatExecutionError(
+            "cancelled",
+            chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+            aborted=True,
+        ),
     )
     repository.update_aborted.assert_called_once_with("run", "cancelled")
     tracker = StreamRunOutcomeTracker()
@@ -224,7 +235,7 @@ async def test_pending_local_abort_never_calls_engine(repo, queue):
     notifier.assert_not_awaited()
 
 
-async def test_aborted_stream_stops_and_nonstream_raises():
+async def test_aborted_stream_stops_and_nonstream_returns_failure():
     from secbaas.community.core.service.bot_run._async_chat_client import (
         AsyncChatClient,
     )
@@ -232,9 +243,15 @@ async def test_aborted_stream_stops_and_nonstream_raises():
 
     state = SessionState()
     state.state = "aborted"
-    with pytest.raises(BotSessionError) as error:
-        AsyncChatClient._raise_terminal_error(state, "session")
-    assert error.value.ws_error_code == "BOT_RUN_ABORTED"
+    state.terminal_failure = ChatFailure(
+        category="aborted",
+        message="aborted",
+        error_code=BOT_RUN_ABORTED_ERROR_CODE,
+    )
+    failure = resolve_terminal_failure(state, "session")
+    assert failure is not None
+    assert failure.category == "aborted"
+    assert failure.error_code == BOT_RUN_ABORTED_ERROR_CODE
     chunks = asyncio.Queue()
     chunks.put_nowait(StreamChunk(type="aborted", content="stopped"))
     chunks.put_nowait(StreamChunk(type="final", content="late"))

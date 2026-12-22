@@ -138,8 +138,8 @@ class TestSessionKeyQueueing:
         r1 = await t1
         r2 = await t2
 
-        assert r1[0] == "first response"
-        assert r2[0] == "second response"
+        assert r1.ok and r1.content == "first response"
+        assert r2.ok and r2.content == "second response"
         # 确保顺序正确：第一个完成后第二个才开始
         assert order.index("first_start") < order.index("first_end")
         # second_start 应在 first_end 之后

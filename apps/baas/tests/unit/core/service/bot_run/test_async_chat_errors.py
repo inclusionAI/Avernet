@@ -232,17 +232,15 @@ class TestChatRequestErrorStream:
         assert "sk-err" not in client._active_sessions
 
 
-class TestBotSessionError:
-    """Tests for BotSessionError: send_message raises it when state='error'."""
+class TestChatResultFailure:
+    """Tests for ChatResult.failure: send_message returns failure when state='error'."""
 
     @pytest.mark.asyncio
-    async def test_send_message_raises_bot_session_error_on_error_state(
+    async def test_send_message_returns_failure_on_error_state(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """send_message raises BotSessionError when session ends with state=error."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            BotSessionError,
-        )
+        """send_message returns ChatResult(failure=...) when session ends with state=error."""
+        from secbaas.community.core.service.bot_run._chat_failure import ChatFailure
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
@@ -257,24 +255,25 @@ class TestBotSessionError:
             state = client._sessions.get(sk)
             if state:
                 state.state = "error"
-                state.content = "CONNECTION_ERROR"
+                state.terminal_failure = ChatFailure(
+                    category="error", message="CONNECTION_ERROR", source="chat"
+                )
                 state.chat_complete.set()
             return {"ok": True}
 
         mock_bot_ws_instance.chat_send.side_effect = fire_error_chat_complete
 
-        with pytest.raises(BotSessionError, match="session ended with error state"):
-            await client.send_message("Hi", session_key="sk-err")
+        result = await client.send_message("Hi", session_key="sk-err")
+        assert not result.ok
+        assert result.failure is not None
+        assert result.failure.category == "error"
+        assert "CONNECTION_ERROR" in result.failure.message
 
     @pytest.mark.asyncio
     async def test_send_message_error_detail_propagates_from_engine(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """引擎 chat error 事件的 errorCode/errorMessage 透传进 BotSessionError。"""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            BotSessionError,
-        )
-
+        """引擎 chat error 事件的 errorCode/errorMessage 透传进 ChatResult.failure。"""
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
@@ -302,11 +301,10 @@ class TestBotSessionError:
 
         mock_bot_ws_instance.chat_send.side_effect = fire_engine_error_event
 
-        with pytest.raises(BotSessionError) as exc_info:
-            await client.send_message("Hi", session_key="sk-err")
-
-        assert "SESSION_CWD_CONFLICT" in str(exc_info.value)
-        assert "isolated session cwd" in str(exc_info.value)
+        result = await client.send_message("Hi", session_key="sk-err")
+        assert result.failure is not None
+        assert "SESSION_CWD_CONFLICT" in result.failure.message
+        assert "isolated session cwd" in result.failure.message
 
     @pytest.mark.asyncio
     async def test_send_message_returns_normally_on_final_state(
@@ -333,18 +331,15 @@ class TestBotSessionError:
 
         mock_bot_ws_instance.chat_send.side_effect = fire_final_chat_complete
 
-        content, _ = await client.send_message("Hi", session_key="sk-ok")
-        assert content == "normal response"
+        result = await client.send_message("Hi", session_key="sk-ok")
+        assert result.ok
+        assert result.content == "normal response"
 
     @pytest.mark.asyncio
-    async def test_send_message_bot_session_error_on_agent_error_event(
+    async def test_send_message_returns_failure_on_agent_error_event(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """send_message raises BotSessionError when agent event sets state=error."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            BotSessionError,
-        )
-
+        """send_message returns ChatResult(failure=...) when agent event sets state=error."""
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
@@ -355,7 +350,6 @@ class TestBotSessionError:
 
         async def simulate_agent_error(*args, **kwargs):
             sk = kwargs["session_key"]
-            # Simulate agent event with state=error (as per the bug report)
             client._on_agent(
                 {
                     "sessionKey": sk,
@@ -367,8 +361,11 @@ class TestBotSessionError:
 
         mock_bot_ws_instance.chat_send.side_effect = simulate_agent_error
 
-        with pytest.raises(BotSessionError, match="session ended with error state"):
-            await client.send_message("Hi", session_key="sk-agent-err")
+        result = await client.send_message("Hi", session_key="sk-agent-err")
+        assert result.failure is not None
+        assert result.failure.category == "error"
+        assert result.failure.source == "agent"
+        assert "CONNECTION_ERROR" in result.failure.message
 
     async def test_send_message_stream_emits_error_on_chat_request_error(
         self, mock_bot_ws, mock_bot_ws_instance

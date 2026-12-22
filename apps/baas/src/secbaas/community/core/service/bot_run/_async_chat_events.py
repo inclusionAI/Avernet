@@ -17,11 +17,12 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ..bot_interaction import BotInteractionService
 from ._async_chat_client_transport import ChatTransport
+from ._chat_failure import ChatFailure
 from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
 )
-from ._run_outcome import apply_terminal_event
+from ._run_outcome import apply_terminal_failure
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import (
@@ -148,13 +149,19 @@ class AsyncChatEvents:
         *,
         pending: bool = False,
     ) -> None:
-        self._handle_terminal_error(
+        raw_code = frame.get("errorCode", "") if source != "error" else ""
+        failure = ChatFailure.from_error(
+            frame.get("errorMessage", ""),
+            source=source,
+            raw_error_code=raw_code if isinstance(raw_code, str) else "",
+            error_code=None if pending else event_error_code(frame),
+        )
+        apply_terminal_failure(
             state,
             frame.get("sessionKey", ""),
-            frame.get("errorMessage", ""),
-            source,
-            error_code=frame.get("errorCode", "") if source != "error" else "",
-            ws_error_code=None if pending else event_error_code(frame),
+            failure,
+            AsyncChatEvents._emit_stream_chunk,
+            tracer=get_tracer_plugin(),
             pending_frame=frame if pending else None,
         )
 
@@ -201,42 +208,28 @@ class AsyncChatEvents:
         error_msg: str,
         source: str,
         error_code: str = "",
-        ws_error_code: str | None = None,
-        pending_frame: WsFrame | None = None,
     ) -> None:
-        apply_terminal_event(
+        failure = ChatFailure.from_error(
+            error_msg, source=source, raw_error_code=error_code
+        )
+        apply_terminal_failure(
             state,
             session_key,
-            error_msg,
-            source,
+            failure,
             AsyncChatEvents._emit_stream_chunk,
             tracer=get_tracer_plugin(),
-            terminal_state="error",
-            error_code=error_code,
-            ws_error_code=ws_error_code,
-            pending_frame=pending_frame,
         )
 
     @staticmethod
     def _handle_terminal_rate_limit(
         state: SessionState, session_key: str, payload: dict[str, Any]
     ) -> None:
-        reason = payload.get("stopReason") or "rate_limit"
-        err_code = payload.get("errorCode")
-        code = (
-            err_code.strip() if isinstance(err_code, str) and err_code.strip() else None
-        )
-        meta = {"stopReason": reason, **({"error_code": code} if code else {})}
-        apply_terminal_event(
+        apply_terminal_failure(
             state,
             session_key,
-            payload.get("errorMessage", ""),
-            "chat",
+            ChatFailure.from_rate_limit_payload(payload),
             AsyncChatEvents._emit_stream_chunk,
             tracer=get_tracer_plugin(),
-            terminal_state="rate_limit",
-            ws_error_code=code,
-            metadata=meta,
         )
 
     @_with_session_trace("_on_chat")
@@ -303,14 +296,12 @@ class AsyncChatEvents:
                         f"[chat] final: sessionKey={session_key}, state={chat_state}"
                     )
         elif chat_state == "aborted":
-            apply_terminal_event(
+            apply_terminal_failure(
                 state,
                 session_key,
-                payload.get("errorMessage", "aborted"),
-                "chat",
+                ChatFailure.from_aborted_payload(payload),
                 self._emit_stream_chunk,
                 tracer=get_tracer_plugin(),
-                terminal_state="aborted",
             )
         elif chat_state == "rate_limit":
             self._handle_terminal_rate_limit(state, session_key, payload)

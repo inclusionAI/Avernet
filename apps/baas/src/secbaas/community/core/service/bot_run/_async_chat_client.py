@@ -31,18 +31,17 @@ from ._async_chat_client_transport import (
     ChatTransportCallbacks,
 )
 from ._async_chat_events import AsyncChatEvents, _capture_trace_context
-from ._chat_errors import BotSessionError as BotSessionError
 from ._chat_errors import (
-    BotSessionRateLimitError,
     ChatRequestError,
     build_chat_request_error,
     chat_request_error_chunk,
 )
 from ._chat_errors import NotConnectedError as NotConnectedError
+from ._chat_result import ChatResult
+from ._run_outcome import resolve_terminal_failure
 from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._stream_disconnect import disconnect_current_stream
-from ._ws_failure import WsErrorChunk, ack_error_code
 
 logger = get_logger("core-bot-run")
 
@@ -76,7 +75,8 @@ class AsyncChatClient(AsyncChatEvents):
         client = AsyncChatClient(transport=transport, verbose=True)
         await client.connect()
         try:
-            content, agent_events = await client.send_message("你好", session_key="sess-1")
+            result = await client.send_message("你好", session_key="sess-1")
+            content, agent_events = result.content, result.agent_payloads
             logger.info(f"Response: {content}")
             logger.info(f"Agent events: {len(agent_events)}")
         finally:
@@ -257,7 +257,7 @@ class AsyncChatClient(AsyncChatEvents):
         app_id: str | None = None,
         chat_metadata: dict[str, str] | None = None,
         attachments: list[Any] | None = None,
-    ) -> tuple[str, list[Any]]:
+    ) -> ChatResult:
         """发送消息并等待 chat 完成
 
         同一 sessionKey 的并发请求会排队等待前一个完成，超时抛
@@ -277,7 +277,7 @@ class AsyncChatClient(AsyncChatEvents):
             attachments: 附件
 
         Returns:
-            Tuple[content, agent_events]: 返回 (响应内容, agent事件列表)
+            ChatResult: 包含 content、agent_payloads 与可选的终态 failure
 
         Raises:
             ConcurrentSessionError: 同一 sessionKey 并发等待超时
@@ -346,20 +346,20 @@ class AsyncChatClient(AsyncChatEvents):
                     raise
 
                 if not wait_result:
-                    return state.content, state.agent_payloads
+                    return ChatResult(state.content, state.agent_payloads)
 
                 # 5. 等待主对话事件完成
                 if timeout:
                     await asyncio.wait_for(state.chat_complete.wait(), timeout=timeout)
                 else:
-                    # 无超时等待
                     await state.chat_complete.wait()
 
-                # 6. 检查是否以 error 状态终止（带上引擎侧真实错误，
-                #    否则上游 error 字段只剩 "error state" 外壳）
-                self._raise_terminal_error(state, session_key)
-
-                return state.content, state.agent_payloads
+                # 6. 解析终态失败（含 pending WS 校验）并通过 ChatResult 返回
+                return ChatResult(
+                    state.content,
+                    state.agent_payloads,
+                    resolve_terminal_failure(state, session_key),
+                )
 
             finally:
                 # 7. 清除 sessionKey 标记并唤醒等待者
@@ -372,30 +372,6 @@ class AsyncChatClient(AsyncChatEvents):
             # 8. 释放并发信号量
             if self._concurrency_sem is not None:
                 self._concurrency_sem.release()
-
-    @staticmethod
-    def _raise_terminal_error(state: SessionState, session_key: str) -> None:
-        if state.state == "error":
-            detail = f", error={state.error_message}" if state.error_message else ""
-            error_code = None
-            if state.ws_error is not None:
-                error_code = state.ws_error.resolve_code(state.ws_ack, session_key)
-            raise BotSessionError(
-                f"session ended with error state: session_key={session_key}{detail}",
-                ws_error_code=error_code,
-            )
-
-        if state.state == "aborted":
-            raise BotSessionError(
-                state.error_message or "aborted",
-                ws_error_code="BOT_RUN_ABORTED",
-            )
-
-        if state.state == "rate_limit":
-            raise BotSessionRateLimitError(
-                state.error_message or "rate limit",
-                ws_error_code=state.error_code or "LLM_CALL_RATE_LIMIT_EXCEEDED",
-            )
 
     async def chat_abort(
         self,
@@ -492,14 +468,12 @@ class AsyncChatClient(AsyncChatEvents):
                 # 消费 stream_queue，逐 chunk 产出
                 async for chunk in self._drain_stream_queue(queue, timeout):
                     if (
-                        isinstance(chunk, WsErrorChunk)
-                        and chunk.pending_frame is not None
+                        chunk.type == "error"
+                        and state.pending_failure_frame is not None
                     ):
-                        chunk = WsErrorChunk(
-                            type="error",
-                            content=chunk.content,
-                            error_code=chunk.resolve_code(state.ws_ack, session_key),
-                        )
+                        resolved = resolve_terminal_failure(state, session_key)
+                        if resolved is not None:
+                            chunk = resolved.to_stream_chunk()
                     yield chunk
 
             except asyncio.CancelledError:
@@ -566,22 +540,15 @@ class AsyncChatClient(AsyncChatEvents):
                 inject_result,
             )
             if not inject_result.get("ok"):
-                raw_error = inject_result.get("error")
-                error_payload = raw_error if isinstance(raw_error, dict) else {}
+                err = build_chat_request_error(inject_result, method="chat.inject")
                 logger.error(
                     "[inject] chat.inject failed: session_key=%s, error_code=%s, "
                     "error_message=%s",
                     session_key,
-                    error_payload.get("code"),
-                    error_payload.get("message"),
+                    err.error_code,
+                    err.error_message,
                 )
-                raise ChatRequestError(
-                    message=f"chat.inject failed: {error_payload.get('code')} - {error_payload.get('message')}",
-                    error_code=error_payload.get("code"),
-                    error_message=error_payload.get("message"),
-                    retryable=error_payload.get("retryable"),
-                    ws_error_code=ack_error_code(inject_result),
-                )
+                raise err
             logger.info(
                 "[inject] injected message not wait, return as soon as possible"
             )
@@ -741,7 +708,7 @@ class AsyncChatClient(AsyncChatEvents):
         替代 1 秒轮询，使断连检测和重连启动接近零延迟。
 
         同时把所有在途会话包装成终态 error（复用 _handle_terminal_error）：
-        等待 chat_complete 的调用方立即得到 BotSessionError，
+        等待 chat_complete 的调用方立即得到带 failure 的 ChatResult，
         流式消费者收到 error chunk 后结束，而不是等自身 timeout。
         已完成（chat_complete 已置位）的会话跳过，避免把
         已正常收尾的结果覆盖成 error。

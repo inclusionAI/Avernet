@@ -163,9 +163,10 @@ class TestSendMessage:
 
         mock_bot_ws_instance.chat_send.side_effect = fire_chat_complete
 
-        content, agent_payloads = await client.send_message("Hi there")
-        assert content == "Hello, world!"
-        assert agent_payloads == []
+        result = await client.send_message("Hi there")
+        assert result.ok
+        assert result.content == "Hello, world!"
+        assert result.agent_payloads == []
 
     @pytest.mark.asyncio
     async def test_send_message_wait_result_false(
@@ -180,11 +181,10 @@ class TestSendMessage:
         client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        content, agent_payloads = await client.send_message(
-            "Hi", wait_result=False, timeout=5
-        )
-        assert content == ""
-        assert agent_payloads == []
+        result = await client.send_message("Hi", wait_result=False, timeout=5)
+        assert result.ok
+        assert result.content == ""
+        assert result.agent_payloads == []
         mock_bot_ws_instance.chat_send.assert_called_once()
         # fire-and-forget：不把调用方等待超时下发给引擎当 run 超时
         call_kwargs = mock_bot_ws_instance.chat_send.call_args[1]
@@ -329,9 +329,10 @@ class TestSendMessage:
 
         mock_bot_ws_instance.chat_send.side_effect = fire_chat_complete
 
-        content, agent_payloads = await client.send_message("Hi", session_key=sk)
-        assert content == "new content"
-        assert agent_payloads == []
+        result = await client.send_message("Hi", session_key=sk)
+        assert result.ok
+        assert result.content == "new content"
+        assert result.agent_payloads == []
         assert sk not in client._sessions
 
 

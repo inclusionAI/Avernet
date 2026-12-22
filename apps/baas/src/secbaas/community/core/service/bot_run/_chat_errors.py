@@ -1,47 +1,51 @@
-"""Request rejection shared by chat orchestration and wire adapters."""
+"""Request rejection and domain error translation shared by chat orchestration."""
+
+from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Any
 
-from secbaas.community.api.bot_runtime import BotRateLimitError, BotServiceError
+from secbaas.community.api.bot_runtime import (
+    BotChatExecutionError,
+    BotRateLimitError,
+    BotResponse,
+    BotServiceError,
+)
+from secbaas.community.api.sse import StreamChunk
 from secbaas.community.logger import get_logger
 
+from ._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+    RATE_LIMIT_ERROR_CODES,
+    ChatFailure,
+    default_rate_limit_error_code,
+    is_rate_limit_error_code,
+)
+from ._chat_result import ChatResult
 from ._ws_failure import ack_error_code
 
 logger = get_logger("core-bot-run")
 
-RATE_LIMIT_ERROR_CODES: frozenset[str] = frozenset(
-    {
-        "ACTIVE_SESSION_LIMIT_EXCEEDED",
-        "ACTIVE_SESSION_RATE_LIMIT_UNAVAILABLE",
-        "LLM_CALL_RATE_LIMIT_EXCEEDED",
-        "LLM_CALL_RATE_LIMIT_UNAVAILABLE",
-    }
-)
-
-
-def is_rate_limit_error_code(error_code: str | None) -> bool:
-    return bool(error_code and error_code in RATE_LIMIT_ERROR_CODES)
-
-
-class BotSessionError(Exception):
-    """The current chat attempt finished in an error state."""
-
-    def __init__(self, message: str, *, ws_error_code: str | None = None) -> None:
-        super().__init__(message)
-        self.ws_error_code = ws_error_code
-
-
-class BotSessionRateLimitError(BotSessionError):
-    """The current chat attempt ended with a chat/state=rate_limit frame."""
-
-    def __init__(
-        self,
-        message: str,
-        *,
-        ws_error_code: str | None = "LLM_CALL_RATE_LIMIT_EXCEEDED",
-    ) -> None:
-        super().__init__(message, ws_error_code=ws_error_code)
+__all__ = [
+    "ChatRequestError",
+    "NotConnectedError",
+    "RATE_LIMIT_ERROR_CODES",
+    "RateLimitChatRequestError",
+    "RequestNotSentError",
+    "build_chat_request_error",
+    "chat_request_error_chunk",
+    "chat_request_error_failure",
+    "exception_ws_error_code",
+    "is_rate_limit_error",
+    "is_rate_limit_error_code",
+    "to_bot_rate_limit_error",
+    "translate_chat_failure",
+    "translate_claw_send_error",
+    "translate_inject_error",
+    "translate_request_error",
+    "translate_send_error",
+    "unwrap_chat_result",
+]
 
 
 class ChatRequestError(Exception):
@@ -78,6 +82,10 @@ class ChatRequestError(Exception):
         self.retry_after_ms = retry_after_ms
 
 
+class RateLimitChatRequestError(ChatRequestError):
+    """Wire-classified rate-limit rejection from chat.send / chat.inject ACK."""
+
+
 class NotConnectedError(Exception):
     """No usable transport connection is available for the operation."""
 
@@ -92,35 +100,37 @@ class RequestNotSentError(Exception):
 
 
 def exception_ws_error_code(error: BaseException) -> str | None:
-    """Unwrap only the standard BotService wrapper, not retry/transport chains."""
+    """Extract verified upstream error_code from domain or chat request exceptions."""
     if isinstance(error, BotRateLimitError):
         return error.error_code
+    if isinstance(error, BotChatExecutionError):
+        return BOT_RUN_ABORTED_ERROR_CODE if error.aborted else error.chat_error_code
     if isinstance(error, BotServiceError) and error.__cause__ is not None:
         error = error.__cause__
     if isinstance(error, BotRateLimitError):
         return error.error_code
-    if isinstance(error, (ChatRequestError, BotSessionError)):
+    if isinstance(error, BotChatExecutionError):
+        return BOT_RUN_ABORTED_ERROR_CODE if error.aborted else error.chat_error_code
+    if isinstance(error, ChatRequestError):
         return error.ws_error_code
     return None
 
 
 def is_rate_limit_error(error: BaseException) -> bool:
-    """Return True when the error represents an upstream engine rate-limit rejection."""
-    if isinstance(error, BotRateLimitError):
+    """Type-driven rate-limit classification across domain and wire boundaries."""
+    if isinstance(error, (BotRateLimitError, RateLimitChatRequestError)):
         return True
     if isinstance(error, BotServiceError) and error.__cause__ is not None:
-        error = error.__cause__
-    if isinstance(error, BotRateLimitError):
-        return True
-    if isinstance(error, ChatRequestError):
-        return is_rate_limit_error_code(error.error_code or error.ws_error_code)
-    if isinstance(error, BotSessionError):
-        return is_rate_limit_error_code(error.ws_error_code)
+        return isinstance(
+            error.__cause__, (BotRateLimitError, RateLimitChatRequestError)
+        )
     return False
 
 
-def build_chat_request_error(send_result: dict[str, Any]) -> ChatRequestError:
-    """Build a ChatRequestError from a WS res.ok=false frame."""
+def build_chat_request_error(
+    send_result: dict[str, Any], *, method: str = "chat.send"
+) -> ChatRequestError:
+    """Single wire-boundary classifier for ok=False chat.send / chat.inject ACKs."""
     raw_error = send_result.get("error")
     err = raw_error if isinstance(raw_error, dict) else {}
     raw_retry_ms = err.get("retryAfterMs")
@@ -130,12 +140,19 @@ def build_chat_request_error(send_result: dict[str, Any]) -> ChatRequestError:
         else None
     )
     details = err.get("details") if isinstance(err.get("details"), dict) else None
-    return ChatRequestError(
-        message=f"chat.send failed: {err.get('code')} - {err.get('message')}",
-        error_code=err.get("code"),
+    code = err.get("code")
+    ws_code = ack_error_code(send_result)
+    cls: type[ChatRequestError] = (
+        RateLimitChatRequestError
+        if is_rate_limit_error_code(code or ws_code)
+        else ChatRequestError
+    )
+    return cls(
+        message=f"{method} failed: {code} - {err.get('message')}",
+        error_code=code,
         error_message=err.get("message"),
         retryable=err.get("retryable"),
-        ws_error_code=ack_error_code(send_result),
+        ws_error_code=ws_code,
         details=details,
         retry_after_ms=retry_after_ms,
     )
@@ -156,16 +173,124 @@ def _parse_retryable(value: Any, *, default: bool = True) -> bool:
 
 
 def to_bot_rate_limit_error(exc: ChatRequestError) -> BotRateLimitError | None:
-    """Translate a rate-limit ChatRequestError into a domain BotRateLimitError."""
-    if not is_rate_limit_error(exc):
+    """Translate a RateLimitChatRequestError into a domain BotRateLimitError."""
+    if not isinstance(exc, RateLimitChatRequestError):
         return None
     return BotRateLimitError(
         exc.error_message or str(exc),
-        error_code=exc.error_code or exc.ws_error_code,
+        error_code=default_rate_limit_error_code(exc.error_code or exc.ws_error_code),
         details=exc.details,
         retryable=_parse_retryable(exc.retryable, default=True),
         retry_after_ms=exc.retry_after_ms,
     )
+
+
+def translate_chat_failure(
+    failure: ChatFailure,
+    *,
+    session_id: str,
+    baas_session_id: str | None = None,
+    mark_failed: Callable[..., None] | None = None,
+) -> BotServiceError:
+    """Translate a ChatResult.failure into a domain exception at the service boundary."""
+    if failure.is_rate_limit:
+        msg = failure.message or "rate limit"
+        if mark_failed is not None:
+            mark_failed(baas_session_id, err_msg=msg)
+        return BotRateLimitError(
+            msg,
+            error_code=default_rate_limit_error_code(failure.error_code),
+        )
+
+    if failure.is_aborted:
+        detail_msg = failure.message or "aborted"
+        if mark_failed is not None:
+            mark_failed(baas_session_id, err_msg=detail_msg)
+        logger.warning("Failed to send message: %s", detail_msg)
+        return BotChatExecutionError(
+            f"Failed to send message: {detail_msg}",
+            chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+            source=failure.source,
+            aborted=True,
+        )
+
+    detail = f", error={failure.message}" if failure.message else ""
+    session_msg = f"session ended with error state: session_key={session_id}{detail}"
+    if mark_failed is not None:
+        mark_failed(baas_session_id, err_msg=session_msg)
+    logger.warning("Failed to send message: %s", session_msg)
+    return BotChatExecutionError(
+        f"Failed to send message: {session_msg}",
+        chat_error_code=failure.error_code,
+        source=failure.source,
+    )
+
+
+def translate_request_error(
+    exc: ChatRequestError,
+    *,
+    action: str = "send",
+    safe_msg: Callable[[BaseException], str] | None = None,
+) -> BotServiceError:
+    """Translate a synchronous ChatRequestError (ok=False ACK) into a domain error."""
+    rl = to_bot_rate_limit_error(exc)
+    if rl is not None:
+        return rl
+    text = safe_msg(exc) if safe_msg is not None else str(exc)
+    logger.warning("Failed to %s message: %s", action, exc)
+    return BotChatExecutionError(
+        f"Failed to {action} message: {text}",
+        chat_error_code=exc.ws_error_code,
+        source="chat",
+    )
+
+
+def unwrap_chat_result(
+    result: ChatResult,
+    *,
+    session_id: str,
+    baas_session_id: str | None = None,
+    mark_failed: Callable[..., None] | None = None,
+) -> BotResponse:
+    """Return BotResponse on success or raise a domain exception on failure."""
+    if result.failure is not None:
+        raise translate_chat_failure(
+            result.failure,
+            session_id=session_id,
+            baas_session_id=baas_session_id,
+            mark_failed=mark_failed,
+        )
+    return BotResponse(content=result.content)
+
+
+def translate_inject_error(
+    exc: Exception,
+    *,
+    baas_session_id: str | None = None,
+    mark_failed: Callable[..., None] | None = None,
+    safe_msg: Callable[[BaseException], str] | None = None,
+) -> BotServiceError:
+    """Translate inject_message exceptions at the service boundary."""
+    text = safe_msg(exc) if safe_msg is not None else str(exc)
+    if mark_failed is not None:
+        mark_failed(baas_session_id, err_msg=text)
+    if isinstance(exc, ChatRequestError):
+        return translate_request_error(exc, action="inject", safe_msg=safe_msg)
+    logger.warning("Failed to inject message: %s", exc)
+    return BotServiceError(f"Failed to inject message: {text}")
+
+
+def translate_claw_send_error(
+    exc: Exception,
+    session_id: str,
+    concurrent_exc_cls: type[BaseException],
+) -> BotServiceError:
+    """Translate ClawBotService.send_message exceptions at the service boundary."""
+    if isinstance(exc, concurrent_exc_cls):
+        return BotServiceError(f"Concurrent request on session {session_id}: {exc}")
+    if isinstance(exc, ChatRequestError):
+        return translate_request_error(exc, action="send")
+    return BotServiceError(f"Failed to send message: {exc}")
 
 
 def translate_send_error(
@@ -181,30 +306,32 @@ def translate_send_error(
         mark_failed(baas_session_id, err_msg=f"Concurrent request: {exc}")
         return BotServiceError(f"Concurrent request on session {session_id}: {exc}")
     mark_failed(baas_session_id, err_msg=safe_msg(exc))
-    if isinstance(exc, BotSessionRateLimitError):
-        return BotRateLimitError(str(exc), error_code=exc.ws_error_code)
     if isinstance(exc, ChatRequestError):
-        rl = to_bot_rate_limit_error(exc)
-        if rl is not None:
-            return rl
+        return translate_request_error(exc, action="send", safe_msg=safe_msg)
     logger.warning("Failed to send message: %s", exc)
     return BotServiceError(f"Failed to send message: {safe_msg(exc)}")
 
 
-def chat_request_error_chunk(exc: ChatRequestError) -> Any:
-    """Convert a ChatRequestError into a terminal stream chunk (rate_limit or error)."""
-    from secbaas.community.api.sse import StreamChunk
-
-    from ._ws_failure import WsErrorChunk
-
-    resolved_code = exc.ws_error_code or exc.error_code
-    if is_rate_limit_error(exc):
-        return StreamChunk(
-            type="rate_limit",
-            content=exc.error_message or str(exc),
-            metadata={"stopReason": "rate_limit", "error_code": resolved_code},
+def chat_request_error_failure(exc: ChatRequestError) -> ChatFailure:
+    """Convert a ChatRequestError into a unified ChatFailure."""
+    if isinstance(exc, RateLimitChatRequestError):
+        return ChatFailure(
+            category="rate_limit",
+            message=exc.error_message or str(exc),
+            error_code=exc.ws_error_code or exc.error_code,
+            source="chat",
+            stop_reason="rate_limit",
         )
     content = f"chat.send failed: {exc.error_code} - {exc.error_message}"
-    if resolved_code is not None:
-        return WsErrorChunk(type="error", content=content, error_code=resolved_code)
-    return StreamChunk(type="error", content=content)
+    # Only carry verified WS ACK error codes; never persist A2A synthetic codes.
+    return ChatFailure(
+        category="error",
+        message=content,
+        error_code=exc.ws_error_code,
+        source="chat",
+    )
+
+
+def chat_request_error_chunk(exc: ChatRequestError) -> StreamChunk:
+    """Convert a ChatRequestError into a terminal StreamChunk."""
+    return chat_request_error_failure(exc).to_stream_chunk()

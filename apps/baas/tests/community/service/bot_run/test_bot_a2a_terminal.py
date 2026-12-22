@@ -118,7 +118,8 @@ def test_proxypass_route_prefix_survives_to_card_and_rpc():
             assert acc.transport_name == "a2a", (
                 f"probing must hit prefixed card: hello={hello}"
             )
-            content, _events = await acc.send_message(session_key="s", message="hi")
+            result = await acc.send_message(session_key="s", message="hi")
+            assert result.ok
             base_url = acc._chat_transport._client.base_url
             await acc.close()
             return base_url

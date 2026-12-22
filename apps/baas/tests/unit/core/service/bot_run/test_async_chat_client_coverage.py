@@ -262,7 +262,7 @@ class TestHandleTerminalError:
         assert state.chat_complete.is_set()
 
     def test_error_code_prefixes_msg_and_stores_on_state(self, mock_bot_ws):
-        """errorCode 前缀进 chunk 与 state.error_message，供 BotSessionError 透传。"""
+        """errorCode 前缀进 chunk 与 state.terminal_failure.message。"""
         state = SessionState()
         state.stream_queue = asyncio.Queue()
         AsyncChatClient._handle_terminal_error(
@@ -272,7 +272,11 @@ class TestHandleTerminalError:
             "chat",
             error_code="SESSION_CWD_CONFLICT",
         )
-        assert state.error_message == "SESSION_CWD_CONFLICT - cwd already exists"
+        assert state.terminal_failure is not None
+        assert (
+            state.terminal_failure.message
+            == "SESSION_CWD_CONFLICT - cwd already exists"
+        )
         chunk = state.stream_queue.get_nowait()
         assert chunk.type == "error"
         assert chunk.content == "SESSION_CWD_CONFLICT - cwd already exists"
@@ -280,4 +284,5 @@ class TestHandleTerminalError:
     def test_no_error_code_keeps_plain_msg(self, mock_bot_ws):
         state = SessionState()
         AsyncChatClient._handle_terminal_error(state, "sk1", "boom", "agent")
-        assert state.error_message == "boom"
+        assert state.terminal_failure is not None
+        assert state.terminal_failure.message == "boom"

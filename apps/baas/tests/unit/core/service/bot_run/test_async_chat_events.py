@@ -344,8 +344,9 @@ class TestIntegration:
 
         mock_bot_ws_instance.chat_send.side_effect = simulate_chat_response
 
-        content, _ = await client.send_message("Hello!")
-        assert content == "full response"
+        result = await client.send_message("Hello!")
+        assert result.ok
+        assert result.content == "full response"
 
     @pytest.mark.asyncio
     async def test_send_message_with_agent_events(
@@ -379,11 +380,12 @@ class TestIntegration:
 
         mock_bot_ws_instance.chat_send.side_effect = simulate_with_agent
 
-        content, agent_payloads = await client.send_message("Hello!")
-        assert content == "done"
-        assert len(agent_payloads) == 1
-        assert agent_payloads[0]["stream"] == "tool"
-        assert agent_payloads[0]["data"]["phase"] == "result"
+        result = await client.send_message("Hello!")
+        assert result.ok
+        assert result.content == "done"
+        assert len(result.agent_payloads) == 1
+        assert result.agent_payloads[0]["stream"] == "tool"
+        assert result.agent_payloads[0]["data"]["phase"] == "result"
 
     @pytest.mark.asyncio
     async def test_concurrent_sends_with_different_keys(
