@@ -12,6 +12,7 @@ from typing import Any
 
 from avernet_evolution.core.evolution_strategy.models import ExitStatus, SubagentResult
 from avernet_evolution.core.evolution_strategy.protocols import StrategyStorage, SubagentRunner
+from avernet_evolution.workspace import stage_workspace
 
 from .mount_attachments import file_manifest, prepare_files
 
@@ -38,6 +39,7 @@ class MountedSubagents:
         self.max_calls = max_calls
         self.storage = storage
         self.index = 0
+        self._publish = asyncio.Lock()
 
     async def run(
         self,
@@ -47,10 +49,15 @@ class MountedSubagents:
         skill: str | None = None,
         inputs: dict[str, Any] | None = None,
         files: dict[str, str] | None = None,
+        workspace: dict[str, Path] | None = None,
         workdir: Path | None = None,
         read_only: bool = True,
         max_turns: int = 20,
     ) -> SubagentResult:
+        if workspace is not None and (
+            not workspace or role != "agent" or skill or inputs is not None or not self.storage
+        ):
+            raise ValueError("workspace requires a mounted prompt agent")
         if skill is None and role.startswith("skill/"):
             skill = role.removeprefix("skill/")
         elif skill is None and role != "agent" and inputs is None and files is None:
@@ -76,9 +83,9 @@ class MountedSubagents:
             role = f"skill/{skill}"
         elif role != "agent" or not prompt.strip():
             raise ValueError("remote agent requires a prompt or skill")
-        request = {"role": role, "skill": instructions, "input": prompt}
+        request: dict[str, Any] = {"role": role, "skill": instructions, "input": prompt}
         fields = dict(inputs or {})
-        if inputs is not None or files:
+        if inputs is not None or files or workspace:
             if prompt:
                 if "prompt" in fields:
                     raise ValueError("duplicate prompt")
@@ -89,23 +96,32 @@ class MountedSubagents:
             if self.storage is None or fields.keys() & files.keys():
                 raise ValueError("duplicate input or missing storage")
             items = await prepare_files(self.storage, files)
-        data = json.dumps(
-            {**request, **({"attachments": file_manifest(items)} if items else {})}, ensure_ascii=False
-        ).encode()
-        if len(data) > 96000:
-            raise ValueError("agent input exceeds 96 KB; narrow the evidence selection")
-        digest = hashlib.sha256(data).hexdigest()
-        slot = self.index
-        self.directory.mkdir(exist_ok=True)
-        # No caller-supplied path crosses into the signer. Publish the request last.
         if items:
-            directory = self.directory / f"{slot}.files"
-            directory.mkdir(exist_ok=True)
-            for index, (_, content) in enumerate(items):
-                (directory / str(index)).write_bytes(content)
-            del content, items
-        (self.directory / f"{slot}.request.json").write_bytes(data)
-        self.index += 1
+            request["attachments"] = file_manifest(items)
+        async with self._publish:
+            if self.index >= self.max_calls:
+                raise ValueError("host agent request budget exceeded")
+            if workspace:
+                request["workspace_v1"] = await asyncio.to_thread(
+                    stage_workspace, self.directory / f"{self.index}.workspace", workspace
+                )
+            if time.monotonic() >= self.deadline:
+                return SubagentResult(role=role, exit_status=ExitStatus.TIMEOUT, text="")
+            data = json.dumps(request, ensure_ascii=False).encode()
+            if len(data) > 96000:
+                raise ValueError("agent input exceeds 96 KB; narrow the evidence selection")
+            digest = hashlib.sha256(data).hexdigest()
+            slot = self.index
+            self.directory.mkdir(exist_ok=True)
+            # No caller-supplied path crosses into the signer. Publish the request last.
+            if items:
+                directory = self.directory / f"{slot}.files"
+                directory.mkdir(exist_ok=True)
+                for index, (_, content) in enumerate(items):
+                    (directory / str(index)).write_bytes(content)
+                del content, items
+            (self.directory / f"{slot}.request.json").write_bytes(data)
+            self.index += 1
         response = self.directory / f"{slot}.response.json"
         misses = 0
         while time.monotonic() < self.deadline:

@@ -68,6 +68,8 @@ class ExperienceQuery(Protocol):
     async def feedback(self, *, days: int, kinds: list[str] | None = None, limit: int = 500) -> list[Any]: ...
     async def list_tasks(self, *, ids: list[str] | None = None) -> list[TaskSummary]: ...
     async def read_file(self, task_key: str, rel_path: str) -> bytes: ...
+    def task_tree(self) -> Path: ...
+
     def task_dir(self, task_key: str) -> Path: ...
 
 
@@ -122,6 +124,7 @@ class StrategySubagents(Protocol):
         skill: str | None = None,
         inputs: dict[str, Any] | None = None,
         files: dict[str, str] | None = None,
+        workspace: dict[str, Path] | None = None,
         role: str = "agent",
         workdir: Path | None = None,
         read_only: bool = True,
