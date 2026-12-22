@@ -11,6 +11,8 @@ A ``default_adapter_url`` on the constructor serves as a safety net when
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 import httpx
 import pytest
 from pytest import MonkeyPatch
@@ -578,3 +580,50 @@ async def test_invoke_routes_each_device_to_its_own_adapter(
     assert captured[0].headers["x-proxypass-token"] == "tokenA"
     assert str(captured[1].url) == "http://127.0.0.1:9902/api/sessions/dev-2/messages"
     assert "x-proxypass-token" not in captured[1].headers
+
+
+@pytest.mark.asyncio
+async def test_cron_binding_precedes_global_url_and_never_retries_on_another_device(monkeypatch):
+    binding = AsyncMock()
+    binding.invoke.side_effect = [
+        {"data": [{"id": "job-1"}]},
+        {"data": [{"id": "job-2"}]},
+        DeviceAdapterTimeoutError("unavailable"),
+    ]
+    transport = InMemoryDeviceAdapterTransport(
+        default_adapter_url="http://default", proxy_cron=True, binding_transport=binding,
+    )
+    proxy = AsyncMock(return_value={"data": [{"id": "wrong-device"}]})
+    monkeypatch.setattr(transport, "_proxy", proxy)
+
+    for i, key in enumerate(("bind_id", "binding_id"), 1):
+        info = {key: i if i == 1 else str(i)}
+        result = await transport.invoke(info, "GET", "/api/cron")
+        assert result["data"] == [{"id": f"job-{i}"}]
+        assert binding.invoke.await_args.args[0] == info
+    with pytest.raises(DeviceAdapterTimeoutError):
+        await transport.invoke({"binding_id": 1}, "GET", "/api/cron/job-1")
+    proxy.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("conn_info", "path", "expected"), [
+    ({"bind_id": 1, "target": "127.0.0.1:20010", "url": "http://proxy"}, "/api/cron", "http://127.0.0.1:20010"),
+    ({"binding_id": 1, "url": "http://device"}, "/api/cron", "http://device"),
+    ({}, "/api/cron", "http://default"),
+    ({"bind_id": 1.5}, "/api/cron", "http://default"),
+    ({"binding_id": True}, "/api/cron", "http://default"),
+    ({"bind_id": "bad"}, "/api/cron", "http://default"),
+    ({"bind_id": 1}, "/api/skills/layout/probe", "http://default"),
+])
+async def test_cron_explicit_url_and_non_binding_routes(monkeypatch, conn_info, path, expected):
+    binding = AsyncMock()
+    transport = InMemoryDeviceAdapterTransport(
+        default_adapter_url="http://default", proxy_cron=True, proxy_skills=True,
+        binding_transport=binding,
+    )
+    proxy = AsyncMock(return_value={"success": True})
+    monkeypatch.setattr(transport, "_proxy", proxy)
+    await transport.invoke(conn_info, "GET", path)
+    assert proxy.await_args.args[0] == expected
+    binding.invoke.assert_not_awaited()

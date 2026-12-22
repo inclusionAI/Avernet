@@ -28,6 +28,7 @@ import httpx
 from agentclaw.community.core.devices.services.loopback_targets import (
     is_loopback_target,
 )
+from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.device_adapter_transport import (
     DeviceAdapterEndpointNotFoundError,
     DeviceAdapterHTTPStatusError,
@@ -37,6 +38,8 @@ from agentclaw.community.plugin_api.device_adapter_transport import (
 )
 from agentclaw.community.plugin_api.impl_registry import Flavor, Mode, plugin_impl
 from agentclaw.community.plugins.local._mock_seam import MockSeam
+
+logger = get_logger()
 
 # Fixed clock so emitted timestamps are deterministic across runs.
 _BASE_MS = 1_700_000_000_000
@@ -257,20 +260,15 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
     @staticmethod
     def _has_binding_id(conn_info: dict[str, Any]) -> bool:
         raw = conn_info.get("binding_id", conn_info.get("bind_id"))
-        if isinstance(raw, bool):
-            return False
-        try:
-            return int(raw) > 0
-        except (TypeError, ValueError):
-            return False
+        if isinstance(raw, str):
+            raw = raw.strip()
+            if len(raw) <= 20 and raw.isdecimal():
+                raw = int(raw)
+        return isinstance(raw, int) and not isinstance(raw, bool) and 0 < raw < 2**64
 
-    def _proxied_adapter_url(
-        self, conn_info: dict[str, Any], path: str
+    def _resolve_adapter_url(
+        self, conn_info: dict[str, Any], *, allow_default: bool = True
     ) -> str | None:
-        """Resolve an adapter URL for an opted-in runtime-state path."""
-        return self._resolve_adapter_url(conn_info) if self._should_proxy(path) else None
-
-    def _resolve_adapter_url(self, conn_info: dict[str, Any]) -> str | None:
         """Per-device adapter base URL for unmatched paths.
 
         Resolution order: when the device binding's ``target`` is a loopback
@@ -291,7 +289,7 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
             return url.rstrip("/")
         if isinstance(target, str) and target:
             return f"http://{target.rstrip('/')}"
-        return self._default_adapter_url
+        return self._default_adapter_url if allow_default else None
 
     async def _proxy(
         self,
@@ -359,7 +357,17 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
         *,
         timeout: float | None = None,
     ) -> dict[str, Any]:
-        proxied_adapter_url = self._proxied_adapter_url(conn_info, path)
+        should_proxy = self._should_proxy(path)
+        use_binding = (
+            should_proxy and self._binding_transport is not None and self._has_binding_id(conn_info)
+        )
+        # For cron, only an explicit device address may override a binding.
+        # The global default can point to a different Bot.
+        proxied_adapter_url = None
+        if should_proxy:
+            proxied_adapter_url = self._resolve_adapter_url(
+                conn_info, allow_default=not (use_binding and path.startswith("/api/cron"))
+            )
         if proxied_adapter_url is not None:
             return await self._proxy(
                 proxied_adapter_url,
@@ -370,11 +378,8 @@ class InMemoryDeviceAdapterTransport(MockSeam, DeviceAdapterTransport):
                 params,
                 timeout,
             )
-        if (
-            self._binding_transport is not None
-            and self._should_proxy(path)
-            and self._has_binding_id(conn_info)
-        ):
+        if use_binding and self._binding_transport is not None:
+            logger.debug("singlebox.adapter.binding_route cron=%s", path.startswith("/api/cron"))
             return await self._binding_transport.invoke(
                 conn_info,
                 method,

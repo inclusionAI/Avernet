@@ -7,7 +7,7 @@ Phase 2+3 barrier-free expand-then-fetch scheduling from ``cron_relay.py`` so
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any
@@ -18,6 +18,7 @@ from agentclaw.community.core.cron.services.cron_runtime_targets import (
     RUNTIME_DEVICE_QUERY_CONCURRENCY,
     RUNTIME_STAGE_DRAFT,
     RUNTIME_STAGE_ONLINE,
+    RUNTIME_STAGE_VERIFY,
     SINGLE_INSTANCE_DEVICE_PROVIDERS,
     classify_cron_fetch_exception,
 )
@@ -37,6 +38,34 @@ _LIST_PUBLISH_STATUSES = (
 )
 
 
+def normalize_binding_id(value: Any, stage: str) -> int | None:
+    """Accept positive integer IDs, including decimal strings in older records."""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if len(value) <= 20 and value.isdecimal():
+            value = int(value)
+    if isinstance(value, int) and not isinstance(value, bool) and 0 < value < 2**64:
+        return value
+    logger.warning("cron.list.invalid_binding stage=%s type=%s", stage, type(value).__name__)
+    return None
+
+
+def publish_binding_id(record: Any, stage: str) -> int | None:
+    if record is None:
+        return None
+    ext = record.ext
+    binding = ext.get("binding") if isinstance(ext, Mapping) else None
+    if not isinstance(binding, Mapping):
+        if binding is not None:
+            logger.warning(
+                "cron.list.invalid_binding_map stage=%s type=%s", stage, type(binding).__name__
+            )
+        return None
+    return normalize_binding_id(binding.get(stage), stage)
+
+
 @dataclass
 class CronListRequestContext:
     """Single-request read-only prefetch snapshot for ``list_all_crons``.
@@ -45,34 +74,12 @@ class CronListRequestContext:
     request returns. Never shared or cached across requests, users, or tenants.
     """
 
-    bots_by_id: dict[str, dict[str, Any]] = field(default_factory=dict)
+    runtime_stage: str | None = None
     publish_records: dict[tuple[int, str], Any] | None = None
     devices_by_binding: dict[int, Any] = field(default_factory=dict)
     device_errors_by_binding: dict[int, Exception] = field(default_factory=dict)
     devices_complete: bool = False
-    bots_by_key: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     prefetched_binding_ids: set[int] = field(default_factory=set)
-
-    @classmethod
-    def from_bots(cls, bots: Sequence[dict[str, Any]], user_id: str) -> CronListRequestContext:
-        bots_by_id: dict[str, dict[str, Any]] = {}
-        bots_by_key: dict[tuple[str, str], dict[str, Any]] = {}
-        for bot in bots:
-            bot_id = bot.get("bot_id")
-            if not bot_id:
-                continue
-            bot_id_str = str(bot_id)
-            owner_id = str(bot.get("owner_id") or user_id)
-            bots_by_id[bot_id_str] = bot
-            bots_by_key[(bot_id_str, owner_id)] = bot
-        return cls(bots_by_id=bots_by_id, bots_by_key=bots_by_key)
-
-    def get_bot(self, bot_id: str, owner_id: str | None = None) -> dict[str, Any] | None:
-        if owner_id is not None:
-            matched = self.bots_by_key.get((bot_id, owner_id))
-            if matched is not None:
-                return matched
-        return self.bots_by_id.get(bot_id)
 
     def get_device(self, binding_id: int) -> tuple[bool, Any | None, Exception | None]:
         """Return ``(known, device, error)`` for a binding within this request."""
@@ -106,6 +113,7 @@ class CronListPipelineMixin:
         self,
         service_bots: list[dict[str, Any]],
         env: str,
+        runtime_stage: str | None,
     ) -> dict[tuple[int, str], Any] | None:
         pks = list(
             dict.fromkeys(
@@ -121,12 +129,17 @@ class CronListPipelineMixin:
         )
         if not callable(batch_fn):
             return None
+        statuses = (
+            (PublishStatus.SUCCESS.value,)
+            if runtime_stage == RUNTIME_STAGE_ONLINE
+            else _LIST_PUBLISH_STATUSES
+        )
         try:
             records = await run_in_io_executor(
                 "cron",
                 batch_fn,
                 pks,
-                _LIST_PUBLISH_STATUSES,
+                statuses,
                 env,
                 resolve_artifacts=False,
             )
@@ -224,6 +237,7 @@ class CronListPipelineMixin:
         caller_indices: set[int],
         caller_results: dict[int, tuple[CronRuntimeTarget | None, dict[str, Any] | None]],
         publish_records: dict[tuple[int, str], Any] | None,
+        runtime_stage: str | None,
     ) -> list[int]:
         candidate_ids: list[int] = []
         for idx, bot in enumerate(bots):
@@ -235,25 +249,26 @@ class CronListPipelineMixin:
             active_engine = str(bot.get("active_engine") or "").strip().lower()
             if active_engine in CRON_UNSUPPORTED_ENGINES:
                 continue
-            draft_binding_id = bot.get("binding_id")
-            if draft_binding_id:
-                candidate_ids.append(draft_binding_id)
+            if runtime_stage in (None, RUNTIME_STAGE_DRAFT):
+                draft_binding_id = normalize_binding_id(bot.get("binding_id"), RUNTIME_STAGE_DRAFT)
+                if draft_binding_id:
+                    candidate_ids.append(draft_binding_id)
             if (
                 publish_records is not None
                 and (bot.get("bot_type") or "personal") == "service"
                 and bot.get("id") is not None
             ):
                 bot_pk = bot["id"]
-                for status in _LIST_PUBLISH_STATUSES:
-                    record = publish_records.get((bot_pk, status))
-                    if record is None:
-                        continue
-                    binding_info = (record.ext or {}).get("binding") or {}
-                    for key in ("verify", "online"):
-                        stage_binding_id = binding_info.get(key)
-                        if stage_binding_id:
-                            candidate_ids.append(stage_binding_id)
-        return list(dict.fromkeys(int(bid) for bid in candidate_ids if bid is not None))
+                success = publish_records.get((bot_pk, PublishStatus.SUCCESS.value))
+                if runtime_stage in (None, RUNTIME_STAGE_VERIFY):
+                    validating = publish_records.get((bot_pk, PublishStatus.VALIDATING.value))
+                    record = validating if validating is not None else success
+                    if verify_id := publish_binding_id(record, RUNTIME_STAGE_VERIFY):
+                        candidate_ids.append(verify_id)
+                if runtime_stage in (None, RUNTIME_STAGE_ONLINE):
+                    if online_id := publish_binding_id(success, RUNTIME_STAGE_ONLINE):
+                        candidate_ids.append(online_id)
+        return list(dict.fromkeys(candidate_ids))
 
     async def _prefetch_devices_for_bindings(
         self,
@@ -296,11 +311,13 @@ class CronListPipelineMixin:
         self,
         target: CronRuntimeTarget,
         user_id: str,
-        request_ctx: CronListRequestContext,
+        bot: dict[str, Any],
         *,
         device: Any | None = None,
     ) -> Any:
-        bot = request_ctx.get_bot(target.bot_id, target.owner_id)
+        self._pipeline_logger().debug(
+            "cron.list.fetch stage=%s bot_type=%s", target.runtime_stage, target.bot_type
+        )
         if target.caller_binding:
             return await self._forward_targeted_cron_request(
                 bot_id=target.bot_id,
@@ -325,7 +342,7 @@ class CronListPipelineMixin:
 
     async def _expand_and_fetch_targets_pipelined(
         self,
-        targets: list[CronRuntimeTarget],
+        targets: list[tuple[CronRuntimeTarget, dict[str, Any]]],
         user_id: str,
         request_ctx: CronListRequestContext,
     ) -> tuple[list[tuple[CronRuntimeTarget, Any]], list[dict[str, Any]]]:
@@ -334,6 +351,7 @@ class CronListPipelineMixin:
 
         async def expand_and_fetch_one(
             target: CronRuntimeTarget,
+            bot: dict[str, Any],
         ) -> tuple[list[tuple[CronRuntimeTarget, Any]], list[dict[str, Any]]]:
             known, cached_device, cached_err = request_ctx.get_device(target.binding_id)
             device: Any | None = None
@@ -388,7 +406,7 @@ class CronListPipelineMixin:
             results = await asyncio.gather(
                 *(
                     self._fetch_expanded_target_for_list(
-                        exp_target, user_id, request_ctx, device=device
+                        exp_target, user_id, bot, device=device
                     )
                     for exp_target in expanded_targets
                 ),
@@ -396,7 +414,7 @@ class CronListPipelineMixin:
             )
             return list(zip(expanded_targets, results)), expand_failed
 
-        per_target = await asyncio.gather(*(expand_and_fetch_one(t) for t in targets))
+        per_target = await asyncio.gather(*(expand_and_fetch_one(t, bot) for t, bot in targets))
         target_results: list[tuple[CronRuntimeTarget, Any]] = []
         failed_targets: list[dict[str, Any]] = []
         for items, failed in per_target:
@@ -416,7 +434,7 @@ class CronListPipelineMixin:
         """Run Phase 1 batch prefetch + Phase 2/3 pipelined fetch + merge."""
         total_started = monotonic()
         log = self._pipeline_logger()
-        request_ctx = CronListRequestContext.from_bots(bots, user_id)
+        request_ctx = CronListRequestContext(runtime_stage=runtime_stage)
 
         caller_entries: list[tuple[int, dict[str, Any]]] = []
         service_bots_for_publish: list[dict[str, Any]] = []
@@ -435,7 +453,7 @@ class CronListPipelineMixin:
         caller_indices = {idx for idx, _ in caller_entries}
         env = get_current_env()
         publish_records, caller_results = await asyncio.gather(
-            self._prefetch_publish_records(service_bots_for_publish, env),
+            self._prefetch_publish_records(service_bots_for_publish, env, runtime_stage),
             self._resolve_caller_targets_concurrent(
                 caller_entries,
                 user_id=user_id,
@@ -445,7 +463,7 @@ class CronListPipelineMixin:
         request_ctx.publish_records = publish_records
 
         candidate_binding_ids = self._collect_candidate_binding_ids(
-            bots, caller_indices, caller_results, publish_records
+            bots, caller_indices, caller_results, publish_records, runtime_stage
         )
         devices_by_binding, devices_ok = await self._prefetch_devices_for_bindings(
             candidate_binding_ids
@@ -454,13 +472,13 @@ class CronListPipelineMixin:
         request_ctx.prefetched_binding_ids = set(candidate_binding_ids)
         request_ctx.devices_complete = devices_ok and publish_records is not None
 
-        targets: list[CronRuntimeTarget] = []
+        targets: list[tuple[CronRuntimeTarget, dict[str, Any]]] = []
         failed_targets: list[dict[str, Any]] = []
         for idx, bot in enumerate(bots):
             if idx in caller_indices:
                 caller_target, caller_failed = caller_results[idx]
                 if caller_target is not None:
-                    targets.append(caller_target)
+                    targets.append((caller_target, bot))
                 elif caller_failed is not None:
                     failed_targets.append(caller_failed)
                 continue
@@ -474,12 +492,13 @@ class CronListPipelineMixin:
                     bot.get("owner_id") or user_id,
                     [(target.runtime_stage, target.binding_id) for target in bot_targets],
                 )
-            targets.extend(bot_targets)
+            # A service and a desktop Bot can share both bot_id and owner_id.
+            targets.extend((target, bot) for target in bot_targets)
             failed_targets.extend(bot_failed_targets)
 
         if runtime_stage is not None:
             # 过滤在取数之前：范围之外的运行态既不查询也不产生失败项。
-            targets = [t for t in targets if t.runtime_stage == runtime_stage]
+            targets = [(t, bot) for t, bot in targets if t.runtime_stage == runtime_stage]
             failed_targets = [
                 t for t in failed_targets if t.get("runtime_stage") == runtime_stage
             ]

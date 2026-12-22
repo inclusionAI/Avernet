@@ -41,6 +41,8 @@ from agentclaw.community.core.cron.services.cron_list_pipeline import (
     CRON_UNSUPPORTED_ENGINES,
     CronListPipelineMixin,
     CronListRequestContext,
+    normalize_binding_id,
+    publish_binding_id,
 )
 from agentclaw.community.core.cron.services.cron_runtime_targets import (
     CronRuntimeTarget,
@@ -579,8 +581,7 @@ class CronRelayService(
         if publish_record is None:
             return None
 
-        binding_info = (publish_record.ext or {}).get("binding") or {}
-        verify_binding_id = binding_info.get("verify")
+        verify_binding_id = publish_binding_id(publish_record, RUNTIME_STAGE_VERIFY)
         if not verify_binding_id:
             return None
 
@@ -635,7 +636,7 @@ class CronRelayService(
         failed_targets: list[dict[str, Any]] = []
 
         # 当前 binding 对应 draft；个人 Bot 构造完该目标后即可返回。
-        binding_id = bot.get("binding_id")
+        binding_id = normalize_binding_id(bot.get("binding_id"), RUNTIME_STAGE_DRAFT)
         if binding_id:
             targets.append(
                 CronRuntimeTarget(
@@ -679,6 +680,8 @@ class CronRelayService(
             (RUNTIME_STAGE_VERIFY, PublishStatus.VALIDATING.value, "verify"),
             (RUNTIME_STAGE_ONLINE, PublishStatus.SUCCESS.value, "online"),
         ):
+            if request_ctx is not None and request_ctx.runtime_stage not in (None, runtime_stage):
+                continue
             try:
                 if batch_publish is not None:
                     publish_record = batch_publish.get((bot["id"], publish_status))
@@ -738,8 +741,7 @@ class CronRelayService(
             if publish_record is None:
                 continue
 
-            binding_info = (publish_record.ext or {}).get("binding") or {}
-            stage_binding_id = binding_info.get(binding_key)
+            stage_binding_id = publish_binding_id(publish_record, binding_key)
             publish_id = getattr(publish_record, "id", None)
             if not stage_binding_id:
                 failed_targets.append(

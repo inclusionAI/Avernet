@@ -64,8 +64,14 @@ async def test_list_keeps_all_published_targets_after_handoff(owner, provider, a
     assert result["failed_targets"] == []
     assert transport.invoke.await_count == len(expected)
     publishes.get_latest_by_source_bot_id_and_owner_and_status.assert_not_called()
-    # Draft-only queries skip publication reads; other stages eliminate duplicate SUCCESS reads.
-    assert publishes.get_latest_by_source_bot_and_status.call_count == (0 if stage == "draft" else 2)
+    # Only verify needs VALIDATING and its retained SUCCESS fallback.
+    expected_statuses = []
+    if stage in (None, "verify"):
+        expected_statuses.append(PublishStatus.VALIDATING.value)
+    if stage != "draft":
+        expected_statuses.append(PublishStatus.SUCCESS.value)
+    calls = publishes.get_latest_by_source_bot_and_status.call_args_list
+    assert [call.kwargs["status"] for call in calls] == expected_statuses
 
 
 @pytest.mark.parametrize("stage,validating,binding", [
