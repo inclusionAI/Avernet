@@ -17,6 +17,9 @@ from test_player import BOT, SESSION, VOTE, abort_task, pk_task, send_task
 
 class WebSocketTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        gate = patch("main.membership", return_value=(SESSION.partition(":")[0], {BOT: "worker"}))
+        self.membership = gate.start()
+        self.addCleanup(gate.stop)
         self.sockets = asyncio.Queue()
         self.server = await serve(self.accept, "127.0.0.1", 0)
         self.addAsyncCleanup(self.close_server)
@@ -29,9 +32,9 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
         self.server.close()
         await self.server.wait_closed()
 
-    async def start_player(self, decide):
+    async def start_player(self, decide, scope=None):
         port = self.server.sockets[0].getsockname()[1]
-        config = Settings(f"ws://127.0.0.1:{port}", BOT, "fixture", "fixture", None, "fixture")
+        config = Settings(f"ws://127.0.0.1:{port}", BOT, "fixture", "fixture", None, "fixture", scope=scope)
         model = patch("main.AgentsPlayer", return_value=decide)
         model.start()
         self.addCleanup(model.stop)
@@ -82,6 +85,42 @@ class WebSocketTest(unittest.IsolatedAsyncioTestCase):
             (payload["runId"], payload["sessionId"], payload["state"], payload["content"]),
             (run_id, SESSION, "final", "我投2号"),
         )
+
+    async def test_room_and_exercise_scope_precede_idempotency(self):
+        calls = []
+
+        async def decide(task, session, audit):
+            calls.append(session)
+            return "我投2号"
+
+        await self.start_player(decide, SESSION)
+        socket = await self.connect_player()
+        for sid in ("foreign:room", SESSION + "-other", SESSION + ":another"):
+            for method in ("chat.send", "chat.abort", "chat.inject", "chat.history"):
+                message = send_task("same-key", VOTE, session_key=sid, bcs_session_id=sid)
+                await socket.send(json.dumps(dict(message, method=method)))
+                self.assertEqual((await self.read_frame(socket))["error"]["code"], "SCOPE_MISMATCH")
+        self.assertFalse(calls)
+        await socket.send(json.dumps(send_task("same-key", VOTE)))
+        self.assertTrue((await self.read_frame(socket))["ok"])
+        self.assertEqual((await self.read_frame(socket))["payload"]["state"], "final")
+        self.assertEqual(calls, [SESSION])
+
+    async def test_socket_override_cannot_replace_the_identity_registry(self):
+        config = Settings("ws://proxy", BOT, "fixture", "fixture", None, "fixture", registry="ws://localhost")
+        self.membership.side_effect = ValueError("shared")
+        with patch("main.connect") as connect, self.assertRaisesRegex(ValueError, "shared"):
+            await run(config)
+        self.membership.assert_called_once_with(config.registry, BOT, "fixture")
+        connect.assert_not_called()
+
+    async def test_reconnect_rechecks_membership_before_next_socket(self):
+        config = Settings("ws://localhost", BOT, "fixture", "fixture", None, "fixture")
+        self.membership.side_effect = [("g", {}), ("different", {})]
+        with patch("main.connect", side_effect=OSError) as connect, patch("main.asyncio.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "独占"):
+                await run(config)
+            connect.assert_called_once()
 
     async def test_retry_temporary_upgrade_failure_but_stop_on_auth_rejection(self):
         config = Settings("ws://127.0.0.1", BOT, "fixture", "fixture", None, "fixture")

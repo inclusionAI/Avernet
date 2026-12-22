@@ -1,57 +1,83 @@
-"""Optional read-only check before replacing Xiaoman. Run at the Avernet root.
-
-Exit 0 only for one visible group matching this six-bot profile. This checks
-membership, not whether a game is in progress. It cannot lock remote clients.
-"""
-from http.client import HTTPConnection, HTTPException
+"""Read-only membership check shared by the launcher, worker and standalone diagnostic."""
+from http.client import HTTPConnection, HTTPException, HTTPSConnection
 import json
 import os
 from pathlib import Path
+import re
 import sys
+from urllib.parse import urlsplit
 
-LOCAL_BCS = {f"{scheme}://{host}:21000{path}" for scheme in ("ws", "http")
-             for host in ("127.0.0.1", "localhost") for path in ("", "/ws/bot")}
+DENIED = "BCS 未能确认小满独占本桌。请检查登录、群成员和六席身份，勿在多桌共用小满。"
 
 
-def exclusive(table, profiles):
-    roster = {}
-    seat = None
-    for bot in table["bots"]:
-        doc = json.loads((profiles / bot["profile"] / ".bcs/session.json").read_text(encoding="utf-8"))
-        uid = doc["bot_uuid"]
-        if not isinstance(uid, str) or not uid or uid in roster or doc["bcs_url"].rstrip("/") not in LOCAL_BCS:
-            return False
-        roster[uid] = "manager" if bot["source"] == "referee" else "worker"
-        if bot["profile"] == "undercover-player-xiaoman":
-            seat = doc
-    if len(roster) != 6 or list(roster.values()).count("manager") != 1 or not seat or not seat["token"]:
-        return False
-    client = HTTPConnection("127.0.0.1", 21000, timeout=3)
+def request_json(remote, method, path, *, headers, body=None, timeout=3):
+    client = HTTPSConnection if remote.scheme in ("wss", "https") else HTTPConnection
+    conn = client(remote.hostname, remote.port, timeout=timeout)
     try:
-        client.request("GET", "/groups/my?offset=0&limit=2", headers={"Authorization": "Bearer " + seat["token"]})
-        response = client.getresponse()
+        conn.request(method, path, headers=headers, body=body)
+        response = conn.getresponse()
         if response.status != 200:
-            return False
-        page = json.loads(response.read(512 * 1024))
+            raise ValueError("Unexpected HTTP status")
+        return json.loads(response.read(512 * 1024))
     finally:
-        client.close()
-    if (page["actor_id"] != seat["bot_uuid"] or page["offset"] != 0 or page["total"] != 1
-            or len(page["items"]) != 1):
-        return False
-    group = page["items"][0]
-    members = [b for b in group["participants"] if b["actor_kind"] == "bot"]
-    driver = group.get("driver_bot") or group.get("coordinator_bot")
-    return (group["group_strategy"] == "manager_worker" and roster.get(driver) == "manager"
-            and len(members) == 6 and {b["bot_uuid"]: b["role"] for b in members} == roster)
+        conn.close()
+
+
+def bcs_get(url, token, path):
+    remote = urlsplit(url)
+    local = remote.hostname in ("127.0.0.1", "localhost", "::1")
+    if (not remote.hostname or remote.username is not None or not token
+            or not (remote.scheme == "wss" or remote.scheme == "ws" and local)):
+        raise ValueError("请使用本机或加密的 BCS 地址和有效登录。")
+    base = remote.path.rstrip("/").removesuffix("/ws/bot")
+    return request_json(remote, "GET", base + path, headers={"Authorization": "Bearer " + token})
+
+
+def membership(url, bot, token):
+    """Use the player's view. A second manager's table can be invisible to the first."""
+    try:
+        page = bcs_get(url, token, "/groups/my?offset=0&limit=2")
+        group, = page["items"]
+        gid = group["group_id"]
+        driver = group.get("driver_bot") or group["coordinator_bot"]
+        bots = [b for b in group["participants"] if b["actor_kind"] == "bot"]
+        roster = {b["bot_uuid"]: b["role"] for b in bots}
+        if (page["actor_id"] == bot and type(page["offset"]) is int and page["offset"] == 0
+                and type(page["total"]) is int and page["total"] == 1 and re.fullmatch(r"[\w-]+", gid)
+                and group["group_strategy"] == "manager_worker" and len(bots) == len(roster) == 6
+                and group.get("coordinator_bot") in (None, driver) and driver in roster and roster.get(bot) == "worker"
+                and all(isinstance(k, str) and k and v == ("manager" if k == driver else "worker")
+                        for k, v in roster.items())):
+            return gid, roster
+    except (HTTPException, KeyError, AttributeError, TypeError, ValueError):
+        pass
+    raise ValueError(DENIED)
+
+
+def valid_session(session, group):
+    return isinstance(session, str) and bool(re.fullmatch(re.escape(group) + r":[^:\s]+", session))
+
+
+def table_scope(table, profiles):
+    if any(b["profile"] != "undercover-" + b["source"] for b in table["bots"]):
+        raise ValueError(DENIED)
+    slots = {b["profile"]: json.loads((profiles / b["profile"] / ".bcs/session.json").read_text(encoding="utf-8"))
+             for b in table["bots"]}
+    seat = slots["undercover-player-xiaoman"]
+    url, bot = seat["bcs_url"], seat["bot_uuid"]
+    gid, roster = membership(url, bot, seat["token"])
+    expected = {doc["bot_uuid"]: "manager" if name == "undercover-referee" else "worker"
+                for name, doc in slots.items()}
+    if len(table["bots"]) != 6 or expected != roster or any(doc["bcs_url"] != url for doc in slots.values()):
+        raise ValueError(DENIED)
+    return gid, {k: v["bot_uuid"] for k, v in slots.items()}, url
 
 
 if __name__ == "__main__":
     manifest = Path("singlebox/agents/6bots_undercover_game_profile/bots.json")
     runtime = Path(os.environ.get("STANDALONE_OPENCLAW_ROOT", ".standalone-openclaw"))
     try:
-        ok = exclusive(json.loads(manifest.read_text(encoding="utf-8")), runtime / "profiles")
-    except (OSError, HTTPException, ValueError, KeyError, TypeError, AttributeError):
-        ok = False
-    if not ok:
-        sys.exit("未能核实独占的原版六席。请检查本地 BCS、运行目录及小满参与的群，勿直接换席。")
-    print("已核实小满仅加入本机这一张匹配的六席桌。请另行确认无人游戏。")
+        table_scope(json.loads(manifest.read_text(encoding="utf-8")), runtime / "profiles")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        sys.exit(DENIED)
+    print("已核实小满仅加入这一张匹配的六席桌。请另行确认无人游戏。")

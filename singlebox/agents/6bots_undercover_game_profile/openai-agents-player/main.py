@@ -17,6 +17,7 @@ from websockets.asyncio.client import connect, process_exception
 from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
 from bcn import BotConnection, HandshakeError, RunHistory, audit
+from evidence.check_exclusive import DENIED, membership, valid_session
 from player import AgentsPlayer, InvalidOutput, parse_task
 
 
@@ -37,11 +38,15 @@ class Settings:
     speech_reasoning: str = "auto"
     vote_reasoning: str = "auto"
     model_only: bool = False
+    scope: str | None = None
+    registry: str | None = None
 
 
 def settings() -> Settings:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--session-file", required=True, type=Path, help="BCN .bcs/session.json for this player")
+    parser.add_argument("--scope", help="Further restrict the worker to this group or practice session")
+    parser.add_argument("--expected-bot", help="Require this Bot identity after handoff")
     parser.add_argument("--bcn-url", help="Override the WebSocket URL from the session file")
     parser.add_argument("--model", default=os.environ.get("OPENAI_MODEL", "gpt-6-luna"))
     apis = ("responses", "chat-completions")
@@ -50,30 +55,29 @@ def settings() -> Settings:
     checks.add_argument("--check", action="store_true", help="Check BCN V3, a short speech and a PK ballot, then exit")
     checks.add_argument("--check-model", action="store_true", help="Check speech and PK voting before replacing the live Bot")
     modes = ("auto", "provider", "none")
-    parser.add_argument("--speech-reasoning", choices=modes, default=os.environ.get("OPENAI_SPEECH_REASONING", "auto"),
-                        help="Reasoning for short Chat Completions speeches and eulogies (auto tunes Spark-X2.5-4B and X2.6)")
-    parser.add_argument("--vote-reasoning", choices=modes, default=os.environ.get("OPENAI_VOTE_REASONING", "auto"),
-                        help="First Chat Completions ballot (auto tunes Spark-X2.6 citation votes)")
+    for kind in ("speech", "vote"):
+        parser.add_argument(f"--{kind}-reasoning", choices=modes,
+                            default=os.environ.get(f"OPENAI_{kind.upper()}_REASONING", "auto"))
     args = parser.parse_args()
-    if args.vote_reasoning not in modes:
-        parser.error("OPENAI_VOTE_REASONING must be auto, provider or none")
-    if args.vote_reasoning == "none" and args.model_api != "chat-completions":
-        parser.error("--vote-reasoning none requires chat-completions")
-    if args.speech_reasoning not in modes:
-        parser.error("OPENAI_SPEECH_REASONING must be auto, provider or none")
-    if args.speech_reasoning == "none" and args.model_api != "chat-completions":
-        parser.error("--speech-reasoning none requires chat-completions")
+    for kind, mode in (("vote", args.vote_reasoning), ("speech", args.speech_reasoning)):
+        if mode not in modes:
+            parser.error(f"OPENAI_{kind.upper()}_REASONING must be auto, provider or none")
+        if mode == "none" and args.model_api != "chat-completions":
+            parser.error(f"--{kind}-reasoning none requires chat-completions")
     if args.model_api not in apis:
         parser.error("OPENAI_MODEL_API must be responses or chat-completions")
     try:
         session = json.loads(args.session_file.read_text(encoding="utf-8"))
-        url = args.bcn_url or session["bcs_url"]
+        registry = session["bcs_url"]
+        url = args.bcn_url or registry
         bot_id = session["bot_uuid"]
         token = session["token"]
     except (OSError, ValueError, KeyError, TypeError):
         parser.error("session file must contain bcs_url, bot_uuid and token")
-    if not all(isinstance(value, str) and value.strip() for value in (url, bot_id, token, args.model)):
+    if not all(isinstance(value, str) and value.strip() for value in (url, registry, bot_id, token, args.model)):
         parser.error("missing session value or model")
+    if args.expected_bot is not None and args.expected_bot != bot_id:
+        parser.error(DENIED)
     endpoint = urlsplit(url)
     if endpoint.scheme not in {"ws", "wss"} or not endpoint.hostname or endpoint.username or endpoint.password:
         parser.error("BCN requires a WebSocket URL without embedded credentials")
@@ -81,7 +85,7 @@ def settings() -> Settings:
     if not model_key:
         parser.error("OPENAI_API_KEY is required")
     return Settings(url, bot_id, token, args.model, os.environ.get("OPENAI_BASE_URL"), model_key, args.check,
-                    args.model_api, args.speech_reasoning, args.vote_reasoning, args.check_model)
+                    args.model_api, args.speech_reasoning, args.vote_reasoning, args.check_model, args.scope, registry)
 
 
 async def check(config: Settings, player: AgentsPlayer) -> None:
@@ -128,26 +132,40 @@ async def check(config: Settings, player: AgentsPlayer) -> None:
     except Exception as error:
         raise CheckFailed(f"{api_name} {action} check failed ({type(error).__name__})") from None
     fields = dict(model=config.model, model_api=config.model_api, speech_chars=len(line), pk_vote=ballot)
-    if config.model_only:
-        audit("model_check_passed", **fields)
-    else:
-        audit("check_passed", protocol_version=3, **fields)
+    if not config.model_only:
+        fields["protocol_version"] = 3
+    audit("model_check_passed" if config.model_only else "check_passed", **fields)
 
 
 async def run(config: Settings) -> None:
     set_tracing_disabled(True)
+    initial = None
+
+    def verify():
+        nonlocal initial
+        current = membership(config.registry or config.bcn_url, config.bot_id, config.bcn_token)
+        if initial and current != initial:
+            raise CheckFailed(DENIED)
+        if config.scope not in (None, current[0]) and not valid_session(config.scope, current[0]):
+            raise CheckFailed(DENIED)
+        initial = current
+        return config.scope or current[0]
+
     async with AsyncOpenAI(api_key=config.model_key, base_url=config.model_url, max_retries=1) as client:
         player = AgentsPlayer(client, config.model, config.model_api, speech_reasoning=config.speech_reasoning,
                               vote_reasoning=config.vote_reasoning)
         if config.check_only or config.model_only:
+            if not config.model_only:
+                verify()
             await check(config, player)
             return
         history: RunHistory = OrderedDict()
         delay = 1
         while True:
             try:
+                scope = verify()
                 async with connect(config.bcn_url, open_timeout=15) as socket:
-                    bot = BotConnection(socket, config.bot_id, player, history)
+                    bot = BotConnection(socket, config.bot_id, player, history, scope=scope, verify=verify)
                     await bot.serve(config.bcn_token)
             except HandshakeError as error:
                 if str(error) != "already_connected":
@@ -172,5 +190,7 @@ if __name__ == "__main__":
         asyncio.run(run(settings()))
     except KeyboardInterrupt:
         pass
+    except (ValueError, OSError):
+        raise SystemExit(DENIED) from None
     except (HandshakeError, CheckFailed) as error:
         raise SystemExit(str(error))

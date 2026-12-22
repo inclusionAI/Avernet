@@ -78,14 +78,20 @@ class HandoffReceiptTest(unittest.TestCase):
             calls = [SimpleNamespace(stdout=json.dumps(reply), returncode=0) for reply in replies]
             args = ["check_join", "--session", sid, "--run", rid, "--runtime", str(root), "--time-from-session"]
             stdout = io.StringIO()
-            with patch("sys.argv", args), patch("evidence.check_join.subprocess.run", side_effect=calls) as cli:
+            with patch("sys.argv", args), patch("evidence.check_result.subprocess.run", side_effect=calls) as cli:
                 with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
                     main()
             self.assertEqual(json.loads(stdout.getvalue())["timing"]["elapsed_seconds"], 2.5)
             self.assertEqual(cli.call_args_list[-1].args[0][-3:], ["session", "get", sid])
+            submit = [arg for arg in args if arg not in ("--run", rid)]
+            with (patch("sys.argv", submit), patch("evidence.check_result.subprocess.run") as cli,
+                  patch("evidence.check_join.table_scope", side_effect=ValueError("shared")),
+                  self.assertRaisesRegex(ValueError, "shared")):
+                main()
+            cli.assert_not_called()
             for bad in ("", "  "):
                 with (self.subTest(run=bad), patch("sys.argv", [bad if arg == rid else arg for arg in args]),
-                      patch("evidence.check_join.subprocess.run") as cli, redirect_stderr(io.StringIO())):
+                      patch("evidence.check_result.subprocess.run") as cli, redirect_stderr(io.StringIO())):
                     with self.assertRaises(SystemExit):
                         main()
                     cli.assert_not_called()

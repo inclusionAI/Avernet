@@ -12,6 +12,7 @@ from typing import Protocol
 from uuid import uuid4
 
 from ballot import DECISIONS
+from evidence.check_exclusive import valid_session
 from player import GameTask, InvalidOutput, InvalidTask, parse_task, reserve_vote
 
 LOG = logging.getLogger(__name__)
@@ -41,13 +42,16 @@ def session_key(params: dict) -> str:
     canonical = params.get("bcs_session_id")
     if not isinstance(canonical, str) or not canonical.strip() or params.get("session_key") != canonical:
         raise InvalidTask("canonical_session_required")
+    context = params.get("session_context")
+    if isinstance(context, dict) and context.get("session_id", canonical) != canonical:
+        raise InvalidTask("session_group_mismatch")
     group = params.get("bcs_group_id")
     if group is None:
         return canonical
     parent, _, suffix = canonical.rpartition(":")
     # BCS task.dispatch puts the session in both fields and the group in channel.thread_id.
     if group == canonical:
-        context, channel = params.get("session_context"), params.get("channel")
+        channel = params.get("channel")
         if (not isinstance(context, dict) or context.get("session_id") != canonical
                 or not isinstance(channel, dict) or not suffix):
             raise InvalidTask("session_group_mismatch")
@@ -111,7 +115,9 @@ RunHistory = OrderedDict[str, str | Interrupted]
 class BotConnection:
     def __init__(
         self, socket: Connection, bot_id: str, decide: Decision, history: RunHistory,
+        *, scope: str | None = None, verify: Callable[[], str] | None = None,
     ) -> None:
+        self.scope, self.verify = scope, verify
         self.socket = socket
         self.bot_id = bot_id
         self.decide = decide
@@ -161,6 +167,8 @@ class BotConnection:
     async def heartbeat(self) -> None:
         while True:
             await asyncio.sleep(60)
+            if self.verify:
+                await asyncio.to_thread(self.verify)
             await self.send(request("bot.status", {}, str(uuid4())))
 
     async def response(self, request_id: str, payload: dict) -> None:
@@ -181,6 +189,12 @@ class BotConnection:
         if not isinstance(params, dict):
             await self.error(request_id, "INVALID_REQUEST", "request params must be an object")
             return
+        if self.scope and method in ("chat.send", "chat.inject", "chat.abort", "chat.history"):
+            key = params.get("session_key")
+            allowed = key == self.scope if ":" in self.scope else valid_session(key, self.scope)
+            if not allowed:
+                await self.error(request_id, "SCOPE_MISMATCH", "outside the verified table or exercise")
+                return
         try:
             if method == "chat.send":
                 await self.start(request_id, params)
@@ -430,6 +444,8 @@ class BotConnection:
 
     async def serve(self, token: str) -> None:
         await self.handshake(token)
+        if self.verify:
+            await asyncio.to_thread(self.verify)
         receiver = asyncio.create_task(self.receive())
         heartbeat = asyncio.create_task(self.heartbeat())
         failed = asyncio.create_task(self.connection_lost.wait())

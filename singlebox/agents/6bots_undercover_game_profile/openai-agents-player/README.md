@@ -1,6 +1,6 @@
 # 用 OpenAI Agents SDK 接替话痨小满
 
-小满复用原身份和模型，通过 BCN V3 收发节点。原网关在接管期间暂停，退出时按原端口恢复。**换席影响使用这个小满身份的所有群。** 若其他桌也在用它，请等它们空闲，或用独立的六席环境试接。主持、其余四个 OpenClaw 玩家和人类输入席照常参与。依赖和日志保存在运行目录。
+小满复用原身份和模型，通过 BCN V3 收发节点。原网关在接管期间暂停，退出时按原端口恢复。**请为本桌使用独立的小满身份。小满同时加入两个群，即使另一个空闲，也会拒绝换席。**主持、其余四个 OpenClaw 玩家和人类输入席照常参与。依赖和日志保存在运行目录。
 
 ## 在已有六席上试接
 
@@ -10,13 +10,12 @@
 profile=singlebox/agents/6bots_undercover_game_profile
 player="$profile/openai-agents-player"
 export STANDALONE_OPENCLAW_ROOT=${STANDALONE_OPENCLAW_ROOT:-"$PWD/.standalone-openclaw"}
-python3 -I -B -S "$player/evidence/check_exclusive.py" &&
-  bash "$player/join_table.sh" --runtime "$STANDALONE_OPENCLAW_ROOT" --first-use
+bash "$player/join_table.sh" --runtime "$STANDALONE_OPENCLAW_ROOT" --first-use
 ```
 
-前一条检查只读取本机 21000 端口的 BCS，要求小满仅参加一个群且六席与主持都匹配。自定义目录请先导出建桌时的绝对路径。检查失败会阻止上面这组命令换席。检查不锁群，也无法判断有无人正在游戏。换席期间请勿把该身份加入别桌。直接运行启动脚本不会检查群的独占性。
+四个启动选项都从小满的登录查询所属群，对照本机六席身份和主持角色。安装前、模型自检前、创建练习和交接前后均复核。可先用 `python3 -I -B -S "$player/evidence/check_exclusive.py"` 只读诊断。六份登录应使用同一个本机 ws 或加密 wss 地址。登录过期、查询失败、群或成员不符时，先核对原桌与运行目录。
 
-1. 若要验证 30 分钟接入，从第一次读说明另行计时。如实选择首次、已读或重试、自动化。询问群 ID 时按回车列出匹配六席的群。多群同名时请对照工作台的群 ID，也可直接粘贴群 ID 或完整会话 ID。无法确认就按 Ctrl-C 退出。不要输入密钥。
+1. 若要验证 30 分钟接入，从第一次读说明另行计时。如实选择首次、已读或重试、自动化。回车显示唯一匹配群，核对 ID 后输入 1。也可直接粘贴群 ID 或完整会话 ID，程序只取群 ID 新建练习。无法确认就按 Ctrl-C 退出。不要输入密钥。
 2. 工具检查端口、主持与成员身份及 BCS 在线状态，创建独立虚拟环境，安装锁定的依赖，在原小满在线时自检模型。通过后才创建练习会话并换席。自检、小满和可能被唤醒的主持都会使用牌桌模型，可能产生费用。
 3. 不要发「开始」。收到发言和投票回执后，程序换回原小满，查六席在线状态，再按原运行 ID 核对回执。真人试用请按提示回答是否获得过他人或 AI 帮助，自动化会跳过此问题。只需分享“可复制反馈”这一行和手动耗时。
 4. 看到复查一致后，检查原六席都为 Running。工具计时从引导开始，包含下载、自检和恢复，取系统时间与单调时钟较大值，另验 BCS 时间。管道输入归为自动化。人工首次无帮助、有效票、两段均在 30 分钟内并经 BCS 确认恢复，才计入 `unassisted_first`。本地自报记录无法认证操作者身份。
@@ -37,8 +36,7 @@ python3 -B -S "$player/first_use.py" "$mixed"
 ```bash
 player=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
 export STANDALONE_OPENCLAW_ROOT=${STANDALONE_OPENCLAW_ROOT:-"$PWD/.standalone-openclaw"}
-python3 -I -B -S "$player/evidence/check_exclusive.py" &&
-  bash "$player/join_table.sh" --runtime "$STANDALONE_OPENCLAW_ROOT" --play
+bash "$player/join_table.sh" --runtime "$STANDALONE_OPENCLAW_ROOT" --play
 ```
 
 - 端口在线仍提示 BCS 离线时，核实原六席登录和网关地址。试接的在线检查只连接本机回环地址或加密的 wss 地址。
@@ -54,26 +52,64 @@ test -f "$mixed/xiaoman-only/bots.json" &&
 ./singlebox/singlebox.sh status bots --profile-dir "$profile"
 ```
 
-## 三局原版桌与复核
+## 换席保护和故障复测
 
-[脱敏记录](evidence/stock-games.json)来自一次换席的三个连续会话。原版基线 `86252c1e`，OpenClaw 2026.6.1，使用原 BCN 插件、裁判与 BCS 服务端，无额外主持提示。六个 Bot 用 Spark-X2.6，本地转发器仅处理模型鉴权。真人席由程序对自己的 HumanInput 节点作答。每局发一次「开始」，没有人工解卡。正式局复用轮包。
+- `--group` 创建练习，`--session` 只用指定练习会话。练习不会接同群其他会话的任务。`--play` 允许同一群连续开局。底层提交也检查独占，`--run` 可在换回后只读复核。
+- SDK 从登录文件所指的 BCS 查群，握手前后、重连与每次 60 秒心跳复核。它按名单和会话限制接单，无法锁住服务端成员或判断对局是否已经开始。请勿在接管期间改变群成员。若中途出现共享，外桌请求被拒，复核发现变化后 SDK 退出，启动器尝试恢复原席。正在执行的本桌节点仍可能中断。
+- [本版逐项记录](evidence/handoff.jsonl)来自本机空库、原版 BCS、原插件和真实 SDK，模型按脚本回答。运行版本取此目录的运行时文件（非测试 Python，去掉 verify_archive.py，加上 sh、yaml、txt），相对路径按字典序，逐个拼接路径、空字节、文件原文、空字节后求 SHA-256。运行 ID 取 SHA-256 前 16 位。记录可核对本次观察，无法证明真人体验或自然胜率。
 
-| 会话尾号 | 耗时 | 节点 | 小满投票 | 发言违规 | BCS / 裁判 |
-| --- | ---: | ---: | --- | ---: | --- |
-| 27c7dbe7 | 376.7 秒 | 15 | 4 号 | 0/1 | completed / FINISHED |
-| 6c0f9f5a | 402.8 秒 | 28 | 6 号、3 号 | 0/2 | completed / FINISHED |
-| 44a08808 | 674.0 秒 | 60 | 1 号、PK 2 号、1 号、PK 4 号、3 号 | 0/3 | completed / FINISHED |
+| 场景 | 观察 |
+| --- | --- |
+| 首次、指定群、指定会话 | 空虚拟环境用本机轮包，首次自动计时 27.965 秒。三次均有两条回执，原六席恢复 |
+| 小满已在两个同名群 | 四个换席选项、直接启动 SDK、连接自检和底层练习提交均拒绝，六个进程未变，模型调用为零。旧回执仍能读回 |
+| 在线时加入另一主持的同名群 | 原桌先完成发言。外桌节点失败，无模型请求和产物。加群操作开始至启动器退出 64.566 秒，原身份、配置和其余五席进程不变 |
+| 发言和投票各断线一次、各终止 SDK 一次 | 四个旧节点均失败，复读无迟到产物。另发四个新任务均完成，断线后 1.23–1.27 秒，终止后 10.73–10.81 秒 |
+| 指定 4 号小满为卧底 | 原裁判生成四个小满节点，逐个取出运行，其余五席脚本配合 3 比 3。常规发言、投票、本人 PK 发言和唯一合法复投均原文入档，零违规，随后小满被淘汰。另一次遗言投递中两稿被拒，主持收到引用公开发言的保底句 |
 
-8 张票都有公开引文，全部计入有效目标。三局小满都是平民，首轮命中 1/3，卧底在合法候选中时命中 3/6。第三局首轮 1、2 号各两票，次轮 4、5 号各两票。小满是 6 号，两次均只参加复投，卧底 3 号均不在复投名单，第三轮才投中。次轮常规票的前两次草稿被拒，第三次按引文编号交付一次。样本不足以推断胜率。
+## 本版连续三局
 
-79 份公开发言与投票在 BCS 和最终存档逐字一致。第三局主持自动重交过首轮六席发言，单次写入可追溯 73/79。终局附件当场与原裁判复算一致。记录版本号来自本次运行的 13 个文件摘要。归档不含私密词牌，离线无法重做泄词检查。本表是遗言修复后第二批连续三局。上一批三局有一次未开投、一次主持包装发言导致判罚、一次严格通过。
+[本版逐局记录](evidence/final-games.json)与上面受控测试的运行文件相同。原版基线 `86252c1e`、OpenClaw 2026.6.1，原 BCN 插件、BCS 和主持。六个 Bot 都用 Spark-X2.6，本地转发器只处理鉴权。人类输入席由程序回答自己的 HumanInput。一次 `--play` 换席后连续三个会话，每局发一次开始，未指定身份、发言顺序或平票，无额外主持提示或人工解卡。
 
-在仓库根目录运行。脚本调用原裁判的 `parse_vote` 解析票面，再用本地校验逻辑核对引文、复算票数、PK 和胜负，无需模型或 SDK。
+| 会话尾号 | 秒 | 小满 | 节点 | 投票顺序 | 违规 / 发言 | 获胜方 |
+| --- | ---: | --- | ---: | --- | ---: | --- |
+| cfa459ba | 455.4 | 1 号平民 | 27 | 6号、PK 4号 | 0/1 | 平民 |
+| 7a05142c | 259.0 | 4 号平民 | 15 | 5号 | 0/1 | 平民 |
+| 70a8479f | 365.6 | 3 号卧底 | 15 | 4号 | 0/1 | 平民 |
+
+57 个节点全部完成。每局 BCS 都为 `completed`，裁判都为 `FINISHED`，公开附件通过原裁判复算和二次读取。45 份公开交付与最终存档逐字一致，其中 45 份可追溯到单次写入。小满 4/4 票有效，4 票有公开引文，发言违规 0/3。平民首票命中 1/2，卧底可投时命中 2/3。全桌自然触发 1 次 PK。小满复投 1 次，本人加赛发言 0 次，随机当卧底 1 局。三局只说明这次运行的表现，不能估算胜率。暂无真人首次接入记录。
+
+14 个运行文件的 SHA-256 为 `e1da0eaaf8195272485424a104219b1c1feacfe229aab1392d82484e3c53eeec`。交接用时 21.043 秒。实局中 22 次文件抽检与冻结版一致，424 次裁判规则采样一致。退出后小满原身份、模型及另五席进程均核对通过。
+
+在仓库根目录用 Python 3.10+ 离线复核这批记录。脚本调用原裁判解析公开票面，重算票数、PK、胜负和 SDK 引文。归档不含私密词牌，不能离线重判泄词或证明远端事件的真实性。
+
+```bash
+player=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
+(cd "$player" && python3 -B -S - <<'PY'
+import hashlib, json, runpy
+from collections import Counter
+from pathlib import Path
+from evidence.verify_archive import REFEREE, replay
+raw = Path('evidence/final-games.json').read_bytes()
+assert hashlib.sha256(raw).hexdigest() == '723e49017bfc4e47d936e13a74fa292564033f8375ad6e974d680a567ebdb592'
+parse = runpy.run_path(str(REFEREE))['parse_vote']
+seen, totals = set(), Counter()
+for i, table in enumerate(json.loads(raw)['tables'], 1):
+    assert table['attempt'] == i and not table['format_hints']
+    totals.update(replay(table, seen, parse))
+assert totals['finished'] == 3
+print(dict(totals))
+PY
+)
+```
+
+## 历史回归
+
+[早期三局](evidence/stock-games.json)保留了两轮自然 PK、重交和引文重试案例，用于回归测试。这批使用 13 个运行文件，独立于本版统计。79 份公开交付逐字一致，主持重交过一组发言，单次写入可追溯 73 份。此前另一次三局试验出现过一局未开投和一局主持包装发言导致判罚。
 
 ```bash
 player=singlebox/agents/6bots_undercover_game_profile/openai-agents-player
 python3 -B -S "$player/evidence/verify_archive.py"
-(cd "$player" && python3 -B -S -m unittest test_stock_replay test_check_result test_check_join test_first_use)
+(cd "$player" && python3 -B -S -m unittest test_stock_replay test_check_result test_check_join test_first_use test_recovery)
 ```
 
 在自己的桌上，结算后从本机核对相同会话的 BCS 终态、公开附件和小满交付。若 CLI 不在 PATH，追加 `--cli ./apps/bcs/target/debug/bcs-cli`。
@@ -86,9 +122,9 @@ python3 "$player/evidence/check_result.py" --session "$game" --runtime "$runtime
   --player-log "$runtime/undercover-openai-agents/xiaoman.log"
 ```
 
-## 断线后先查哪一步
+## 早期故障对照与排查
 
-在隔离的本机 BCS 上使用原版插件、OpenClaw 2026.6.1、实际 SDK 和可控的回环模型服务做故障注入。以下为单节点探针，时间从注入至 BCS 节点和运行都完成。发言和投票各占前四行的一半。模型接口自动重试以外的新任务均由测量程序发起。
+以下为加入自动独占检查之前的记录，现版会拦截其中的共用身份场景。在隔离的本机 BCS 上使用原版插件、OpenClaw 2026.6.1、实际 SDK 和可控的回环模型服务做故障注入。以下为单节点探针，时间从注入至 BCS 节点和运行都完成。发言和投票各占前四行的一半。模型接口自动重试以外的新任务均由测量程序发起。
 
 | 注入位置 | 自动动作 | 原节点完成 | 新任务完成 | 完成耗时 |
 | --- | --- | ---: | ---: | --- |

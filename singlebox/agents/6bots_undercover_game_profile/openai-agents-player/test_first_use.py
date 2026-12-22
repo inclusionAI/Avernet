@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from evidence import check_exclusive as guard
 import first_use
 import practice_join
 
@@ -28,9 +29,6 @@ class FirstUseTests(unittest.TestCase):
         self.single = self.root / "singlebox/singlebox.sh"
         self.single.parent.mkdir()
         self.single.touch()
-        profile = self.runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
-        profile.parent.mkdir(parents=True)
-        profile.write_text('{"bot_uuid":"private-id"}', encoding="utf-8")
         self.output = StringIO()
         self.log = StringIO()
         self.actions = []
@@ -40,16 +38,16 @@ class FirstUseTests(unittest.TestCase):
             name = item["profile"]
             file = self.runtime / "profiles" / name / ".bcs/session.json"
             file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(json.dumps({"bot_uuid": name}), encoding="utf-8")
+            file.write_text(json.dumps(dict(bot_uuid=name, bcs_url="ws://localhost", token="fixture")), encoding="utf-8")
             participants.append({"actor_kind": "bot", "bot_uuid": name,
                                  "role": "manager" if item["source"] == "referee" else "worker"})
         participants.insert(0, {"actor_kind": "human", "bot_uuid": "user", "role": "worker"})
-        self.group = {"group_id": "private-group", "coordinator_bot": "undercover-referee", "participants": participants}
+        self.group = {"group_id": "private-group", "group_strategy": "manager_worker", "coordinator_bot": "undercover-referee", "participants": participants}
         self.groups = [self.group]
         self.ready = self.active = True
 
     def invoke(self, responses, *, tty=True, reread=None, restart=True, port=True, restored=True,
-               fail_at=None):
+               fail_at=None, pages=None):
         data = StringIO(responses)
         data.isatty = lambda: tty
 
@@ -62,9 +60,6 @@ class FirstUseTests(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, args)
 
         def check(args, **kwargs):
-            if args[1:] == ["--json", "list-groups", "--all"]:
-                self.assertEqual(Path(kwargs["env"]["BOT_DATA_DIR"]).name, "undercover-referee")
-                return json.dumps({"items": self.groups}).encode()
             self.assertIn("private-group:practice", args)
             if "--run" in args:
                 self.actions.append("reread")
@@ -75,6 +70,7 @@ class FirstUseTests(unittest.TestCase):
 
         with (patch.object(first_use.sys, "stdin", data), redirect_stdout(self.output), redirect_stderr(self.log),
               patch.object(practice_join.Path, "cwd", return_value=self.root),
+              patch.object(guard, "bcs_get", return_value=self.page(), side_effect=pages),
               patch.object(practice_join, "table_model_settings", return_value={}),
               patch.object(practice_join, "open_practice_session", return_value="private-group:practice") as create,
               patch.object(practice_join, "port_open", side_effect=[port] * 6 + [True, False, True] + [restored] * 6),
@@ -94,11 +90,50 @@ class FirstUseTests(unittest.TestCase):
         self.assertNotIn(str(self.root), raw)
         return json.loads(raw)
 
-    def test_choose_only_a_group_with_our_manager_and_all_five_players(self):
-        self.groups.insert(0, dict(self.group, group_id="wrong", coordinator_bot="other"))
-        self.groups.append(dict(self.group, group_id="incomplete", participants=self.group["participants"][:-1]))
-        extra = {"actor_kind": "bot", "bot_uuid": "another", "role": "worker"}
-        self.groups.append(dict(self.group, group_id="extra", participants=[*self.group["participants"], extra]))
+    def page(self):
+        return dict(actor_id="undercover-player-xiaoman", offset=0, total=len(self.groups), items=self.groups)
+
+    def test_all_handoffs_refuse_shared_identity_before_side_effects(self):
+        other = dict(self.group, group_id="other", coordinator_bot="other-referee")
+        self.groups.append(other)
+        with (patch.object(practice_join.Path, "cwd", return_value=self.root),
+              patch.object(guard, "bcs_get", return_value=self.page()) as get,
+              patch.object(practice_join, "table_model_settings") as model,
+              patch.object(practice_join, "subprocess") as commands):
+            for session, group in ((None, None), (None, "private-group"), ("private-group:room", None)):
+                with self.subTest(session=session, group=group), self.assertRaisesRegex(ValueError, "独占"):
+                    practice_join.practice(session, self.runtime, "cli", group=group, table_model=True)
+            self.assertEqual(get.call_count, 3)
+            model.assert_not_called()
+            self.assertFalse(commands.mock_calls)
+        with self.assertRaisesRegex(ValueError, "独占"):
+            self.invoke("private-group\n", tty=False)
+        self.assertFalse(self.actions)
+
+    def test_untrusted_group_page(self):
+        page = self.page()
+        seats = self.group["participants"]
+        for change in (dict(total=2), dict(total=True), dict(offset=1), dict(actor_id="other"),
+                       dict(items=[]), dict(items=[dict(self.group, participants=seats[:-1])]),
+                       dict(items=[dict(self.group, group_strategy="broadcast")]),
+                       dict(items=[dict(self.group, driver_bot="other")]),
+                       dict(items=[dict(self.group, participants=seats + seats[1:2])])):
+            with (self.subTest(change=change), patch.object(guard, "bcs_get", return_value={**page, **change}),
+                  self.assertRaisesRegex(ValueError, "独占")):
+                guard.membership("ws://localhost", page["actor_id"], "fixture")
+
+    def test_change_during_handoff_always_restores_without_submitting(self):
+        page = self.page()
+        switched = dict(page, items=[dict(self.group, group_id="replacement")])
+        for calls, actions in ((1, []), (2, []), (3, []), (4, ["stop", "start"]), (5, ["stop", "start"]),
+                               (6, ["stop", "submit", "start"])):
+            self.actions.clear()
+            with self.subTest(calls=calls), self.assertRaisesRegex(ValueError, "独占"):
+                self.invoke("private-group\n", tty=False, pages=[page] * calls + [switched, page])
+            self.assertEqual(self.actions, actions)
+            self.assertEqual(self.create_session.called, calls >= 3)
+
+    def test_confirm_unique_six_bot_group(self):
         self.invoke("1\n\n1\n1\n")
         self.assertNotIn("请等到命令退出", self.log.getvalue())
         feedback, = (s for s in self.log.getvalue().splitlines() if s.startswith("可复制反馈"))
@@ -106,10 +141,7 @@ class FirstUseTests(unittest.TestCase):
         self.assertIn("30 分钟内", feedback)
         for private in (str(self.root), "private", sample()["run"]):
             self.assertNotIn(private, feedback)
-        self.assertNotIn("extra", self.log.getvalue())
         self.assertIn("private-group", self.log.getvalue())
-        self.assertNotIn("incomplete", self.log.getvalue())
-        self.assertNotIn("wrong", self.log.getvalue())
         self.assertTrue(self.saved()["six_ports_restored"])
         self.assertTrue(self.saved()["six_active_restored"])
         self.assertEqual(set(self.online.call_args.args[1]), {b["bot_uuid"] for b in self.group["participants"][1:]})
@@ -135,7 +167,7 @@ class FirstUseTests(unittest.TestCase):
     def test_bcs_status_requires_the_original_uuid_and_dynamic_status(self):
         path = self.root / "session.json"
         path.write_text(json.dumps({"bcs_url": "ws://127.0.0.1:21000/demo/ws/bot", "token": "private"}))
-        with patch.object(first_use, "HTTPConnection") as client:
+        with patch.object(guard, "HTTPConnection") as client:
             conn = client.return_value
             response = conn.getresponse.return_value
             for code, identity, status, expected in ((200, "bot:a", "active", True), (200, "other", "active", False),
@@ -148,8 +180,7 @@ class FirstUseTests(unittest.TestCase):
             self.assertEqual(conn.request.call_count, 4)
             self.assertEqual(conn.close.call_count, 4)
         path.write_text(json.dumps({"bcs_url": "ws://external.invalid/ws/bot", "token": "private"}))
-        with self.assertRaisesRegex(ValueError, "BCS"):
-            first_use.roster_active(path, ["bot:a"])
+        self.assertFalse(first_use.roster_active(path, ["bot:a"]))
 
     def test_group_with_driver_bot_key(self):
         self.group["driver_bot"] = self.group.pop("coordinator_bot")

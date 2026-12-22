@@ -16,6 +16,24 @@ from ballot import DECISIONS, opening_clues, public_clues, regular_draw_pool, re
 REFEREE = Path(__file__).resolve().parents[2] / "referee/skills/undercover-game-referee/scripts/undercover.py"
 
 
+def manager_cli(program, profile, *, timeout=30, env=None):
+    """Keep submission and verification on the same referee identity."""
+    manager = dict(os.environ if env is None else env, BOT_DATA_DIR=str(profile), OPENCLAW_DATA_DIR=str(profile))
+
+    def call(command, action, *args):
+        try:
+            result = subprocess.run([program, "--json", command, action, *args], env=manager, timeout=timeout,
+                                    capture_output=True, text=True, encoding="utf-8")
+        except subprocess.TimeoutExpired:
+            hint = " Look up the run and resume with --run." if (command, action) == ("collaboration", "run") else ""
+            raise ValueError(f"bcs-cli {action} timed out.{hint}") from None
+        if result.returncode:
+            raise ValueError(f"bcs-cli {action} failed (exit {result.returncode}). Check the server and profile.")
+        return json.loads(result.stdout)
+
+    return call
+
+
 def adjudicate_text(rules, state, seat, raw):
     """Apply both checks used by votes-set. Overlength alone does not void a ballot."""
     limit = rules["VOTE_MAX_CHARS"]
@@ -349,15 +367,7 @@ def main():
     if args.counted_votes and not args.player_log:
         parser.error("--counted-votes requires --player-log")
     profile = args.runtime.resolve() / "profiles/undercover-referee"
-    env = dict(os.environ, BOT_DATA_DIR=str(profile), OPENCLAW_DATA_DIR=str(profile))
-
-    def cli(*options):
-        result = subprocess.run([args.cli, "--json", *options], env=env, capture_output=True, text=True,
-                                encoding="utf-8", timeout=30)
-        if result.returncode:
-            raise ValueError("bcs-cli could not read this session or its result file; check the server and profile")
-        return json.loads(result.stdout)
-
+    cli = manager_cli(args.cli, profile)
     try:
         if args.rules:
             if args.show_summary or args.workflow or args.player_log:

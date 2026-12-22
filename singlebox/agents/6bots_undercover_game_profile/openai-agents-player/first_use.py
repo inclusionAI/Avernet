@@ -1,13 +1,15 @@
 """Guided, local timing for an existing six-seat Singlebox table."""
-from http.client import HTTPConnection, HTTPException, HTTPSConnection
+from http.client import HTTPException
 import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 import time
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 from uuid import uuid4
+
+from evidence.check_exclusive import bcs_get
 
 
 def notice(message):
@@ -52,28 +54,14 @@ def safe_receipt(data):
 def roster_active(profile, identities):
     """Read the original six identities from the manager's own BCS, without following redirects."""
     session = json.loads(profile.read_text(encoding="utf-8"))
-    url = urlsplit(session["bcs_url"])
-    if (not url.hostname or url.username is not None or url.password is not None or
-            not (url.scheme == "wss" or url.scheme == "ws" and url.hostname in ("127.0.0.1", "localhost", "::1"))):
-        raise ValueError("请使用本机或加密的 BCS 地址复查在线状态。")
-    client = HTTPSConnection if url.scheme == "wss" else HTTPConnection
-    base = url.path.rstrip("/").removesuffix("/ws/bot")
-    headers = {"Authorization": "Bearer " + session["token"]}
-    connection = client(url.hostname, url.port, timeout=2)
     try:
         for bot in identities:
-            connection.request("GET", base + "/bots/" + quote(bot, safe=""), headers=headers)
-            response = connection.getresponse()
-            if response.status != 200:
-                return False
-            data = json.loads(response.read(512 * 1024))
+            data = bcs_get(session["bcs_url"], session["token"], "/bots/" + quote(bot, safe=""))
             if data["bot_uuid"] != bot or data["dynamic_status"]["status"] != "active":
                 return False
         return True
-    except (OSError, HTTPException, ValueError, KeyError, TypeError):
+    except (HTTPException, OSError, ValueError, KeyError, TypeError):
         return False
-    finally:
-        connection.close()
 
 
 class Trial:
@@ -85,60 +73,24 @@ class Trial:
                        "elapsed_ms": {}, "wall_elapsed_ms": {}}
 
     def mark(self, event):
-        elapsed = (time.monotonic_ns() - self.start + 999_999) // 1_000_000
-        self.report["elapsed_ms"][event] = elapsed
+        self.report["elapsed_ms"][event] = (time.monotonic_ns() - self.start + 999_999) // 1_000_000
         self.report["wall_elapsed_ms"][event] = (time.time_ns() - self.wall_start + 999_999) // 1_000_000
-        return elapsed
 
-    def check_table(self, manifest, port_open, cli, env, group):
-        data = json.loads(manifest.read_text(encoding="utf-8"))
+    def check_table(self, data, port_open, manager, identities, gid, choose):
         ports = [data["port_start"] + i * data["port_step"] for i in range(len(data["bots"]))]
         if len(set(ports)) != 6 or not all(port_open(port) for port in ports):
             raise RuntimeError("请先启动原版六席，确认六个本地端口可连接。")
         self.report["six_ports_open"] = True
         self.ports = ports
-        self.phase = "select_group"
-        profiles = Path(env["BOT_DATA_DIR"]).parent
-        roster = {}
-        for bot in data["bots"]:
-            path = profiles / bot["profile"] / ".bcs/session.json"
-            identity = json.loads(path.read_text(encoding="utf-8"))["bot_uuid"]
-            if not isinstance(identity, str) or not identity or identity in roster:
-                raise ValueError("请检查是否已分别注册六个 Bot。")
-            roster[identity] = "manager" if bot["source"] == "referee" else "worker"
-
-        try:
-            result = subprocess.check_output([cli, "--json", "list-groups", "--all"], env=env, timeout=25,
-                                             stderr=subprocess.PIPE)
-            items = json.loads(result)["items"]
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-            raise RuntimeError("主持身份查询协作群失败。请检查 bcs-cli、BCS 地址和主持人登录状态。") from None
-        choices = []
-        for item in items:
-            # list-groups supports both the current driver and legacy coordinator name.
-            manager = item.get("driver_bot") or item.get("coordinator_bot")
-            bots = [p for p in item.get("participants", []) if p.get("actor_kind") == "bot"]
-            members = {p.get("bot_uuid"): p.get("role") for p in bots}
-            gid = item.get("group_id")
-            if (isinstance(gid, str) and re.fullmatch(r"[\w-]+", gid)
-                    and roster.get(manager) == "manager" and len(bots) == 6 and roster == members):
-                choices.append(gid)
-        if not choices or (group and group not in choices):
-            raise ValueError("未匹配本桌协作群。请核对原主持人和五名玩家的身份与角色。")
-        if not group:
-            numbers = {str(i): gid for i, gid in enumerate(choices, 1)}
-            for i, gid in numbers.items():
-                notice(f"{i}  {gid}")
-            group = ask("请输入要练习的空闲群编号，按 Ctrl-C 退出。", numbers)
-        self.manager = Path(env["BOT_DATA_DIR"]) / ".bcs/session.json"
-        self.identities = tuple(roster)
+        if choose:
+            ask(f"输入 1 确认在空闲群 {gid} 练习，按 Ctrl-C 退出。", {"1": gid})
+        self.manager = manager / ".bcs/session.json"
+        self.identities = tuple(identities)
         if not roster_active(self.manager, self.identities):
             raise RuntimeError("BCS 未能确认原六席全部在线。请检查网关和主持登录状态后再试。")
-        return group
 
     def received(self, result):
         self.report["receipt"] = safe_receipt(result)
-        self.run = result["run"]
         self.mark("first_receipt")
         self.phase = "restore"
         notice("已收到发言和投票回执，正在恢复原席并复查。若出现指导情况提问，请按实际情况回答。")
@@ -155,6 +107,7 @@ class Trial:
         self.report["six_active_restored"] = True
         self.mark("restored")
         self.phase = "reread"
+        return self.report["receipt"]["run"]
 
     def compare(self, repeat):
         if safe_receipt(repeat) != self.report["receipt"]:
@@ -202,21 +155,18 @@ def _guided(practice, runtime, cli, directory):
             if report["operator"] == "first_self_report" and report["local_attempt"] > 1:
                 notice("此运行目录已有手动或未确认的尝试，本次按重试留档。")
                 report["operator"] = "repeat"
-        value = ask("粘贴本桌群 ID 或完整会话 ID。直接回车可列出匹配六席的群。")
+        value = ask("粘贴本桌群 ID 或完整会话 ID。直接回车可确认唯一匹配的群。")
         group = value.partition(":")[0]
         if ((not group and (value or not sys.stdin.isatty())) or value.startswith(("-", "sk-")) or value.count(":") > 1 or value.endswith(":")
                 or any(c.isspace() or not c.isprintable() or c in "/\\" for c in value)):
             raise ValueError("请从牌桌复制协作群 ID 或完整会话 ID。")
         trial.mark("input_ready")
-        trial.phase = "setup"
+        trial.phase = "select_group"
         practice(None, runtime, cli, table_model=True, group=group, trial=trial)
-        if trial.phase != "feedback" or not report.get("six_ports_open"):
+        if trial.phase != "feedback":
             raise RuntimeError("Missing restored-seat reread")
-        if report["operator"] != "automation":
-            report["help"] = ask("过程中是否接受他人或 AI 指导？1 没有  2 有  3 不确定",
-                                 {"1": "none", "2": "assisted", "3": "unknown"})
-        else:
-            report["help"] = "automated"
+        report["help"] = "automated" if report["operator"] == "automation" else ask(
+            "过程中是否接受他人或 AI 指导？1 没有  2 有  3 不确定", {"1": "none", "2": "assisted", "3": "unknown"})
         trial.phase = "timing"
         elapsed = local_interval(report, report["receipt"]["timing"])
         on_time = elapsed <= 1_800_000 and report["receipt"]["timing"]["within_30_minutes"]
@@ -231,8 +181,7 @@ def _guided(practice, runtime, cli, directory):
                 notice("换席过程中断。请确认原版小满已恢复，再进行下一次操作。")
         pending = path.with_suffix(".tmp")
         with pending.open("x", encoding="utf-8") as output:
-            json.dump(report, output, ensure_ascii=False, indent=2)
-            output.write("\n")
+            output.write(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
         pending.replace(path)
         notice(f"本机记录已保存到 {path}。请勿转发 JSON、截图或日志。")
     receipt = report["receipt"]

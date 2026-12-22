@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import practice_join as practice
 
@@ -91,123 +91,107 @@ class PracticeJoinTests(unittest.TestCase):
             profile = {"agents": {"defaults": {"model": "table/local", "thinkingDefault": "off"}},
                        "models": {"providers": {"table": provider}}}
             path.write_text(json.dumps(profile), encoding="utf-8")
-            with patch.object(practice, "HTTPConnection") as client:
+            with patch("evidence.check_exclusive.HTTPConnection") as client:
                 response = client.return_value.getresponse.return_value
                 response.status = 200
                 response.read.return_value = b'{"model_info":{},"capabilities":["completion","thinking"]}'
                 env = practice.table_model_settings(path, {"OPENAI_VOTE_REASONING": "auto"})
                 self.assertEqual((env["OPENAI_SPEECH_REASONING"], env["OPENAI_VOTE_REASONING"]), ("none", "auto"))
-                method, route, body, headers = client.return_value.request.call_args.args
-                self.assertEqual((method, route, json.loads(body)), ("POST", "/api/show", {"model": "local"}))
-                self.assertEqual(headers, {"Content-Type": "application/json"})
+                client.return_value.request.assert_called_once_with(
+                    "POST", "/api/show", body=json.dumps({"model": "local"}), headers={"Content-Type": "application/json"})
                 response.read.return_value = b'{"model_info":{},"capabilities":1}'
                 self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
                 response.status = 404
                 self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
                 provider["baseUrl"] = "https://table.example/v1"
                 path.write_text(json.dumps(profile), encoding="utf-8")
-                with patch.object(practice, "HTTPSConnection") as remote:
+                with patch("evidence.check_exclusive.HTTPSConnection") as remote:
                     self.assertNotIn("OPENAI_SPEECH_REASONING", practice.table_model_settings(path, {}))
                     remote.assert_not_called()
 
+    def table(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = Path(folder.name)
+        self.singlebox = root / "singlebox/singlebox.sh"
+        self.singlebox.parent.mkdir()
+        self.singlebox.touch()
+        self.runtime = root / "runtime"
+        self.profile = self.runtime / "profiles/undercover-player-xiaoman"
+        (self.profile / ".bcs").mkdir(parents=True)
+        (self.profile / ".bcs/session.json").write_text('{"bot_uuid":"xiaoman"}')
+        scope = ("g", {self.profile.name: "xiaoman"}, "local")
+        for mock in (patch.object(practice.Path, "cwd", return_value=root),
+                     patch.object(practice, "table_scope", return_value=scope)):
+            mock.start()
+            self.addCleanup(mock.stop)
+
     def test_play_mode_owns_one_worker_and_restores_after_it_exits(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            cli = root / "singlebox/singlebox.sh"
-            cli.parent.mkdir()
-            cli.touch()
-            runtime = root / ".standalone-openclaw"
-            profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
-            profile.parent.mkdir(parents=True)
-            profile.write_text('{"bot_uuid":"xiaoman"}', encoding="utf-8")
-            mixed = runtime / "undercover-openai-agents"
-            seat = mixed / "xiaoman-only"
-            seat.mkdir(parents=True)
-            (seat / "bots.json").write_text('{"port_start":30821}', encoding="utf-8")
-            worker_env = {"OPENAI_MODEL": "same-table-model"}
-            with (patch.object(practice.Path, "cwd", return_value=root),
-                  patch.object(practice, "prepare"),
-                  patch.object(practice, "port_open", side_effect=[True, False, True]),
-                  patch.object(practice, "table_model_settings", return_value=worker_env),
-                  patch.object(practice.subprocess, "check_output") as bcs,
-                  patch.object(practice.subprocess, "run") as run,
-                  patch.object(practice, "connected_worker") as worker):
-                worker.return_value.__enter__.return_value.wait.return_value = 9
-                with self.assertRaisesRegex(RuntimeError, "exit 9"):
-                    practice.practice(None, runtime, "bcs-cli", table_model=True)
-                bcs.assert_not_called()
-                calls = [c.args[0] for c in run.call_args_list]
-                self.assertEqual([a[1] for a in calls if a[0] == cli], ["stop", "start"])
-                restart = next(c for c in run.call_args_list if c.args[0][:2] == [cli, "start"])
-                self.assertEqual(restart.kwargs["env"]["OPENCLAW_MODEL_CONFIG_SOURCE"],
-                                 str(profile.parents[1] / "openclaw.json"))
-                self.assertEqual(restart.kwargs["env"]["SINGLEBOX_MODEL_CONFIG_PREPARED"], "1")
-                check = next(c for c in run.call_args_list if "--check-model" in c.args[0])
-                self.assertEqual(check.kwargs["env"]["OPENAI_MODEL"], "same-table-model")
-                self.assertEqual(worker.call_args.kwargs["env"], check.kwargs["env"])
+        self.table()
+        with (patch.object(practice, "port_open", side_effect=[True, False, True]),
+              patch.object(practice, "table_model_settings", return_value={"OPENAI_MODEL": "same-table-model"}),
+              patch.object(practice.subprocess, "check_output") as bcs,
+              patch.object(practice.subprocess, "run") as run,
+              patch.object(practice, "connected_worker") as worker):
+            worker.return_value.__enter__.return_value.wait.return_value = 9
+            with self.assertRaisesRegex(RuntimeError, "exit 9"):
+                practice.practice(None, self.runtime, "bcs-cli", table_model=True)
+        bcs.assert_not_called()
+        calls = [c for c in run.call_args_list if c.args[0][0] == self.singlebox]
+        self.assertEqual([c.args[0][1] for c in calls], ["stop", "start"])
+        restart = calls[-1].kwargs["env"]
+        self.assertEqual(restart["OPENCLAW_MODEL_CONFIG_SOURCE"], str(self.profile / "openclaw.json"))
+        self.assertEqual(restart["SINGLEBOX_MODEL_CONFIG_PREPARED"], "1")
+        check = next(c for c in run.call_args_list if "--check-model" in c.args[0])
+        self.assertEqual(check.kwargs["env"]["OPENAI_MODEL"], "same-table-model")
+        self.assertEqual(worker.call_args.kwargs["env"], check.kwargs["env"])
+        self.assertEqual(worker.call_args.args[0][-4:], ["--scope", "g", "--expected-bot", "xiaoman"])
 
     def test_group_check_failure_does_not_wake_the_referee(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "singlebox").mkdir()
-            (root / "singlebox/singlebox.sh").touch()
-            seat = root / "profiles/undercover-player-xiaoman/.bcs"
-            seat.mkdir(parents=True)
-            (seat / "session.json").write_text('{"bot_uuid":"test"}')
-            with (patch.object(practice.Path, "cwd", return_value=root),
-                  patch.object(practice, "open_practice_session") as create):
-                with patch.object(practice.subprocess, "run") as run:
-                    with self.assertRaises(ValueError):
-                        practice.practice(None, root, "bcs-cli", group="g:room")
-                    run.assert_not_called()
-                for failure in ("install", "--check-model"):
-                    def command(args, **kwargs):
-                        if failure in args:
-                            raise subprocess.CalledProcessError(1, args)
-                    with (self.subTest(failure=failure), patch.object(practice.subprocess, "run", side_effect=command),
-                          self.assertRaises(subprocess.CalledProcessError)):
-                        practice.practice(None, root, "bcs-cli", group="g")
-                create.assert_not_called()
+        self.table()
+        with (patch.object(practice, "open_practice_session") as create,
+              patch.object(practice.subprocess, "run") as run):
+            for group, session in (("g:room", None), (None, "elsewhere:room"), (None, "g:")):
+                with self.assertRaises(ValueError):
+                    practice.practice(session, self.runtime, "bcs-cli", group=group)
+            run.assert_not_called()
+            for failure in ("install", "--check-model"):
+                def command(args, **kwargs):
+                    if failure in args:
+                        raise subprocess.CalledProcessError(1, args)
+                run.side_effect = command
+                with self.subTest(failure=failure), self.assertRaises(subprocess.CalledProcessError):
+                    practice.practice(None, self.runtime, "bcs-cli", group="g")
+            create.assert_not_called()
 
     def test_failed_restoration_keeps_the_completed_receipt_and_exit_error(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            singlebox = root / "singlebox/singlebox.sh"
-            singlebox.parent.mkdir()
-            singlebox.touch()
-            runtime = root / "runtime"
-            profile = runtime / "profiles/undercover-player-xiaoman/.bcs/session.json"
-            profile.parent.mkdir(parents=True)
-            profile.write_text('{"bot_uuid":"xiaoman"}', encoding="utf-8")
-            result = '{"run":"sm-test","sdk_finals":2,"vote":"我投2号"}'
-            def command(args, **kwargs):
-                if args[:2] == [singlebox, "start"]:
-                    raise subprocess.CalledProcessError(1, args)
+        self.table()
+        result = '{"run":"sm-test","sdk_finals":2,"vote":"我投2号"}'
 
-            stderr, stdout = StringIO(), StringIO()
-            with (patch.object(practice.Path, "cwd", return_value=root),
-                  patch.object(practice, "open_practice_session", return_value="g:room"),
-                  patch.object(practice, "port_open", side_effect=[True, False]),
-                  patch.object(practice, "connected_worker"),
-                  patch.object(practice.subprocess, "run", side_effect=command),
-                  patch.object(practice.subprocess, "check_output", return_value=result.encode("utf-8")),
-                  redirect_stderr(stderr), redirect_stdout(stdout)):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    practice.practice(None, runtime, "bcs-cli", group="g")
-            self.assertIn(result, stderr.getvalue().splitlines())
-            self.assertEqual(stdout.getvalue(), "")
+        def command(args, **kwargs):
+            if args[:2] == [self.singlebox, "start"]:
+                raise subprocess.CalledProcessError(1, args)
+
+        stderr, stdout = StringIO(), StringIO()
+        with (patch.object(practice, "open_practice_session", return_value="g:room"),
+              patch.object(practice, "port_open", side_effect=[True, False]),
+              patch.object(practice, "connected_worker"),
+              patch.object(practice.subprocess, "run", side_effect=command),
+              patch.object(practice.subprocess, "check_output", return_value=result.encode("utf-8")),
+              redirect_stderr(stderr), redirect_stdout(stdout), self.assertRaises(subprocess.CalledProcessError)):
+            practice.practice(None, self.runtime, "bcs-cli", group="g")
+        self.assertIn(result, stderr.getvalue().splitlines())
+        self.assertEqual(stdout.getvalue(), "")
 
     def test_group_exercise_requests_a_silent_opening_and_checks_the_returned_group(self):
-        env = {"BOT_DATA_DIR": "referee"}
-        with patch.object(practice.subprocess, "check_output", return_value=b'{"session_id":"g1:room"}') as create:
-            self.assertEqual(practice.open_practice_session("cli", "g1", env), "g1:room")
-            args, kwargs = create.call_args
-            self.assertIn("--group", args[0])
-            self.assertEqual(args[0][-2:], ["--group-context-delivery", "inject"])
-            self.assertEqual(kwargs["env"], env)
-        with patch.object(practice.subprocess, "check_output", return_value=b'{"session_id":"g2:room"}'):
+        call = Mock(return_value={"session_id": "g1:room"})
+        self.assertEqual(practice.open_practice_session(call, "g1"), "g1:room")
+        self.assertEqual(call.call_args.args[:4], ("session", "create", "--group", "g1"))
+        self.assertEqual(call.call_args.args[-2:], ("--group-context-delivery", "inject"))
+        for wrong in ("g2:room", "g1:extra:room", "g1:", None):
+            call.return_value = {"session_id": wrong}
             with self.assertRaises(ValueError):
-                practice.open_practice_session("cli", "g1", env)
+                practice.open_practice_session(call, "g1")
 
     def test_restores_original_seat_on_interruption_and_worker_failure(self):
         for failure in (KeyboardInterrupt(), RuntimeError("worker failed")):

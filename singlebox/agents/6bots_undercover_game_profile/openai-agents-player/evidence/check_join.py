@@ -4,13 +4,13 @@ import json
 import os
 from pathlib import Path
 import runpy
-import subprocess
 import sys
 import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from evidence.check_result import REFEREE, player_deliveries, vote_source
+from evidence.check_exclusive import DENIED, table_scope, valid_session
+from evidence.check_result import REFEREE, manager_cli, player_deliveries, player_identity, vote_source
 
 INPUT = {"round": 1, "history": [{"round": 1, "speeches": [
     {"seat": 1, "text": "我出门会放在包里，停电时很方便。"},
@@ -100,28 +100,22 @@ def main():
     if not worker_log.is_file():
         parser.error(f"No SDK log at {worker_log}. Check --runtime or supply --worker-log.")
     profiles = args.runtime.resolve() / "profiles"
-    bot = json.loads((profiles / "undercover-player-xiaoman/.bcs/session.json").read_text(encoding="utf-8"))["bot_uuid"]
-    manager = str(profiles / "undercover-referee")
-    env = dict(os.environ, BOT_DATA_DIR=manager, OPENCLAW_DATA_DIR=manager)
-
-    def cli(group, *options):
-        try:
-            result = subprocess.run([args.cli, "--json", group, *options], env=env, capture_output=True,
-                                    text=True, encoding="utf-8", timeout=20)
-        except subprocess.TimeoutExpired:
-            hint = " Look up the run in this test session and resume with --run." if group == "collaboration" and options[0] == "run" else ""
-            raise ValueError(f"bcs-cli {options[0]} timed out.{hint}") from None
-        if result.returncode:
-            raise ValueError(f"bcs-cli {options[0]} failed (exit {result.returncode}). Check the session and manager profile.")
-        return json.loads(result.stdout)
-
+    manager = profiles / "undercover-referee"
+    cli = manager_cli(args.cli, manager, timeout=20)
     run_id = args.run
     if run_id is not None and not run_id.strip():
         parser.error("Use the original run ID to recheck the exercise.")
     if run_id is None:
+        manifest = json.loads((HERE.parents[1] / "bots.json").read_text(encoding="utf-8"))
+        gid, identities, _ = table_scope(manifest, profiles)
+        bot = identities["undercover-player-xiaoman"]
+        if not valid_session(args.session, gid):
+            raise ValueError(DENIED)
         result = cli("collaboration", "run", "--session", args.session, "--binding", f"xiaoman={bot}",
                      "--input", json.dumps(INPUT, ensure_ascii=False), str(HERE / "live-bcn.yaml"))
         run_id = result["run"]["run_id"]
+    else:
+        bot = player_identity(manager)
     print(f"Checking {run_id}. Resume with --run {run_id}.", file=sys.stderr, flush=True)
     deadline = time.monotonic() + 380  # Two sequential nodes, each with a 180-second native timeout.
     while True:
@@ -147,5 +141,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
         raise SystemExit(str(error)) from None
