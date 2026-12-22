@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { BaasRuntimeProvider } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { TeclawModel } from "../agent-tools/teclaw-model.js";
 import type { ExecutionTask, RecoveryPlan } from "../execution-contracts.js";
@@ -14,7 +15,7 @@ function fixture() {
     runtimeTarget: recoveryTargetSnapshot(logical), status: "running", phase: "apply", level: "automatic",
     plan: { digest: "approved", approvedAt: 1 }, execution: { executionId: "execution", leaseExpiresAt: 1000 } } as unknown as ExecutionTask;
   const config = { model_config: { max_output_tokens: 8192 }, other: { nested: true } };
-  const request = vi.fn<BotRuntime["request"]>().mockResolvedValue({ status: 200, body: config });
+  const request = vi.fn<BotRuntime["request"]>().mockImplementation(async () => ({ status: 200, body: JSON.stringify(config) }));
   const pin = vi.fn(async () => device);
   const backup = vi.fn(async () => "a".repeat(25) + "13800000000" + "b".repeat(28));
   const model = new TeclawModel({ request }, { resolve: async () => logical, resolveTeclawDevice: pin }, backup);
@@ -33,11 +34,11 @@ it("does not supply a selected model and verifies every field after upload", asy
   const f = fixture(), apply = await f.approved();
   const updated = { ...f.config, model_config: { max_output_tokens: 16384 } };
   f.request.mockImplementation(async input => input.upload ? { status: 200, body: { success: true } } :
-    { status: 200, body: f.dispatched.mock.calls.length ? { ...updated, other: {} } : f.config });
+    { status: 200, body: JSON.stringify(f.dispatched.mock.calls.length ? { ...updated, other: {} } : f.config) });
   const receipt = await apply();
   expect(recoveryToolResult("apply_action", receipt)).toMatchObject({ status: "unknown", backupSha256: receipt.backupSha256 });
   expect(receipt.backupSha256.replaceAll("-", "")).toBe(await f.backup.mock.results[0].value);
-  expect(f.backup).toHaveBeenCalledWith("task", f.config);
+  expect(f.backup).toHaveBeenCalledWith("task", JSON.stringify(f.config));
   expect(f.request.mock.calls.map(([input]) => input.upload?.content).filter(Boolean)).toEqual([JSON.stringify(updated)]);
 });
 
@@ -56,8 +57,23 @@ it.each([{}, { data: {}, model_config: {} }, { model_config: [], selected_model:
   { model_config: {}, nested: ["***"] }, { model_config: {}, nested: [Number.MAX_SAFE_INTEGER + 1] },
   { model_config: { max_output_tokens: -1 } }])("rejects incomplete or lossy configuration %j", async body => {
   const f = fixture();
-  f.request.mockResolvedValue({ status: 200, body });
+  f.request.mockResolvedValue({ status: 200, body: JSON.stringify(body) });
   await expect(f.model.inspect(f.task)).rejects.toMatchObject({ status: 422 });
+});
+
+it("refuses an upload that would silently supply a DingTalk reply or combine account settings", async () => {
+  const f = fixture(), apply = await f.approved();
+  const read = (accounts: object[]) => f.request.mockResolvedValue({ status: 200,
+    body: JSON.stringify({ ...f.config, channels: { dingding: { accounts } } }) });
+  const account = { client_id: "a", response_message: null };
+  read([{ client_id: "a" }]);
+  await expect(apply()).rejects.toMatchObject({ code: "unsafe_teclaw_config" });
+  read([account, { client_id: "a", response_message: "other" }]);
+  await expect(f.model.inspect(f.task)).rejects.toMatchObject({ code: "unsafe_teclaw_config" });
+  read([account]);
+  await expect(f.model.inspect(f.task)).resolves.toMatchObject({ outputLimit: 8192 });
+  expect(f.request.mock.calls.every(([input]) => !input.upload)).toBe(true);
+  expect(f.backup).not.toHaveBeenCalled();
 });
 
 it("rejects output changes for other engines and full Repair before approval", () => {
@@ -69,4 +85,22 @@ it("rejects output changes for other engines and full Repair before approval", (
   expect(() => validatePlanTransport(fullRepair, plan)).toThrow();
   task.request.target.engine = "OC";
   expect(() => validatePlanTransport(task, plan)).toThrow();
+});
+
+it("detects a lossy decimal before writing through the real BaaS HTTP response path", async () => {
+  const f = fixture();
+  const provider = new BaasRuntimeProvider({ commandTenant: "test",
+    environments: { prod: { baseUrl: "https://baas.example.test", apiKey: "test-key" } } } as any);
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: 0, data: { http_url: "https://proxy.example.test/api/v1/file/read", token: "fixture" } }))
+    .mockResolvedValueOnce(new Response('{"model_config":{},"other":0.1234567890123456789}'));
+  vi.stubGlobal("fetch", fetchMock);
+  try {
+    f.request.mockImplementation(input => provider.request({ ...input, target: f.device }));
+    await expect(f.model.inspect(f.task)).rejects.toMatchObject({ code: "unsafe_teclaw_config" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[0][0]).toContain("device_uuid=" + f.device.deviceUuid);
+    expect(fetchMock.mock.calls[0][0]).not.toContain("device_affinity");
+    expect(f.backup).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
 });

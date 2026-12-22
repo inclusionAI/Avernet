@@ -26,6 +26,20 @@ export function validateOutputScope(scope: RecoveryActionScope) {
   }
 }
 
+// TE fills missing replies and merges extensions by the first matching DingTalk account.
+function wouldRewriteAccounts(channels: unknown): boolean {
+  if (!record(channels) || !record(channels.dingding) || !Array.isArray(channels.dingding.accounts)) return false;
+  const seen = new Set<string>();
+  for (const account of channels.dingding.accounts) {
+    if (!record(account) || !Object.hasOwn(account, "response_message")) return true;
+    const id = [account.client_id, account.clientId, account.app_key, account.appKey]
+      .find((key): key is string => typeof key === "string" && key.length > 0);
+    if (id && seen.has(id)) return true;
+    if (id) seen.add(id);
+  }
+  return false;
+}
+
 function changed(): never {
   throw new RuntimeTaskError(409, "teclaw_config_changed", "实例或配置已变化，原方案不再适用");
 }
@@ -33,7 +47,7 @@ function changed(): never {
 /** The agent supplies only an approved limit. The complete file stays out of tool receipts. */
 export class TeclawModel {
   constructor(private readonly runtime: Pick<BotRuntime, "request">, private readonly targets: BotTargetResolver,
-    private readonly backup: (taskId: string, config: Config) => Promise<string>) {}
+    private readonly backup: (taskId: string, config: string) => Promise<string>) {}
 
   private async pin(task: ExecutionTask) {
     const bot = task.request.target;
@@ -50,9 +64,13 @@ export class TeclawModel {
   }
 
   private async read(target: ResolvedBotTarget) {
-    const { status, body } = await this.runtime.request({ target, method: "POST", path: "/api/v1/file/read",
+    const { status, body: source } = await this.runtime.request({ target, method: "POST", path: "/api/v1/file/read", responseType: "text",
       body: { file_path: configPath }, timeoutMs: 30000 });
-    if (status !== 200 || !record(body) || (body.model_config === undefined && body.selected_model === undefined)
+    let body: unknown;
+    if (status === 200 && typeof source === "string") {
+      try { body = JSON.parse(source); } catch { /* Invalid file, never include its contents in errors. */ }
+    }
+    if (typeof source !== "string" || !record(body) || (body.model_config === undefined && body.selected_model === undefined)
       || (body.selected_model !== undefined && (typeof body.selected_model !== "string" || !body.selected_model.trim()))
       || ["success", "error", "code", "data", "buserviceErrorCode"].some(key => Object.hasOwn(body, key))
       || (body.model_config !== undefined && !record(body.model_config))) {
@@ -66,12 +84,16 @@ export class TeclawModel {
       }
       return value;
     });
-    if (!positive(limit) || json.includes('"***"') || json.includes("[REDACTED") || "sandbox_max_mem_db" in model) {
-      throw new RuntimeTaskError(422, "unsafe_teclaw_config", "配置不完整或已脱敏，无法安全写回");
+    // Ignore formatting outside strings only. A lost decimal, duplicate key or other
+    // non-round-tripping token must stop the operation before backup and upload.
+    const compact = source.replace(/"(?:[^"\\]|\\.)*"|[ \t\r\n]+/g, token => token.startsWith('"') ? token : "");
+    if (compact !== json) throw new RuntimeTaskError(422, "unsafe_teclaw_config", "配置无法无损写回");
+    if (!positive(limit) || wouldRewriteAccounts(body.channels) || json.includes('"***"') || json.includes("[REDACTED") || "sandbox_max_mem_db" in model) {
+      throw new RuntimeTaskError(422, "unsafe_teclaw_config", "配置不完整、已脱敏或上传会改动其他字段，无法安全写回");
     }
     // Bind approval to the exact instance even when two devices contain identical JSON.
-    const revision = receiptDigest(createHash("sha256").update(recoveryTargetFingerprint(target)).update(json).digest("hex"));
-    return { config: body, model, limit, revision };
+    const revision = receiptDigest(createHash("sha256").update(recoveryTargetFingerprint(target)).update(source).digest("hex"));
+    return { config: body, source, model, limit, revision };
   }
 
   async inspect(task: ExecutionTask) {
@@ -84,10 +106,10 @@ export class TeclawModel {
     now: () => number, markDispatched: () => void) {
     validateOutputScope(scope);
     const target = await this.pin(task);
-    const { config, model, limit, revision } = await this.read(target);
+    const { config, source, model, limit, revision } = await this.read(target);
     if (revision !== scope.target || scope.from !== limit) changed();
     const updated = { ...config, model_config: { ...model, max_output_tokens: scope.to } };
-    const backupSha256 = receiptDigest(await this.backup(task.taskId, config));
+    const backupSha256 = receiptDigest(await this.backup(task.taskId, source));
     const current = await this.pin(task);
     if (current.deviceUuid !== target.deviceUuid || (await this.read(current)).revision !== revision) changed();
     const latest = await reload();
