@@ -179,6 +179,55 @@ restart/status response additionally exposes a safe failure for that exact
 engine-owned operation, without reading the previous BaaS workflow or mutating
 its lifecycle. A later running operation no longer projects the old failure.
 
+## Binding lookup and publication errors
+
+For a personal Bot, an absent `binding_id` or a missing binding row is the
+deterministic absent-binding state: `BotPublishServiceError` is not raised;
+`BotNotFoundError` is, and the router returns 404 with a WARNING log. A binding
+row missing its `device_id` (BaaS/Teclaw) or `sandbox_id` (other providers)
+remains a `BotPublishServiceError` 500 data-integrity failure. Stage-binding
+lookup returns 404 for a missing Bot (`BotNotFoundError`, WARNING) and for a
+missing publication (`PublishNotFoundError`): the latter logs WARNING when
+`stage=all` probes all stages and ERROR when a specific stage was requested.
+`process_publish` logs ERROR and returns 404 for a missing order; other service
+errors remain 500.
+
+## Rollback eligibility and result
+
+`can_rollback` requires the current publication to be `SUCCESS` or `FAILED`, have
+`last_pub_id > 0`, carry no `rollback_restored_from` marker, have no newer record
+on the same owner and environment (`get_by_last_pub_id`), reference an existing
+target with `migration_path` or `config_artifact`, and pair statuses correctly:
+`SUCCESS` requires target `UPGRADED`; `FAILED` requires target `SUCCESS` or
+`UPGRADED` and source status `ONLINE_PUB` (online-gray failure; verify-stage
+failures use retry/reset instead).
+
+Rollback requires employee approval for the target record. It atomically flips
+the current publication to `DRAFT`, records `ext.rollback` (`rolled_back_at`,
+`rolled_back_by`, `rollback_reason`, `target_publish_id`), and clears online
+release references in `publish`, `restart` and `binding` while preserving the
+verify slot. A displaced `UPGRADED` target becomes `SUCCESS` with
+`rollback_restored_from=publish_id`; an undisplaced `SUCCESS` target from an
+online-gray failure rollback stays `SUCCESS` without that marker.
+`PublishFlowService.execute_rollback` then deploys the target. The response
+contains `rolled_back_publish_id`, `rolled_back_status` (`DRAFT`),
+`target_publish_id`, `target_version`, `target_status`, `deploy_status` and
+`deploy_message`. Legacy and OpenAPI facades share this contract. See the
+[rollback tests](../../../../../tests/community/endpoints/test_service_bot_rollback.py)
+and [OpenAPI rollback tests](../../../../../tests/community/adapters/http/openapi_v1/test_service_publication_rollback_routes.py).
+
+## BaaS error sanitization
+
+`_sanitize_baas_error_text` replaces HTML gateway responses (`<!doctype` or
+`<html`) with a short summary containing a preview capped at 200 characters, so
+raw gateway HTML never appears in error text; long non-HTML bodies are truncated
+after 500 characters. Connection lookup logs structured `404 BOT_NOT_FOUND` and
+`404`/`503 NO_ACTIVE_DEVICES` at INFO and raises the typed BaaS errors; other
+HTTP errors there log WARNING and use the sanitized text. Device listing also
+logs structured `BOT_NOT_FOUND` at INFO and raises `BaasBotNotFoundError`; other
+BaaS failures log ERROR with sanitized text. See the
+[HTML sanitization tests](../../../../../tests/community/core/service_bot/services/test_baas_service_html_sanitize.py).
+
 ## Context Boundary
 
 ```yaml

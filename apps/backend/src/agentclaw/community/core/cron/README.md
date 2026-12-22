@@ -67,6 +67,31 @@ for subsequent management. Targets are container-local and are not migrated when
 a container is replaced. CronTargetedOperationsMixin records request, resolved
 binding, transport result/failure and response events without connection credentials.
 
+### Update no-op and timeout classification
+
+An adapter HTTP 400 containing `no fields to update` (case-insensitive) is an
+idempotent no-op only when the update body is empty/None or contains only
+recognized update keys (`name`, `enabled`, `schedule`, `timezone`, `command`,
+`timeout_secs`, `model`, `runtime`, `engine_properties`, `notify`). Unknown or
+misspelled keys keep the adapter 400. A recognized no-op returns success with
+`message: "No fields to update"`, `data` from a read-back of the current task,
+or `data: null` when read-back confirms 404. Other read-back failures warn and
+re-raise rather than being reported as a no-op or missing task. For the legacy
+`update_cron` route, adapter 4xx responses log WARNING with their status while
+5xx responses log ERROR and map to `error_code` 500; this boundary does not
+generalize to other cron routes.
+
+Cron transport reads use a 10-second timeout and writes 30 seconds. The service
+wraps each adapter call in `asyncio.wait_for` and maps a timeout to
+`CronApiTimeoutError`; `DeviceAdapterTimeoutError` is a `TimeoutError` subclass,
+so an adapter HTTP 504 also becomes `CronApiTimeoutError` with the adapter error
+as its cause. Non-504 adapter HTTP statuses and 404 stay
+`DeviceAdapterHTTPStatusError` and `DeviceAdapterEndpointNotFoundError`.
+OpenAPI maps both `CronApiTimeoutError` and `DeviceAdapterTimeoutError` to HTTP
+504; adapter endpoint-missing maps to 404 and other adapter HTTP errors to 502.
+See the [timeout tests](../../../../../tests/community/core/cron/services/test_cron_runtime_targets_timeout.py)
+and [no-op boundary tests](../../../../../tests/community/endpoints/test_cron_router_update_noop_boundary.py).
+
 ### Default list and Caller identity
 
 GET /api/cron with no operator_id/device_uuid supports bot_id=all and a specific

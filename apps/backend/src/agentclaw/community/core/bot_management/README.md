@@ -540,6 +540,17 @@ receipts and personal/draft recovery observations retain their existing shape;
 this admission check does not add recovery observations to published/caller paths.
 See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
 
+During Passport hot-update, a structured 404 `BOT_NOT_FOUND` from BaaS becomes
+`BaasBotNotFoundError`. Personal refresh catches it and returns a skipped target
+with reason `personal baas bot deleted`. Service refresh treats it as an
+inactive target at WARNING across draft, published online/verify and caller
+binding updates, counting each skip in `skipped_targets` instead of failing the
+whole refresh; other target failures still aggregate into an error. If all
+discovered targets were skipped and none updated, the public result is
+`skipped: true` with reason `all runtime targets are inactive` rather than a
+missing-binding error. See the
+[Passport lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
+
 ## BCN A2A capability advertisement
 
 `bcn_engine_capabilities.resolve_bcn_a2a_supported(active_engine)` is the only
