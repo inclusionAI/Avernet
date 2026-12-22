@@ -34,76 +34,39 @@ from injector import inject
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
 from agentclaw.community.core.ports.resource_file_port import ListingFailed, ResourceFilePort, WorkspaceEntry
-from agentclaw.community.core.bot_management.services.engine_resolver import (
-    resolve_runtime_engine_for_bot,
-)
+from agentclaw.community.core.bot_management.services.engine_resolver import resolve_runtime_engine_for_bot
 from agentclaw.community.core.config_compose.teclaw_paths import WORKSPACE_NS
 from agentclaw.community.core.service_bot.baas_service_errors import BaasNoDevicesFoundError
-from agentclaw.community.core.resources.service import InvalidResourcePathError
 from agentclaw.community.core.devices.services.device_context import (
-    ConnInfoBuildError,
-    DeviceContext,
-    DeviceOfflineError,
-    DeviceConnectionUnavailableError,
-    DeviceNotBoundError,
-    UnknownProviderError,
+    ConnInfoBuildError, DeviceConnectionUnavailableError, DeviceContext,
+    DeviceNotBoundError, DeviceOfflineError, UnknownProviderError,
 )
-from agentclaw.community.core.devices.services.device_context_resolver import (
-    DeviceContextResolver,
-)
+from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.devices.services.device_filesystem import (
-    DeviceFileSystem,
-    checked_read_file,
-    FileTooLargeError as DeviceFileTooLargeError,
+    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_read_file,
 )
 from agentclaw.community.core.resources.service import (
-    DirectoryDeleteFailed,
-    DirectoryTooLargeError,
-    ResourceNotFoundError,
+    DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
 )
-from agentclaw.community.core.resources.search_policy import (
-    SEARCH_MAX_ENTRIES,
-    search_should_descend,
-)
-from agentclaw.community.core.resources.services.file_service import (
-    FileNode,
-    admission_refusal,
-)
+from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES, search_should_descend
+from agentclaw.community.core.resources.services.file_service import FileNode, admission_refusal
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
-from agentclaw.community.core.workspace.protected_entries import (
-    PROTECTED_ROOT_DIRS,
-    PROTECTED_ROOT_FILES,
-)
+from agentclaw.community.core.workspace.protected_entries import PROTECTED_ROOT_DIRS, PROTECTED_ROOT_FILES
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
-
-# -- Search/archive and write-policy rules -----------------------------------
-
-# Search and archive operations retain their curated view of local skill files.
-# Directory listings themselves expose the provider's real workspace hierarchy.
+# Search/archive retain their curated view of local skills; listings expose real workspace hierarchy.
 _SKILLS_LOCAL_RELPATH = "skills/skills-local"
 _POOL_SKILLS_LOCAL_RELPATH = "skills-pool/skills-local"
-
-# System files excluded from search/archive and protected from deletion, and
-# system directories excluded from search/archive: the one list lives in
-# ``core/workspace/protected_entries.py`` (the apply engine's clear skips the
-# same entries); these names are kept for the routers that import them.
+# Single source of truth in core/workspace/protected_entries.py; kept for router imports.
 _HIDDEN_BASENAMES = PROTECTED_ROOT_FILES
 _HIDDEN_DIRNAMES = PROTECTED_ROOT_DIRS
-
-# Download-walk rule (archive/download only — browser listings still expose
-# the real entries): the regenerable CPython bytecode-cache directory. The
-# device lists a ``__pycache__`` directory and its ``*.pyc`` entries, but the
-# file-read API refuses to serve the bytecode (observed online: a read of
-# ``scripts/__pycache__/*.pyc`` answers HTTP 403 while every non-cache file
-# in the same tree reads 200), so an archive walk that descends into the cache
-# hard-fails the whole directory download. The cache regenerates in place from
-# the sibling ``*.py`` sources the archive already carries, so skipping the
-# directory loses no user content.
+# Archive/download only: skip regenerable __pycache__ (device returns HTTP 403 reading *.pyc).
 PYCACHE_DIRNAME = "__pycache__"
+
+
 def is_readonly(path: str) -> bool:
     """Whether a file/dir is read-only (cannot delete): dotfiles, or an OpenClaw
     identity ``.md`` file in the workspace root."""
