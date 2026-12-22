@@ -5,13 +5,37 @@ info:
   description: >-
     Native Bot authentication and environment scope are identical to one-shot
     submission. Neither a Human identity nor an asserted Bot ID grants access.
-    Each lookup rechecks the original creator and Auto membership of both the
-    running Chat and the active Group. Results use Cache-Control no-store.
+    Private projections recheck the original creator and Auto membership of both
+    the running Chat and the active Group. Results use Cache-Control no-store.
     These operations never grant access to HumanInput details, artifacts or raw errors.
 security:
   - BotToken: []
   - BotTokenHeader: []
 paths:
+  /sessions/{session_id}/state-machine-permission:
+    get:
+      operationId: getSessionStateMachinePermission
+      description: >-
+        Existing launch permission check. Only the current owner who created
+        the active one-shot Chat Run can also see active_creator_node. This
+        requires a single outstanding provider request assigned to that Bot,
+        an active Run and a running node without an artifact. Omit the field
+        for reruns, ambiguous matches or missing proof. This snapshot neither
+        grants launch permission nor reserves the attempt.
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Current permission, including routine denials.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SessionPermission'}
+        '400': {description: Invalid session or group}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '500': {$ref: '#/components/responses/Internal'}
   /state-machine-runs/{run_id}/result:
     get:
       operationId: getCreatorRunResult
@@ -76,6 +100,33 @@ components:
     Forbidden: {description: Caller is ineligible to read this Chat Run}
     Internal: {description: Lookup failed or saved data is inconsistent}
   schemas:
+    SessionPermission:
+      type: object
+      required: [session_id, group_id, caller_bot_id, allowed, reason_code, message, policy_version, group_strategy, group_owner_bot_id]
+      properties:
+        session_id: {type: string}
+        group_id: {type: string}
+        caller_bot_id: {type: string}
+        allowed: {type: boolean}
+        reason_code: {type: string}
+        message: {type: string}
+        policy_version: {type: string}
+        group_strategy: {type: string}
+        group_owner_bot_id: {type: string}
+        active_run_id: {type: string, minLength: 1}
+        active_creator_node:
+          type: object
+          additionalProperties: false
+          required: [node_id, attempt]
+          properties:
+            node_id: {type: string, minLength: 1}
+            attempt: {type: integer, minimum: 0}
+      dependentSchemas:
+        active_creator_node:
+          required: [active_run_id]
+          properties:
+            allowed: {const: false}
+            reason_code: {const: state_machine_run_active}
     CreatorSubmission:
       type: object
       additionalProperties: false

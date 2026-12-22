@@ -83,7 +83,10 @@ def test_native_creator_queries_only_project_owned_run_facts() -> None:
         assert list(operation) == ["get"]
         assert "requestBody" not in operation["get"]
         assert "security" not in operation["get"]
-        assert {"200", "401", "403", "404", "500"} <= set(operation["get"]["responses"])
+        if path == "/sessions/{session_id}/state-machine-permission":
+            assert {"200", "400", "401", "500"} <= set(operation["get"]["responses"])
+        else:
+            assert {"200", "401", "403", "404", "500"} <= set(operation["get"]["responses"])
         assert "/api/v1/collaboration" + path not in _contract()["paths"]
 
     schemas = contract["components"]["schemas"]
@@ -111,3 +114,21 @@ def test_native_creator_queries_only_project_owned_run_facts() -> None:
     validator.validate("cec4c251c6b44d56b12872c126c7063b")
     validator.validate("cec4c251-c6b4-4d56-b128-72c126c7063b")
     assert not validator.is_valid("invalid")
+
+
+def test_permission_only_extends_the_active_slot_with_a_minimal_attempt() -> None:
+    contract = yaml.safe_load((BCS_ROOT / "api-contracts/collaboration-creator/v1.yaml").read_text())
+    response = contract["paths"]["/sessions/{session_id}/state-machine-permission"]["get"]["responses"]["200"]
+    assert response["content"]["application/json"]["schema"]["$ref"] == "#/components/schemas/SessionPermission"
+    permission = Draft202012Validator(contract["components"]["schemas"]["SessionPermission"])
+    base = dict(session_id="chat", group_id="group", caller_bot_id="bot", group_owner_bot_id="bot",
+                policy_version="session_state_machine_v1", group_strategy="chat", message="busy",
+                allowed=False, reason_code="state_machine_run_active")
+    node = dict(node_id="collect", attempt=0)
+    busy = dict(base, active_run_id="run")
+    permission.validate(busy)
+    permission.validate(dict(busy, active_creator_node=node))
+    assert not permission.is_valid(dict(base, active_creator_node=node))
+    assert not permission.is_valid(dict(busy, reason_code="caller_not_group_owner", active_creator_node=node))
+    for invalid in (dict(node, attempt=-1), dict(node, attempt=False), dict(node, artifact="secret"), {}):
+        assert not permission.is_valid(dict(busy, active_creator_node=invalid))

@@ -428,6 +428,11 @@ MessageFlowService exposes Human-only environment-wide delivery-policy read/repl
 - Default `Noop*` implementations used to keep contract boundaries explicit in tests and local wiring.
 - Current-session state-machine permission/start contracts and the outbound
   result-publisher port used to return a completed one-shot result to chat.
+  The Bot-facing permission snapshot can include one `active_creator_node`
+  for the current owner after the same creator checks as the reads below.
+  A single store snapshot checks the active Run and its waiting attempt,
+  returning only the node ID and zero-based attempt. No match, multiple
+  matches or an older implementation omit this field. Launch policy is unchanged.
 - `CollaborationRuntimeService` adds fail-closed v1 creator reads for the native
   Bot HTTP adapter and CLI. Only the original active Chat member can recover a
   saved terminal summary or verify an exact submission UUID. The runtime reads

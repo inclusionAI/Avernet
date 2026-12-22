@@ -122,18 +122,15 @@ pub async fn get_session_state_machine_permission(
         Ok(bot_id) => bot_id,
         Err(error) => return error.into_response(),
     };
-    match state
+    let result = state
         .services
         .collaboration_runtime
-        .get_session_state_machine_permission(SessionStateMachinePermissionCommand {
+        .get_session_state_machine_permission_snapshot(SessionStateMachinePermissionCommand {
             session_id,
             caller_bot_id,
         })
-        .await
-    {
-        Ok(permission) => Json(permission).into_response(),
-        Err(error) => collaboration_error_to_response(error),
-    }
+        .await;
+    no_store(creator_response(result))
 }
 
 pub async fn start_session_state_machine_run(

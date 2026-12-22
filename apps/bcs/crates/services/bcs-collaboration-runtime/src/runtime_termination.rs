@@ -1,6 +1,8 @@
 //! Commit the first abnormal terminal transition. Raw Run errors stay in the
 //! Run record. Only fixed categories and structural identifiers cross out of it.
 use super::*;
+use bcs_service_api::application::ActiveCreatorNode;
+use bcs_service_api::types::GroupAuthorizationSnapshot;
 use bcs_service_api::{FailStateMachineStartup, RunResultCommand, RunResultSummary};
 use bcs_service_api::port::repo::TerminateStateMachineRun;
 use serde_json::json;
@@ -95,7 +97,7 @@ fn decode_summary(content: &str, run_id: &str, status: StateMachineRunStatus) ->
 
 impl CollaborationRuntime {
     async fn current_chat_creator(&self, run: &StateMachineRun)
-        -> Result<Option<(String, String)>, CollaborationRuntimeError> {
+        -> Result<Option<(String, GroupAuthorizationSnapshot)>, CollaborationRuntimeError> {
         if run.session_activation_count.is_some() {
             return Ok(None);
         }
@@ -112,11 +114,11 @@ impl CollaborationRuntime {
             && g.group_kind == GroupKind::Normal && matches!(g.group_strategy, GroupStrategy::Chat | GroupStrategy::ManagerWorker)
             && g.participants.iter().any(|p| p.actor_kind == bcs_domain::ActorKind::Bot
                 && p.actor_id == *creator && p.effective_mode == ParticipantMode::Auto))
-            .map(|group| (creator.clone(), group.env)))
+            .map(|group| (creator.clone(), group)))
     }
 
     async fn authorize_creator(&self, access: &CreatorRunAccess)
-        -> Result<StateMachineRun, CollaborationRuntimeError> {
+        -> Result<(StateMachineRun, String), CollaborationRuntimeError> {
         let denied = || CollaborationRuntimeError::Forbidden("current Chat creator required".into());
         let run = self.runs.get_run(&access.run_id).await?
             .ok_or_else(|| CollaborationRuntimeError::RunNotFound(access.run_id.clone()))?;
@@ -124,15 +126,43 @@ impl CollaborationRuntime {
         if run.run_id != access.run_id || run.created_by.as_deref() != Some(caller) {
             return Err(denied());
         }
-        let (_, env) = self.current_chat_creator(&run).await?.ok_or_else(denied)?;
+        let (_, group) = self.current_chat_creator(&run).await?.ok_or_else(denied)?;
         if let Some(registry) = &self.bot_registry {
             let actor = registry.try_get(caller).await?.ok_or_else(denied)?;
             if actor.bot_uuid != caller || actor.actor_kind != bcs_domain::ActorKind::Bot
-                || actor.status == bcs_domain::ActorStatus::Hidden || actor.env.as_deref() != Some(env.as_str()) {
+                || actor.status == bcs_domain::ActorStatus::Hidden || actor.env.as_deref() != Some(group.env.as_str()) {
                 return Err(denied());
             }
         }
-        Ok(run)
+        Ok((run, group.driver_actor_id))
+    }
+
+    pub(super) async fn active_creator_node_for_permission(
+        &self,
+        permission: &SessionStateMachinePermissionView,
+    ) -> Result<Option<ActiveCreatorNode>, CollaborationRuntimeError> {
+        let Some(run_id) = permission.active_run_id.as_ref()
+            .filter(|_| permission.reason_code == "state_machine_run_active") else {
+            return Ok(None);
+        };
+        let access = CreatorRunAccess {
+            run_id: run_id.clone(),
+            caller_bot_id: permission.caller_bot_id.clone(),
+        };
+        match self.authorize_creator(&access).await {
+            // The launch permission view can use a cached Group. Check the
+            // owner in the live authorization snapshot before exposing a node.
+            Ok((run, owner)) if owner == permission.caller_bot_id
+                && run.session_id == permission.session_id && run.group_id == permission.group_id => {}
+            Ok(_) | Err(CollaborationRuntimeError::Forbidden(_) | CollaborationRuntimeError::RunNotFound(_)) => {
+                return Ok(None);
+            }
+            Err(error) => return Err(error),
+        }
+        // Recheck Run and node together after authorization. Node failure can
+        // precede the Run's terminal transaction and its private notification.
+        Ok(self.runs.active_creator_node(run_id, &permission.caller_bot_id).await?
+            .map(|(node_id, attempt)| ActiveCreatorNode { node_id, attempt }))
     }
 
     pub(super) async fn creator_submission(&self, access: CreatorRunAccess, submission_id: &str)
@@ -142,7 +172,7 @@ impl CollaborationRuntime {
                 id.get_version_num() == 4 && id.get_variant() == uuid::Variant::RFC4122) {
             return Err(CollaborationRuntimeError::InvalidRequest("submission_id must be a UUIDv4".into()));
         }
-        let run = self.authorize_creator(&access).await?;
+        let (run, _) = self.authorize_creator(&access).await?;
         // A rerun may copy its parent's input. It is never the original receipt.
         if run.rerun_of.is_some() || run.input.get("submission_id").and_then(Value::as_str) != Some(submission_id) {
             return Err(CollaborationRuntimeError::RunNotFound(access.run_id));
@@ -153,7 +183,7 @@ impl CollaborationRuntime {
 
     pub(super) async fn creator_result(&self, access: CreatorRunAccess)
         -> Result<CreatorRunResult, CollaborationRuntimeError> {
-        let run = self.authorize_creator(&access).await?;
+        let (run, _) = self.authorize_creator(&access).await?;
         let unavailable = || CollaborationRuntimeError::RunNotFound(access.run_id.clone());
         if !matches!(run.status, StateMachineRunStatus::Failed | StateMachineRunStatus::Aborted) {
             return Err(unavailable());

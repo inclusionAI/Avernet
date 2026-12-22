@@ -1,4 +1,5 @@
 use super::*;
+use bcs_service_api::application::SessionStateMachinePermissionSnapshot;
 
 #[async_trait]
 impl CollaborationRuntimeService for CollaborationRuntime {
@@ -17,6 +18,15 @@ impl CollaborationRuntimeService for CollaborationRuntime {
         cmd: SessionStateMachinePermissionCommand,
     ) -> Result<SessionStateMachinePermissionView, CollaborationRuntimeError> {
         self.execute_get_session_state_machine_permission(cmd).await
+    }
+
+    async fn get_session_state_machine_permission_snapshot(
+        &self,
+        cmd: SessionStateMachinePermissionCommand,
+    ) -> Result<SessionStateMachinePermissionSnapshot, CollaborationRuntimeError> {
+        let permission = self.get_session_state_machine_permission(cmd).await?;
+        let active_creator_node = self.active_creator_node_for_permission(&permission).await?;
+        Ok(SessionStateMachinePermissionSnapshot { permission, active_creator_node })
     }
 
     async fn start_session_state_machine_run(

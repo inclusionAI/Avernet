@@ -471,7 +471,10 @@ pub struct RerunStateMachineOutcome {
 }
 
 mod creator;
-pub use creator::{CreatorRunAccess, CreatorRunResult, CreatorSubmission, RunResultSummary};
+pub use creator::{
+    ActiveCreatorNode, CreatorRunAccess, CreatorRunResult, CreatorSubmission, RunResultSummary,
+    SessionStateMachinePermissionSnapshot,
+};
 mod termination;
 pub use termination::{
     CancelStateMachineRunCommand, HandleBotTerminalEventCommand, HandleBotTerminalEventOutcome,
@@ -504,6 +507,17 @@ pub trait CollaborationRuntimeService: Send + Sync {
         Err(CollaborationRuntimeError::InvalidRequest(
             "session state-machine permission lookup is not implemented".to_string(),
         ))
+    }
+
+    /// Extend the Bot-facing permission response without changing launch authorization.
+    async fn get_session_state_machine_permission_snapshot(
+        &self,
+        cmd: SessionStateMachinePermissionCommand,
+    ) -> Result<SessionStateMachinePermissionSnapshot, CollaborationRuntimeError> {
+        Ok(SessionStateMachinePermissionSnapshot {
+            permission: self.get_session_state_machine_permission(cmd).await?,
+            active_creator_node: None,
+        })
     }
 
     async fn start_session_state_machine_run(

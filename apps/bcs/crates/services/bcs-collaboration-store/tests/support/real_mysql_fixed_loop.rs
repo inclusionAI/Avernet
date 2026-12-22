@@ -85,6 +85,7 @@ async fn exercise(db: Arc<MysqlDbPlugin>, snapshot: StateMachineRunSnapshot) -> 
     history_contract::provider_output_contract(&store, db.as_ref()).await;
     judge_contract::judge_contract(&store, &store).await;
     dispatch_contract::dispatch_contract(&store).await;
+    creator_node_contract::contract(&store).await;
     opening_contract::opening_contract(&store).await;
     publication_contract::publication_contract(&store).await;
     recovery_gap_contract::recovery_gap_contract(&store, &store).await;

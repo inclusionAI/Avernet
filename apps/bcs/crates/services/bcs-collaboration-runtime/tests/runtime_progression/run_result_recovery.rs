@@ -131,6 +131,43 @@ async fn human_timeout_survives_failure_between_node_and_terminal_writes() {
 }
 
 #[tokio::test]
+async fn conformance_only_the_creator_can_observe_a_still_waiting_attempt() {
+    let (h, runs) = harness(&[]).await;
+    let yaml = single_node_yaml().replace("max_attempts: 3", "max_attempts: 1");
+    let run = h.runtime.start_state_machine_run(chat(&h, yaml).await).await.unwrap().view.run;
+    let permission = |bot: &str| h.runtime.get_session_state_machine_permission_snapshot(
+        SessionStateMachinePermissionCommand {
+            session_id: run.session_id.clone(),
+            caller_bot_id: bot.into(),
+        },
+    );
+    let other = serde_json::to_value(permission("other-bot").await.unwrap()).unwrap();
+    assert_eq!(other["reason_code"], "caller_not_session_member");
+    assert!(other.get("active_creator_node").is_none());
+    let live = permission("driver-bot").await.unwrap();
+    let original = serde_json::to_value(&live.permission).unwrap();
+    let mut wire = serde_json::to_value(live).unwrap();
+    assert_eq!(wire["active_run_id"], run.run_id);
+    assert_eq!(wire.as_object_mut().unwrap().remove("active_creator_node").unwrap(),
+        json!({"node_id": "answer", "attempt": 0}));
+    assert_eq!(wire, original);
+
+    // Commit the failed attempt and interrupt the following Run transition.
+    runs.fail_run_failure.store(true, Ordering::SeqCst);
+    let id = h.delivery.commands.lock().await[0].run_id.clone();
+    let callback = bcs_service_api::HandleBotTerminalEventCommand {
+        bot_id: "driver-bot".into(), run_id: id.clone(), event_type: "chat.event".into(),
+        event_payload: json!({"run_id": id, "state": "error"}),
+        state: ChatEventState::Error, bcs_session_id: Some(run.session_id.clone()),
+    };
+    assert!(h.runtime.handle_bot_terminal_event(callback).await.is_err());
+    assert!(h.store.get_node_attempt_failure(&run.run_id, "answer", 0).await.unwrap().is_some());
+    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Running);
+    let failed = serde_json::to_value(permission("driver-bot").await.unwrap()).unwrap();
+    assert_eq!(failed, original);
+}
+
+#[tokio::test]
 async fn conformance_creator_summary_preserves_human_input_privacy_and_checks_live_session() {
     let (h, _) = harness(&[]).await;
     let mut start = chat(&h, frontend_human_input_yaml().replace("60000", "1")).await;

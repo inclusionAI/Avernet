@@ -251,7 +251,7 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 - `open-round` / `render-speak-run` 在 `AWAIT_PK_SPEAK_START` 开同轮 PK，不增加 round；重试在 `PK_SPEAK_RUNNING` 使用 --retry。
 - `open-vote` / `render-vote-run` 在 `AWAIT_PK_VOTE_START` 开 PK 投票；重试在 `PK_VOTE_RUNNING` 使用 --retry。重试只使当前 PK 阶段产物作废。
 - `speeches-set` / `votes-set` 使用节点固定的 `--round R --stage regular|pk --attempt N`。缺省 stage=regular，常规和 PK 均须带当前节点指定的 round 与 attempt。WRONG_STAGE / STALE_ROUND / STALE_ATTEMPT 说明产物过期，停止且不修改参数重交。
-- 对已绑定的运行，两个命令在持锁写入前通过 `collaborate permission` 核对会话、群、主持人和当前活动 Run。不匹配或无法确认时拒绝结算，不念稿。
+- 对已绑定的运行，两个命令在持锁写入前通过 `collaborate permission` 核对会话、群、主持人和当前活动 Run，还会检查 `active_creator_node` 是否为等待本次输出的 `collect` 或 `tally`。节点的 BCS 尝试编号固定为 0，不能用它替换游戏的 `--attempt`。不匹配或无法确认时拒绝结算，不念稿。
 - PK 发言仍限 25 字且允许基于公开信息辩解；发言保存于独立 PK 记录。PK 投票由所有存活玩家参加，脚本仅接受 PK 候选且禁止自投、弃权；违规票作废不补投。
 - 两次发言、票面及各自 renders 分别保存。PK 的文件路径使用 pk-speak / pk-vote，终局文件为 `undercover-result-v1-rN-pk-aM.json`，普通文件名保持原样。
 - collect/tally 内不得提交下一运行。正常等待回灌，回灌缺失时只按 SX 核验后的 `continue` 命令补做。

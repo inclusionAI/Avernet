@@ -31,6 +31,12 @@ response. Choose a new UUID for each submission. An active Run ID from
 leave the submission unresolved. Gateway and full HumanInput detail routes
 retain their existing permissions.
 
+The same contract documents the optional `active_creator_node` in
+`collaborate permission`. An authenticated owner who created the active Chat
+Run can check its sole outstanding request assigned to that Bot. Check both
+`active_run_id` and the node ID and zero-based attempt before settling outputs.
+An absent field gives no evidence of a waiting node, including on older servers.
+
 `collaboration-drafts/v1.yaml` defines the BCS-native `/collaboration/drafts`
 adapter, immutable revisions, Bot management and revocable revision read
 capabilities. It uses the existing BCS entry/proxy without Gateway principals

@@ -316,6 +316,13 @@ pub trait StateMachineRunRepoPort: Send + Sync {
     /// The result handoff repository must share the Run's transactional store.
     fn run_results(&self) -> Option<&dyn super::RunResultRepoPort> { None }
 
+    /// In one authoritative snapshot, return the sole Bot Node still awaiting
+    /// output from the original creator of a running one-shot Run. No evidence
+    /// or multiple matching Nodes give no permission to persist an output.
+    async fn active_creator_node(&self, _run_id: &str, _creator: &str) -> ServiceResult<Option<(String, i32)>> {
+        Ok(None)
+    }
+
     /// Raw completed Node IDs in binary order, scoped to this Run and environment.
     /// Return at most STATE_MACHINE_NODE_BATCH_LIMIT IDs plus one for truncation.
     /// Never load or return artifacts to render the private terminal summary.

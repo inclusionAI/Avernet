@@ -2,6 +2,21 @@
 use crate::types::StateMachineRunStatus;
 use serde::{Deserialize, Serialize};
 
+/// Private, point-in-time proof of one outstanding provider request.
+#[derive(Debug, Serialize)]
+pub struct ActiveCreatorNode {
+    pub node_id: String,
+    pub attempt: i32,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SessionStateMachinePermissionSnapshot {
+    #[serde(flatten)]
+    pub permission: super::SessionStateMachinePermissionView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_creator_node: Option<ActiveCreatorNode>,
+}
+
 #[derive(Debug, Clone)]
 pub struct CreatorRunAccess {
     pub run_id: String,

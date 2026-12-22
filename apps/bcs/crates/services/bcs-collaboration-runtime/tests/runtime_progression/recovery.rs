@@ -233,6 +233,9 @@ impl StateMachineRunRepoPort for FaultyRuns {
         self.get_run_calls.fetch_add(1, Ordering::SeqCst);
         self.inner.get_run(id).await
     }
+    async fn active_creator_node(&self, run: &str, creator: &str) -> ServiceResult<Option<(String, i32)>> {
+        self.inner.active_creator_node(run, creator).await
+    }
     async fn get_run_by_session_id(&self, id: &str) -> ServiceResult<Option<StateMachineRun>> { self.inner.get_run_by_session_id(id).await }
     async fn list_running_runs(&self, cursor: Option<&str>, limit: usize) -> ServiceResult<Vec<StateMachineRun>> {
         self.inner.list_running_runs(cursor, limit).await

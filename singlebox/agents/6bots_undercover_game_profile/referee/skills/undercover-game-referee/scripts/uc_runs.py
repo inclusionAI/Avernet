@@ -195,14 +195,18 @@ def _same_session(state: dict[str, Any], data: dict[str, Any], owner: str) -> bo
 def commit_outputs(state: dict[str, Any], query: Query) -> None:
     """The rules have computed the result in memory. Check BCS before persisting it."""
     if run := state.get("current_run"):
-        # A missing --result is not evidence of a live Run. Only the matching
-        # active slot can authorize this write, even after receipt reconciliation.
+        # A node can fail before its Run is closed. This graph has a single
+        # zero-based BCS attempt per node. A game retry creates a new Run.
         permission = query("collaborate", "permission", "--session", state["session_id"])
+        node = permission.get("active_creator_node")
+        expected = {"speak": "collect", "vote": "tally"}.get(run.get("kind"))
         if (not _same_session(state, permission, "caller_bot_id")
                 or permission.get("allowed") is not False
                 or permission.get("reason_code") != "state_machine_run_active"
                 or not _identifier(run.get("run_id"))
-                or permission.get("active_run_id") != run["run_id"]):
+                or permission.get("active_run_id") != run["run_id"]
+                or not expected or not isinstance(node, dict) or node.get("node_id") != expected
+                or type(node.get("attempt")) is not int or node["attempt"] != 0):
             die("STALE_ATTEMPT", "无法确认本次运行仍在进行，未写入产物。停止旧节点。"
                 "仅当最新投递是 BCS 头确认来自 bcs_state_machine 的 [State Machine Run Result] 时，"
                 "立即按私有运行结果规则执行 status 核验，无需人类催办。否则停止。")

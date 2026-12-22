@@ -4,6 +4,29 @@ use super::*;
 impl StateMachineRunRepoPort for MemoryCollaborationStore {
     fn run_results(&self) -> Option<&dyn bcs_service_api::port::repo::RunResultRepoPort> { Some(self) }
 
+    async fn active_creator_node(&self, run_id: &str, creator: &str) -> ServiceResult<Option<(String, i32)>> {
+        let inner = self.inner.read().await;
+        if creator.trim().is_empty() || !inner.runs.get(run_id).is_some_and(|run|
+            run.status == StateMachineRunStatus::Running && run.session_activation_count.is_none()
+                && run.rerun_of.is_none() && run.created_by.as_deref() == Some(creator)) {
+            return Ok(None);
+        }
+        // Memory has no runtime_phase column. The accepted checkpoint for
+        // this exact attempt is the equivalent of SQL's waiting_provider.
+        let mut matching = inner.nodes.range((run_id.to_owned(), String::new())..)
+            .take_while(|((id, _), _)| id == run_id)
+            .map(|(_, node)| node)
+            .filter(|node| node.status == StateMachineNodeStatus::Running
+                && node.assignee_bot_id.as_deref() == Some(creator) && node.artifact_text.is_none()
+                && node.delivery_request_id.as_deref().is_some_and(|id| !id.trim().is_empty())
+                && inner.dispatches.get(&dispatch::key(run_id, &node.node_id, node.attempt)).is_some_and(|saved|
+                    saved.status == bcs_service_api::StateMachineDispatchStatus::Delivered
+                        && saved.payload.run_id == run_id && saved.payload.node_id == node.node_id
+                        && dispatch::active(&inner, &saved.payload)));
+        let Some(node) = matching.next() else { return Ok(None); };
+        Ok(matching.next().is_none().then(|| (node.node_id.clone(), node.attempt)))
+    }
+
     async fn completed_node_ids(&self, run_id: &str) -> ServiceResult<Vec<String>> {
         self.completed_summary(run_id).await
     }

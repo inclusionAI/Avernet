@@ -927,6 +927,8 @@ runtime:
 
 #[path = "support/dispatch_contract.rs"]
 mod dispatch_contract;
+#[path = "support/creator_node_contract.rs"]
+mod creator_node_contract;
 
 #[path = "support/publication_contract.rs"]
 mod publication_contract;

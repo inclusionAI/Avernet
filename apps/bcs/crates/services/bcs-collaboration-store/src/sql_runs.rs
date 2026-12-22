@@ -4,6 +4,28 @@ use super::*;
 impl StateMachineRunRepoPort for MySqlCollaborationStore {
     fn run_results(&self) -> Option<&dyn bcs_service_api::port::repo::RunResultRepoPort> { Some(self) }
 
+    async fn active_creator_node(&self, run_id: &str, creator: &str) -> ServiceResult<Option<(String, i32)>> {
+        if creator.trim().is_empty() { return Ok(None); }
+        // Compare identities byte-for-byte even on case-insensitive MySQL
+        // schemas. Leave the indexed columns on the left unwrapped.
+        let binary = match self.flavor { DbSqlFlavor::Mysql => "BINARY ", DbSqlFlavor::Sqlite => "" };
+        let sql = format!(
+            "SELECT n.node_id, n.attempt FROM bcs_state_machine_runs r \
+             JOIN bcs_state_machine_node_runs n ON n.env = {binary}r.env AND n.run_id = {binary}r.run_id \
+             WHERE r.env = {binary}? AND r.run_id = {binary}? AND r.created_by = {binary}? \
+               AND r.record_status = 'active' AND r.status = 'running' \
+               AND r.session_activation_count IS NULL AND r.rerun_of IS NULL \
+               AND n.record_status = 'active' AND n.status = 'running' AND n.runtime_phase = 'waiting_provider' \
+               AND n.assignee_bot_id = {binary}? AND TRIM(n.delivery_request_id) <> '' \
+               AND n.artifact_text IS NULL LIMIT 2"
+        );
+        let rows = self.db.query(DbStatement::with_params(sql, vec![
+            self.env.as_str().into(), run_id.into(), creator.into(), creator.into(),
+        ])).await.map_err(|error| ServiceError::InternalError(format!("active creator node lookup: {error}")))?;
+        let [row] = rows.as_slice() else { return Ok(None); };
+        Ok(Some((db_string(row, "node_id")?, db_i32(row, "attempt")?)))
+    }
+
     async fn completed_node_ids(&self, run_id: &str) -> ServiceResult<Vec<String>> {
         self.completed_summary(run_id).await
     }

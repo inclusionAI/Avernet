@@ -10,10 +10,12 @@ import json
 import os
 import shlex
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
 import unittest
+from contextlib import closing
 
 from websockets.sync.client import connect
 
@@ -151,14 +153,16 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
                         lambda pending: [n["node_id"] for n in pending] == [node])
         self.story.post(path + f"/nodes/{node}/respond", {"content": text})
 
-    def final_node(self, run, vote=False, attempt=1, done_through=0):
+    def final_node(self, run, vote=False, attempt=1, done_through=0, *, decisive=False):
         # A 3:3 vote moves the game into PK. The regular vote must no longer
         # authorize a retry once that decision has been recorded.
         if vote:
             self.reply(self.node(run, "vote_start"), "ready")
         kind = "vote" if vote else "speak"
         outputs = {}
-        voters = [self.bot_seats[0], *[i for i in range(1, 7) if i not in self.bot_seats[:2]][:2]]
+        voters = [self.bot_seats[0]]
+        if not decisive:
+            voters.extend([i for i in range(1, 7) if i not in self.bot_seats[:2]][:2])
         for seat in range(1, 7):
             target = self.bot_seats[1] if seat in voters else self.bot_seats[0]
             text = f"我投{target}号" if vote else f"常在身边{seat}"
@@ -299,26 +303,56 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
         print(f"WS {node} to confirmed replacement {elapsed:.3f}s, retry_count=1", flush=True)
         return args
 
-    def check_final_node_failure(self, *, vote, settled):
+    def reject_output_during_termination(self, run, node, final, command):
+        before = self.uc("status", "--full")
+        self.assertEqual((before["current_run"]["run_id"], before["eliminated"], before["retry_count"]),
+                         (run, [], 0))
+        # Hold only the Run transition in this test's private database. The
+        # actual WS error commits a failed Node before the scanner can finish
+        # the Run. A session slot alone cannot authorize settlement here.
+        with closing(sqlite3.connect(self.work / "bcs.db")) as db:
+            db.execute("""
+                CREATE TRIGGER hold_failed_run BEFORE UPDATE OF status ON bcs_state_machine_runs
+                WHEN OLD.status = 'running' AND NEW.status = 'failed'
+                BEGIN SELECT RAISE(ABORT, 'injected Run termination failure'); END
+            """)
+            try:
+                self.reply(final, "final node failed", state="error")
+                self.story.wait("failed final Node in running Run", lambda: self.db.execute(
+                    "SELECT n.status,n.failure_action,r.status FROM bcs_state_machine_node_runs n "
+                    "JOIN bcs_state_machine_runs r ON r.run_id=n.run_id "
+                    "WHERE n.run_id=? AND n.node_id=? AND n.attempt=0", (run, node)).fetchone(),
+                    lambda row: row == ("failed", "fail_run", "running"))
+                self.uc(*command, error="STALE_ATTEMPT")
+                self.assertEqual(self.uc("status", "--full"), before)
+                self.assertEqual(self.status(run), "running")
+            finally:
+                db.execute("DROP TRIGGER hold_failed_run")
+
+    def check_final_node_failure(self, *, vote, settled, hold_termination=False):
         original = self.uc("open-round")
         if vote:
             self.finish_stage(original["run_id"])
             original = self.uc("open-vote")
         run = original["run_id"]
         before = self.runs()
-        final, command = self.final_node(run, vote)
+        final, command = self.final_node(run, vote, decisive=vote and hold_termination)
         settled_phase = "AWAIT_PK_SPEAK_START" if vote else "AWAIT_VOTE_START"
         if settled:
             self.assertEqual(self.status(run), "running")
             self.assertEqual(self.uc(*command)["phase"], settled_phase)
 
-        self.reply(final, "final node failed", state="error")
+        node = "tally" if vote else "collect"
+        if hold_termination:
+            self.reject_output_during_termination(run, node, final, command)
+        else:
+            self.reply(final, "final node failed", state="error")
         self.story.wait("failed Run", lambda: self.status(run), lambda status: status == "failed")
         if not settled:
             # Replay the original inputs after BCS failed the Run, before the
             # referee has processed the notification or marked it terminal.
             self.uc(*command, error="STALE_ATTEMPT")
-        notice, args = self.notice(run, "failed", "node_failed", "tally" if vote else "collect")
+        notice, args = self.notice(run, "failed", "node_failed", node)
         self.assertIsNone(self.db.execute("SELECT 1 FROM bcs_message_deliveries WHERE source_message_id=?",
                                           (f"state-machine-result:{run}",)).fetchone())
         decision = self.uc("status", "--full", *args)
@@ -352,6 +386,37 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
 
     def test_collect_failure_before_settlement(self):
         self.check_final_node_failure(vote=False, settled=False)
+
+    def test_waiting_node_requires_both_original_creator_and_current_owner(self):
+        run = self.uc("open-round")["run_id"]
+        _, command = self.final_node(run)
+        player = next(bot for bot in self.tokens if bot != self.manager)
+
+        def permission(bot):
+            return self.story.request(f"/sessions/{self.sid}/state-machine-permission",
+                                      headers={"Authorization": "Bearer " + self.tokens[bot]})
+
+        active = permission(self.manager)
+        self.assertEqual(active["active_run_id"], run)
+        self.assertEqual(active["active_creator_node"], {"node_id": "collect", "attempt": 0})
+        self.assertNotIn("active_creator_node", permission(player))
+        before = self.uc("status", "--full")
+        # Change only the authoritative owner, leaving the display cache warm.
+        # Both Bots are still Auto members. Neither can settle this request.
+        with closing(sqlite3.connect(self.work / "bcs.db")) as db, db:
+            changed = db.execute("UPDATE bcs_groups SET driver_bot=? WHERE group_id=? AND driver_bot=?",
+                                 (player, self.gid, self.manager))
+            self.assertEqual(changed.rowcount, 1)
+        for bot in (self.manager, player):
+            self.assertNotIn("active_creator_node", permission(bot))
+        self.uc(*command, error="STALE_ATTEMPT")
+        self.assertEqual(self.uc("status", "--full"), before)
+
+    def test_failed_collect_in_running_run(self):
+        self.check_final_node_failure(vote=False, settled=False, hold_termination=True)
+
+    def test_failed_tally_in_running_run(self):
+        self.check_final_node_failure(vote=True, settled=False, hold_termination=True)
 
     def test_referee_reconnects_after_collect_disconnect(self):
         # Outlive the scheduler's 10s startup grace before disconnecting the

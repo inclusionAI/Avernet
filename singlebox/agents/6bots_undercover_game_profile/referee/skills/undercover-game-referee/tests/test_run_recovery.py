@@ -35,6 +35,7 @@ class RunRecoveryTest(unittest.TestCase):
         self.runs = {}
         self.results = {}
         self.active = None
+        self.active_node = None
         self.permission = {}
         self.posts = 0
         self.mode = "success"
@@ -49,7 +50,9 @@ class RunRecoveryTest(unittest.TestCase):
             return 0, json.dumps({
                 **self.ids, "caller_bot_id": self.manager, "allowed": self.active is None,
                 "reason_code": "state_machine_run_active" if self.active else "allowed",
-                "active_run_id": self.active, **self.permission,
+                "active_run_id": self.active,
+                **({"active_creator_node": self.active_node} if self.active and self.active_node else {}),
+                **self.permission,
             }), ""
         if action == "query":
             self.assertEqual(args[0], "--run")
@@ -71,6 +74,8 @@ class RunRecoveryTest(unittest.TestCase):
         self.assertEqual(inputs["submission_id"], state["pending_submission"]["submission_id"])
         run_id = f"run-{self.posts}"
         self.active = run_id
+        kind = state["pending_submission"]["scope"]["kind"]
+        self.active_node = {"node_id": {"speak": "collect", "vote": "tally"}[kind], "attempt": 0}
         self.runs[run_id] = {
             **self.ids, "created_by": self.manager, "run_id": run_id, "input": inputs,
         }
@@ -221,6 +226,21 @@ class RunRecoveryTest(unittest.TestCase):
                 self.assertFalse(self.invoke(command, "--retry", *notice)["submitted"])
                 self.assertEqual(self.posts, 2 if node == "collect" else 4)
                 self.submit(ballots, attempt=2)
+
+    def test_active_run_alone_cannot_authorize_a_failed_or_replaced_node(self):
+        for command, ballots in (("open-round", ()), ("open-vote", [3, 3, 1, 3, 3, 3])):
+            self.invoke(command)
+            before = self.state()
+            waiting = self.active_node
+            for node in (None, "invalid", {"node_id": "other", "attempt": 0},
+                         {"node_id": waiting["node_id"]}, {**waiting, "attempt": False},
+                         {**waiting, "attempt": 1}):
+                with self.subTest(command=command, node=node):
+                    self.active_node = node
+                    self.assertEqual(self.submit(ballots, ok=False)["error"], "STALE_ATTEMPT")
+                    self.assertEqual(self.state(), before)
+            self.active_node = waiting
+            self.submit(ballots)
 
     def test_stale_node_does_not_consume_the_reconnected_creators_notice(self):
         self.invoke("open-round")
