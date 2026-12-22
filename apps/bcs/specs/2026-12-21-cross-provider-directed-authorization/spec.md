@@ -1,33 +1,64 @@
 # BCN 跨 Provider 单向边授权申请
 
-> 状态：Draft，2026-12-21。归属：[BCS](../../README.md) 的授权关系管理域。源码核对基线：`6fb4992681fcf5df6047f6aa88c56c022bc86840`。
-> 本文定义待开发能力，不改变现行 [Directed Edge v1 契约](../../api-contracts/edges/directed/v1/README.md)。标为「建议」的协议和实现不是已发布 API；§9 的待定项不得当作默认批准。
+> 状态：Draft 修订稿，2026-12-22。归属：[BCS](../../README.md) 的授权关系管理域。源码核对基线：`6fb4992681fcf5df6047f6aa88c56c022bc86840`。
+> 本文定义待开发能力，不改变现行 [Directed Edge v1 契约](../../api-contracts/edges/directed/v1/README.md)。初稿的七个 TBD 在本稿都给出了方案，方案的确认状态见 §10；标为「待确认」的内容不得当作已批准。
 
 ## 1. 问题和范围
 
-一期只有同一 Provider 管理的两个 Bot 能通过 directed 接口直接建立单向授权。跨 Provider 时，任何一方都不应单独建立关系，也不应取得对方的管理凭据。
+一期只有同一 Provider 管理的两个 Bot 能通过 directed 接口直接建立单向授权。跨 Provider 时，任何一方都不应单独通过这组接口建立关系，也不应取得对方的管理凭据。
 
-**已确认：** 由 BCN 保存申请、确定审批方、执行状态转换、写入和撤销关系。各 Provider 只与 BCN 交互，在本平台校验申请人和审批人的权限、维护本地工单并提交决定。不要求双方交换短期同意凭证，不需要平台间直连。Pull 必须能独立完成全流程；HTTP Webhook 和 SOFA RPC 是可选的管理通知通道，均不是决策入口。
+**已确认：** 由 BCN 保存申请、确定审批方、执行状态转换、写入和撤销关系。各 Provider 只与 BCN 交互，在本平台校验申请人和审批人、维护本地工单并提交决定。双方不交换凭证，不需要平台间直连。只靠主动拉取（Pull）必须能完成全流程；任何推送都只是通知，不是决策入口。
 
-本期不新增双向授权接口，不改 A2A、Group、Session、DM 或 `/admission` 运行时门禁，不建设通用审批引擎，不引入新的授权来源或永久拒绝策略。申请记录和投递记录不等于全量持久化操作审计。
+### 1.1 交付拆分
 
-## 2. 角色与权限（已确认）
+| 部分 | 内容 | 位置 |
+| --- | --- | --- |
+| 核心申请 | 申请、审批、撤销、变更流，纯 Pull 闭环 | 本文 |
+| HTTP 提醒 | 告诉 Provider「有新变更，来拉」，可丢失 | [http-reminder.md](http-reminder.md) |
+| SOFA RPC 提醒 | 同一提醒语义的企业侧传输 | 企业侧单独立项；边界见 [http-reminder.md §5](http-reminder.md#5-其他传输) |
+| A2A 认单向边 | 让批准后的 A → B 在 A2A 直连中生效 | 单独立项，是本功能对外开放的前提，见 §1.2 |
 
-`A → B` 表示 A 对 B 当前 active default profile 的单向授权。设 A 属于 PA，B 属于 PB，PA ≠ PB。申请方的提交表示本方同意，另一方必须独立决策。
+本文不新增双向授权接口，不建设通用审批引擎，不引入永久拒绝策略，不处理没有 Provider 归属的 Bot。
 
-| 申请方向 | 使用自己凭据发起 | 必须提交审批决定 | 只写入 |
+本功能是新增的一条建边通道，**不保证所有跨 Provider 关系都经过双方审批**：目标 Bot 的好友策略为 `open` 时，[好友流程](../../crates/services/bcs-edge-permission/src/connect/lifecycle.rs)仍会自动建立双向边，不经过对方 Provider。是否约束好友流程另行决定。
+
+### 1.2 批准后在哪里生效
+
+单向边目前只被 admission 查询认可。其余入口要求双向好友：
+
+| 消费方 | 现在的判断 | 只有 A → B 时 |
+| --- | --- | --- |
+| [`GET /bots/{id}/admission`](../../crates/services/bcs-edge-permission/src/admission.rs) | 存在有效的 A → B 授权 | 放行 |
+| [A2A 直连](../../crates/services/bcs-message-flow/src/a2a_chat/mod.rs)（首次派发和排队派发） | 目标为 `protected` / `private` 时要求双向好友 | **拒绝** |
+| [建群、拉人](../../crates/services/bcs-group/src/application/management/guards.rs) | 目标非 `public` 时要求双向好友 | **拒绝** |
+| [Session 准入](../../crates/application/v1/bcs-app-session/src/authorization.rs) | 靠好友关系引入非 `public` Bot 时要求双向好友 | **拒绝** |
+
+因此，只上线本文会出现「双方审批通过，A 调 B 仍返回 NotFriends」。**A2A 认单向边必须先于或同时于本功能对外开放。** 那份 spec 至少要满足：
+
+- 只改 A2A 直连的可达性判断：A → B 当前 active default 边有效即可。建群和 Session 继续要求好友。
+- 不直接复用 `is_authorized`，它还接受 `rules` 和非 default 授权，范围更宽。
+- 上线前盘点存量单向边。一期 `PUT` 已写入的边会随之在 A2A 中生效，这是一次真实的放权。
+
+## 2. 角色与权限
+
+`A → B` 表示 A 对 B 当前 active default profile 的单向授权。A 属于 PA，B 属于 PB，PA ≠ PB。申请方提交即表示本方同意，另一方必须独立决策。（已确认）
+
+| 申请方向 | 谁发起 | 谁审批 | 只写入 |
 | --- | --- | --- | --- |
 | A → B | PA | PB | A → B |
 | A → B | PB | PA | A → B |
 
-- `from_bot_id`、`to_bot_id` 固定关系方向。BCN 从认证身份和两端 Bot 可信归属推导申请方、审批方，拒绝第三方、同一 Bot、非 Bot 及跨环境组合。不能由请求指定审批方。环境由服务端确定，Bot 自然归属其环境，客户端不传 `env`。
-- 两端归属以 `bcs_bots` 为准。缺失不能借 binding 补齐；校验关联记录一致性。保留 Provider 及协作范围的既有安全上界，不将成功授权解释为运行时必然放行。
-- Provider → BCN 一律使用调用方自己的 `provider_admin_token`。每次校验凭据和 Provider 状态，包括重试、历史查询和分页。禁用的 Provider 不能查询或操作；无关方不能凭猜到 ID 获取存在性、进度或对端信息。
-- 申请方可取消，审批方可批准、拒绝及更新进度。双方可读本申请和对方 `provider_bot_ref`；申请方可见审批方提交的进度 metadata。撤销关系后双方仍可查历史，不暴露对方凭据、回调目标或内部 `edge_id`。
-- 任一相关且有权的 Provider 都可查当前方向并独立撤销；无需重新审批。退役 Bot 不得新申请或批准，相关 pending 失效；已存在关系仍可鉴权查询、撤销。
-- 两个方向各自独立。一次批准不产生反向申请、反向边或好友工单；若 B → A 本来就有效，两条边会按现有规则派生好友。好友删除可撤销仅存的一条 default 边，不按其建立来源分账。
+- BCN 从认证身份和 `bcs_bots` 中的归属推导申请方与审批方，请求不能指定审批方，也不传 `env`。归属缺失时不借 binding 补齐。
+- Provider → BCN 一律使用调用方自己的 `provider_admin_token`。每次请求都校验凭据和 Provider 状态，包括重试、历史查询和分页，且**不得使用缓存**（§8.4）。
+- 申请方可取消；审批方可批准、拒绝、更新进度；双方可读本申请。撤销关系后双方仍可查历史。
+- 任一相关 Provider 都可查询当前方向并独立撤销，不需要对方同意。
+- 两个方向各自独立。一次批准不产生反向申请或反向边。**若 B → A 本来就有效，批准 A → B 会让双方立即成为好友**，详情用 `reverse_effective` 提前告知。
 
-## 3. 交互与 Provider 最小能力
+### 2.1 操作人
+
+`provider_admin_token` 是平台级凭据，BCN 无法知道平台内是谁操作。创建、批准、拒绝、取消和撤销都接受可选的 `operator_ref`（不超过 128 字符）。它由平台自报，BCN 只保存、不验证，不参与任何鉴权，也只返回给提交它的一方。
+
+## 3. 流程
 
 ```mermaid
 sequenceDiagram
@@ -35,265 +66,369 @@ sequenceDiagram
     participant N as BCN
     participant D as 审批方 Provider
     R->>N: 创建 A → B 申请（本方管理凭据）
-    N->>N: 验证、去重、提交 pending
+    N->>N: 校验、去重、提交 pending 和变更记录
     N-->>R: permission_request_id + pending
-    opt 配置管理回调
-        N->>D: requested（HTTP Webhook 或 SOFA RPC）
-        D-->>N: 接收回执，可附进度，不是决策
+    opt 审批方启用了提醒
+        N->>D: 有新变更（不含业务内容，可丢失）
     end
-    D->>N: 拉取 received 或凭 ID 查询详情
-    N-->>D: 权威状态、授权方向及必要展示信息
-    D->>D: 本地自动判断或异步审批
-    D->>N: 主动 approve 或 reject（本方管理凭据）
-    N->>N: 竞争 pending，批准时同事务确保 A → B 有效
-    N-->>D: 已提交的申请结果
-    opt 配置管理回调
-        N->>R: approved 或 rejected
-        R-->>N: 接收回执
-    end
-    R->>N: 查询申请历史，按需另查当前关系
+    D->>N: 拉取变更流，再取申请详情
+    D->>D: 本地自动判断或人工审批
+    D->>N: approve 或 reject（本方管理凭据）
+    N->>N: 抢占 pending，批准时同事务写入 A → B
+    N-->>D: 已提交的结果
+    R->>N: 拉取变更流，得知结果
 ```
 
-1. Provider 必须保存 `permission_request_id` 与本地流程的映射；创建响应丢失时按创建幂等键找回原申请。收件箱/发件箱按审批方/申请方划分，不能按 `to`/`from` 划分。
-2. 无回调时，审批方拉取待办，申请方拉取结果。双方定期按 ID 对账本地未结束任务；从 pending 列表消失不代表通过。查询失败不视为无记录。
-3. 有回调时，Provider 先验证通知并向 BCN 查询权威状态；同一申请只启动一次本地流程。可立即主动调用决策接口，也可等待本地流程结束。即使决策先于回执到达，回执也不能改写决定。
-4. 申请方取消由 BCN 先提交，再可选通知审批方关闭本地工单；对端不可用不阻塞取消。迟到的批准不得绕过终态。无回调时通过对账关闭本地工单。
+1. Provider 保存 `permission_request_id` 与本地工单的映射。创建响应丢失时，用相同的 `client_request_id` 重试即可找回原申请。
+2. 双方按 §6 的变更流增量同步，不需要逐个 ID 对账。查询失败不等于没有记录。
+3. 申请有固定的 `expires_at`。到期不产生变更，Provider 按该时间自行关闭本地工单。
 
-## 4. 申请与关系的两个状态机
+## 4. 状态机
 
-### 4.1 申请（业务语义已确认；枚举拼写为建议）
+### 4.1 申请
 
-每次新申请由 BCN 生成唯一、稳定、不含敏感信息的 `permission_request_id`。所有后续操作和通知使用此 ID；它不是单次 HTTP `request_id`、`traceId` 或投递 ID。
+`permission_request_id` 由 BCN 生成，形如 `der_<UUIDv4>`，不可猜测，不含业务信息。
 
-| 当前状态 | 动作及主体 | 结果 | 对授权边的影响 |
+| 当前状态 | 动作 | 结果 | 对授权边的影响 |
 | --- | --- | --- | --- |
-| 无 | 任一端创建，当前方向 absent 或 revoked，且无有效 pending | `pending` | 不补 profile，不建边 |
-| `pending` | 审批方首次 approve，前提仍成立 | `approved` | 同事务创建、恢复或确认已有 A → B |
+| 无 | 任一端创建，且当前方向无有效边、无有效 pending | `pending` | 无，不补 profile |
+| `pending` | 审批方 approve | `approved` | 同事务创建、恢复或确认 A → B |
 | `pending` | 审批方 reject | `rejected` | 无 |
 | `pending` | 申请方 cancel | `cancelled` | 无 |
-| `pending` | 任一端 Bot 退役 | `invalidated` | 申请失效，不以此操作既有边 |
-| `pending` | 达到期限，仅限选用有限期方案 | `expired` | 无 |
-| 任一终态 | 同一合法决定重试 | 返回原决定，不覆盖决定人、理由和时间 | 不再写边 |
-| 任一终态 | 不相容的决定 | 明确冲突，返回可见的当前状态 | 无 |
+| `pending` | 任一端 Bot 退役、重新激活，或归属与申请时不符 | `invalidated` | 无 |
+| `pending` | 数据库时间到达 `expires_at` | `expired` | 无 |
+| 任一终态 | 重复同一决定 | 返回原决定，不覆盖决定人、理由和时间 | 不再写边 |
+| 任一终态 | 不同的决定 | 409，附当前状态 | 无 |
 
-**同一有向关系最多一条有效 pending，不区分由哪一方发起。** PA 与 PB 同时申请 A → B，不得生成两条申请，也不得自动互批。B → A 另算。唯一性必须在存储事务内保证，不能靠单进程锁或先查后插。服务端仍须隔离不同环境的数据。
-
-建议创建时要求 `client_request_id`，按认证申请方和服务端环境隔离。同键同内容优先返回原申请（包括已批准后边被撤销的情况）；同键不同内容冲突。对于真正的新申请，当前方向有效则直接拒绝；否则已有有效 pending 时建议返回冲突和有权查看的原 ID。历史终态不占用申请名额；重新申请使用新键和新 ID。不得让去重记录过早清理导致迟到的创建重试变成新申请。
+- **同一方向最多一条有效 pending，不区分谁发起。** PA 与 PB 同时申请 A → B 只会成功一条，另一方收到 409 和原 ID，应改为审批那条申请。不自动互批。B → A 另算。
+- **幂等**：创建必须带 `client_request_id`，按申请方 Provider 隔离，与申请行同寿命，不单独清理。同键同内容返回原申请，即使它已批准、边后来又被撤销；同键不同内容返回 409。
 
 ### 4.2 边（已确认）
 
-| 提交前的 A → B | 有效 pending 首次 approve | 任一端 revoke |
+| 提交前的 A → B | 首次 approve | 任一端 revoke |
 | --- | --- | --- |
-| absent | approved，创建 | absent，无变化 |
-| revoked | approved，恢复 | revoked，无变化 |
-| approved | 建议申请完成为 approved，边不重复写入 | revoked，撤销 |
+| absent | 创建，`created` | absent，无变化 |
+| revoked | 恢复，`reactivated` | revoked，无变化 |
+| approved | 申请照常完成，边不重写，`unchanged` | 撤销，`revoked` |
 
-只操作 B 当前 active default 对应的规范边，既有合法 default 原样复用。正确归属、同环境的 `deleted` 历史不复活、不迁移。悬空、错误归属、跨环境引用、未知状态及非法形状须报错，不吞成缺失或自动修复。非 default/rules、反向边、现有群成员和进行中的 run 不由本操作撤销。
+只操作 B 当前 active default 对应的边。`deleted` 历史不复活；悬空、错误归属、跨环境引用及未知状态报错，不自动修复。`rules`、非 default 授权、反向边、现有群成员和进行中的 run 不受影响。
 
-- **撤边不撤申请**：R1 pending → 其他入口建边 → 任一端 revoke（或删好友）→ R1 首次通过，仍应建立 A → B。要阻止这次批准，申请方应 cancel 或审批方应 reject。
-- **批准不可重放建边**：R1 approved → revoke → 重复 approve(R1)，仅返回历史批准，边仍 revoked。恢复须有另一条有效 pending 的首次批准，不能重开 R1。
-- **拒绝或取消不撤边**，也不会阻止其他合法入口按自身规则建立关系。审批历史不是实时 `effective`，关系查询也不能证明哪次申请曾成功。
-- **revoke 无条件作用于执行时的当前关系**，不绑定某一申请或边版本。旧 revoke 重放可撤销期间重新建立的授权，这是接受的语义，不代表 SDK 应自动重试写请求。
+- **撤边不撤申请**：pending 期间边被其他入口建立又撤销，随后首次批准仍会建立 A → B。要阻止批准，应取消或拒绝该申请。
+- **批准不可重放建边**：已批准的申请在撤边后重复 approve，只返回历史结果，边仍是 revoked。恢复关系需要新申请。
+- **revoke 作用于执行时的当前关系**，不绑定申请。旧请求重放可能撤掉后来重新建立的授权，SDK 不应自动重试写请求。
 
-### 4.3 有效期（TBD-2）
+### 4.3 有效期
 
-| 备选 | 生效规则 | 不依赖定时任务的处理 |
-| --- | --- | --- |
-| 7 天（建议） | 创建时由 BCN 确定 `expires_at`；数据库时间 `now >= expires_at` 即过期；查询、回调、进度和重试均不续期 | 详情和列表一致投影 expired，待办排除；决定时事务内拒绝过期请求；新申请事务内释放过期占位后再创建 |
-| 永不过期 | 未作决定且未失效就持续 pending，不设到期时间 | 无过期任务；必须接受遗失工单长期占用同方向名额，并明确取消、拒绝及运维对账路径 |
+固定 7 天，创建时由数据库时间确定 `expires_at`，查询、提醒和进度更新都不续期。仓库内的 [Bot 所有权转移](../../migrations/mysql/036_bot_authority.sql)已使用相同规则。
 
-如选择 7 天，**定时任务不是正确性前提**。若唯一约束只识别物理 `pending`，仅在 SELECT 中过滤时间并不够：必须在同一序列化边界内先条件关闭旧行或释放唯一占位，再建立新行。无扫描任务也要通过到期边界、并发创建及迟到审批测试。需要无访问时主动发出过期通知，才需额外的可靠触发机制。退役失效同样不能依赖通知成功。
+**不需要定时任务。** 读取时把过期的 pending 显示为 `expired`；批准条件包含未过期；同方向再次创建时，在同一事务内先关闭过期行再插入新行。
 
-## 5. BCN 管理接口（候选契约，路径和 DTO 待定）
+### 4.4 退役与重新激活
 
-以下相对 `/api/v1/collaboration`。建议使用独立申请资源，避免与现有两个动态 Bot 路径段冲突。外层沿用 V1 响应和错误封装；正式发布前更新 [HTTP 契约](../../api-contracts/v1/internal/directed-edges.yaml)、SDK 及兼容测试。
+[重新激活](../../crates/services/bcs-bot-store/src/bot_provider_reactivation.rs)会沿用原 Bot ID、更换 owner，并**有意保留运行时边**。如果不处理，对方当年批准给旧 owner 的授权会被新 owner 继承。退役入口有多处，重新激活只有一处，因此把正确性放在后者：
 
-| 请求 | 调用方 / 约束 |
+1. **退役后不能批准**：创建和批准的事务都要求两端未退役。批准碰到已退役端点时，把该申请落为 `invalidated`。
+2. **重新激活前先收敛**：以有界小批事务，把涉及该 Bot 的 pending 置为 `invalidated`，并撤销经本功能批准、目前仍有效的边，写入变更流。Bot 退役期间本功能不会再产生新的申请或批准，待收敛的集合不再增长。
+3. **重新激活事务加守卫**：锁住 Bot 行后，确认已不存在上述 pending 和边，否则回滚并重新收敛。
+
+撤销范围以「该方向有已批准的申请，且其 `edge_id` 仍有效」为准，包括结果为 `unchanged` 的申请。若这条边同时构成好友关系，好友会随之解除。同 Provider 的一期边，以及只由好友流程建立的边，保持现有行为。
+
+退役提交后可尽力执行一次第 2 步中的 pending 部分，让对端更早看到失效；它失败不影响退役，也不影响正确性。退役 Bot 的已有关系仍可查询和撤销。
+
+## 5. 管理接口（候选契约）
+
+以下相对 `/api/v1/collaboration`，沿用 V1 成功和错误封装。
+
+| 请求 | 调用方和约束 |
 | --- | --- |
-| `POST /directed-edge-requests` | 任一端；传 `client_request_id`、`from_bot_id`、`to_bot_id`、可选 `message`；返回 `permission_request_id` 和状态 |
-| `GET /directed-edge-requests` | `direction=sent\|received`，可按状态、方向端点过滤；申请方可按创建幂等键找回；有界 `limit` 和稳定 `cursor` |
-| `GET /directed-edge-requests/{permission_request_id}` | 双方详情、历史和可见进度；建议返回双方 Bot ID/ref、调用方角色、状态、创建/决定时间及适用的期限 |
-| `POST /directed-edge-requests/{permission_request_id}/approve` | 仅审批方，方向和对端从已保存申请读取，禁止请求改写 |
-| `POST /directed-edge-requests/{permission_request_id}/reject` | 仅审批方，可附理由 |
-| `POST /directed-edge-requests/{permission_request_id}/cancel` | 仅申请方，取消未决申请，非撤销关系 |
-| `PATCH /directed-edge-requests/{permission_request_id}/progress` | 建议仅审批方可更新 pending 进度，纯 Pull 也能提供；不改变决定或期限 |
-| `GET /edges/directed/{from_bot_id}/{to_bot_id}` | 建议扩展现有鉴权到任一相关 Provider，仅返回该方向当前关系 |
-| `POST /edges/directed/{from_bot_id}/{to_bot_id}/revoke` | 建议扩展现有鉴权到任一相关 Provider，保持无 body、无来源区分 |
+| `POST /directed-edge-requests` | 任一端。`client_request_id`、`from_bot_id`、`to_bot_id` 必填，`message`、`operator_ref` 可选。返回申请视图和 `created` |
+| `GET /directed-edge-requests` | `direction=sent\|received`，可按状态、端点、`client_request_id` 过滤；`limit` 默认 20、最大 100，稳定 `cursor` |
+| `GET /directed-edge-requests/{permission_request_id}` | 双方可读 |
+| `POST /directed-edge-requests/{permission_request_id}/approve` | 仅审批方。`reason`、`operator_ref` 可选，端点从申请读取 |
+| `POST /directed-edge-requests/{permission_request_id}/reject` | 仅审批方，字段同上 |
+| `POST /directed-edge-requests/{permission_request_id}/cancel` | 仅申请方，字段同上 |
+| `PATCH /directed-edge-requests/{permission_request_id}/progress` | 仅审批方，仅 pending |
+| `GET /directed-edge-changes` | 本 Provider 的变更流，见 §6 |
+| `GET /edges/directed/{from_bot_id}/{to_bot_id}` | 扩展到任一相关 Provider，响应不变 |
+| `POST /edges/directed/{from_bot_id}/{to_bot_id}/revoke` | 扩展到任一相关 Provider。新增可选 body `{operator_ref, reason}`，省略时与 v1 行为一致 |
 
-一期直接 `PUT` 仍只支持同 Provider，不允许因放宽 GET/revoke 而旁路跨 Provider 审批。建议未认证/无效凭据返回 401，不可见资源统一拒绝且不可枚举，状态或幂等冲突用 409。DB/解码失败及未知提交结果绝不能返回成功或伪装成不存在。
+`PUT /edges/directed/...` 仍只支持同 Provider，不得因放宽 GET 和 revoke 而绕过审批。
 
-## 6. 可选管理回调：HTTP Webhook / SOFA RPC
+### 5.1 申请视图
 
-### 6.1 启用和传输边界
+公共字段：ID、两端 Bot ID、调用方角色、状态、`message`、创建时间、`expires_at`、决定时间、决定理由、`edge_outcome`、进度及其版本、`reverse_effective`。另有三项按角色返回：
 
-**已确认：** 不扩展 Provider 表列，不以部署白名单作为业务开关。BCN → Provider 使用该接收方的 `downlink_bcs_to_provider` 凭据；Provider → BCN 的主动决策仍使用自己的 `provider_admin_token`。两类凭据不可互换。没有配置回调或投递失败时，Pull 仍可用。
+| 字段 | 谁能看到 |
+| --- | --- |
+| 申请方 Bot 的 `provider_bot_ref` | 双方。申请方提交即同意提供 |
+| 审批方 Bot 的 `provider_bot_ref` | 审批方始终可见；申请方仅在批准后可见。AgentPass 的 ref 就是真实 agent code |
+| B 当前 default 的规则和版本 | 仅 PB。尚无 default 时说明批准将创建一个**允许全部工具**的默认 profile |
 
-**建议：** 复用现有 `bcs_providers.config` JSON，增加显式的管理事件能力声明，示意如下（不是已支持的注册参数）：
+进度为 `{display_text, url, expected_version}`：文本不超过 500 字符，`url` 必须是 HTTPS。版本不符返回 409。进度对申请方可见，不参与任何判断；BCN 不访问其中的链接，展示端按不可信内容处理。初稿的开放 JSON 暂不提供，等有明确字段需求再加。
+
+### 5.2 不泄露对方 Bot 是否存在
+
+Bot ID 可枚举，因此「对端不可用」只有一种外部表现：HTTP 403、`forbidden`、与 v1 相同的文案。以下情况全部归入，不在响应中区分：不存在、无 Provider 归属、已退役、`private`、`hidden`、对方 Provider 已禁用或未开放接入（§7）、协作范围不允许（§5.3）。文档向调用方说明这些可能原因。
+
+- 创建时依次检查：幂等键 → 本方端点 → 同方向已有 pending → 对端是否可用 → 当前边 → 限额。本方端点的问题可以返回具体原因。
+- `private` Bot 不能被对方申请，但可由它自己的 Provider 发起申请。
+- 跨 Provider 的 GET 和 revoke，仅当该方向有过边或有本方参与的申请时才返回结果，否则同样返回 403。
+- 无关方或不存在的 `permission_request_id` 统一返回 404。
+
+### 5.3 协作范围
+
+好友流程在创建和批准时都检查 `same_owner` [协作范围](../../crates/services/bcs-bot/src/core/collaboration_policy.rs)，一期 directed 写入不检查。本功能必须在创建和批准时都检查，否则会批准出一条运行时始终拒绝的边。
+
+### 5.4 错误
+
+| HTTP / `error_code` | 情形 | `details` |
+| --- | --- | --- |
+| 400 `invalid_request` | 字段非法、两端相同；两端同属本 Provider 时提示改用 `PUT` | — |
+| 401 `unauthenticated` | 凭据无效或本 Provider 已禁用 | — |
+| 403 `forbidden` | 本方端点不可用，或对端不可用 | — |
+| 404 `request_not_found` | 申请不存在或与调用方无关 | — |
+| 409 `pending_request_exists` | 同方向已有有效 pending | 原 ID、调用方角色 |
+| 409 `edge_already_effective` | 当前方向已有效 | — |
+| 409 `idempotency_conflict` | 同键不同内容 | 原 ID |
+| 409 `request_not_pending` | 已是其他终态 | 当前状态 |
+| 409 `approval_blocked` | 批准的前提暂不满足，申请保持 pending | `provider_disabled` / `bot_hidden` / `owner_scope` |
+| 409 `version_conflict` | 进度版本不符 | 当前版本 |
+| 429 `quota_exceeded` | 超过限额或处于冷却期 | 可重试时间 |
+
+V1 [错误 schema](../../api-contracts/v1/shared.yaml) 已允许 `details`，但[服务端错误类型](../../crates/adapters/http/bcs-api-http/src/v1/common/error.rs)目前只输出 `error_code`，需要先补上。提交结果未知时返回 500，不得伪装成成功或不存在。
+
+## 6. 变更流
+
+`GET /directed-edge-changes?cursor=&limit=` 按顺序返回与本 Provider 有关的变更。它同时承担三件事：增量同步、提醒的触发来源、可追溯的操作记录。
+
+```json
+{
+  "items": [{
+    "type": "request.approved",
+    "occurred_at": "2026-12-22T02:00:00Z",
+    "permission_request_id": "der_…",
+    "from_bot_id": "A", "to_bot_id": "B",
+    "request_status": "approved",
+    "actor": "counterpart"
+  }],
+  "next_cursor": "…",
+  "has_more": false
+}
+```
+
+- 类型：`request.created`、`request.approved`、`request.rejected`、`request.cancelled`、`request.invalidated`、`request.progress_updated`、`edge.revoked`。`actor` 为 `self`、`counterpart` 或 `system`。
+- 每个变更在业务事务内为 PA、PB 各写一条，与业务结果同时提交或回滚。无变化的重试不产生变更。
+- 不带 `cursor` 时从头开始。`next_cursor` 总是返回，Provider 处理完本页再保存它；重复拉取同一页是安全的。
+- 变更是指针而不是快照。收到后读取申请详情或当前边，以查询结果为准。
+
+**以下情况不会出现在变更流中**，需要实时状态时应查询当前边：
+
+- 申请到期，由 `expires_at` 判断。
+- 好友删除导致的撤边，以及同 Provider 的一期操作。
+- Bot 已退役但尚未收敛（§4.4）的申请。
+
+首期不清理变更记录，行数与管理操作次数成正比。以后若要清理，必须先定义游标过期的错误和全量重建方式。
+
+**为什么不直接用现有 Eventing**：它已有租约、重试、死信和重放，但[订阅范围](../../crates/service-api/bcs-service-api/src/types/event.rs)只支持 Group，也没有供 Provider 凭自身凭据拉取的接口。本设计沿用它「在事务内按流分配序号」的做法。若 Eventing 以后支持 Provider 范围，可以把本流接入其中。
+
+## 7. 接入声明与限额
+
+Provider 在 `bcs_providers.config` 中声明是否接受跨 Provider 申请，**默认不接受**：
 
 ```json
 {
   "directed_authorization": {
-    "callback": {"enabled": true, "transport": "http", "protocol_version": "1.0"}
+    "accept_requests": true,
+    "allowed_requester_provider_ids": ["PA"]
   }
 }
 ```
 
-`transport` 候选枚举 `http | sofa_rpc`。缺少声明默认关闭；显式启用时校验协议、目标和凭据，不得静默改投另一通道。注册、更新、读取和清除声明要有权限校验与往返测试，保留其它配置。不复用 Bot 的 `webhook_url`、运行时协议版本或无关的 caller capability。已有 `admin_callback_url` 是兼容保留字段，有地址不等于接受新事件。
+- 省略 `allowed_requester_provider_ids` 表示不限来源；空数组和未知 Provider 拒绝保存。
+- 只约束别人向我发起的创建。关闭后，已有 pending 仍可处理，已有关系不受影响。
+- 复用现有 Provider 更新接口及其 owner 校验。现有[更新路径](../../crates/services/bcs-bot/src/core/provider_core/management.rs)先读整段 config 再整段写回，没有版本比较，并发更新可能把已关闭的开关写回打开。实现时必须消除这种覆盖，并用并发测试证明。
 
-| 约束 | HTTP Webhook | SOFA RPC |
-| --- | --- | --- |
-| 目标 | 使用 Provider 的 `admin_callback_url`，POST 管理事件 | 复用统一 RPC Client，每次投递按接收方动态构造 `InvocationTarget`；不为各 Provider 预注册 RPC ref |
-| 认证与关联 | `Authorization: Bearer <downlink token>`；下表元数据走 Header | 同一接收方下行凭据走受保护的 RPC 认证上下文，关联字段映射到受控 metadata 或请求 DTO；禁止进入业务 JSON、日志或随调用链透传 |
-| 结果 | HTTP 状态 + v1 回执 | 一次请求/响应调用，返回同语义回执；RPC 异常与业务回执分开处理，不模拟 HTTP 状态码 |
-| 安全与隔离 | HTTPS；登记及每次投递校验目标、DNS 和出站策略，禁重定向，限制连接/响应时间与大小 | 受信服务发现、加密通道、限定服务/方法/接收方及环境；限制超时和报文大小；避免框架自动重试叠加投递重试 |
-
-BCN 只定义传输无关的管理事件和一次投递结果，通过出站适配器绑定传输，组合根选择实现。Core 不依赖 HTTP、SOFA SDK、注册中心或部署配置。每次投递只选一个通道，不进行无授权的跨通道降级。
-
-#### SOFA RPC：预定义接口，逐次动态寻址（已确认）
-
-Provider 的数量和路由由配置动态决定。**预先确定的是回调接口，不是每个 Provider 的服务引用。**
-
-1. **接口契约**：接入前在 Java `bcnlib` 仓库定义统一的管理回调接口、事件请求及回执类型，以 facade JAR 发布，供 Provider 实现。BCN 的 RPC 适配器按该契约映射 §6.2–6.3 的事件和回执。新增 Provider 不要求新增接口或重新发布 facade JAR。
-2. **调用目标**：BCN 复用统一 RPC Client，不在启动时按 Provider 枚举、预注册消费端 ref，也不为每个 Provider 创建独立 Client。每次投递（含重试）按事件绑定的接收方读取当前有效配置，结合约定的接口和方法动态构造本次 `InvocationTarget`，再由共享 Client 发起调用。
-3. **调用隔离**：目标、接收方凭据和关联元数据仅作用于本次调用，不改写共享 Client 的默认目标。不得从申请正文或进度 metadata 指定路由。接收方已停用、目标缺失或配置不匹配时不得沿用上次目标或转投其他 Provider。
-
-facade JAR 的发布与 RPC 联调属于后续交付，本文不声明已有可用制品。
-
-### 6.2 事件及请求字段（建议 v1）
-
-| HTTP Header / RPC 等价字段 | 约束 |
+| 限额（可配置，默认值待确认） | 默认 |
 | --- | --- |
-| `X-BCN-Protocol-Version` | 管理事件协议 `1.0`，与正文一致 |
-| `X-BCN-Provider-Id` | 接收 Provider，必须与目标及凭据匹配 |
-| `X-BCN-Event-Id` | 逻辑事件 ID，同一接收方重试不变，与正文一致 |
-| `X-BCN-Message-Id` | 每次投递唯一；重复报文不能触发新工单 |
-| `X-BCN-Timestamp` | 发送时 UTC epoch 毫秒，每次重试重新生成；接收方限制时钟偏差及重放窗口 |
+| 单个申请方的有效 pending 总数 | 1000 |
+| 单个申请方对单个审批方的有效 pending | 200 |
+| 同一申请方在同一方向被拒绝后的冷却 | 24 小时 |
 
-下表事件名均加前缀 `directed_authorization.`。只发送已经提交的事实。终态事件不描述之后是否撤边。
+限额用于防止滥用，允许并发下少量超出，不为此增加全局锁。
 
-| 后缀 | 申请状态 | 接收方 |
-| --- | --- | --- |
-| `requested` | `pending` | 审批方 |
-| `cancelled` | `cancelled` | 审批方 |
-| `approved` | `approved` | 申请方 |
-| `rejected` | `rejected` | 申请方 |
-| `invalidated` | `invalidated` | 双方，是否首发待定 |
-| `expired` | `expired` | 仅有限期方案，通知范围及触发方式待定 |
+## 8. 存储与事务
 
-请求示例（RPC 映射相同逻辑字段）：
+### 8.1 路线：独立建表，共享事务步骤
 
-```json
-{
-  "protocol_version": "1.0",
-  "event_id": "evt-17",
-  "event_type": "directed_authorization.requested",
-  "permission_request_id": "req-42",
-  "occurred_at": "2026-12-21T02:00:00Z",
-  "data": {"from_bot_id": "A", "to_bot_id": "B", "status": "pending"}
-}
-```
+| 路线 | 结论 |
+| --- | --- |
+| 扩展好友申请表 | 不采用。旧实例[解码](../../crates/services/bcs-edge-permission-store/src/mapping.rs)到未知种类会报错，连带好友列表失败；反向联动和用户审批语义也不适用 |
+| **独立申请表** | **采用**。复用 directed 写边步骤和认证，申请状态独立演进 |
+| 统一授权申请基建 | 不采用。与「不建设通用审批引擎」冲突，且要迁移现有好友流程 |
 
-示例外层字段必填；`occurred_at` 为 UTC 事件发生时间，重试不变。`data` 只提供必要提示，类型与状态必须匹配。接收端按接收方和 `event_id` 去重，按 `permission_request_id` 关联本地工单。遇到乱序、重复、超窗或状态冲突时，不凭通知做决定，回查 BCN。时间戳和 ID 不能代替身份认证。
+申请表以[所有权转移](../../crates/services/bcs-edge-permission-store/src/authority/transfers.rs)为蓝本，它已有 pending 唯一占位、惰性过期和退役失效。写边步骤从[现有 directed 事务](../../crates/services/bcs-edge-permission-store/src/directed/transaction.rs)抽取：现在两端共用一个期望 Provider，改为每端各传一个。一期同 Provider 守卫保持不变，不在申请事务外调用已独立提交的 `PUT`。
 
-### 6.3 回执及进度（建议 v1）
+分层按 [BCS 规则](../../CLAUDE.md)：HTTP 适配器只做协议转换；application 负责认证、编排和提交后的提醒；core 决定角色与状态规则；store 实现 repo port 并拥有 SQL。
 
-```json
-{
-  "protocol_version": "1.0",
-  "event_id": "evt-17",
-  "permission_request_id": "req-42",
-  "handling": "accepted",
-  "processing": "queued",
-  "metadata": {"process_id": "work-8", "display_text": "等待审批"}
-}
-```
+共三张新表，完整 MySQL 草案见附录 A。SQLite 用 `WHERE status='pending'` 的部分唯一索引代替生成列。
 
-除 `metadata` 外全部必填，版本与两个 ID 必须与本次投递一致。外层只接受已定义字段和下列组合；`decision`、`approved` 等不是回执字段。缺字段、非法组合、ID 不匹配或超限报文属于协议错误，绝不写边或修改申请决定。
+- `directed_edge_requests`：申请及决定。三个唯一约束分别保证 ID、幂等键和同方向单条 pending。
+- `directed_edge_change_streams`：每个 Provider 一行，保存最新序号。
+- `directed_edge_changes`：变更记录，每个变更按接收方各一行。
 
-| `handling` | `processing` 允许值 | 意义及处理 |
-| --- | --- | --- |
-| `accepted` | `queued` / `in_progress` / `completed` | 已可靠接收；分别表示排队、处理中或通知处理完成，无需再次投递 |
-| `duplicate` | `completed` | 已可靠处理该事件，停止重试，不重复创建工单 |
-| `ignored` | `completed` | 无本地动作，例如申请已终止，停止重试 |
-| `unsupported` | `not_supported` | 事件或版本不支持，停止重试并报告配置/协议不匹配 |
+### 8.2 锁序
 
-`completed` **不表示审批通过**。`metadata` 仅建议允许审批方在 `requested` 的 `accepted` 回执中提供。BCN 只在申请仍 pending 且未收到更新进度时接纳初始值；迟到、重复的回执不能覆盖新进度或重新打开终态。后续更新接口的并发版本规则待定。
+**Provider（共享锁）→ binding → Bot → 申请 → profile → 边 → 变更流。** 同一类有多行时按 ID 排序。没有用到的步骤跳过，但不得颠倒。Provider 先于 Bot 与[现有归属写入](../../crates/services/bcs-bot-store/src/affiliation_scope.rs)一致。
 
-进度为开放 JSON object，建议 UTF-8 编码不超过 16 KiB；可选约定 `process_id`、`display_text`、`current_stage` 为字符串，`progress_url` 为 HTTPS URL。自定义字段不设业务 schema，不参与鉴权或状态判断。**整份提交的进度对申请方可见**，审批方不得提交内部专用数据、凭据或敏感个人信息。BCN 不访问其中的 URL；展示端按不可信内容处理，安全转义并校验链接。
+### 8.3 创建与批准
 
-### 6.4 投递结果与重试（建议）
+**创建**
+1. 锁两端 Provider、binding 和 Bot，校验归属、未退役、未禁用、非 `hidden` 和协作范围；另查对端是否 `private`、对方 Provider 是否开放接入。
+2. 事务前读到同方向的过期 pending 时，按主键关闭它。没有读到就不执行更新：对不存在的行做条件 UPDATE 会占用间隙锁，使不同方向的创建互相死锁。
+3. 确认当前方向无有效边，插入申请，写 `request.created`。
+4. 唯一键冲突时回滚并重读，区分幂等重试与并发 pending。
 
-| 投递结果 | HTTP 示例 | SOFA RPC 等价结果 | 处理 |
-| --- | --- | --- | --- |
-| 已回执 | 200 / 202 且合法回执 | 正常返回合法回执 | 依 §6.3，不能据此批准 |
-| 暂时失败或结果未知 | 超时、连接失败、429、5xx | 超时、暂不可用、限流、连接中断 | 同事件有界指数退避加抖动，遵守总时限；耗尽告警并依靠 Pull 对账 |
-| 不可重试或需干预 | 400、401、403、404、重定向、非法回执 | 鉴权失败、服务/方法不匹配、非法回执 | 停止盲重试，记录脱敏原因；配置修复后受控补投 |
-| 状态冲突 | 409 | 明确的状态冲突 | 先对账，不按审批拒绝处理 |
+**批准**
+1. 锁两端 Provider、binding 和 Bot，重新校验归属（须与申请时一致）、未退役、未禁用、非 `hidden` 和协作范围。`private` 和接入开关只约束创建，不再检查，否则 `private` Bot 的 Provider 主动发起的申请会无法批准。
+2. 以 `status='pending' AND expires_at > 当前数据库时间` 为条件更新申请，必须恰好命中一行。
+3. 确保 B 的 active default 存在，创建、恢复或确认 A → B。
+4. 回填 `edge_id`、`edge_outcome` 和 default 的版本、摘要，写 `request.approved`。
 
-通知与申请状态独立。只在业务提交后发起网络调用，禁止持有关系事务锁等待 Provider。调度器每次检查接收方是否仍启用、目标是否有效以及事件是否过时；历史 `requested` 不应在终态后再创建待办。若承诺可靠投递，需有可恢复的任务来源，例如同库事务投递记录；不保证网络恰好一次。回调停用或目标不可用不应阻止授权、取消或撤销。可靠性等级、重试预算及补投权限待定。
+第 2 步未命中则整体回滚，重读后返回明确结果，不继续写边。拒绝、取消和失效只竞争申请行，不写边。**default 之后发生变化不需要重新审批**：default 始终由 PB 控制，而 PB 是同意方之一；保存的版本和摘要用于追溯。
 
-## 7. 实现约束和复用评估
+只重试已确认回滚的冲突，沿用现有三次上限。提交结果未知时不自动重试：创建用原幂等键找回，决定用申请 ID 查询。每次创建或批准的语句数固定，不随存量申请和边的数量增长；事务内不发起网络调用。
 
-### 7.1 架构路线未选定（TBD-1）
+### 8.4 不使用 Provider 缓存
 
-| 路线 | 可复用之处 | 评审必须回答 |
-| --- | --- | --- |
-| A. 扩展现有好友申请 | 已有申请生命周期、读写及条件决策 | 如何在解码前隔离种类、去掉反向联动和用户审批假设，并兼容旧版本？ |
-| B. 独立实现边授权申请 | 复用认证、关系存储和事务原语，申请状态独立演进 | 如何避免重复实现权限校验、并发守卫与投递逻辑？ |
-| C. 建立统一授权申请基建，再承载好友与单向申请 | 共享申请标识、竞争、生命周期及原子写入步骤 | 公共边界能否同时表达两种语义？如何增量迁移、回滚现有好友流程且不改变其副作用？ |
+`get_provider` 有[进程内 30 秒缓存](../../crates/services/bcs-bot-store/src/provider.rs)。多实例下，禁用后的 Provider 在其他实例上最长仍可操作 30 秒。directed 接口的认证改为直读 Provider 状态，创建和批准再在事务内守卫 `disabled = 0`。
 
-不预选共表、扩展表或独立表，不固定 crate 或 Service API。无论哪条路线，都不把单向申请伪装为 `connect`。HTTP 适配器只做协议转换，应用层认证及编排，业务层决定角色和状态规则，store 负责事务；不向上暴露事务连接，不给好友接口添加绕过权限或反向语义的开关。
+### 8.5 序号
 
-### 7.2 现状和迁移要求
+在业务事务内先锁住接收方的流行、加一，再写变更；两个接收方按 Provider ID 排序。锁持有到提交，所以读者看到的序号连续且不会倒序出现。
 
-- [申请表](../../migrations/mysql/014_edge_permission.sql) 可表达外部 ID、方向、决定和内部边关联，但现有收发件箱按 Actor。逻辑模型另需两端 Provider 快照、双方申请角色、创建幂等键和内容对比依据、决定时间、可见进度及可选期限。若共表，使用独立种类（候选 `directed_edge`），不能把 Provider 数据塞进 `requested_rules` 或 `message`。
-- [申请 SQL](../../crates/services/bcs-edge-permission-store/src/requests.rs) 先读取并[解码](../../crates/services/bcs-edge-permission-store/src/mapping.rs)，[好友列表](../../crates/services/bcs-edge-permission/src/connect/lifecycle.rs) 再筛选 Connect。旧实例会因未知 kind/status 解码失败。共表时必须先升级所有受影响的列表、详情、计数、决策和通用更新路径，按业务种类在 SQL 层隔离，再启用新写入。不得忽略未知值或仅在分页后过滤。回滚版本也须安全读取已写入的数据。
-- 按实际方案为 Provider 收发件箱、方向占位、幂等键和 ID 详情设计索引；环境隔离、标识精确比较和稳定分页不能依赖默认排序规则。不得每页先扫全平台申请再过滤。给出正常、满页和持续失败时的 SQL 次数、扫描行数、竞争上限及真实 MySQL 执行计划。变更使用新增迁移，验证 SQLite 和 MySQL 完整链，不改历史迁移。
-- [Connect 事务](../../crates/services/bcs-edge-permission-store/src/connect_write.rs) 的条件竞争、查询结果绑定和获胜者副作用可参考；`create_connect_requests`、`decide_connect` 的好友判断、反向记录、审批身份和通知不能直接套用。保留 [Connect 事务回归](../../crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs)。
-- [现有 directed 写事务](../../crates/services/bcs-edge-permission-store/src/directed/transaction.rs) 的稳定锁序、目标 default 补建和单向写入步骤可复用；须分别验证两端 Provider，不能删除一期同 Provider 守卫，也不能在申请事务外调用已独立提交的 PUT。
-- [Provider DTO](../../crates/contracts/bcs-protocol/src/http/provider.rs) 和[配置管理](../../crates/services/bcs-bot/src/core/provider_core/management.rs) 已有管理地址及配置更新路径，不等于已支持事件声明。可评估复用 [Webhook 传输安全能力](../../crates/external-clients/bcs-webhook-client/CONTEXT.md)，不把调度或审批策略下沉到传输客户端。
+**不能只用自增 ID 作游标**：先分配的 ID 可能后提交，读者越过它之后就永远漏掉。代价是同一 Provider 的管理写入会串行，对低频管理操作可以接受。
 
-### 7.3 原子决定和故障恢复
+## 9. 开发、上线与验收
 
-1. 创建时在事务内重新检查角色、有效边、幂等键和同方向占位，必要时收敛失效/到期记录；仅创建获胜者产生新申请通知。不得用可空、未持锁的查询结果作为唯一并发保护。
-2. approve 可先读取定位信息，但必须在同一事务内重读并守卫端点、归属、凭据/Provider 资格、申请角色、方向、生命周期、pending 和期限。与既有写路径统一锁序：涉及 binding 时先按稳定顺序锁全部 binding，再按稳定顺序锁 Bot；申请、profile、边等后续锁的全局顺序在选型后与 Connect、revoke、退役等路径共同验证。
-3. 只有赢得 pending 条件更新的事务可确保 B 当前 active default 存在、创建/恢复 A → B，并按需回填实际 `edge_id`。申请决定、必要的 default 补建、边变更和内部关联同提交或同回滚。不得为外部响应补查内部 ID。reject/cancel/失效/过期只竞争申请，不建边。
-4. 条件未命中时严格重读已提交状态，区分幂等、冲突、失效和存储错误，不继续写边。approve 与 reject/cancel 只允许一个终态获胜。与 revoke/好友删除交错时，先批准后撤销则边撤销；先撤销后首次批准则边有效。退役先获胜则不能再批准。
-5. 只自动重试已确认回滚且可恢复的冲突，重试有上限。提交结果未知时不谎报成功或回滚：创建按原幂等键找回，决定按 `permission_request_id` 对账；当前边 GET 仅证明现状。日志区分请求、实际提交、幂等无变化和投递，继承真实 trace，不记录凭据或完整进度。
-
-业务前提是 Bot 不转移 Provider、不重新激活。实现前仍须核对[现有重新激活路径](../../crates/services/bcs-bot-store/src/bot_provider_reactivation.rs)：不得仅在审批时读取当前 `is_deleted` 便假定从未退役。退役后原 pending 必须不可审批；若目标部署允许复用同一 Bot ID，应在退役写入边界保证旧申请永久失效或提供等价保护。若发现归属不符，拒绝原决定，不自动改派。
-
-## 8. 开发顺序与验收
-
-**阶段一：纯 Pull 闭环。** 先完成架构选型、有效期、权限和接口评审，再实现申请收发、决策、取消、退役失效、当前关系查询和撤销。更新正式契约、错误映射、SDK、迁移及跨入口回归。全程禁用回调也应通过。
-
-**阶段二：可选管理回调。** 定稿 Provider 能力声明、公共事件和回执、进度更新、投递保障及传输绑定。HTTP Webhook 和 SOFA RPC 分别验收；未发布的传输不得声明可用。按实际交付更新[架构与契约索引](../../docs/arch/README.md)，需要长期架构决策时按 [BCS ADR 规则](../../docs/adr/README.md) 单独记录。
+1. **契约先行**：扩展 [HTTP 契约](../../api-contracts/v1/internal/directed-edges.yaml)、[proto](../../api-contracts/edges/directed/v1/directed_edge_management.proto) 和共享 fixture。proto 以本仓为准，`bcnlib` 镜像。
+2. **上线**：新增迁移 → 升级全部实例 → A2A 单向边就绪 → 为首对 Provider 打开 `accept_requests`。所有 Provider 默认关闭，因此升级本身不产生新行为。
+3. **回滚**：先关闭所有 `accept_requests`。已批准的边是普通边，旧版本可读；未决申请自然过期。旧版本没有 §4.4 的守卫，因此回滚前要先收敛退役 Bot，回滚期间不得重新激活涉及跨 Provider 授权的 Bot。不自动撤边。
 
 | 验收场景 | 必须观察到的结果 |
 | --- | --- |
-| PA、PB 分别发起 A → B；无任何回调服务 | 对端可拉取并处理；方向不倒置；审批只建 A → B；第三方和自批都被拒绝 |
-| 同键重试、异内容重用、双方并发申请、反向同时申请 | 同键找回原 ID；冲突不改记录；同方向仅一条有效 pending；反方向独立 |
-| 申请时目标边已有效 / 缺失 / 已撤销 | 有效拒绝；后两者可申请；pending 时不补 default |
-| 首次批准、重放批准、先撤后批、先批后撤、旧 revoke 重放 | 逐一匹配 §4；不能通过终态重放重建；撤销后双方仍可读历史 |
-| approve 与 reject/cancel/退役/好友删除并发；中途写边失败、提交响应丢失 | 可解释的串行结果、单个获胜者、无孤立 default、无半提交；未知结果可对账 |
-| 禁用 Provider、跨环境、已退役、非法引用、历史 deleted、反向边已存在 | 按角色拒绝或失效；不误改历史或反向；验证与[现有好友组合测试](../../crates/bootstrap/bcs/tests/directed_friend_interop.rs)相同的派生语义 |
-| 7 天方案无定时任务，或无期限方案长期 pending | 前者到期即不可批且可并发重申；后者不隐式超时，取消或拒绝后可重新申请 |
-| 新旧实例共存及回滚 | 好友列表、详情、审批和计数不受新申请影响；旧写入不能误操作新类型 |
-| HTTP / SOFA RPC 各自断网、超时、重复、乱序、错路由、非法回执、迟到 metadata | 不误批、不重复建工单、不覆盖较新进度；停用回调后 Pull 仍可完成申请 |
-| SOFA RPC：按 `bcnlib` facade JAR 接入两个 Provider，动态新增、并发投递、变更路由后重试、停用目标 | 无需预注册 ref；复用同一 Client，逐次校验 `InvocationTarget`、凭据及消息归属；不串用目标或认证信息，不向已停用目标投递 |
+| PA、PB 分别发起 A → B，全程无提醒 | 对端可拉取并处理；只建 A → B；第三方和自批被拒绝 |
+| 批准后，A 对 `protected` 的 B 真实发起一次 A2A | 调用成功；撤销后再次调用被拒绝 |
+| 同键重试、异内容重用、双方并发申请、反向同时申请 | 找回原 ID；冲突不改记录；同方向一条 pending；反方向独立 |
+| 用不存在、他方、`private`、`hidden`、未开放接入的 Bot ID 创建和查询 | 响应的状态码、错误码和文案完全相同 |
+| `private` Bot 的 Provider 主动发起，对方批准 | 可以批准；反过来由对方发起则返回统一 403 |
+| 批准前后查看 `provider_bot_ref` | 申请方仅在批准后看到对方的 ref |
+| `same_owner` 限制在创建前、创建后批准前出现 | 前者 403；后者 409 且申请仍为 pending |
+| 禁用任一 Provider 后，立即在另一实例批准 | 被拒绝，不存在 30 秒窗口；恢复后可继续处理 |
+| 首次批准、重放批准、先撤后批、先批后撤、旧 revoke 重放 | 逐项符合 §4.2 |
+| approve 与 reject、cancel、退役、好友删除并发；写边中途失败 | 单一获胜者，无半提交，无孤立 default |
+| 到期边界、过期后并发重申、迟到批准 | 无定时任务也正确 |
+| 退役 → 重新激活并更换 owner | 旧 pending 不可批准；经本功能建立的边已撤销且双方收到变更；一期边和好友边不变 |
+| 多实例并发写入，同时持续拉取变更流 | 不漏、不重、序号连续；断点续拉得到相同结果 |
+| 并发更新 Provider 的不同配置项 | 接入开关不被旧值覆盖 |
+| 超过限额、拒绝后立即重申 | 429 和可重试时间；其他方向不受影响 |
+| 新旧实例共存及回滚 | 好友列表、详情、审批和计数不受影响 |
 
-实施验收需分别记录状态机单测、真实 HTTP、SQLite、真实 MySQL 并发/回滚、完整迁移、契约及 Singlebox 结果；每种已启用回调还需真实 Provider 适配联调。回滚时先停新申请及新通知，保留已提交事实和可安全处理存量的读写版本；不得自动撤边、重开申请或恢复不能解码新数据的旧版本。
+分别记录状态机单测、真实 HTTP、SQLite、真实 MySQL 并发与回滚、完整迁移、契约和 Singlebox 结果，并为收件箱、变更流和限额查询提供真实 MySQL 执行计划。已有的[好友组合测试](../../crates/bootstrap/bcs/tests/directed_friend_interop.rs)和 [Connect 事务回归](../../crates/services/bcs-edge-permission/src/tests/atomic_lifecycle.rs)必须保持通过。
 
-## 9. 待决策清单
+## 10. 决定记录
 
-| 编号 | 待定事项 | 决策时点 |
+| 初稿编号 | 本稿方案 | 位置 |
 | --- | --- | --- |
-| TBD-1 | §7.1 三条架构路线、物理存储、共享事务步骤、旧版本隔离和迁移路径 | 定 Service/Repo 契约与 DDL 前 |
-| TBD-2 | 7 天还是永不过期；若有限期，物理状态收敛与主动通知方式 | 定申请状态、唯一占位及测试时钟前 |
-| TBD-3 | REST 路径、幂等键生命周期、重复 pending 的返回、已有边时首次批准的响应、错误码及分页游标 | 冻结管理 API 前 |
-| TBD-4 | 禁用期间未决申请是否保留、恢复后历史权限、对端禁用时仍启用一方的操作范围；退役失效与现有重激活路径的衔接 | 权限及生命周期评审前 |
-| TBD-5 | 申请留言、决定理由、平台名称等展示范围；进度大小、更新接口及并发规则；default 实质变化是否要求重新确认 | 冻结展示及授权范围前 |
-| TBD-6 | 现有 config 内的启用声明、首发通道及事件、下行凭据隔离、`bcnlib` facade JAR 的接口签名与版本、Provider 配置到 `InvocationTarget` 的字段映射、RPC 认证元数据与异常映射 | 回调契约评审前 |
-| TBD-7 | 投递可靠性、重试总预算、去重与历史保留、过期/退役通知、失败告警与补投权限 | 启用回调前 |
+| TBD-1 架构路线 | 独立建表，共享写边步骤 | §8.1 |
+| TBD-2 有效期 | 7 天，惰性关闭 | §4.3 |
+| TBD-3 接口细节 | 幂等键与申请同寿命；重复 pending 返回 409 和原 ID；已有边时批准成功并标明 `unchanged` | §4、§5 |
+| TBD-4 禁用与退役 | 禁用期间保留 pending 但不能批准，启用方仍可取消、拒绝、撤销；重新激活时收敛 | §4.4、§5.4 |
+| TBD-5 展示与重新确认 | 进度只留文本和链接；default 变化不重新审批 | §5.1、§8.3 |
+| TBD-6 回调契约 | 公开仓只做 HTTP 提醒，不设回执协议 | [http-reminder.md](http-reminder.md) |
+| TBD-7 投递可靠性 | 可靠性由变更流保证，提醒可丢失 | §6 |
 
-**交付证据边界：** 本稿只核对了上述基线的契约、源码和既有测试入口。未交付新 API、DDL、Provider 适配器或部署；表中验收场景是待执行要求，不是运行结果。
+以上均为本稿建议，待评审确认。其中五项会影响本功能之外的行为，或推翻初稿的结论，需要逐项表态：
+
+| 待确认 | 影响 |
+| --- | --- |
+| A2A 认单向边是对外开放的前提 | 需要另一份 spec，且一期存量单向边会在 A2A 中生效 |
+| 重新激活时撤销经本功能批准的边 | 改变现有「保留运行时边」的行为，可能解除好友 |
+| 默认不接受跨 Provider 申请 | 每个 Provider 都要主动开启 |
+| SOFA RPC 移出公开 spec | 初稿标为「已确认」 |
+| 限额默认值 | 数值没有业务数据支撑 |
+
+**证据边界：** 现状描述来自上述基线的源码和契约。附录 A 的 DDL 已在 MySQL 8.0.46 上接续本仓完整 MySQL 迁移链执行；用一次性 SQL 原型验证了并发创建、决定竞争、变更流不漏读和重新激活收敛。原型不是 BCS 实现，没有入库。没有交付任何 API、迁移或部署；SQLite 与 OceanBase 尚未验证；§9 的场景都是待执行要求。
+
+## 附录 A. MySQL DDL 草案
+
+合入时按 [migrations](../../migrations/README.md) 规则编号，不修改历史迁移。标识列使用 `utf8mb4_bin`，避免大小写折叠。
+
+```sql
+CREATE TABLE directed_edge_requests (
+  id                     BIGINT       NOT NULL AUTO_INCREMENT,
+  env                    VARCHAR(64)  NOT NULL,
+  request_id             VARCHAR(64)  CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  from_bot_id            VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  to_bot_id              VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  requester_provider_id  VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  approver_provider_id   VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  client_request_id      VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  payload_digest         CHAR(64)     NOT NULL,
+  message                TEXT         NULL,
+  requested_operator_ref VARCHAR(128) NULL,
+  status                 VARCHAR(16)  NOT NULL DEFAULT 'pending',
+  expires_at             TIMESTAMP    NOT NULL,
+  decided_at             TIMESTAMP    NULL DEFAULT NULL,
+  decided_by_provider_id VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+  decided_operator_ref   VARCHAR(128) NULL,
+  decision_reason        TEXT         NULL,
+  edge_id                BIGINT       NULL,
+  edge_outcome           VARCHAR(16)  NULL,
+  profile_id             BIGINT       NULL,
+  profile_revision       BIGINT       NULL,
+  profile_digest         VARCHAR(128) NULL,
+  progress               TEXT         NULL,
+  progress_version       BIGINT       NOT NULL DEFAULT 0,
+  pending_from           VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+    GENERATED ALWAYS AS (CASE WHEN status = 'pending' THEN from_bot_id ELSE NULL END) VIRTUAL,
+  gmt_create             TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  gmt_modified           TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_der_request (env, request_id),
+  UNIQUE KEY uk_der_client  (env, requester_provider_id, client_request_id),
+  UNIQUE KEY uk_der_pending (env, pending_from, to_bot_id),
+  KEY idx_der_inbox  (env, approver_provider_id,  status, expires_at, id),
+  KEY idx_der_outbox (env, requester_provider_id, status, expires_at, id),
+  KEY idx_der_from   (env, from_bot_id, to_bot_id, id),
+  KEY idx_der_to     (env, to_bot_id, status, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE directed_edge_change_streams (
+  env           VARCHAR(64)  NOT NULL,
+  provider_id   VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  last_sequence BIGINT       NOT NULL DEFAULT 0,
+  PRIMARY KEY (env, provider_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE directed_edge_changes (
+  id                BIGINT       NOT NULL AUTO_INCREMENT,
+  env               VARCHAR(64)  NOT NULL,
+  provider_id       VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  sequence          BIGINT       NOT NULL,
+  change_type       VARCHAR(32)  NOT NULL,
+  request_id        VARCHAR(64)  CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+  from_bot_id       VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  to_bot_id         VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  request_status    VARCHAR(16)  NULL,
+  actor_provider_id VARCHAR(256) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
+  operator_ref      VARCHAR(128) NULL,
+  reason            TEXT         NULL,
+  trace_id          VARCHAR(128) NULL,
+  occurred_at       TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_dec_sequence (env, provider_id, sequence),
+  KEY idx_dec_direction (env, from_bot_id, to_bot_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+`decided_by_provider_id` 为空表示系统动作。列表按 `(expires_at, id)` 倒序分页：有效期固定，所以它等同于创建顺序，且查询有效 pending 时不必扫过已过期的行。
