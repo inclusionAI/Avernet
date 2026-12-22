@@ -239,7 +239,7 @@ async fn direct_agent_card_credentials_are_rejected_before_reservation() {
 }
 
 #[tokio::test]
-async fn caller_provided_gateway_sends_session_context_and_mode_on_every_turn() {
+async fn caller_provided_gateway_sends_context_id_without_mode_on_every_turn() {
     use bcs_service_api::types::a2a::ChatGatewayContextMode;
     #[derive(Default)]
     struct EchoGateway {
@@ -320,7 +320,6 @@ async fn caller_provided_gateway_sends_session_context_and_mode_on_every_turn() 
         interface.update_mode = mode;
         *credential_kind = CHAT_GATEWAY.into();
 
-        // Turn 1 and Turn 2 both pass contextId == session and metadata.contextMode == caller_provided.
         for run in ["turn-1", "turn-2"] {
             let cmd = tagged(command(&fixture, run).await, json!(["cli"]));
             assert!(fixture.transport.deliver(cmd).await.unwrap().delivered);
@@ -331,7 +330,7 @@ async fn caller_provided_gateway_sends_session_context_and_mode_on_every_turn() 
             for request in requests.iter() {
                 assert_eq!(request["message"]["contextId"], "session");
                 assert_eq!(request["message"]["metadata"], json!({"tags": ["cli"]}));
-                assert_eq!(request["metadata"], json!({"contextMode": "caller_provided"}));
+                assert!(request.get("metadata").is_none());
             }
         }
         if mode == A2aUpdateMode::Stream {
@@ -343,7 +342,7 @@ async fn caller_provided_gateway_sends_session_context_and_mode_on_every_turn() 
             assert_eq!(aborted.aborted_run_ids, ["cancel-run"]);
             assert_eq!(*peer.cancels.lock().unwrap(), ["task-cancel-run"]);
         }
-        // A gateway that ignores caller_provided and returns a different contextId fails closed.
+        // A gateway that returns a different contextId fails closed.
         *peer.mismatched.lock().unwrap() = true;
         assert!(fixture.transport.deliver(command(&fixture, "mismatch").await).await.is_err());
     }
