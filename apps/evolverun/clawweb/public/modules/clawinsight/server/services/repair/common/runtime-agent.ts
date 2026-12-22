@@ -1,3 +1,4 @@
+import { outputLimitOperation, type TeclawModel } from "./agent-tools/teclaw-model.js";
 import { originalMcpOrigin } from "./session-mcp-source.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
 import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
@@ -32,6 +33,7 @@ export interface RuntimeAgentDeps<T extends ExecutionTask, Check, Policy> {
     controlPlaneEnvironment: AgentControlPlaneEnvironment;
     tasks: ExecutionStore<T,Check,Policy>; repo: EvolveRepository; audit: AgentToolCallRepository;
     ais: AisExecutor; runtime: BotRuntime; targets: BotTargetResolver; trajectory?: RecoveryTrajectoryReader; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
+    teclawModel?: TeclawModel;
     bcsSessionLookup?: BcsSessionLookup;
     business: () => { executionFailure(taskId:string, reason:string, executionId:string, retryable:boolean, summary:undefined, code:string):Promise<void> }; publicBaseUrl: string; snapshotId: number;
     packageId?: string; nasRoots?: readonly string[]; leaseSeconds: number; launchGraceSeconds: number; observationMs: number;
@@ -468,6 +470,10 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       }
     }
     return this.tool(task, body, "runtime_inspect", false, async (_, sessionReads) => {
+      if (body.operation === "teclaw_model") {
+        if (task.request.target.engine !== "TE" || !this.deps.teclawModel || task.simulation) fail(403, "当前任务不支持读取 TE 实时模型配置");
+        return this.deps.teclawModel.inspect(task);
+      }
       if (body.operation === "bcs_session") {
         return inspectBcsSession(body, sessionReads, this.logicalTarget(task),
           supportsBcsLookup(task) ? this.deps.bcsSessionLookup : undefined);
@@ -519,6 +525,17 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     const action = task.plan.actions.find(item => item.actionId === body.actionId);
     if (!action) fail(422, "操作不属于获批方案");
     validateRecoveryAction(action);
+    const scope = action.operationScope;
+    if (scope?.operation === outputLimitOperation) {
+      const model = this.deps.teclawModel;
+      if (!model || task.request.target.engine !== "TE" ||
+        Object.keys(body).some(key => !["clientRequestId", "purpose", "actionId"].includes(key))) {
+        fail(403, "仅支持按方案执行 TE 输出上限调整");
+      }
+      return this.tool(task, body, "apply_action", true, markDispatched =>
+        model.increase(task, scope, () => this.required(task.taskId), this.now, markDispatched),
+        { approvedScope: scope, validateNewWrite: () => validateRecoveryAction(action) });
+    }
     const command = body.command;
     const engineOperation = body.engineOperation;
     if (command !== undefined && engineOperation !== undefined) fail(422, "一次调用只能提交一种实际执行操作");

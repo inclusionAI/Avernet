@@ -10,6 +10,7 @@ import type { EvolveRepository } from "@avernet/clawevolve/server/repositories/e
 import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
 import { SessionRecoveryTaskRepository, type RecoveryArtifactStore } from "../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../repositories/repair/agent-tool-call-repository.js";
+import { TeclawModel } from "../common/agent-tools/teclaw-model.js";
 import type { BotRuntime, BotTargetResolver, BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskService } from "./task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "./agent-service.js";
@@ -59,6 +60,7 @@ export function createSessionRecoveryRuntime(options: {
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);
   const agent = new SessionRecoveryAgentService({ controlPlaneEnvironment, tasks: store, repo: options.repo,
     audit: new AgentToolCallRepository(options.db, "session_recovery", guardTicketWrite), ais: options.ais, runtime: options.runtime,
+    teclawModel: new TeclawModel(options.runtime, options.targets, store.backupTeclawConfig.bind(store)),
     targets: options.targets, trajectory: options.trajectory, logs: options.logs, runtimeTool: options.runtimeTool,
     bcsSessionLookup: options.bcsSessionLookup, business: () => tasks, publicBaseUrl: options.publicBaseUrl,
     snapshotId: options.snapshotId, nasRoots: options.nasRoots, leaseSeconds: options.leaseSeconds ?? 120,
