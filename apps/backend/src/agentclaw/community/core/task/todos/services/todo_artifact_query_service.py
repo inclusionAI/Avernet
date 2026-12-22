@@ -265,6 +265,33 @@ class TodoArtifactQueryService(TodoArtifactQueryServiceProtocol):
             )
         return _product_artifacts(todo=todo, rollouts=rollouts)
 
+    async def get_source(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoSourceSnapshot:
+        """Return source metadata after checking the actor can read the Todo."""
+        await asyncio.to_thread(
+            self._todos.get_todo,
+            todo_id=todo_id,
+            actor_id=actor_id,
+            env=env,
+        )
+        source = await asyncio.to_thread(
+            self._repository.get_source_binding,
+            todo_id=todo_id,
+        )
+        if source is None:
+            return TodoSourceSnapshot(source_type="manual")
+        return TodoSourceSnapshot(
+            source_type="dima",
+            source_import_mode=source.import_mode,
+            source_metadata=dict(source.metadata),
+            source_url=source.url,
+        )
+
     async def get_source_for_execution(
         self,
         *,

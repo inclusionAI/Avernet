@@ -1,6 +1,10 @@
 import { notifySuccess } from '@/components/ui/notify';
 import type { CreateTodoInput, TodoStatus } from '@/domain/todos/models';
-import { addTodo, loadTodos } from '@/services/todos/todoService';
+import {
+  addTodo,
+  loadTodos,
+  reportTodoUserActionInBackground,
+} from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -33,6 +37,8 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
   const [templateId, setTemplateIdState] = useState<string | undefined>(initialState?.templateId);
   const [ownerId, setOwnerIdState] = useState<string | undefined>(initialState?.ownerId);
   const requestId = useRef(0);
+  const listViewSpaceIdRef = useRef<number | null>(null);
+  const searchEventPendingRef = useRef(false);
 
   const todos = useTodoStore((state) => state.todos);
   const total = useTodoStore((state) => state.total);
@@ -43,6 +49,10 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
   const setLoading = useTodoStore((state) => state.setListLoading);
   const setError = useTodoStore((state) => state.setListError);
   const setMutationLoading = useTodoStore((state) => state.setMutationLoading);
+
+  const markSearchEventPending = useCallback(() => {
+    searchEventPendingRef.current = true;
+  }, []);
 
   const refresh = useCallback(async () => {
     if (currentSpaceId === undefined) {
@@ -64,7 +74,23 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
         page,
         pageSize,
       });
-      if (currentRequestId === requestId.current) setTodos(result.items, result.total);
+      if (currentRequestId === requestId.current) {
+        setTodos(result.items, result.total);
+        if (listViewSpaceIdRef.current !== currentSpaceId) {
+          listViewSpaceIdRef.current = currentSpaceId;
+          reportTodoUserActionInBackground({
+            eventName: 'todo_list_view',
+            spaceId: currentSpaceId,
+          });
+        }
+        if (searchEventPendingRef.current) {
+          searchEventPendingRef.current = false;
+          reportTodoUserActionInBackground({
+            eventName: 'todo_search',
+            spaceId: currentSpaceId,
+          });
+        }
+      }
     } catch (cause) {
       if (currentRequestId === requestId.current) {
         setError(cause instanceof Error ? cause.message : '待办加载失败');
@@ -92,7 +118,7 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
       requestId.current += 1;
       setTodos([], 0);
       setLoading(false);
-      return;
+      return undefined;
     }
     void refresh();
     return () => {
@@ -100,30 +126,50 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
     };
   }, [currentSpaceId, initialized, refresh, setLoading, setTodos]);
 
-  const setKeyword = useCallback((value: string) => {
-    setKeywordState(value);
-    setPage(DEFAULT_PAGE);
-  }, []);
+  const setKeyword = useCallback(
+    (value: string) => {
+      setKeywordState(value);
+      markSearchEventPending();
+      setPage(DEFAULT_PAGE);
+    },
+    [markSearchEventPending],
+  );
 
-  const setStatus = useCallback((value: TodoStatus | undefined) => {
-    setStatusState(value);
-    setPage(DEFAULT_PAGE);
-  }, []);
+  const setStatus = useCallback(
+    (value: TodoStatus | undefined) => {
+      setStatusState(value);
+      markSearchEventPending();
+      setPage(DEFAULT_PAGE);
+    },
+    [markSearchEventPending],
+  );
 
-  const setBotId = useCallback((value: string | undefined) => {
-    setBotIdState(value);
-    setPage(DEFAULT_PAGE);
-  }, []);
+  const setBotId = useCallback(
+    (value: string | undefined) => {
+      setBotIdState(value);
+      markSearchEventPending();
+      setPage(DEFAULT_PAGE);
+    },
+    [markSearchEventPending],
+  );
 
-  const setTemplateId = useCallback((value: string | undefined) => {
-    setTemplateIdState(value);
-    setPage(DEFAULT_PAGE);
-  }, []);
+  const setTemplateId = useCallback(
+    (value: string | undefined) => {
+      setTemplateIdState(value);
+      markSearchEventPending();
+      setPage(DEFAULT_PAGE);
+    },
+    [markSearchEventPending],
+  );
 
-  const setOwnerId = useCallback((value: string | undefined) => {
-    setOwnerIdState(value);
-    setPage(DEFAULT_PAGE);
-  }, []);
+  const setOwnerId = useCallback(
+    (value: string | undefined) => {
+      setOwnerIdState(value);
+      markSearchEventPending();
+      setPage(DEFAULT_PAGE);
+    },
+    [markSearchEventPending],
+  );
 
   const create = useCallback(
     async (input: Omit<CreateTodoInput, 'spaceId'>) => {
@@ -134,6 +180,11 @@ export function useTodos({ currentSpaceId, initialized, initialState }: UseTodos
       setMutationLoading(true);
       try {
         const todo = await addTodo({ ...input, spaceId: currentSpaceId });
+        reportTodoUserActionInBackground({
+          eventName: 'todo_create_manual',
+          spaceId: currentSpaceId,
+          todoId: todo.todoId,
+        });
         notifySuccess('待办已创建，将等待系统自动调度');
         await refresh();
         return todo;

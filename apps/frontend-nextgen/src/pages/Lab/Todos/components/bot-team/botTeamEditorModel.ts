@@ -32,6 +32,7 @@ export function emptyBotTeamNode(nodes: BotTeamNode[]): BotTeamNode {
     completionGate: '',
     gateFailureAction: 'human_intervention',
     stageInstruction: '',
+    reviewNotifyBotId: '',
   };
 }
 

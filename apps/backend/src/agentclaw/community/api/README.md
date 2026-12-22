@@ -152,6 +152,7 @@ provides:
   - TodoProductProgressServiceProtocol
   - TodoProductStateSyncServiceProtocol
   - TodoProductInteractionServiceProtocol
+  - TodoUserActionEventServiceProtocol
   - BotGrantReconciliationServiceProtocol
   - TodoTemplateCapabilityServiceProtocol
   - TodoTemplateManagementServiceProtocol
@@ -182,6 +183,7 @@ internal_dependencies:
   - agentclaw.community.core.task.todos.product_progress_protocol  # Todo Product Progress projection Service API contract re-export
   - agentclaw.community.core.task.todos.product_state_sync_protocol  # Todo Product state synchronization Service API contract re-export
   - agentclaw.community.core.task.todos.product_interaction_protocol  # Todo Product interaction Service API contract re-export
+  - agentclaw.community.core.task.todos.user_action_event_protocol  # Todo product-action metrics Service API contract re-export
   - agentclaw.community.core.task.todos.template_capability_protocol  # Todo template capability Service API contract re-export
   - agentclaw.community.core.task.todos.template_management_protocol  # Versioned Todo template management Service API contract re-export
   - agentclaw.community.core.task.todos.stage_outcome_protocol  # Todo Human-stage lifecycle Service API contract re-export

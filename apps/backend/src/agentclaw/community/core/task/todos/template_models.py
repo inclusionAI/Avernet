@@ -129,6 +129,7 @@ class TodoStageDefinition:
     completion_condition: str = ""
     gate_failure_action: str = "human_intervention"
     stage_instruction: str = ""
+    review_notify_bot_id: str | None = None
 
 
 @dataclass(frozen=True)
