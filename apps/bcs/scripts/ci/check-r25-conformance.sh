@@ -109,8 +109,13 @@ check_r25_2_boundary_impls_have_entries() {
 
 check_r25_3_conformance_discoverable() {
   local listed
-  listed=$(cargo test --workspace --no-fail-fast -- --list 2>/dev/null || true)
-  if echo "$listed" | rg -q 'conformance_'; then
+  if ! listed=$(cargo test --workspace --no-fail-fast -- --list); then
+    echo "FAIL [R25.3]: cargo test could not list the workspace tests"
+    return 1
+  fi
+  # A short-circuiting rg -q can SIGPIPE the writer of a large test list.
+  # Under pipefail that made a successful match look like missing coverage.
+  if rg -q 'conformance_' <<< "$listed"; then
     echo "PASS [R25.3]: cargo test discovers conformance_ tests"
     return 0
   fi
