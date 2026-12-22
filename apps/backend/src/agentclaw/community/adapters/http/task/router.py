@@ -16,6 +16,8 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope_errors,
     error_response,
 )
+from agentclaw.community.adapters.http.task import goal_entry
+from agentclaw.community.core.task.task_center.collab_entry import entry_control
 from agentclaw.community.adapters.http.task.auth import CallbackAuthenticator
 from agentclaw.community.adapters.http.task.relay_guard import require_relay_attempt
 from agentclaw.community.adapters.http.task.schemas_relay_report import (
@@ -133,6 +135,11 @@ async def execute_task_internal(
     """提交执行任务(内部副本)。task_id 服务端生成;持久化 task_info(PENDING)→ initialize_graph → on_execute。
 
     幂等:同 task_id 已建图(GraphAlreadyInitializedError)→ ``@envelope_errors`` 映射 409。"""
+    if getattr(body.execution_config, "orchestration_mode", None) == goal_entry.MODE:
+        result = await goal_entry.register_goal_entry(
+            request, task_info_request_from_dto(body)
+        )
+        return envelope(op_result_to_dto(result), request)
     logger.info(
         "[task_execute_internal] request params=%s",
         task_info_request_params_to_dict(body),
@@ -473,11 +480,14 @@ async def stop_task(
     service: TaskServiceProtocol = Injected(TaskServiceProtocol),  # noqa: B008
 ) -> Envelope[dict[str, Any]]:
     """Manual stop one task graph into CANCELLED."""
-    result = await service.stop_task(
-        task_id,
-        reason=body.reason if body is not None else "manual_stop",
-        operator=body.operator if body is not None else "manual_stop",
-    )
+    graph = await run_in_threadpool(service.get_task_dashboard, task_id)  # allow-run-in-threadpool: synchronous dashboard.
+    entry = await goal_entry.control(request, graph, stopping=True)
+    with entry_control(entry):
+        result = await service.stop_task(
+            task_id,
+            reason=body.reason if body is not None else "manual_stop",
+            operator=body.operator if body is not None else "manual_stop",
+        )
     return envelope(
         {
             "task_id": result.task_id,
@@ -500,7 +510,7 @@ async def update_task_node(
 
     透传 ``TaskNodePatch`` 三选一终态翻转(互斥):``acceptance_result`` 验收 / ``exec_error`` 执行报错(→ on_harness 重投)/
     ``status`` 框架直驱;三空仅 fold 非状态字段。供内部/测试直驱节点状态,不经 BBS claim 校验(区别于 ``bbs/result``)。领域异常→ ``@envelope_errors`` 映射。"""
-    graph = service.get_task_dashboard(body.task_id)
+    graph = await run_in_threadpool(service.get_task_dashboard, body.task_id)  # allow-run-in-threadpool: synchronous dashboard.
     if graph.is_relay:
         raise TaskStateError("new relay nodes can only be updated by the report protocol")
     ar = (
@@ -508,19 +518,23 @@ async def update_task_node(
         if body.acceptance_result
         else None
     )
-    result = await service.update_task_node_info(
-        body.task_id,
-        body.node_id,
-        status=body.status,
-        run_mode=body.run_mode,
-        assignee=body.assignee,
-        output_patch=body.output_patch,
-        acceptance_result=ar,
-        exec_error=body.exec_error,
-        progress_reason=body.progress_reason,
-        failure_reason=body.failure_reason,
-        extend_props_patch=body.extend_props_patch,
-    )
+    entry = await goal_entry.control(request, graph)
+    if entry and body.status not in (None, "RUNNING", "HUNG", "FAILED"):
+        raise TaskStateError("invalid Goal status")
+    with entry_control(entry):
+        result = await service.update_task_node_info(
+            body.task_id,
+            body.node_id,
+            status=body.status,
+            run_mode=body.run_mode,
+            assignee=body.assignee,
+            output_patch=body.output_patch,
+            acceptance_result=ar,
+            exec_error=body.exec_error,
+            progress_reason=body.progress_reason,
+            failure_reason=body.failure_reason,
+            extend_props_patch=body.extend_props_patch,
+        )
     return envelope(
         {
             "task_id": result.task_id,

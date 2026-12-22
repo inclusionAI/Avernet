@@ -413,6 +413,17 @@ class TaskGraphService:
         return task_graph_support.collect_subtree(graph, node_id)
 
     # ===== 4 核心写/读 =====
+    def _advance_collaboration_round(self, row, cid, sequence):
+        from .collab_projection import advance_round
+        advance_round(row, cid, sequence)
+
+    def _initialize_collaboration(self, session, task_info):
+        # The outer transaction owns commit; do not cache an uncommitted graph.
+        from .collab_projection import initialize_root
+        graph = task_graph_support._build_initial_graph(self, task_info)
+        initialize_root(graph, task_info)
+        self._graph_repo._insert_initial_graph(session, task_info, graph)
+
     def initialize_graph(self, task_info: TaskInfo) -> TaskExecutionGraph:
         """建图首帧(全局 RUNNING,只含根节点 PENDING);幂等:同 task_id 重复调抛冲突。"""
         return task_graph_support.initialize_graph(self, task_info)

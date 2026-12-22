@@ -166,13 +166,16 @@ def get_task_dashboard(
             task_owner_app = task_record.executor_app
     # Dashboard reads are presentation-only. Another application may view the
     # task, but only the owning executor may register its harness for recovery.
+    from ..task_context.collab_projection import owns
+    graph = self._graph.query_task_dashboard(task_id, node_id)
+    projected = owns(graph)
     if (
-        node_id is None
+        not projected
+        and node_id is None
         and self._harness is not None
         and task_owner_app == get_current_executor_app()
     ):
         self._register_harness_task(task_id)
-    graph = self._graph.query_task_dashboard(task_id, node_id)
     if node_id is None:
         _hydrate_root_dashboard_runtime(
             graph, task_id
@@ -181,7 +184,7 @@ def get_task_dashboard(
         self._graph.load_action_logs(graph)
     root = next((n for n in graph.tasks if n.node_id == task_id), None)
     sid = root.run_info.extend_props.get("session_id") if root else None
-    if sid and self._callback_repo is not None:
+    if not projected and sid and self._callback_repo is not None:
         try:
             rec = self._callback_repo.get_latest_by_session(sid)
         except Exception as exc:  # noqa: BLE001 反查失败不阻断只读 dashboard
