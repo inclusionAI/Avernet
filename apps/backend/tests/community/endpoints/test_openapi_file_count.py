@@ -19,14 +19,14 @@ _PATH = "/openapi/v1/bots/{bot_id}/file-count"
 _QUERY = {"user_id": "ignore_owner", "path": "/workspace"}
 
 
-def _seed(world, *, mode="raw", failed=False):
+def _seed(world, *, mode="raw", failed=False, timeout_seconds=2.0):
     class PrincipalKeyResolver:
         def get_secret(self, _):
             return SimpleNamespace(secret_user="dummy", secret_value=_KEY)
 
     init_principal_verifier_config(PrincipalKeyResolver(), "test-key", strict=False)
     if mode == "effective":
-        seed_effective_file_count(world)
+        seed_effective_file_count(world, timeout_seconds=timeout_seconds)
     else:
         seed_file_count(world, success=not failed)
 
@@ -82,3 +82,35 @@ def _assert_invalid_budget_never_calls_engine(response, world):
                extra_assertions=(_assert_invalid_budget_never_calls_engine,))
 def public_file_count_invalid_timeout():
     """Reject an invalid scan budget before invoking any Engine instance."""
+
+
+_PREFLIGHT = "/openapi/v1/bots/{bot_id}/publish/precheck"
+
+
+def _preflight_input(stage):
+    return CaseInput(headers=_HEADERS, query_params={"user_id": "ignore_owner"},
+                     path_params={"bot_id": "ignore-bot"}, json_body={"stage": stage})
+
+
+def _assert_preflight(response, world):
+    data = response.json()["data"]
+    count, links = data["items"]
+    assert data["status"] == data["decision"] == "PASS"
+    assert count["result"]["file_count"] == 4
+    assert count["status"] == links["status"] == "PASS"
+    assert links["execution_status"] == "SKIPPED"
+    assert data["summary"]["passed"] == 1 and data["summary"]["skipped"] == 1
+
+
+@endpoint_test(method="POST", path=_PREFLIGHT, scenario="happy", input=_preflight_input("verify"),
+               seed=lambda world: _seed(world, mode="effective", timeout_seconds=10.0),
+               expect=ExpectSuccess(status=200),
+               extra_assertions=(_assert_preflight,))
+def public_precheck():
+    """Preflight reads effective draft counts without requiring a deployed instance."""
+
+
+@endpoint_test(method="POST", path=_PREFLIGHT, scenario="invalid_stage", input=_preflight_input("draft"),
+               seed=_seed, expect=ExpectError(status=422))
+def public_precheck_requires_target_stage():
+    """Draft cannot be a publication target."""

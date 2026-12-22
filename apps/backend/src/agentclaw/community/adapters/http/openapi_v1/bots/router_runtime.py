@@ -44,6 +44,7 @@ from agentclaw.community.adapters.http.openapi_v1.responses import (
     envelope,
     envelope_errors,
 )
+from agentclaw.community.api.publish_ignore_service import PublishIgnoreServiceProtocol, PublishIgnoreError
 from agentclaw.community.api.file_count_service import FileCountServiceProtocol
 from agentclaw.community.api.build_ignore_service import BuildIgnoreServiceProtocol
 from agentclaw.community.kernel.build_ignore import BuildIgnoreCommand, BuildIgnoreError
@@ -71,6 +72,7 @@ from agentclaw.community.log import get_logger
 from agentclaw.community.core.services.engine_config import (
     engine_config_coords_from_bot,
 )
+from agentclaw.community.core.service_bot.services import publish_precheck as precheck
 from .startup_script_support import (
     _startup_script_payload,
     _startup_script_target,
@@ -342,6 +344,42 @@ async def trigger_bot_data_init(
         ),
         request,
     )
+
+
+@router.post(
+    "/{bot_id}/publish/precheck",
+    response_model=Envelope[dict[str, Any]],
+    responses=USER_SCOPED_403,
+    dependencies=_GRANT_CHECKED_ADDRESSED_BOT,
+)
+async def publish_precheck(
+    bot_id: BotIdPath,
+    body: precheck.PublishPrecheckRequest,
+    request: Request,
+    user_id: UserIdDep,
+    bot: Annotated[ResolvedBotContext, Depends(resolve_legacy_bot)],
+    counts: FileCountServiceProtocol = Injected(FileCountServiceProtocol),
+    links: PublishIgnoreServiceProtocol = Injected(PublishIgnoreServiceProtocol),
+) -> Envelope[dict[str, Any]]:
+    """Read-only check. Both data.status and item.status use STOP, WARN or PASS.
+
+    STOP takes precedence over WARN. The decision field mirrors status.
+    Each item's execution_status records SUCCESS, SKIPPED, PARTIAL, TIMEOUT
+    or FAILED. A missing target is PASS with execution_status SKIPPED.
+
+    Check the draft before building. Counts above 6000 warn. A conflicting
+    symlink on a current target blocks publication. No version is needed.
+    Summary counts group items by outcome (passed, warning, blocked, skipped).
+    Failed counts incomplete executions independently and can overlap warning or blocked.
+    """
+    if bot.bot.get("bot_type") != "service":
+        return error_response_for(409, "not_service_bot", request)
+    try:
+        result = await precheck.run(bot_id, bot.entity_id, user_id, str(uuid4()), body, counts, links)
+    except (FileCountError, PublishIgnoreError) as exc:
+        status = {"permission_denied": 403, "bot_not_found": 404}.get(exc.code, 409)
+        return error_response_for(status, exc.code, request)
+    return envelope(result, request)
 
 
 @router.get(

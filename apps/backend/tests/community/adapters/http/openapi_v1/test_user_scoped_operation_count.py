@@ -190,4 +190,5 @@ def test_the_pinned_number_of_operations_take_it():
     # withdrawal adds one user-scoped account-level operation: 383 -> 384.
     # Recording a Todo notification open adds one more: 384 -> 385.
     # Service-Bot lifecycle scale adds one user-scoped Bot operation: 385 -> 386.
-    assert len(taking) == 386
+    # POST /bots/{bot_id}/publish/precheck adds one user-scoped Bot operation: 386 -> 387.
+    assert len(taking) == 387
