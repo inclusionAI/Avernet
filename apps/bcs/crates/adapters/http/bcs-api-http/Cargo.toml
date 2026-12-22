@@ -34,8 +34,6 @@ url = { workspace = true }
 urlencoding = { workspace = true }
 
 [dev-dependencies]
-bcs-app-group-context = { workspace = true }
-bcs-group-context-store = { workspace = true }
 bcs-test-support = { workspace = true }
 bcs-bot-store = { workspace = true }
 bcs-config = { workspace = true }

@@ -18,15 +18,6 @@ bcs collaborate run ./phase.yaml \
 
 Public parameters include the complete original roster, explicit `seatNumber`, stable `seatOrder`, living `turnOrder`, referee node mappings, sanitized `publicHistory`, public rules, and eligible non-self vote candidates. They never include words, roles, raw speech, raw votes, or private reasoning.
 
-## Multiplayer words
-
-`privateWordEntries` maps each Human actor to a distinct session entry name. The
-panel resolves its actor with the same-origin `GET /groupcontext/me` endpoint
-behind the collaboration API prefix. It reads that actor's entry from
-`GET /groupcontext/session-entry`; Group Context enforces the ACL against the
-verified Human principal. Both responses use `Cache-Control: no-store`. The
-panel clears the word when the session panel changes or becomes hidden.
-
 ## Vote opening announcement
 
 `openingAnnouncement?: string` is an optional public, script-generated notice for
@@ -35,8 +26,7 @@ of earlier votes. The referee authorizes voting by submitting the run and ends
 that activation without an extra opening speech.
 
 The single entry `vote_start` is a neutral acknowledgement by a living player
-Bot, with an eliminated player Bot as the fallback. It starts the parallel
-`vote_N` nodes and the referee's `tally`. Keep
+Bot, followed by parallel `vote_N` nodes and the referee's `tally`. Keep
 `vote_start` out of `nodeActorMap`: its output is neither speech nor a vote and
 must not affect player completion counts. The panel displays the announcement
 only for the matching running run after `vote_start` completes. Before that it
@@ -62,8 +52,6 @@ The persistent Action Dock is independent of actor details:
 - recovery: confirmed `onAction({type:'send_message', content:'卡住了'})` through the existing host bridge.
 
 Server-side HumanInput validation remains authoritative. Expired/conflicting submissions become stale and trigger refresh. Vote targets and raw structured vote output remain hidden during active collection.
-
-Voting and PK panels can specify `voteTallyNodeId`, a host node in `nodeActorMap`. While that exact node is incomplete in the current run, the panel uses graph status for vote progress. Both refresh and the seat-detail dialog wait to request node details. Published history from earlier stages remains visible, including a regular ballot during PK. After tally completion the panel can show the current published history and host tally. Raw player artifacts still render only as completion markers. This setting governs the game panel; server node-detail and session-history access continue to follow the host's access policies.
 
 ## Runtime and accessibility
 
@@ -276,3 +264,54 @@ is required.
 
 Preview PK with `?width=560&height=800&mode=pk-vote` or
 `?width=360&height=600&mode=pk-speech`; these fixtures use simulated API responses.
+
+## 夹页手记 / Seat Notebook
+
+In a running Undercover game, open the side panel and select **夹页手记**. The
+two clips select seats for reading. Changing a clip never casts or preselects
+a vote. Select a round to compare the referee's public records, including
+tie-break speeches. A missing record stays empty. Switching back to the room
+uses the same toggle. On narrow panels, the two entries stack in reading order.
+
+The current speech page can display a completed player's public output from the
+active run. Voting pages use the referee's sanitized history. The workflow
+reads node statuses and dependencies from the current BCS run graph. Normal
+speech progresses in sequence; ballots fan out after the opener and join at the
+referee's tally. The host announces tied candidates, eliminated seats and the
+final result. The existing action dock handles HumanInput submissions.
+
+### Try the five states locally
+
+From the repository root, with Node.js 22.12+ and npm installed:
+
+```sh
+cd apps/bcs/assets/panel
+npm ci
+npm exec vite -- --host 127.0.0.1 --port 4178
+```
+
+Open <http://127.0.0.1:4178/test/undercover-game/notebook-preview.html>, select
+**夹页手记**, and use the scene selector above the panel. This preview uses
+synthetic data. Choose **投票** and then the first round under **阅读轮次** to
+compare published clues while a ballot is open. Append `?width=320&height=730`
+to try the stacked layout. Run `npm run verify` in the same directory to check
+the production bundle, the five states, and phase privacy.
+
+[Speech](test/undercover-game/screenshots/seat-notebook/speech.png) ·
+[Voting](test/undercover-game/screenshots/seat-notebook/vote.png) ·
+[Tie-break](test/undercover-game/screenshots/seat-notebook/pk.png) ·
+[Elimination](test/undercover-game/screenshots/seat-notebook/out.png) ·
+[Final verdict](test/undercover-game/screenshots/seat-notebook/finished.png)
+
+### Recorded game
+
+The [44-second game recording](test/undercover-game/recordings/seat-notebook.mp4)
+follows one local BCS session in the Avernet client. The referee used the
+repository's game commands, five rule-based players supplied scripted replies,
+and a browser operated seat 5 through the panel's speech and vote forms.
+The first ballot tied 3–3. The tie-break eliminated seat 5, who watched round
+two from the same notebook. The referee then published the civilian victory.
+
+Across six runs, all 39 displayed node states checked against the server
+matched. The six first-round ballot nodes overlapped in time, and the tally
+started after the last ballot completed.
