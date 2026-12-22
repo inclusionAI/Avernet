@@ -98,7 +98,7 @@ export function ResizableWorkspaceSidebar({
   }, []);
 
   useLayoutEffect(() => {
-    // 注意：aside 必须直接挂载在布局容器（flex 行）内——父层宽度作为 45% 比例上限的基准。
+    // 注意：aside 必须直接挂载在布局容器（flex 行）内——父层宽度作为 50% 比例上限的基准。
     // 若被宽度=自身内容的包裹层包住，比例上限会被误钳到下限导致无法拖宽。
     const parent = sidebarRef.current?.parentElement;
     if (!parent) return;

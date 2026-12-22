@@ -1,9 +1,11 @@
 // 可调节侧栏的尺寸/持久化纯逻辑：从 ResizableWorkspaceSidebar 拆出（TC-G005 文件大小）。
-// 宽度钳制、localStorage 读写兜底与 45% 比例上限计算均无 React 依赖，独立可测。
+// 宽度钳制、localStorage 读写兜底与 50% 比例上限计算均无 React 依赖，独立可测。
+// 比例 0.45→0.5(2026-12-22 资源管理面板验收反馈):右栏 maxWidth 提至 800 后需放比例
+// 才能在常规 1600px+ 工作区拉满;小屏仍然最多半幅,不挤压消息区。
 export const WORKSPACE_SIDEBAR_MIN_WIDTH = 280;
 export const WORKSPACE_SIDEBAR_DEFAULT_WIDTH = 320;
 export const WORKSPACE_SIDEBAR_MAX_WIDTH = 480;
-export const WORKSPACE_SIDEBAR_MAX_RATIO = 0.45;
+export const WORKSPACE_SIDEBAR_MAX_RATIO = 0.5;
 export const WORKSPACE_SIDEBAR_COLLAPSED_WIDTH = 56;
 export const WORKSPACE_SIDEBAR_STORAGE_KEY = 'teamclaw:workspace-sidebar-width';
 export const WORKSPACE_SIDEBAR_COLLAPSED_STORAGE_KEY = 'teamclaw:workspace-sidebar-collapsed';
