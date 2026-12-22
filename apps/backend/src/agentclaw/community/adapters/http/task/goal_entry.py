@@ -66,7 +66,7 @@ async def verify_session(request, sync, entry):
     return bot.bot_uuid
 
 
-async def register(request, entry):
+async def register_goal_entry(request, entry):
     config = entry.execution_config
     key = config.get("request_id")
     if (

@@ -136,7 +136,9 @@ async def execute_task_internal(
 
     幂等:同 task_id 已建图(GraphAlreadyInitializedError)→ ``@envelope_errors`` 映射 409。"""
     if getattr(body.execution_config, "orchestration_mode", None) == goal_entry.MODE:
-        result = await goal_entry.register(request, task_info_request_from_dto(body))
+        result = await goal_entry.register_goal_entry(
+            request, task_info_request_from_dto(body)
+        )
         return envelope(op_result_to_dto(result), request)
     logger.info(
         "[task_execute_internal] request params=%s",
