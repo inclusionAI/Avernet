@@ -41,6 +41,11 @@ export interface ParticipantView {
   online?: boolean;
   /** 消息可见域回显（只读；bot 恒为 full）。 */
   messageViewScope?: MessageViewScope;
+  /**
+   * 服务 bot 指定路由时建群写入的阶段快照（BCS 成员 tags，动态路由为空）。
+   * 仅作成员列表阶段徽标的降级信号：实时分类查询的 stage 优先，tags 兜底。
+   */
+  tags?: string[];
 }
 /** 轻量成员摘要：列表接口已下发时优先展示；缺省时回退到完整成员详情。 */
 export interface ParticipantSummaryView {

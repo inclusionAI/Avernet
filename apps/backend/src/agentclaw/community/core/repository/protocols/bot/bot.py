@@ -363,6 +363,23 @@ class BotRepository(Protocol):
         """
         ...
 
+    def list_bots_by_classification_addresses(
+        self, pairs: List[tuple[str, Optional[str]]],
+    ) -> List[Dict[str, Any]]:
+        """Live Bots for classification-batch addresses, with a stage each.
+
+        ``(bot_id, entity_id)`` matches one row exactly; ``(bot_id, None)``
+        resolves only a unique live bot id (ambiguous contributes nothing).
+        Items carry the classification allowlist only — ``bot_id``,
+        ``entity_id``, ``bot_type`` and the three-way ``stage``. Misses are
+        silent; order is not guaranteed. This grants no permissions.
+        """
+        ...
+
+    def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
+        """The classification stage per bot primary key (absent → omitted)."""
+        ...
+
     @abstractmethod
     def list_domain_bots(
         self,

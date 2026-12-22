@@ -39,6 +39,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/{bot_id}/classification"): NoCheck(
         "authenticated minimal classification before establishing Bot collaboration"
     ),
+    ("POST", "/openapi/v1/bots/classifications/queries"): NoCheck(
+        "authenticated bounded batch classification on the single endpoint's allowlist"
+    ),
     ("GET", "/openapi/v1/bots/{bot_id}/avatar"): OWNER_SCOPED,
     ("PUT", "/openapi/v1/bots/{bot_id}/avatar"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/links"): OWNER_SCOPED,

@@ -17,6 +17,8 @@ export interface SessionParticipantDto {
   message_view_scope?: MessageViewScope;
   /** 成员头像；旧响应可能缺省。 */
   avatar_url?: string | null;
+  /** 服务 bot 指定路由的建群阶段快照（会话成员继承群成员）；仅作老后端阶段徽标降级信号。 */
+  tags?: string[];
 }
 export interface SessionDetailData {
   session_id: string;
