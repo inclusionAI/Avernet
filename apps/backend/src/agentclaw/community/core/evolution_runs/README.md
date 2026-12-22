@@ -96,6 +96,8 @@ internal_dependencies:
   - agentclaw.community.core.bot_chat.log_database
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.task_queue.types
+  - agentclaw.community.core.workspace.protected_entries
+  - agentclaw.community.kernel.lifecycle
   - agentclaw.community.log
   - agentclaw.community.plugin_api.agentswarm.bot
   - agentclaw.community.plugin_api.object_storage
