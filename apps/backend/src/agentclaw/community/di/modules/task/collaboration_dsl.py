@@ -4,6 +4,9 @@ import json
 from injector import Module, provider, singleton, Injector
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
+from agentclaw.community.core.task.task_config.scheduler_owner import (
+    CollaborationSchedulerOwner,
+)
 from agentclaw.community.core.task.context_collab.collaboration import CollaborationHost
 from agentclaw.community.core.task.context_collab.g1_secure_govern.candidate_scope import (
     CandidateScopePolicy,
@@ -113,6 +116,13 @@ class CollaborationDslModule(Module):
 
     @singleton
     @provider
+    def scheduler_owner(
+        self, configuration: DslPlatformConfiguration
+    ) -> CollaborationSchedulerOwner:
+        return CollaborationSchedulerOwner(configuration.repository)
+
+    @singleton
+    @provider
     def runtime(
         self,
         db: DatabasePlugin,
@@ -128,8 +138,11 @@ class CollaborationDslModule(Module):
         from .collaboration_host import HostJournal
 
         artifact_journal = injector.get(HostJournal)
-        return DslProductRuntime(
-            CollaborationStorage(db, authorization),
+        owner = injector.get(CollaborationSchedulerOwner)
+        storage = CollaborationStorage(db, authorization)
+        storage.can_claim = owner.allowed
+        runtime = DslProductRuntime(
+            storage,
             host,
             None,
             settings_provider=configuration.settings,
@@ -140,6 +153,8 @@ class CollaborationDslModule(Module):
             ),
             artifact_reader=artifact_journal.artifacts,
         )
+        runtime.worker.can_schedule = owner.allowed
+        return runtime
 
     @singleton
     @provider
