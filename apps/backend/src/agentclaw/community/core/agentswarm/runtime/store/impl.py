@@ -224,6 +224,27 @@ class SliceStore:
             return 1
         return int(highest or 0) + 1
 
+    async def burned_attempts(self, run: Run, agent_id: AgentId) -> int:
+        """Provisionings this agent already spent in earlier slices.
+
+        Fail-soft 0 (the pre-change per-slice behaviour) when the ledger is
+        absent or unreadable.
+        """
+        if self._attempt_repo is None:
+            return 0
+        try:
+            burned = await run_blocking(
+                self._attempt_repo.count_agent_provisionings,
+                run.run_id, run.tenant, agent_id,
+            )
+        except Exception:
+            logger.warning(
+                "[agentswarm][swarm] burned-attempt read failed agent=%s; "
+                "treating the budget as unspent", agent_id, exc_info=True,
+            )
+            return 0
+        return max(0, int(burned or 0))
+
     async def journal_attempt_intent(self, run: Run, agent_id: AgentId,
                                      claim_epoch: int, attempt: int,
                                      executor_kind: str, executor_id: str,

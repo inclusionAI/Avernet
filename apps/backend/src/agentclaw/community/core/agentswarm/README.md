@@ -260,7 +260,7 @@ multi-pod deployments).
 | --- | --- | --- |
 | `orchestration.max_turns` | 50 | termination budget |
 | `orchestration.max_total_agents` / `max_width` / `max_depth` | 100/8/5 | guards |
-| `orchestration.subagent_max_attempts` | 3 | fresh-context retries |
+| `orchestration.subagent_max_attempts` | 3 | fresh-context retries, per agent per run (a parked wait spends none) |
 | `orchestration.slice_max_seconds` / `slice_interval` | 300/1 | slice budget/pause |
 | `orchestration.reclaim_max` | 5 | D40 circuit breaker |
 | `orchestration.lease_seconds` / `poll_interval` / `batch_size` | 60/2/10 | worker |
@@ -438,6 +438,16 @@ counter restarts at 1 on every claim, and a re-derived id would collide on the
 platform's `uk_bot_id_entity_id_env` (deletion there is a soft update, so the
 failed row keeps the tuple). The pool therefore starts each slice after the
 ledger's highest ordinal, and a retry always derives a new id.
+
+That same ledger is the attempt budget: `subagent_max_attempts` bounds one
+agent across the whole run, not one slice. Before provisioning, the pool
+counts the rows this agent already spent (a row left parked at the human gate
+is the wait, not a try) and caps this slice's retries to the remainder. When
+nothing is left it fails the agent with `attempts_exhausted` — a dead branch
+the run's wait treats like any other agent failure, so a poisoned agent costs
+the configured number of personas instead of one per slice. Without a
+ledger-backed binding store the read is skipped and the counter stays
+per-slice (the pre-change behaviour).
 
 A derived id that already exists is never inserted again:
 

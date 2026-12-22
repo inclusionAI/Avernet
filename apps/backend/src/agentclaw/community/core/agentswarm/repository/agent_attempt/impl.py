@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from agentclaw.community.core.agentswarm.domain import models as dm
@@ -255,9 +255,13 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                                    agent_id: dm.AgentId) -> int:
         """Lifetime provisioning attempts this agent has already burned:
         one ledger row per (claim epoch, attempt) provisioning start, across
-        every slice of the run. The revive path caps respawns on this count
+        every slice of the run. The pool caps its retry budget on this count
         so a poison agent stops minting personas after the configured
-        budget (the rows themselves are the DB-recorded retry history)."""
+        budget (the rows themselves are the DB-recorded retry history).
+
+        A row left PARKED at the authorization gate is the wait, not a
+        spent try: the next slice adopts the same window.
+        """
         with self._db.orm_session() as session:
             return session.execute(
                 select(func.count()).select_from(
@@ -267,6 +271,11 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                     om.AcAgentSwarmAgentAttemptModel.tenant == tenant,
                     om.AcAgentSwarmAgentAttemptModel.agent_id == agent_id,
                     om.AcAgentSwarmAgentAttemptModel.is_deleted.is_(False),
+                    or_(
+                        om.AcAgentSwarmAgentAttemptModel.result_status.is_(None),
+                        om.AcAgentSwarmAgentAttemptModel.result_status
+                        != dm.PARKED_ATTEMPT_RESULT_STATUS,
+                    ),
                 )
             ).scalar_one()
 
