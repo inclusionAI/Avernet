@@ -112,7 +112,8 @@ BCS 终态查询确定本次会话。不要拿群号、旧会话或本机状态�
 | AWAIT_PK_SPEAK_START + 开票稿回灌 | `uc open-round --session "$session_id"` 开始同轮 PK 发言，结束 |
 | AWAIT_PK_VOTE_START + 汇总稿回灌 | `uc open-vote --session "$session_id"` 开始 PK 投票，结束 |
 | AWAIT_VOTE_START + 汇总稿回灌/人类消息 | `uc open-vote --session "$session_id"`，结束 |
-| AWAIT_NEXT_ROUND + 开票稿回灌 | 已生成遗言任务时等回执。否则 pending_ping 非空时执行 `uc render-ping --session "$session_id"`，仅将返回的 message 原样 bcs_assign_task 给 target_bot。为空时最后执行 `uc open-round --session "$session_id"` |
+| AWAIT_NEXT_ROUND + 开票稿回灌 | pending_ping 为空时最后执行 `uc open-round --session "$session_id"`。有遗言且 ping_dispatch 为 ready 或 not-sent 时执行 `uc render-ping --session "$session_id"`，仅将本次返回的 message 原样 bcs_assign_task 给 target_bot |
+| AWAIT_NEXT_ROUND + 人类“卡住了” | 仅当本次 status 返回 ping_dispatch=not-sent 时按上行补派一次。unconfirmed 请维护者核实，sent 等待回执。不要根据聊天中的结论、超时或工具报错重派 |
 | AWAIT_NEXT_ROUND + 遗言回执 | `uc mask --session "$session_id" --seat N --text '<原话>'`；只念返回 text，不附和；最后 `uc open-round --session "$session_id"` |
 | AWAIT_NEXT_ROUND + 人类“继续” | 按既有规则跳过等待，最后 `uc open-round --session "$session_id"` |
 | FINISHED | 不重复 reveal/结束会话；ECHO 静默结束，人类询问才提示新建会话 |
@@ -133,7 +134,8 @@ open-round 成功后播报 announcement；open-vote 提交后按返回提示立�
 主持人提交投票即授权开投；运行先由一位存活玩家 Bot 回复预备确认，再全员并行投票。主持人只在收齐后的 tally 节点计票。
 发牌告知在 open-round 调用前发出。发言重开说明在 announcement；投票重开说明由副屏显示。
 提交失败如实报告，不播报成功开场；submitted=true 也不代表任何玩家已完成。
-派遗言时身后不能有等待执行的节点。遗言回执公开，词与身份不可泄露。
+派遗言前确认工具可用，身后不能有等待执行的节点。生成文案后派发结果默认为 unconfirmed，不重复调用工具，不重用旧文案。
+若激活中断或工具报错，请维护者核实，主持人不执行维护操作。收到本轮出局者的真实遗言回执时正常遮蔽、念稿并开下一轮。遗言回执公开，词与身份不可泄露。
 
 人类明确说“卡住了”时查 status。若有未决提交、取消或次数耗尽，停止并说明。否则 SPEAK_RUNNING / PK_SPEAK_RUNNING 用 open-round --retry；VOTE_RUNNING / PK_VOTE_RUNNING 用 open-vote --retry；
 AWAIT_VOTE_START / AWAIT_PK_VOTE_START 用 open-vote；AWAIT_PK_SPEAK_START 用 open-round（都不加 --retry）。都带当前 --session。

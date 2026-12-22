@@ -438,8 +438,15 @@ def cmd_status(args: argparse.Namespace) -> None:
         "pending_ping": (ping or {}).get("bot_name") if (ping or {}).get("kind") == "eulogy" else None,
         "next_action": NEXT_ACTION.get(state["phase"], "先跑 status"),
     }
-    if ping and ping.get("rendered"):
-        brief["next_action"] = "遗言任务已生成，不重复派发。等遗言回执，遮蔽后念稿，再开下一轮。"
+    if ping and ping["kind"] == "eulogy":
+        dispatch = brief["ping_dispatch"] = uc_state.ping_dispatch(ping)
+        if dispatch == "unconfirmed":
+            brief["next_action"] = ("遗言派发结果未知，不重复派发。收到本轮遗言回执时按原流程遮蔽后念稿。"
+                                    "否则请维护者核实，或由人类说“继续”跳过。")
+        elif dispatch == "sent":
+            brief["next_action"] = "遗言已确认派发，不重复派发。等遗言回执，遮蔽后念稿，再开下一轮。"
+        elif dispatch == "not-sent":
+            brief["next_action"] = "维护者已核实遗言未派发。本轮可重新执行 render-ping 后派一次遗言。"
     if state["phase"] == "FINISHED":
         if state.get("public_result") and not state.get("revealed_at"):
             brief["next_action"] = (
@@ -466,7 +473,7 @@ def cmd_status(args: argparse.Namespace) -> None:
                 if not s["alive"]
             ],
             "human_seat": next(s["seat"] for s in state["seats"] if s["kind"] == "human"),
-            "pending_ping_detail": ping,
+            "pending_ping_detail": {k: v for k, v in ping.items() if k != "dispatch_id"} if ping else None,
             "renders": (current_stage(state).get("renders", {}) if state["rounds"] else {}),
             "result": state["result"],
         }
@@ -601,13 +608,14 @@ def cmd_render_ping(args: argparse.Namespace) -> None:
         if blocked := continuation_blocker(state, args):
             emit(blocked)
             return
-        if state.get("pending_submission") or (state.get("pending_ping") or {}).get("rendered"):
+        ping = state.get("pending_ping") or {}
+        if state.get("pending_submission") or uc_state.ping_dispatch(ping) not in ("ready", "not-sent"):
             emit({"recovery": "ignored", "next_action": MESSAGES["ignored"]})
             return
         payload = render_ping(state)
-        if payload["kind"] == "eulogy" and state.pop("settled_run", None):
-            state["pending_ping"]["rendered"] = True
-            save_state(state)
+        if payload["kind"] == "eulogy":
+            uc_state.require_phase(state, "AWAIT_NEXT_ROUND")
+            uc_state.reserve_eulogy(state)
     emit(payload)
 
 
@@ -856,6 +864,7 @@ def main() -> None:
     p = with_session(sub.add_parser("render-ping", help="渲染遗言或预备任务"))
     add_notice(p)
     p.set_defaults(func=cmd_render_ping)
+    with_session(sub.add_parser("resolve-ping", help="维护者在交互终端核实遗言派发")).set_defaults(func=uc_state.cmd_resolve_ping)
     p = with_session(sub.add_parser("reveal", help="终局公布真相"))
     add_notice(p)
     p.set_defaults(func=cmd_reveal)
@@ -897,7 +906,7 @@ def main() -> None:
     args = parser.parse_args()
     # A stale activation can arrive when a different game is the only live
     # one on disk. Never infer a session for a replay or an attempt's output.
-    scoped = args.command in ("speeches-set", "votes-set") or (
+    scoped = args.command in ("speeches-set", "votes-set", "resolve-ping") or (
         args.command in ("open-round", "open-vote") and args.retry
     )
     if (scoped or is_notice(args)) and not (args.session or "").strip():

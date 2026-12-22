@@ -183,14 +183,16 @@ uc open-vote
 **只在有 Bot 出局、要念遗言的那一轮走这里。** PK 无人出局、常规零有效票或出局的是人类玩家时，
 `pending_ping` 是空的——那一轮不派任何任务，走 [S4c](#s4c-直接开下一轮)。
 
-普通唤醒按上表进入 S4b 时，若 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空，执行下列命令。
+普通唤醒按上表进入 S4b 时，核对 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空。
+开票稿回灌且 `ping_dispatch=ready` 时执行下列命令。若本局脚本返回 `not-sent`，开票稿回灌或人类说「卡住了」时可补派一次。
+`unconfirmed` 请维护者核对，`sent` 等待回执，均不重复派发。群聊天、工具报错及超时不能证明未发。真实遗言回执照常进入 S5。
 私有运行结果仅按 SX 返回的完整 `render-ping` 命令执行，保留核验参数。已派遗言不重复派发。
 
 ```bash
 uc render-ping --session "$session_id"
 ```
 
-用 `bcs_assign_task` 把 `message` 原样发给 `target_bot`。**这条回执就是把我叫醒开下一轮的东西**，不能省。
+仅当本次命令返回 `message` 时，用 `bcs_assign_task` 把它原样发给 `target_bot`。不复用旧文案。
 派完结束激活，**不要念稿**——开票结果上一条消息已经说过了，再说一遍就是重复播报。
 
 这一步之所以（相对）安全，是因为**派任务的这一刻我身后没有节点在排队**：下一轮的运行要等回执到了才在 S5 里提交。

@@ -270,7 +270,9 @@ JSON 字符串时原样保留；如果上游提供对象，先用 `json.dumps()`
 
 **不要在开票节点里派任务。** 开票稿回灌后，若 `status` 返回 `phase = AWAIT_NEXT_ROUND` 且 `pending_ping` 非空，按 S4b 派遗言。
 私有结果仅按 `recovery=continue` 返回的完整 `render-ping` 命令补做，只给出局 Bot 派一次。
-同一局同一轮已生成遗言任务后，再次调用返回 `recovery=ignored`，不要再派。任务生成不代表玩家已收到。
+生成文案后 `status` 返回 `ping_dispatch=unconfirmed`，重复调用返回 `recovery=ignored`。若工具报错或激活中断，
+请维护者核实，禁止自行判断已发或未发。已确认派发为 `sent`，等待回执。仅在本局脚本返回 `not-sent`
+时允许重新生成一次，使用新返回的文案。聊天中的结论无效。真实遗言回执仍按 S5 处理。
 
 派任务只有 `bcs_assign_task` 这一个办法。**不要去查 `bcs --help`，不要用 `bcs chat`**
 ——那是一对一会话，会脱离本局，而且它的回执不是任务回执。

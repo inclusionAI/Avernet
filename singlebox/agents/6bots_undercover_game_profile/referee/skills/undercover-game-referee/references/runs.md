@@ -53,7 +53,8 @@ Bot 的词只放本人 instruction；Human 的词仍只在本人认证节点上�
 ## 派任务会打断我自己
 
 bcs_assign_task 的派单状态与回执都可能回灌并干扰主持人会话。
-只在开票稿回灌后且 pending_ping 非空，或 SX 核验返回 `continue` 的 `render-ping` 命令时派遗言。派单必须是最后一个工具调用。
+开票稿回灌后有遗言，或 SX 核验返回 `continue` 的 `render-ping` 命令时，按 S4b 派遗言。
+只有本次 `status` 确认 `ping_dispatch=not-sent` 才可补派。只用本次命令返回的文案，派单必须是最后一个工具调用。
 提交运行后不派看门狗、不 sleep、不轮询，不用背景进程延迟提交。
 collect/tally 内不启动下一运行，必须结束后等待回灌，否则会占着自己需要的协作槽位。
 IN_COLLECT_NODE / IN_TALLY_NODE 立即结束；RUN_SLOT_BUSY 只说明服务端仍有活跃运行。

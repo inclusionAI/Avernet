@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import tempfile
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -320,6 +321,54 @@ def emit(payload: dict[str, Any], compact: bool = False) -> None:
     payload = {**head, **payload}
     json.dump(payload, sys.stdout, ensure_ascii=False, indent=None if compact else 2)
     sys.stdout.write("\n")
+
+
+def ping_dispatch(ping: dict[str, Any]) -> str:
+    # Old profiles persisted rendered=True before calling the assignment tool.
+    return ping.get("dispatch_status", "unconfirmed" if ping.get("rendered") else "ready")
+
+
+def reserve_eulogy(state: dict[str, Any]) -> None:
+    """Fence concurrent renders before exposing the message to the caller."""
+    state.pop("settled_run", None)
+    state["pending_ping"].update(rendered=True, dispatch_status="unconfirmed", dispatch_id=uuid.uuid4().hex)
+    save_state(state)
+
+
+def _unconfirmed_eulogy(state: dict[str, Any]) -> dict[str, Any]:
+    ping = state.get("pending_ping") or {}
+    if (state["phase"] != "AWAIT_NEXT_ROUND" or state.get("terminal_run") or state.get("pending_submission")
+            or state.get("current_run") or ping.get("kind") != "eulogy" or ping_dispatch(ping) != "unconfirmed"):
+        die("STALE_PING", "当前没有待核实的遗言派发，未改动本局。")
+    return ping
+
+
+def cmd_resolve_ping(args: argparse.Namespace) -> None:
+    """Local operator only. An ordinary activation cannot supply the outcome."""
+    if not sys.stdin.isatty() or not sys.stderr.isatty():
+        die("CONSOLE_REQUIRED", "仅供维护者在本机交互终端核实遗言派发，群消息不能确认。")
+    with locked(args.session):
+        state = load_state(args.session)
+        ping = _unconfirmed_eulogy(state)
+    # The assignment is a separate, final tool call. Never hold the game
+    # lock while the operator checks its outcome, or infer failure on timeout.
+    print(f"会话 {ascii(args.session)}，第 {state['round']} 轮，{ping['seat']} 号遗言。"
+          "确认已派发输入 sent。仅在原激活已结束、核实未派发且无在途任务时输入 not-sent。"
+          "不确定请直接回车。", file=sys.stderr, flush=True)
+    try:
+        outcome = input().strip()
+    except EOFError:
+        outcome = ""
+    if outcome not in ("sent", "not-sent"):
+        die("UNCONFIRMED_PING", "派发结果未核实，不重复派发。")
+    with locked(args.session):
+        current = load_state(args.session)
+        current_ping = _unconfirmed_eulogy(current)
+        if current["round"] != state["round"] or current_ping != ping:
+            die("STALE_PING", "待核实的遗言已变化，未改动本局。")
+        current_ping.update(dispatch_status=outcome, rendered=outcome == "sent")
+        save_state(current)
+    emit({"ping_dispatch": outcome})
 
 
 def require_phase(state: dict[str, Any], *allowed: str) -> None:
