@@ -13,6 +13,7 @@ export * from './bots/botRoutineController';
 export * from './bots/botSkillController';
 export * from './chat/chatMessageController';
 export * from './chat/chatSessionController';
+export * from './chat/messageFeedbackController';
 export * from './collaboration/collaborationBotController';
 export * from './collaboration/collaborationFriendConnectionController';
 export * from './collaboration/collaborationGroupController';

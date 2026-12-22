@@ -56,6 +56,18 @@ export function ConversationInteractiveStage(props: {
     ? model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null
     : null;
   const composerSession = presentation.composerExtensions ? model.selectedSession : null;
+  // 点赞/点踩反馈上下文（wire-bot-message-feedback）：Bot 单聊选中会话即装配；
+  // botId 用拆分后的真实 ID + ownerId 组成后端 `${botId}:${ownerId}` 复合键（同老前端口径）。
+  // 会话未选中（客服/演示）或找不到 Bot 时为 null，消息列表不渲染反馈按钮。
+  const selectedFeedbackBot = model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null;
+  const messageFeedbackContext =
+    model.selectedSession && selectedFeedbackBot
+      ? {
+          sessionKey: model.selectedSession.sessionId,
+          botId: selectedFeedbackBot.realBotId,
+          ownerId: selectedFeedbackBot.ownerId,
+        }
+      : null;
   const rsiEnabled = isRsiEnabled();
   const rsiScope = composerBot?.realBotId && composerBot.ownerId && !composerBot.isFriendBot
     ? {
@@ -104,6 +116,7 @@ export function ConversationInteractiveStage(props: {
           return (
           <ChatPanel
             target={model.target}
+            feedbackContext={messageFeedbackContext}
             viewer={model.viewer}
             sessionTitle={model.selectedSession?.title}
             sessionCode={model.selectedSession?.sessionId}

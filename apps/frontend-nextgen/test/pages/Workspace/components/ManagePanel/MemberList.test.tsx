@@ -2,6 +2,7 @@
 import type { ParticipantView } from '@/domain/collaboration';
 import { MemberList } from '@/pages/Workspace/components/ManagePanel/MemberList';
 import { generateBotAvatar } from '@/services/botWorkshop/botAvatarGenerator';
+import type { BotMemberClassification } from '@/services/workspace/botClassificationService';
 import { describe, expect, it, jest } from '@jest/globals';
 import '@testing-library/jest-dom';
 import '@testing-library/jest-dom/jest-globals';
@@ -15,12 +16,17 @@ const baseParticipant: ParticipantView = {
   mode: 'auto',
 };
 
+function classificationsFor(entries: Array<[string, BotMemberClassification]>) {
+  return new Map(entries);
+}
+
 function renderMembers(
   participants: ParticipantView[],
   props: {
     groupKind?: 'free_chat' | 'task_master_slave' | 'task_dag';
     showMode?: boolean;
     badgePolicy?: 'full' | 'session';
+    classifications?: Map<string, BotMemberClassification>;
   } = {},
 ) {
   return render(
@@ -32,6 +38,7 @@ function renderMembers(
       groupKind={props.groupKind ?? 'free_chat'}
       showMode={props.showMode}
       badgePolicy={props.badgePolicy}
+      classifications={props.classifications}
     />,
   );
 }
@@ -363,6 +370,84 @@ describe('MemberList', () => {
     await waitFor(() => {
       expect(screen.getAllByText('群主')).toHaveLength(2);
       expect(screen.getAllByText('自动')).toHaveLength(2);
+    });
+  });
+
+
+  describe('服务 bot 阶段徽标', () => {
+    it('按实时分类 stage 渲染三档徽标', () => {
+      renderMembers(
+        [
+          { ...baseParticipant, actorId: 'bot-draft' },
+          { ...baseParticipant, actorId: 'bot-verify' },
+          { ...baseParticipant, actorId: 'bot-online' },
+        ],
+        {
+          classifications: classificationsFor([
+            ['bot-draft', { botType: 'service', stage: 'draft' }],
+            ['bot-verify', { botType: 'service', stage: 'verify' }],
+            ['bot-online', { botType: 'service', stage: 'online' }],
+          ]),
+        },
+      );
+
+      expect(within(memberRow('bot-draft')).getByText('草稿')).toBeInTheDocument();
+      expect(within(memberRow('bot-verify')).getByText('试运行')).toBeInTheDocument();
+      expect(within(memberRow('bot-online')).getByText('正式运行')).toBeInTheDocument();
+      // 语义色：草稿 warning、试运行 primary、正式运行 success。
+      expect(within(memberRow('bot-verify')).getByText('试运行')).toHaveClass('bg-primary/10', 'text-primary');
+      expect(within(memberRow('bot-online')).getByText('正式运行')).toHaveClass('bg-success/10', 'text-success');
+    });
+
+    it('实时 stage 覆盖 tags 快照；快照在分类缺省时兜底', () => {
+      renderMembers(
+        [
+          { ...baseParticipant, actorId: 'bot-stale', tags: ['draft'] },
+          { ...baseParticipant, actorId: 'bot-snapshot', tags: ['verify'] },
+        ],
+        {
+          classifications: classificationsFor([
+            ['bot-stale', { botType: 'service', stage: 'online' }],
+          ]),
+        },
+      );
+
+      expect(within(memberRow('bot-stale')).getByText('正式运行')).toBeInTheDocument();
+      expect(within(memberRow('bot-stale')).queryByText('草稿')).not.toBeInTheDocument();
+      // 分类表缺项（老后端降级）→ 建群 tags 快照兜底。
+      expect(within(memberRow('bot-snapshot')).getByText('试运行')).toBeInTheDocument();
+    });
+
+    it('非服务 bot 与 human 成员不渲染阶段徽标，双缺省也不渲染', () => {
+      renderMembers(
+        [
+          { ...baseParticipant, actorId: 'bot-personal' },
+          { ...baseParticipant, actorId: 'bot-human', kind: 'human', role: 'member', mode: 'present' },
+          { ...baseParticipant, actorId: 'bot-unknown' },
+        ],
+        {
+          classifications: classificationsFor([
+            ['bot-personal', { botType: 'personal', stage: null }],
+            ['bot-human', { botType: 'service', stage: 'verify' }],
+          ]),
+        },
+      );
+
+      expect(within(memberRow('bot-personal')).queryByText('草稿')).not.toBeInTheDocument();
+      // human 虽被误标 service 分类也不渲染（kind 前置过滤）。
+      expect(within(memberRow('bot-human')).queryByText('试运行')).not.toBeInTheDocument();
+      expect(within(memberRow('bot-unknown')).queryByText('草稿')).not.toBeInTheDocument();
+      expect(within(memberRow('bot-unknown')).queryByText('试运行')).not.toBeInTheDocument();
+      expect(within(memberRow('bot-unknown')).queryByText('正式运行')).not.toBeInTheDocument();
+    });
+
+    it('session 精简档保留阶段徽标', () => {
+      renderMembers([{ ...baseParticipant, actorId: 'bot-verify' }], {
+        badgePolicy: 'session',
+        classifications: classificationsFor([['bot-verify', { botType: 'service', stage: 'verify' }]]),
+      });
+
+      expect(within(memberRow('bot-verify')).getByText('试运行')).toBeInTheDocument();
     });
   });
 

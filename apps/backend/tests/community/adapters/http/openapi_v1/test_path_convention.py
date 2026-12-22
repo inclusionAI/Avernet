@@ -106,6 +106,9 @@ _BOT_FREE = frozenset(
         "catalog",
         # User-level relationship collection across multiple Bots.
         "collaborations",
+        # The bounded classification batch addresses each Bot per body item,
+        # so no single Bot is named in this segment.
+        "classifications",
         "loadtest",
         "local",
         "logs",

@@ -204,12 +204,28 @@ class TestGetBotClassification:
             "owner_name": "Sensitive Owner",
             "template_config": {"token": "must-not-leak"},
         }
+        svc._repository.resolve_bot_stages_by_pks.return_value = {4242: "verify"}
 
         assert svc.get_bot_classification("service-bot") == {
             "bot_id": "service-bot",
             "bot_type": "service",
+            "stage": "verify",
         }
         svc._repository.get_unique_by_id.assert_called_once_with("service-bot")
+
+    def test_personal_bot_stage_is_none(self):
+        svc = _make_service()
+        svc._repository.get_unique_by_id.return_value = _make_bot(
+            bot_id="personal-bot", bot_type="personal"
+        )
+
+        assert svc.get_bot_classification("personal-bot") == {
+            "bot_id": "personal-bot",
+            "bot_type": "personal",
+            "stage": None,
+        }
+        # Non-service rows skip the publication stage lookup entirely.
+        svc._repository.resolve_bot_stages_by_pks.assert_not_called()
 
     def test_entity_id_selects_the_exact_legacy_bot(self):
         svc = _make_service()
@@ -222,12 +238,15 @@ class TestGetBotClassification:
             "owner_name": "Sensitive Owner",
             "template_config": {"token": "must-not-leak"},
         }
+        # Empty stage rows resolve a fresh service Bot to its draft default.
+        svc._repository.resolve_bot_stages_by_pks.return_value = {}
 
         assert svc.get_bot_classification(
             "default", entity_id="service-owner"
         ) == {
             "bot_id": "default",
             "bot_type": "service",
+            "stage": "draft",
         }
         svc._repository.get_by_id_and_entity.assert_called_once_with(
             "default", "service-owner"
