@@ -25,6 +25,7 @@ const INITIAL_STATE: SessionFilePreviewState = {
   contentUrl: null,
   text: null,
   truncated: false,
+  pptxHtml: null,
   errorMessage: null,
 };
 
@@ -61,9 +62,9 @@ export function useBotResourceDirectoryPreview(
         if (cancelled) return;
         if (result.kind === 'image') {
           objectUrl = URL.createObjectURL(result.blob);
-          setState({ kind: 'image', status: 'ready', contentUrl: objectUrl, text: null, truncated: false, errorMessage: null });
+          setState({ kind: 'image', status: 'ready', contentUrl: objectUrl, text: null, truncated: false, pptxHtml: null, errorMessage: null });
         } else {
-          setState({ kind: 'text', status: 'ready', contentUrl: null, text: result.content, truncated: false, errorMessage: null });
+          setState({ kind: 'text', status: 'ready', contentUrl: null, text: result.content, truncated: false, pptxHtml: null, errorMessage: null });
         }
       })
       .catch((error: unknown) => {
@@ -74,6 +75,7 @@ export function useBotResourceDirectoryPreview(
           contentUrl: null,
           text: null,
           truncated: false,
+          pptxHtml: null,
           errorMessage: error instanceof Error ? error.message : '预览加载失败，请稍后重试或下载文件查看。',
         });
       });

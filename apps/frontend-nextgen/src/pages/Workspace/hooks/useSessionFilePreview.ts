@@ -1,6 +1,7 @@
 import type { SessionFileView } from '@/services/workspace/sessionFileService';
 import { sessionFileService } from '@/services/workspace/sessionFileService';
 import { getPreviewKind, type SessionFilePreviewKind } from '@/services/workspace/sessionFileUtils';
+import { renderPptxHTML } from '@/utils/pptxPreview';
 import { useEffect, useState } from 'react';
 
 export interface SessionFilePreviewState {
@@ -12,6 +13,8 @@ export interface SessionFilePreviewState {
   text: string | null;
   /** 自绘文本截断标记；群文件标签预览保持 false。 */
   truncated: boolean;
+  /** pptx 客户端解析出的 HTML 文档串（喂 <iframe srcDoc>）；仅 kind='pptx' 时非 null。 */
+  pptxHtml: string | null;
   errorMessage: string | null;
 }
 
@@ -21,10 +24,11 @@ const initialState: SessionFilePreviewState = {
   contentUrl: null,
   text: null,
   truncated: false,
+  pptxHtml: null,
   errorMessage: null,
 };
 
-/** 构造群文件的浏览器预览地址，不在 JavaScript 中读取跨域文件内容。 */
+/** 构造群文件的浏览器预览地址，其余 kind 交给标签导航不在 JavaScript 中读取内容。 */
 export function useSessionFilePreview(file: SessionFileView | null): SessionFilePreviewState {
   const [state, setState] = useState<SessionFilePreviewState>(initialState);
   const fileId = file?.fileId ?? null;
@@ -43,8 +47,49 @@ export function useSessionFilePreview(file: SessionFileView | null): SessionFile
       return;
     }
     const contentUrl = sessionFileService.buildContentUrl(sessionId, fileId);
-    // 文本也交给 iframe 导航加载：show=true 仍可能 302 到存储；fetch 读取会受最终响应 CORS 限制。
-    setState({ ...initialState, kind, status: 'ready', contentUrl });
+    if (kind !== 'pptx') {
+      // 文本也交给 iframe 导航加载：show=true 仍可能 302 到存储；fetch 读取会受最终响应 CORS 限制。
+      setState({ ...initialState, kind, status: 'ready', contentUrl });
+      return;
+    }
+    // .pptx 是唯一例外：无法走导航渲染,必须 fetch 字节解 ZIP(老前端同路数,线上已验证)。
+    // 经既有下载链 fetchContentBlob(同源网关 + credentials);fetch 或解析失败收敛显式
+    // 错误态,下载按钮兜底。取消守卫防切换文件后过期结果回写。
+    let cancelled = false;
+    setState({ ...initialState, kind, status: 'loading', contentUrl });
+    void sessionFileService
+      .fetchContentBlob(sessionId, fileId)
+      .then(async (result) => {
+        if (cancelled) return;
+        if (!result.ok) {
+          setState({
+            ...initialState,
+            kind,
+            status: 'error',
+            contentUrl,
+            pptxHtml: null,
+            errorMessage: result.error.friendlyMessage,
+          });
+          return;
+        }
+        const html = await renderPptxHTML(result.data, name);
+        if (cancelled) return;
+        setState({ kind, status: 'ready', contentUrl, text: null, truncated: false, pptxHtml: html, errorMessage: null });
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setState({
+          ...initialState,
+          kind,
+          status: 'error',
+          contentUrl,
+          pptxHtml: null,
+          errorMessage: '预览解析失败，请下载后查看。',
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [fileId, sessionId, name, mimeType]);
 
   return state;
