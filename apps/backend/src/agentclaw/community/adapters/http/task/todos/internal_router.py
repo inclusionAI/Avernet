@@ -394,13 +394,13 @@ router = APIRouter(
 )
 
 for _public_router in (
+    public_user_action_event_router,
     public_template_capability_router,
     public_template_router,
     public_bot_team_router,
     public_auto_import_agent_router,
     public_todo_router,
     public_todo_state_sync_router,
-    public_user_action_event_router,
 ):
     _add_router(router, _public_router)
 
