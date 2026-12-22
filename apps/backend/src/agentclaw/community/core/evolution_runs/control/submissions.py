@@ -28,8 +28,9 @@ def evaluation(config, kind, cfg: MountedPolicy):
     profile = cfg.profiles.get(config.get("profile_ref"))
     require(profile and profile["kind"] == kind, "incompatible_profile")
     timeout = config.get("timeout_s", profile["timeout_s"])
+    maximum = profile.get("max_timeout_s", profile["timeout_s"])
     require(
-        type(timeout) is int and 60 <= timeout <= profile["timeout_s"],
+        type(timeout) is int and 60 <= timeout <= maximum,
         "invalid_timeout",
     )
     require(kind == "bot" or "cases" not in config, "incompatible_profile")
@@ -102,12 +103,13 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         info.get("resources"),
     )
     budget = request.get("budget", {})
-    timeout = budget.get("strategy_timeout_s", 3600)
+    require(isinstance(budget, dict), "invalid_budget")
+    timeout = budget.get("strategy_timeout_s", cfg.strategy_timeout_s)
     require(
         set(budget) <= {"strategy_timeout_s", "max_rounds"}
         and budget.get("max_rounds", 1) == 1
         and type(timeout) is int
-        and 180 <= timeout <= 3600,
+        and 180 <= timeout <= cfg.max_strategy_timeout_s,
         "invalid_budget",
     )
     owner = ctx.actor.owner

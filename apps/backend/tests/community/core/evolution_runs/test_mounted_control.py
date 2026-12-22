@@ -120,6 +120,19 @@ def test_profile_budget_is_enforced_before_submission(profile, limit):
     assert exc.value.code == "invalid_timeout"
 
 
+def test_evaluation_profile_can_set_a_default_below_its_maximum():
+    cfg = policy()
+    cfg.profiles[SMOKE]["max_timeout_s"] = 10800
+    request = {"profile_ref": SMOKE}
+    assert evaluation(request, "repo", cfg)["eval_timeout_s"] == 7200
+    for seconds in (60, 10800):
+        configured = request | {"timeout_s": seconds}
+        assert evaluation(configured, "repo", cfg)["eval_timeout_s"] == seconds
+    for seconds in (59, 10801, True, "7200", 7200.0):
+        with pytest.raises(Rejected, match="invalid_timeout"):
+            evaluation(request | {"timeout_s": seconds}, "repo", cfg)
+
+
 def test_release_and_frozen_candidate_on_filesystem(control, tmp_path):
     """A mounted client can submit and fork locally without a platform client."""
     from agentclaw.community.core.evolution_runs.control.registry import MountedRegistry

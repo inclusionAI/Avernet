@@ -75,6 +75,10 @@ def summary(row):
         "round": p.get("round_index", 1),
         "created_at": iso(row["created"]),
         "deadline": iso(row["deadline"]),
+        "timeouts": {
+            "strategy_s": p["spec"].get("max_wall_clock_s"),
+            "evaluation_s": p["spec"].get("eval_timeout_s"),
+        },
         "stage_deadline": iso(
             mount.get("eval_deadline_ts") or mount.get("deadline_ts")
         ),
