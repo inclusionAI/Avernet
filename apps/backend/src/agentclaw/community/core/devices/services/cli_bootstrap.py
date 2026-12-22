@@ -37,7 +37,14 @@ def reconcile_cli_bootstrap_scope(
             bot_id,
             type(exc).__name__,
         )
-        raise DeviceServiceError("CLI passport scope reconciliation failed") from exc
+        # Keep the generic prefix for existing consumers, and append the
+        # failing error so the bootstrap API response carries the same
+        # actionable reason as the failing layer instead of an
+        # undiagnosable generic 500. Messages on this path are error
+        # code/text only by construction, never secrets.
+        raise DeviceServiceError(
+            f"CLI passport scope reconciliation failed: {type(exc).__name__}: {exc}"
+        ) from exc
     return {
         "cli_manifest_version": scope.manifest_version,
         "cli_manifest_digest": scope.manifest_digest,
