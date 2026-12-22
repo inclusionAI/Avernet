@@ -91,6 +91,7 @@ consumes:
 consumed_by:
   - "Bot-facing RSI handler and Backend lifecycle dispatcher"
 internal_dependencies:
+  - agentclaw.community.core.bot_chat.log_database
   - agentclaw.community.core.bot_management.manifest_seam
   - agentclaw.community.core.task_queue.types
   - agentclaw.community.log

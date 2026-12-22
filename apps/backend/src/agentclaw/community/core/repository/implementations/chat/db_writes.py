@@ -77,7 +77,7 @@ class BotChatDbWriteMixin:
             metadata.setdefault("original_bot_id", bot_id)
             bot_id = "default"
 
-        with self._db.orm_session() as session:
+        with self._logs.database(self._db, write=True).orm_session() as session:
             row = session.query(AcOtelLogTrace).filter(AcOtelLogTrace.trace_id == trace_id).first()
             status = "updated" if row is not None else "inserted"
             if row is None:
@@ -157,7 +157,7 @@ class BotChatDbWriteMixin:
                 attributes["cost_details"] = observation.get("cost_details")
             metadata["attributes"] = attributes
 
-        with self._db.orm_session() as session:
+        with self._logs.database(self._db, write=True).orm_session() as session:
             row = session.query(AcOtelLogObservation).filter(AcOtelLogObservation.observation_id == observation_id).first()
             status = "updated" if row is not None else "inserted"
             if row is None:
@@ -201,7 +201,7 @@ class BotChatDbWriteMixin:
 
         inserted = 0
         updated = 0
-        with self._db.orm_session() as session:
+        with self._logs.database(self._db, write=True).orm_session() as session:
             dialect = session.get_bind().dialect.name
             table = AcOtelLogBizRef.__table__
             for ref in refs:
