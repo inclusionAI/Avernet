@@ -4,6 +4,7 @@ import asyncio
 
 import pytest
 
+from secbaas.community.core.service.bot_run._ws_failure import event_dict
 from tests.utils.chat_transport import make_chat_client
 
 from ._async_chat_test_support import (
@@ -310,6 +311,17 @@ class TestOnAgent:
         chunk = state.stream_queue.get_nowait()
         assert chunk.type == "final"
         assert chunk.content == ""
+
+
+def test_event_dict_passes_dict_values_through():
+    value = {"phase": "end"}
+    assert event_dict({"data": value}, "data") is value
+
+
+def test_event_dict_missing_or_non_dict_value_yields_empty_dict():
+    assert event_dict({"stream": "lifecycle"}, "data") == {}
+    assert event_dict({"data": "phase=end"}, "data") == {}
+    assert event_dict({"message": "text"}, "message") == {}
 
 
 class TestOnAgentMalformedPayloadShapes:
