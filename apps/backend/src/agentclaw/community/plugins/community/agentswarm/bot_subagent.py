@@ -412,7 +412,13 @@ class AvernetSubagent:
             text = await self._chat_leg(
                 self._retry_prompt(objective, previous, verdict.reason),
                 session_key=session_key,
-                continue_session=True,
+                # A rejected answer is worth continuing: the conversation that
+                # produced it holds the work to revise. An *empty* one is not —
+                # the session is what returned nothing, and continuing it
+                # returned nothing again 8 times out of 8 (4 of them in ~20 s),
+                # while a fresh session on the same item answered in 36 s. So
+                # emptiness resets the conversation; a bad answer does not.
+                continue_session=bool(previous.strip()),
                 timeout=self._resolved_answer_judge_retry_timeout(),
             )
 

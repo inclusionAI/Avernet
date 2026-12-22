@@ -632,9 +632,11 @@ class TestAnEmptyAnswerSkipsTheJudge:
             # verdict, and it graded the retry.
             assert len(judge.requests) == 1
             assert '{"result": "answered"}' in judge.requests[0].user_prompt
-            # ...and the retry continues the conversation it came from, with
-            # the emptiness named as the fault to fix.
-            assert gw.continues == [False, True]
+            # ...and the retry opens a fresh conversation rather than continuing
+            # the one that returned nothing: on the simulator every
+            # continuation leg after an empty final came back empty (8 of 8),
+            # while a fresh conversation answered the same item in 36 s.
+            assert gw.continues == [False, False]
             assert gw.session_keys[0] == gw.session_keys[1]
             assert "empty" in gw.chats[1][1]
 
@@ -648,6 +650,22 @@ class TestAnEmptyAnswerSkipsTheJudge:
 
             assert result.output == {"result": "ok"}
             assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_every_empty_retry_resets_but_a_rejected_answer_continues(self):
+        async def main():
+            gw, _, sub = self._scripted(
+                ["", "", '{"result": "nearly"}'],
+                verdicts=('{"usable": false, "reason": "no program"}',
+                          '{"usable": true}'))
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            # Two empty legs each open a fresh conversation; the third leg
+            # comes back with something to grade, and its retry continues.
+            assert gw.continues == [False, False, False, True]
+            assert result.output == {"result": "nearly"}
 
         asyncio.run(main())
 

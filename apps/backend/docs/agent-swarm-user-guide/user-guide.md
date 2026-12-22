@@ -251,11 +251,15 @@ not a spawn, so it consumes no agent or decision budget — only wall time.
 
 An **empty answer** is not sent to the judge at all: nothing came back, so there
 is nothing to grade and no model call is spent on it. It is rejected with a
-fixed reason ("the answer was empty…") and re-prompted through the same bounded
-retry loop, so a Bot that keeps returning nothing is retried
-`answer_judge_max_retries` times and then fails the attempt, exactly like a
-judge-rejected answer. With `answer_judge_enabled: false` the no-gate contract
-still applies: the first answer ships as-is, empty or not, in one leg.
+fixed reason ("the answer was empty…") and retried in a **fresh conversation**
+on the same Bot — not the conversation that returned nothing. A session that has
+just produced an empty final tends to produce another one: on the simulator the
+continuation leg answered 0 times out of 8 (4 of them returning nothing in
+~20 s), while a fresh conversation on the same item answered in 36 s. The retry
+stays inside the same bounded loop, so a Bot that keeps returning nothing is
+retried `answer_judge_max_retries` times and then fails the attempt, exactly
+like a judge-rejected answer. With `answer_judge_enabled: false` the no-gate
+contract still applies: the first answer ships as-is, empty or not, in one leg.
 
 Both legs of one attempt share the deadline the run asked for: when a run sets
 `bot_chat_timeout_seconds` below the retry default, the re-prompt leg is
