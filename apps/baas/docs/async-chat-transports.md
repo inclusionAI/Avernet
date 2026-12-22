@@ -12,7 +12,7 @@ Source paths in the table are relative to
 
 | File | Owns | Must not own |
 | --- | --- | --- |
-| `_async_chat_client.py` | Sessions, concurrency/queueing, send/stream orchestration, retry/backoff policy | Wire clients, concrete selection, fallback tables or auth policy |
+| `_async_chat_client.py` | Sessions, same-session fail-fast guard, send/stream orchestration, retry/backoff policy | Wire clients, concrete selection, fallback tables or auth policy |
 | `_async_chat_events.py` | Event handling, stream translation, trace restoration, interaction polling/persistence | Concrete transports, fallback release or protocol routing |
 | `_async_chat_client_transport.py` | `ChatTransport`, callbacks, factory signature and mode validation | Implementations, selection or mutable session state |
 | `_async_chat_transport_base.py` | Main connection lifecycle, callback registration, operation forwarding, credential snapshot | Conversation state, retry/backoff or A2A policy |

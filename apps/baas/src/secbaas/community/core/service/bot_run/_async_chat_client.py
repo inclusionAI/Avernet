@@ -6,9 +6,8 @@
 核心设计：
 - 按 sessionKey 维护独立的 _SessionState（content、Event、agent_events 等）
 - _on_chat / _on_agent 事件回调根据 payload.sessionKey 分发到对应 state
-- 同一 sessionKey 并发时排队等待（而非硬拒绝），超时抛 ConcurrentSessionError
+- 同一 sessionKey 已有在途请求时快速失败（抛 ConcurrentSessionError），不做排队等待
 - 不同 sessionKey 的消息可并行，互不干扰
-- 可选的并发信号量（max_concurrent_sessions）限制单连接总并发数，提供背压
 - 连接断开自动重连（max_retries），exponential backoff
 - 连接池可按 sandbox_id 复用已握手的 AsyncChatClient 实例
 
@@ -47,10 +46,10 @@ logger = get_logger("core-bot-run")
 
 
 class ConcurrentSessionError(Exception):
-    """同一 sessionKey 上并发发送消息超时时抛出。
+    """同一 sessionKey 上已有在途请求时抛出（快速失败防重入）。
 
-    AsyncChatClient 默认排队等待同一 sessionKey 的前一个请求完成，
-    等待超过 session_key_timeout 后抛出此异常。
+    请求并发控制与同 session 串行调度由上游 dispatcher 负责；
+    AsyncChatClient 仅保留 O(1) 同 key 防重入保护，避免覆盖在途 SessionState。
     """
 
 
@@ -61,11 +60,9 @@ class AsyncChatClient(AsyncChatEvents):
     按 sessionKey 维护独立的 _SessionState，事件回调根据 payload.sessionKey 分发。
     全部基于 asyncio，不使用任何 threading。
 
-    并发控制：
-    - max_concurrent_sessions: 单连接最大并发会话数（0=不限），
-      通过 asyncio.Semaphore 提供背压，防止单连接上过多并发请求压垮服务端。
-    - session_key_timeout: 同一 sessionKey 的并发请求排队等待超时时间，
-      超时后抛 ConcurrentSessionError（与旧行为兼容）。
+    会话保护：
+    - 同一 sessionKey 在本连接上已有在途请求时立即抛 ConcurrentSessionError，
+      不再内置信号量或排队等待（由上游 QueueTaskMessageDispatcher 负责调度）。
 
     重连机制：
     - max_retries: 连接断开后自动重连次数（0=不重试）。
@@ -87,8 +84,6 @@ class AsyncChatClient(AsyncChatEvents):
         self,
         transport: ChatTransport,
         verbose: bool = False,
-        max_concurrent_sessions: int = 0,
-        session_key_timeout: float = 30.0,
         max_retries: int = 1,
         retry_base_backoff: float = 0.5,
         ignore_case: bool = False,
@@ -100,8 +95,6 @@ class AsyncChatClient(AsyncChatEvents):
         Args:
             transport: 由装配层选择的传输能力；连接与鉴权由其独立持有
             verbose: 是否打印详细日志
-            max_concurrent_sessions: 单连接最大并发会话数，0 表示不限
-            session_key_timeout: 同一 sessionKey 并发等待超时（秒）
             max_retries: 连接断开后自动重连次数，0 表示不重试
             retry_base_backoff: 重连退避基数（秒）
             ignore_case: sessionKey 模糊匹配是否忽略大小写
@@ -111,8 +104,6 @@ class AsyncChatClient(AsyncChatEvents):
         self._chat_transport = transport
         self.verbose = verbose
 
-        self._max_concurrent_sessions = max_concurrent_sessions
-        self._session_key_timeout = session_key_timeout
         self._max_retries = max_retries
         self._retry_base_backoff = retry_base_backoff
         self._ignore_case = ignore_case
@@ -120,18 +111,7 @@ class AsyncChatClient(AsyncChatEvents):
         self._sensitive_bypass_keys_loader = sensitive_bypass_keys_loader
         self._interaction_tasks: dict[tuple[str, str], asyncio.Task[None]] = {}
 
-        # 并发信号量：限制单连接总并发会话数，提供背压
-        self._concurrency_sem: asyncio.Semaphore | None = (
-            asyncio.Semaphore(max_concurrent_sessions)
-            if max_concurrent_sessions > 0
-            else None
-        )
-
-        # Condition 保护 _sessions 和 _active_sessions 的并发访问，
-        # 同时用于同一 sessionKey 排队等待（wait/notify 机制）
-        self._condition = asyncio.Condition()
-
-        # sessionKey → _SessionState 分流表
+        # sessionKey → SessionState 分流表（同时作为在途会话占据表）
         self._sessions: dict[str, SessionState] = {}
 
         # sessionKey 模糊匹配器：服务端返回的 sessionKey 可能比客户端注册的长，
@@ -139,10 +119,6 @@ class AsyncChatClient(AsyncChatEvents):
         self._session_matcher = SessionKeyMatcher(
             self._sessions, ignore_case=ignore_case
         )
-
-        # send_message 的并发保护：同一 sessionKey 同一时刻只能有一个在等回复
-        # dict[str, None] — 仅用于 "是否存在" 判断，值无意义
-        self._active_sessions: set[str] = set()
 
         # 重连状态标记
         self._reconnecting = False
@@ -192,7 +168,7 @@ class AsyncChatClient(AsyncChatEvents):
         R7-F2：fallback 上的附件后台 run 同样占据本连接的服务面
         （归属标记随 run 存活，与 transport 的 has_running_runs 同口径）。
         """
-        if len(self._active_sessions) > 0:
+        if self._sessions:
             return True
         return self._chat_transport.has_active_sessions()
 
@@ -215,7 +191,7 @@ class AsyncChatClient(AsyncChatEvents):
     @property
     def active_session_count(self) -> int:
         """当前活跃会话数（供连接池负载均衡使用）。"""
-        return len(self._active_sessions)
+        return len(self._sessions)
 
     def refresh_outbound_auth(self, headers: dict[str, str] | None) -> None:
         """Refresh authentication through the selected transport only."""
@@ -260,11 +236,8 @@ class AsyncChatClient(AsyncChatEvents):
     ) -> ChatResult:
         """发送消息并等待 chat 完成
 
-        同一 sessionKey 的并发请求会排队等待前一个完成，超时抛
-        ConcurrentSessionError。不同 sessionKey 的请求可并行。
-
-        可选的并发信号量（max_concurrent_sessions > 0 时）会限制单连接
-        上的总并发会话数，超出部分排队等待，提供背压。
+        同一 sessionKey 在本连接上已有在途请求时立即抛 ConcurrentSessionError。
+        不同 sessionKey 的请求可并行。
 
         Args:
             message: 要发送的消息内容
@@ -280,7 +253,7 @@ class AsyncChatClient(AsyncChatEvents):
             ChatResult: 包含 content、agent_payloads 与可选的终态 failure
 
         Raises:
-            ConcurrentSessionError: 同一 sessionKey 并发等待超时
+            ConcurrentSessionError: 同一 sessionKey 已有在途请求
             NotConnectedError: 连接未建立或已断开
         """
         if session_key is None:
@@ -291,87 +264,52 @@ class AsyncChatClient(AsyncChatEvents):
                 "Not connected. Call connect() first or wait for reconnection."
             )
 
-        # 1. 获取并发信号量（背压门控）
-        if self._concurrency_sem is not None:
-            await self._concurrency_sem.acquire()
+        if session_key in self._sessions:
+            raise ConcurrentSessionError(
+                f"Concurrent request on active session_key={session_key}"
+            )
+
+        # 捕获当前 OTel trace context，供回调中恢复
+        trace_ctx = _capture_trace_context()
+        state = SessionState(trace_context=trace_ctx)
+        self._sessions[session_key] = state
 
         try:
-            # 2. 在 Condition 保护下等待同一 sessionKey 的前一个请求完成 + 注册
-            #    原子操作：wait 和 register 在同一把锁内，消除竞争窗口
-            async with self._condition:
-                # 等待同一 sessionKey 的前一个请求完成
-                while session_key in self._active_sessions:
-                    try:
-                        await asyncio.wait_for(
-                            self._condition.wait(),
-                            timeout=self._session_key_timeout,
-                        )
-                    except TimeoutError:
-                        raise ConcurrentSessionError(
-                            f"Timed out waiting for session_key={session_key} "
-                            f"(timeout={self._session_key_timeout}s)"
-                        )
-                    # wait() 返回后重新检查：可能被其他 sessionKey 的 notify 唤醒
-
-                # 注册当前 sessionKey 为活跃（仍在锁内，无竞争窗口）
-                self._active_sessions.add(session_key)
-                # 捕获当前 OTel trace context，供回调中恢复
-                trace_ctx = _capture_trace_context()
-                if session_key in self._sessions:
-                    state = self._sessions[session_key]
-                    state.reset_turn(trace_ctx)
-                else:
-                    state = SessionState(trace_context=trace_ctx)
-                    self._sessions[session_key] = state
-
+            # 发送消息
             try:
-                # 3. 检查连接状态
-                if not self.is_connected:
-                    raise NotConnectedError("Connection lost before sending message.")
-
-                # 4. 发送消息
-                try:
-                    await self._send_chat_request(
-                        session_key=session_key,
-                        message=message,
-                        auth_token=auth_token,
-                        app_id=app_id,
-                        timeout=None if not wait_result else timeout,
-                        chat_metadata=chat_metadata,
-                        attachments=attachments,
-                        caller_label="send",
-                    )
-                except ChatRequestError:
-                    state.chat_complete.set()
-                    raise
-
-                if not wait_result:
-                    return ChatResult(state.content, state.agent_payloads)
-
-                # 5. 等待主对话事件完成
-                if timeout:
-                    await asyncio.wait_for(state.chat_complete.wait(), timeout=timeout)
-                else:
-                    await state.chat_complete.wait()
-
-                # 6. 解析终态失败（含 pending WS 校验）并通过 ChatResult 返回
-                return ChatResult(
-                    state.content,
-                    state.agent_payloads,
-                    resolve_terminal_failure(state, session_key),
+                await self._send_chat_request(
+                    session_key=session_key,
+                    message=message,
+                    auth_token=auth_token,
+                    app_id=app_id,
+                    timeout=None if not wait_result else timeout,
+                    chat_metadata=chat_metadata,
+                    attachments=attachments,
+                    caller_label="send",
                 )
+            except ChatRequestError:
+                state.chat_complete.set()
+                raise
 
-            finally:
-                # 7. 清除 sessionKey 标记并唤醒等待者
-                async with self._condition:
-                    self._active_sessions.discard(session_key)
-                    self._sessions.pop(session_key, None)
-                    self._condition.notify_all()
+            if not wait_result:
+                return ChatResult(state.content, state.agent_payloads)
+
+            # 等待主对话事件完成
+            if timeout:
+                await asyncio.wait_for(state.chat_complete.wait(), timeout=timeout)
+            else:
+                await state.chat_complete.wait()
+
+            # 解析终态失败（含 pending WS 校验）并通过 ChatResult 返回
+            return ChatResult(
+                state.content,
+                state.agent_payloads,
+                resolve_terminal_failure(state, session_key),
+            )
 
         finally:
-            # 8. 释放并发信号量
-            if self._concurrency_sem is not None:
-                self._concurrency_sem.release()
+            if self._sessions.get(session_key) is state:
+                self._sessions.pop(session_key, None)
 
     async def chat_abort(
         self,
@@ -415,79 +353,49 @@ class AsyncChatClient(AsyncChatEvents):
                 "Not connected. Call connect() first or wait for reconnection."
             )
 
-        if self._concurrency_sem is not None:
-            await self._concurrency_sem.acquire()
+        if session_key in self._sessions:
+            raise ConcurrentSessionError(
+                f"Concurrent request on active session_key={session_key}"
+            )
+
+        trace_ctx = _capture_trace_context()
+        state = SessionState(trace_context=trace_ctx)
+        # 流式模式：创建 queue 并绑定到 state
+        queue: asyncio.Queue[StreamChunk] = asyncio.Queue()
+        state.stream_queue = queue
+        self._sessions[session_key] = state
 
         try:
-            async with self._condition:
-                while session_key in self._active_sessions:
-                    try:
-                        await asyncio.wait_for(
-                            self._condition.wait(),
-                            timeout=self._session_key_timeout,
-                        )
-                    except TimeoutError:
-                        raise ConcurrentSessionError(
-                            f"Timed out waiting for session_key={session_key} "
-                            f"(timeout={self._session_key_timeout}s)"
-                        )
-
-                self._active_sessions.add(session_key)
-                trace_ctx = _capture_trace_context()
-                if session_key in self._sessions:
-                    state = self._sessions[session_key]
-                    state.reset_turn(trace_ctx)
-                else:
-                    state = SessionState(trace_context=trace_ctx)
-                    self._sessions[session_key] = state
-
-                # 流式模式：创建 queue 并绑定到 state
-                queue: asyncio.Queue[StreamChunk] = asyncio.Queue()
-                state.stream_queue = queue
-
             try:
-                if not self.is_connected:
-                    raise NotConnectedError("Connection lost before sending message.")
+                await self._send_chat_request(
+                    session_key=session_key,
+                    message=message,
+                    auth_token=auth_token,
+                    app_id=app_id,
+                    timeout=timeout,
+                    chat_metadata=chat_metadata,
+                    attachments=attachments,
+                    caller_label="send_stream",
+                )
+            except ChatRequestError as e:
+                state.chat_complete.set()
+                yield chat_request_error_chunk(e)
+                return
 
-                try:
-                    await self._send_chat_request(
-                        session_key=session_key,
-                        message=message,
-                        auth_token=auth_token,
-                        app_id=app_id,
-                        timeout=timeout,
-                        chat_metadata=chat_metadata,
-                        attachments=attachments,
-                        caller_label="send_stream",
-                    )
-                except ChatRequestError as e:
-                    state.chat_complete.set()
-                    yield chat_request_error_chunk(e)
-                    return
+            # 消费 stream_queue，逐 chunk 产出
+            async for chunk in self._drain_stream_queue(queue, timeout):
+                if chunk.type == "error" and state.pending_failure_frame is not None:
+                    resolved = resolve_terminal_failure(state, session_key)
+                    if resolved is not None:
+                        chunk = resolved.to_stream_chunk()
+                yield chunk
 
-                # 消费 stream_queue，逐 chunk 产出
-                async for chunk in self._drain_stream_queue(queue, timeout):
-                    if (
-                        chunk.type == "error"
-                        and state.pending_failure_frame is not None
-                    ):
-                        resolved = resolve_terminal_failure(state, session_key)
-                        if resolved is not None:
-                            chunk = resolved.to_stream_chunk()
-                    yield chunk
-
-            except asyncio.CancelledError:
-                await disconnect_current_stream()
-                raise
-            finally:
-                async with self._condition:
-                    self._active_sessions.discard(session_key)
-                    self._sessions.pop(session_key, None)
-                    self._condition.notify_all()
-
+        except asyncio.CancelledError:
+            await disconnect_current_stream()
+            raise
         finally:
-            if self._concurrency_sem is not None:
-                self._concurrency_sem.release()
+            if self._sessions.get(session_key) is state:
+                self._sessions.pop(session_key, None)
 
     async def inject_message(
         self,
@@ -501,9 +409,6 @@ class AsyncChatClient(AsyncChatEvents):
 
         与 send_message 不同，inject_message 仅发送消息后立即返回，
         不等待 chat 完成事件，适用于注入系统指令、上下文补充等场景。
-
-        注入消息同样受并发信号量约束（max_concurrent_sessions），
-        但不受同一 sessionKey 排队机制限制（注入不等待响应，无会话状态竞争）。
 
         Args:
             message: 要注入的消息内容
@@ -520,41 +425,31 @@ class AsyncChatClient(AsyncChatEvents):
                 "Not connected. Call connect() first or wait for reconnection."
             )
 
-        # 受并发信号量约束，提供背压
-        if self._concurrency_sem is not None:
-            await self._concurrency_sem.acquire()
-
-        try:
-            # 发送消息（不等待响应）
-            logger.info("[inject] Injecting message: session_key=%s", session_key)
-            inject_result = await self._chat_transport.inject(
-                session_key=session_key,
-                message=message,
-                auth_token=auth_token,
-                chat_metadata=chat_metadata,
-                attachments=attachments,
-            )
-            logger.debug(
-                "[inject] chat.inject raw result: session_key=%s result=%s",
+        # 发送消息（不等待响应）
+        logger.info("[inject] Injecting message: session_key=%s", session_key)
+        inject_result = await self._chat_transport.inject(
+            session_key=session_key,
+            message=message,
+            auth_token=auth_token,
+            chat_metadata=chat_metadata,
+            attachments=attachments,
+        )
+        logger.debug(
+            "[inject] chat.inject raw result: session_key=%s result=%s",
+            session_key,
+            inject_result,
+        )
+        if not inject_result.get("ok"):
+            err = build_chat_request_error(inject_result, method="chat.inject")
+            logger.error(
+                "[inject] chat.inject failed: session_key=%s, error_code=%s, "
+                "error_message=%s",
                 session_key,
-                inject_result,
+                err.error_code,
+                err.error_message,
             )
-            if not inject_result.get("ok"):
-                err = build_chat_request_error(inject_result, method="chat.inject")
-                logger.error(
-                    "[inject] chat.inject failed: session_key=%s, error_code=%s, "
-                    "error_message=%s",
-                    session_key,
-                    err.error_code,
-                    err.error_message,
-                )
-                raise err
-            logger.info(
-                "[inject] injected message not wait, return as soon as possible"
-            )
-        finally:
-            if self._concurrency_sem is not None:
-                self._concurrency_sem.release()
+            raise err
+        logger.info("[inject] injected message not wait, return as soon as possible")
 
     def _event_bridge_snapshot(self) -> dict[str, Any]:
         """Declarative callback bridge, available before any wire client connects."""
@@ -590,11 +485,8 @@ class AsyncChatClient(AsyncChatEvents):
             await asyncio.gather(*interaction_tasks, return_exceptions=True)
         self._interaction_tasks.clear()
 
-        # 清理所有 session state，并唤醒等待中的协程
-        async with self._condition:
-            self._sessions.clear()
-            self._active_sessions.clear()
-            self._condition.notify_all()
+        # 清理所有 session state
+        self._sessions.clear()
 
     @staticmethod
     async def _drain_stream_queue(

@@ -423,7 +423,7 @@ class TestIntegration:
     async def test_concurrent_sends_same_key_raises(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """同 sessionKey 并发发送在超时后抛 ConcurrentSessionError。"""
+        """同 sessionKey 并发发送立即抛 ConcurrentSessionError（快速失败）。"""
         import asyncio
 
         from secbaas.community.core.service.bot_run._async_chat_client import (
@@ -435,8 +435,7 @@ class TestIntegration:
             "features": {},
         }
 
-        # 使用极短超时，让排队快速超时
-        client = make_chat_client(uri="ws://host/ws", session_key_timeout=0.05)
+        client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
         async def never_complete(*args, **kwargs):
@@ -452,7 +451,10 @@ class TestIntegration:
         t1 = asyncio.create_task(send_msg())
         await asyncio.sleep(0.01)  # 让 t1 开始
 
-        with pytest.raises(ConcurrentSessionError, match="Timed out waiting"):
+        with pytest.raises(
+            ConcurrentSessionError,
+            match="Concurrent request on active session_key=same-key",
+        ):
             await client.send_message("msg", session_key="same-key")
 
         t1.cancel()
