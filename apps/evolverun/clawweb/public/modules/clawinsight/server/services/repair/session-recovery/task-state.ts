@@ -1,7 +1,7 @@
 import { validatePlan,validateRecoveryEvidenceReferences } from "../common/report-validation.js";
 export {validateRecoveryEvidenceReferences};
 import { recoveryMessagePending } from "./result.js";
-import { validateRecoveryAction } from "../common/action-scope.js";
+import { allowOutputChange, outputPlan } from "./teclaw-output-limit.js";
 import { createHash } from "node:crypto";
 import { containsSecret, redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 import { SessionRecoveryError } from "./errors.js";
@@ -47,8 +47,12 @@ export function submitRecoveryPlan(state: RecoveryTaskState, plan: RecoveryPlan,
   active(state);
   if (state.phase !== "plan" || state.plan) conflict("本任务不能自动提交第二套修复方案");
   validatePlan(plan);
+  const changeLimit = outputPlan(plan);
+  if (changeLimit && (!allowOutputChange(state) || plan.actions.length !== 1)) {
+    conflict("本次任务不支持该输出上限方案，或方案包含额外动作");
+  }
   const digest = createHash("sha256").update(JSON.stringify(plan)).digest("hex");
-  const requiresOwner = state.level !== "debug" && (state.level === "approval" || plan.owner_cooperation.length > 0);
+  const requiresOwner = state.level !== "debug" && (changeLimit || state.level === "approval" || plan.owner_cooperation.length > 0);
   return next(state, {
     plan: { ...plan, digest, approvedAt: requiresOwner || state.level === "debug" ? null : now },
     status: requiresOwner ? "waiting_owner" : state.level === "debug" ? "completed" : "running",
