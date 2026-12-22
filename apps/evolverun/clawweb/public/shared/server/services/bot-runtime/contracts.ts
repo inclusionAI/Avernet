@@ -28,7 +28,11 @@ export interface BotSessionTrajectoryReader {
     /** Inclusive historical upper bound. Unknown or unlocatable nodes must not fall back to latest. */
     until?: { atMs: number; traceId?: string; observationId?: string; sessionId?: string } }): Promise<Record<string, unknown>>;
 }
-export interface BotTargetResolver { resolve(target: BotTarget): Promise<ResolvedBotTarget> }
+export interface BotTargetResolver {
+  resolve(target: BotTarget): Promise<ResolvedBotTarget>;
+  /** Pin TE model configuration operations to an active device of the resolved Bot. */
+  resolveTeclawDevice?(target: ResolvedBotTarget): Promise<ResolvedBotTarget>;
+}
 /** Trusted callers can supply their already validated/frozen target. */
 export type RuntimeTarget = BotTarget | ResolvedBotTarget;
 export type ShellInput = { target: RuntimeTarget; command: string; timeoutMs?: number; deviceAffinity?: string };

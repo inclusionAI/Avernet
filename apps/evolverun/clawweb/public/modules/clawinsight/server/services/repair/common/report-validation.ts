@@ -1,6 +1,7 @@
 import { BotEngineOperations } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { ExecutionTask, RecoveryPlan, RecoveryOwnerHandoffContent } from "./execution-contracts.js";
 import { RuntimeTaskError as SessionRecoveryError } from "./runtime-error.js";
+import { outputLimitOperation } from "./agent-tools/teclaw-model.js";
 import { validateRecoveryAction } from "../common/action-scope.js";
 import { containsSecret, redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
 function invalid(message: string): never {
@@ -150,6 +151,8 @@ export function validatePlanTransport(task: ExecutionTask, plan: RecoveryPlan) {
   if (Array.isArray(plan?.actions))
     for (const action of plan.actions) {
       if (!action || typeof action !== "object") fail(422, "方案操作格式无效");
+      if (action.operationScope?.operation === outputLimitOperation && (task.request.target.engine !== "TE" || !("tc_fault_label" in task.request) || task.simulation))
+        fail(422, "仅 TE 方案支持调整模型输出上限");
       if (task.request.target.engine === "TE" && (action.type === "container_command" || action.command !== undefined))
         fail(422, "TE 不提供 Shell，需使用声明接口或在方案中说明 Owner 配合事项");
       if (task.request.target.engine === "TE" && !action.engineOperation && !action.operationScope)
