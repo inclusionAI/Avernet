@@ -369,6 +369,57 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
             for row in rows
         ]
 
+    def list_runs_with_settled_undestroyed_bindings(
+        self, after_id: int = 0, limit: int = 100,
+    ) -> list[dm.RunRef]:
+        """RUNNING runs still holding a settled attempt that was never destroyed.
+
+        A per-attempt persona is spent the moment its attempt records an
+        outcome: the next attempt mints its own persona (D-J), and a resumed
+        slice reads the settled outcome instead of the bot. Only the run's
+        terminal pass used to destroy those personas, so one whose in-process
+        teardown lost (a failed delete, a pod restart between the result
+        write and the ``finally``) stayed alive — with its device and quota —
+        until the whole run ended, which on PRE is tens of minutes.
+
+        This query names exactly those runs so the maintenance sweep can
+        destroy the spent personas in place, and it returns nothing in the
+        steady state: an in-flight attempt's row has no ``result_status``
+        yet, and a parked one is excluded by its own ledger spelling (its
+        persona must survive the wait). Env-bound and keyset-paged on the run
+        row's id exactly like the terminal query above, so a run whose
+        destroy keeps failing cannot starve the runs behind it.
+        """
+        run = om_run.AcAgentSwarmRunModel
+        attempt = om.AcAgentSwarmAgentAttemptModel
+        env = get_current_env()
+        settled = (
+            select(attempt.id).where(
+                attempt.env == run.env,
+                attempt.tenant == run.tenant,
+                attempt.run_id == run.run_id,
+                attempt.is_deleted.is_(False),
+                attempt.binding_state != BINDING_STATE_DESTROYED,
+                attempt.result_status.is_not(None),
+                attempt.result_status != dm.PARKED_ATTEMPT_RESULT_STATUS,
+            ).exists()
+        )
+        with self._db.orm_session() as session:
+            rows = session.execute(
+                select(run.id, run.run_id, run.tenant).where(
+                    run.env == env,
+                    run.status == dm.RunStatus.RUNNING.value,
+                    run.is_deleted.is_(False),
+                    run.id > after_id,
+                    settled,
+                ).order_by(run.id).limit(limit)
+            ).all()
+        return [
+            dm.RunRef(id=int(row.id), run_id=dm.RunId(row.run_id),
+                      tenant=dm.TenantId(row.tenant))
+            for row in rows
+        ]
+
     def record_attempt_result(self, run_id: dm.RunId, tenant: dm.TenantId,
                               agent_id: dm.AgentId, claim_epoch: int,
                               slice_retry_index: int, result_status: str,

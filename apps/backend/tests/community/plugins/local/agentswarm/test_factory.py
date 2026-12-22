@@ -700,3 +700,122 @@ class TestLegacyBeltScope:
             _mk_run("run-sweep"), [])
 
         assert bot_id_for("run-sweep", "agent-1", 3) in platform.deleted
+
+
+def _settle(db, run_id, agent_id, epoch, attempt, status,
+            message=None) -> int:
+    return AgentAttemptRepository(db).record_attempt_result(
+        dm.RunId(run_id), TenantId("tenant-a"), dm.AgentId(agent_id),
+        epoch, attempt, status, message,
+    )
+
+
+class TestDestroySettledRunBots:
+    """The reaper's in-run leg: a live run loses only its spent personas.
+
+    A persona is per attempt (D-J), so an attempt that recorded an outcome
+    has already spent its bot: destroying it here is what keeps a failed
+    teardown (or a pod gone between the result write and the ``finally``)
+    from holding the bot, its device and its quota until the run ends.
+    """
+
+    def _factory(self, db, platform):
+        return DefaultSubagentFactory(
+            llm=None, platform=platform,
+            attempt_repo=AgentAttemptRepository(db),
+        )
+
+    def _rows(self, db):
+        return AgentAttemptRepository(db).list_agent_bindings(
+            dm.RunId("run-live"), TenantId("tenant-a"))
+
+    def test_settled_persona_destroyed_in_run_while_live_and_parked_survive(self):
+        db = _sqlite_db()
+        epoch = _seed_run_and_claim(db, "run-live")
+        assert _journal(db, "run-live", "agent-spent", epoch, 1,
+                        dm.AgentKind.BOT.value, "ac_spent", "worker")
+        assert _settle(db, "run-live", "agent-spent", epoch, 1,
+                       "COMPLETED") == 1
+        # Same run, same slice: one agent still working, one parked at the
+        # human gate. Neither persona may be touched.
+        assert _journal(db, "run-live", "agent-live", epoch, 1,
+                        dm.AgentKind.BOT.value, "ac_live", "worker")
+        assert _journal(db, "run-live", "agent-parked", epoch, 1,
+                        dm.AgentKind.BOT.value, "ac_parked", "worker")
+        assert _settle(db, "run-live", "agent-parked", epoch, 1,
+                       dm.PARKED_ATTEMPT_RESULT_STATUS) == 1
+        platform = _DeletionPlatform()
+
+        destroyed = self._factory(db, platform).destroy_settled_run_bots(
+            _mk_run("run-live"))
+
+        assert destroyed == ["ac_spent"]
+        assert platform.deleted == ["ac_spent"]
+        rows = {r["executor_id"]: r for r in self._rows(db)}
+        assert rows["ac_spent"]["binding_state"] == "DESTROYED"
+        assert rows["ac_live"]["binding_state"] == "SPAWNED"
+        assert rows["ac_parked"]["binding_state"] == "SPAWNED"
+
+    def test_settled_llm_row_settles_without_platform_calls(self):
+        db = _sqlite_db()
+        epoch = _seed_run_and_claim(db, "run-live")
+        assert _journal(db, "run-live", "agent-llm", epoch, 1,
+                        dm.AgentKind.LLM.value, "123456789abcdef01", "clerk")
+        assert _settle(db, "run-live", "agent-llm", epoch, 1, "COMPLETED") == 1
+        platform = _DeletionPlatform()
+
+        destroyed = self._factory(db, platform).destroy_settled_run_bots(
+            _mk_run("run-live"))
+
+        assert destroyed == []
+        assert platform.deleted == []
+        (row,) = self._rows(db)
+        assert row["binding_state"] == "DESTROYED"
+
+    def test_settled_blank_intent_destroys_its_derived_persona(self):
+        # setup() landed a bot but died before journaling the binding, and
+        # the attempt still recorded its outcome: the row is blank, its
+        # persona is real and addressable by the derivation.
+        db = _sqlite_db()
+        epoch = _seed_run_and_claim(db, "run-live")
+        _journal_intent(db, "run-live", "agent-intent", epoch, 1)
+        assert _settle(db, "run-live", "agent-intent", epoch, 1,
+                       "FAILED", "setup timeout") == 1
+        platform = _DeletionPlatform()
+        derived = _derived_intent_id("run-live", "agent-intent", 1)
+
+        destroyed = self._factory(db, platform).destroy_settled_run_bots(
+            _mk_run("run-live"))
+
+        assert destroyed == [derived]
+        assert platform.deleted == [derived]
+        (row,) = self._rows(db)
+        assert row["binding_state"] == "DESTROYED"
+
+    def test_failed_destroy_leaves_the_row_for_the_next_sweep(self):
+        db = _sqlite_db()
+        epoch = _seed_run_and_claim(db, "run-live")
+        assert _journal(db, "run-live", "agent-boom", epoch, 1,
+                        dm.AgentKind.BOT.value, "ac_boom", "worker")
+        assert _settle(db, "run-live", "agent-boom", epoch, 1, "FAILED") == 1
+        platform = _DeletionPlatform(
+            outcomes={"ac_boom": RuntimeError("platform hiccup")})
+
+        destroyed = self._factory(db, platform).destroy_settled_run_bots(
+            _mk_run("run-live"))
+
+        # Nothing was marked: the row stays actionable, so the reaper
+        # retries next cycle instead of forgetting a live persona.
+        assert destroyed == []
+        (row,) = self._rows(db)
+        assert row["binding_state"] == "SPAWNED"
+
+    def test_without_platform_or_ledger_it_is_a_noop(self):
+        db = _sqlite_db()
+        _seed_run_and_claim(db, "run-live")
+        run = _mk_run("run-live")
+
+        assert DefaultSubagentFactory(llm=None).destroy_settled_run_bots(run) == []
+        assert DefaultSubagentFactory(
+            llm=None, platform=_DeletionPlatform(),
+        ).destroy_settled_run_bots(run) == []
