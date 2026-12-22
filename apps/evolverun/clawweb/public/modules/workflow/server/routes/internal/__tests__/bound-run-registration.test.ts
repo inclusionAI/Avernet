@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { Server } from 'node:http';
 import Database from 'better-sqlite3';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase, runMigrations, type IDatabase } from '@avernet/clawweb-shared/server/db';
 import { workflowBindingMigrations } from '@avernet/clawweb-shared/server/schema-workflow-binding';
@@ -65,8 +66,13 @@ beforeEach(async () => {
   };
   const resolveHost = async () => host;
   const app = express(); app.use(express.json());
-  app.use('/workflow-launch', requireSignature, createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), resolveHost));
-  app.use('/runs', createInternalRunsRouter(new FlowRunRepository(db), undefined, undefined, {}, undefined,
+  // Mirror the production shared quota before signature/launch authorization.
+  const engineRateLimit = rateLimit({
+    windowMs: 60_000, limit: 20, skipSuccessfulRequests: true,
+    requestWasSuccessful: (_req, res) => res.statusCode !== 401 && res.statusCode !== 403,
+  });
+  app.use('/workflow-launch', engineRateLimit, requireSignature, createInternalWorkflowLaunchRouter(new WorkflowLaunchService(db), resolveHost));
+  app.use('/runs', engineRateLimit, createInternalRunsRouter(new FlowRunRepository(db), undefined, undefined, {}, undefined,
     undefined, undefined, undefined, undefined, { resolveHost, requireSignature }));
   app.use('/ungated-runs', createInternalRunsRouter(new FlowRunRepository(db)));
   server = await new Promise<Server>(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
@@ -190,6 +196,19 @@ it('requires the new signed gate, not the old admission path or a missing envelo
   expect((await post('/runs', request)).status).toBe(503);
   expect(await rows()).toEqual([]);
   expect((await post('/runs', { flow_id: 'legacy', workflow_id: 'wf', status: 'running', state_json: '{}' })).status).toBe(201);
+});
+
+it('shares a failed authorization quota between resolve and run registration', async () => {
+  const request = body(await resolve());
+  for (let index = 0; index < 20; index++) {
+    const response = index % 2 === 0
+      ? await post('/workflow-launch/resolve', input, false)
+      : await post('/runs', request, false);
+    expect(response.status).toBe(401);
+  }
+  expect((await post('/workflow-launch/resolve', input, false)).status).toBe(429);
+  expect((await post('/runs', request)).status).toBe(429);
+  expect(await rows()).toEqual([]);
 });
 
 it.each(['revision', 'grant', 'generation', 'commit', 'process stopped'] as const)('rejects stale candidate after %s changes', async change => {
