@@ -31,6 +31,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.state_sync_router i
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_capability_router import (
     router as public_template_capability_router,
 )
+from agentclaw.community.adapters.http.openapi_v1.task.todos.user_action_event_router import (
+    router as public_user_action_event_router,
+)
 from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router import (
     router as public_template_router,
 )
@@ -47,6 +50,13 @@ from agentclaw.community.api.task.todo_product_creation_service import (
     TodoProductCreationServiceProtocol,
 )
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todos import (
+    TodoRepositoryProtocol,
+)
+from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
+from agentclaw.community.core.spaces.models import SpaceRecord, SpaceType
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.todos.models import TodoPage, TodoRecord, TodoStatus
 from agentclaw.community.core.task.todos.product_creation_models import (
     EnsureProductColletResult,
@@ -74,6 +84,7 @@ _PUBLIC_ROUTERS = (
     public_auto_import_agent_router,
     public_todo_router,
     public_todo_state_sync_router,
+    public_user_action_event_router,
 )
 _EXECUTION_CREDENTIAL_READS = {
     (
@@ -108,7 +119,9 @@ class _Resolver:
 
 @pytest.fixture(autouse=True)
 def _principal_verifier():
-    init_principal_verifier_config(_Resolver(), "todo_internal_signing_key", strict=False)
+    init_principal_verifier_config(
+        _Resolver(), "todo_internal_signing_key", strict=False
+    )
     yield
     reset_principal_verifier_config_cache()
 
@@ -277,6 +290,60 @@ def test_internal_todo_routes_are_registered_before_generic_task_id_read():
     assert route_positions[exact_key] < route_positions[generic_key]
 
 
+class _BotRepository:
+    def __init__(self, bots: list[dict[str, Any]] | None = None) -> None:
+        self.bots = bots or []
+
+    def list_live_by_bot_id(self, bot_id: str) -> list[dict[str, Any]]:
+        return [bot for bot in self.bots if bot.get("bot_id") == bot_id]
+
+
+class _TodoRepository:
+    def __init__(self, todo: TodoRecord) -> None:
+        self.todo = todo
+
+    def get_todo(self, *, todo_id: str) -> TodoRecord:
+        assert todo_id == self.todo.todo_id
+        return self.todo
+
+
+class _SpaceAccess:
+    def __init__(
+        self,
+        *,
+        owner_id: str = _AGENT_USER,
+        member_ids: set[str] | None = None,
+    ) -> None:
+        self.space = SpaceRecord(
+            id=107,
+            space_code="team-107",
+            space_type=SpaceType.TEAM,
+            name="测试空间",
+            personal_owner_id=None,
+            sc_team_id=None,
+            env="test",
+            created_by=owner_id,
+            updated_by=owner_id,
+            gmt_created=_NOW,
+            gmt_modified=_NOW,
+        )
+        self.members: list[tuple[int, str]] = []
+        self.member_ids = {owner_id} if member_ids is None else set(member_ids)
+
+    def require_space(self, *, space_id: int, env: str | None = None) -> SpaceRecord:
+        assert space_id == self.space.id
+        return self.space
+
+    def require_space_member(
+        self, *, space_id: int, user_id: str, env: str | None = None
+    ) -> tuple[SpaceRecord, object]:
+        assert space_id == self.space.id
+        self.members.append((space_id, user_id))
+        if user_id not in self.member_ids:
+            raise SpaceAccessDeniedError("space membership required")
+        return self.space, object()
+
+
 class _TodoReadService:
     def __init__(self, *, todo: TodoRecord) -> None:
         self.todo = todo
@@ -317,14 +384,161 @@ def _agent_todo_read_app(
     *,
     todo_service: _TodoReadService,
     stage_service: _TodoStageReadService,
+    bot_repository: _BotRepository | None = None,
+    space_access: _SpaceAccess | None = None,
+    todo_repository: _TodoRepository | None = None,
 ) -> FastAPI:
     app = FastAPI()
     app.include_router(router, prefix=_INTERNAL_PREFIX)
     injector = Injector()
     injector.binder.bind(TodoServiceProtocol, to=todo_service)
     injector.binder.bind(TodoStageServiceProtocol, to=stage_service)
+    injector.binder.bind(BotRepository, to=bot_repository or _BotRepository())
+    injector.binder.bind(SpaceAccessServiceProtocol, to=space_access or _SpaceAccess())
+    injector.binder.bind(
+        TodoRepositoryProtocol, to=todo_repository or _TodoRepository(todo)
+    )
     attach_injector(app, injector)
     return app
+
+
+def _bot_viewer() -> dict[str, Any]:
+    return {
+        "bot_id": _todo().bot_id,
+        "owner_id": _AGENT_USER,
+        "space_id": 107,
+        "bot_name": "Coding Bot",
+    }
+
+
+def test_internal_todo_list_read_accepts_bot_viewer_without_cookie_or_jwt():
+    todo = _agent_todo()
+    todo_service = _TodoReadService(todo=todo)
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=todo,
+        todo_service=todo_service,
+        stage_service=stage_service,
+        bot_repository=_BotRepository([_bot_viewer()]),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={
+                "space_id": 107,
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert todo_service.calls["list_todos"][0]["actor_id"] == _AGENT_USER
+
+
+def test_internal_todo_detail_read_accepts_bot_viewer_without_cookie_or_jwt():
+    todo = _agent_todo()
+    todo_service = _TodoReadService(todo=todo)
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=todo,
+        todo_service=todo_service,
+        stage_service=stage_service,
+        bot_repository=_BotRepository([_bot_viewer()]),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1",
+            params={
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert todo_service.calls["get_todo"][0]["actor_id"] == _AGENT_USER
+    assert stage_service.calls[0]["actor_id"] == _AGENT_USER
+
+
+def test_internal_todo_bot_viewer_requires_bot_id():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={"space_id": 107, "viewer_author_type": "BOT"},
+        )
+
+    assert response.status_code == 422, response.text
+    assert todo_service.calls["list_todos"] == []
+
+
+def test_internal_todo_bot_viewer_allows_bot_outside_space_when_owner_is_member():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+        bot_repository=_BotRepository(
+            [
+                {
+                    **_bot_viewer(),
+                    "space_id": 999,
+                }
+            ]
+        ),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={
+                "space_id": 107,
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+            },
+        )
+
+    assert response.status_code == 200, response.text
+    assert todo_service.calls["list_todos"][0]["actor_id"] == _AGENT_USER
+
+
+def test_internal_todo_bot_viewer_rejects_when_owner_is_not_space_member():
+    todo_service = _TodoReadService(todo=_agent_todo())
+    stage_service = _TodoStageReadService()
+    bot = {
+        **_bot_viewer(),
+        "owner_id": "not-a-space-member",
+        "space_id": 999,
+    }
+    app = _agent_todo_read_app(
+        todo=_agent_todo(),
+        todo_service=todo_service,
+        stage_service=stage_service,
+        bot_repository=_BotRepository([bot]),
+        space_access=_SpaceAccess(member_ids={_AGENT_USER}),
+    )
+
+    with TestClient(app) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos",
+            params={
+                "space_id": 107,
+                "viewer_author_type": "BOT",
+                "viewer_author_id": _todo().bot_id,
+            },
+        )
+
+    assert response.status_code == 403, response.text
+    assert todo_service.calls["list_todos"] == []
 
 
 def test_internal_todo_list_read_uses_agent_principal_without_browser_login():

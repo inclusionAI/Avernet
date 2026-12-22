@@ -54,6 +54,7 @@ jest.mock('@/services/todos/todoService', () => ({
   loadTodoMentionBots: jest.fn(),
   downloadTodoArtifactContent: jest.fn(),
   startTodoRun: jest.fn(),
+  reportTodoUserActionInBackground: jest.fn(),
   loadTodoProgress: jest.fn(),
 }));
 

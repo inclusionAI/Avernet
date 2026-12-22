@@ -39,6 +39,17 @@ class TodoArtifactQueryServiceProtocol(Protocol):
         ...
 
     @abstractmethod
+    async def get_source(
+        self,
+        *,
+        todo_id: str,
+        actor_id: str,
+        env: str | None = None,
+    ) -> TodoSourceSnapshot:
+        """Read source metadata after applying the actor's Todo visibility."""
+        ...
+
+    @abstractmethod
     async def get_source_for_execution(
         self,
         *,

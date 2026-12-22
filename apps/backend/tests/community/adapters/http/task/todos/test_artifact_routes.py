@@ -27,6 +27,10 @@ from agentclaw.community.core.task.todos.artifact_models import (
     TodoArtifactRecord,
 )
 from agentclaw.community.core.task.todos.source_models import TodoSourceSnapshot
+from agentclaw.community.core.repository.protocols.bot import BotRepository
+from agentclaw.community.core.repository.protocols.task.todos import TodoRepositoryProtocol
+from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
+from agentclaw.community.core.task.todos.models import TodoRecord, TodoStatus
 from agentclaw.community.plugin_api.auth import AuthPlugin
 
 NOW = datetime(2026, 11, 12, tzinfo=timezone.utc)
@@ -118,13 +122,27 @@ class _QueryService:
             payload=b"file bytes",
         )
 
+    async def get_source(self, **kwargs):
+        self.calls.append(("source", kwargs))
+        return TodoSourceSnapshot(source_type="manual")
+
     async def list_artifacts(self, **kwargs):
         self.calls.append(("list", kwargs))
-        return ()
+        return (_record(TodoArtifactKind.TEXT, {"kind": "text", "text": "done"}),)
 
     async def read_file(self, **kwargs):
         self.calls.append(("read", kwargs))
-        raise AssertionError("browser read is not expected")
+        return TodoArtifactDownload(
+            record=_record(
+                TodoArtifactKind.FILE,
+                {
+                    "kind": "file",
+                    "file_name": "结果 文件.txt",
+                    "file_type": "text/plain",
+                },
+            ),
+            payload=b"file bytes",
+        )
 
 
 class _RejectingAuth:
@@ -136,12 +154,74 @@ class _RejectingAuth:
         raise AssertionError("Agent artifact reads must not resolve browser login")
 
 
-def _agent_read_app(service: _QueryService, auth: _RejectingAuth) -> FastAPI:
+class _ArtifactBotRepository:
+    def __init__(self, bots: list[dict[str, object]] | None = None) -> None:
+        self.bots = bots or []
+
+    def list_live_by_bot_id(self, bot_id: str) -> list[dict[str, object]]:
+        return [bot for bot in self.bots if bot.get("bot_id") == bot_id]
+
+
+class _ArtifactTodoRepository:
+    def __init__(self, todo: TodoRecord | None = None) -> None:
+        self.todo = todo or TodoRecord(
+            todo_id="todo_1",
+            space_id=7,
+            title="Todo",
+            description="Todo",
+            bot_id="bot_1",
+            bot_name="Bot",
+            status=TodoStatus.IN_PROGRESS,
+            collab_context_id=None,
+            created_by="owner_1",
+            created_at=NOW,
+            updated_at=NOW,
+        )
+
+    def get_todo(self, *, todo_id: str) -> TodoRecord:
+        assert todo_id == self.todo.todo_id
+        return self.todo
+
+
+class _ArtifactSpaceAccess:
+    def __init__(self, *, members: set[str] | None = None) -> None:
+        self.members = {"owner_1"} if members is None else members
+
+    def require_space(self, *, space_id: int, env: str | None = None) -> object:
+        assert space_id == 7
+        return object()
+
+    def require_space_member(
+        self, *, space_id: int, user_id: str, env: str | None = None
+    ) -> tuple[object, object]:
+        assert space_id == 7
+        if user_id not in self.members:
+            from agentclaw.community.core.spaces.errors import SpaceAccessDeniedError
+
+            raise SpaceAccessDeniedError("space membership required")
+        return object(), object()
+
+
+def _agent_read_app(
+    service: _QueryService,
+    auth: _RejectingAuth,
+    *,
+    bot_repository: _ArtifactBotRepository | None = None,
+    todo_repository: _ArtifactTodoRepository | None = None,
+    space_access: _ArtifactSpaceAccess | None = None,
+) -> FastAPI:
     app = FastAPI()
     app.include_router(router)
     injector = Injector()
     injector.binder.bind(TodoArtifactQueryServiceProtocol, to=service)
     injector.binder.bind(AuthPlugin, to=auth)
+    injector.binder.bind(BotRepository, to=bot_repository or _ArtifactBotRepository())
+    injector.binder.bind(
+        TodoRepositoryProtocol, to=todo_repository or _ArtifactTodoRepository()
+    )
+    injector.binder.bind(
+        SpaceAccessServiceProtocol, to=space_access or _ArtifactSpaceAccess()
+    )
     attach_injector(app, injector)
     return app
 
@@ -173,6 +253,135 @@ def test_agent_lists_artifacts_without_browser_login():
             },
         )
     ]
+    assert auth.calls == 0
+
+
+def test_bot_viewer_lists_artifacts_without_cookie_or_execution_token():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(
+        _agent_read_app(
+            service,
+            auth,
+            bot_repository=_ArtifactBotRepository(
+                [{"bot_id": "bot_viewer", "owner_id": "owner_1", "space_id": 999}]
+            ),
+        )
+    ) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts",
+            params={
+                "viewer_author_type": "BOT",
+                "viewer_author_id": "bot_viewer",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["data"][0]["artifact_id"] == "todoartifact_1"
+    assert service.calls == [
+        (
+            "list",
+            {"todo_id": "todo_1", "actor_id": "owner_1", "include_history": False},
+        )
+    ]
+    assert auth.calls == 0
+
+
+def test_bot_viewer_reads_source_without_cookie_or_execution_token():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(
+        _agent_read_app(
+            service,
+            auth,
+            bot_repository=_ArtifactBotRepository(
+                [{"bot_id": "bot_viewer", "owner_id": "owner_1", "space_id": 999}]
+            ),
+        )
+    ) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/source",
+            params={
+                "viewer_author_type": "BOT",
+                "viewer_author_id": "bot_viewer",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["data"] == {
+        "source_type": "manual",
+        "source_import_mode": None,
+        "source_metadata": {},
+        "source_url": None,
+    }
+    assert service.calls == [
+        ("source", {"todo_id": "todo_1", "actor_id": "owner_1"})
+    ]
+    assert auth.calls == 0
+
+
+def test_bot_viewer_reads_artifact_content_without_cookie_or_execution_token():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(
+        _agent_read_app(
+            service,
+            auth,
+            bot_repository=_ArtifactBotRepository(
+                [{"bot_id": "bot_viewer", "owner_id": "owner_1", "space_id": 999}]
+            ),
+        )
+    ) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts/todoartifact_1/content",
+            params={
+                "viewer_author_type": "BOT",
+                "viewer_author_id": "bot_viewer",
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.content == b"file bytes"
+    assert service.calls == [
+        (
+            "read",
+            {
+                "todo_id": "todo_1",
+                "artifact_id": "todoartifact_1",
+                "actor_id": "owner_1",
+            },
+        )
+    ]
+    assert auth.calls == 0
+
+
+def test_bot_viewer_requires_owner_membership_in_todo_space():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(
+        _agent_read_app(
+            service,
+            auth,
+            bot_repository=_ArtifactBotRepository(
+                [{"bot_id": "bot_viewer", "owner_id": "not-a-member"}]
+            ),
+            space_access=_ArtifactSpaceAccess(members={"owner_1"}),
+        )
+    ) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/artifacts",
+            params={
+                "viewer_author_type": "BOT",
+                "viewer_author_id": "bot_viewer",
+            },
+        )
+
+    assert response.status_code == 403
+    assert service.calls == []
     assert auth.calls == 0
 
 
@@ -223,6 +432,20 @@ def test_agent_source_read_requires_complete_execution_credential(params, header
             "/api/v1/collaboration/tasks/todos/todo_1/source",
             params=params,
             headers=headers,
+        )
+
+    assert response.status_code == 422
+    assert service.calls == []
+    assert auth.calls == 0
+
+
+def test_agent_source_read_requires_an_access_mode():
+    service = _QueryService()
+    auth = _RejectingAuth()
+
+    with TestClient(_agent_read_app(service, auth)) as client:
+        response = client.get(
+            "/api/v1/collaboration/tasks/todos/todo_1/source",
         )
 
     assert response.status_code == 422
