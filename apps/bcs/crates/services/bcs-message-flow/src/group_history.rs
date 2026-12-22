@@ -5,7 +5,7 @@ use futures::stream::FuturesOrdered;
 use futures::StreamExt;
 
 use bcs_service_api::{
-    ActorKind, BotDeliveryPort, BotRegistryCoreService,
+    ActorKind, BotDeliveryPort, BotDeliveryTarget, BotRegistryCoreService,
     CallerContext, Group, GroupHistoryBotRequestPort, GroupHistoryCommand, GroupHistoryResult, GroupMessage,
     GroupMessageHistoryService, GroupCoreService, GroupUseCaseError, HumanActor,
     Participant, ServiceError,
@@ -468,33 +468,22 @@ impl BcsGroupMessageHistory {
             return Err("bot_target_unavailable".to_string());
         }
 
+        let params = history_request_params(group, limit, before);
+        let started = tokio::time::Instant::now();
         let payload = self
             .bot_request
             .send_history_request(
-                target,
+                target.clone(),
                 "chat.history",
-                history_request_params(group, limit, before),
+                params.clone(),
                 HISTORY_TIMEOUT_MS,
             )
             .await
             .map_err(|error| format!("request_failed: {error}"))?;
 
-        let raw_messages = payload
-            .get("messages")
-            .and_then(|messages| messages.as_array())
-            .ok_or_else(|| "invalid_payload_missing_messages".to_string())?;
-        if raw_messages.is_empty() {
-            return Err("empty_messages".to_string());
-        }
-
-        Ok(convert_bot_history_messages(
-            group,
-            &[],
-            source_bot,
-            raw_messages,
-            requested_view_bot,
-            viewer_human_uuid,
-        ))
+        self.visible_history_page(&target, params, payload, started, |rows| {
+            convert_bot_history_messages(group, &[], source_bot, rows, requested_view_bot, viewer_human_uuid)
+        }).await?.ok_or_else(|| "empty_messages".to_string())
     }
 
     async fn fetch_session_history_from_bot(
@@ -530,9 +519,10 @@ impl BcsGroupMessageHistory {
         );
 
         for params in params_list {
+            let started = tokio::time::Instant::now();
             let payload = match self
                 .bot_request
-                .send_history_request(target.clone(), "chat.history", params, HISTORY_TIMEOUT_MS)
+                .send_history_request(target.clone(), "chat.history", params.clone(), HISTORY_TIMEOUT_MS)
                 .await
             {
                 Ok(payload) => payload,
@@ -548,25 +538,74 @@ impl BcsGroupMessageHistory {
                 }
             };
 
-            let raw_messages = payload
-                .get("messages")
-                .and_then(|messages| messages.as_array())
-                .ok_or_else(|| "invalid_payload_missing_messages".to_string())?;
-            if raw_messages.is_empty() {
-                continue;
+            if let Some(messages) = self.visible_history_page(&target, params, payload, started, |rows| {
+                convert_bot_history_messages(group, session_participants, source_bot, rows,
+                    requested_view_bot, viewer_human_uuid)
+            }).await? {
+                return Ok(messages);
             }
-
-            return Ok(convert_bot_history_messages(
-                group,
-                session_participants,
-                source_bot,
-                raw_messages,
-                requested_view_bot,
-                viewer_human_uuid,
-            ));
         }
 
         Err("empty_messages".to_string())
+    }
+
+    // A private notice can consume the entire Provider window. Keep its timestamp
+    // internal and look for a public cursor on the same source and wire session.
+    // None means the original wire session was empty, so v3 fallback still applies.
+    async fn visible_history_page(
+        &self,
+        target: &BotDeliveryTarget,
+        mut params: Value,
+        mut payload: Value,
+        started: tokio::time::Instant,
+        project: impl Fn(&[Value]) -> (Vec<GroupMessage>, bool),
+    ) -> Result<Option<Vec<GroupMessage>>, String> {
+        const MAX_REFILLS: usize = 2;
+        let limit = params["limit"].as_u64().filter(|n| (1..=BOT_HISTORY_LIMIT_CAP).contains(n))
+            .ok_or_else(|| "invalid_history_request_limit".to_string())?;
+        let mut size = limit;
+        let deadline = started + std::time::Duration::from_millis(HISTORY_TIMEOUT_MS);
+        let mut previous_boundary = None;
+        for refill in 0..=MAX_REFILLS {
+            let raw = payload["messages"].as_array().ok_or_else(|| "invalid_payload_missing_messages".to_string())?;
+            if raw.is_empty() {
+                return Ok((refill > 0).then(Vec::new));
+            }
+            let before = params["before"].as_u64();
+            let (mut messages, hidden) = project(raw);
+            messages.retain(|m| before.is_none_or(|at| m.timestamp < at));
+            if !messages.is_empty() {
+                if refill > 0 && messages.len() > limit as usize {
+                    // The expanded window can be ascending or descending. Select
+                    // the nearest public rows, then restore the Provider's order.
+                    let mut ordered: Vec<_> = messages.into_iter().enumerate().collect();
+                    ordered.sort_by_key(|(_, m)| std::cmp::Reverse(m.timestamp));
+                    ordered.truncate(limit as usize);
+                    ordered.sort_unstable_by_key(|(index, _)| *index);
+                    messages = ordered.into_iter().map(|(_, m)| m).collect();
+                }
+                return Ok(Some(messages));
+            }
+            if !hidden || refill == MAX_REFILLS || payload["has_more"] == false { break; }
+            let Some(oldest) = raw.iter().filter_map(|row| row["timestamp"].as_u64()).min() else { break; };
+            if before.is_some_and(|at| oldest >= at) { break; }
+            // Overlap the boundary once to retain public rows sharing its
+            // timestamp. A repeated boundary must advance strictly on retry.
+            let overlap = size < BOT_HISTORY_LIMIT_CAP && previous_boundary != Some(oldest);
+            let next = oldest.saturating_add(u64::from(overlap));
+            if next == 0 { break; }
+            previous_boundary = Some(oldest);
+            params["before"] = next.into();
+            size = (size * 2).clamp(32, BOT_HISTORY_LIMIT_CAP);
+            params["limit"] = size.into();
+            let remaining = HISTORY_TIMEOUT_MS.saturating_sub(started.elapsed().as_millis() as u64);
+            if remaining == 0 { break; }
+            let request = self.bot_request.send_history_request(target.clone(), "chat.history", params.clone(), remaining);
+            payload = tokio::time::timeout_at(deadline, request).await
+                .map_err(|_| "history_refill_timeout".to_string())?
+                .map_err(|error| format!("request_failed: {error}"))?;
+        }
+        Ok(Some(Vec::new()))
     }
 }
 

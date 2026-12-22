@@ -50,6 +50,8 @@
 - [事件目录](../../../apps/bcs/api-contracts/events/v1/catalog.yaml) 新增 `state_machine.run.failed` 与 `state_machine.run.aborted`。沿用 Run 的 subject、scope、stream 和系统 actor，以 Run 与终态构造稳定 producer key。公开 data 限定终态、时间、原因类别和必要的安全节点定位，系统关闭只标明关闭来源。不公开工作流自由文本。同步更新 [envelope schema](../../../apps/bcs/api-contracts/events/v1/event-envelope.schema.json)、fixtures 和[订阅说明](../../../apps/bcs/docs/event-webhook-integration-guide.md)。
 - 两种输出均由白名单字段构造，禁止输入、节点产物、原始错误、人工取消理由和玩家词。私有正文不产生公开消息事件，不进入人类历史、旁观 Bot 上下文、投递预览、工作台或失败广播。覆盖内存与 SQL 的历史读取及按 ID 查询，不能只靠 `Directed` 过滤。
 - 受管队列首次准入、前序投递取消后重新绑定均跳过私有结果。WebSocket 与 HTTP 的消息正文只有固定首行和一行 JSON。旧队列已有错误绑定时，重建正文跳过历史和附件，首次发送时在同一事务中将它们释放或转给下一条普通 Send。
+- 旧会话和群历史若整页因私有通知被过滤，沿用同一 Bot 和会话参数向前补查，最多两次，每次不超过 1000 条，共用原请求的超时预算。仅可见消息产生公开游标。若连续私有页超过补查上限、同一毫秒的消息超过窗口容量或 Provider 忽略游标，仍可能无法读全。
+- 处理超时节点时，群读取报错会保留运行和节点，供下次扫描重试。只有确认群已不存在才按群关闭处理。
 
 ## 4. Send 接管与崩溃恢复
 

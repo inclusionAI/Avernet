@@ -541,7 +541,9 @@ impl CollaborationRuntime {
         if run.status != StateMachineRunStatus::Running {
             return Ok(false);
         }
-        let Some(group) = self.groups.get(&run.group_id).await else {
+        // A storage error must leave this timeout eligible for a later scan.
+        // Only a confirmed missing group can suppress the creator's notice.
+        let Some(group) = self.groups.try_get(&run.group_id).await? else {
             self.abort_run(CancelStateMachineRunCommand {
                 run_id: run.run_id.clone(),
                 reason: Some("group_not_found".to_string()),

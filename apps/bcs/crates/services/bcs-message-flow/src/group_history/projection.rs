@@ -14,7 +14,7 @@ pub(super) fn convert_bot_history_messages(
     raw_messages: &[Value],
     requested_view_bot: Option<&str>,
     viewer_human_uuid: Option<&str>,
-) -> Vec<GroupMessage> {
+) -> (Vec<GroupMessage>, bool) {
     let participants: Vec<&Participant> = group
         .participants
         .iter()
@@ -43,6 +43,7 @@ pub(super) fn convert_bot_history_messages(
         String,
     )> = Vec::new();
 
+    let mut filtered_notice = false;
     for message in raw_messages {
         let Some(role_str) = message.get("role").and_then(|r| r.as_str()) else {
             continue;
@@ -53,7 +54,9 @@ pub(super) fn convert_bot_history_messages(
             .and_then(|timestamp| timestamp.as_u64())
             .unwrap_or(0);
 
-        for (stripped_content, from_bot_name, from_bot_uuid) in handle_queued_message(&raw_content) {
+        let (parts, hidden) = public_parts(&raw_content);
+        filtered_notice |= hidden;
+        for (stripped_content, from_bot_name, from_bot_uuid) in parts {
             if role_str.eq_ignore_ascii_case("assistant")
                 && is_openclaw_no_reply_history_content(&stripped_content)
             {
@@ -70,7 +73,7 @@ pub(super) fn convert_bot_history_messages(
         }
     }
 
-    expanded_parts
+    let messages = expanded_parts
         .into_iter()
         .map(|(stripped_content, from_bot_name, from_bot_uuid, message, timestamp, role_str)| {
             let is_system = from_bot_name.as_deref() == Some(BCS_SYSTEM_MESSAGE);
@@ -173,7 +176,8 @@ pub(super) fn convert_bot_history_messages(
                 attachments: None,
             }
         })
-        .collect()
+        .collect();
+    (messages, filtered_notice)
 }
 
 fn raw_message_content(message: &Value) -> String {
@@ -400,7 +404,12 @@ fn strip_bcs_context_header(content: &str) -> (String, Option<String>, Option<St
 }
 
 fn handle_queued_message(content: &str) -> Vec<(String, Option<String>, Option<String>)> {
+    public_parts(content).0
+}
+
+fn public_parts(content: &str) -> (Vec<(String, Option<String>, Option<String>)>, bool) {
     let mut parts = split_queued_message(content);
+    let total = parts.len();
     // Old Sessions can still read Provider transcripts. They carry the
     // envelope's sender and text instead of durable message_type/audience.
     // Filter each part independently, including a Send with bound history.
@@ -418,7 +427,8 @@ fn handle_queued_message(content: &str) -> Vec<(String, Option<String>, Option<S
         !(text.starts_with("Dropped ") || text.starts_with("[Queue overflow]")
             || text.lines().any(|line| line.trim() == marker))
     });
-    parts
+    let hidden = parts.len() != total;
+    (parts, hidden)
 }
 
 fn split_queued_message(content: &str) -> Vec<(String, Option<String>, Option<String>)> {

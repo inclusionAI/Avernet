@@ -108,6 +108,38 @@ async fn simultaneous_cancel_late_callback_and_two_recoverers_share_one_event_an
 }
 
 #[tokio::test]
+async fn timeout_scanner_retries_group_read_errors_without_losing_the_creator_notice() {
+    let (mut h, _) = harness(&[]).await;
+    let start = chat(&h, frontend_human_input_yaml().replace("60000", "1")).await;
+    let started = h.runtime.start_state_machine_run(start).await.unwrap().view;
+    let run = &started.run.run_id;
+    let deadline = started.nodes.iter().find_map(|n| n.timeout_deadline_ms).unwrap();
+    tokio::time::sleep(Duration::from_millis(deadline.saturating_sub(bcs_protocol::now_ms()) + 5)).await;
+
+    // Only the group read fails. An empty SQLite schema exercises the real
+    // repository's error path while the Run and session stores remain writable.
+    let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    let groups = Arc::new(GroupStore::with_repo(Arc::new(bcs_group_store::MySqlGroupStore::sqlite(db, "test".into()))));
+    let sink = ResultSink::new(Path::Direct, vec![Outcome::Delivered]);
+    let scanner = test_runtime!(h.definitions.clone(), h.store.clone(), h.store.clone(), h.store.clone(),
+        groups, h.sessions.clone(), h.delivery.clone(), noop_judge()).with_result_publisher(sink.clone());
+    let scan = scanner.process_expired_node_timeouts(10, 0).await;
+    assert_eq!(h.store.get_run(run).await.unwrap().unwrap().status, StateMachineRunStatus::Running);
+    assert!(scan.is_err());
+    assert_eq!(h.store.get_node_run(run, "review").await.unwrap().unwrap().status, StateMachineNodeStatus::Running);
+    assert!(h.store.run_results().unwrap().get_result(run).await.unwrap().is_none());
+    assert!(sink.calls.lock().await.is_empty());
+
+    h.runtime = h.runtime.with_result_publisher(sink.clone());
+    assert_eq!(h.runtime.process_expired_node_timeouts(10, 0).await.unwrap(), 1);
+    assert_eq!(h.runtime.process_expired_node_timeouts(10, 0).await.unwrap(), 0);
+    assert_eq!(h.store.get_run(run).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+    let calls = sink.calls.lock().await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(body(&calls[0].0)["reason"], "human_timeout");
+}
+
+#[tokio::test]
 async fn human_timeout_survives_failure_between_node_and_terminal_writes() {
     let (mut h, runs) = harness(&[]).await;
     let start = chat(&h, frontend_human_input_yaml().replace("60000", "1")).await;
