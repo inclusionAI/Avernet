@@ -1,4 +1,4 @@
-# ADR-0030: Reconnect re-mints the proxypass credential snapshot
+# ADR-0023: Reconnect re-mints the proxypass credential snapshot
 
 ## Status
 
@@ -10,7 +10,7 @@ accepted
 
 ## Applies to
 
-community (apps/baas chat transports)
+community
 
 ## Context
 
