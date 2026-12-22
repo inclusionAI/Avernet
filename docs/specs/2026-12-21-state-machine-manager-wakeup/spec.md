@@ -112,10 +112,10 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 
 [主持人脚本](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/undercover.py) 默认玩家超时 420 秒，节点最多尝试一次。仅等待节点超时无法满足从杀进程开始计算的 60 秒目标。
 
-- [发言和投票图](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/uc_graph.py)在 `runtime.state_machine.extensions` 中指定 `bcs_ws_worker_wait_ms: 15000`。该正整数只影响一次性 Chat 中由创建者交给其他 Bot 的单次尝试任务。旧 BCS 忽略该扩展，未设置时行为不变。
+- [发言和投票图](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/uc_graph.py)在 `runtime.state_machine.extensions` 中指定 `bcs_ws_worker_wait_ms: 15000`。只有具备连接绑定能力的运行时、显式指定该正整数的工作流、有创建者的一次性 Chat 和单次尝试的 WebSocket 节点同时满足时，才启用下述处理。其他请求沿用普通 `deliver`、原回调期限及重试策略。旧 BCS 忽略该扩展。
 - 从节点开始派发计时。15 秒内玩家可以重连，扫描不为离线节点写租约。届满后扫描器领取仍为 `Pending` 的 WebSocket 派发，再查一次连接。已恢复则固定该连接发送原请求，仍离线则在租约保护下记录拒绝，按 `node_failed` 处理。重启后沿用原起点。此路径不缩短已发出请求的执行期限，也不根据断线事件提前失败尚未轮到的玩家。
 - [WS 连接清理](../../../apps/bcs/crates/adapters/ws/bcs-ws/src/bot/handler.rs) 负责上报断开的连接身份，判定是否失败由运行时负责。通过应用服务将该连接实际接受的在途请求交给运行时，避免把同一 Bot 的待派发节点一并判为失败。派发时利用 [连接身份接口](../../../apps/bcs/crates/service-api/bcs-service-api/src/port/delivery.rs) 的 `connection_identity` 和 `deliver_on_connection` 固定连接代次。
-- [派发流程](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_dispatch.rs) 在投递前向[进程内索引](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_disconnect.rs)登记 Bot、连接代次、Run、节点、attempt、请求和领取令牌。未启用上述扩展的节点、创建者自己的任务和可多次尝试的节点沿用原截止时间。已确认没有发送的可重试连接错误可以回到待派发状态。发送结果不明时保留防重屏障。
+- [派发流程](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_dispatch.rs) 在投递前向[进程内索引](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_disconnect.rs)登记 Bot、连接代次、Run、节点、attempt、请求和领取令牌。主持人自己的待派发任务仍等到原截止时间。派发确认后，玩家和主持人的节点都按接单连接处理断线。已确认没有发送的可重试连接错误可以回到待派发状态。发送结果不明时保留防重屏障。
 - 断线时一次取走该连接的记录，释放连接资源，留出 2 秒让原请求回调。断线早于派发确认落盘时等到确认或领取期限，已确认的其他请求可单独继续。最多四个并发处理任务，取得执行许可后再检查原 Leader 任期。进程重启、任期失效、确认超时均沿用原超时恢复机制。已经开始的存储事务仍由 CAS 仲裁。
 - [WS 写队列](../../../apps/bcs/crates/adapters/ws/bcs-ws/src/bot/connection_registry.rs) 接受帧无法证明玩家已处理。在存储内同时检查派发检查点已送出、Run 可推进、节点处于 `waiting_provider`、Bot、请求、令牌和 attempt 一致、尚无产物。节点 Running 或同一 Bot 有新连接都不足以决定原请求结果。
 - 宽限后原尝试仍待结果且旧连接已断开，按该次派发失败处理。瞬断时仍有提前判失败的风险，旧请求的迟到回调须被拒绝。执行原有节点失败 CAS 和 `resume_failed_node`，保留工作流配置的重试策略。并发产物先提交则断线处理失效。未派发、重复断线、旧连接清理均不得影响新尝试。HTTP Provider 继续使用原有回调与超时机制。

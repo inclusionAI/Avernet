@@ -8,6 +8,7 @@ struct Connections {
     current: StdMutex<Option<&'static str>>,
     reconnect_after_probe: AtomicBool,
     accepted: Arc<RecordingDelivery>,
+    direct: AtomicUsize,
     send_error: StdMutex<Option<ServiceError>>,
     pause: AtomicBool,
     enqueued: Notify,
@@ -46,32 +47,48 @@ impl BotDeliveryPort for Connections {
         result
     }
 
-    async fn deliver(&self, _: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
-        panic!("must not redirect to an unpinned connection")
+    async fn deliver(&self, cmd: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
+        self.direct.fetch_add(1, Ordering::SeqCst);
+        if !self.is_available(&cmd.target).await {
+            return Err(ServiceError::BotNotConnected(self.bot.into()));
+        }
+        self.accepted.deliver(cmd).await
     }
 }
 
 async fn setup() -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>) {
+    let (h, io, sink, _) = setup_with_runs().await;
+    (h, io, sink)
+}
+
+async fn setup_with_runs() -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>, Arc<FaultyRuns>) {
     setup_for(test_group(), BOT).await
 }
 
-async fn setup_for(fixture: Group, bot: &'static str) -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>) {
+async fn setup_for(fixture: Group, bot: &'static str)
+    -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>, Arc<FaultyRuns>) {
     let (mut h, runs) = harness(&[]).await;
     let io = Arc::new(Connections {
-        bot, reconnect_after_probe: AtomicBool::new(false),
+        bot, reconnect_after_probe: AtomicBool::new(false), direct: AtomicUsize::new(0),
         current: StdMutex::new(Some("a")), accepted: h.delivery.clone(), pause: AtomicBool::new(false),
         send_error: StdMutex::new(None), enqueued: Notify::new(), release: Notify::new(),
     });
     let group = Arc::new(GroupStore::new());
     group.upsert(fixture).await.unwrap();
     let sink = Arc::new(RecordingResultPublisher::default());
-    h.runtime = test_runtime!(h.definitions.clone(), h.store.clone(), runs, h.store.clone(), group,
-        h.sessions.clone(), io.clone(), noop_judge()).with_result_publisher(sink.clone());
-    (h, io, sink)
+    h.runtime = test_runtime!(h.definitions.clone(), h.store.clone(), runs.clone(), h.store.clone(), group,
+        h.sessions.clone(), io.clone(), noop_judge()).with_websocket_dispatch_pinning()
+        .with_result_publisher(sink.clone());
+    (h, io, sink, runs)
+}
+
+fn opted_in(attempts: i32) -> String {
+    single_node_yaml().replace("max_attempts: 3", &format!("max_attempts: {attempts}"))
+        .replace("graph_mode: acyclic", "graph_mode: acyclic\n    extensions: {bcs_ws_worker_wait_ms: 15000}")
 }
 
 async fn start(h: &Harness, attempts: i32) -> StateMachineRun {
-    let yaml = single_node_yaml().replace("max_attempts: 3", &format!("max_attempts: {attempts}"));
+    let yaml = opted_in(attempts);
     h.runtime.start_state_machine_run(run_result_recovery::chat(h, yaml).await).await.unwrap().view.run
 }
 
@@ -82,6 +99,8 @@ async fn conformance_connection_loss_waits_for_acceptance_and_notifies_once() {
     let (run, _) = tokio::join!(start(&h, 1), async {
         io.enqueued.notified().await;
         *io.current.lock().unwrap() = Some("b");
+        h.runtime.handle_bot_disconnect("other-bot", "a", &|| false).await.unwrap();
+        h.runtime.handle_bot_disconnect(BOT, "old", &|| false).await.unwrap();
         let (a, b, ()) = tokio::join!(
             h.runtime.handle_bot_disconnect(BOT, "a", &|| false),
             h.runtime.handle_bot_disconnect(BOT, "a", &|| false),
@@ -96,6 +115,7 @@ async fn conformance_connection_loss_waits_for_acceptance_and_notifies_once() {
         b.unwrap();
     });
     assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Failed);
+    assert_eq!(io.direct.load(Ordering::SeqCst), 0);
     assert_eq!(h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap().status, Status::Delivered);
     terminal(&h, 0, &run, "late output").await.unwrap();
     recover(&h).await;
@@ -124,23 +144,67 @@ async fn callback_during_grace_wins_and_disconnect_cannot_revive_run() {
 }
 
 #[tokio::test]
-async fn retry_uses_new_generation_and_rejects_old_attempt_callback() {
-    let (h, io, sink) = setup().await;
-    let run = start(&h, 2).await;
-    *io.current.lock().unwrap() = Some("b");
-    h.runtime.handle_bot_disconnect("other-bot", "a", &|| false).await.unwrap();
-    h.runtime.handle_bot_disconnect(BOT, "old", &|| false).await.unwrap();
-    assert_eq!(h.delivery.commands.lock().await.len(), 1);
-    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
-    h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
-    assert_eq!(h.delivery.commands.lock().await.len(), 2);
-    terminal(&h, 0, &run, "old result").await.unwrap();
-    let node = h.store.get_node_run(&run.run_id, "answer").await.unwrap().unwrap();
-    assert_eq!((node.status, node.attempt), (StateMachineNodeStatus::Running, 1));
-    assert!(node.artifact_text.is_none());
-    terminal(&h, 1, &run, "new result").await.unwrap();
-    assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
-    assert!(sink.results.lock().await.is_empty());
+async fn ordinary_or_retryable_nodes_keep_the_original_request_across_reconnect() {
+    for yaml in [single_node_yaml(), single_node_yaml().replace("max_attempts: 3", "max_attempts: 1"), opted_in(2)] {
+        let (h, io, sink) = setup().await;
+        let run = h.runtime.start_state_machine_run(run_result_recovery::chat(&h, yaml).await).await.unwrap().view.run;
+        *io.current.lock().unwrap() = Some("b");
+        h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+        let node = h.store.get_node_run(&run.run_id, "answer").await.unwrap().unwrap();
+        assert_eq!((node.status, node.attempt), (StateMachineNodeStatus::Running, 0));
+        assert_eq!(h.delivery.commands.lock().await.len(), 1);
+        assert_eq!(io.direct.load(Ordering::SeqCst), 1);
+        terminal(&h, 0, &run, "original callback").await.unwrap();
+        assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+        assert!(sink.results.lock().await.is_empty());
+    }
+}
+
+struct LegacyDelivery(Arc<RecordingDelivery>);
+
+#[async_trait]
+impl BotDeliveryPort for LegacyDelivery {
+    async fn is_available(&self, _: &BotDeliveryTarget) -> bool { true }
+
+    async fn deliver(&self, cmd: BotDeliveryCommand) -> ServiceResult<BotDeliveryResult> {
+        self.0.deliver(cmd).await
+    }
+}
+
+#[tokio::test]
+async fn adapters_without_connection_pinning_still_dispatch_even_with_an_opt_in() {
+    for yaml in [single_node_yaml(), opted_in(1)] {
+        let (mut h, runs) = harness(&[]).await;
+        let group = Arc::new(GroupStore::new());
+        group.upsert(test_group()).await.unwrap();
+        h.runtime = test_runtime!(h.definitions.clone(), h.store.clone(), runs, h.store.clone(), group,
+            h.sessions.clone(), Arc::new(LegacyDelivery(h.delivery.clone())), noop_judge())
+            .with_result_publisher(Arc::new(RecordingResultPublisher::default()));
+        let run = h.runtime.start_state_machine_run(run_result_recovery::chat(&h, yaml).await).await.unwrap().view.run;
+        let saved = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
+        assert_eq!(saved.status, Status::Delivered);
+        assert_eq!(h.delivery.commands.lock().await.len(), 1);
+        terminal(&h, 0, &run, "original callback").await.unwrap();
+        assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Completed);
+    }
+}
+
+#[tokio::test]
+async fn opted_in_definition_cannot_pin_service_runs_or_creatorless_chat() {
+    for service in [false, true] {
+        let (h, io, _) = setup().await;
+        let mut cmd = if service {
+            command(opted_in(1), false)
+        } else {
+            run_result_recovery::chat(&h, opted_in(1)).await
+        };
+        cmd.caller_id = service.then(|| BOT.into());
+        let run = h.runtime.start_state_machine_run(cmd).await.unwrap().view.run;
+        assert_eq!(run.session_activation_count.is_some(), service);
+        assert_eq!(io.direct.load(Ordering::SeqCst), 1);
+        h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
+        assert_eq!(h.store.get_run(&run.run_id).await.unwrap().unwrap().status, StateMachineRunStatus::Running);
+    }
 }
 
 #[tokio::test]
@@ -165,20 +229,17 @@ async fn offline_pending_dispatch_waits_without_lease_writes_and_demotion_is_not
     assert!(sink.results.lock().await.is_empty());
 }
 
-async fn offline_worker(attempts: i32, wait: Option<u64>)
+async fn offline_worker(wait: u64)
     -> (Harness, Arc<Connections>, Arc<RecordingResultPublisher>, StateMachineRun) {
     let group = session_collaboration_group(GroupStrategy::ManagerWorker);
-    let (h, io, sink) = setup_for(group.clone(), "worker-bot").await;
+    let (h, io, sink, _) = setup_for(group.clone(), "worker-bot").await;
     *io.current.lock().unwrap() = None;
     let session = h.sessions.create_or_reactivate(CreateOrReactivateCommand {
         group_id: group.id, session_id: None,
         params: NewSessionParams { session_kind: SessionKind::Chat, participants: group.participants, ..Default::default() },
     }).await.unwrap().session;
-    let mut yaml = single_node_yaml().replace("driver-bot", "worker-bot")
-        .replace("max_attempts: 3", &format!("max_attempts: {attempts}"));
-    if let Some(ms) = wait {
-        yaml = yaml.replace("graph_mode: acyclic", &format!("graph_mode: acyclic\n    extensions: {{bcs_ws_worker_wait_ms: {ms}}}"));
-    }
+    let yaml = opted_in(1).replace("driver-bot", "worker-bot")
+        .replace("bcs_ws_worker_wait_ms: 15000", &format!("bcs_ws_worker_wait_ms: {wait}"));
     let mut cmd = command(yaml, false);
     cmd.session_id = Some(session.id);
     cmd.caller_id = Some(BOT.into());
@@ -187,21 +248,20 @@ async fn offline_worker(attempts: i32, wait: Option<u64>)
 }
 
 #[tokio::test]
-async fn offline_worker_preserves_default_and_multi_attempt_deadlines() {
-    for (attempts, wait) in [(1, None), (2, Some(1))] {
-        let (h, _, sink, run) = offline_worker(attempts, wait).await;
-        tokio::time::sleep(Duration::from_millis(10)).await;
-        recover(&h).await;
-        let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
-        assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
-        assert!(sink.results.lock().await.is_empty());
-    }
+async fn ordinary_offline_dispatch_keeps_the_adapters_original_rejection() {
+    let (h, io, _) = setup().await;
+    *io.current.lock().unwrap() = None;
+    let yaml = single_node_yaml().replace("max_attempts: 3", "max_attempts: 1");
+    let cmd = run_result_recovery::chat(&h, yaml).await;
+    assert!(h.runtime.start_state_machine_run(cmd).await.is_err());
+    assert_eq!(io.direct.load(Ordering::SeqCst), 1);
+    assert!(h.store.list_running_runs(None, 1).await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn offline_worker_wait_rechecks_the_connection_under_claim() {
     for reconnect in [false, true] {
-        let (h, io, sink, run) = offline_worker(1, Some(250)).await;
+        let (h, io, sink, run) = offline_worker(250).await;
         let pending = h.store.get_node_dispatch(&run.run_id, "answer", 0).await.unwrap().unwrap();
         assert_eq!((pending.status, pending.lease_token), (Status::Pending, 0));
         assert_eq!(pending.payload.deadline_ms - pending.payload.started_at_ms, 60_000);
@@ -220,6 +280,7 @@ async fn offline_worker_wait_rechecks_the_connection_under_claim() {
         let status = h.store.get_run(&run.run_id).await.unwrap().unwrap().status;
         let notices = sink.results.lock().await;
         if reconnect {
+            assert_eq!(io.direct.load(Ordering::SeqCst), 0);
             assert_eq!((saved.status, status), (Status::Delivered, StateMachineRunStatus::Running));
             assert_eq!(h.delivery.commands.lock().await.len(), 1);
             assert!(notices.is_empty());
@@ -274,7 +335,7 @@ async fn pin_lost_before_enqueue_recovers_only_a_provably_unsent_request() {
 
     let (h, io, _) = setup().await;
     *io.send_error.lock().unwrap() = Some(ServiceError::InternalError("receipt uncertain".into()));
-    let cmd = run_result_recovery::chat(&h, single_node_yaml()).await;
+    let cmd = run_result_recovery::chat(&h, opted_in(1)).await;
     assert!(h.runtime.start_state_machine_run(cmd).await.is_err());
     h.runtime.handle_bot_disconnect(BOT, "a", &|| false).await.unwrap();
     recover(&h).await;

@@ -2,6 +2,12 @@ use super::*;
 use bcs_service_api::{StateMachineDispatchPayload, StateMachineDispatchTarget, StateMachineDispatchClaim,
     StateMachineDispatchStatus, StateMachineDispatchResult};
 
+enum DispatchConnection {
+    Unpinned,
+    Pinned(String),
+    RecheckOfflineWorker,
+}
+
 fn target_reference(target: &BotDeliveryTarget) -> StateMachineDispatchTarget {
     match target {
         BotDeliveryTarget::WebSocket { .. } => StateMachineDispatchTarget::WebSocket,
@@ -123,35 +129,39 @@ impl CollaborationRuntime {
         // The transport contract has no uniform idempotent redelivery guarantee.
         // A send marker survives lost ACKs and write failures; never resend it.
         if saved.status == StateMachineDispatchStatus::Delivering { return Ok(()); }
-        // A missing connection is not a lost ACK. Only an opted-in, single-attempt
-        // Chat worker can be rejected early. Use the saved start across scans and
-        // restarts, and avoid lease writes while there is still time to reconnect.
-        let connection = if p.target == StateMachineDispatchTarget::WebSocket {
+        // Ordinary workflows and transports without pinning keep deliver(),
+        // including their existing rejection, callback and retry semantics.
+        let wait = match &compiled.definition.runtime {
+            CollaborationRuntimeDefinition::StateMachine(machine)
+                if self.websocket_dispatch_pinning && p.target == StateMachineDispatchTarget::WebSocket
+                    && run.session_activation_count.is_none() && node.max_attempts == 1
+                    && run.created_by.as_ref().is_some_and(|id| !id.trim().is_empty()) =>
+                crate::definition::ws_worker_wait_ms(machine)?,
+            _ => None,
+        };
+        let connection = if let Some(wait) = wait {
             let target = BotDeliveryTarget::WebSocket { bot_id: p.assignee_bot_id.clone() };
-            let id = self.bot_delivery.connection_identity(&target).await;
-            if id.is_none() {
-                let CollaborationRuntimeDefinition::StateMachine(machine) = &compiled.definition.runtime else { return Ok(()); };
-                let Some(wait) = crate::definition::ws_worker_wait_ms(machine)? else { return Ok(()); };
-                if run.session_activation_count.is_some() || node.max_attempts != 1
-                    || !run.created_by.as_ref().is_some_and(|creator| !creator.trim().is_empty() && creator != &p.assignee_bot_id)
-                    || now < p.started_at_ms.saturating_add(wait) {
-                    return Ok(());
-                }
+            match self.bot_delivery.connection_identity(&target).await {
+                Some(id) => DispatchConnection::Pinned(id),
+                // The creator may reconnect to collect the result. Only a worker
+                // may expire early, measured from the original saved start.
+                None if run.created_by.as_ref() == Some(&p.assignee_bot_id)
+                    || now < p.started_at_ms.saturating_add(wait) => return Ok(()),
+                None => DispatchConnection::RecheckOfflineWorker,
             }
-            id
         } else {
-            None
+            DispatchConnection::Unpinned
         };
         let Some(claim) = self.runs.claim_node_dispatch(&run.run_id, node_id, attempt,
             Uuid::new_v4().to_string(), now, now.saturating_add(30_000).min(p.deadline_ms)).await? else { return Ok(()); };
-        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim, connection, node.max_attempts).await;
+        let result = self.send_claimed_node_dispatch(compiled, group, run, &claim, connection).await;
         // Release errors remain visible. This never clears the send marker or a newer owner.
         self.runs.release_node_dispatch(&claim).await?;
         result
     }
 
     async fn send_claimed_node_dispatch(&self, compiled: &CompiledStateMachine, group: &Group, run: &StateMachineRun,
-        claim: &StateMachineDispatchClaim, mut connection: Option<String>, max_attempts: i32) -> Result<(), CollaborationRuntimeError> {
+        claim: &StateMachineDispatchClaim, connection: DispatchConnection) -> Result<(), CollaborationRuntimeError> {
         let p = &claim.payload;
         let frame: BcsFrame = serde_json::from_value(p.request.clone()).map_err(|_| CollaborationRuntimeError::InvalidRequest("invalid persisted dispatch request".into()))?;
         if !matches!(&frame, BcsFrame::Request(request) if request.id == p.delivery_request_id && request.method == "chat.send") {
@@ -174,13 +184,15 @@ impl CollaborationRuntime {
         };
         // A worker may have reconnected while the Pending lease was acquired.
         // Reject only under this claim, before recording a send or correlation.
-        if p.target == StateMachineDispatchTarget::WebSocket && connection.is_none() {
-            connection = self.bot_delivery.connection_identity(&target).await;
-            if connection.is_none() {
-                return self.reject_claimed_dispatch(compiled, group, run, claim,
-                    "worker remained offline while awaiting WebSocket dispatch".into()).await;
-            }
-        }
+        let connection = match connection {
+            DispatchConnection::Unpinned => None,
+            DispatchConnection::Pinned(id) => Some(id),
+            DispatchConnection::RecheckOfflineWorker => match self.bot_delivery.connection_identity(&target).await {
+                Some(id) => Some(id),
+                None => return self.reject_claimed_dispatch(compiled, group, run, claim,
+                    "worker remained offline while awaiting WebSocket dispatch".into()).await,
+            },
+        };
         let connection = connection.as_deref();
         self.runs.upsert_delivery_correlation(StateMachineDeliveryCorrelation {
             state_machine_run_id: p.run_id.clone(), node_id: p.node_id.clone(), attempt: p.attempt, assignee_bot_id: p.assignee_bot_id.clone(),
@@ -203,7 +215,7 @@ impl CollaborationRuntime {
         // Register before enqueue so a disconnect racing the durable ACK
         // retains the exact attempt. Never redirect a pinned send on reconnect.
         let confirmation = if let Some(id) = connection {
-            let Some(tx) = self.pinned_dispatches.register(id, claim, max_attempts) else { return Ok(()); };
+            let Some(tx) = self.pinned_dispatches.register(id, claim) else { return Ok(()); };
             Some(tx)
         } else { None };
         let delivered = match connection {

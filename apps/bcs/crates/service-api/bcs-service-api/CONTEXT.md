@@ -666,16 +666,21 @@ one collaboration runtime and Bot delivery registry between dispatch and
 disconnect. No Plugin API, transport payload, database schema or config changes
 are required.
 
-The runtime requires `BotDeliveryPort::connection_identity` and
-`deliver_on_connection` for WebSocket Node requests. By default, missing identity
-leaves the immutable request Pending until its original deadline. A one-shot
-Chat can opt in to a shorter wait for single-attempt workers using the positive
-integer `runtime.state_machine.extensions.bcs_ws_worker_wait_ms`. The saved
-Node start anchors this interval across recovery. If the worker is still offline
-after the wait, progression claims the Pending dispatch and checks the connection
-again. It pins a newly available connection or records a fenced rejection and
-resumes normal Node failure. Creator tasks, Runs without a creator, Service
-Sessions, retrying Nodes and ambiguous sends keep their existing deadlines.
+The default dispatch path uses `BotDeliveryPort::deliver`. Bootstrap enables
+`with_websocket_dispatch_pinning()` only for the delivery stack that implements
+both `connection_identity` and `deliver_on_connection`. This keeps a missing
+pinning capability distinct from a disconnected socket. The runtime also
+requires a one-shot Chat Run with a creator, a single-attempt WebSocket Node
+and a positive `runtime.state_machine.extensions.bcs_ws_worker_wait_ms` in the
+saved definition. Other requests retain ordinary delivery, including immediate
+transport rejection, the original callback deadline and configured retries.
+
+For eligible requests the saved Node start anchors the worker reconnect
+interval across recovery. After the wait, progression claims the Pending
+dispatch and checks the connection again. It pins a newly available connection
+or records a fenced rejection and resumes normal Node failure. A creator's own
+Pending request keeps its original deadline. Once delivered, both worker and
+creator requests are tracked against the accepting connection.
 
 The service never redirects a pinned send to a replacement socket. Only a
 retryable `DeliveryNotSent` before local enqueue permits the current active,
@@ -692,8 +697,8 @@ until their original lease deadlines. Only a confirmed acceptance can attempt
 the `StateMachineFailureGuard::Disconnected` CAS. The store requires an active
 Run, current running Node attempt, matching assignee, request and delivered
 WebSocket checkpoint lease token, waiting for provider output with no accepted
-artifact. A winning CAS persists the existing failure action and resumes the
-normal retry or Run termination path. No data from a disconnected transport
+artifact. A winning CAS persists the single-attempt failure action and resumes
+normal Run termination. No data from a disconnected transport
 is copied into a result. A process restart or leadership loss drops the local
 binding and preserves the original deadline behavior.
 

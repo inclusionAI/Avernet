@@ -148,6 +148,7 @@ mod message_history;
 mod history_query;
 
 pub struct CollaborationRuntime {
+    websocket_dispatch_pinning: bool,
     pinned_dispatches: disconnect::PinnedDispatches,
     history_persistence_enabled: bool,
     history_cutoff_timestamp: u64,
@@ -218,6 +219,14 @@ mod group_configuration;
 mod service;
 
 impl CollaborationRuntime {
+    /// Enable connection tracking for opted-in Chat nodes only when the
+    /// configured delivery port supports both identity lookup and pinned send.
+    /// Without that guarantee a missing identity cannot establish disconnection.
+    pub fn with_websocket_dispatch_pinning(mut self) -> Self {
+        self.websocket_dispatch_pinning = true;
+        self
+    }
+
     pub fn with_history_persistence(mut self, enabled: bool) -> Self { self.history_persistence_enabled = enabled; self }
 
     pub fn with_history_cutoff_timestamp(mut self, timestamp: u64) -> Self {
@@ -236,6 +245,7 @@ impl CollaborationRuntime {
         judge: Arc<dyn JudgeEvaluatorPort>,
     ) -> Self {
         Self {
+            websocket_dispatch_pinning: false,
             pinned_dispatches: disconnect::PinnedDispatches::default(),
             history_persistence_enabled: false,
             history_cutoff_timestamp: 0,

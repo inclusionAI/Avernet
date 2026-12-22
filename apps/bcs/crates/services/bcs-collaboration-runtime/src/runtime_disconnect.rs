@@ -13,7 +13,6 @@ struct Dispatch {
     attempt: i32,
     request_id: String,
     dispatch_token: i64,
-    max_attempts: i32,
     lease_until_ms: u64,
     accepted: oneshot::Receiver<()>,
 }
@@ -52,8 +51,7 @@ impl Default for PinnedDispatches {
 
 impl PinnedDispatches {
     // One short critical section per local mutation. No lock crosses an await.
-    pub(super) fn register(&self, connection_id: &str, claim: &StateMachineDispatchClaim,
-        max_attempts: i32) -> Option<oneshot::Sender<()>> {
+    pub(super) fn register(&self, connection_id: &str, claim: &StateMachineDispatchClaim) -> Option<oneshot::Sender<()>> {
         let p = &claim.payload;
         let (tx, accepted) = oneshot::channel();
         let connection = (p.assignee_bot_id.clone(), connection_id.to_owned());
@@ -70,7 +68,7 @@ impl PinnedDispatches {
             .insert(p.node_id.clone(), (p.attempt, connection.clone()));
         index.by_connection.entry(connection).or_default().insert((p.run_id.clone(), p.node_id.clone()), Dispatch {
             attempt: p.attempt, request_id: p.delivery_request_id.clone(), dispatch_token: claim.token,
-            max_attempts, lease_until_ms: claim.lease_until_ms, accepted,
+            lease_until_ms: claim.lease_until_ms, accepted,
         });
         Some(tx)
     }
@@ -141,7 +139,6 @@ impl CollaborationRuntime {
     async fn fail_disconnected_attempt(&self, bot: &str, run_id: &str, node_id: &str,
         dispatch: Dispatch) -> Result<(), CollaborationRuntimeError> {
         let attempt = dispatch.attempt;
-        let retry = attempt >= 0 && attempt.checked_add(1).is_some_and(|next| next < dispatch.max_attempts.max(1));
         // Do not read then infer delivery from Running. The CAS itself checks
         // the accepted dispatch, current assignee, request, lease and artifact.
         if !self.runs.fail_node_attempt_with_action(FailStateMachineNodeAttempt {
@@ -150,7 +147,7 @@ impl CollaborationRuntime {
                 assignee_bot_id: bot.into(), delivery_request_id: dispatch.request_id.clone(),
                 dispatch_token: dispatch.dispatch_token,
             },
-            action: if retry { StateMachineFailureAction::Retry } else { StateMachineFailureAction::FailRun },
+            action: StateMachineFailureAction::FailRun,
             completed_at_ms: bcs_protocol::now_ms(), error: "Bot disconnected while awaiting output".into(),
         }).await? { return Ok(()); }
         info!(run_id, node_id, attempt, bot_id = bot, delivery_request_id = %dispatch.request_id,

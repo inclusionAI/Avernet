@@ -525,6 +525,7 @@ impl Default for BcsServerState {
                 bot_delivery.clone(),
                 judge_evaluator,
             )
+            .with_websocket_dispatch_pinning()
             .with_bot_registry(bot_registry.clone())
             .with_bot_run_context(bot_run_context.clone())
             .with_provider_chat_run_timeout_ms(config.provider_chat_run_timeout_ms)
