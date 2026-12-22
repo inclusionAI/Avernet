@@ -363,6 +363,7 @@ class BotRepository(Protocol):
         """
         ...
 
+    @abstractmethod
     def list_bots_by_classification_addresses(
         self, pairs: List[tuple[str, Optional[str]]],
     ) -> List[Dict[str, Any]]:
@@ -376,6 +377,7 @@ class BotRepository(Protocol):
         """
         ...
 
+    @abstractmethod
     def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
         """The classification stage per bot primary key (absent → omitted)."""
         ...
