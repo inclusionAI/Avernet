@@ -1,6 +1,6 @@
 use super::*;
 use bcs_service_api::{CancelStateMachineRunCommand, CreatorRunAccess, RunResultCommand,
-    RunResultOutcome as Outcome, RunResultPath as Path};
+    RunResultOutcome as Outcome, RunResultPath as Path, SessionRunStartError};
 use bcs_service_api::port::repo::{EventRepoPort, RunResultStatus as Status, RunResultUpdate as Update,
     StateMachineEventfulTransition, TerminateStateMachineRun};
 
@@ -387,7 +387,6 @@ async fn old_results_never_replay_direct_io_or_retry_a_terminal_queue_outcome() 
 
 #[tokio::test]
 async fn only_rejection_before_run_creation_can_release_a_submission() {
-    use bcs_service_api::application::SessionRunStartError;
     let mut h = Harness::new(&[]).await;
     let sink = ResultSink::new(Path::Direct, vec![Outcome::Delivered]);
     h.runtime = h.runtime.with_result_publisher(sink.clone());

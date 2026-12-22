@@ -1,5 +1,5 @@
 use super::*;
-use bcs_service_api::application::{SessionRunStartError, SessionStateMachinePermissionSnapshot};
+use bcs_service_api::{SessionRunStartError, SessionStateMachinePermissionSnapshot};
 
 #[async_trait]
 impl CollaborationRuntimeService for CollaborationRuntime {

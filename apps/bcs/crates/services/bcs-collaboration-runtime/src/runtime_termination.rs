@@ -1,9 +1,8 @@
 //! Commit the first abnormal terminal transition. Raw Run errors stay in the
 //! Run record. Only fixed categories and structural identifiers cross out of it.
 use super::*;
-use bcs_service_api::application::ActiveCreatorNode;
 use bcs_service_api::types::GroupAuthorizationSnapshot;
-use bcs_service_api::{FailStateMachineStartup, RunResultCommand, RunResultSummary};
+use bcs_service_api::{ActiveCreatorNode, FailStateMachineStartup, RunResultCommand, RunResultSummary};
 use bcs_service_api::port::repo::TerminateStateMachineRun;
 use serde_json::json;
 
