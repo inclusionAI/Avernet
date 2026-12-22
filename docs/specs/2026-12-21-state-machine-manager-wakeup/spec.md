@@ -1,14 +1,14 @@
 # StateMachine 失败与取消后唤醒创建者 Bot
 
-提案 · 2026-12-21 · [Avernet #2610](https://github.com/inclusionAI/Avernet/issues/2610) · 目标分支 `oss-camp2026`
+实现与验收记录 · 2026-12-22 · [Avernet #2610](https://github.com/inclusionAI/Avernet/issues/2610) · 目标分支 `oss-camp2026`
 
-**提案**　首次进入失败或取消终态时，BCS 原子保存结果投递意图和公开事件。提交后由现有 Send 队列接管私有通知。主持人核实当前游戏状态后决定是否重开。本文覆盖 BCS 与 Singlebox 主持人技能，实施前的证据见[基线复现](research.md)。
+**职责与结果**　BCS 在 Run 首次失败或取消时，按事件配置和创建者资格，将公开事件、私有结果投递意图与终态一起提交。提交后按策略交给 Send 队列或直投。BCS 识别已派发请求的连接中断，[Singlebox 主持人技能](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/SKILL.md)核实终态、游戏阶段和预算后决定是否重开。[真实模型对局](phase5.md)中连续 10 次断线均自动重开，最慢 14.666 秒。另见[基线复现](research.md)、[集成回归](regression.md)和 [AI 使用记录](ai-usage.md)。
 
 ## 1. 缺口与保证
 
-目前 [Chat 成功路径](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_publication.rs) 通过 `ensure_chat_result` 回传产物。失败和取消分别由 [`fail_run` 和 `cancel_state_machine_run`](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime.rs) 收尾。Chat 会话仍在运行，主持人却没有下一次激活。另有一条[启动失败路径](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_recovery_gap.rs)直接提交失败事实，仅改 `fail_run` 会漏报。
+[基线](research.md)中，只有 [Chat 成功路径](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_publication.rs) 通过 `ensure_chat_result` 回传产物。如今[节点失败](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_failure.rs)、显式取消、发布失败与[启动缺失](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_recovery_gap.rs)统一经 [terminate_run](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_termination.rs) 提交终态。Chat 保持运行，允许创建者处理通知。正向验收入口为 [run_result_story.py](../../../apps/bcs/scripts/e2e-test/run_result_story.py)。
 
-| 边界 | 拟验证的保证 |
+| 边界 | 保证 |
 | --- | --- |
 | 终态事务 | 同一 Run 只有一次终态 CAS 获胜。开启事件发布时只有一个对应的终态事件。有效 Chat 目标有一条持久化投递意图。 |
 | 受管 Send | 正常可投的目标只有一个逻辑结果、一条 Send。进程重启或回执丢失仍沿用原身份。已关闭、已退群或已失去资格的目标不发送。 |
@@ -22,16 +22,18 @@
 
 | 原因 | 事实来源 |
 | --- | --- |
-| `node_failed` | 已耗尽节点尝试的派发失败、执行错误、Bot 超时或确认的在途断线 |
+| `node_failed` | 已耗尽节点尝试的派发失败、执行错误、Bot 超时或经第 5 节核实的在途断线 |
 | `human_timeout` | 超时扫描命中运行中的 HumanInput，且本次节点失败 CAS 成功。该节点的其他错误不归入超时 |
 | `startup_failed` | 原始快照或 opening 缺失、准备失败。保留 `fail_missing_startup` 对缺失事实、宽限期和创建时间的限制 |
 | `publication_failed` | 已有 Chat 成功结果发布检查点明确失败并导致 Run 失败。存储错误继续向上传播 |
-| `user_aborted` | 经现有权限校验的显式取消。会话或群关闭引发的系统收尾另记内部来源，跳过通知 |
+| `user_aborted` | 经现有权限校验的显式取消。会话或群关闭引发的系统收尾记为 `session_closed`，只发公开事件 |
 
-1. 节点失败与 Run 失败之间可能重启。把需要跨重启保留的原因随节点失败 CAS 一起持久化，例如用现有检查点表保存按 `run_id/node_id/attempt` 唯一的小型失败事实。只有最终导致 Run 失败的 attempt 进入通知，仍可重试的节点沿用原策略。
+1. 节点失败与 Run 失败之间可能重启。把需要跨重启保留的原因随节点失败 CAS 一起持久化，SQL 复用节点的 `runtime_phase=human_timeout`，Memory 保留等价事实。开启新尝试时清除。只有最终导致 Run 失败的 attempt 进入通知，仍可重试的节点沿用原策略。
 2. 提交前按 Run 预读已完成节点 ID，稳定排序后构造摘要。在同一本地事务中，仅允许 `pending/running → failed/aborted`。受影响行数为 0 时停止后续写入。对启动缺失沿用[启动事实事务](../../../apps/bcs/crates/services/bcs-collaboration-store/src/recovery_gap.rs)，复用相同的终态追加步骤，不再做第二次 Run CAS。
 3. SQL 使用预先构造的事务步骤。节点完成与终态提交先按相同顺序锁定 Run，节点写入再校验 Run 可推进及 attempt 相符。终态事务内以条件写校验预读的已完成集合未变，变化则回滚并刷新摘要，区分另一终态已获胜的情况。Memory 在同一写锁内校验并提交。对有 Bot 创建者且未进入系统关闭流程的 Chat 写入 `operation_kind=run_result`，`operation_key=run-result:{run_id}`，并使用现有事件写入机制追加对应公开事件。写入失败整体回滚。缺快照时仅取原 Run 可证明的字段，不加载最新版工作流补值。
 4. 事务外继续作废未完成派发并由现有清理扫描补偿。派发、回调、超时与恢复均先检查 Run 状态，清理晚到不能让终态 Run 复活。对非 Chat 只补失败或取消公开事件，保持原有会话处理。关闭来源不伪装成用户取消。
+
+**资格读取失败**　[会话服务](../../../apps/bcs/crates/services/bcs-session/src/application/sessionmanagementserviceimpl_2.rs)用 `try_get` 区分查无会话和存储故障。查无会话时不唤醒创建者。查询报错则向调用方返回错误，避免误判为无资格而丢失通知。这项修正晚于第五阶段对局，[会话服务契约测试](../../../apps/bcs/crates/services/bcs-session/tests/conformance_session_services.rs)单独验证两条路径。
 
 ## 3. 私有结果与公开事件
 
@@ -42,7 +44,7 @@
 {"run_id":"sm-example","workflow":"谁是卧底 第1轮 发言","status":"failed","node_id":"speak_2","attempt":0,"reason":"human_timeout","completed_nodes":["speak_1"]}
 ```
 
-- 工作流名来自原快照，节点使用结构 ID。失败节点不存在时 `node_id` 和 `attempt` 为空。已完成节点按稳定顺序列出。建议正文上限 4 KiB，列表超长时仅保留能完整放入的 ID 并标明截断。名称、ID 均限长并过滤控制字符，缺失名称用占位符。主持人生成器只用固定阶段名和座位编号命名，不向 BCS 暴露词表。通用工作流作者也须避免在元数据中写入秘密。
+- 工作流名来自原快照，节点使用结构 ID。失败节点不存在时 `node_id` 和 `attempt` 为空。已完成节点按稳定顺序列出。正文上限 4 KiB，最多列出 200 项，超限时仅保留完整 ID 并设置 `truncated: true`。名称、ID 均限长并过滤控制字符，缺失快照用 `unknown`。主持人生成器只用固定阶段名和座位编号命名，不向 BCS 暴露词表。通用工作流作者也须避免在元数据中写入秘密。
 - [事件目录](../../../apps/bcs/api-contracts/events/v1/catalog.yaml) 新增 `state_machine.run.failed` 与 `state_machine.run.aborted`。沿用 Run 的 subject、scope、stream 和系统 actor，以 Run 与终态构造稳定 producer key。公开 data 限定终态、时间、原因类别和必要的安全节点定位，系统关闭只标明关闭来源。不公开工作流自由文本。同步更新 [envelope schema](../../../apps/bcs/api-contracts/events/v1/event-envelope.schema.json)、fixtures 和[订阅说明](../../../apps/bcs/docs/event-webhook-integration-guide.md)。
 - 两种输出均由白名单字段构造，禁止输入、节点产物、原始错误、人工取消理由和玩家词。私有正文不产生公开消息事件，不进入人类历史、旁观 Bot 上下文、投递预览、工作台或失败广播。覆盖内存与 SQL 的历史读取及按 ID 查询，不能只靠 `Directed` 过滤。
 
@@ -69,13 +71,21 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 | 终态已提交、尚未入队 | 回收过期租约，重查资格，按原键提交。若群、会话或成员失效则跳过 |
 | 队列已提交、检查点回写丢失 | 优先按原键核对消息、正文、收件人及唯一 Send。必要时重入同一受管准入事务。相同记录沿用原 delivery，禁止因开关变化绕到直投 |
 | 消息存在但投递为空、目标不同或正文冲突 | 标记异常并告警，禁止当作成功，也不另造一个键。查询失败与确认不存在必须区分 |
-| 短暂满载 | [已有实现](../../../apps/bcs/crates/services/bcs-message-store/src/delivery/admission.rs) 会持久化 `RejectedCapacity`。建议仅对新 `run_result` 在容量锁内、查重之后、写入之前返回“暂缓”，不消耗消息身份。释放锁后退避，容量恢复再入队 |
+| 短暂满载 | [容量锁](../../../apps/bcs/crates/services/bcs-message-store/src/delivery/admission.rs)继续对原有消息持久化 `RejectedCapacity`。仅对新 `run_result` 在锁内查重之后、写入之前返回“暂缓”，不消耗消息身份。释放锁后退避，容量恢复再入队 |
 | 已有拒绝或投递进入终态失败 | 保留失败事实并记录原因。已落库的拒绝不会因原键重放获得新名额，不重建 Send。队列只按现有规则重试明确未发出的请求 |
 | 直投过程中进程退出或响应未知 | 发送前持久化发送中标记。无法证明未发送时记为不确定，禁止自动重发。可确认未发送才允许有界重试 |
 
-**成本与活性**　采用[既有表和索引](../../../apps/bcs/migrations/sqlite/029_fixed_loop_runtime.sql)，不改历史迁移。每个异常 Run 最多新增一个结果检查点和一个公开事件。节点原因事实仅在需要跨重启时写入。摘要只读取当前 Run 的已完成 ID，按 200 条分批，按正文上限提前停止。对截断列表只需冻结有序前缀和截断标记。禁止逐节点读取产物。
+**成功发布与取消竞争**　成功结果开始投递后，显式取消无法再赢得终态 CAS。Run 仍在推进时，取消接口返回既有的 409。成功发送后丢回执、直投结果未知，或创建者的 Send 已入队而其他目标失败，都会在发布失败记录上保留 `delivery_unknown`。Run 仍会失败并产生公开事件，但不会再向创建者发送第二个结果。明确未送达时才允许发送 `publication_failed` 私有通知。没有接入细分回执的旧发布器遇到一般错误时按未知处理。
 
-沿用 leader 每秒扫描，独立游标按 `(env, operation_kind, status, aggregate_id)` 分页。建议每次最多 32 条、并发 4、单次租约 10 秒。受管在途保留可扫描状态，用 `lease_owner/token/until` 拒绝过期写回。直投发送中单独分页核对超时。空闲最多两次索引页查询，空页回绕游标，扫描错误沿用 RecoveryBackoff。每个领取项预计一次条件更新、一次点查和一至两次进度写，另计资格查询与队列原有的容量、查重、序号和提交开销。跳过退避项时推进游标，禁止持锁等待网络。建议按 1、2、4、8 秒封顶退避，90 秒后停止新尝试并记录超时。已提交但未确认的请求先核对原记录。实现时测空页、满页和持续故障下的实际 SQL 次数。
+**成本与活性**　使用 [SQLite](../../../apps/bcs/migrations/sqlite/029_fixed_loop_runtime.sql) 和 [MySQL](../../../apps/bcs/migrations/mysql/028_fixed_loop_runtime.sql) 的既有表和索引，不改迁移。每个异常 Run 最多新增一个结果检查点和一条公开事件。摘要按二进制顺序读取当前 Run 的前 201 个已完成节点 ID，最后一个只用于检测截断。事务校验同一前缀，遇到并发完成最多尝试四次。不逐节点读取产物。
+
+[通知扫描](../../../apps/bcs/crates/bootstrap/bcs/src/state_machine_progression_scanner.rs)与其他恢复流程独立轮询，共用 Leader 生命周期。正常每秒按 `(env, operation_kind, status, aggregate_id)` 取最多 32 个 pending 检查点的 ID 和最早可领取时间，四项并行。退避中或持有租约的行只推进游标。页面或单项处理报错会触发[扫描器退避](../../../apps/bcs/crates/bootstrap/bcs/src/recovery_backoff.rs)，上限 30 秒。
+
+[单条交接](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_run_result.rs)用 10 秒租约和令牌校验写回，网络投递不占用数据库事务。重试间隔按 1、2、4、8 秒增长，之后维持 8 秒。检查点创建 90 秒后停止新投递，受管路径只查原投递，查询报错时最早 8 秒后再查。直投发送中标记到期后转为未知，即使崩溃发生在写标记后、网络调用前，也不会自动重发。
+
+[SQLite 计数测试](../../../apps/bcs/crates/services/bcs-collaboration-store/tests/support/terminal_contract.rs)只统计协作存储。一次有私有意图的终态提交先查询一次摘要，再执行一个事务。启用事件时事务内 11 条语句，禁用时 2 条。MySQL 额外锁定 Run，启动缺失另需校验并写入缺失事实。空页或整页退避只查询一次。32 项均到期时，分页加每项领取、读取、固定路径、回写各一次，共 129 次数据库操作，连续五轮暂缓计数相同。
+
+[消息存储](../../../apps/bcs/crates/services/bcs-message-store/CONTEXT.md)另在一个主库事务内用两条查询核验消息与 Send，各最多返回两条。按客户端键查重时，数据库可能扫描同会话中该发送者更早的消息。只有未命中才走资格复查和原有队列准入。会话、成员、策略、容量和派发开销另计。断线索引在正常派发时不增加数据库访问，无关联请求的断线无需查库。每个确认断开的在途请求先做一次带条件的节点更新，MySQL 同一事务内先锁定 Run，只有更新成功才加载 Run、快照和群继续推进。
 
 ### 4.2 主持人自身激活失败
 
@@ -90,14 +100,21 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 [主持人脚本](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/undercover.py) 默认玩家超时 420 秒，节点最多尝试一次。仅等待节点超时无法满足从杀进程开始计算的 60 秒目标。
 
 - [WS 连接清理](../../../apps/bcs/crates/adapters/ws/bcs-ws/src/bot/handler.rs) 负责上报断开的连接身份，判定是否失败由运行时负责。通过应用服务将该连接实际接受的在途请求交给运行时，避免把同一 Bot 的待派发节点一并判为失败。派发时利用 [连接身份接口](../../../apps/bcs/crates/service-api/bcs-service-api/src/port/delivery.rs) 的 `connection_identity` 和 `deliver_on_connection` 固定连接代次。
-- [派发流程](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_dispatch.rs) 在发送前已设置 Running 和请求关联。断线处理还需核对 [dispatch 检查点](../../../apps/bcs/crates/services/bcs-collaboration-store/src/dispatch.rs) 已送出、Run 与节点仍在运行、Bot、请求、连接、attempt 一致且无产物。若断线先于派发确认落盘，保留该请求的断线事实，在派发确认后复核。[WS 写队列](../../../apps/bcs/crates/adapters/ws/bcs-ws/src/bot/connection_registry.rs) 接受帧无法证明玩家已处理。建议给旧请求 2 秒回调宽限，再复核原请求是否仍待结果。新连接在线不能证明旧请求已恢复。
+- [派发流程](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_dispatch.rs) 在投递前向[进程内索引](../../../apps/bcs/crates/services/bcs-collaboration-runtime/src/runtime_disconnect.rs)登记 Bot、连接代次、Run、节点、attempt、请求和领取令牌。尚无连接时保留原截止时间。已确认没有发送的可重试连接错误可以回到待派发状态。发送结果不明时保留防重屏障。
+- 断线时一次取走该连接的记录，释放连接资源，留出 2 秒让原请求回调。断线早于派发确认落盘时等到确认或领取期限，已确认的其他请求可单独继续。最多四个并发处理任务，取得执行许可后再检查原 Leader 任期。进程重启、任期失效、确认超时均沿用原超时恢复机制。已经开始的存储事务仍由 CAS 仲裁。
+- [WS 写队列](../../../apps/bcs/crates/adapters/ws/bcs-ws/src/bot/connection_registry.rs) 接受帧无法证明玩家已处理。在存储内同时检查派发检查点已送出、Run 可推进、节点处于 `waiting_provider`、Bot、请求、令牌和 attempt 一致、尚无产物。节点 Running 或同一 Bot 有新连接都不足以决定原请求结果。
 - 宽限后原尝试仍待结果且旧连接已断开，按该次派发失败处理。瞬断时仍有提前判失败的风险，旧请求的迟到回调须被拒绝。执行原有节点失败 CAS 和 `resume_failed_node`，保留工作流配置的重试策略。并发产物先提交则断线处理失效。未派发、重复断线、旧连接清理均不得影响新尝试。HTTP Provider 继续使用原有回调与超时机制。
 
 ### 5.2 主持人按当前事实决策
 
 按[阶段机 SX](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/phase-machine.md) 接入。通知只触发核验。`uc status` 对照已确认的 `session、round、regular/PK、speak/vote、游戏 attempt、run_id`，重开命令在本局锁内再次校验。处理过的旧 Run 不占新预算。普通聊天即使包含同样的文本头也不能触发恢复。
 
-含 HumanInput 的 Run 详情受人类身份保护。建议通过现有协作应用服务新增仅供原创建者 Bot 使用的**终态摘要查询**，由 CLI 供 `uc status` 调用。按当前身份、群、Chat 会话、成员资格和 Run 归属查验，仅读原检查点白名单字段。没有可信事实时停止自动动作。实施时同步提交请求与响应契约、鉴权拒绝用例及 CLI 测试，不放宽完整查询权限。
+含 HumanInput 的完整详情仍受人类身份保护。新增[原生创建者查询契约 v1](../../../apps/bcs/api-contracts/collaboration-creator/v1.yaml)。两条查询都要求认证 Bot 为原创建者，重新检查环境、活动群、运行中的 Chat 及两处自动成员资格。更换群主不会转移权限。
+
+- `bcs-cli --json collaborate query --run RUN --result` 读取终态检查点，返回身份范围和冻结摘要。无检查点、字段损坏或身份不匹配时停止自动动作。
+- `bcs-cli --json collaborate query --run RUN --submission-id UUID` 核对原始提交的 `input.submission_id`，仅返回 Run、群、会话和创建者。复制原输入的 rerun 不可认领该回执。这两个接口均不返回原始输入、产物、错误原文或取消理由。
+
+真实投递使用 `session_context.from_bot_id` 和 `recipient`，正文只提供候选 Run ID。纯文本激活没有会话 ID 时，先通过创建者摘要核实接收者与会话。主持人不根据最近一局推断会话，不把摘要中的节点 attempt 计入游戏预算。
 
 | 当前事实 | 主持人动作 |
 | --- | --- |
@@ -106,20 +123,54 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 | 已进入等待投票、等待 PK 发言等下一阶段 | 忽略旧通知。普通 `status` 仍显示当前入口，例如 `AWAIT_PK_SPEAK_START` 使用 `open-round`，不带 `--retry` |
 | 主动取消、阶段已有结果、run_id 不符、预算耗尽 | 不自动重开。人工提示仅作最后诊断入口 |
 
-提交前先校验本地阶段和槽位，使用临时文件准备参数，确定未发起的错误保持原状态。临发前持久化提交意图，释放文件锁后调用 CLI。以意图编号校验回写，成功后按 `run.run_id` 绑定新运行、递增预算并标记旧结果已处理。并发重放看到未决意图时不再提交。响应丢失、返回 ID 缺失或进程在提交后退出时先查证，只有能够唯一匹配本次提交才能补记成功。当前提交接口没有服务端意图编号。首版不能仅凭存在一个活跃 Run 就把它认作刚才提交的 Run，也不能凭槽位空闲判定失败。缺少可核实的匹配回执时保留未决并交人工诊断。迟到的 `speeches-set` 与 `votes-set` 也须比对游戏 attempt。
+[提交与查证](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/uc_runs.py)在本局锁内先校验阶段和 BCS 槽位，按状态副本渲染。临发前持久化 UUIDv4、预期阶段、游戏尝试及先前 Run ID，释放文件锁后调用 CLI。收到与意图匹配的 `run.run_id` 后重新加锁，同时提交阶段、绑定新 Run、标记旧 Run 已处理。每轮常规与 PK、发言与投票、人工与自动共用两次重开预算。第三次失败保留诊断并停止重开。迟到的 `speeches-set` 与 `votes-set` 必须核对会话、轮次、阶段和游戏尝试。汇总与计票节点命令绑定生成它们的会话 ID，产物提交和重开都必须保留该参数。
 
-## 6. 实施与验收
+UUID 只用于关联。服务端没有新增幂等提交保证。响应丢失、缺 ID 或进程退出时，从当前活动 Run 或可信通知取得候选，用提交核验接口逐个查证。恰好一个匹配才可补记。槽位空闲、其他活动 Run、无匹配或多匹配都保留未决意图，禁止重新提交。并发通知复用已有决定。
 
-1. **BCS**　补齐上述存储事务、队列入口、断线处理和事件契约。在 Memory、SQLite 与真实 MySQL 上验证回调和取消竞争、重放、启动缺失、事务回滚、提交后进程退出、租约过期与旧写回。开启和关闭队列分别测试，启用指标装饰器，检查真实 `chat.send`。覆盖准入前关闭、排队中关闭、成员移除、短暂满载、空投递、策略翻转和未知回执。
-2. **主持人**　更新技能、[游戏 README](../../../singlebox/agents/6bots_undercover_game_profile/README.md) 和阶段机。覆盖正常路径、重复通知、伪造文本、用户取消、连续三次失败、旧产物、错误命令后正常开局、平票后旧投票失败及新票成功。用不同哨兵值验证两类输出、历史与失败提示均不包含词语、产物或错误原文。
-3. **Singlebox 实测**　开启 Group Send 队列，在多个可独立重开的阶段连续注入 10 次，发言和投票各 5 次。随机选择已实际收到本次派发的玩家，排除预备节点和主持人。计数时和 kill 前均核对 PID 所属工作区、Bot、Run、节点、attempt、请求、派发检查点及接收证据。另做未派发断线后原 Run 可正常完成的对照。
-4. **时间线**　使用单调时钟，依次保留 kill、首次终态、队列接管、主持人开始处理、首次同会话同轮同常规或 PK 子阶段的新 Run。后继 Run 时间只记录一次。玩家重连和新 Run 完成另记。恢复期禁止发人类消息或由脚本代开。每次从 kill 到首次同阶段重开 ≤60 秒，卡死 0 次。缺证据、超时、重复或错误重开均记失败并保留样本。
-5. **回归和交付**　执行 [基线测试命令](research.md) 及存储、事件、授权、队列故障测试。提交逐次脱敏时间线、两分钟内的自动恢复视频和 AI 使用说明。正式验收与本文的基线复现分开记录。
+## 6. 验收与已知限制
+
+本地实现与回归提交范围为 `5c40602d0f..6913f645c6`。交付审阅后补充的会话读取错误处理、契约版本及复测范围见[交付复核](regression.md#交付复核)。
+
+[集成回归](regression.md)分别记录了 Memory、SQLite、真实 MySQL 的存储契约，9 个 HTTP 进程场景和 4 个脚本驱动的 WS 场景。覆盖回调与取消竞争、重启、满载、资格撤销、未知回执、旧产物、平票后进入 PK 和第三次失败停止重开。隐私测试分别为词语、人类输入、产物、错误和取消理由设置哨兵值。全量 OpenAPI 的 3 项既有失败、架构门禁差异和跳过项见该记录。
+
+**真实模型验收**　基于 `5c40602d0f` 加本地实现，在单机 SQLite 上以六个 OpenClaw Bot、真实 WS 和 `qwen4-max` 运行，Group Send 与系统投递均为 `enforce`。先跑无故障对照和未派发断线对照，两局均正常完成。随后在五局中连续注入 10 次，发言与投票各 5 次，含 PK 各 1 次。随机选择已实收请求且尚无产物的玩家，选人时及终止前两次核对进程、连接、Run、节点、attempt、请求、派发记录和玩家接收日志。
+
+下表从终止玩家进程（T0）起算，单位为秒。各行独立汇总[脱敏逐次记录](phase5-evidence.json)中的单调时钟差值 `samples[].elapsed_ms`。60 秒门槛只考核 T4，即首次观测到同会话、同轮、同常规或 PK 子阶段且 ID 不同的新 Run。缺少接收或计时证据、超时、重复或错阶段重开均判失败。
+
+| 观察点 | 最快 | 中位数 | 最慢 |
+| --- | ---: | ---: | ---: |
+| T1 原 Run 失败 | 2.041 | 2.061 | 2.084 |
+| T2 队列接管 Send | 2.044 | 2.066 | 2.129 |
+| ACK 下行确认 | 2.059 | 2.173 | 2.837 |
+| T3 主持人收到结果并开始核验 | 4.871 | 6.222 | 8.526 |
+| **T4 首次同阶段重开** | **9.316** | **11.885** | **14.666** |
+| 后继 Run 完成 | 36.162 | 60.648 | 141.300 |
+
+10 次均只有一条私有 Send，主持人各重开一次、各扣一次预算，后继 Run 全部完成。共忽略 91 条迟到事件。卡死、人工干预、重复和错阶段重开均为 0。[逐局报告](phase5.md)另列玩家重连、接收日志摘要、原 Run 与新 Run 的对应关系。
+
+**已知限制**
+
+- 断线快速恢复依赖本机连接索引。重启、Leader 切换或无法证明已派发时仍按原节点期限处理。真实对局未覆盖多实例故障切换、生产负载和模型限流，单机样本无法保证这些场景也能在 60 秒内恢复。
+- 直投结果未知、队列长期满载或主持人推理失败时可能无法自动重开。未决提交无法唯一核实时保留现场，按[主持人命令说明](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/references/commands.md)诊断。平台不会凭缺少后继 Run 再投一条消息。
+- 90 秒期限只限制交接阶段发起新投递。受管 Send 进入 [`Unknown` 或 `CancelUnknown`](../../../apps/bcs/crates/services/bcs-message-flow/src/managed_delivery.rs) 后，如果没有配置 `queue_ttl_ms` 且一直未获确认，可能长期占用 Bot 执行槽和会话通道。[普通人工 resolve 入口](../../../apps/bcs/crates/services/bcs-message-flow/src/delivery_control.rs)因消息私有而拒绝处理。上线前核对队列过期策略和未知状态告警，无法确认的投递须隔离，不可另建 Send。
+- 含对照在内的 7 局均已揭晓并关闭会话。各有一条普通计票稿 `chat` 在关闭后因派发资格失效而未发出。该问题仍存在，单独记录于[对局报告](phase5.md)，不计入 10 条 `run_result`。
 
 评审回归依据为[主持人状态与 PK](https://github.com/inclusionAI/Avernet/pull/3366#issuecomment-7762795181)和[候选玩家与首次重开计时](https://github.com/inclusionAI/Avernet/pull/3389#issuecomment-7762768189)。
 
 ## 7. 发布与回退
 
-先部署可识别私有消息的读写端及事件契约，再启用生产者和主持人。混合版本须保证旧消费者不会把私有结果暴露给人类。回退时先停新生产者，核对待处理检查点和队列记录，排空或隔离后再回退读写端。保留已处理身份，不批量重放历史失败。
+本次扩展 [BCS Service API](../../../apps/bcs/crates/service-api/bcs-service-api/CONTEXT.md)、原生 Bot 只读接口、CLI 与事件目录。Rust 的失败命令新增必填 `guard`，失败事实新增 `human_timeout`，穷举匹配需处理新增枚举分支。因此 `bcs-service-api` 从 1.0.0 升至 2.0.0，运行时、存储、消息流、适配器、装配层和测试替身须一起构建。原生只读接口及事件契约沿用 v1。数据库结构、Plugin API、WS 帧格式和 HumanInput 权限保持不变。以下为发布顺序，尚未在生产环境演练。
 
-**请维护者确认**　建议短暂满载仅对 `run_result` 暂缓准入，其他流量保持现有拒绝行为。建议原创建者只能查询最小终态摘要。两处均需在实现 PR 附独立契约测试。
+### 7.1 升级
+
+1. **停止新开局及新 Run，排空旧版工作。** 按环境核对所有 `pending/running` Run 和未决 `chat_result`，包括检查点已标为 `failed` 但 Run 仍在推进的情况。旧版失败记录缺少 `delivery_unknown`，无法据此排除创建者已收到成功结果。由旧版本处理到终态，无法核实的工作连同对应数据隔离，禁止交给新版扫描器补发。
+2. **先准备事件消费者和私有消息读写端。** 更新事件校验器及订阅方，使其识别两种新终态事件。确认历史、按 ID 查询、旁观上下文、投递预览与失败提示均排除私有正文。BCS 读写端与生产者在同一二进制内，没有独立的通知开关。停止流量后关闭旧实例及其扫描器，再整体切换新版。采用蓝绿部署时，切换前隔离新旧数据访问，避免两个版本同时读写同一环境。关闭队列可能转为直投，无法停掉生产者。
+3. **启用新版 BCS 和主持人。** 先在隔离环境验证失败与取消各生成一条合格的创建者 Send，其他成员不可见，取消不会重开。配套升级 `bcs-cli` 和[主持人 Profile](../../../singlebox/agents/6bots_undercover_game_profile/README.md)，确认运行目录已刷新、原创建者能核验摘要和提交 ID，再开放新会话。旧局缺少已确认的 Run 绑定时，不按最近会话补绑。
+
+### 7.2 回退
+
+1. **先停生产者。** 停止新 Run 和主持人重开，等在途 Run 收尾后确认不再产生新结果。无法排空时停止对应 BCS 实例并隔离未决工作，禁止让旧版扫描器接手。
+2. **核对并排空或隔离。** 按环境和 `run-result:{run_id}` 检查 `bcs_collaboration_delivery_checkpoints`。受管路径的 `delivered` 只表示队列接管，还须依 `progress_json.delivery_id` 核对 Send 终态。由新版完成未决交接和队列派发。隔离无法核实的直投、Send 和主持人 `pending_submission`，禁止重置租约、盲目重发或重提。
+3. **最后切回兼容版本。** 保留检查点、消息与投递身份、事件去重键，以及主持人已处理映射和预算。即使队列已空，历史中仍有私有记录。保留新版过滤逻辑，或将相关数据与旧读端隔离。无法保证隔离时维持兼容读端。核实消息不可见、无重复派发后，再恢复旧版 CLI、主持人和新会话。已发布的终态事件仍需兼容消费。
+
+**请维护者确认**　本版已对 `run_result` 暂缓准入，其他流量保留原拒绝行为，并有独立契约与满载恢复测试。原创建者最小终态摘要及提交身份核验已实现。请一并评审两条只读接口的授权边界。
