@@ -10,6 +10,10 @@
 - `collaborate query` inspects Run, exact Node, graph or authorized pending
   Human inputs. Text output displays server-provided logical node, iteration,
   retry attempt, route and LoopContext; JSON remains the complete response.
+- `collaborate query --result` and `--submission-id` select mutually exclusive
+  creator reads under the native v1 contract in `api-contracts/collaboration-creator`.
+  A failed lookup never requests Run details. The caller retains responsibility
+  for correlating Session, Group, creator and Run with its own operation.
 - `collaborate respond` first confirms the exact execution ID in the authorized
   pending list, then submits only content to that ID. The server still owns
   authorization and race rejection. Paths encode returned IDs as opaque segments.

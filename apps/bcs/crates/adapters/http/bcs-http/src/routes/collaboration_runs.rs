@@ -13,6 +13,7 @@ use serde_json::Value;
 use super::caller::authenticated_bot_from_headers;
 use super::{reject_judge_definition_value_when_unavailable, reject_judge_yaml_when_unavailable};
 use crate::state::HttpAppState;
+use bcs_service_api::application::CreatorRunAccess;
 use bcs_service_api::{
     AuthenticatedHumanCaller, CollaborationDefinitionRef, CollaborationRuntimeError,
     HumanResponseSource, ListPendingHumanNodesCommand, RespondHumanNodeCommand,
@@ -200,6 +201,48 @@ pub async fn get_state_machine_run(
             .into_response(),
         Err(error) => collaboration_error_to_response(error),
     }
+}
+
+fn creator_response<T: Serialize>(result: Result<T, CollaborationRuntimeError>) -> Response {
+    match result {
+        Ok(view) => Json(view).into_response(),
+        Err(CollaborationRuntimeError::Internal(_)) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error": "internal_error"})),
+        ).into_response(),
+        Err(error) => collaboration_error_to_response(error),
+    }
+}
+
+fn no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"));
+    response
+}
+
+pub async fn get_creator_result(
+    State(state): State<HttpAppState>,
+    Path(run_id): Path<String>,
+    headers: HeaderMap,
+) -> Response {
+    no_store(match authenticated_bot_from_headers(&state, &headers).await {
+        Ok(caller_bot_id) => creator_response(state.services.collaboration_runtime
+            .get_creator_run_result(CreatorRunAccess { run_id, caller_bot_id }).await),
+        Err(error) => error.into_response(),
+    })
+}
+
+pub async fn verify_creator_submission(
+    State(state): State<HttpAppState>,
+    Path((run_id, submission_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    no_store(match authenticated_bot_from_headers(&state, &headers).await {
+        Ok(caller_bot_id) => creator_response(state.services.collaboration_runtime
+            .verify_creator_submission(CreatorRunAccess { run_id, caller_bot_id }, &submission_id)
+            .await.map(|run| serde_json::json!({ "run": run }))),
+        Err(error) => error.into_response(),
+    })
 }
 
 pub async fn rerun_state_machine_run(

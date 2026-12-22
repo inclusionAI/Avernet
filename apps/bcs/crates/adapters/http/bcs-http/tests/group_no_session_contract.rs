@@ -35,6 +35,15 @@ struct RecordingDelivery(Mutex<Vec<BotDeliveryCommand>>);
 
 #[async_trait::async_trait]
 impl BotDeliveryPort for RecordingDelivery {
+    async fn connection_identity(&self, _: &BotDeliveryTarget) -> Option<String> {
+        Some("test-connection".into())
+    }
+
+    async fn deliver_on_connection(&self, cmd: BotDeliveryCommand, connection: &str) -> ServiceResult<BotDeliveryResult> {
+        assert_eq!(connection, "test-connection");
+        self.deliver(cmd).await
+    }
+
     async fn is_available(&self, _: &BotDeliveryTarget) -> bool {
         true
     }
@@ -122,6 +131,9 @@ impl Fixture {
         }
         registry
             .store_token_mapping("lead-token".to_string(), "lead-bot".to_string())
+            .await;
+        registry
+            .store_token_mapping("member-token".to_string(), "member-bot".to_string())
             .await;
         let group_repo = Arc::new(MemoryGroupRepo::new());
         if scoped {
@@ -466,6 +478,9 @@ runtime:
         instruction: Answer the request.
         final_output: true
 "#;
+
+#[path = "support/creator_run.rs"]
+mod creator_run;
 
 fn state_machine_request() -> Value {
     let mut request = group_request("state_machine");

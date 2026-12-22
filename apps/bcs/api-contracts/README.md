@@ -21,6 +21,16 @@ uv run --with pytest --with pyyaml --with jsonschema \
 
 ## Collaboration HTTP APIs
 
+`collaboration-creator/v1.yaml` defines two native Bot reads for the original
+creator of a one-shot Chat Run. The CLI calls them with
+`bcs-cli --json collaborate query --run <run_id> --result` or
+`--submission-id <uuid4>`. The latter checks the caller's original
+`collaborate run --input` field `submission_id` before confirming a lost
+response. Choose a new UUID for each submission. An active Run ID from
+`collaborate permission` is only a candidate. With no unique verified match,
+leave the submission unresolved. Gateway and full HumanInput detail routes
+retain their existing permissions.
+
 `collaboration-drafts/v1.yaml` defines the BCS-native `/collaboration/drafts`
 adapter, immutable revisions, Bot management and revocable revision read
 capabilities. It uses the existing BCS entry/proxy without Gateway principals

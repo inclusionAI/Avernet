@@ -119,6 +119,8 @@ _story_cli_direct_onboard() {
 story_cli_operator_creates_custom_collaboration() {
     info "Story: an operator validates, trials, and persists a custom collaboration through bcs-cli"
     local yaml_file group_id trial_group_id trial_session_id run_id cleanup_status
+    local submission_id
+    submission_id=$(python3 -c 'import uuid; print(uuid.uuid4())')
     yaml_file="$(bcs_cli_mktemp bcs-custom-collaboration.XXXXXX)"
     printf '%s\n' "name: CLI custom release workflow
 participants:
@@ -198,7 +200,7 @@ runtime:
     _cli_story_run "operator trials the custom collaboration in the current session" PM \
         collaborate run "$yaml_file" --session "$trial_session_id" \
         --binding "planner=$BOT_PM_UUID" --binding "reviewer=$BOT_ENG_UUID" \
-        --input '{"question":"Review the release workflow before persisting it."}' || {
+        --input "{\"question\":\"Review the release workflow before persisting it.\",\"submission_id\":\"$submission_id\"}" || {
         api_delete "/groups/${trial_group_id}?bot_id=${BOT_PM_UUID}"
         rm -f "$yaml_file"
         return
@@ -212,6 +214,12 @@ runtime:
         rm -f "$yaml_file"
         return
     fi
+
+    _cli_story_run "creator verifies an exact one-shot submission" PM \
+        collaborate query --run "$run_id" --submission-id "$submission_id" || return
+    assert_json_eq "submission receipt identifies the original Run" "$BCS_CLI_STDOUT" "run.run_id" "$run_id"
+    assert_json_eq "submission receipt identifies its creator" "$BCS_CLI_STDOUT" "run.created_by" "$BOT_PM_UUID"
+    assert_eq "creator receipt omits raw input" "$(_cli_json_has_path "$BCS_CLI_STDOUT" "run.input")" "0"
 
     _cli_story_run "operator queries the exact one-shot execution graph" PM \
         collaborate query --run "$run_id" --graph || return
@@ -242,6 +250,15 @@ runtime:
         '{"reason":"E2E one-shot trial completed"}'
     require_status "operator cancels the one-shot trial" "200" || return
     cleanup_status=$(json_path "$RESPONSE" "run.status")
+    if [[ "$cleanup_status" == "aborted" ]]; then
+        _cli_story_run "creator verifies the private cancellation notice" PM \
+            collaborate query --run "$run_id" --result || return
+        assert_json_eq "creator receives the original Run result" "$BCS_CLI_STDOUT" "run_id" "$run_id"
+        assert_json_eq "creator receives only the cancellation category" "$BCS_CLI_STDOUT" "reason" "user_aborted"
+    else
+        bot_get "/state-machine-runs/${run_id}/result" ENG
+        require_status "a participant cannot read the creator result" "403" || return
+    fi
     case "$cleanup_status" in
         aborted|completed|failed) cleanup_status="terminal" ;;
     esac

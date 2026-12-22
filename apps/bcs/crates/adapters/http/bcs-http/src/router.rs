@@ -327,6 +327,14 @@ fn build_api_routes() -> Router<HttpAppState> {
             get(routes::collaboration_runs::get_state_machine_run_graph),
         )
         .route(
+            "/state-machine-runs/{run_id}/result",
+            get(routes::collaboration_runs::get_creator_result),
+        )
+        .route(
+            "/state-machine-runs/{run_id}/submissions/{submission_id}",
+            get(routes::collaboration_runs::verify_creator_submission),
+        )
+        .route(
             "/state-machine-runs/{run_id}/reruns",
             post(routes::collaboration_runs::rerun_state_machine_run),
         )

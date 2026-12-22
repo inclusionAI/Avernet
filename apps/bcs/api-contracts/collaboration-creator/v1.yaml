@@ -1,0 +1,128 @@
+openapi: 3.1.0
+info:
+  title: BCS one-shot Chat Run creator reads
+  version: 1.0.0
+  description: >-
+    Native Bot authentication and environment scope are identical to one-shot
+    submission. Neither a Human identity nor an asserted Bot ID grants access.
+    Each lookup rechecks the original creator and Auto membership of both the
+    running Chat and the active Group. Results use Cache-Control no-store.
+    These operations never grant access to HumanInput details, artifacts or raw errors.
+security:
+  - BotToken: []
+  - BotTokenHeader: []
+paths:
+  /state-machine-runs/{run_id}/result:
+    get:
+      operationId: getCreatorRunResult
+      description: >-
+        Return the original private terminal summary only if its durable Run
+        result checkpoint exists. This proves the terminal decision, independently
+        of transport delivery or Bot processing.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+      responses:
+        '200':
+          description: Frozen notification fields and authenticated scope.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorRunResult'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: No such Run or no private terminal notice}
+        '500': {$ref: '#/components/responses/Internal'}
+  /state-machine-runs/{run_id}/submissions/{submission_id}:
+    get:
+      operationId: verifyCreatorSubmission
+      description: >-
+        Reconcile a lost launch response by comparing a fresh client-generated
+        UUIDv4 to the exact input.submission_id of a known candidate. A rerun
+        copied from an earlier Run cannot match. The ID is a correlation field,
+        not a credential or a server-side idempotency key. Never resubmit or
+        bind a candidate solely because permission reports an idle or busy slot.
+      parameters:
+        - $ref: '#/components/parameters/RunId'
+        - name: submission_id
+          in: path
+          required: true
+          schema:
+            type: string
+            oneOf:
+              - pattern: '^[0-9a-fA-F]{12}4[0-9a-fA-F]{3}[89aAbB][0-9a-fA-F]{15}$'
+              - pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+      responses:
+        '200':
+          description: Exact original submission identity.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreatorSubmission'}
+        '400': {description: Invalid submission UUID}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {description: No matching original submission}
+        '500': {$ref: '#/components/responses/Internal'}
+components:
+  securitySchemes:
+    BotToken: {type: http, scheme: bearer}
+    BotTokenHeader: {type: apiKey, in: header, name: X-BCS-Bot-Token}
+  parameters:
+    RunId:
+      name: run_id
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+  responses:
+    Unauthorized: {description: A valid Bot credential is required}
+    Forbidden: {description: Caller is ineligible to read this Chat Run}
+    Internal: {description: Lookup failed or saved data is inconsistent}
+  schemas:
+    CreatorSubmission:
+      type: object
+      additionalProperties: false
+      required: [run]
+      properties:
+        run:
+          type: object
+          additionalProperties: false
+          required: [run_id, group_id, session_id, created_by]
+          properties:
+            run_id: {type: string, minLength: 1}
+            group_id: {type: string, minLength: 1}
+            session_id: {type: string, minLength: 1}
+            created_by: {type: string, minLength: 1}
+    CreatorRunResult:
+      type: object
+      additionalProperties: false
+      required: [run_id, group_id, session_id, creator_bot_id, workflow, status, reason,
+                 node_id, attempt, completed_nodes]
+      properties:
+        run_id: {type: string, minLength: 1}
+        group_id: {type: string, minLength: 1}
+        session_id: {type: string, minLength: 1}
+        creator_bot_id: {type: string, minLength: 1}
+        workflow: {type: string, maxLength: 128}
+        status: {type: string, enum: [failed, aborted]}
+        reason: {type: string, enum: [node_failed, human_timeout, startup_failed, publication_failed, user_aborted]}
+        node_id: {type: [string, "null"], maxLength: 128}
+        attempt: {type: [integer, "null"], minimum: 0}
+        completed_nodes:
+          type: array
+          maxItems: 200
+          items: {type: string, maxLength: 128}
+        truncated: {const: true}
+      oneOf:
+        - properties:
+            status: {const: failed}
+            reason: {enum: [node_failed, human_timeout]}
+            node_id: {type: string}
+            attempt: {type: integer}
+        - properties:
+            status: {const: failed}
+            reason: {enum: [startup_failed, publication_failed]}
+            node_id: {type: "null"}
+            attempt: {type: "null"}
+        - properties:
+            status: {const: aborted}
+            reason: {const: user_aborted}
+            node_id: {type: "null"}
+            attempt: {type: "null"}

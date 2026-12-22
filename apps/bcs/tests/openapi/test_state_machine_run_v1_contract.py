@@ -3,6 +3,9 @@
 import sys
 from pathlib import Path
 
+import yaml
+from jsonschema import Draft202012Validator
+
 
 BCS_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_ROOT = BCS_ROOT / "api-contracts" / "v1"
@@ -62,3 +65,49 @@ def test_internal_state_machine_contract_is_valid() -> None:
         _contract(),
         path_prefix="/api/v1/collaboration/",
     ) == []
+
+
+def test_cancel_documents_the_chat_publication_conflict() -> None:
+    operation = _contract()["paths"][RUN_PATH + "/cancel"]["post"]
+    assert "409" in operation["responses"]
+    assert "publication" in operation["description"]
+    assert "original creator Bot" in operation["description"]
+
+
+def test_native_creator_queries_only_project_owned_run_facts() -> None:
+    contract = yaml.safe_load(
+        (BCS_ROOT / "api-contracts/collaboration-creator/v1.yaml").read_text()
+    )
+    assert contract["security"] == [{"BotToken": []}, {"BotTokenHeader": []}]
+    for path, operation in contract["paths"].items():
+        assert list(operation) == ["get"]
+        assert "requestBody" not in operation["get"]
+        assert "security" not in operation["get"]
+        assert {"200", "401", "403", "404", "500"} <= set(operation["get"]["responses"])
+        assert "/api/v1/collaboration" + path not in _contract()["paths"]
+
+    schemas = contract["components"]["schemas"]
+    result = Draft202012Validator(schemas["CreatorRunResult"])
+    receipt = Draft202012Validator(schemas["CreatorSubmission"])
+    scope = {"run_id": "sm-run", "group_id": "group", "session_id": "chat"}
+    notice = dict(
+        scope, creator_bot_id="bot", status="failed", reason="human_timeout",
+        workflow="Review", node_id="review", attempt=0, completed_nodes=[],
+    )
+    result.validate(notice)
+    result.validate(dict(notice, status="aborted", reason="user_aborted", node_id=None, attempt=None))
+    result.validate(dict(notice, reason="publication_failed", node_id=None, attempt=None))
+    assert not result.is_valid(dict(notice, reason="user_aborted"))
+    assert not result.is_valid(dict(notice, reason="startup_failed"))
+    assert not result.is_valid(dict(notice, attempt=-1))
+    run = dict(scope, created_by="bot")
+    receipt.validate({"run": run})
+    for key in ("input", "output", "error", "artifact", "submission_id", "nodes"):
+        assert not result.is_valid({**notice, key: "sentinel"})
+        assert not receipt.is_valid({"run": {**run, key: "sentinel"}})
+
+    operation = contract["paths"]["/state-machine-runs/{run_id}/submissions/{submission_id}"]["get"]
+    validator = Draft202012Validator(operation["parameters"][1]["schema"])
+    validator.validate("cec4c251c6b44d56b12872c126c7063b")
+    validator.validate("cec4c251-c6b4-4d56-b128-72c126c7063b")
+    assert not validator.is_valid("invalid")

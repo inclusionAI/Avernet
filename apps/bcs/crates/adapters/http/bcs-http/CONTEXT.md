@@ -28,6 +28,10 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
   `/openapi/v1/collaboration` prefix; no unprefixed write aliases are mounted.
 - Authenticated Bot endpoints for querying current-session state-machine
   permission and submitting one-shot YAML, transient role bindings, and input.
+- Native state-machine creator GETs authenticate the Bot in the same server
+  environment as one-shot launch. The collaboration runtime authorizes each
+  read. Responses use no-store. No Gateway, Human or owner-impersonation
+  fallback is available. See `api-contracts/collaboration-creator/v1.yaml`.
 - Legacy `GET /register/token` and anonymous `POST /register` retain v1 behavior
   and bare HTTP 200 responses, while accepting Provider-scoped v2 tokens through
   the shared injected `RegisterService`. Scoped parameters are parsed only for

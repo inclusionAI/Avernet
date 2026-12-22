@@ -419,6 +419,45 @@ fn loop_fixture() -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn creator_queries_use_bot_auth_and_only_the_requested_projection() {
+    let ctx = TestContext::new().await.unwrap();
+    let id = "c36d9372-a4e3-4dfe-b099-c6f5b19f1999";
+    for (flags, suffix, expected) in [
+        (vec!["--result"], "result".to_string(), serde_json::json!({
+            "run_id":"run-1", "creator_bot_id":"bot-a", "session_id":"session-1",
+            "group_id":"g", "status":"failed", "reason":"human_timeout",
+            "workflow":"Review", "node_id":"review", "attempt":0, "completed_nodes":[]
+        })),
+        (vec!["--submission-id", id], format!("submissions/{id}"), serde_json::json!({
+            "run":{"run_id":"run-1","created_by":"bot-a","group_id":"g","session_id":"session-1"}
+        })),
+    ] {
+        Mock::given(method("GET")).and(path(format!("/state-machine-runs/run-1/{suffix}")))
+            .and(bearer_token(&ctx.session.token))
+            .respond_with(ResponseTemplate::new(200).set_body_json(&expected))
+            .expect(1).mount(&ctx.mock_server).await;
+        let output = ctx.cmd().args(["--json", "collaborate", "query", "--run", "run-1"])
+            .args(flags).output().unwrap();
+        assert_success(&output);
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(), expected);
+    }
+    assert_eq!(ctx.mock_server.received_requests().await.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn creator_query_denial_never_falls_back_to_human_run_details() {
+    let ctx = TestContext::new().await.unwrap();
+    Mock::given(method("GET")).and(path("/state-machine-runs/run-1/result"))
+        .respond_with(ResponseTemplate::new(403)).expect(1).mount(&ctx.mock_server).await;
+    let args = ["collaborate", "query", "--run", "run-1", "--result"];
+    assert_failure(&ctx.cmd().args(args).output().unwrap(), Some(1));
+    for extra in [vec!["--node", "review"], vec!["--pending"], vec!["--graph"], vec!["--submission-id","x"]] {
+        assert_failure(&ctx.cmd().args(args).args(extra).output().unwrap(), Some(2));
+    }
+    assert_eq!(ctx.mock_server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn loop_query_preserves_metadata_and_shows_graph_routes() {
     let ctx = TestContext::new().await.unwrap();
     let fixture = loop_fixture();
