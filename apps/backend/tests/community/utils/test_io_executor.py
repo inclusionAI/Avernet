@@ -134,3 +134,27 @@ async def test_cron_and_transport_pools_execute_concurrently_without_blocking():
     finally:
         release_transport.set()
         await asyncio.gather(transport_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pool", ["cron", "transport"])
+async def test_ninth_task_waits_for_one_of_eight_workers(pool):
+    loop = asyncio.get_running_loop()
+    entered = asyncio.Queue()
+    release = threading.Event()
+
+    def block():
+        loop.call_soon_threadsafe(entered.put_nowait, threading.get_ident())
+        assert release.wait(10)
+
+    workers = [asyncio.create_task(run_in_io_executor(pool, block)) for _ in range(8)]
+    try:
+        active = {await asyncio.wait_for(entered.get(), 2) for _ in workers}
+        assert len(active) == 8
+        ninth = asyncio.create_task(run_in_io_executor(pool, threading.get_ident))
+        done, _ = await asyncio.wait([ninth], timeout=0.2)
+        assert not done
+    finally:
+        release.set()
+        await asyncio.gather(*workers)
+    assert await asyncio.wait_for(ninth, 2) in active
