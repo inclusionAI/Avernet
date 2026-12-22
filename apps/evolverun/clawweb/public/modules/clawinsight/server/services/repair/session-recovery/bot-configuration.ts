@@ -238,11 +238,7 @@ export async function recoveryExecutionConfiguration(request: RecoveryRequest, a
     const handbookTeam = teamKey && Object.hasOwn(routes, teamKey) ? teamKey : null;
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, teamKey,
       status: 'resolved', reason: team?.llm?.api_key_mist_key ? 'team_model_credentials' : 'default_model_credentials' });
-    const handbook = recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes);
-    if (release && request.target.engine === "TE" && ["TC.MODEL", "TC.ENGINE"].includes(handbook.category ?? "")) {
-      handbook.chapters.push("common/model/handbook.md");
-    }
-    return { recoveryRelease: release, handbook,
+    return { recoveryRelease: release, handbook: recoveryHandbookForTeam(request.tc_fault_label, handbookTeam, routes),
       modelApiKeyRef: team?.llm?.api_key_mist_key ?? null, teamKey: teamKey ?? 'default', quotaPool: policy.quotaPool };
   } catch (error) {
     logRepairEvent('session-recovery', 'session_recovery_configuration', 'resolution', { ...fields, source, status: 'unavailable', reason: 'read_or_parse_failed' });

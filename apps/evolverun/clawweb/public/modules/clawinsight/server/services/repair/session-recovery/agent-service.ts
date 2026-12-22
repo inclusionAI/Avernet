@@ -1,4 +1,3 @@
-import { allowOutputChange } from "./teclaw-output-limit.js";
 import { validatePlanTransport } from "../common/report-validation.js";
 import { resolveTaskControlPlaneEnvironment } from "../common/task-control-plane.js";
 import { recoveryTargetFingerprint } from "../common/runtime-target.js";
@@ -31,7 +30,7 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
   constructor(private readonly recovery: RecoveryDeps) {
     super(recovery, {
       type:"session_recovery", scope:"session-recovery", marker:"会话自愈", label:"自愈",
-      path:"session-recoveries", allowOutputChange,
+      path:"session-recoveries",
       packageId: task => {
         if (task.recoveryRelease === undefined) return recovery.packageId ?? "clawevolve-session-recovery";
         if (!isRecoveryRelease(task.recoveryRelease)) fail(503, "任务自愈灰度包配置无效");
