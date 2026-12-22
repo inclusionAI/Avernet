@@ -82,6 +82,11 @@ def review_evidence(ctx, row, evaluation):
                 spec.get("repo_pins"),
                 spec.get("bot_experience"),
                 p.get("candidate_revision"),
+                *(
+                    [p.get("evidence"), p.get("parent_revision")]
+                    if (spec.get("bot_experience") or {}).get("draft_only")
+                    else []
+                ),
                 *([api["baseline"]] if api.get("baseline") else []),
                 config,
                 report,

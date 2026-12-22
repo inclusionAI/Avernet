@@ -196,6 +196,7 @@ def api():
 
         yield NS(
             request=request,
+            service=service,
             policy=cfg,
             storage=storage,
             journal=journal,

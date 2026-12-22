@@ -55,6 +55,7 @@ class Context:
     journal: Any
     bots: Any
     promotion: Any = None
+    draft_queue: Any = None
 
     @property
     def registry(self) -> ReleaseStore:
@@ -154,7 +155,9 @@ class Service:
         journal,
         bots,
         promotion=None,
+        draft_queue=None,
     ):
+        self.draft_queue = draft_queue
         self.promotion = promotion
         self.cfg, self.environment, self.tenant = cfg, environment, tenant
         self.runtime, self.cache, self.journal, self.bots = (
@@ -164,9 +167,7 @@ class Service:
             bots,
         )
 
-    def execute_mounted_request(
-        self, actor, operation, ids, query, body, files, key, etag
-    ):
+    def context(self, actor):
         cfg = self.cfg
         require(
             cfg.enabled
@@ -175,6 +176,21 @@ class Service:
             "access_denied",
             Failure.DENIED,
         )
+        return Context(
+            actor,
+            self.environment,
+            cfg,
+            self.runtime(),
+            self.journal(),
+            self.bots,
+            self.promotion,
+            self.draft_queue,
+        )
+
+    def execute_mounted_request(
+        self, actor, operation, ids, query, body, files, key, etag
+    ):
+        cfg = self.cfg
         if operation in bot_catalog.WRITES or operation in {
             "publish",
             "version_create",
@@ -183,15 +199,7 @@ class Service:
             "disable",
         }:
             require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
-        ctx = Context(
-            actor,
-            self.environment,
-            cfg,
-            self.runtime(),
-            self.journal(),
-            self.bots,
-            self.promotion,
-        )
+        ctx = self.context(actor)
         for value in ids.values():
             segment(value)
         try:
@@ -449,7 +457,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
     if op == "review":
         return review(ctx, row, body)
     if op in ("create_pr", "apply"):
-        return deliver(ctx, row, op)
+        return deliver(ctx, row, op, seed)
     return views.query_run(ctx, op, ids, q, row)
 
 

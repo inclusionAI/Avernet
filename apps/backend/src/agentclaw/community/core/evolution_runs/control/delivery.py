@@ -57,7 +57,7 @@ def save_draft(registry, bot, rev, snapshot, review):
     return {"status": "draft", "revision": rev.id, "parent_revision": rev.parent}
 
 
-def deliver(ctx, row, op):
+def authorized_evaluation(ctx, row):
     p = row["payload"]
     review = p.get("review") or {}
     require(
@@ -68,19 +68,29 @@ def deliver(ctx, row, op):
         Failure.CONFLICT,
     )
     evaluated = ctx.row(review["evaluation_id"])
-    data = evaluated["payload"]
-    spec = data["spec"]
 
     require(
         review_evidence(ctx, row, evaluated) == review.get("evidence_sha256"),
         "approval_stale",
         Failure.CONFLICT,
     )
+    return evaluated, review
+
+
+def deliver(ctx, row, op, seed=""):
+    evaluated, review = authorized_evaluation(ctx, row)
+    p = row["payload"]
+    data = evaluated["payload"]
+    spec = data["spec"]
     is_bot = bool(spec.get("bot_experience"))
     require((op == "apply") == is_bot, "target_mismatch")
     record = "deliveries/" + row["id"]
     prior = ctx.objects.read(record, True)
     if prior:
+        if (spec.get("bot_experience") or {}).get("draft_only"):
+            from .draft_jobs import current_receipt
+
+            return current_receipt(ctx, row["id"])
         return prior
     auth_id = digest(encode([row["id"], review]))[:32]
     if is_bot:
@@ -96,14 +106,9 @@ def deliver(ctx, row, op):
             Failure.CONFLICT,
         )
         if spec["bot_experience"].get("draft_only"):
-            receipt = save_draft(
-                registry,
-                bot,
-                rev,
-                BotExperienceSnapshotSpec(**spec["bot_experience"]),
-                review,
-            )
-            return ctx.objects.write(record, receipt | {"at": now()}, immutable=True)
+            from .draft_jobs import submit_draft
+
+            return submit_draft(ctx, row, review, seed)
         auth = ManualPromotionAuthorization(
             id=auth_id,
             candidate_id=rev.patch_digest,

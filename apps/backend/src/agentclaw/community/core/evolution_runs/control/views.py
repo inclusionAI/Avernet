@@ -511,7 +511,12 @@ def query_run(ctx, op, ids, q, row):
         after = int(q.get("after", 0))
         require(after >= 0)
         return {"items": events[after:], "next_cursor": len(events)}
-    receipt = ctx.objects.read("deliveries/" + row["id"], True)
+    if (spec.get("bot_experience") or {}).get("draft_only"):
+        from .draft_jobs import current_receipt
+
+        receipt = current_receipt(ctx, row["id"])
+    else:
+        receipt = ctx.objects.read("deliveries/" + row["id"], True)
     if receipt and receipt.get("job_id"):
         raw = ctx.registry.read(
             f"rsi/pr-results/{segment(ctx.environment)}/"

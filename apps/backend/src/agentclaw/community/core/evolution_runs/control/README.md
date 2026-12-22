@@ -30,9 +30,13 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
+  - agentclaw.community.core.content_store
   - agentclaw.community.core.evolution_runs
   - agentclaw.community.core.repository
   - agentclaw.community.core.task_queue.types
+  - agentclaw.community.core.workspace
+  - agentclaw.community.kernel.lifecycle
+  - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.log
   - agentclaw.community.plugin_api.agentswarm.bot
   - agentclaw.community.plugin_api.object_storage
@@ -81,9 +85,35 @@ the options used by the request.
 
 Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
 a separate session per case. Keywords are checked against the final answer.
-For new OpenAPI Bot runs, owner-approved delivery moves only the Genome
-`draft` ref with a compare-and-swap. An unrelated existing draft or a changed
-active revision blocks delivery. No live Bot is published by this operation.
+
+## Deliver a reviewed Service Bot draft
+
+Use the original run ID under `/openapi/v1/rsi`. The owner submits
+`POST /runs/{rid}/review` with the exact candidate and evaluation IDs, a
+decision and reason. After approval, `POST /runs/{rid}:apply` enqueues
+[delivery](draft_jobs.py). Use an idempotency key for each write. If the
+queue acknowledgement is lost, repeat the same request with the same key.
+Poll `GET /runs/{rid}/delivery` even when a repeated POST returns its cached
+response. The queue carries identifiers and a review digest only.
+
+The [editor](draft_editor.py) checks the current owner, edit permission,
+publication, active and draft refs, paired evidence, patch and captured
+workspace. When collaborative locking is enabled the owner must hold the
+edit lock. Only evaluated edits to existing persona Markdown files, local
+Skill members and eligible data resources can be written. A local Skill
+is replaced as a validated package, preserving its other files. A fresh
+capture must match the evaluated revision before moving the Genome draft
+ref by compare-and-swap. The active ref and publication are left alone.
+
+- `queued` and `applying` are in progress. Accept only `draft` with
+  `editor_verified: true` as evidence of delivery. Open the editor to try
+  the draft. The owner publishes separately.
+- `failed` or `rolled_back` allows a new attempt with a fresh key after
+  checking the error and correcting the cause. Re-evaluate changed inputs.
+- Editor writes span multiple services. On failure only changes still
+  matching the attempted writes can be restored. Inspect `recovery_required`
+  manually against the evaluated diff before continuing. A legacy
+  `reference_only` receipt does not attest to editor contents.
 
 ## Run timeouts
 
