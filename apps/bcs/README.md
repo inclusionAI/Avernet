@@ -14,6 +14,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 
 - [Local rules](AGENTS.md)
 - [API contracts](api-contracts/README.md)
+- [Legacy group session visibility](crates/adapters/http/bcs-http/CONTEXT.md#legacy-group-session-visibility)
 - [Bot-ID chat and AgentCard management](crates/adapters/http/bcs-http/CONTEXT.md#a2a-card-administration)
 - [Direct and group A2A rollout configuration and operator permissions](crates/adapters/http/bcs-http/CONTEXT.md#chat-a2a-gray-policy)
 - [Plugin Bot and Connector target resolution](crates/services/bcs-bot/CONTEXT.md#provides)
