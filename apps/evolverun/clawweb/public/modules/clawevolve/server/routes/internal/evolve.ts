@@ -560,10 +560,17 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
       const sessionKeys = (nodes as Array<Record<string, unknown>>)
         .map((node) => typeof node.embedded_session_key === "string" ? node.embedded_session_key : null)
         .filter((key): key is string => Boolean(key));
-      const reader = repos.getLogDb?.() ?? db;
-      const langfuseTraces = await queryLangfuseTraces(reader, sessionKeys);
+      let reader: Pick<IDatabase, "query"> | undefined;
+      if (sessionKeys.length) {
+        try {
+          reader = repos.getLogDb?.() ?? db;
+        } catch {
+          console.warn("[internal/evolve] Log reader unavailable, omitting Langfuse data");
+        }
+      }
+      const langfuseTraces = reader ? await queryLangfuseTraces(reader, sessionKeys) : [];
       const traceIds = langfuseTraces.map((t) => t.trace_id as string).filter(Boolean);
-      const langfuseObservations = await queryLangfuseObservations(reader, traceIds);
+      const langfuseObservations = reader ? await queryLangfuseObservations(reader, traceIds) : [];
 
       res.json({
         ok: true,

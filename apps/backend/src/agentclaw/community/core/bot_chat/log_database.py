@@ -7,14 +7,14 @@ from typing import Any
 
 from agentclaw.community.plugin_api.database import DatabasePlugin
 
-_choices: ContextVar[dict[bool, DatabasePlugin] | None] = ContextVar(
-    "bot_log_databases", default=None
-)
+_choices: ContextVar[
+    list[tuple[object, DatabasePlugin, bool, DatabasePlugin]] | None
+] = ContextVar("bot_log_databases", default=None)
 
 
 @contextmanager
 def log_operation() -> Iterator[None]:
-    token = _choices.set({})
+    token = _choices.set([])
     try:
         yield
     finally:
@@ -32,13 +32,19 @@ class ChatLogDatabases:
     def select(self, primary: DatabasePlugin, *, write: bool) -> DatabasePlugin:
         return primary
 
-    def database(self, primary: DatabasePlugin, *, write: bool = False) -> DatabasePlugin:
+    def database(
+        self, primary: DatabasePlugin, *, write: bool = False
+    ) -> DatabasePlugin:
         choices = _choices.get()
         if choices is None:
             return self.select(primary, write=write)
-        if write not in choices:
-            choices[write] = self.select(primary, write=write)
-        return choices[write]
+        # Compare by identity even for unhashable or value-equal database plugins.
+        for router, source, direction, selected in choices:
+            if router is self and source is primary and direction == write:
+                return selected
+        selected = self.select(primary, write=write)
+        choices.append((self, primary, write, selected))
+        return selected
 
     @contextmanager
     def read_sessions(self, primary: DatabasePlugin) -> Iterator[tuple[Any, Any]]:

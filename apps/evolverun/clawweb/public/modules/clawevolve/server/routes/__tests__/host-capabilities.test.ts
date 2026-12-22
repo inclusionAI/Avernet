@@ -29,7 +29,12 @@ it("Singlebox advertises unavailable integrations, rejects direct access, and pr
   expect(dispatch).not.toHaveBeenCalled();
 });
 
-it.each([false, true])("run archives keep flow queries on the main database (separate reader: %s)", async separate => {
+it.each([
+  { separate: false, sessionKey: "s", unavailable: false },
+  { separate: true, sessionKey: "s", unavailable: false },
+  { separate: true, sessionKey: "", unavailable: false },
+  { separate: true, sessionKey: "s", unavailable: true },
+])("run archive keeps flow data (separate: $separate, key: $sessionKey, unavailable: $unavailable)", async ({ separate, sessionKey, unavailable }) => {
   db = new SqliteDatabase(new Database(":memory:"));
   const logs = separate ? new SqliteDatabase(new Database(":memory:")) : db;
   try {
@@ -37,12 +42,15 @@ it.each([false, true])("run archives keep flow queries on the main database (sep
     await db.exec("INSERT INTO flow_events VALUES ('run', 1)");
     await logs.exec("CREATE TABLE aw_langfuse_traces AS SELECT 't' trace_id, 's' session_id, 's' real_session_id, 1 gmt_trace, '' name, '' input, '' output, '' metadata, 0 latency, 0 total_cost, '' user_id");
     await logs.exec("CREATE TABLE aw_langfuse_observation AS SELECT 'o' observation_id, 't' trace_id, '' parent_observation_id, '' type, '' name, 1 start_time, 2 end_time, '' input, '' output, '' model, '' status_message, 0 usage_input_tokens, 0 usage_output_tokens, 0 usage_total_tokens, 0 latency");
-    const getLogDb = vi.fn(() => logs);
+    const getLogDb = vi.fn(() => {
+      if (unavailable) throw new Error("Log reader unavailable");
+      return logs;
+    });
     const module = createClawevolveModule({
       db, getLogDb: separate ? getLogDb : undefined,
       workflowRuntime: {
         flowRunRepo: { findFullByFlowId: async () => ({}), updateAnalysisStatus: async () => true },
-        nodeExecRepo: { findByFlowId: async () => [{ embedded_session_key: "s" }] },
+        nodeExecRepo: { findByFlowId: async () => [{ embedded_session_key: sessionKey }] },
         nodeStepTraceRepo: { findByFlowId: async () => [] },
       },
     });
@@ -51,11 +59,14 @@ it.each([false, true])("run archives keep flow queries on the main database (sep
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected a TCP server");
     const response = await fetch(`http://127.0.0.1:${address.port}/run-archive?flowId=run`);
+    expect(response.status).toBe(200);
+    const hasLogs = sessionKey && !unavailable;
     expect(await response.json()).toMatchObject({
-      flowEvents: [{ flow_id: "run" }], langfuseTraces: [{ trace_id: "t" }],
-      langfuseObservations: [{ observation_id: "o" }],
+      flowEvents: [{ flow_id: "run" }],
+      langfuseTraces: hasLogs ? [{ trace_id: "t" }] : [],
+      langfuseObservations: hasLogs ? [{ observation_id: "o" }] : [],
     });
-    expect(getLogDb).toHaveBeenCalledTimes(separate ? 1 : 0);
+    expect(getLogDb).toHaveBeenCalledTimes(separate && sessionKey ? 1 : 0);
   } finally {
     if (separate) await logs.close();
   }

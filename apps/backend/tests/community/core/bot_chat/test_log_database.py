@@ -156,3 +156,19 @@ def test_http_ingest_and_query_use_independent_databases(read, write):
         assert result.total == int(visible)
     assert routes.calls.count(False) == 1
     assert (repo.get_ocb_trace("trace") is not None) != visible
+
+
+def test_operation_pins_each_router_and_primary_independently():
+    first, second = LocalDatabase(), LocalDatabase()
+    routes, other = Routes(second), Routes(second)
+    other.read = True
+    with log_operation():
+        assert routes.database(first) is first
+        assert routes.database(second) is second
+        assert other.database(first) is second
+        other.read = False
+        assert other.database(first) is second
+        assert routes.database(first) is first
+    assert routes.calls == [False, False]
+    assert other.calls == [False]
+    assert other.database(first) is first
