@@ -554,6 +554,7 @@ describe('GroupChatBubble', () => {
       {},
       {},
       expect.objectContaining({ name: 'code-block' }),
+      expect.objectContaining({ name: 'tool-steps' }),
     ]);
   });
 });

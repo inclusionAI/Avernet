@@ -79,9 +79,16 @@ interface MessageCopyActionProps {
   /** 置 true 时操作图标默认隐藏，悬停消息行 / 键盘聚焦 / 无 hover 能力的输入设备
    *  (触屏)再展示；依赖宿主消息行带 .group(与侧栏图标显隐同一套口径)。 */
   revealOnHover?: boolean;
+  /** 引用当前圈选文字；无圈选时由调用方提示。 */
+  onQuote?: () => void;
+  /** 解释当前圈选文字；无圈选时由调用方提示。 */
+  onExplain?: () => void;
 }
 
 const COPY_FEEDBACK_MS = 1600;
+
+// 点击前 mousedown 会把焦点移到按钮上并清空文字选区，阻止默认行为以保留圈选内容。
+const keepTextSelection = (event: React.MouseEvent) => event.preventDefault();
 
 /**
  * 消息末尾的操作入口。默认直接展示编辑与复制，避免依赖 hover 才能发现；
@@ -100,6 +107,8 @@ export function MessageCopyAction({
   isEditable,
   withinContentColumn,
   revealOnHover,
+  onQuote,
+  onExplain,
 }: MessageCopyActionProps) {
   const [copyFeedback, setCopyFeedback] = useState<'pending' | 'success' | 'error' | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout>>();
@@ -171,6 +180,24 @@ export function MessageCopyAction({
             }
             onClick={() => void handleCopy()}
             onKeyDown={(event) => handleKeyboardAction(event, () => void handleCopy())}
+          />
+        ) : null}
+        {onQuote ? (
+          <IconButton
+            label="引用选中文字"
+            size="sm"
+            icon={<MessageSquareQuote className="h-3.5 w-3.5" />}
+            onMouseDown={keepTextSelection}
+            onClick={onQuote}
+          />
+        ) : null}
+        {onExplain ? (
+          <IconButton
+            label="解释选中文字"
+            size="sm"
+            icon={<Lightbulb className="h-3.5 w-3.5" />}
+            onMouseDown={keepTextSelection}
+            onClick={onExplain}
           />
         ) : null}
         {copyFeedback ? (

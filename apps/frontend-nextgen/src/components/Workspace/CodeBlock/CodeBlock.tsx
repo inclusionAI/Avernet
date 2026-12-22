@@ -10,7 +10,8 @@ import { useIsDark } from './useIsDark';
 const STREAMING_HIGHLIGHT_DELAY_MS = 120;
 /** Very long lines are skipped so highlighting cannot stall the conversation. */
 const MAX_HIGHLIGHTED_LINE_LENGTH = 800;
-const MAX_BLOCK_HEIGHT = 480;
+/** Shared by the code block and the tool-step detail so both fold at the same height. */
+export const MAX_BLOCK_HEIGHT = 480;
 const COPIED_RESET_MS = 2000;
 const CODE_FONT_FAMILY = 'Consolas, Monaco, "Andale Mono", "Ubuntu Mono", monospace';
 const PRE_STYLE_KEY = 'pre[class*="language-"]';

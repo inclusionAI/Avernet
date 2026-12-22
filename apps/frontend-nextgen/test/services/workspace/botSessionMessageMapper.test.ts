@@ -1,3 +1,4 @@
+import type { ToolExecutionBlock } from '@tc-chat/core';
 import type { BotMessageDto } from '@/services/backendApi/bots/privateBotSessionController';
 import { mapBotSessionMessages } from '@/services/workspace/botSessionMessageMapper';
 import { describe, expect, it } from '@jest/globals';
@@ -58,12 +59,63 @@ describe('mapBotSessionMessages', () => {
           tool: 'search',
           title: 'search',
           status: 'success',
+          duration: 60_000,
           input: '{\n  "query": "teamclaw"\n}',
           output: 'found',
         },
       ],
     });
     expect(out[2]).toMatchObject({ id: 'a1', role: 'assistant', content: 'done' });
+  });
+
+  it('历史步骤耗时取 tool_result 与 tool_use 的时间差，缺开始记录或时间倒退时不填', () => {
+    const out = mapBotSessionMessages([
+      { message_id: 'u1', session_id: 's', role: 'user', content: 'hi', gmt_create: '2026-09-15T01:00:00+00:00' },
+      {
+        message_id: 't1',
+        session_id: 's',
+        role: 'tool_use',
+        content: '',
+        gmt_create: '2026-09-15T01:00:01+00:00',
+        metadata: { tool_call_id: 'call-1', tool_name: 'exec', arguments: { command: 'date' } },
+      },
+      {
+        message_id: 'tr1',
+        session_id: 's',
+        role: 'tool_result',
+        content: '',
+        gmt_create: '2026-09-15T01:00:03+00:00',
+        metadata: { tool_call_id: 'call-1', tool_name: 'exec', result: 'ok' },
+      },
+      {
+        message_id: 'tr2',
+        session_id: 's',
+        role: 'tool_result',
+        content: '',
+        gmt_create: '2026-09-15T01:00:04+00:00',
+        metadata: { tool_call_id: 'call-2', tool_name: 'exec', result: 'orphan' },
+      },
+      {
+        message_id: 't3',
+        session_id: 's',
+        role: 'tool_use',
+        content: '',
+        gmt_create: '2026-09-15T01:00:06+00:00',
+        metadata: { tool_call_id: 'call-3', tool_name: 'exec', arguments: { command: 'ls' } },
+      },
+      {
+        message_id: 'tr3',
+        session_id: 's',
+        role: 'tool_result',
+        content: '',
+        gmt_create: '2026-09-15T01:00:05+00:00',
+        metadata: { tool_call_id: 'call-3', tool_name: 'exec', result: 'clock skew' },
+      },
+    ]);
+    const steps = (out[1].blocks?.[0] as ToolExecutionBlock).steps;
+    expect(steps.find((step) => step.id === 'call-1')?.duration).toBe(2_000);
+    expect(steps.find((step) => step.id === 'call-2')?.duration).toBeUndefined();
+    expect(steps.find((step) => step.id === 'call-3')?.duration).toBeUndefined();
   });
 
   it('同一轮连续多个 tool call 聚合为一个工具执行消息', () => {

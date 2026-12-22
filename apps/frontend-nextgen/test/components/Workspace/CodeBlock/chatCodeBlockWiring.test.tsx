@@ -55,7 +55,7 @@ describe('code block plugin wiring', () => {
         getMessageBlocks={() => [{ type: 'text', content: code }] as never}
       />,
     );
-    expect(extensionNames(mockBubble.mock.calls.at(-1)?.[0] as never)).toEqual(['aixui', 'fileRef', 'code-block']);
+    expect(extensionNames(mockBubble.mock.calls.at(-1)?.[0] as never)).toEqual(['aixui', 'fileRef', 'code-block', 'tool-steps']);
   });
 
   it('is appended after the preset extensions in the group-chat bubble', () => {
@@ -68,6 +68,6 @@ describe('code block plugin wiring', () => {
         participants={[]}
       />,
     );
-    expect(extensionNames(mockBubble.mock.calls.at(-1)?.[0] as never)).toEqual(['aixui', 'fileRef', 'code-block']);
+    expect(extensionNames(mockBubble.mock.calls.at(-1)?.[0] as never)).toEqual(['aixui', 'fileRef', 'code-block', 'tool-steps']);
   });
 });

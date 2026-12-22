@@ -3,6 +3,7 @@ import { Button } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
+import { ThinkingRow, ToolStepsBlock, toolStepsPlugin } from '@/components/Workspace/ToolSteps';
 import {
   MessageCopyAction,
   MessageInteractionToolbar,
@@ -18,7 +19,7 @@ import {
 } from '@/domain/workflowRunCard';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
-import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
+import { getLatestUserMessageId, getMessageText, readSelectionTextOrNotify } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
 import type { Block, ChatMessage } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
@@ -28,6 +29,9 @@ import { SystemNotice } from '@tc-chat/ui/es/SystemNotice';
 import { ArrowDown } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { ChatRunIndicator } from './ChatRunIndicator';
+
+// Workflow cards stay as before; thinking and tool steps are shown as folded one-line rows.
+const chatRenderers = { ...workflowRunRenderers, thinking: ThinkingRow, tool_execution: ToolStepsBlock };
 
 interface ChatMessageListProps {
   messages: ChatMessage[];
@@ -193,11 +197,10 @@ export function ChatMessageList({
                         }}
                         timestamp={undefined}
                         blocks={blocks}
-                        renderers={workflowRunRenderers}
+                        renderers={chatRenderers}
                         preset="openclaw"
                         renderText={userText}
-                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
-                        tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
+                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin, toolStepsPlugin] }}
                         isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
                         actions={
                           message.role === 'assistant' ? (
@@ -217,6 +220,14 @@ export function ChatMessageList({
                         align={message.role === 'user' ? 'right' : 'left'}
                         withinContentColumn
                         onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
+                        onQuote={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '引用');
+                          if (text) onQuoteSelected(text);
+                        }}
+                        onExplain={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '解释');
+                          if (text) onExplainSelected(text);
+                        }}
                         onEdit={readOnly ? undefined : () => onEditMessage(message)}
                         isEditable={
                           !readOnly &&
