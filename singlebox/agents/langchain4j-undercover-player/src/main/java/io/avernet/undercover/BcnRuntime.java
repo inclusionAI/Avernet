@@ -137,7 +137,8 @@ final class BcnRuntime implements AutoCloseable {
             }
         }
         respond(id, object().put("run_id", id));
-        run.timeout = timer.schedule(() -> finish(run, "error", null), millis, TimeUnit.MILLISECONDS);
+        long remaining = Math.max(0L, run.deadline - System.nanoTime());
+        run.timeout = timer.schedule(() -> finish(run, "error", null), remaining, TimeUnit.NANOSECONDS);
     }
 
     private void execute(Run run, NodeTask task) {

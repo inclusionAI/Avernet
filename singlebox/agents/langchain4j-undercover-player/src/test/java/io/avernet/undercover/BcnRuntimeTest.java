@@ -82,6 +82,29 @@ class BcnRuntimeTest {
     }
 
     @Test
+    void slowAcknowledgementDoesNotRestartTimeout() throws Exception {
+        long timeoutMillis = 1_000;
+        var release = new CompletableFuture<String>();
+        try (var runtime = new BcnRuntime(t -> release.join(), frame -> {
+            if (frame.path("ok").asBoolean()) {
+                assertDoesNotThrow(() -> Thread.sleep(timeoutMillis));
+            }
+            frames.add(frame);
+        })) {
+            var frame = request("r", "chat.send", "one");
+            ((ObjectNode) frame.get("params")).put("timeout_ms", timeoutMillis);
+            runtime.receive(frame);
+            assertTrue(next().path("ok").asBoolean());
+            // The acknowledgement consumed the entire budget. Allow time only for scheduling.
+            var event = frames.poll(timeoutMillis / 2, TimeUnit.MILLISECONDS);
+            assertNotNull(event, "Timeout should be due as soon as the acknowledgement is sent");
+            assertEquals("error", event.at("/payload/state").asText());
+        } finally {
+            release.complete("late");
+        }
+    }
+
+    @Test
     void duplicateDeliveryIsAcknowledgedWithoutNewInference() throws Exception {
         var count = new AtomicInteger();
         try (var runtime = new BcnRuntime(t -> {

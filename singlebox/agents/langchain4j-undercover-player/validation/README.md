@@ -22,7 +22,7 @@ Java 玩家已出局，未参加这些 PK。其 PK 投票逻辑由单元测试�
   [裁判脚本](../../6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/undercover.py)均未修改。
 - 六人桌使用默认规则，1 名卧底、中等难度、最多 6 轮、出局时不公开身份。
   OpenJDK 17 + LangChain4j 1.25.0 替换逻辑控林工。其余四名玩家为 OpenClaw 上的
-  稳健老陈、话痨小满、和事佬阿和。五名 Bot 玩家使用硅基流动的 `Qwen/Qwen3-30B-A3B-Instruct-2507`，
+  稳健老陈、话痨小满、和事佬阿和、戏精阿浪。五名 Bot 玩家使用硅基流动的 `Qwen/Qwen3-30B-A3B-Instruct-2507`，
   调用通过容器内回环代理转发。
 - 第 1 至 3 局由独立 Python 程序连接 BCN，调用原裁判脚本发牌、开轮、收集发言、计票和结算。
   同款模型代答人类席位并生成终局简述。遗言任务仅核对回执，未验证面向真人的朗读。
