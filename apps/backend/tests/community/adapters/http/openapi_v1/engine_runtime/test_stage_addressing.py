@@ -61,13 +61,13 @@ def _is_engine_runtime(path: str) -> bool:
     return path in _engine_runtime_paths()
 
 
-#: The per-bot file operations. They read or write a file **on** the addressed
+#: The per-bot file operations. They read, search or write files **on** the addressed
 #: runtime, so they name one the same way the forwarding groups do — but they
 #: are not engine-runtime operations: they carry ``user_id`` rather than
 #: ``owner_id``, and engine-config publishes the ordinary error table because it
 #: cannot produce the 501 or 504 those groups document.
 #:
-#: The retiring twins of these five are deliberately absent. Their contract is
+#: The retiring twins of these operations are deliberately absent. Their contract is
 #: frozen, so they must not have grown the parameter — which the exclusivity
 #: assertion below is what proves.
 _STAGE_ADDRESSED_ELSEWHERE = {
@@ -79,6 +79,7 @@ _STAGE_ADDRESSED_ELSEWHERE = {
     # to a draft. Its stage parameter is an intentional additive contract.
     ("get", "/openapi/v1/bots/{bot_id}/engine-version"),
     ("get", "/openapi/v1/bots/{bot_id}/resources"),
+    ("get", "/openapi/v1/bots/{bot_id}/resources/search"),
     ("get", "/openapi/v1/bots/{bot_id}/resources/stat"),
     ("post", "/openapi/v1/bots/{bot_id}/resources/upload"),
     ("get", "/openapi/v1/bots/{bot_id}/resources/download"),
@@ -347,6 +348,7 @@ _OWNER_ADDRESSED_ELSEWHERE = {
     ("post", "/openapi/v1/bots/{bot_id}/data-init"),
     ("delete", "/openapi/v1/bots/{bot_id}/resources"),
     ("get", "/openapi/v1/bots/{bot_id}/resources"),
+    ("get", "/openapi/v1/bots/{bot_id}/resources/search"),
     ("get", "/openapi/v1/bots/{bot_id}/resources/download"),
     ("get", "/openapi/v1/bots/{bot_id}/resources/download-dir"),
     ("post", "/openapi/v1/bots/{bot_id}/resources/mkdir"),
@@ -574,8 +576,8 @@ def test_owner_id_and_stage_are_on_exactly_the_engine_runtime_operations():
         set(engine_runtime) | _STAGE_ADDRESSED_ELSEWHERE
     ), (
         "stage belongs to the engine-runtime operations, Caller preparation, "
-        "and the five per-bot file operations, and to nothing else by accident — in particular to "
-        "no retiring address of those five, whose contract is frozen"
+        "and the per-bot file operations, and to nothing else by accident — in particular to "
+        "no retiring address of those operations, whose contract is frozen"
     )
     assert sorted(carrying_owner) == sorted(
         set(engine_runtime) | _OWNER_ADDRESSED_ELSEWHERE | _REQUIRED_OWNER_OPERATIONS
