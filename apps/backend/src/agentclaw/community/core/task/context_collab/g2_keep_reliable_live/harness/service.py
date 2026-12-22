@@ -44,6 +44,7 @@ class ColletHarness:
             products,
             delivery,
         )
+        self.can_schedule: Callable[[], bool] | None = None
         self._clock = clock
         self._mode_recovery = mode_recovery
         self._after_ids: dict[tuple[str, str], int] = {}
@@ -54,6 +55,10 @@ class ColletHarness:
         if type(limit) is not int or not 1 <= limit <= 1000:
             raise ValueError("harness limit must be an integer in 1..1000")
         async with self._tick_lock:
+            if self.can_schedule is not None and not await asyncio.to_thread(
+                self.can_schedule
+            ):
+                return {"scanned": 0, "sent": 0, "skipped": 0, "errors": 0}
             with actor_context_scope(HARNESS_ACTOR):
                 if self._mode_recovery is not None:
                     try:

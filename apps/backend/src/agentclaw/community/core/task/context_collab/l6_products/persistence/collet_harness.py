@@ -75,6 +75,7 @@ def latest_human_event(events):
 class SqlColletHarnessRepository:
     def __init__(self, repository: SqlProductBusinessRepository) -> None:
         self._repository = repository
+        self.can_claim = None
 
     @staticmethod
     def _check_actor():
@@ -319,6 +320,8 @@ class SqlColletHarnessRepository:
             if expected is not None and action != expected:
                 return None
             if action is None or self._event(session, axes, root, action.action_id):
+                return None
+            if self.can_claim is not None and not self.can_claim(session):
                 return None
             self._append(
                 session, axes, root, action, "claimed", {"action": asdict(action)}
