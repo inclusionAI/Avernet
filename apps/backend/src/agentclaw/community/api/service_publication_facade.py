@@ -108,7 +108,19 @@ class ServicePublicationFacadeProtocol(Protocol):
         *,
         actor_id: str,
         owner_id: str,
+        publish_mode: str | None = None,
     ) -> dict[str, Any]: ...
+
+    async def approve_publication(
+        self,
+        bot_id: str,
+        publication_id: int,
+        *,
+        actor_id: str,
+        owner_id: str,
+    ) -> dict[str, Any]:
+        """Approve the current BaaS stage gate of a manual-mode publication."""
+        ...
 
     def restart(
         self,

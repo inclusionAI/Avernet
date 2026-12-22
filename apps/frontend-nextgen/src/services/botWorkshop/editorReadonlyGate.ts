@@ -56,7 +56,7 @@ export function createEditorGate<TService extends object>(
   });
 }
 
-// botEditorService 分类表(52 项):配置写/读/生命周期动作三桶。
+// botEditorService 分类表(53 项):配置写/读/生命周期动作三桶。
 // 生命周期桶(lifecycle)是刻意豁免:发布、取消试运行、回退草稿等动作走发布流程方(PublishProgressModal
 // 等),不经编辑 hook 装配的 gated 实例;在此登记只为被完备性约束强制分类,语义留档。
 const botEditorServiceClassification: Record<keyof BotEditorService, EditorServiceMethodKind> = {
@@ -91,6 +91,7 @@ const botEditorServiceClassification: Record<keyof BotEditorService, EditorServi
   listLifecycle: 'readonly',
   upgradeLifecycle: 'lifecycle',
   advanceLifecycle: 'lifecycle',
+  approvePublication: 'lifecycle', // 手动模式批次确认,经发布进度方调用,不走编辑 hook
   restartLifecycle: 'lifecycle',
   cancelStaging: 'lifecycle',
   offlineLifecycle: 'lifecycle',

@@ -14,6 +14,7 @@ from agentclaw.community.adapters.http.openapi_v1.service_publications import (
 from agentclaw.community.adapters.http.openapi_v1.service_publications.router import (
     acquire_edit_lock,
     advance_lifecycle,
+    approve_publication,
     cancel_staging,
     delete_initial_draft,
     get_approval_config,
@@ -166,7 +167,42 @@ async def test_advance_handler(stage, action):
     assert response.code == 202000
     assert response.data.action == action
     facade.advance.assert_awaited_once_with(
-        "bot-1", stage, actor_id="actor", owner_id="owner"
+        "bot-1", stage, actor_id="actor", owner_id="owner", publish_mode=None
+    )
+
+
+@pytest.mark.asyncio
+async def test_advance_handler_forwards_manual_publish_mode():
+    facade = Mock()
+    facade.advance = AsyncMock(return_value=operation("publish_online"))
+
+    await advance_lifecycle(
+        "bot-1",
+        LifecycleAdvanceRequest(stage="online", publish_mode="manual"),
+        request(),
+        "actor",
+        "owner",
+        facade,
+    )
+
+    facade.advance.assert_awaited_once_with(
+        "bot-1", "online", actor_id="actor", owner_id="owner", publish_mode="manual"
+    )
+
+
+@pytest.mark.asyncio
+async def test_approve_publication_handler():
+    facade = Mock()
+    facade.approve_publication = AsyncMock(return_value=operation("approve_publish"))
+
+    response = await approve_publication(
+        "bot-1", 7, request(), "actor", "owner", facade
+    )
+
+    assert response.code == 202000
+    assert response.data.action == "approve_publish"
+    facade.approve_publication.assert_awaited_once_with(
+        "bot-1", 7, actor_id="actor", owner_id="owner"
     )
 
 
@@ -280,6 +316,10 @@ def test_routes_follow_component_first_contract():
 
     assert "/openapi/v1/bots/{bot_id}/lifecycle" in lifecycle_paths
     assert "/openapi/v1/bots/{bot_id}/lifecycle/advance" in lifecycle_paths
+    assert (
+        "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve"
+        in lifecycle_paths
+    )
     assert (
         "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"
         in lifecycle_paths

@@ -36,6 +36,7 @@ export function usePublishProgress(
   ownerId: string | undefined,
   enabled: boolean,
   polling?: { active?: boolean; intervalMs?: number },
+  refreshToken = 0,
 ) {
   const [progress, setProgress] = useState<PublishProgress | undefined>(undefined);
   const [loading, setLoading] = useState(Boolean(enabled && botId && publicationId));
@@ -71,7 +72,7 @@ export function usePublishProgress(
     }
     setLoading(true);
     void poll();
-  }, [enabled, botId, publicationId, poll, revision]);
+  }, [enabled, botId, publicationId, poll, revision, refreshToken]);
 
   // 受限轮询循环：串行排程（回包→下一轮），active 翻假/依赖变更即取消，卸载随 effect 清理。
   const pollingActive = Boolean(polling?.active);

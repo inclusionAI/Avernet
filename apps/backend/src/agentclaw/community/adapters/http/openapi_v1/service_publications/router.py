@@ -380,6 +380,38 @@ async def advance_lifecycle(
         body.stage,
         actor_id=actor_id,
         owner_id=owner_id,
+        publish_mode=body.publish_mode,
+    )
+    return accepted(ServicePublicationOperation.model_validate(result), request)
+
+
+@_action_route(
+    "/{publication_id}/approve",
+    "approve_service_publication",
+    responses={
+        409: {
+            "model": ErrorEnvelope,
+            "description": "The publication is not waiting for manual batch approval.",
+            **error_example(409, "Publication is not awaiting batch approval"),
+        }
+    },
+)
+async def approve_publication(
+    bot_id: BotIdPath,
+    publication_id: PublicationIdPath,
+    request: Request,
+    actor_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    facade: ServicePublicationFacadeProtocol = Injected(
+        ServicePublicationFacadeProtocol
+    ),
+) -> Envelope[ServicePublicationOperation]:
+    """Approve the current BaaS stage gate and let the next batch proceed."""
+    result = await facade.approve_publication(
+        bot_id,
+        publication_id,
+        actor_id=actor_id,
+        owner_id=owner_id,
     )
     return accepted(ServicePublicationOperation.model_validate(result), request)
 

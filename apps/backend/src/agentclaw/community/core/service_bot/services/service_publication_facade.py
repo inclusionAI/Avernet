@@ -72,6 +72,7 @@ from agentclaw.community.core.service_bot.services.bot_publish_service import (
 )
 from agentclaw.community.core.service_bot.services.service_publication_facade_rollback_mixin import ServicePublicationFacadeRollbackMixin
 from agentclaw.community.core.service_bot.services.service_publication_facade_scale_mixin import ServicePublicationFacadeScaleMixin
+from agentclaw.community.core.service_bot.services.service_publication_facade_approval_mixin import ServicePublicationFacadeApprovalMixin
 from agentclaw.community.core.service_bot.services.publish_exceptions import (
     PublishNotFoundError,
     PublishStatusInvalidError,
@@ -80,9 +81,6 @@ from agentclaw.community.core.service_bot.services.publish_exceptions import (
 from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 from agentclaw.community.core.service_bot.services.publish_approval_service import (
     PublishApprovalService,
-)
-from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
-    progress_stage_order,
 )
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
@@ -117,7 +115,11 @@ class _ServiceEditLockInfo:
     need_lock: bool
 
 
-class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePublicationFacadeScaleMixin):
+class ServicePublicationFacade(
+    ServicePublicationFacadeApprovalMixin,
+    ServicePublicationFacadeRollbackMixin,
+    ServicePublicationFacadeScaleMixin,
+):
     """One authorization and projection boundary for service publications."""
 
     def __init__(
@@ -718,6 +720,7 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         *,
         actor_id: str,
         owner_id: str,
+        publish_mode: str | None = None,
     ) -> dict[str, Any]:
         if stage in {"staging", "prestable"}:
             bot, record = self._resolve_action_record(
@@ -754,12 +757,32 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
                 actor_id=actor_id,
                 owner_id=owner_id,
             )
+            requested_mode = (
+                publish_mode if publish_mode in {"auto", "manual"} else None
+            )
+            if requested_mode is not None:
+                # Persist the explicit choice before the approval gate so a
+                # non-owner approval resume (which may omit the field) keeps the
+                # requested strategy instead of silently falling back to auto.
+                self._publish_service.mutate_publish_ext(
+                    record.id,
+                    lambda ext: ext.__setitem__("publish_mode", requested_mode),
+                )
+                current = self._publish_service.get_publish_by_id(record.id)
+                record = current or record
+            ext = record.ext or {}
+            stored_mode = str(ext.get("publish_mode") or "auto").lower()
+            effective_mode = requested_mode or (
+                stored_mode if stored_mode in {"auto", "manual"} else "auto"
+            )
             approval = await self._approval_service.check_and_process_should_approval(
                 record, actor_id
             )
             result: Any = None
             if not approval.should_approval:
-                flow_result = await self._flow_service.process(record.id, actor_id)
+                flow_result = await self._flow_service.process(
+                    record.id, actor_id, publish_mode=effective_mode
+                )
                 result = flow_result.model_dump()
             return self._operation(
                 record, action="publish_online", result=result, approval=approval
@@ -805,44 +828,6 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         )
         return self._flow_service.retry_failed_devices(
             publication.id, operator=actor_id, max_manual_retries=max_manual_retries,
-        )
-
-    def get_publish_progress(
-        self,
-        bot_id: str,
-        publication_id: int,
-        *,
-        actor_id: str,
-        owner_id: str,
-    ) -> dict[str, Any]:
-        """Read-only BaaS publish progress for one publication.
-
-        Stage is status-driven (``progress_stage_order``) so a verify-track
-        publication can't read an online workflow and vice-versa. Within a stage
-        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` to track a
-        restart in flight. No matching workflow id → 409.
-        """
-        _, publication, _ = self._resolve_publication(
-            bot_id,
-            publication_id,
-            actor_id=actor_id,
-            owner_id=owner_id,
-        )
-        ext = publication.ext or {}
-        restart_info = ext.get("restart", {}) or {}
-        publish_info = ext.get("publish", {}) or {}
-        baas_publish_id = None
-        for stage in progress_stage_order(publication.status):
-            baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
-            if baas_publish_id:
-                break
-        if not baas_publish_id:
-            raise ServicePublicationConflictError(
-                "no BaaS publish workflow for this publication"
-            )
-        return self._flow_service.get_baas_publish_progress(
-            baas_publish_id=int(baas_publish_id),
-            include_devices=True,
         )
 
     async def cancel_staging(

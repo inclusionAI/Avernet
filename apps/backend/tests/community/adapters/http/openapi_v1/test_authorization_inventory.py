@@ -618,6 +618,9 @@ def test_edit_lock_operations_exactly_match_the_migrated_check_surface():
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/restart"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/reset-to-draft"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/retry"),
+        # Manual-mode online publish: approving a BaaS batch gate advances the
+        # same publish lifecycle as advancement.
+        ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/devices/retry-failed"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/upgrade"),
         ("POST", "/openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/upgrade"),

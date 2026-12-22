@@ -4,6 +4,11 @@
       "route": "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/rollback",
       "reason": "Success-regret rollback re-deploys the predecessor version's artifact to the live in-place sandbox (atomic rollback_flip + execute_rollback + progress poll). A faithful e2e needs a two-version SUCCESS chain (v1 release -> upgrade -> v2 release) then a real rollback re-deploy, which is heavy and flaky on the simulator; tracked as a follow-up under Dima 2026120400121211306. The route's read-only companion GET /can-rollback is covered by BACKEND-PUBLISH-003 (initial draft ineligible).",
       "expires_at": "2027-03-08"
+    },
+    {
+      "route": "POST /openapi/v1/bots/{bot_id}/lifecycle/{publication_id}/approve",
+      "reason": "Manual-mode batch approval only exists for an online release whose BaaS workflow was created with auto_approve_publish=False and therefore parks at APPROVING between batches. The simulator release journey (BACKEND-PUBLISH-005/006) exercises the #197 all-auto path, so it never reaches an APPROVING gate and cannot drive this endpoint without a manual-mode BaaS fixture. The surrounding lifecycle (advance, progress, containers) is covered by BACKEND-PUBLISH-005/006; route behaviour is unit-tested in test_service_publication_facade.py.",
+      "expires_at": "2027-06-15"
     }
   ]
 }

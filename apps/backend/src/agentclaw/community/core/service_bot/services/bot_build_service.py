@@ -765,6 +765,7 @@ class BotBuildService:
         template_config: Optional[Dict[str, Any]] = None,
         template_uuid: str | None = None,
         in_place: bool = False,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """发布 Bot 到 BaaS 层。
 
@@ -846,6 +847,7 @@ class BotBuildService:
                     template_uuid=self._teclaw_template_uuid,
                     device_count=1,
                     stage=publish_stage.value,
+                    auto_approve_publish=auto_approve_publish,
                 )
             else:
                 create_kwargs: dict[str, Any] = {
@@ -860,6 +862,7 @@ class BotBuildService:
                     "version": version,
                     "ext_info": ext_info,
                     "extra_envs": extra_envs,
+                    "auto_approve_publish": auto_approve_publish,
                 }
                 if template_uuid is not None:
                     # 显式传入模板 UUID（评测沙箱场景），跳过路由选择
@@ -912,6 +915,7 @@ class BotBuildService:
         template_config: Optional[Dict[str, Any]] = None,
         template_uuid: str | None = None,
         in_place: bool = False,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """异步发布 Bot 到 BaaS 层。
 
@@ -955,6 +959,7 @@ class BotBuildService:
             template_config=template_config,
             template_uuid=template_uuid,
             in_place=in_place,
+            auto_approve_publish=auto_approve_publish,
         )
 
     def _run_local_command(
@@ -1762,6 +1767,7 @@ class BotBuildService:
             runtime_kind: str | None = None,
             template_config: Optional[Dict[str, Any]] = None,
             in_place: bool = False,
+            auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """升级 Bot 到 BaaS 层（复用现有 Bot）。
 
@@ -1820,6 +1826,7 @@ class BotBuildService:
                     template_uuid=self._teclaw_template_uuid,
                     device_count=1,
                     stage=publish_stage.value,
+                    auto_approve_publish=auto_approve_publish,
                 )
             else:
                 upgrade_kwargs: dict[str, Any] = {
@@ -1834,6 +1841,7 @@ class BotBuildService:
                     "version": version,
                     "ext_info": ext_info,
                     "extra_envs": extra_envs,
+                    "auto_approve_publish": auto_approve_publish,
                 }
                 template_uuid = self._resolve_baas_template_uuid(
                     bot=bot,
@@ -2312,6 +2320,7 @@ class BotBuildService:
         runtime_kind: str | None = None,
         template_config: Optional[Dict[str, Any]] = None,
         in_place: bool = False,
+        auto_approve_publish: bool = True,
     ) -> Dict[str, Any]:
         """异步升级 Bot 到 BaaS 层。
 
@@ -2339,4 +2348,5 @@ class BotBuildService:
             runtime_kind=runtime_kind,
             template_config=template_config,
             in_place=in_place,
+            auto_approve_publish=auto_approve_publish,
         )

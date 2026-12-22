@@ -161,6 +161,17 @@ class ReleaseStageRunner:
     def _provider_behavior(self, device_provider: str) -> ProviderBehavior:
         return self._provider_behaviors.resolve(device_provider)
 
+    @staticmethod
+    def _auto_approve_publish(publish_record: BotPublishRecord) -> bool:
+        """Online manual mode parks at each BaaS stage gate.
+
+        ``publish_mode`` is persisted on the publish record before the durable
+        release task is enqueued. Legacy records and every non-online stage
+        default to auto, so the pre-existing all-auto behaviour is preserved.
+        """
+        mode = str((publish_record.ext or {}).get("publish_mode") or "auto").lower()
+        return mode != "manual"
+
     async def first_release(
         self,
         spec: StageSpec,
@@ -208,6 +219,7 @@ class ReleaseStageRunner:
                 extra_envs=skills_env,
                 docker_image=image_pin.docker_image,
                 template_config=service_publish_template_config(bot),
+                auto_approve_publish=self._auto_approve_publish(publish_record),
             )
             if spec.first_release_passes_version:
                 release_kwargs["version"] = f"{publish_record.version}"
@@ -314,6 +326,7 @@ class ReleaseStageRunner:
                 extra_envs=skills_env,
                 docker_image=image_pin.docker_image,
                 template_config=service_publish_template_config(bot),
+                auto_approve_publish=self._auto_approve_publish(publish_record),
             )
 
         try:

@@ -63,6 +63,7 @@ _LIFECYCLE_UPGRADE = f"{_LIFECYCLE}/{{publication_id}}/upgrade"
 _LIFECYCLE_PROGRESS = f"{_LIFECYCLE}/{{publication_id}}/progress"
 _LIFECYCLE_CAN_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/can-rollback"
 _LIFECYCLE_ROLLBACK = f"{_LIFECYCLE}/{{publication_id}}/rollback"
+_LIFECYCLE_APPROVE = f"{_LIFECYCLE}/{{publication_id}}/approve"
 _EDIT_LOCK = "/openapi/v1/bots/{bot_id}/edit-lock"
 _PATH_PARAMS = {"bot_id": _BOT_ID}
 #: Timestamps as a string, the shape the facade's own projection emits and the
@@ -236,6 +237,13 @@ def _seed_happy_services(world) -> None:
         action = "publish_online" if stage == "online" else "publish_staging"
         return _operation(bot_id, action)
 
+    async def approve_publication(_self, bot_id, publication_id, **_kwargs):
+        # Manual-mode batch gate approval. Echo the path's publication_id so
+        # the case proves the route wired it all the way to the facade.
+        result = _operation(bot_id, "approve_publish")
+        result["publication_id"] = publication_id
+        return result
+
     def restart(_self, bot_id, _stage, **_kwargs):
         return _operation(bot_id, "restart_publish")
 
@@ -261,6 +269,7 @@ def _seed_happy_services(world) -> None:
             "get_service_config": get_service_config,
             "update_service_config": update_service_config,
             "advance": advance,
+            "approve_publication": approve_publication,
             "restart": restart,
             "cancel_staging": cancel_staging,
             "offline": offline,
@@ -420,6 +429,26 @@ _HAPPY_CASES = (
         _case(json_body=_ADVANCE_BODY),
         202,
         {"code": 202000, "data": {"action": "publish_staging", "accepted": True}},
+    ),
+    (
+        "POST",
+        _LIFECYCLE_APPROVE,
+        CaseInput(
+            path_params={**_PATH_PARAMS, "publication_id": _PUBLICATION_ID},
+            query_params=_QUERY,
+            headers=_HEADERS,
+        ),
+        202,
+        # Manual-mode batch approval acknowledges the accepted command; the
+        # publication_id proves the path param reached the facade.
+        {
+            "code": 202000,
+            "data": {
+                "action": "approve_publish",
+                "accepted": True,
+                "publication_id": _PUBLICATION_ID,
+            },
+        },
     ),
     (
         "POST",

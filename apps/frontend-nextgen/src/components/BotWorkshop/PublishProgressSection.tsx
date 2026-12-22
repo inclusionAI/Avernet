@@ -98,9 +98,10 @@ const renderFailureBlock = (lines: FailureLine[]) =>
   ) : null;
 
 /**
- * Read-only batched publish progress section. Polls BaaS progress for one
- * publication and renders the overall bar plus per-batch device tables.
- * No action buttons.
+ * Batched publish progress section. Polls BaaS progress for one publication
+ * and renders the overall bar plus per-batch device tables. The only actions
+ * are the optional terminal rollback slot and the manual-mode stage-gate
+ * approval shown while BaaS reports APPROVING.
  */
 export function PublishProgressSection({
   botId,
@@ -110,6 +111,9 @@ export function PublishProgressSection({
   onProgress,
   rollbackSlot,
   progressPolling,
+  onApprove,
+  approvePending,
+  refreshToken,
 }: {
   botId?: string;
   ownerId?: string;
@@ -122,8 +126,20 @@ export function PublishProgressSection({
   /** 受限轮询门（service-bot-retry-failed-devices）：仅设备级重试受理后的「重试中」
    * 窗口由弹窗置真；其余场景缺省保持单次拉取 + 手动刷新的行为不变。 */
   progressPolling?: { active?: boolean; intervalMs?: number };
+  /** Manual-mode action: approve the current BaaS stage gate. */
+  onApprove?: () => void | Promise<void>;
+  approvePending?: boolean;
+  /** Bumped by the caller after an approval to re-pull progress. */
+  refreshToken?: number;
 }) {
-  const { progress, loading, error, retry } = usePublishProgress(botId, publicationId, ownerId, Boolean(botId), progressPolling);
+  const { progress, loading, error, retry } = usePublishProgress(
+    botId,
+    publicationId,
+    ownerId,
+    Boolean(botId),
+    progressPolling,
+    refreshToken,
+  );
   const [refreshing, setRefreshing] = useState(false);
   useEffect(() => {
     onProgress?.(progress);
@@ -271,6 +287,18 @@ export function PublishProgressSection({
                 ? '即将完成'
                 : PUBLISH_STATUS_LABEL[progress.status] ?? progress.status}
             </Badge>
+            {progress.status === 'APPROVING' &&
+            progress.publish_mode === 'manual' &&
+            onApprove ? (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={approvePending}
+                onClick={() => void onApprove()}
+              >
+                {approvePending ? '推进中…' : '确认推进下一批'}
+              </Button>
+            ) : null}
             {/* 插槽门控含 FAILED 终态（service-bot-retry-failed-devices）：重试失败设备
                 与失败回滚都以 FAILED 为宿主态；SUCCESS 维持原有成功回滚/重新发布。 */}
             {(progress.status === 'SUCCESS' || progress.status === 'FAILED') && rollbackSlot ? rollbackSlot : null}

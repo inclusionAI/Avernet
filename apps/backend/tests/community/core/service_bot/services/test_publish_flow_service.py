@@ -1,6 +1,6 @@
-
-from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
+import hashlib
 import copy
+from agentclaw.community.core.bot_management.engines.artifact_transfer import ArtifactTransferRegistry
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, Mock
@@ -273,6 +273,25 @@ def test_bot_build_service_upgrade_raises_for_other_errors():
         )
 
 
+def test_approve_baas_publish_forwards_one_stage_gate_approval():
+    baas_service = Mock()
+    baas_service.approve_publish.return_value = {"status": "ACTIVE"}
+    svc = _pf(Mock(), Mock(), baas_service, Mock(), _arca_router(Mock()))
+
+    result = svc.approve_baas_publish(
+        baas_publish_id=321, operator="u1", gate_key="7:321:GRAY:1"
+    )
+
+    assert result == {"status": "ACTIVE"}
+    kwargs = baas_service.approve_publish.call_args.kwargs
+    assert kwargs["publish_id"] == 321
+    assert kwargs["operator"] == "u1"
+    assert kwargs["comment"] == "手动确认推进下一批"
+    assert kwargs["request_id"] == hashlib.sha256(
+        b"service-bot-approve:7:321:GRAY:1"
+    ).hexdigest()[:32]
+
+
 @pytest.mark.asyncio
 async def test_verify_first_release_injects_engine_extra_envs_without_bot_type_for_service_coding_bot():
     publish_service = Mock()
@@ -315,6 +334,41 @@ async def test_verify_first_release_injects_engine_extra_envs_without_bot_type_f
         "RELAY_DEFAULT_MODEL": "antchat/Ling-2.6-1T",
         "RELAY_DEFAULT_RUNTIME": "python",
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("publish_mode", "expected_auto_approve"),
+    [("manual", False), ("auto", True), (None, True)],
+)
+async def test_online_release_threads_publish_mode_to_baas(
+    publish_mode, expected_auto_approve
+):
+    publish_service = Mock()
+    publish_service.create_device_binding.return_value = 55
+    build_service = Mock()
+    build_service.release_async = AsyncMock(
+        return_value={"bot_uuid": "BOT-1", "publish_id": 9}
+    )
+    svc = _pf(publish_service, build_service, Mock(), Mock(), _arca_router(build_service))
+    svc._ext_state.get_latest_ext = Mock(return_value={"migration_path": "/snapshot/1/openclaw"})
+    svc._ext_state.update_status = Mock()
+    ext = {"migration_path": "/snapshot/1/openclaw"}
+    if publish_mode is not None:
+        ext["publish_mode"] = publish_mode
+    record = _make_publish_record(status=PublishStatus.ONLINE_PUB.value, ext=ext)
+
+    await svc._execute_first_release(
+        publish_record=record,
+        operator="op",
+        migration_path="/snapshot/1/openclaw",
+        bot={"bot_id": "b2", "owner_id": "u1", "bot_type": "service"},
+    )
+
+    assert (
+        build_service.release_async.await_args.kwargs["auto_approve_publish"]
+        is expected_auto_approve
+    )
 
 
 @pytest.mark.asyncio
@@ -1007,8 +1061,22 @@ async def test_execute_rollback_enqueues_progress_poll_for_target():
     assert build_service.upgrade_async.await_args.kwargs['ext_info'] == {
         'skills_manifest': target_ext['skills_manifest']
     }
-    # #197 all-auto: no client approve.
-    assert not hasattr(svc, "approve_baas_publish") or not svc.approve_baas_publish.called
+    # Auto-mode release paths never issue an explicit BaaS stage approval.
+    baas_service.approve_publish.assert_not_called()
+
+
+def test_rearm_progress_poll_enqueues_a_fresh_24h_observer():
+    # A manual-mode gate may outlive the previous poll's 24h deadline; approving
+    # must re-arm a full observation window so the record still auto-closes.
+    tq = Mock()
+    svc = _pf(Mock(), Mock(), Mock(), Mock(), Mock(), task_queue_service=tq)
+
+    svc.rearm_progress_poll(42)
+
+    tq.enqueue.assert_called_once()
+    assert tq.enqueue.call_args.args[0] == PROGRESS_POLL_TASK
+    assert tq.enqueue.call_args.args[1] == {"publish_id": 42}
+    assert tq.enqueue.call_args.kwargs["deadline_seconds"] == 86400
 
 
 def test_handle_sync_failure_clears_retry_flag_and_stores_source_status_value():
@@ -4154,6 +4222,34 @@ async def test_process_validating_advances_to_online_pub_and_enqueues_release():
     assert result.status == PublishStatus.ONLINE_PUB
     assert result.bot_uuid is None  # no synchronous ids in the async-submit response
     assert "submitted" in result.message
+
+
+@pytest.mark.asyncio
+async def test_process_manual_online_persists_publish_mode_for_the_release_task():
+    record = _make_publish_record(status=PublishStatus.VALIDATING.value, ext={})
+    tq = Mock()
+    svc, publish_service = _svc_with_record(record, task_queue_service=tq)
+    publish_service.update_publish_status_with_ext.return_value = record
+
+    await svc.process(publish_id=1, operator="op", publish_mode="manual")
+
+    kwargs = publish_service.update_publish_status_with_ext.call_args.kwargs
+    assert kwargs["target_status"] == PublishStatus.ONLINE_PUB.value
+    assert kwargs["source_status"] == PublishStatus.VALIDATING.value
+    assert kwargs["ext"]["publish_mode"] == "manual"
+    assert tq.enqueue.call_args.args[0] == "service_bot.publish.online_release"
+
+
+@pytest.mark.asyncio
+async def test_process_auto_online_leaves_ext_untouched():
+    record = _make_publish_record(status=PublishStatus.VALIDATING.value, ext={})
+    tq = Mock()
+    svc, publish_service = _svc_with_record(record, task_queue_service=tq)
+
+    await svc.process(publish_id=1, operator="op")
+
+    publish_service.mutate_publish_ext.assert_not_called()
+    assert record.ext == {}
 
 
 @pytest.mark.asyncio

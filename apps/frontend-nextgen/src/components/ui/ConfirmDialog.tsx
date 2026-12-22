@@ -14,6 +14,8 @@ import {
 export interface ConfirmDialogProps {
   title: React.ReactNode;
   description?: React.ReactNode;
+  /** Optional extra content rendered between the description and actions. */
+  body?: React.ReactNode;
   children?: React.ReactElement;
   open?: boolean;
   loading?: boolean;
@@ -29,6 +31,7 @@ export interface ConfirmDialogProps {
 export function ConfirmDialog({
   title,
   description,
+  body,
   children,
   open: controlledOpen,
   loading: controlledLoading,
@@ -84,6 +87,7 @@ export function ConfirmDialog({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
         </AlertDialogHeader>
+        {body ? <div className="px-6 pb-2">{body}</div> : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{cancelText}</AlertDialogCancel>
           <AlertDialogAction
