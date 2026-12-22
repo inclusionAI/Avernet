@@ -279,6 +279,7 @@ async fn fresh_sqlite_migrations_create_human_output_metadata() -> DbResult<()> 
             (49, "collaboration_checkpoint_progress_version".to_string(), "sqlite".to_string()),
             (50, "chat_dist_sessions".to_string(), "sqlite".to_string()),
             (51, "bot_policy_profile".to_string(), "sqlite".to_string()),
+            (52, "channel_routes".to_string(), "sqlite".to_string()),
         ]
     );
     Ok(())
@@ -289,7 +290,7 @@ async fn sqlite_migration_plan_reports_all_versions() -> DbResult<()> {
     let db = LocalSqliteDbPlugin::new()?;
 
     let report = check_sqlite_migrations(&db).await?;
-    assert_eq!(report.pending_versions.len(), 51);
+    assert_eq!(report.pending_versions.len(), 52);
     assert_eq!(report.pending_versions[0].version, 1);
     assert_eq!(report.pending_versions[0].name, "init_schema");
     assert!(report.pending_versions[0].statements.is_empty());
@@ -756,6 +757,7 @@ async fn sqlite_migrations_are_idempotent() -> DbResult<()> {
             (49, "collaboration_checkpoint_progress_version".to_string(), "sqlite".to_string()),
             (50, "chat_dist_sessions".to_string(), "sqlite".to_string()),
             (51, "bot_policy_profile".to_string(), "sqlite".to_string()),
+            (52, "channel_routes".to_string(), "sqlite".to_string()),
         ]
     );
     Ok(())
