@@ -171,6 +171,7 @@ export function useBotEditor(
         finishResourceRequest(ticket, undefined, error);
       }
     },
+    searchResources: (keyword: string) => editorService.searchResources(botId!, keyword, ownerId),
     deleteResource: (path: string) => act(() => editorService.deleteResource(botId!, path, ownerId), '资源已删除'),
     uploadResource: (path: string, file: File, overwrite = false) =>
       act(() => editorService.uploadResource(botId!, path, file, overwrite, ownerId), '资源已上传'),

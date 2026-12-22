@@ -81,6 +81,29 @@ async def test_list_addresses_workspace_namespace_and_builds_rel_path():
 
 
 @pytest.mark.asyncio
+async def test_search_files_walks_directories_and_returns_full_relative_paths():
+    device_fs = MagicMock()
+    tree = {
+        "workspace": [
+            {"name": "docs", "is_dir": True},
+            {"name": "README.md", "is_dir": False, "size": 2},
+        ],
+        "workspace/docs": [
+            {"name": "readme-guide.md", "is_dir": False, "size": 3},
+            {"name": "other.txt", "is_dir": False, "size": 4},
+        ],
+    }
+    device_fs.list_dir = AsyncMock(side_effect=lambda logical: tree.get(logical, []))
+    svc, _ = _svc(provider="baas", device_fs=device_fs)
+
+    items, truncated = await svc.search_files(**_COORDS, keyword="README")
+
+    assert [item["path"] for item in items] == ["README.md", "docs/readme-guide.md"]
+    assert truncated is False
+    assert device_fs.list_dir.await_count == 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["arca", "local", "baas", "teclaw"])
 @pytest.mark.parametrize("request_path", ["", "sub"])
 async def test_absolute_path_prefers_explicit_provider_path(provider, request_path):

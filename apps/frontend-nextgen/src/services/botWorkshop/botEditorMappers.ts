@@ -22,9 +22,16 @@ export const mapSkill = (item: SkillDto): BotEditorSkill => ({
   active: item.active,
 });
 
+const normalizeResourcePath = (value: string) => value.replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+
 export const mapResource = (item: ResourceDto, parentPath = ''): BotEditorResource => ({
-  path: item.path,
-  parentPath,
+  path: (() => {
+    const parent = normalizeResourcePath(parentPath);
+    const listed = normalizeResourcePath(item.path || item.name);
+    return parent && listed !== parent && !listed.startsWith(`${parent}/`) ? `${parent}/${listed}` : listed;
+  })(),
+  parentPath: normalizeResourcePath(parentPath),
+  absolutePath: item.absolute_path || undefined,
   name: item.name,
   type: item.type,
   size: typeof item.size === 'number' && Number.isFinite(item.size) ? item.size : undefined,

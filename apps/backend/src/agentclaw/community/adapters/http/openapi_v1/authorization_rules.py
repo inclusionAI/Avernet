@@ -368,6 +368,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/resources"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/resources/search"): Check(PermissionLevel.MEMBER),
     ("GET", "/openapi/v1/bots/{bot_id}/resources/download"): Check(
         PermissionLevel.MEMBER
     ),
