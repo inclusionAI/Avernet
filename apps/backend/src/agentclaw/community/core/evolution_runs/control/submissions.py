@@ -10,7 +10,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 
 from ..mount_loop import enqueue_mounted
-from . import scoring, snapshots
+from . import bot_catalog, scoring, snapshots
 from .cases import conditions, parse_cases
 from .catalog import resolve
 from .objects import digest, encode, require
@@ -65,11 +65,13 @@ def bot_options(target, args):
     return options
 
 
-def evaluation(config, kind, cfg: MountedPolicy):
+def evaluation(config, kind, cfg: MountedPolicy, ctx=None):
     require(
         isinstance(config, dict) and isinstance(config.get("profile_ref"), str),
         "incompatible_profile",
     )
+    if kind == "bot" and config["profile_ref"] == bot_catalog.PROFILE:
+        return bot_catalog.bind(ctx, config)
     profile = cfg.profiles.get(config.get("profile_ref"))
     if profile and profile.get("mode") == scoring.MODE:
         require(kind == profile["kind"] == "repo", "incompatible_profile")
@@ -253,7 +255,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         }
     config = request.get("evaluation")
     ev = (
-        evaluation(config, kind, cfg)
+        evaluation(config, kind, cfg, ctx)
         if config is not None
         else {
             "evaluator_ref": cfg.profiles[cfg.approval_profiles[kind]]["evaluator_ref"],
@@ -263,6 +265,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     )
     options = ev.pop("scoring", None)
     baseline = snapshots.bind_baseline(ctx, config, kwargs.get("repo_pins"))
+    plan = ev.pop("bot_plan", None)
     spec = ctx.runtime.payload(
         strategy_identity=cfg.strategy_identity,
         release_protocol=protocol if ctx.registry.resolve(ref) else "",
@@ -282,6 +285,9 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         **kwargs,
         **ev,
     )
+    if plan:
+        spec["bot_plan"] = plan
+        request = request | {"evaluation": bot_catalog.pinned(config, plan)}
     spec["api"] = ctx.ownership | {
         "request": request,
         "inputs": refs,
@@ -330,9 +336,12 @@ def append(ctx, source, body, seed, fingerprint):
     api = spec["api"]
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
-    ev = evaluation(config, api["request"]["target"]["kind"], ctx.cfg)
+    ev = evaluation(config, api["request"]["target"]["kind"], ctx.cfg, ctx)
     options = ev.pop("scoring", None)
+    spec.pop("bot_plan", None)
     spec.update(ev)
+    if "bot_plan" in ev:
+        config = bot_catalog.pinned(config, ev["bot_plan"])
     api.pop("baseline", None)
     api.pop("scoring", None)
     if options:

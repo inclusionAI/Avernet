@@ -182,7 +182,8 @@ async def test_binding_isolates_sessions_and_scores_last_answer():
 
 
 @pytest.mark.asyncio
-async def test_public_runner_records_pair_only_after_both_bindings_retire():
+@pytest.mark.parametrize("registered", [False, True])
+async def test_public_runner_records_pair_only_after_both_bindings_retire(registered):
     """A deployment supplies device operations. It never computes scores or writes report objects."""
     base, candidate = ("sha256:" + c * 64 for c in "ab")
     target = "persona/AGENTS.md"
@@ -214,6 +215,7 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire():
 
     class Binding(BotEvalBinding):
         async def create_environment(self, *args, default_tag, **kwargs):
+            assert kwargs["ttl_minutes"] == 1440
             self.tag = self.device_id = default_tag
             self.version_id = self.binding_id = (
                 1 if default_tag.startswith("eval-p-") else 2
@@ -225,8 +227,11 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire():
             events.append(("prepare", self.policy))
 
         async def exchange(self, *, sandbox_id, session_id, prompt, seed):
-            assert session_id == (None if prompt == "remember" else self.tag)
-            return self.tag, self.policy.decode()
+            if session_id is None:
+                self.current = self.tag + str(len(self.transcripts))
+            else:
+                assert session_id == self.current
+            return self.current, self.policy.decode()
 
         async def destroy_environment(self, *args, **kwargs):
             events.append(("retire", self.policy))
@@ -261,7 +266,8 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire():
     }
 
     def write(key, value):
-        assert events[-1] == ("closed", None)
+        if not key.endswith("bot-progress.json"):
+            assert events[-1] == ("closed", None)
         objects[key] = value
 
     cases = [{"turns": ["remember", "recall"], "keywords": ["new"]}]
@@ -286,12 +292,55 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire():
             "candidate": {"patch_sha256": "sha256:" + hashlib.sha256(raw).hexdigest()},
         },
     }
+    calls = []
+
+    async def complete(model, system, prompt):
+        data = json.loads(prompt)
+        assert model == "test-model" and set(data) == {
+            "reference",
+            "transcript",
+            "rubric",
+        }
+        assert len(data["transcript"]) == 4
+        calls.append(data)
+        score = 9 if data["transcript"][-1]["content"] == new.decode() else 4
+        return json.dumps({"score": score, "reason": "test only"})
+
+    if registered:
+        from agentclaw.community.core.evolution_runs.control.bot_catalog import (
+            questions,
+        )
+        from agentclaw.community.core.evolution_runs.control.objects import (
+            digest,
+            encode,
+        )
+
+        rows = questions(
+            [{"case_id": str(i), "turns": ["remember", "recall"]} for i in range(80)]
+        )
+        plan = {
+            "protocol": 1,
+            "benchmark_ref": "multi@1",
+            "evaluator_ref": "quality@1",
+            "rule": {
+                "kind": "llm_judge",
+                "model": "test-model",
+                "rubric": "correctness",
+                "pass_score": 7,
+            },
+        }
+        spec.update(
+            bot_plan=plan,
+            bot_eval_cases=rows,
+            conditions_sha256=digest(encode([plan, rows])),
+        )
     runner = Runner(
+        complete=complete,
         registry=NS(get=lambda: registry),
         chats=None,
         feedback=None,
         evaluator_ref="test@1",
-        ttl_minutes=60,
+        ttl_minutes=1440,
         max_duration_s=120,
     )
     journal = Mock()
@@ -308,3 +357,36 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire():
     assert pair["candidate"]["cases"][0]["passed"] is True
     assert pair["candidate"]["cases"][0]["turn_count"] == 2
     assert list(objects)[-1] == prefix + "eval/output/result.json"
+
+    if registered:
+        assert len(calls) == 160
+        assert len(pair["parent"]["cases"]) == 80
+        assert pair["candidate"]["cases"][0]["grade"]["score"] == 9
+        assert "transcript" not in json.dumps(pair)
+        assert journal.move.call_args.args[2]["comparison"]["scored"] == 80
+        assert (
+            len(
+                json.loads(objects[prefix + "eval/bot-progress.json"])["arms"][
+                    "parent"
+                ]["cases"]
+            )
+            == 79
+        )
+
+
+@pytest.mark.asyncio
+async def test_judge_errors_are_unknown_and_do_not_disclose_provider_responses():
+    from agentclaw.community.core.evolution_runs.control.bot_judge import (
+        ConversationJudge,
+    )
+
+    complete = AsyncMock(
+        side_effect=[TimeoutError("sensitive"), '{"score":true,"reason":"sensitive"}']
+    )
+    judge = ConversationJudge({"rubric": "quality", "model": "test-model"}, complete)
+    grade = await judge.grade(NS(metadata={}, turns=("task",)), [{}, {}])
+    assert grade == {"error_code": "judge_failed", "attempts": 2}
+    complete.side_effect = PermissionError()
+    assert (await judge.grade(NS(metadata={}, turns=("task",)), [{}, {}]))[
+        "attempts"
+    ] == 1

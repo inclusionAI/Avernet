@@ -222,9 +222,18 @@ def progress(ctx, row):
     api = p["spec"]["api"]
     config = api["request"].get("evaluation")
     require(config, "resource_not_found", Failure.MISSING)
-    profile = ctx.cfg.profiles[config["profile_ref"]]
+    plan = p["spec"].get("bot_plan")
+    profile = (
+        {"kind": "bot", "total": len(p["spec"]["bot_eval_cases"])}
+        if plan
+        else ctx.cfg.profiles[config["profile_ref"]]
+    )
     total = profile["total"] or len(config["cases"])
     pair = p.get("bot_eval_pair") or {}
+    if plan and not pair and row["state"] == "running":
+        checkpoint = read(ctx, row, "eval/bot-progress.json") or {}
+        if checkpoint.get("conditions_sha256") == p["spec"]["conditions_sha256"]:
+            pair = checkpoint.get("arms") or {}
     receipt = (
         read(ctx, row, "eval/progress.json")
         if profile["kind"] == "repo" and "scores" not in p
@@ -284,6 +293,14 @@ def progress(ctx, row):
                 "error_code": item.get("error_code"),
             }
         )
+    if plan and pair:
+        for role, side in (("parent", "baseline"), ("candidate", "candidate")):
+            grades = {
+                r["case_id"]: r["grade"] for r in pair[role]["cases"] if "grade" in r
+            }
+            for item in cases:
+                if item["case_id"] in grades:
+                    item[side + "_grade"] = grades[item["case_id"]]
     finished = [c for c in cases if c["status"] == "completed"]
     scored = [c for c in finished if c["change"] != "unknown"]
     running = sum(c["status"] == "running" for c in cases)
@@ -319,6 +336,17 @@ def progress(ctx, row):
         "conditions_sha256": p["spec"]["conditions_sha256"],
         "baseline_id": config.get("baseline_id"),
     }
+    if plan:
+        result.update(
+            benchmark_ref=plan["benchmark_ref"], evaluator_ref=plan["evaluator_ref"]
+        )
+        if plan["rule"]["kind"] == "llm_judge":
+            result["judge_model"] = plan["rule"]["model"]
+            for side in ("baseline", "candidate"):
+                values = [c[side + "_grade"]["score"] for c in scored]
+                paired[side + "_mean_score"] = (
+                    sum(values) / len(values) if values else None
+                )
     if api.get("scoring"):
         result.pop("paired")
         result.pop("baseline_id")

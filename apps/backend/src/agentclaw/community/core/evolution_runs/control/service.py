@@ -13,7 +13,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
-from . import catalog, submissions, views
+from . import bot_catalog, catalog, submissions, views
 from .delivery import deliver
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
@@ -21,7 +21,7 @@ from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
 from .releases import Release
 from .review import review
 
-WRITES = {
+WRITES = bot_catalog.WRITES | {
     "upload",
     "archive",
     "publish",
@@ -175,7 +175,13 @@ class Service:
             "access_denied",
             Failure.DENIED,
         )
-        if operation in {"publish", "version_create", "rollback", "enable", "disable"}:
+        if operation in bot_catalog.WRITES or operation in {
+            "publish",
+            "version_create",
+            "rollback",
+            "enable",
+            "disable",
+        }:
             require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
         ctx = Context(
             actor,
@@ -278,6 +284,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         or op in ("upload", "publish", "version_create", "run_create", "clone"),
         "unexpected_upload",
     )
+    if op in bot_catalog.READS | bot_catalog.WRITES:
+        return bot_catalog.dispatch(ctx, op, ids, q, body, etag, seed)
     if op == "upload":
         require(set(body) == {"name"} and set(files) == {"file"})
         return brief(

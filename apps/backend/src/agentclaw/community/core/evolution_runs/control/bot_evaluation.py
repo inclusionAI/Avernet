@@ -31,7 +31,8 @@ from ..experience_exporter import (
     genome_text_files,
 )
 from ..protocols import RunConflict
-from .cases import conditions, parse_cases
+from .bot_catalog import verified_cases
+from .bot_judge import ConversationJudge
 
 LEGACY_TARGET = "persona/SOUL.md"
 
@@ -105,6 +106,8 @@ class BotEvalBinding(ABC):
     def __init__(self, bot: BotRef, registry):
         self.bot = bot
         self.registry = registry
+        self.judge: ConversationJudge | None = None
+        self.grades = {}
         self.transcripts: dict[str, list[dict[str, str]]] = {}
 
     @abstractmethod
@@ -141,13 +144,19 @@ class BotEvalBinding(ABC):
         return list(self.transcripts[session_id])
 
     async def score(self, case, transcript):
+        if self.judge:
+            grade = await self.judge.grade(case, transcript)
+            self.grades[case.case_id] = grade
+            if "score" not in grade:
+                raise ValueError("unscored conversation")
+            return grade["score"] >= self.judge.rule["pass_score"], grade["score"] / 10
         ok = all(
             word.casefold() in transcript[-1]["content"].casefold()
             for word in case.expected_keywords
         )
         return ok, float(ok)
 
-    def runtime(self) -> BaasEvalEnvRuntime:
+    def runtime(self, on_outcome=None) -> BaasEvalEnvRuntime:
         if not isinstance(self, EvalEnvProvisionerProtocol):
             raise TypeError("the binding must provide an evaluation environment")
         return BaasEvalEnvRuntime(
@@ -155,7 +164,9 @@ class BotEvalBinding(ABC):
             spec_loader=self,
             session_api=self,
             scorer=self,
-            renew_every_n_cases=9,
+            # The host reserves both leases for the entire evaluation.
+            renew_every_n_cases=None,
+            on_outcome=on_outcome,
         )
 
     def evidence(self, results, cases):
@@ -168,6 +179,11 @@ class BotEvalBinding(ABC):
             "cases": [
                 {
                     "case_id": r.case_id,
+                    **(
+                        {"grade": self.grades[r.case_id]}
+                        if r.case_id in self.grades
+                        else {}
+                    ),
                     "turn_count": len(r.transcript) // 2,
                     "session_sha256": _digest(r.session_id.encode())
                     if r.session_id
@@ -200,6 +216,51 @@ class BotEvalPair:
     message_timeout_s: int
 
 
+class _PairProgress:
+    """Publish only paired outcomes. Never persist transcripts or an early final result."""
+
+    def __init__(self, request, store, root, parent, child):
+        self.request = request
+        self.store = store
+        self.path = f"{root}/eval/bot-progress.json"
+        self.bindings = {"parent": parent, "candidate": child}
+        self.outcomes = {"parent": [], "candidate": []}
+        self.written = 0
+        self.lock = asyncio.Lock()
+
+    async def __call__(self, outcome):
+        async with self.lock:
+            role = (
+                "parent"
+                if outcome.revision_id == self.request.parent_revision_id
+                else "candidate"
+            )
+            self.outcomes[role].append(outcome)
+            count = min(map(len, self.outcomes.values()))
+            if count <= self.written or count == len(self.request.cases):
+                return
+            arms = {}
+            for name, binding in self.bindings.items():
+                rows = binding.evidence(
+                    self.outcomes[name][:count], self.request.cases[:count]
+                )["cases"]
+                arms[name] = {
+                    "cases": [
+                        {
+                            k: v
+                            for k, v in row.items()
+                            if k in ("case_id", "passed", "grade")
+                        }
+                        for row in rows
+                    ]
+                }
+            data = json.dumps(
+                {"conditions_sha256": self.request.conditions_sha256, "arms": arms}
+            ).encode()
+            await asyncio.to_thread(self.store.write_bytes, self.path, data)
+            self.written = count
+
+
 class MountedBotEvaluation(ABC):
     """Own snapshot selection, candidate commit, paired rollout, journal and verified evidence."""
 
@@ -212,11 +273,13 @@ class MountedBotEvaluation(ABC):
         evaluator_ref: str,
         ttl_minutes: int,
         max_duration_s: int,
+        complete=None,
     ):
         self.registry, self.chats, self.feedback = registry, chats, feedback
         self.evaluator_ref = evaluator_ref
         self.ttl_minutes = ttl_minutes
         self.max_duration_s = max_duration_s
+        self.complete = complete
         self.tasks: dict[str, asyncio.Task] = {}
 
     @abstractmethod
@@ -363,11 +426,12 @@ class MountedBotEvaluation(ABC):
     async def evaluate(self, row, journal, store):
         rid, p = row["id"], row["payload"]
         spec = p["spec"]
-        cases = parse_cases(spec["bot_eval_cases"])
-        if (
-            spec["conditions_sha256"] != conditions(cases)
-            or spec["evaluator_ref"] != self.evaluator_ref
-        ):
+        cases = verified_cases(spec)
+        plan = spec.get("bot_plan")
+        judge = None
+        if plan and plan["rule"]["kind"] == "llm_judge":
+            judge = ConversationJudge(plan["rule"], self.complete)
+        if spec["evaluator_ref"] != self.evaluator_ref:
             raise ValueError("unexpected evaluation conditions")
         root = f"rsi/runs/{rid}"
 
@@ -417,9 +481,10 @@ class MountedBotEvaluation(ABC):
             candidate_revision_id=candidate_id,
             cases=tuple(
                 EvalCase(
-                    str(i),
+                    str(r.get("case_id", i)),
                     tuple(r["turns"]) if "turns" in r else (r["prompt"],),
                     tuple(r["keywords"]),
+                    metadata={"reference": r.get("reference", [])},
                 )
                 for i, r in enumerate(cases)
             ),
@@ -466,9 +531,13 @@ class MountedBotEvaluation(ABC):
         await asyncio.to_thread(check_revisions)
         async with self.open_pair(bot, snapshot, old, new) as bindings:
             parent, child = bindings.parent, bindings.candidate
-            report, before, after = await parent.runtime().evaluate_isolated_pair(
-                request, child.runtime()
+            parent.judge = child.judge = judge
+            progress = (
+                _PairProgress(request, store, root, parent, child) if plan else None
             )
+            report, before, after = await parent.runtime(
+                progress
+            ).evaluate_isolated_pair(request, child.runtime(progress))
             await asyncio.to_thread(check_revisions)
 
         diff_path = (

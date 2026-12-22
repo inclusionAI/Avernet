@@ -154,3 +154,53 @@ requires one distinct outcome per scheduled case. A false score means a failed
 test and a null score with `unscored` means no valid result. The journal stores
 the final rows so later progress updates cannot change the result. Read
 `raw.candidate` and the paginated cases endpoint for outcomes.
+
+
+## Registered Bot evaluations
+
+The [catalog](bot_catalog.py) stores owner-scoped data and declarative rules.
+Use the same authenticated RSI prefix and publisher role as strategy publication.
+For each collection `/bot/benchmarks` and `/bot/evaluators`, GET lists entries
+and POST creates and activates a version. GET `/{name}` returns the current
+`etag` and version digests. GET `/{name}/versions/{version}` reads a definition.
+POST `/{name}:activate` with `{"version":"1"}` switches to an existing version.
+Send a fresh `Idempotency-Key` for each logical write and `If-Match` with the
+current etag for every update. Versions are immutable. Each definition is
+limited to 512 KiB and each name to 100 versions.
+
+Publish a benchmark with 1–80 unique case IDs and 1–16 turns per case.
+References, when supplied, have one answer per turn. Use the
+[MT-Bench converter](../../../../../../../evolution/scripts/README.md#mt-bench)
+for the public set. For a small trial, POST the following to `/bot/benchmarks`.
+
+```json
+{"name":"memory","version":"1","cases":[{"case_id":"a","turns":["Remember 13.","What number?"],"keywords":["13"]}]}
+```
+
+POST an evaluator to `/bot/evaluators`. A rule of `{"kind":"keywords"}`
+uses the last answer and requires keywords for every case. The
+[conversation judge](bot_judge.py) scores the entire conversation once per
+side using the server's approved model. It receives the rubric, turns and
+optional references without the arm name. Each score is an integer from
+1 to 10. Invalid replies or timeouts get one retry, then remain unknown.
+
+```json
+{"name":"quality","version":"1","rule":{"kind":"llm_judge","model":"<admitted-model>","rubric":"Check correctness and use of prior turns.","pass_score":7}}
+```
+
+Use the following `evaluation` value for a Bot run or add `candidate_id`
+when appending an evaluation. A bare name resolves to its active version at
+submission. The journal pins both versions, cases, rule and protocol for
+retries. A registered evaluator cannot upload executable code or select an
+endpoint. Only explicitly trusted condition digests qualify for draft review.
+
+```json
+{"profile_ref":"bot-registered@1.0.0","benchmark_ref":"memory@1","evaluator_ref":"quality@1","mode":"paired","timeout_s":86400}
+```
+
+One pair serves all cases. Each case opens a fresh session on each side.
+Progress includes only finished pairs until both environments retire.
+Read `GET /evaluations/{eid}` for pinned references and paired means,
+and `GET /evaluations/{eid}/cases` for scores and reasons. Unknown pairs
+are excluded from both means and block review. The resulting score uses
+this rubric and the whole dialogue. It is not the official FastChat metric.

@@ -22,8 +22,18 @@ def review_evidence(ctx, row, evaluation):
     )
     config = api["request"].get("evaluation") or {}
     if spec.get("bot_experience"):
+        from .bot_catalog import PROFILE, verified_cases
+
+        if spec.get("bot_plan"):
+            approved = (
+                config.get("profile_ref") == PROFILE
+                and spec.get("conditions_sha256") in ctx.cfg.bot_review_conditions
+                and bool(verified_cases(spec))
+            )
+        else:
+            approved = config.get("profile_ref") == ctx.cfg.approval_profiles["bot"]
         require(
-            config.get("profile_ref") == ctx.cfg.approval_profiles["bot"],
+            approved,
             "approval_not_ready",
             Failure.CONFLICT,
         )

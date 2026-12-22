@@ -24,6 +24,8 @@ paired comparison through the usual evaluation output directory.
 in sequence with different tags, binding IDs and sandbox IDs. Both revisions
 are prepared before concurrent rollouts. Turns in a case continue the same session. Distinct cases and revisions never share one. Cleanup
 runs in reverse order on success, failure and cancellation.
+[Registered Bot evaluations](control/README.md#registered-bot-evaluations)
+pin a benchmark and scoring rule for the entire pair.
 
 The [mounted Bot runner](control/bot_evaluation.py) journals the comparison, `bot_eval_pair` and evidence digests before
 writing the completion marker. The [loop](mount_loop.py) checks them against
