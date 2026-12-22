@@ -119,6 +119,68 @@ class TestListMCPServers:
         assert resp.status_code == 200
         assert mock_market_service.get_mcp_list.call_args.kwargs["tags"] == ["calendar"]
 
+    def test_list_upstream_failure_returns_502_fixed_detail(self, client, mock_market_service):
+        mock_market_service.get_mcp_list.return_value = {
+            "success": False,
+            "data": [],
+            "total": 0,
+            "message": "SYSTEM_FAILURE: search index error internal-diagnostics-text",
+        }
+
+        resp = client.get("/api/mcp/market/list")
+
+        assert resp.status_code == 502
+        assert resp.json()["detail"] == "MCP Center unavailable"
+
+    def test_list_upstream_failure_without_message_returns_502(self, client, mock_market_service):
+        mock_market_service.get_mcp_list.return_value = {"success": False, "data": [], "total": 0}
+
+        resp = client.get("/api/mcp/market/list")
+
+        assert resp.status_code == 502
+        assert resp.json()["detail"] == "MCP Center unavailable"
+
+
+# ==================== GET /api/mcp/tenants ====================
+
+class TestListTenants:
+    """Tests for GET /api/mcp/tenants"""
+
+    def test_success(self, client, mock_market_service):
+        mock_market_service.get_tenant_list.return_value = {
+            "success": True,
+            "data": [{"code": "t1", "name": "Tenant One"}],
+        }
+
+        resp = client.get("/api/mcp/tenants", params={"tenant_code": "t1"})
+
+        assert resp.status_code == 200
+        assert resp.json() == {"success": True, "data": [{"site": None, "archDomainCode": None, "archDomainName": None, "code": "t1", "name": "Tenant One", "categories": []}]}
+        assert mock_market_service.get_tenant_list.call_args.kwargs == {
+            "tenant_code": "t1",
+            "arch_domain_code": None,
+        }
+
+    def test_upstream_failure_returns_502_fixed_detail(self, client, mock_market_service):
+        mock_market_service.get_tenant_list.return_value = {
+            "success": False,
+            "data": [],
+            "message": "Failed to fetch tenant list: internal-connection-refused-text",
+        }
+
+        resp = client.get("/api/mcp/tenants")
+
+        assert resp.status_code == 502
+        assert resp.json()["detail"] == "MCP Center unavailable"
+
+    def test_upstream_failure_without_message_returns_502(self, client, mock_market_service):
+        mock_market_service.get_tenant_list.return_value = {"success": False, "data": []}
+
+        resp = client.get("/api/mcp/tenants")
+
+        assert resp.status_code == 502
+        assert resp.json()["detail"] == "MCP Center unavailable"
+
 
 # ==================== GET /api/mcp/market/detail ====================
 
