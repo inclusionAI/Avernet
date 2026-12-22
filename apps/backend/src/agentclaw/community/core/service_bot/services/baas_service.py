@@ -68,7 +68,10 @@ from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
-from agentclaw.community.core.devices.errors import safe_baas_error_code
+from agentclaw.community.core.devices.errors import (
+    DEAD_DEVICE_ERROR_CODE as _DEAD_DEVICE_ERROR_CODE,
+    safe_baas_error_code,
+)
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -1529,7 +1532,7 @@ class BaasService:  # pragma: no cover
         code = detail.get("error_code")
         if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
             return "route_or_tenant"
-        confirmed_loss = (status_code, code) == (502, "DEVICE_CONNECTION_FAILED") or (
+        confirmed_loss = (status_code, code) == (502, _DEAD_DEVICE_ERROR_CODE) or (
             operation == "get_device_info" and (status_code, code) == (404, "DEVICE_NOT_FOUND")
         )
         if (

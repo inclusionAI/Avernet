@@ -35,6 +35,54 @@ def safe_baas_error_code(failure: BaseException) -> str:
     return ""
 
 
+#: The BaaS typed signal that the physical provider confirmed the target
+#: could not be connected (sandbox stopped/expired while the device entry
+#: still reports ACTIVE). Matches the provider's own ``detail.error_code``.
+#: Single shared literal for every consumer that classifies this error.
+DEAD_DEVICE_ERROR_CODE = "DEVICE_CONNECTION_FAILED"
+
+
+def is_dead_device_connection_failure(failure: BaseException) -> bool:
+    """Confirmed BaaS dead-device connection loss on one physical target.
+
+    Positive-match only (fail-closed): the chain must contain an
+    ``httpx.HTTPStatusError`` with HTTP status 502 whose body carries
+    ``detail.error_code == "DEVICE_CONNECTION_FAILED"``. Missing status,
+    other status codes, transport errors, or unknown/empty error codes all
+    return False so callers keep treating the failure as fatal.
+    """
+    cause: BaseException | None = failure
+    saw_502 = False
+    for _ in range(10):
+        if isinstance(cause, httpx.HTTPStatusError):
+            saw_502 = cause.response.status_code == 502
+            break
+        cause = getattr(cause, "__cause__", None)
+        if cause is None:
+            break
+    return saw_502 and safe_baas_error_code(failure) == DEAD_DEVICE_ERROR_CODE
+
+
+def batch_all_dead_device_connection_failures(failure: BaseException) -> bool:
+    """Typed batch verdict: every device in the failed batch was a confirmed
+    dead-device connection loss.
+
+    Walks the ``__cause__`` chain and returns True only when some node
+    carries ``all_dead_device_connection_failures`` — the structured verdict
+    the batch updater attaches to its summary exception. Transport wrappers
+    that re-raise a new exception type still expose the verdict through the
+    preserved cause chain; anything without the verdict stays False
+    (fail-closed).
+    """
+    node: BaseException | None = failure
+    for _ in range(10):
+        if bool(getattr(node, "all_dead_device_connection_failures", False)):
+            return True
+        node = getattr(node, "__cause__", None)
+        if node is None:
+            break
+    return False
+
 
 class DeviceServiceError(Exception):
     """设备服务错误基类 — 供 DeviceService 及其子类使用。
