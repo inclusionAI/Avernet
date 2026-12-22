@@ -1,6 +1,6 @@
 """Database-side stage predicates and bounded display-safe publication reads."""
 
-from typing import Any
+from typing import Any, Sequence
 
 from sqlalchemy import BigInteger, String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Query, Session, aliased
@@ -127,3 +127,105 @@ def attach_stage_metadata(session: Session, bots: list[BotModel]) -> list[dict[s
         "live_version": views.get(bot.id, {}).get("live_version"),
         "conversation_stage": "online" if bot.bot_type == "service" else "draft",
     } for bot in bots]
+
+
+def resolve_classification_stages(
+    session: Session, bot_pks: Sequence[int]
+) -> dict[int, str]:
+    """The current effective stage of each Bot, for classification surfaces.
+
+    Same runtime-identity rule as ``engine_runtime.published_stage_record``
+    (and so with cron's targeting and the relay's device resolution), reduced
+    to the one value a group member list is allowed to see, by precedence
+    ``online > verify > draft``:
+
+    - ``online`` — the newest SUCCESS record carries a valid
+      ``ext.binding.online``.
+    - ``verify`` — the newest VALIDATING record carries a valid
+      ``ext.binding.verify``; with nothing validating, the newest SUCCESS
+      record's verify binding still counts while its device row is ACTIVE
+      (the pre-prod runtime promotion leaves behind, "retained verify").
+    - ``draft`` — anything else, including a service Bot without any publish
+      record. Bad data keeps its own Bot at the lower stage and never leaks
+      raw configuration into responses or diagnostics.
+
+    Bounded by ``bot_pks``: two single IN queries (newest SUCCESS and newest
+    VALIDATING per Bot) plus at most one ACTIVE-check query for the retained
+    candidates. A caller that only needs "is it online" should keep using
+    ``stage_views``; this resolver exists because classification answers the
+    three-way question.
+    """
+    pks: list[int] = [int(pk) for pk in dict.fromkeys(bot_pks) if pk]
+    if not pks:
+        return {}
+    env = get_current_env()
+
+    online_binding, malformed_online = _binding_projection(session, BotPublishModel.ext, "online")
+    success_verify, malformed_success_verify = _binding_projection(session, BotPublishModel.ext, "verify")
+    success_rows = session.query(
+        BotPublishModel.id, BotPublishModel.source_bot_pk,
+        online_binding.label("online_binding"), success_verify.label("verify_binding"),
+        malformed_online.label("malformed_online"), malformed_success_verify.label("malformed_verify"),
+    ).filter(
+        BotPublishModel.source_bot_pk.in_(pks), BotPublishModel.env == env,
+        BotPublishModel.status == PublishStatus.SUCCESS.value,
+        BotPublishModel.id == _latest_id(
+            BotPublishModel.source_bot_pk, PublishStatus.SUCCESS.value, env, BotPublishModel,
+        ),
+    ).all()
+
+    validating_verify, malformed_validating = _binding_projection(session, BotPublishModel.ext, "verify")
+    validating_rows = session.query(
+        BotPublishModel.id, BotPublishModel.source_bot_pk,
+        validating_verify.label("verify_binding"), malformed_validating.label("malformed"),
+    ).filter(
+        BotPublishModel.source_bot_pk.in_(pks), BotPublishModel.env == env,
+        BotPublishModel.status == PublishStatus.VALIDATING.value,
+        BotPublishModel.id == _latest_id(
+            BotPublishModel.source_bot_pk, PublishStatus.VALIDATING.value, env, BotPublishModel,
+        ),
+    ).all()
+
+    stages = {pk: "draft" for pk in pks}
+    online_pks: set[int] = set()
+    verifying_pks: set[int] = set()
+    retained_candidates: dict[int, int] = {}
+    validating_exists = {row.source_bot_pk for row in validating_rows}
+
+    for row in validating_rows:
+        if row.malformed:
+            logger.warning("stage catalog invalid publication binding bot_pk=%s publish_id=%s", row.source_bot_pk, row.id)
+            continue
+        if row.verify_binding is not None:
+            verifying_pks.add(row.source_bot_pk)
+
+    for row in success_rows:
+        if row.malformed_online or row.malformed_verify:
+            logger.warning("stage catalog invalid publication binding bot_pk=%s publish_id=%s", row.source_bot_pk, row.id)
+        if not row.malformed_online and row.online_binding is not None:
+            online_pks.add(row.source_bot_pk)
+        # Retained verify only applies when the whole VALIDATING shelf is
+        # empty for this Bot — a validating row (bound or not) means the
+        # newest pre-prod release is the verify runtime, and the retained
+        # check must not answer for it.
+        elif (
+            row.source_bot_pk not in validating_exists
+            and not row.malformed_verify and row.verify_binding is not None
+        ):
+            retained_candidates[row.source_bot_pk] = row.verify_binding
+
+    if retained_candidates:
+        active_ids = {
+            row[0] for row in session.query(EntityDeviceBinding.id).filter(
+                EntityDeviceBinding.id.in_(list(retained_candidates.values())),
+                EntityDeviceBinding.env == env,
+                EntityDeviceBinding.status == "ACTIVE",
+            ).all()
+        }
+        verifying_pks.update(pk for pk, bind_id in retained_candidates.items() if bind_id in active_ids)
+
+    for pk in verifying_pks:
+        stages[pk] = "verify"
+    for pk in online_pks:
+        stages[pk] = "online"
+    return stages

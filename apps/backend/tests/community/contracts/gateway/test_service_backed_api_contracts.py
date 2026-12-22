@@ -351,7 +351,7 @@ class TestServiceBackedBotManagementApiContracts:
         )
         assert_has_fields(
             body["data"],
-            {"bot_id": str, "bot_type": str},
+            {"bot_id": str, "bot_type": str, "stage": (str, type(None))},
             label="service-backed GET /api/bots/{id}/classification data",
             strict=True,
         )

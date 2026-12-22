@@ -30,6 +30,7 @@ import { getMessageBlocks, getMessageTime, resolveSingleSender } from './chatPan
 export { resolveSingleSender } from './chatPanelPresentation';
 export function ChatPanel({
   target,
+  feedbackContext,
   viewer,
   authenticatedUserId,
   authenticatedUserName,
@@ -226,6 +227,7 @@ export function ChatPanel({
             hasMoreHistory={historyPagination?.hasMore}
             isLoadingMoreHistory={historyPagination?.isLoading}
             onLoadMoreHistory={historyPagination?.onLoadMore}
+            feedbackContext={feedbackContext}
             highlightMessageId={highlightMessageId}
             emptyPlaceholder={
               <ChatEmptyState

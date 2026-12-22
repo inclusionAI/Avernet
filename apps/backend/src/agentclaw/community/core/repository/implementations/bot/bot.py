@@ -549,6 +549,99 @@ class BotRepository(
 
             return attach_stage_metadata(db, bots)
 
+    def list_bots_by_classification_addresses(
+        self, pairs: List[tuple[str, Optional[str]]],
+    ) -> List[Dict[str, Any]]:
+        """Live Bots for classification-batch member addresses, with stages.
+
+        Each pair is ``(bot_id, entity_id|None)`` and mirrors the single
+        classification lookups exactly: with an entity id it is an exact
+        ``ac_bots`` row (``get_by_id_and_entity``); without one the bot id
+        must be unique among live rows in this env (``get_unique_by_id``'s
+        fail-closed rule — an ambiguous id contributes nothing here rather
+        than raising, because a batch's misses are silent). The ambiguity
+        count consults every live row of the bot id, never just the ones
+        this request also names by entity, so a bot id that is addressable
+        by entity in this same request still returns nothing for its bare
+        form.
+
+        Results follow the request's de-duplicated pair order, one item per
+        hit pair; ``entity_id`` echoes only when the pair carried it. The
+        stage is the classification three-way value (``online`` >
+        ``verify`` > ``draft``), resolved in the same session and only for
+        the ``service`` rows on the page. Nothing beyond the classification
+        allowlist is returned, and no publish id, version or binding leaves
+        this method.
+        """
+        ordered_pairs = list(dict.fromkeys(pairs))
+        entity_pairs = [(bot_id, entity_id) for bot_id, entity_id in ordered_pairs if entity_id]
+        bare_ids = [
+            bot_id for bot_id, entity_id in ordered_pairs if not entity_id
+        ]
+        if not entity_pairs and not bare_ids:
+            return []
+        with self._db.orm_session() as db:
+            entity_rows: Dict[tuple[str, str], BotModel] = {}
+            bare_rows: Dict[str, BotModel] = {}
+            if entity_pairs:
+                # COSEC: SQLAlchemy binds both identifiers; never interpolate
+                # request values into a raw SQL expression.
+                for row in db.query(self.Model).filter(
+                    or_(*[and_(self.Model.bot_id == bot_id, self.Model.entity_id == entity_id)
+                          for bot_id, entity_id in entity_pairs]),
+                    self.Model.is_delete == 0, self._env(),
+                ).all():
+                    entity_rows[(row.bot_id, row.entity_id)] = row
+            if bare_ids:
+                counts = dict(db.query(
+                    self.Model.bot_id, func.count(self.Model.id),
+                ).filter(
+                    self.Model.bot_id.in_(bare_ids),
+                    self.Model.is_delete == 0, self._env(),
+                ).group_by(self.Model.bot_id).all())
+                unique_ids = [bot_id for bot_id, count in counts.items() if count == 1]
+                if unique_ids:
+                    # COSEC: SQLAlchemy binds the identifier; never interpolate a
+                    # request value into a raw SQL expression.
+                    for row in db.query(self.Model).filter(
+                        self.Model.bot_id.in_(unique_ids),
+                        self.Model.is_delete == 0, self._env(),
+                    ).all():
+                        bare_rows[row.bot_id] = row
+
+            resolved = [
+                (bot_id, entity_id, entity_rows.get((bot_id, entity_id))
+                 if entity_id else bare_rows.get(bot_id))
+                for bot_id, entity_id in ordered_pairs
+            ]
+            rows = [row for _, _, row in resolved if row is not None]
+            from .stage_catalog import resolve_classification_stages
+
+            service_rows = [row for row in rows if row.bot_type == "service"]
+            stages = resolve_classification_stages(
+                db, [row.id for row in service_rows],
+            ) if service_rows else {}
+            return [{
+                "bot_id": bot_id,
+                "entity_id": entity_id,
+                "bot_type": row.bot_type or "personal",
+                "stage": stages.get(row.id, "draft") if row.bot_type == "service" else None,
+            } for bot_id, entity_id, row in resolved if row is not None]
+
+    def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
+        """The classification stage of each Bot primary key, or nothing for absent ones.
+
+        Single-bot classification uses this to stay on the same resolver as
+        the batch endpoint. Pks are filtered to service Bots downstream of the
+        caller's allowlist decisions; this method resolves what it is given.
+        """
+        if not bot_pks:
+            return {}
+        with self._db.orm_session() as db:
+            from .stage_catalog import resolve_classification_stages
+
+            return resolve_classification_stages(db, bot_pks)
+
     def list_by_search(
         self,
         public: Optional[str] = None,
