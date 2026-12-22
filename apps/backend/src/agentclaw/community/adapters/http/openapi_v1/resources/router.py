@@ -2,7 +2,8 @@
 
 The bot's workspace files and folders. The engine is the source of truth: every
 handler resolves against the workspace, and every entry is addressed by its
-workspace-relative ``path``. The storage location is never exposed.
+workspace-relative ``path``. Listings also carry the engine-view absolute path
+for the console's explicit copy-path action.
 
 **There are no record ids on this surface.** ``#1001`` made the filesystem
 authoritative for files, which left ``resource_id`` present but permanently
@@ -96,7 +97,7 @@ from agentclaw.community.core.services.resource_file_service import (
 from agentclaw.community.di import Injected
 from agentclaw.community.log import get_logger
 
-from .schemas import FileEntry, Preview, ResourceType
+from .schemas import FileEntry, Preview, ResourceSearchResult, ResourceType
 from .zip_build import build_directory_zip
 from agentclaw.community.adapters.http.openapi_v1.authorization import PublicAPIRoute
 
@@ -187,12 +188,13 @@ def _to_file_entry(entry: dict[str, Any]) -> FileEntry:
     ``list_dir`` already returns a workspace-relative ``path`` (it applies
     ``_rel_path`` itself) and keeps the engine-view container path under a
     separate ``absolute_path``. Recomputing the former here would discard the
-    correct value in favour of a reconstruction; reporting the latter would leak
-    the container's storage layout.
+    correct value in favour of a reconstruction; the latter is retained for the
+    console's copy-path action and is never used as an operation address.
     """
     is_dir = bool(entry.get("is_dir"))
     return FileEntry(
         path=entry.get("path", ""),
+        absolute_path=entry.get("absolute_path"),
         name=entry.get("name", ""),
         type=ResourceType.FOLDER if is_dir else ResourceType.FILE,
         size=entry.get("size") if not is_dir else None,
@@ -369,6 +371,35 @@ async def list_resources(
     start = (page.page - 1) * page.page_size
     return page_envelope(
         len(entries), entries[start : start + page.page_size], request
+    )
+
+
+@router.get("/search", response_model=Envelope[ResourceSearchResult])
+@envelope_errors
+async def search_resources(
+    user_id: UserIdDep,
+    owner_id: OwnerIdDep,
+    request: Request,
+    bot_id: BotIdPath,
+    keyword: str = Query(min_length=1, max_length=200, description="Case-insensitive file-name substring."),
+    path: str = Query("", description="Optional workspace-relative directory to search within."),
+    bot_repo: BotRepository = Injected(BotRepository),
+    target: ResourceTargetDep = None,
+    file_svc: ResourceFileService = Injected(ResourceFileService),
+) -> Envelope[ResourceSearchResult]:
+    """Recursively search regular files by file name."""
+    coords = _file_coords(bot_id, owner_id, bot_repo)
+    items, truncated = await file_svc.search_files(
+        **(target or {}),
+        entity_type=coords.entity_type,
+        entity_id=coords.entity_id,
+        bot_id=bot_id,
+        engine_type=coords.engine_type,
+        keyword=keyword,
+        path=_safe_path(path),
+    )
+    return envelope(
+        ResourceSearchResult(items=[_to_file_entry(item) for item in items], truncated=truncated), request
     )
 
 

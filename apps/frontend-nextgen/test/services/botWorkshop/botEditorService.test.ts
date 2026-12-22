@@ -15,6 +15,7 @@ jest.mock('@/services/backendApi/bots/botEditorController', () => ({
     createSkillCenterReferences: jest.fn(),
     listSkillCenterReferences: jest.fn(),
     listResources: jest.fn(),
+    searchResources: jest.fn(),
     previewResource: jest.fn(),
     downloadResource: jest.fn(),
     downloadResourceDirectory: jest.fn(),
@@ -53,11 +54,37 @@ beforeEach(() => {
   controller.listSkillCenterSkills.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.listConsumableSpaceSkills.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.listResources.mockResolvedValue({ data: { total: 0, items: [] } });
+  controller.searchResources.mockResolvedValue({ data: { items: [], truncated: false } });
   controller.listRenderScreens.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.listRoutines.mockResolvedValue({ data: { total: 0, items: [] } });
   controller.getEngineConfig.mockResolvedValue({ data: {} });
   controller.getEngineStatus.mockResolvedValue({ data: { engine: 'openclaw', active_connections: 0, running: false } });
   controller.listSkillSetSkills.mockRejectedValue(new Error('404 Not found'));
+});
+
+it('目录列表兼容仅返回叶子名并生成完整工作区路径', async () => {
+  controller.listResources.mockResolvedValue({
+    data: { total: 1, items: [{ path: 'README.md', absolute_path: '/home/admin/workspace/docs/spec/README.md', name: 'README.md', type: 'file', size: 3 }] },
+  });
+
+  const items = await botEditorService.listResources('bot-1', 'docs/spec');
+
+  expect(items[0]).toEqual(expect.objectContaining({
+    path: 'docs/spec/README.md',
+    absolutePath: '/home/admin/workspace/docs/spec/README.md',
+    parentPath: 'docs/spec',
+  }));
+});
+
+it('搜索文件保留服务端返回的完整工作区路径', async () => {
+  controller.searchResources.mockResolvedValue({
+    data: { items: [{ path: 'docs/spec/README.md', name: 'README.md', type: 'file', size: 3 }], truncated: false },
+  });
+
+  const result = await botEditorService.searchResources('bot-1', 'readme', 'owner-1');
+
+  expect(controller.searchResources).toHaveBeenCalledWith('bot-1', 'readme', 'owner-1', undefined);
+  expect(result.items[0]?.path).toBe('docs/spec/README.md');
 });
 
 it('聚合加载能力集 MCP 和 CLI，仅对缺失的 Skill 关系补充查询', async () => {

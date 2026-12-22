@@ -14,6 +14,7 @@ from avernet_e2e.marker import e2e_case
     covers=[
         "POST /openapi/v1/bots/{bot_id}/resources/mkdir",
         "POST /openapi/v1/bots/{bot_id}/resources/upload",
+        "GET /openapi/v1/bots/{bot_id}/resources/search",
         "GET /openapi/v1/bots/{bot_id}/resources/download-dir",
         "DELETE /openapi/v1/bots/{bot_id}/resources",
         "GET /openapi/v1/bots/{bot_id}/resources/stat",
@@ -41,6 +42,17 @@ def test_directory_archive(bot_path, api, sim_api, track, binary_api, e2e_record
             headers={"Content-Type": "application/octet-stream"},
         )
         e2e_recorder.expect("upload status", response.status_code, 201)
+    search = api("GET", resources + "/search", keyword="pixel")
+    e2e_recorder.expect(
+        "nested search path",
+        [item["path"] for item in search["items"]],
+        [parent + "/nested/pixel.png"],
+    )
+    e2e_recorder.expect(
+        "copy path is absolute",
+        search["items"][0]["absolute_path"].endswith("/" + parent + "/nested/pixel.png"),
+        True,
+    )
     response = binary_api.get(resources + "/download-dir", params={"path": parent})
     e2e_recorder.expect("download status", response.status_code, 200)
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:

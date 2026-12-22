@@ -193,4 +193,5 @@ def test_the_pinned_number_of_operations_take_it():
     # POST /bots/{bot_id}/publish/precheck adds one user-scoped Bot operation: 386 -> 387.
     # Todo user-action metrics adds one account-level, explicitly user-scoped
     # operation with no Bot addressed on the wire: 387 -> 388.
-    assert len(taking) == 388
+    # Resource file-name search is Bot-addressed and carries the explicit user_id: 388 -> 389.
+    assert len(taking) == 389

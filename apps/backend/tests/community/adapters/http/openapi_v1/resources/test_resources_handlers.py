@@ -35,6 +35,7 @@ from agentclaw.community.adapters.http.openapi_v1.resources.router import (
     download_directory,
     download_file,
     list_resources,
+    search_resources,
     preview_file,
     stat_resource,
     upload_resource,
@@ -324,7 +325,7 @@ def test_the_file_entry_schema_carries_no_record_id():
     absence except by comparing against a magic value. The same rule the router
     already applied to the timestamps.
     """
-    assert set(FileEntry.model_fields) == {"path", "name", "type", "size"}
+    assert set(FileEntry.model_fields) == {"path", "absolute_path", "name", "type", "size"}
 
 
 def test_the_resource_type_enum_is_files_and_folders_only():
@@ -367,6 +368,29 @@ async def test_list_returns_workspace_entries():
     assert by_name["docs"].type == OpenapiType.FOLDER
     # A folder has no size to report, whatever the listing carried.
     assert by_name["docs"].size is None
+
+
+@pytest.mark.asyncio
+async def test_search_returns_only_workspace_relative_paths():
+    class SearchService:
+        async def search_files(self, **kwargs):
+            assert kwargs["keyword"] == "guide"
+            return [_listed("guide.md", rel="docs/guide.md", size=9)], False
+
+    env = await search_resources(
+        user_id="u1",
+        owner_id="u1",
+        request=_request_without_trace(),
+        bot_id="bot-x",
+        keyword="guide",
+        path="",
+        bot_repo=_StubBotRepo(),
+        file_svc=SearchService(),
+    )
+
+    assert env.data.items[0].path == "docs/guide.md"
+    assert env.data.items[0].absolute_path == "/home/admin/.aicoding/workspace/docs/guide.md"
+    assert env.data.truncated is False
 
 
 @pytest.mark.asyncio
@@ -422,9 +446,8 @@ async def test_list_joins_the_listed_directory_onto_entry_paths():
 
 
 @pytest.mark.asyncio
-async def test_list_never_exposes_the_container_path():
-    """The entry's ``absolute_path`` is the engine-view container path and must
-    not cross a public API."""
+async def test_list_returns_absolute_path_separately_from_operation_path():
+    """Copy-path uses the engine path while operations retain the relative key."""
     file_svc = _StubListFileService([
         _listed("c.txt", rel="c.txt"),
     ])
@@ -435,7 +458,8 @@ async def test_list_never_exposes_the_container_path():
         request=_request_without_trace(),
     )
 
-    assert "/home/admin" not in (env.data.items[0].path or "")
+    assert env.data.items[0].path == "c.txt"
+    assert env.data.items[0].absolute_path == "/home/admin/.aicoding/workspace/c.txt"
 
 
 @pytest.mark.asyncio
@@ -773,10 +797,10 @@ async def test_no_handler_can_fall_back_to_a_bot_derived_owner():
         for route in _api_routes(public_router())
         if route.path.startswith("/openapi/v1/bots/{bot_id}/resources")
     ]
-    # 8 routes (download-dir included). The count is a tripwire — a resources
+    # 9 routes (download-dir and search included). The count is a tripwire — a resources
     # route added without the shared user_id dependency is exactly the silent
     # owner fallback this guard exists to prevent.
-    assert len(mounted) == 8, [r.path for r in mounted]
+    assert len(mounted) == 9, [r.path for r in mounted]
     # The only path parameter is the bot the operation addresses. This used to
     # read "no path parameters at all", which stopped being sayable when the
     # group moved from /bots/resources?bot_id= to /bots/{bot_id}/resources — but
