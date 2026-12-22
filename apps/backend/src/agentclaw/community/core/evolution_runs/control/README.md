@@ -84,3 +84,20 @@ original `diff` for one repository or a `patches` array with the repository,
 base, diff and digest for each member. An appended evaluation and any
 approved delivery must carry the entire verified set. A project worker must
 support that set before enabling multi-repository delivery.
+
+### Independent candidate scores
+
+Repository profiles may advertise `mode: candidate_only` and integer `limits`
+with a minimum, maximum and default for each execution option. Submit the
+advertised mode explicitly in the run's evaluation or when evaluating an
+existing candidate. The service freezes the effective options on submission.
+Paired profiles and Bot jobs reject these options. A score-only evaluation
+cannot select a baseline, create a comparison or request promotion.
+
+The [driver](driver.py) sends the verified patches, frozen revisions, total
+and execution options to the receiver. The receiver writes a final receipt
+bound to the request digest, evaluator, conditions and run. The [validator](scoring.py)
+requires one distinct outcome per scheduled case. A false score means a failed
+test and a null score with `unscored` means no valid result. The journal stores
+the final rows so later progress updates cannot change the result. Read
+`raw.candidate` and the paginated cases endpoint for outcomes.

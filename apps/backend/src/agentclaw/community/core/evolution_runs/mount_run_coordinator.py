@@ -49,11 +49,12 @@ class StrategySettlement:
 
 @dataclass(frozen=True)
 class EvaluationSettlement:
-    kind: str  # "baseline" | "comparison"
+    kind: str  # "baseline" | "comparison" | "candidate_only"
     baseline: BaselineRecord | None = None
     gate: GateDecision | None = None
     promotion: PromotionPlan | None = None
     comparison: ComparisonReport | None = None
+    scores: list[dict] | None = None
 
 
 def _sha256_bytes(data: bytes) -> str:
