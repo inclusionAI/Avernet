@@ -312,6 +312,124 @@ class TestOnAgent:
         assert chunk.content == ""
 
 
+class TestOnAgentMalformedPayloadShapes:
+    """Regression: engine frames may omit `data` or send non-dict payloads.
+
+    Production evidence: agent event frames such as
+    {'runId', 'sessionKey', 'seq', 'stream': 'lifecycle', 'ts'} arrive with
+    no `data` sub-object (or with `phase` hoisted to the top level). The
+    former string default `payload.get("data", "{}")` raised
+    "'str' object has no attribute 'get'" inside `_on_agent`, surfacing as
+    the online error "Event handler error for 'agent': ...".
+    """
+
+    @pytest.mark.asyncio
+    async def test_on_agent_lifecycle_missing_data_is_noop(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+
+        client._on_agent(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "seq": 4,
+                "stream": "lifecycle",
+                "ts": 1797821587674,
+            }
+        )
+        await asyncio.sleep(0)
+        # A frame without `data` carries no phase: it must not complete.
+        assert state.agent_complete.is_set() is False
+        assert state.last_stream_is_assistant is False
+
+    @pytest.mark.asyncio
+    async def test_on_agent_lifecycle_string_data_ignored(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+
+        client._on_agent(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "stream": "lifecycle",
+                "data": "phase=end",
+            }
+        )
+        # A non-dict `data` cannot carry a phase; nothing may be set.
+        assert state.agent_complete.is_set() is False
+
+    @pytest.mark.asyncio
+    async def test_on_agent_tool_missing_data_ignored(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+
+        client._on_agent(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "stream": "tool",
+            }
+        )
+        # Missing `data` must not append a tool result payload.
+        assert state.agent_payloads == []
+        assert state.last_stream_is_assistant is False
+
+    @pytest.mark.asyncio
+    async def test_on_agent_tool_string_data_ignored(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+
+        client._on_agent(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "stream": "tool",
+                "data": "searching",
+            }
+        )
+        assert state.agent_payloads == []
+
+    @pytest.mark.asyncio
+    async def test_on_agent_final_string_message_completes_empty(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+        state.stream_queue = asyncio.Queue()
+
+        client._on_agent(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "state": "final",
+                "message": "agent finished",
+            }
+        )
+        # A non-dict `message` has no content; completion still applies
+        # with empty text, matching the missing-message behavior.
+        assert state.state == "final"
+        assert state.agent_complete.is_set()
+        assert state.chat_complete.is_set()
+        assert state.content == ""
+
+    @pytest.mark.asyncio
+    async def test_on_chat_string_message_reports_empty_text(self, mock_bot_ws):
+
+        client = make_chat_client(uri="ws://host/ws")
+        state = _setup_session_state(client)
+        state.stream_queue = asyncio.Queue()
+
+        client._on_chat(
+            {
+                "sessionKey": _TEST_SESSION_KEY,
+                "state": "delta",
+                "message": "partial response",
+                "delta": "chunk",
+            }
+        )
+        await asyncio.sleep(0)
+        assert state.content == ""
+        assert state.chat_complete.is_set() is False
+
+
 class TestIntegration:
     @pytest.mark.asyncio
     async def test_full_send_message_flow(self, mock_bot_ws, mock_bot_ws_instance):

@@ -27,6 +27,7 @@ from ._session_key_matcher import SessionKeyMatcher
 from ._session_state import SessionState
 from ._ws_failure import (
     WsFrame,
+    event_dict,
     event_error_code,
     event_matches_ack,
 )
@@ -251,7 +252,7 @@ class AsyncChatEvents:
         logger.debug("session cnt=%s", len(self._sessions))
         chat_state = payload.get("state", "")
         event_run_id = payload.get("runId") or payload.get("run_id")
-        contents = payload.get("message", {}).get("content", [])
+        contents = event_dict(payload, "message").get("content", [])
         text = next((c["text"] for c in contents if c.get("text") is not None), "")
         if state is None:
             logger.warning(
@@ -358,7 +359,7 @@ class AsyncChatEvents:
             state.state = "final"
             state.agent_complete.set()
             state.chat_complete.set()
-            content = payload.get("message", {}).get("content", [])
+            content = event_dict(payload, "message").get("content", [])
             text = content[0].get("text", "") if content else ""
             state.content = text
             self._emit_stream_chunk(state, StreamChunk(type="final", content=text))
@@ -386,7 +387,7 @@ class AsyncChatEvents:
 
         if stream == "tool":
             state.last_stream_is_assistant = False
-            data = payload.get("data", "{}")
+            data = event_dict(payload, "data")
             phase = data.get("phase", "")
             if phase == "result":
                 state.agent_payloads.append(payload)
@@ -400,7 +401,7 @@ class AsyncChatEvents:
             state.last_stream_is_assistant = True
         elif stream == "lifecycle":
             state.last_stream_is_assistant = False
-            data = payload.get("data", "{}")
+            data = event_dict(payload, "data")
             phase = data.get("phase", "")
             if phase == "end":
                 state.agent_complete.set()
