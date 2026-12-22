@@ -211,7 +211,6 @@
     "core/service/bot_manage/_bot_service.py::DefaultBotCrudService.destroy_bot": 120,
     "core/service/bot_manage/_bot_service.py::DefaultBotCrudService.list_bots": 56,
     "core/service/bot_manage/_bot_service.py::DefaultBotCrudService.select_device": 57,
-    "core/service/bot_run/_async_chat_client.py::AsyncChatClient.__init__": 66,
     "core/service/bot_run/_async_chat_client.py::AsyncChatClient._reconnect_loop": 74,
     "core/service/bot_run/_async_chat_client.py::AsyncChatClient.inject_message": 65,
     "core/service/bot_run/_async_chat_client.py::AsyncChatClient.send_message": 114,

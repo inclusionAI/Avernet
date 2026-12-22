@@ -58,9 +58,9 @@ class TestInit:
         assert client._chat_transport._client is None
         # 纯 async 版本无 _loop 属性
         assert not hasattr(client, "_loop")
-        assert isinstance(client._condition, asyncio.Condition)
         assert client._sessions == {}
-        assert client._active_sessions == set()
+        assert client.has_active_sessions is False
+        assert client.active_session_count == 0
 
 
 class TestConnect:
@@ -303,7 +303,9 @@ class TestSendMessage:
             await client.send_message("Hi", timeout=0.01)
 
     @pytest.mark.asyncio
-    async def test_send_message_resets_state(self, mock_bot_ws, mock_bot_ws_instance):
+    async def test_send_message_sequential_turns_use_fresh_state(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
@@ -314,22 +316,35 @@ class TestSendMessage:
         await client.connect()
 
         sk = "reset-test-key"
-        _setup_session_state(client, sk)
-        state = client._sessions[sk]
-        state.content = "old content"
-        state.agent_payloads = [{"old": "payload"}]
-        state.last_stream_is_assistant = True
+        turn = 0
 
         async def fire_chat_complete(*args, **kwargs):
+            nonlocal turn
+            turn += 1
             s = client._sessions.get(kwargs["session_key"])
             if s:
-                s.content = "new content"
+                if turn == 1:
+                    s.content = "old content"
+                    s.agent_payloads = [{"old": "payload"}]
+                    s.last_stream_is_assistant = True
+                else:
+                    assert s.content == ""
+                    assert s.agent_payloads == []
+                    assert s.last_stream_is_assistant is False
+                    s.content = "new content"
                 s.chat_complete.set()
             return {"ok": True}
 
         mock_bot_ws_instance.chat_send.side_effect = fire_chat_complete
 
-        content, agent_payloads = await client.send_message("Hi", session_key=sk)
+        first_content, first_payloads = await client.send_message(
+            "Hi 1", session_key=sk
+        )
+        assert first_content == "old content"
+        assert first_payloads == [{"old": "payload"}]
+        assert sk not in client._sessions
+
+        content, agent_payloads = await client.send_message("Hi 2", session_key=sk)
         assert content == "new content"
         assert agent_payloads == []
         assert sk not in client._sessions
@@ -348,13 +363,12 @@ class TestClose:
         await client.connect()
 
         client._sessions["s1"] = _setup_session_state(client, "s1")
-        client._active_sessions.add("s1")
 
         await client.close()
         mock_bot_ws_instance.close.assert_called_once()
         assert client._chat_transport._client is None
         assert client._sessions == {}
-        assert client._active_sessions == set()
+        assert client.has_active_sessions is False
 
     @pytest.mark.asyncio
     async def test_close_when_not_connected(self, mock_bot_ws, mock_bot_ws_instance):

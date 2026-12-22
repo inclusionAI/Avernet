@@ -206,35 +206,10 @@ class TestSendMessageStream:
         assert "timeout" in chunks[0].content
 
     @pytest.mark.asyncio
-    async def test_stream_with_semaphore(self, mock_bot_ws, mock_bot_ws_instance):
-        client = make_chat_client(
-            uri="ws://host/ws", max_concurrent_sessions=1, max_retries=0
-        )
-        await client.connect()
-
-        async def push_final(*args, **kwargs):
-            sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
-            if state and state.stream_queue:
-                state.stream_queue.put_nowait(StreamChunk(type="final", content="ok"))
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = push_final
-
-        chunks = []
-        async for chunk in client.send_message_stream("hi", session_key="sk1"):
-            chunks.append(chunk)
-
-        assert len(chunks) == 1
-        assert chunks[0].type == "final"
-
-    @pytest.mark.asyncio
-    async def test_stream_concurrent_same_key_timeout(
+    async def test_stream_concurrent_same_key_raises(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        client = make_chat_client(
-            uri="ws://host/ws", session_key_timeout=0.05, max_retries=0
-        )
+        client = make_chat_client(uri="ws://host/ws", max_retries=0)
         await client.connect()
 
         async def never_push(*args, **kwargs):
@@ -350,20 +325,11 @@ class TestSendMessageAdditional:
         client = make_chat_client(uri="ws://host/ws", max_retries=0)
         await client.connect()
 
-        # is_connected is True at entry, then False at the second check (line 352)
-        call_count = 0
-        original_connected = mock_bot_ws_instance.connected
+        mock_bot_ws_instance.connected = False
 
-        class ConnectedProp:
-            def __bool__(self):
-                nonlocal call_count
-                call_count += 1
-                return call_count == 1  # True first time, False after
-
-        mock_bot_ws_instance.connected = ConnectedProp()
-
-        with pytest.raises(NotConnectedError, match="Connection lost"):
+        with pytest.raises(NotConnectedError, match="Not connected"):
             await client.send_message("hi", session_key="sk1")
+        assert "sk1" not in client._sessions
 
     @pytest.mark.asyncio
     async def test_send_message_with_app_id_and_metadata(
@@ -392,25 +358,6 @@ class TestSendMessageAdditional:
         assert call_kwargs["app_id"] == "my-app"
         assert call_kwargs["chat_metadata"] == {"k": "v"}
         assert call_kwargs["timeout_ms"] == 5000
-
-    @pytest.mark.asyncio
-    async def test_send_message_with_semaphore(self, mock_bot_ws, mock_bot_ws_instance):
-        client = make_chat_client(
-            uri="ws://host/ws", max_concurrent_sessions=1, max_retries=0
-        )
-        await client.connect()
-
-        async def fire_complete(*args, **kwargs):
-            sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
-            if state:
-                state.chat_complete.set()
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = fire_complete
-
-        content, _ = await client.send_message("hi", session_key="sk1")
-        assert content == ""
 
 
 class TestReconnectLoop:

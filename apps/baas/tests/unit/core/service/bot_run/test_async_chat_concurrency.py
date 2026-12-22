@@ -4,6 +4,11 @@ import asyncio
 
 import pytest
 
+from secbaas.community.core.service.bot_run._async_chat_client import (
+    ConcurrentSessionError,
+    NotConnectedError,
+)
+from secbaas.community.core.service.bot_run._session_state import SessionState
 from tests.utils.chat_transport import make_chat_client
 
 from ._async_chat_test_support import (
@@ -14,196 +19,214 @@ from ._async_chat_test_support import (
 )
 
 
-class TestConcurrencySemaphore:
+class TestSameSessionFailFast:
     @pytest.mark.asyncio
-    async def test_semaphore_limits_parallel(self, mock_bot_ws, mock_bot_ws_instance):
-        """max_concurrent_sessions=2 时，第 3 个请求会阻塞直到前面的完成。"""
+    async def test_same_key_send_message_fails_fast_without_corrupting_active_state(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
+        """同一 sessionKey 已有在途请求时立即抛 ConcurrentSessionError，不影响在途请求。"""
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
-        client = make_chat_client(uri="ws://host/ws", max_concurrent_sessions=2)
+        client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        running = 0
-        max_running = 0
-        lock = asyncio.Lock()
+        first_entered = asyncio.Event()
+        release_first = asyncio.Event()
 
-        async def slow_chat_send(*args, **kwargs):
-            nonlocal running, max_running
-            async with lock:
-                running += 1
-                max_running = max(max_running, running)
-            await asyncio.sleep(0.05)
-            async with lock:
-                running -= 1
+        async def slow_first_send(*args, **kwargs):
+            first_entered.set()
+            await release_first.wait()
             sk = kwargs["session_key"]
             state = client._sessions.get(sk)
             if state:
+                state.content = "first response"
                 state.chat_complete.set()
             return {"ok": True}
 
-        mock_bot_ws_instance.chat_send.side_effect = slow_chat_send
+        mock_bot_ws_instance.chat_send.side_effect = slow_first_send
 
-        tasks = [
-            asyncio.create_task(client.send_message(f"msg{i}", session_key=f"sess-{i}"))
-            for i in range(3)
-        ]
-        results = await asyncio.gather(*tasks)
-        assert len(results) == 3
-        # 信号量限制为 2，所以同时运行的最大数不超过 2
-        assert max_running <= 2
+        t1 = asyncio.create_task(client.send_message("first", session_key="same-key"))
+        await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+
+        active_state = client._sessions["same-key"]
+        assert client.has_active_sessions is True
+        assert client.active_session_count == 1
+
+        with pytest.raises(
+            ConcurrentSessionError,
+            match="Concurrent request on active session_key=same-key",
+        ):
+            await client.send_message("second", session_key="same-key")
+
+        # 快速失败不会覆盖或清理正在执行的 session state
+        assert client._sessions.get("same-key") is active_state
+
+        release_first.set()
+        content, payloads = await t1
+        assert content == "first response"
+        assert payloads == []
+        assert "same-key" not in client._sessions
+        assert client.has_active_sessions is False
+        assert client.active_session_count == 0
 
     @pytest.mark.asyncio
-    async def test_semaphore_unlimited(self, mock_bot_ws, mock_bot_ws_instance):
-        """max_concurrent_sessions=0 时，所有并发请求立即执行。"""
+    async def test_same_key_stream_fails_fast(self, mock_bot_ws, mock_bot_ws_instance):
+        """同一 sessionKey 并发调用 send_message_stream 立即抛 ConcurrentSessionError。"""
+        from secbaas.community.api.sse import StreamChunk
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
-        client = make_chat_client(uri="ws://host/ws", max_concurrent_sessions=0)
+        client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        async def instant_chat_send(*args, **kwargs):
-            sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
+        first_entered = asyncio.Event()
+        release_first = asyncio.Event()
+
+        async def slow_stream_send(*args, **kwargs):
+            first_entered.set()
+            await release_first.wait()
+            state = client._sessions.get(kwargs["session_key"])
+            if state and state.stream_queue:
+                state.stream_queue.put_nowait(StreamChunk(type="final", content="done"))
+            return {"ok": True}
+
+        mock_bot_ws_instance.chat_send.side_effect = slow_stream_send
+
+        async def collect_first():
+            return [
+                chunk
+                async for chunk in client.send_message_stream(
+                    "first", session_key="same-key"
+                )
+            ]
+
+        t1 = asyncio.create_task(collect_first())
+        await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+
+        with pytest.raises(
+            ConcurrentSessionError,
+            match="Concurrent request on active session_key=same-key",
+        ):
+            async for _ in client.send_message_stream("second", session_key="same-key"):
+                pass
+
+        release_first.set()
+        chunks = await t1
+        assert len(chunks) == 1
+        assert chunks[0].content == "done"
+        assert "same-key" not in client._sessions
+
+    @pytest.mark.asyncio
+    async def test_same_key_allowed_after_previous_completes(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
+        """前一个请求结束后，同一 sessionKey 的下一次请求可以正常执行。"""
+
+        mock_bot_ws_instance.connect.return_value = {
+            "server": {"host": "srv"},
+            "features": {},
+        }
+        mock_bot_ws_instance.has_running_runs = False
+
+        client = make_chat_client(uri="ws://host/ws")
+        await client.connect()
+
+        turn = 0
+
+        async def instant_send(*args, **kwargs):
+            nonlocal turn
+            turn += 1
+            state = client._sessions.get(kwargs["session_key"])
             if state:
+                state.content = f"reply-{turn}"
                 state.chat_complete.set()
             return {"ok": True}
 
-        mock_bot_ws_instance.chat_send.side_effect = instant_chat_send
+        mock_bot_ws_instance.chat_send.side_effect = instant_send
+
+        r1 = await client.send_message("first", session_key="same-key")
+        r2 = await client.send_message("second", session_key="same-key")
+        assert r1[0] == "reply-1"
+        assert r2[0] == "reply-2"
+        assert client._sessions == {}
+
+    @pytest.mark.asyncio
+    async def test_different_keys_run_in_parallel_without_semaphore(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
+        """不同 sessionKey 的请求可并发执行，不再受单连接信号量限制。"""
+
+        mock_bot_ws_instance.connect.return_value = {
+            "server": {"host": "srv"},
+            "features": {},
+        }
+        mock_bot_ws_instance.has_running_runs = False
+
+        client = make_chat_client(uri="ws://host/ws")
+        await client.connect()
+
+        all_entered = asyncio.Event()
+        entered = 0
+
+        async def parallel_send(*args, **kwargs):
+            nonlocal entered
+            entered += 1
+            if entered == 5:
+                all_entered.set()
+            await asyncio.wait_for(all_entered.wait(), timeout=2.0)
+            state = client._sessions.get(kwargs["session_key"])
+            if state:
+                state.content = kwargs["session_key"]
+                state.chat_complete.set()
+            return {"ok": True}
+
+        mock_bot_ws_instance.chat_send.side_effect = parallel_send
 
         tasks = [
             asyncio.create_task(client.send_message(f"msg{i}", session_key=f"sess-{i}"))
             for i in range(5)
         ]
         results = await asyncio.gather(*tasks)
-        assert len(results) == 5
+        assert [content for content, _ in results] == [f"sess-{i}" for i in range(5)]
+        assert client._sessions == {}
 
-
-class TestSessionKeyQueueing:
     @pytest.mark.asyncio
-    async def test_same_key_queues_instead_of_reject(
+    async def test_finally_only_pops_own_session_state(
         self, mock_bot_ws, mock_bot_ws_instance
     ):
-        """同一 sessionKey 的第二个请求排队等待第一个完成后执行，而非硬拒绝。"""
+        """finally 块按对象身份校验，不会误删同 key 下被替换的新 SessionState。"""
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
         }
-
-        client = make_chat_client(uri="ws://host/ws", session_key_timeout=5.0)
-        await client.connect()
-
-        order = []
-
-        async def first_send(*args, **kwargs):
-            order.append("first_start")
-            await asyncio.sleep(0.1)
-            sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
-            if state:
-                state.content = "first response"
-                state.chat_complete.set()
-            order.append("first_end")
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = first_send
-
-        # 第一个发送
-        t1 = asyncio.create_task(client.send_message("first", session_key="same-key"))
-        await asyncio.sleep(0.02)  # 让 t1 开始
-
-        # 第二个发送 —— 应该排队等待 t1 完成
-        # 使用一个 side_effect 函数，在 t1 完成后设置 chat_complete
-        async def second_send(*args, **kwargs):
-            order.append("second_start")
-            sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
-            if state:
-                state.content = "second response"
-                state.chat_complete.set()
-            order.append("second_end")
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = second_send
-
-        t2 = asyncio.create_task(client.send_message("second", session_key="same-key"))
-
-        r1 = await t1
-        r2 = await t2
-
-        assert r1[0] == "first response"
-        assert r2[0] == "second response"
-        # 确保顺序正确：第一个完成后第二个才开始
-        assert order.index("first_start") < order.index("first_end")
-        # second_start 应在 first_end 之后
-        assert order.index("second_start") > order.index("first_end")
-
-    @pytest.mark.asyncio
-    async def test_same_key_queueing_timeout(self, mock_bot_ws, mock_bot_ws_instance):
-        """排队等待超时后抛 ConcurrentSessionError。"""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            ConcurrentSessionError,
-        )
-
-        mock_bot_ws_instance.connect.return_value = {
-            "server": {"host": "srv"},
-            "features": {},
-        }
-
-        client = make_chat_client(uri="ws://host/ws", session_key_timeout=0.05)
-        await client.connect()
-
-        async def never_complete(*args, **kwargs):
-            await asyncio.sleep(10)
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = never_complete
-
-        t1 = asyncio.create_task(client.send_message("msg", session_key="same-key"))
-        await asyncio.sleep(0.01)
-
-        with pytest.raises(ConcurrentSessionError, match="Timed out waiting"):
-            await client.send_message("msg2", session_key="same-key")
-
-        t1.cancel()
-        try:
-            await t1
-        except (asyncio.CancelledError, Exception):
-            pass
-
-    @pytest.mark.asyncio
-    async def test_different_keys_no_blocking(self, mock_bot_ws, mock_bot_ws_instance):
-        """不同 sessionKey 的请求互不阻塞。"""
-
-        mock_bot_ws_instance.connect.return_value = {
-            "server": {"host": "srv"},
-            "features": {},
-        }
+        mock_bot_ws_instance.has_running_runs = False
 
         client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        async def instant_send(*args, **kwargs):
+        replacement = SessionState()
+
+        async def replace_and_complete(*args, **kwargs):
             sk = kwargs["session_key"]
-            state = client._sessions.get(sk)
-            if state:
-                state.chat_complete.set()
+            own_state = client._sessions[sk]
+            client._sessions[sk] = replacement
+            own_state.chat_complete.set()
             return {"ok": True}
 
-        mock_bot_ws_instance.chat_send.side_effect = instant_send
+        mock_bot_ws_instance.chat_send.side_effect = replace_and_complete
 
-        results = await asyncio.gather(
-            client.send_message("msg1", session_key="key-1"),
-            client.send_message("msg2", session_key="key-2"),
-        )
-        assert len(results) == 2
+        await client.send_message("msg", session_key="sk-1")
+        assert client._sessions.get("sk-1") is replacement
 
 
 class TestReconnection:
@@ -224,10 +247,10 @@ class TestReconnection:
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
         client = make_chat_client(uri="ws://host/ws", max_retries=0)
         await client.connect()
-        # max_retries=0 时不启动 _reconnect_monitor
         assert client._reconnect_monitor is None
 
     @pytest.mark.asyncio
@@ -240,6 +263,7 @@ class TestReconnection:
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
         client = make_chat_client(uri="ws://host/ws", max_retries=1)
         await client.connect()
@@ -258,6 +282,7 @@ class TestReconnection:
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
         client = make_chat_client(uri="ws://host/ws", max_retries=2)
         await client.connect()
@@ -269,58 +294,50 @@ class TestReconnection:
         assert monitor.cancelled() or monitor.done()
 
 
-class TestNewInitParams:
-    def test_default_concurrency_params(self, mock_bot_ws):
+class TestInitParams:
+    def test_default_params(self, mock_bot_ws):
 
         client = make_chat_client(uri="ws://host/ws")
-        assert client._max_concurrent_sessions == 0
-        assert client._session_key_timeout == 30.0
         assert client._max_retries == 1
         assert client._retry_base_backoff == 0.5
-        assert client._concurrency_sem is None  # 0 = 无限制
-        assert client._active_sessions == set()
+        assert client._sessions == {}
+        assert client.has_active_sessions is False
+        assert client.active_session_count == 0
+        assert not hasattr(client, "_concurrency_sem")
+        assert not hasattr(client, "_condition")
+        assert not hasattr(client, "_active_sessions")
 
-    def test_custom_concurrency_params(self, mock_bot_ws):
+    def test_custom_retry_params(self, mock_bot_ws):
 
         client = make_chat_client(
             uri="ws://host/ws",
-            max_concurrent_sessions=5,
-            session_key_timeout=10.0,
             max_retries=3,
             retry_base_backoff=1.0,
         )
-        assert client._max_concurrent_sessions == 5
-        assert client._session_key_timeout == 10.0
         assert client._max_retries == 3
         assert client._retry_base_backoff == 1.0
-        assert client._concurrency_sem is not None
-        assert client._concurrency_sem._value == 5
-
-    def test_active_sessions_is_set(self, mock_bot_ws):
-
-        client = make_chat_client(uri="ws://host/ws")
-        assert isinstance(client._active_sessions, set)
 
     @pytest.mark.asyncio
-    async def test_close_clears_active_sessions(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """关闭时清理所有 active sessions。"""
+    async def test_close_clears_sessions(self, mock_bot_ws, mock_bot_ws_instance):
+        """关闭时清理所有 session state。"""
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
         client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        # 手动添加 active sessions
-        client._active_sessions.add("s1")
-        client._active_sessions.add("s2")
+        client._sessions["s1"] = SessionState()
+        client._sessions["s2"] = SessionState()
+        assert client.active_session_count == 2
 
         await client.close()
-        assert client._active_sessions == set()
+        assert client._sessions == {}
+        assert client.has_active_sessions is False
+        assert client.active_session_count == 0
 
 
 class TestNotConnectedError:
@@ -329,12 +346,8 @@ class TestNotConnectedError:
         self, mock_bot_ws, mock_bot_ws_instance
     ):
         """send_message raises NotConnectedError when not connected."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            NotConnectedError,
-        )
 
         client = make_chat_client(uri="ws://host/ws")
-        # _client is None → NotConnectedError
         with pytest.raises(NotConnectedError, match="Not connected"):
             await client.send_message("Hi", session_key="s1")
 
@@ -343,76 +356,24 @@ class TestNotConnectedError:
         self, mock_bot_ws, mock_bot_ws_instance
     ):
         """inject_message raises NotConnectedError when not connected."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            NotConnectedError,
-        )
 
         client = make_chat_client(uri="ws://host/ws")
         with pytest.raises(NotConnectedError, match="Not connected"):
             await client.inject_message("Hi", session_key="s1")
 
 
-class TestInjectMessageSemaphore:
+class TestInjectMessageConcurrency:
     @pytest.mark.asyncio
-    async def test_inject_respects_semaphore(self, mock_bot_ws, mock_bot_ws_instance):
-        """inject_message 受并发信号量约束。"""
+    async def test_inject_runs_concurrently(self, mock_bot_ws, mock_bot_ws_instance):
+        """inject_message 不受信号量限制，可并发执行。"""
 
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
         }
+        mock_bot_ws_instance.has_running_runs = False
 
-        client = make_chat_client(uri="ws://host/ws", max_concurrent_sessions=1)
-        await client.connect()
-
-        barrier = asyncio.Event()
-        in_inject = asyncio.Event()
-
-        async def slow_inject(*args, **kwargs):
-            in_inject.set()
-            await barrier.wait()
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_inject.side_effect = slow_inject
-
-        # 第一个 inject 占用信号量
-        t1 = asyncio.create_task(client.inject_message("m1", session_key="s1"))
-        await asyncio.sleep(0.02)
-        assert in_inject.is_set()
-
-        # 第二个 inject 应该被信号量阻塞
-        started = asyncio.Event()
-
-        async def inject_with_signal(*args, **kwargs):
-            started.set()
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_inject.side_effect = inject_with_signal
-
-        t2 = asyncio.create_task(client.inject_message("m2", session_key="s2"))
-        # 短暂等待，t2 不应该开始（信号量被 t1 占用）
-        await asyncio.sleep(0.02)
-        assert not started.is_set()
-
-        # 释放 t1
-        barrier.set()
-        await t1
-        # t2 现在应该可以运行
-        await t2
-        assert started.is_set()
-
-    @pytest.mark.asyncio
-    async def test_inject_no_semaphore_when_zero(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """max_concurrent_sessions=0 时 inject_message 不受信号量限制。"""
-
-        mock_bot_ws_instance.connect.return_value = {
-            "server": {"host": "srv"},
-            "features": {},
-        }
-
-        client = make_chat_client(uri="ws://host/ws", max_concurrent_sessions=0)
+        client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
         call_count = 0
@@ -424,10 +385,46 @@ class TestInjectMessageSemaphore:
 
         mock_bot_ws_instance.chat_inject.side_effect = count_inject
 
-        # 多个并发 inject 都应该立即执行
         await asyncio.gather(
             client.inject_message("m1", session_key="s1"),
             client.inject_message("m2", session_key="s2"),
             client.inject_message("m3", session_key="s3"),
         )
         assert call_count == 3
+
+    @pytest.mark.asyncio
+    async def test_inject_allowed_while_same_session_send_is_active(
+        self, mock_bot_ws, mock_bot_ws_instance
+    ):
+        """同一 sessionKey 上有在途 send_message 时，inject_message 仍可正常发送。"""
+
+        mock_bot_ws_instance.connect.return_value = {
+            "server": {"host": "srv"},
+            "features": {},
+        }
+        mock_bot_ws_instance.has_running_runs = False
+
+        client = make_chat_client(uri="ws://host/ws")
+        await client.connect()
+
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def slow_send(*args, **kwargs):
+            entered.set()
+            await release.wait()
+            state = client._sessions.get(kwargs["session_key"])
+            if state:
+                state.chat_complete.set()
+            return {"ok": True}
+
+        mock_bot_ws_instance.chat_send.side_effect = slow_send
+
+        t1 = asyncio.create_task(client.send_message("hello", session_key="s1"))
+        await asyncio.wait_for(entered.wait(), timeout=2.0)
+
+        await client.inject_message("context", session_key="s1")
+        mock_bot_ws_instance.chat_inject.assert_called_once()
+
+        release.set()
+        await t1

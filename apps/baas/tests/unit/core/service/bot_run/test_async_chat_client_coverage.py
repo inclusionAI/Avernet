@@ -62,14 +62,18 @@ class TestProperties:
         assert client.has_active_sessions is False
 
     def test_has_active_sessions_true_when_active(self, mock_bot_ws):
+        from secbaas.community.core.service.bot_run._session_state import SessionState
+
         client = make_chat_client(uri="ws://host/ws")
-        client._active_sessions.add("s1")
+        client._sessions["s1"] = SessionState()
         assert client.has_active_sessions is True
 
     def test_active_session_count(self, mock_bot_ws):
+        from secbaas.community.core.service.bot_run._session_state import SessionState
+
         client = make_chat_client(uri="ws://host/ws")
-        client._active_sessions.add("s1")
-        client._active_sessions.add("s2")
+        client._sessions["s1"] = SessionState()
+        client._sessions["s2"] = SessionState()
         assert client.active_session_count == 2
 
     @pytest.mark.asyncio

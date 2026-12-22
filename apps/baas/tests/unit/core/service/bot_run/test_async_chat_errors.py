@@ -124,7 +124,6 @@ class TestChatRequestErrorPropagation:
 
         # Session should be cleaned up in the finally block
         assert "sk-err" not in client._sessions
-        assert "sk-err" not in client._active_sessions
 
 
 class TestChatRequestErrorStream:
@@ -167,10 +166,6 @@ class TestChatRequestErrorStream:
         self, mock_bot_ws, mock_bot_ws_instance
     ):
         """send_message_stream sets chat_complete when ChatRequestError is raised."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            SessionState,
-        )
-
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
@@ -179,27 +174,32 @@ class TestChatRequestErrorStream:
         client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        # Pre-register a session state so we can inspect it after the error
         sk = "sk-err"
-        state = SessionState()
-        client._sessions[sk] = state
+        captured_state = None
 
-        mock_bot_ws_instance.chat_send.side_effect = lambda *a, **kw: {
-            "ok": False,
-            "error": {
-                "code": "UNAVAILABLE",
-                "message": "Session validation failed",
-            },
-        }
+        async def chat_send_with_state_capture(*args, **kwargs):
+            nonlocal captured_state
+            captured_state = client._sessions.get(kwargs.get("session_key"))
+            return {
+                "ok": False,
+                "error": {
+                    "code": "UNAVAILABLE",
+                    "message": "Session validation failed",
+                },
+            }
+
+        mock_bot_ws_instance.chat_send.side_effect = chat_send_with_state_capture
 
         chunks = []
         async for chunk in client.send_message_stream("Hi", session_key=sk):
             chunks.append(chunk)
 
-        # The session gets cleaned up in the finally block, but chat_complete
+        # The session gets cleaned up in the finally block, and chat_complete
         # was set before the iterator returned
         assert len(chunks) == 1
         assert chunks[0].type == "error"
+        assert captured_state is not None
+        assert captured_state.chat_complete.is_set()
 
     @pytest.mark.asyncio
     async def test_send_message_stream_cleans_up_on_chat_request_error(
@@ -229,7 +229,6 @@ class TestChatRequestErrorStream:
 
         # Session should be cleaned up
         assert "sk-err" not in client._sessions
-        assert "sk-err" not in client._active_sessions
 
 
 class TestBotSessionError:
@@ -406,10 +405,6 @@ class TestBotSessionError:
         self, mock_bot_ws, mock_bot_ws_instance
     ):
         """send_message_stream sets chat_complete when ChatRequestError is raised."""
-        from secbaas.community.core.service.bot_run._async_chat_client import (
-            SessionState,
-        )
-
         mock_bot_ws_instance.connect.return_value = {
             "server": {"host": "srv"},
             "features": {},
@@ -418,27 +413,32 @@ class TestBotSessionError:
         client = make_chat_client(uri="ws://host/ws")
         await client.connect()
 
-        # Pre-register a session state so we can inspect it after the error
         sk = "sk-err"
-        state = SessionState()
-        client._sessions[sk] = state
+        captured_state = None
 
-        mock_bot_ws_instance.chat_send.side_effect = lambda *a, **kw: {
-            "ok": False,
-            "error": {
-                "code": "UNAVAILABLE",
-                "message": "Session validation failed",
-            },
-        }
+        async def chat_send_with_state_capture(*args, **kwargs):
+            nonlocal captured_state
+            captured_state = client._sessions.get(kwargs.get("session_key"))
+            return {
+                "ok": False,
+                "error": {
+                    "code": "UNAVAILABLE",
+                    "message": "Session validation failed",
+                },
+            }
+
+        mock_bot_ws_instance.chat_send.side_effect = chat_send_with_state_capture
 
         chunks = []
         async for chunk in client.send_message_stream("Hi", session_key=sk):
             chunks.append(chunk)
 
-        # The session gets cleaned up in the finally block, but chat_complete
+        # The session gets cleaned up in the finally block, and chat_complete
         # was set before the iterator returned
         assert len(chunks) == 1
         assert chunks[0].type == "error"
+        assert captured_state is not None
+        assert captured_state.chat_complete.is_set()
 
     @pytest.mark.asyncio
     async def test_send_message_stream_cleans_up_on_chat_request_error(
@@ -468,4 +468,3 @@ class TestBotSessionError:
 
         # Session should be cleaned up
         assert "sk-err" not in client._sessions
-        assert "sk-err" not in client._active_sessions
