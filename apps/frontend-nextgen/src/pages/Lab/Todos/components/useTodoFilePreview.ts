@@ -1,5 +1,6 @@
 import type { TodoArtifact } from '@/domain/todos/models';
 import type { SessionFilePreviewState } from '@/pages/Workspace/hooks/useSessionFilePreview';
+import { renderPptxHTML } from '@/utils/pptxPreview';
 import {
   getFileExt,
   getPreviewKind,
@@ -27,6 +28,7 @@ const initialPreview: SessionFilePreviewState = {
   contentUrl: null,
   text: null,
   truncated: false,
+  pptxHtml: null,
   errorMessage: null,
 };
 
@@ -69,6 +71,24 @@ export function useTodoFilePreview(
             contentUrl: null,
             text,
             truncated,
+            pptxHtml: null,
+            errorMessage: null,
+          });
+          return;
+        }
+
+        if (kind === 'pptx') {
+          // 待办产物走共享 PreviewPane(kind 扩展连带面):blob 已在手,直接客户端解析。
+          // 不截断(解 ZIP 需全量字节);解析失败沿既有 catch → 显式错误态。
+          const html = await renderPptxHTML(blob, fileName);
+          if (cancelled) return;
+          setPreview({
+            kind,
+            status: 'ready',
+            contentUrl: null,
+            text: null,
+            truncated: false,
+            pptxHtml: html,
             errorMessage: null,
           });
           return;
@@ -80,6 +100,7 @@ export function useTodoFilePreview(
           contentUrl: URL.createObjectURL(blob),
           text: null,
           truncated: false,
+          pptxHtml: null,
           errorMessage: null,
         });
       })

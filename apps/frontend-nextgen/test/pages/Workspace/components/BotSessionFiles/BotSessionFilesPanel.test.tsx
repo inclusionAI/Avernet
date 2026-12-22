@@ -90,7 +90,7 @@ describe('BotSessionFilesPanel（单聊「资源管理」右侧副屏）', () =>
     expect(onReference).toHaveBeenCalledTimes(1);
   });
 
-  it('不可预览类型：预览按钮禁用并提示原因，点击不下钻', () => {
+  it('不可预览类型：预览按钮禁用并提示原因，点击不下钻；.pptx 放行', () => {
     const files: BotSessionFileView[] = [
       {
         resourceId: 'r1',
@@ -112,6 +112,16 @@ describe('BotSessionFilesPanel（单聊「资源管理」右侧副屏）', () =>
         creatorName: null,
         createdAt: null,
       },
+      {
+        resourceId: 'r3',
+        displayName: '方案汇报.pptx',
+        sizeBytes: 512 * 1024,
+        status: 'ready',
+        errorCode: null,
+        creatorType: null,
+        creatorName: null,
+        createdAt: null,
+      },
     ];
     render(<BotSessionFilesPanel {...baseProps} readyFiles={files} />);
 
@@ -122,6 +132,10 @@ describe('BotSessionFilesPanel（单聊「资源管理」右侧副屏）', () =>
     expect(disabledBtn).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(disabledBtn);
     expect(screen.queryByTestId('session-files-preview')).not.toBeInTheDocument();
+
+    // .pptx（change add-pptx-session-file-preview）：预览按钮放行，不带禁用原因提示。
+    const pptxBtn = screen.getByRole('button', { name: '预览文件 方案汇报.pptx' });
+    expect(pptxBtn).not.toHaveAttribute('aria-disabled');
 
     // 可预览类型：按钮名不带禁用提示，无禁用语义，点击仍可下钻。
     const enabledBtn = screen.getByRole('button', { name: '预览文件 手法还原结果.json' });
