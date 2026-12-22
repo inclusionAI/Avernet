@@ -13,7 +13,9 @@
 | 实测证据 | 离线逐条核实 10 次注入、主持人接收、可信核验和重开调用。重新导出的 JSON 与[脱敏记录](phase5-evidence.json)逐字节一致。52 秒演示回放 `g06-vote`，以 T0 后 10.786 秒首次重开和 48.376 秒完成区分两项指标 |
 | 架构与工具 | 目标分支基线增长检查通过。依赖脚本仍报告原有 3 项问题。R25.3 能识别长清单中的契约测试，清单无匹配或 Cargo 返回失败时均拒绝通过。使用完整草稿运行 PR-1 通过 |
 
-分组复测完成后，仅调整 Rust 契约包版本和文档。`cargo metadata --locked --offline --format-version 1` 在 BCS 工作区确认 `bcs-service-api` 为 2.0.0。最终提交的完整预推送结果另列于 PR 验证栏。MySQL、全量 OpenAPI 和完整架构入口为下方历史结果。未重跑真实模型，原始样本对应的版本与二进制摘要见[对局报告](phase5.md)。
+分组复测后，`cargo metadata --locked --offline --format-version 1` 在 BCS 工作区确认 `bcs-service-api` 为 2.0.0。MySQL、全量 OpenAPI 和完整架构入口为下方历史结果。未重跑真实模型，原始样本对应的版本与二进制摘要见[对局报告](phase5.md)。
+
+首次预推送扫描在拆分后的 CLI 和测试中报告 39 处疑似凭据。逐行核对为 34 处 Rust 可选字符串声明、3 处运行时表达式和 2 处测试值。修正[扫描器](../../../devops/hook/check_secrets.py)对私有字段和函数参数中 `Option<String>`、`Option<&str>` 的识别，保留字面量、同行其他赋值和已知凭据格式的检查。CLI 保留空值过滤和默认取值逻辑，测试使用显式占位值，WS 测试单独列出运行时令牌引用。`python -B -m pytest -p no:cacheprovider -q devops/hook/test_check_secrets.py` 通过 10 项，目标分支到 `c00090aefc` 的凭据复扫通过。完整预推送结果另列于 PR 验证栏。
 
 ## 第三、四阶段环境
 
