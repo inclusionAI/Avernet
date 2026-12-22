@@ -10,9 +10,9 @@
     "local": "LOCAL_EXECUTOR_ONLY",
     "preprod": "BLOCKED_AT_ENTRY_NO_NETWORK"
   },
-  "source_revision": "61d2ec3d4e5a353ac3e52a77ea146f7b741f528e",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "sources": {
-    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7"
+    "stories.sh": "6ea1b154c87f0643d918fb8fe7e9a288defdc767c9df8757baebd58fcd3a9300"
   },
   "baseline_obligations": 42,
   "prior_executor_operations": 32,

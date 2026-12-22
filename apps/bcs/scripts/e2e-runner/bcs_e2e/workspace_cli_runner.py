@@ -10,7 +10,8 @@ import re
 import shutil
 import time
 import uuid
-from .bounded_process import ProcessCaptureError, capture
+from .bounded_process import (ProcessCaptureError, capture, scrub_failure_text,
+                              stderr_failure_detail)
 from .case_adapters import AdapterCall
 from .case_executor import CaseExecution, StepOutcome
 from .local_cli import require_cli_binary
@@ -391,13 +392,22 @@ class WorkspaceCliRunner:
                 command, cwd=root, environment=environment,
                 timeout_seconds=self.profile["policy"]["timeout_seconds"],
                 max_output_bytes=self.profile["policy"]["max_response_bytes"],
-                collect_stderr=operation == "session-cli.service.wait",
+                collect_stderr=True,
             )
             if result.returncode != 0 and operation != "session-cli.service.wait":
-                detail = result.stdout.strip().decode("utf-8", "replace")[:500]
+                secrets = (credential.encode(), environment.get("BCS_COOKIE", "").encode())
+                stderr = stderr_failure_detail(result, secrets)
+                stdout = scrub_failure_text(
+                    result.stdout.decode("utf-8", "replace"), secrets).strip()[:500]
+                if self.profile["environment"]["tier"] == "preprod":
+                    # Only project a status: CLI output can include private response fields.
+                    match = re.search(r'\b(?:HTTP |"?status"?\s*[:=]\s*)([345][0-9]{2})\b',
+                                      stderr + " " + stdout, re.IGNORECASE)
+                    detail = "HTTP " + match.group(1) if match else "<no HTTP status>"
+                else:
+                    detail = stdout or stderr or "<no output>"
                 raise WorkspaceCliRunnerError(
-                    "workspace product CLI returned nonzero: "
-                    + (detail or "<no output>"))
+                    "workspace product CLI returned nonzero: " + detail)
             if (result.returncode != 0
                     and self._parse_service_wait_timeout_output(
                         result.stderr, session_id) is None):

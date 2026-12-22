@@ -8,14 +8,14 @@
     "preprod": "REMOTE_UNSUPPORTED"
   },
   "sources": {
-    "agentpass_subbots_story.py": "32ac5b874a7a3f2fdf7a2f0336c4eb589636c8177aae12556bbb95afef4ef577",
-    "e2e.sh": "b774d990bf98a6fc0729d763c7fcea8fd21fdee3b655822c2316408f8ce5d155",
+    "agentpass_subbots_story.py": "94ff9d944ab22bdb0fca3583ce6ecb28882f89bf4bf8f170e2b64edb65cab8ac",
+    "e2e.sh": "7ed15c53feb435c2b6eede740027a55777133907eccc63a9b35ce181a5d145ca",
     "agentpass-subbots.md": "de098859f3aaf91d0c004811ae4bec2f004274ddc3373ebaa124380f471ca313"
   },
-  "source_revision": "49ce1afc9f3d2b1f1dc9ec485f8cd368ade2b873",
+  "source_revision": "fd2b24dd58461c9465069f80a76391e258c80c55",
   "source_file_revisions": {
-    "agentpass_subbots_story.py": "49ce1afc9f3d2b1f1dc9ec485f8cd368ade2b873",
-    "e2e.sh": "0873001b66c47fe32c43b5b9d0074dd6cc927c2c",
+    "agentpass_subbots_story.py": "fd2b24dd58461c9465069f80a76391e258c80c55",
+    "e2e.sh": "0fec650003476d38e84bd94a1109b52cba3f122d",
     "agentpass-subbots.md": "a30d8c2e20acfe2dc8e0eaa0b9f8edf5d9451898"
   },
   "story_checks": 131,
@@ -45,32 +45,32 @@
     "integration_note": "The slice injects its provider control-plane pin (provider_stream_gray_enabled=false) after the shared local config generator runs; it never edits local_config.py."
   },
   "redaction_tokens": [
-    "bot\u005ftoken",
-    "bot_runtime\u005ftoken",
-    "provider_admin\u005ftoken",
+    "bot_token",
+    "bot_runtime_token",
+    "provider_admin_token",
     "X-Avernet-Principal",
-    "Bear\u0065r ",
-    "coo\u006bie"
+    "Bearer ",
+    "cookie"
   ],
   "requirements": [
     {
       "id": "PROVIDER-SUBBOTS.provider-registration-discovery",
       "expectation": "The Human registers one new Provider with auth mode agentpass-subbots; the returned Provider ID/admin token are present (token value never retained), and public slug discovery reports agentpass-subbots.",
       "story_lines": [
-        145,
-        165
+        149,
+        167
       ],
       "anchors": [
         {
-          "line": 146,
+          "line": 149,
           "literal": "\"create subbots Provider\""
         },
         {
-          "line": 153,
+          "line": 156,
           "literal": "\"auth\": {\"mode\": mode}"
         },
         {
-          "line": 164,
+          "line": 167,
           "literal": "public[\"auth_mode\"] == mode"
         }
       ],
@@ -82,20 +82,20 @@
       "id": "PROVIDER-SUBBOTS.admin-complete-ref-validation",
       "expectation": "Provider-admin registration rejects all six malformed complete Provider Bot references with HTTP 400 before any Bot is created.",
       "story_lines": [
-        167,
-        182
+        174,
+        184
       ],
       "anchors": [
         {
-          "line": 171,
+          "line": 174,
           "literal": "\"provider_bot_ref\": f\"{parent}:reviewer\""
         },
         {
-          "line": 173,
+          "line": 176,
           "literal": "for invalid in (\"parent-without-slug\", \":a\", f\"{parent}:\", f\"{parent}:Uppercase\","
         },
         {
-          "line": 181,
+          "line": 184,
           "literal": "token=admin,"
         }
       ],
@@ -107,20 +107,20 @@
       "id": "PROVIDER-SUBBOTS.admin-sibling-registration",
       "expectation": "The Provider-admin path registers the reviewer with the exact parent, slug, auth mode and client-composed ref, and records a distinct runtime token without exposing its value.",
       "story_lines": [
-        183,
-        212
+        187,
+        208
       ],
       "anchors": [
         {
-          "line": 184,
+          "line": 187,
           "literal": "\"register reviewer with Provider credential\""
         },
         {
-          "line": 191,
+          "line": 194,
           "literal": "first[\"agent_code\"] == parent and first[\"bot_slug\"] == \"reviewer\""
         },
         {
-          "line": 205,
+          "line": 208,
           "literal": "\"reject duplicate reviewer\""
         }
       ],
@@ -132,20 +132,20 @@
       "id": "PROVIDER-SUBBOTS.scoped-complete-ref-validation",
       "expectation": "The scoped registration path rejects four malformed complete refs and a removed bot_slug parameter cannot repair an incomplete ref.",
       "story_lines": [
-        213,
+        217,
         238
       ],
       "anchors": [
         {
-          "line": 214,
+          "line": 217,
           "literal": "\"owner issues scoped registration credential\""
         },
         {
-          "line": 225,
+          "line": 228,
           "literal": "\"removed bot_slug cannot complete a malformed ref\""
         },
         {
-          "line": 235,
+          "line": 238,
           "literal": "\"scoped registration rejects malformed complete ref\""
         }
       ],
@@ -157,20 +157,20 @@
       "id": "PROVIDER-SUBBOTS.scoped-sibling-distinct-identity",
       "expectation": "The scoped path registers the coder with the same parent/auth mode/ref conventions, and the two siblings receive distinct Bot UUIDs and runtime tokens.",
       "story_lines": [
-        239,
-        268
+        243,
+        263
       ],
       "anchors": [
         {
-          "line": 240,
+          "line": 243,
           "literal": "\"register coder with scoped credential\""
         },
         {
-          "line": 246,
+          "line": 249,
           "literal": "identity[\"agent_code\"] == parent and identity[\"bot_slug\"] == \"coder\""
         },
         {
-          "line": 260,
+          "line": 263,
           "literal": "a[\"id\"] != b[\"id\"] and a[\"token\"] != b[\"token\"]"
         }
       ],
@@ -182,24 +182,24 @@
       "id": "PROVIDER-SUBBOTS.duplicate-reference-conflicts",
       "expectation": "Both registration paths reject an exact duplicate complete Provider Bot reference with HTTP 409.",
       "story_lines": [
-        204,
-        268
+        208,
+        267
       ],
       "anchors": [
         {
-          "line": 205,
+          "line": 208,
           "literal": "\"reject duplicate reviewer\""
         },
         {
-          "line": 208,
+          "line": 211,
           "literal": "409,"
         },
         {
-          "line": 264,
+          "line": 267,
           "literal": "\"scoped duplicate fails at registration\""
         },
         {
-          "line": 267,
+          "line": 211,
           "literal": "409,"
         }
       ],
@@ -211,24 +211,24 @@
       "id": "PROVIDER-SUBBOTS.self-lookup-actor-binding",
       "expectation": "A static Bot token selects its exact Bot; matching Actor succeeds, sibling Actor, Actor-only and malformed Actor requests fail; every self projection carries no runtime token and Cache-Control no-store.",
       "story_lines": [
-        273,
-        306
+        277,
+        303
       ],
       "anchors": [
         {
-          "line": 274,
+          "line": 277,
           "literal": "self.self_view(bot, parent)"
         },
         {
-          "line": 276,
+          "line": 279,
           "literal": "self.self_view(bot, parent, actor=sibling[\"id\"], status=401)"
         },
         {
-          "line": 293,
+          "line": 296,
           "literal": "\"Actor alone cannot fall back to human\""
         },
         {
-          "line": 300,
+          "line": 303,
           "literal": "\"malformed Actor is rejected\""
         }
       ],
@@ -240,16 +240,16 @@
       "id": "PROVIDER-SUBBOTS.legacy-api-actor-binding",
       "expectation": "Legacy /groups/my accepts the token Bot with a matching Actor and rejects a sibling Actor even though the request also carries the privileged mock Human header.",
       "story_lines": [
-        277,
-        291
+        281,
+        288
       ],
       "anchors": [
         {
-          "line": 278,
+          "line": 281,
           "literal": "\"legacy auth accepts matching Actor\""
         },
         {
-          "line": 285,
+          "line": 288,
           "literal": "\"legacy auth rejects sibling Actor despite mock user\""
         }
       ],
@@ -261,16 +261,16 @@
       "id": "PROVIDER-SUBBOTS.metadata-update-parent-immutability",
       "expectation": "Provider metadata update retains the exact Bot UUID and updates the name; a following self lookup preserves parent and ref identity.",
       "story_lines": [
-        307,
-        319
+        311,
+        318
       ],
       "anchors": [
         {
-          "line": 308,
+          "line": 311,
           "literal": "\"update reviewer metadata\""
         },
         {
-          "line": 315,
+          "line": 318,
           "literal": "changed[\"bot_uuid\"] == a[\"id\"] and changed[\"name\"] == \"E2E Senior Reviewer\""
         }
       ],
@@ -282,16 +282,16 @@
       "id": "PROVIDER-SUBBOTS.onboard-parent-immutability",
       "expectation": "Bot onboarding succeeds for the exact Actor and a subsequent self lookup still reports the same parent, ref and registered status.",
       "story_lines": [
-        320,
-        328
+        321,
+        324
       ],
       "anchors": [
         {
-          "line": 321,
+          "line": 324,
           "literal": "\"onboarding metadata preserves parent identity\""
         },
         {
-          "line": 328,
+          "line": 321,
           "literal": "self.self_view(a, parent)"
         }
       ],
@@ -303,24 +303,24 @@
       "id": "PROVIDER-SUBBOTS.parent-discovery-fail-closed",
       "expectation": "Parent discovery requires credentials, rejects invalid pagination/query inputs with 400, and fails closed with agent_identity_unavailable when no AgentPass verifier is installed.",
       "story_lines": [
-        329,
-        355
+        335,
+        356
       ],
       "anchors": [
         {
-          "line": 332,
+          "line": 335,
           "literal": "\"parent discovery requires credentials\""
         },
         {
-          "line": 337,
+          "line": 340,
           "literal": "for query_string in (\"limit=0\", \"limit=101\", \"cursor=\", \"unknown=value\")"
         },
         {
-          "line": 346,
+          "line": 349,
           "literal": "\"public build fails closed without AgentPass verifier\""
         },
         {
-          "line": 353,
+          "line": 356,
           "literal": "\"agent_identity_unavailable\""
         }
       ],
@@ -332,24 +332,24 @@
       "id": "PROVIDER-SUBBOTS.callback-actor-binding",
       "expectation": "Provider event callbacks authenticate the Bot token plus Provider/Actor tuple, reach run lookup for the exact Actor, and reject a sibling Actor; a token-only request is also accepted.",
       "story_lines": [
-        357,
-        399
+        370,
+        392
       ],
       "anchors": [
         {
-          "line": 367,
+          "line": 370,
           "literal": "\"authenticated callback reaches run lookup\""
         },
         {
-          "line": 376,
+          "line": 379,
           "literal": "result[\"error\"] == \"run_not_found\""
         },
         {
-          "line": 380,
+          "line": 383,
           "literal": "\"callback rejects sibling Actor\""
         },
         {
-          "line": 389,
+          "line": 392,
           "literal": "\"callback accepts Bot token without Actor\""
         }
       ],
@@ -361,20 +361,20 @@
       "id": "PROVIDER-SUBBOTS.signed-principal-live-state",
       "expectation": "A signed Bot principal is accepted against live state despite a conflicting unsigned Actor, and the same signed principal is rejected after Provider disable and Bot deletion.",
       "story_lines": [
-        401,
-        409
+        389,
+        412
       ],
       "anchors": [
         {
-          "line": 404,
+          "line": 407,
           "literal": "\"X-Avernet-Principal\": self.signed_bot(a, parent)"
         },
         {
-          "line": 405,
+          "line": 389,
           "literal": "\"X-BCN-Actor-Bot-Id\": b[\"id\"]"
         },
         {
-          "line": 409,
+          "line": 412,
           "literal": "\"Gateway principal uses signed Bot\""
         }
       ],
@@ -386,28 +386,28 @@
       "id": "PROVIDER-SUBBOTS.disable-enable-state",
       "expectation": "Disabling the Provider invalidates both sibling static-token views, callback authentication and the signed principal; enabling restores both sibling views and the signed principal.",
       "story_lines": [
-        411,
-        438
+        414,
+        437
       ],
       "anchors": [
         {
-          "line": 411,
+          "line": 414,
           "literal": "\"disable Provider\""
         },
         {
-          "line": 412,
+          "line": 415,
           "literal": "self.self_view(a, parent, status=401)"
         },
         {
-          "line": 415,
+          "line": 418,
           "literal": "\"disabled Provider invalidates signed Bot\""
         },
         {
-          "line": 430,
+          "line": 433,
           "literal": "\"enable Provider\""
         },
         {
-          "line": 434,
+          "line": 437,
           "literal": "\"enabled Provider restores signed Bot\""
         }
       ],
@@ -419,28 +419,28 @@
       "id": "PROVIDER-SUBBOTS.deletion-tombstone-retirement",
       "expectation": "Deleting each exact Bot reference invalidates its token and signed principal, leaves the sibling live, prevents both registration paths from reclaiming the deleted ref, and retires the Provider.",
       "story_lines": [
-        440,
-        479
+        444,
+        500
       ],
       "anchors": [
         {
-          "line": 441,
+          "line": 444,
           "literal": "\"delete reviewer\""
         },
         {
-          "line": 456,
-          "literal": "\"deleted slug cannot be reclaimed\""
+          "line": 459,
+          "literal": "\"Provider registration reactivates a deleted slug\""
         },
         {
-          "line": 464,
+          "line": 482,
           "literal": "\"scoped path cannot reclaim deleted slug\""
         },
         {
-          "line": 470,
+          "line": 494,
           "literal": "\"delete coder\""
         },
         {
-          "line": 476,
+          "line": 500,
           "literal": "\"retire test Provider\""
         }
       ],

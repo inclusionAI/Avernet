@@ -1,6 +1,6 @@
 """Environment-neutral adapter interface for the slow-Judge case rewrite.
 
-The interface intentionally mirrors the 22 original obligations rather than
+The interface intentionally mirrors the 23 original obligations rather than
 the transport used by any one deployment. A concrete adapter must always
 return both business data and an evidence record; neither side may silently
 downgrade an error or replace an unavailable capability with success.
@@ -27,6 +27,7 @@ ADAPTER_METHOD_NAMES = (
     'publish_provider_bot',
     'publish_provider_bot_visibility',
     'request_provider_bot_friendship',
+    'accept_provider_bot_friendship',
     'provider_bot_friendship_list',
     'create_judged_group',
     'bind_explicit_run_receipt_boundary',
@@ -60,13 +61,14 @@ class AdapterCall:
 
 
 class SlowJudgeCaseAdapter(Protocol):
-    """The environment-neutral seam for all 22 slow-Judge obligations."""
+    """The environment-neutral seam for all 23 slow-Judge obligations."""
 
     def ensure_empty_provider_sandbox(self) -> AdapterCall: ...
     def register_provider(self) -> AdapterCall: ...
     def publish_provider_bot(self) -> AdapterCall: ...
     def publish_provider_bot_visibility(self) -> AdapterCall: ...
     def request_provider_bot_friendship(self) -> AdapterCall: ...
+    def accept_provider_bot_friendship(self) -> AdapterCall: ...
     def provider_bot_friendship_list(self) -> AdapterCall: ...
     def create_judged_group(self) -> AdapterCall: ...
     def bind_explicit_run_receipt_boundary(self) -> AdapterCall: ...

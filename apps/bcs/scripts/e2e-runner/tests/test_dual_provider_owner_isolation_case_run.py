@@ -309,6 +309,7 @@ class ProviderOwnerDualTests(unittest.TestCase):
 
     # ----------------------------------------------------------- executions
     def test_local_execution_admits_only_the_complete_child_receipt(self):
+        self.assertEqual(STORY_CHECKS, 48)
         execution = dual._local_execution(local_result())
         self.assertEqual(execution.status, 'PASS')
         self.assertEqual(execution.completed_count, len(REQUIREMENTS))
@@ -318,7 +319,9 @@ class ProviderOwnerDualTests(unittest.TestCase):
         self.assertEqual(execution.steps[0].evidence['story_checks'], STORY_CHECKS)
         self.assertEqual(execution.steps[0].evidence['author_cli_pair'],
                          'author_cli_pair_admitted_frozen_not_consumed_by_family_journey')
-        for mutation in ({'observed_checks': 44}, {'markers': {'owned-local-provider-owner-compliance': False}}):
+        for mutation in ({'observed_checks': 44}, {'observed_checks': 45},
+                         {'observed_checks': 48.0}, {'observed_checks': 49},
+                         {'markers': {'owned-local-provider-owner-compliance': False}}):
             with self.subTest(mutation=mutation):
                 blocked_result = local_result()
                 blocked_result['child_receipt'].update(mutation)

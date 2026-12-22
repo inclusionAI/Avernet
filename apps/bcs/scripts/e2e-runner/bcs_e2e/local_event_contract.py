@@ -37,7 +37,7 @@ def event_source_binding():
         if (set(value)!={'schema_version','source_revision','parent','sources','requirements'}
                 or value['schema_version']!=1 or value['parent']!=PARENT
                 or not re.fullmatch('[0-9a-f]{40}',value['source_revision'])
-                or set(value['sources'])!={'stories.sh','common.sh','http_provider_judge_mock.py','group_session_ws_probe.py'}
+                or set(value['sources'])!={'stories_provider_collaboration.sh','stories.sh','common.sh','http_provider_judge_mock.py','group_session_ws_probe.py'}
                 or [r['id'] for r in value['requirements']]!=list(REQUIREMENTS)
                 or tuple(r['kind'] for r in value['requirements'])!=KINDS):raise ValueError
         texts={}
@@ -47,7 +47,7 @@ def event_source_binding():
             raw=path.read_bytes()
             if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError
             texts[name]=raw.decode('utf-8')
-        body=source_body(texts['stories.sh'],PARENT,'story_provider_callback_survives_slow_judge')
+        body=source_body(texts['stories_provider_collaboration.sh'],PARENT,'story_provider_callback_survives_slow_judge')
         normalized=' '.join(body.replace('\\\n',' ').split())
         http=[row for row in value['requirements'] if row['kind']=='http']
         matches=re.findall(r'^\s+(?:api_request_headers\s+(GET|POST|PATCH|DELETE)|api_(get|post|patch|delete))\b',body,re.M)

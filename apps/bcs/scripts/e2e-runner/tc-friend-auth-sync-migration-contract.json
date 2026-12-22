@@ -1,13 +1,14 @@
 {
   "schema_version": 1,
-  "source_revision": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983",
-  "source_git_revision": "71860eae99c62d7bf1349a0f46562f6395acbf1e",
+  "source_revision": "de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b",
+  "source_git_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "test_ep_tc_friend_auth_sync_readdressed_principal",
   "suite": "owned-local-edge-friend-mutations-v1",
   "case_id": "LOCAL-EDGE-TC-FRIEND-AUTH-SYNC-01",
   "function_name": "test_ep_tc_friend_auth_sync_readdressed_principal",
   "sources": {
-    "edge_permission.sh": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983"
+    "edge_permission.sh": "de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b",
+    "tc_friend_auth_sync.sh": "cc7744c301c7259c1dab7118626b4b1aee8b062faf19eb3a9c6841669946778c"
   },
   "environment": {
     "local": {
@@ -36,15 +37,15 @@
         },
         "create": {
           "method": "POST",
-          "path": "/collaboration/friend-connections/requests",
+          "path": "/openapi/v1/collaboration/friend-connections/requests",
           "success_statuses": [
-            200
+            201
           ],
           "actor": "FORWARDED_HUMAN"
         },
         "accept": {
           "method": "POST",
-          "path": "/collaboration/friend-connections/requests/{request_id}/accept",
+          "path": "/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept",
           "success_statuses": [
             200
           ],
@@ -52,7 +53,7 @@
         },
         "revoke": {
           "method": "DELETE",
-          "path": "/collaboration/friend-connections/{actor}",
+          "path": "/openapi/v1/collaboration/friend-connections",
           "success_statuses": [
             200
           ],
@@ -116,8 +117,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 180,
-          "line_end": 183,
+          "line_start": 231,
+          "line_end": 235,
           "contains": [
             "/admin/bots/{bot_uuid}/ensure",
             "post(routes::ensure::ensure_bot)"
@@ -142,8 +143,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 180,
-          "line_end": 183,
+          "line_start": 231,
+          "line_end": 235,
           "contains": [
             "/admin/bots/{bot_uuid}/ensure",
             "post(routes::ensure::ensure_bot)"
@@ -155,25 +156,33 @@
       "operation": "create",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 208,
-          "line_end": 211,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/requests",
-            "post(routes::friend_connections::create_friend_request)"
+            "\"/openapi/v1/collaboration\"",
+            "friend_connection::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 62,
-          "line_end": 90,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 72,
+          "line_end": 77,
           "contains": [
-            "POST /collaboration/friend-connections/requests",
-            "create_friend_request",
-            "Ok(Json(envelope(&CreateFriendRequestResponse"
+            "\"/friend-connections/requests\"",
+            "post(create_friend_connection_request)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 110,
+          "line_end": 127,
+          "contains": [
+            "create_friend_connection_request",
+            "StatusCode::CREATED"
           ]
         }
       ]
@@ -217,25 +226,33 @@
       "operation": "accept",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests/{request_id}/accept",
+      "path": "/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 212,
-          "line_end": 212,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/requests/{id}/accept",
-            "accept_friend_request"
+            "\"/openapi/v1/collaboration\"",
+            "friend_connection::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 92,
-          "line_end": 104,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 78,
+          "line_end": 81,
           "contains": [
-            "POST /collaboration/friend-connections/requests/{id}/accept",
-            "accept_friend_request",
-            "Ok(Json(envelope(&AcceptFriendRequestResponse"
+            "\"/friend-connections/requests/{request_id}/accept\"",
+            "post(accept_friend_connection_request)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 148,
+          "line_end": 170,
+          "contains": [
+            "accept_friend_connection_request",
+            "StatusCode::OK"
           ]
         }
       ]
@@ -279,24 +296,33 @@
       "operation": "revoke",
       "profile": "owned-local",
       "method": "DELETE",
-      "path": "/collaboration/friend-connections/{actor}",
+      "path": "/openapi/v1/collaboration/friend-connections",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 215,
-          "line_end": 215,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/{actor}",
-            "delete(routes::friend_connections::revoke_friend)"
+            "\"/openapi/v1/collaboration\"",
+            "friend_connection::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 174,
-          "line_end": 190,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 90,
+          "line_end": 93,
           "contains": [
-            "DELETE /collaboration/friend-connections/{actor}",
-            "revoke_friend"
+            "\"/friend-connections\"",
+            "delete(delete_friend_connection)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 234,
+          "line_end": 252,
+          "contains": [
+            "async fn delete_friend_connection(",
+            "StatusCode::OK"
           ]
         }
       ]
@@ -311,8 +337,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/bootstrap/bcs/src/friend_auth_sync.rs",
-          "line_start": 20,
-          "line_end": 20,
+          "line_start": 21,
+          "line_end": 42,
           "contains": [
             "SYNC_PATH",
             "/api/internal/bot-friend-auth/sync"
@@ -387,8 +413,8 @@
       "sources": [
         {
           "file": "apps/bcs/scripts/e2e-runner/bcs_e2e/local_edge_friend_mutation_extras.py",
-          "line_start": 217,
-          "line_end": 238,
+          "line_start": 214,
+          "line_end": 243,
           "contains": [
             "/control/friend-auth-sync/requests",
             "claims.get('iss') != 'bcs'",
@@ -404,14 +430,14 @@
       "path": "/control/friend-auth-sync/requests",
       "sources": [
         {
-          "file": "apps/bcs/scripts/e2e-test/edge_permission.sh",
-          "line_start": 746,
-          "line_end": 789,
+          "file": "apps/bcs/scripts/e2e-test/tc_friend_auth_sync.sh",
+          "line_start": 153,
+          "line_end": 195,
           "contains": [
             "expected exactly 1 sync call",
             "(\"iss\", \"bcs\"),",
             "(\"aud\", \"backend\"),",
-            "subject.get(\"id\") != \"153998\""
+            "subject.get(\"id\") != \"85020\""
           ]
         }
       ]
@@ -421,7 +447,7 @@
     {
       "id": "EDGE_FRIEND_MUTATIONS.tc-friend-auth-sync-readdress",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests/{request_id}/accept",
+      "path": "/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept",
       "actor": "FORWARDED_HUMAN",
       "expectation": "The owned-local accept obligation carries the forwarded Human principal and produces exactly one re-addressed TC grant sync."
     }
@@ -430,12 +456,15 @@
     "local tc_bot=\"2026e2e-tc-bot:85020\"",
     "/admin/bots/${tc_bot}/ensure",
     "X-Avernet-Principal: $principal",
-    "/collaboration/friend-connections/requests",
-    "/collaboration/friend-connections/requests/${request_id}/accept",
+    "/openapi/v1/collaboration/friend-connections/requests",
+    "/openapi/v1/collaboration/friend-connections/requests/${request_id}/accept",
     "control/friend-auth-sync/requests",
     "(\"iss\", \"bcs\"),",
     "(\"aud\", \"backend\"),",
-    "if subject.get(\"id\") != \"153998\":",
+    "if subject.get(\"id\") != \"85020\":",
+    "applicant cannot approve TC friend request",
+    "denied applicant approval produces no friend-auth sync",
+    "(\"human_work_no\", \"153998\"),",
     "expected exactly 1 sync call",
     "(\"owner_work_no\", owner_work_no),",
     "(\"action\", \"grant\"),"
@@ -453,8 +482,8 @@
     {
       "id": "tc-friend-auth-sync.create",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
-      "expectation": "Forward the iss=backend approver principal on create and require exactly one pending row.",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
+      "expectation": "Applicant 153998 creates one pending request through v1 (201).",
       "failure_codes": [
         "CREATE_STATUS_MISMATCH",
         "PENDING_ROW_MISSING"
@@ -463,10 +492,11 @@
     {
       "id": "tc-friend-auth-sync.accept",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests/{request_id}/accept",
-      "expectation": "Accept the pending row with the same forwarded principal and require a built edge.",
+      "path": "/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept",
+      "expectation": "Reject self-approval (403, zero syncs), then owner 85020 approves (200) with the matching request and edge.",
       "failure_codes": [
         "ACCEPT_STATUS_MISMATCH",
+        "SYNC_CALL_COUNT_MISMATCH",
         "EDGE_NOT_BUILT"
       ]
     },
@@ -508,8 +538,8 @@
     {
       "code": "CREATE_STATUS_MISMATCH",
       "stage": "create-forwarded-request",
-      "expected": "HTTP 200 from the owned-local legacy friend request route",
-      "observed_if_mismatch": "non-200 create response on the selected profile"
+      "expected": "HTTP 201 from the owned-local v1 friend request route",
+      "observed_if_mismatch": "non-201 create response on the selected profile"
     },
     {
       "code": "PENDING_ROW_MISSING",
@@ -520,19 +550,19 @@
     {
       "code": "ACCEPT_STATUS_MISMATCH",
       "stage": "accept-forwarded-request",
-      "expected": "HTTP 200 from the owned-local legacy accept route",
-      "observed_if_mismatch": "non-200 accept response on the selected profile"
+      "expected": "HTTP 403 for applicant then 200 for owner",
+      "observed_if_mismatch": "incorrect v1 accept status"
     },
     {
       "code": "EDGE_NOT_BUILT",
       "stage": "accept-forwarded-request",
-      "expected": "at least one non-empty edge id after accept",
-      "observed_if_mismatch": "empty or malformed edge_ids"
+      "expected": "approved request with matching request_id and numeric edge_id",
+      "observed_if_mismatch": "mismatched request or missing edge_id"
     },
     {
       "code": "SYNC_CALL_COUNT_MISMATCH",
       "stage": "observe-readdressed-sync",
-      "expected": "exactly one friend-auth-sync call",
+      "expected": "zero before owner approval, exactly one after",
       "observed_if_mismatch": "zero, multiple or malformed sync records"
     },
     {
@@ -550,7 +580,7 @@
     {
       "code": "SYNC_PRINCIPAL_MISMATCH",
       "stage": "observe-readdressed-sync",
-      "expected": "iss=bcs, aud=backend and approver subject id 153998",
+      "expected": "iss=bcs, aud=backend and approver subject id 85020",
       "observed_if_mismatch": "different issuer, audience or approver subject"
     }
   ],
@@ -558,14 +588,16 @@
     "tc_bot": "2026e2e-tc-bot:85020",
     "tc_bot_api_id": "2026e2e-tc-bot",
     "owner_work_no": "85020",
-    "approver_subject_id": "153998",
+    "approver_subject_id": "85020",
+    "applicant": "153998",
     "sync_action": "grant",
     "sync_call_count": 1,
     "readdressed_issuer": "bcs",
     "readdressed_audience": "backend",
     "owned_local_statuses": {
       "ensure": 200,
-      "create": 200,
+      "create": 201,
+      "denied": 403,
       "accept": 200
     },
     "upstream_failure": "re-addressed principal subject/claims differ from the expected approver identity"

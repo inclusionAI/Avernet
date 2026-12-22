@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .case_adapters import AdapterCall
-from .friend_cli_profile import validate_friend_cli_profile
+from .friend_cli_profile import ROLE_AUTH, ROLE_CREDENTIAL, validate_friend_cli_profile
 from .run_state import RunStateError
 
 
@@ -35,6 +35,9 @@ class RemoteFriendCliAcceptAdapter:
         if not isinstance(result["evidence"], dict):
             raise RunStateError("friendship product-CLI evidence is invalid")
         evidence = dict(result["evidence"])
+        if (self.profile["auth"]["kind"] == ROLE_AUTH
+                and evidence.get("credential_kind") != ROLE_CREDENTIAL):
+            raise RunStateError("friendship CLI role credential evidence is missing")
         evidence["case_class"] = _CASE_CLASSES[operation]
         evidence["credentials_sent"] = True
         return AdapterCall(data=result["data"], evidence=evidence)

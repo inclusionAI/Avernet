@@ -25,7 +25,7 @@ DUAL_CONTRACT_NAME = 'slow-judge-dual-migration-contract.json'
 COMPLETION_CONTRACT = 'dual-slow-judge-completion-v1'
 CASE_KEYS = ('slow-judge',)
 COMMAND = 'dual-slow-judge-run'
-OBLIGATION_COUNT = 22
+OBLIGATION_COUNT = 23
 MOCK_RECEIVER_LOCAL_ONLY = 'MOCK_RECEIVER_LOCAL_ONLY'
 REMOTE_NOT_APPLICABLE_PRE_ADMITTED_PROVIDER = (
     'REMOTE_NOT_APPLICABLE_PRE_ADMITTED_PROVIDER')
@@ -51,6 +51,7 @@ REDACTION_CANARIES = ('bot_token', 'X-BCS-Bot-Token', 'Bearer ', 'starpoint-data
 REQUIREMENT_METHODS = (
     'ensure_empty_provider_sandbox', 'register_provider', 'publish_provider_bot',
     'publish_provider_bot_visibility', 'request_provider_bot_friendship',
+    'accept_provider_bot_friendship',
     'provider_bot_friendship_list', 'create_judged_group',
     'bind_explicit_run_receipt_boundary', 'start_judged_run',
     'deliver_review_request', 'await_review_response',
@@ -147,7 +148,7 @@ REQUIRED_PARAMETERS = ['profile', 'binary', 'binary_sha256', 'state_dir', 'run_i
 OPTIONAL_PARAMETERS = ['cli_binary', 'cli_binary_sha256', 'leaf_root']
 DUAL_ENTRY = 'bcs_e2e.slow_judge.dual_case_run.dual_slow_judge_case_run'
 ADAPTABILITY_BLOCKER = (
-    'Both legs share one frozen 22-obligation map: the owned-local leg replays the full '
+    'Both legs share one frozen 23-obligation map: the owned-local leg replays the full '
     'journey on an owned runtime under the inherited ledger MOCK gate with the reused '
     'loopback Provider/Judge receiver, while the preprod leg is profile-admitted in bearer '
     'identity mode but fail-closes at journey admission with zero network requests until '
@@ -157,7 +158,7 @@ ADAPTABILITY_BLOCKER = (
 
 
 def preprod_obligation_modes() -> dict:
-    """Freeze the honest preprod disposition of all 22 obligations."""
+    """Freeze the honest preprod disposition of all 23 obligations."""
     modes = {requirement: MOCK_RECEIVER_LOCAL_ONLY for requirement in MOCK_RECEIVER_ONLY_IDS}
     modes.update({requirement: REMOTE_NOT_APPLICABLE_PRE_ADMITTED_PROVIDER
                   for requirement in PRE_ADMITTED_PROVIDER_IDS})
@@ -166,7 +167,7 @@ def preprod_obligation_modes() -> dict:
     if (len(modes) != OBLIGATION_COUNT or set(modes) != set(REQUIREMENTS)
             or sorted(modes.values()).count(MOCK_RECEIVER_LOCAL_ONLY) != 5
             or sorted(modes.values()).count(REMOTE_NOT_APPLICABLE_PRE_ADMITTED_PROVIDER) != 4
-            or sorted(modes.values()).count(LIVE_BEARER_REPLAY) != 13):
+            or sorted(modes.values()).count(LIVE_BEARER_REPLAY) != 14):
         raise RunStateError('slow-judge dual obligation mode map is invalid')
     return modes
 

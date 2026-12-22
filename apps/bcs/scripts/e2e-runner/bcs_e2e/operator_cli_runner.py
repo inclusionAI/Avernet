@@ -147,9 +147,14 @@ class OperatorCliRunner:
     invoking the accept route. Every other shape stays fail-closed.
     """
 
+    actor_roles = OPERATOR_CLI_ACTOR_ROLES
+    operations = OPERATOR_CLI_CLI_OPERATIONS
+    discover_role = "cs"
+    validate_profile = staticmethod(validate_operator_cli_profile)
+
     def __init__(self, profile: dict, *, binary: Path, binary_sha256: str,
                  state_dir: Path):
-        self.profile = validate_operator_cli_profile(profile)
+        self.profile = self.validate_profile(profile)
         if (not isinstance(state_dir, Path) or not state_dir.is_absolute()
                 or state_dir.is_symlink() or not state_dir.is_dir()):
             raise OperatorCliRunnerError(
@@ -161,7 +166,7 @@ class OperatorCliRunner:
         self.origin = self.profile["entrypoint"]["origin"]
         self.tier = self.profile["environment"]["tier"]
         self.actor_ids = {role: self.profile["actors"][role]["bot_id"]
-                          for role in OPERATOR_CLI_ACTOR_ROLES}
+                          for role in self.actor_roles}
         self.fixture_names = dict(self.profile["fixture_names"])
         self.group_id: str | None = None
         self.web_probe: str | None = None
@@ -423,12 +428,12 @@ class OperatorCliRunner:
                 expected_bot_uuid: str = "", onboard_token: str = "",
                 bot_uuid: str = "", request_id: str = "",
                 group_id: str = "") -> dict:
-        if operation not in OPERATOR_CLI_CLI_OPERATIONS:
+        if operation not in self.operations:
             raise OperatorCliRunnerError("operation is not a reviewed operator CLI leaf")
         if operation in self.executed:
             raise OperatorCliRunnerError("operator CLI operation was already executed")
-        expected_index = OPERATOR_CLI_CLI_OPERATIONS.index(operation)
-        if self.executed != list(OPERATOR_CLI_CLI_OPERATIONS[:expected_index]):
+        expected_index = self.operations.index(operation)
+        if self.executed != list(self.operations[:expected_index]):
             raise OperatorCliRunnerError(
                 "operator CLI operations cannot be reordered or skipped")
         if operation == OPERATOR_CLI_HEALTH:
@@ -465,7 +470,7 @@ class OperatorCliRunner:
             if "Bots in network" not in text:
                 raise OperatorCliRunnerError(
                     "product CLI list output is not a well-formed roster page")
-            for actor_role in OPERATOR_CLI_ACTOR_ROLES:
+            for actor_role in self.actor_roles:
                 if actor_role == role:
                     continue  # discover excludes caller self; caller exists by definition
                 fixture_id = self.actor_ids[actor_role]
@@ -480,8 +485,8 @@ class OperatorCliRunner:
                         "product CLI discover did not return the "
                         + actor_role + " fixture Bot (query=" + query + ")")
             data = {"fixture_uuids": [self.actor_ids[actor_role]
-                                      for actor_role in OPERATOR_CLI_ACTOR_ROLES],
-                    "fixture_count": len(OPERATOR_CLI_ACTOR_ROLES),
+                                      for actor_role in self.actor_roles],
+                    "fixture_count": len(self.actor_roles),
                     "list_structure_ok": True,
                     "fixture_presence_via_discover": True}
             arguments = ("list",)
@@ -504,10 +509,10 @@ class OperatorCliRunner:
             raw, _, step, credential_kind = self._invoke(
                 role, arguments=("discover", "--query", query), json_mode=False)
             elapsed_ms += step
-            if self.actor_ids["cs"] not in self._text(raw, "discover"):
+            if self.actor_ids[self.discover_role] not in self._text(raw, "discover"):
                 raise OperatorCliRunnerError(
                     "product CLI discover did not return the CS fixture Bot")
-            data = {"query": query, "bot_uuid": self.actor_ids["cs"]}
+            data = {"query": query, "bot_uuid": self.actor_ids[self.discover_role]}
             arguments = ("discover", "--query", query)
         elif operation == OPERATOR_CLI_VISIBILITY:
             if value != "public":
@@ -583,7 +588,7 @@ class OperatorCliRunner:
             if "Bots in network" not in text:
                 raise OperatorCliRunnerError(
                     "product CLI post-web list is not a well-formed roster page")
-            for actor_role in OPERATOR_CLI_ACTOR_ROLES:
+            for actor_role in self.actor_roles:
                 if actor_role == role:
                     continue
                 fixture_id = self.actor_ids[actor_role]

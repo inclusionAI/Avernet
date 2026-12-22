@@ -134,6 +134,32 @@ class EdgeFriendMutationCaseRunTests(unittest.TestCase):
             )
         )
 
+    def test_verified_cleanup_supersedes_intermediate_retained_effect(self):
+        class VerifiedAdapter(PassingAdapter):
+            _registered = {"revoke": {}}
+
+            def cleanup_registered_bots(self):
+                return {"status": "PASS", "failure_count": 0, "attempted_count": 1, "deleted_count": 1, "verified_count": 1,
+                        "disposition": "REGISTERED_BOTS_DELETED_404_VERIFIED"}
+
+        report = self.invoke(adapter=VerifiedAdapter())
+        self.assertEqual(report["status"], "PASS")
+        self.assertEqual(report["resource_disposition"], "REGISTERED_BOTS_DELETED_404_VERIFIED")
+        binding = read(self.state_dir / "edge-friend-mutation-binding.json")
+        self.assertEqual(binding["resource_disposition"], report["resource_disposition"])
+
+    def test_unverified_deletion_blocks_even_if_hook_claims_success(self):
+        class UnverifiedAdapter(PassingAdapter):
+            _registered = {"revoke": {}}
+
+            def cleanup_registered_bots(self):
+                return {"status": "PASS", "failure_count": 0, "attempted_count": 1, "deleted_count": 1, "verified_count": 0,
+                        "disposition": "REGISTERED_BOTS_DELETED_404_VERIFIED"}
+
+        report = self.invoke(adapter=UnverifiedAdapter())
+        self.assertEqual(report["status"], "BLOCKED")
+        self.assertEqual(report["resource_disposition"], "UNKNOWN_OWNED_BOT_MUTATIONS")
+
     def test_successful_run_writes_three_complete_receipts(self):
         report = self.invoke()
         self.assertEqual(report["status"], "PASS")

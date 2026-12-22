@@ -155,7 +155,7 @@ def full_environment(*, preprod=False):
 
 
 def list_text():
-    return "Trusted-team fixture Bots:\n" + "".join(
+    return "Bots in network:\n" + "".join(
         "  " + BOT_IDS[role] + "\n" for role in ROLES)
 
 
@@ -218,7 +218,9 @@ def output_for(tag, arguments):
     if tag == "get":
         return (0, ("Bot: " + arguments[1] + "\n").encode(), b"")
     if tag == "discover":
-        return (0, ("Fixture: " + BOT_IDS["cs"] + "\n").encode(), b"")
+        queries = {bot.split(":")[0]: bot for bot in BOT_IDS.values()}
+        queries[FIXTURE_NAMES["cs"]] = BOT_IDS["cs"]
+        return (0, ("Fixture: " + queries[arguments[-1]] + "\n").encode(), b"")
     if tag == "visibility_get":
         return (0, b"Visibility: public\n", b"")
     if tag == "visibility_set":
@@ -335,13 +337,13 @@ OPERATIONS = [
     (OPERATOR_CLI_FRIEND_LIST, {}),
 ]
 
-# 25 scripted product-CLI captures for one full session (visibility is five,
+# 33 scripted product-CLI captures for one full session (visibility is five,
 # update-status is two).
 CAPTURE_TAGS = [
-    "health", "list", "get", "discover",
+    "health", "list", *(["discover"] * 4), "get", "discover",
     "visibility_get", "visibility_set", "visibility_get",
     "visibility_set", "visibility_get",
-    "connect", "onboard_web", "list", "onboard_direct", "get",
+    "connect", "onboard_web", "list", *(["discover"] * 4), "onboard_direct", "get",
     "update_status", "update_status", "create_group", "get_group",
     "friend_request", "friend_accept", "chat_detach", "list_groups",
     "friend_request", "friend_accept", "friend_list",
@@ -460,10 +462,10 @@ class OperatorCliRunnerTests(OperatorCliHarness):
     def test_local_full_sequence_matches_the_frozen_map_and_creds(self):
         runner, script, results, _state = self.run_scripted(preprod=False)
         self.assertEqual(runner.executed, list(OPERATOR_CLI_CLI_OPERATIONS))
-        self.assertEqual(len(script.commands), 25)
+        self.assertEqual(len(script.commands), 33)
         self.assertEqual([operation_tag(tail) for tail in script.tails()],
                          CAPTURE_TAGS)
-        self.assertEqual(script.tails()[4:9], [
+        self.assertEqual(script.tails()[8:13], [
             ["visibility", "get"], ["visibility", "set", "--value", "public"],
             ["visibility", "get"], ["visibility", "set", "--value", "public"],
             ["visibility", "get"]])
@@ -521,10 +523,10 @@ class OperatorCliRunnerTests(OperatorCliHarness):
         health_session = script.sessions[0]
         self.assertEqual(health_session, {"token": "", "bot_uuid": "",
                                           "api_base_url": LOCAL_ORIGIN})
-        onboard_session = script.sessions[12]
+        onboard_session = script.sessions[20]
         self.assertEqual(onboard_session["token"], ONBOARD_TOKEN)
         self.assertEqual(onboard_session["bot_uuid"], "")
-        member_session = script.sessions[16]
+        member_session = script.sessions[24]
         self.assertEqual(member_session["token"], ROLE_TOKENS["member"])
         self.assertEqual(member_session["bot_uuid"], BOT_IDS["member"])
         self.assertEqual(member_session["api_base_url"], LOCAL_ORIGIN)
@@ -536,7 +538,7 @@ class OperatorCliRunnerTests(OperatorCliHarness):
     def test_preprod_full_sequence_uses_the_duo_cookie_and_no_token_env(self):
         runner, script, results, _state = self.run_scripted(preprod=True)
         self.assertEqual(runner.executed, list(OPERATOR_CLI_CLI_OPERATIONS))
-        self.assertEqual(len(script.commands), 25)
+        self.assertEqual(len(script.commands), 33)
         self.assertEqual([operation_tag(tail) for tail in script.tails()],
                          CAPTURE_TAGS)
         duo = "human_cookie_with_owned_driver_bot_token"
@@ -548,11 +550,11 @@ class OperatorCliRunnerTests(OperatorCliHarness):
              human_cookie, human_cookie, duo, human_cookie, duo, duo, duo,
              human_cookie, duo])
         capture_roles = (
-            ["health"] + ["driver"] * 11 + ["onboard", "driver", "driver",
+            ["health"] + ["driver"] * 19 + ["onboard", "driver", "driver",
                                             "driver", "member", "member",
                                             "driver", "member", "driver",
                                             "driver", "driver", "eng", "driver"])
-        self.assertEqual(len(capture_roles), 25)
+        self.assertEqual(len(capture_roles), 33)
         for index, role in enumerate(capture_roles):
             environment = script.environments[index]
             self.assertNotIn("SERVER_ENV", environment)
@@ -627,7 +629,7 @@ class OperatorCliCommandTests(OperatorCliHarness):
 
     def test_visibility_round_trip_journals_the_exact_five_capture_order(self):
         _runner, script, results, _state = self.run_prefix(OPERATOR_CLI_VISIBILITY)
-        self.assertEqual(script.tails()[4:9], [
+        self.assertEqual(script.tails()[8:13], [
             ["visibility", "get"], ["visibility", "set", "--value", "public"],
             ["visibility", "get"], ["visibility", "set", "--value", "public"],
             ["visibility", "get"]])
@@ -641,7 +643,7 @@ class OperatorCliCommandTests(OperatorCliHarness):
             OPERATOR_CLI_VISIBILITY, script=script)
         self.assertEqual(results[-1]["data"],
                          {"original": "protected", "round_trip_verified": True})
-        self.assertEqual(script.tails()[7],
+        self.assertEqual(script.tails()[11],
                          ["visibility", "set", "--value", "protected"])
 
     def test_create_group_and_page_shapes_are_strict(self):
@@ -680,7 +682,7 @@ class OperatorCliCommandTests(OperatorCliHarness):
         script.overrides = {"chat_detach": (1, b"", b"detach unsupported\n")}
         runner, script, results, _state = self.run_prefix(OPERATOR_CLI_CHAT, script=script)
         self.assertTrue(results[-1]["data"]["detach_fallback"])
-        self.assertEqual(script.tails()[20:22], [
+        self.assertEqual(script.tails()[28:30], [
             ["chat", "--bot-uuid", BOT_IDS["member"], "--message",
              "operator e2e chat", "--detach"],
             ["chat", "--bot-uuid", BOT_IDS["member"], "--message",

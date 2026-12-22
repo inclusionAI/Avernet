@@ -103,10 +103,17 @@ class SourceGuards(unittest.TestCase):
                     self.assertIn(marker, normalized)
                 self.assertIn("stderr_failure_detail", source_text(name))
 
-    def test_channel_nonzero_raise_exempts_the_disabled_bridge_probe(self):
+    def test_channel_nonzero_raise_exempts_only_the_two_guarded_probes(self):
         text = source_text("channel_cli_runner.py")
-        self.assertIn("operation != CHANNEL_CLI_BIND_OPERATION", text)
-        # The rc!=0 bind probe remains a guarded expectation, not a failure.
+        self.assertIn(
+            "operation not in {CHANNEL_CLI_BIND_OPERATION, "
+            "CHANNEL_CLI_UNBIND_MISSING_OPERATION} and result.returncode != 0",
+            " ".join(text.split()))
+        # Bind uses an uninstalled channel via HTTP. The missing-unbind CLI
+        # probe must still validate absence rather than accept arbitrary exits.
+        self.assertIn("data = self._bind_via_api(", text)
+        self.assertIn("data = self._parse_unbind_output(result, secret)", text)
+        self.assertIn("missing channel unbind returned unexpected exit", text)
         self.assertIn(
             "channel bind under the disabled bridge must fail nonzero", text)
 

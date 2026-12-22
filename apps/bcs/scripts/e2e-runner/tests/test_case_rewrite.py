@@ -10,14 +10,14 @@ from bcs_e2e.run_state import RunStateError
 
 
 class CaseRewriteTests(unittest.TestCase):
-    def test_slow_judge_case_rewrite_preserves_all_22_original_obligations(self):
+    def test_slow_judge_case_rewrite_preserves_all_23_original_obligations(self):
         plan = slow_judge_case_rewrite()
         binding = judge_source_binding()
         self.assertEqual(plan.case_id, CASE_ID)
         self.assertEqual(plan.parent_id, PARENT)
         self.assertEqual(plan.requirement_ids, tuple(row['id'] for row in binding['requirements']))
         self.assertEqual(plan.requirement_ids, REQUIREMENTS)
-        self.assertEqual(len(plan.requirements), 22)
+        self.assertEqual(len(plan.requirements), 23)
         self.assertEqual(set(plan.adapters), set(REQUIREMENTS))
         self.assertEqual(len(set(plan.adapters.values())), len(REQUIREMENTS))
 
@@ -39,8 +39,8 @@ class CaseRewriteTests(unittest.TestCase):
                 self.assertIsInstance(requirement.adapter_method, str)
                 self.assertTrue(requirement.adapter_method)
                 self.assertNotIn('/', requirement.adapter_method)
-        self.assertEqual(plan.adapters[REQUIREMENTS[12]], 'submit_review_callback_before_deadline')
-        self.assertEqual(plan.adapters[REQUIREMENTS[19]], 'await_judged_run_completion')
+        self.assertEqual(plan.adapters[REQUIREMENTS[13]], 'submit_review_callback_before_deadline')
+        self.assertEqual(plan.adapters[REQUIREMENTS[20]], 'await_judged_run_completion')
 
     def test_case_plan_declares_local_singlebox_and_preprod_without_claiming_readiness(self):
         plan = slow_judge_case_rewrite()
@@ -127,8 +127,8 @@ class MigrationInventoryCaseRewriteTests(unittest.TestCase):
         self.assertEqual(row['parent_id'], PARENT)
         self.assertEqual(row['status'], 'PENDING')
         self.assertEqual(row['requirement_ids'], list(REQUIREMENTS))
-        self.assertEqual(row['adapter_method_count'], 22)
-        self.assertEqual(len(row['requirements']), 22)
+        self.assertEqual(row['adapter_method_count'], 23)
+        self.assertEqual(len(row['requirements']), 23)
         self.assertEqual([item['id'] for item in row['requirements']], list(REQUIREMENTS))
         self.assertTrue(all(item['adapter_method'] for item in row['requirements']))
         self.assertEqual([item['name'] for item in row['environments']],

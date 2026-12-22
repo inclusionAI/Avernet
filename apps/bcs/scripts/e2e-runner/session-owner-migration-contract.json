@@ -130,9 +130,9 @@
     "session_owner_story.py": "3fad5eec948cf094f284c42aff4b9b655e60f518",
     "session_owner_story.sh": "7169b7286306267bff710595984819e1b8171391"
   },
-  "source_revision": "4191d2b7171798514944bf7e493c48e94578987a",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "sources": {
-    "session_owner_story.py": "303d734dc595a16980adad2955016ca8c9e988a5418df1875cfa6dd3857859ed",
+    "session_owner_story.py": "70baeb9b590247c67f925b4f367b52f87c5e1d69b569ee4ebeb433db42b048e4",
     "session_owner_story.sh": "e630a4b8bb730d2838da570f30319a1edcaeca92a9507a1657ff1a6a9e0f1681"
   },
   "story_checks": 60,

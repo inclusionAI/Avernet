@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "story_human_manages_delivery_policy",
   "sources": {
-    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7"
+    "stories.sh": "6ea1b154c87f0643d918fb8fe7e9a288defdc767c9df8757baebd58fcd3a9300"
   },
   "requirements": [
     {

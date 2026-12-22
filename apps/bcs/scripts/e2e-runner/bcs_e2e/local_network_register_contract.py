@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_network_contract import (
     PARENT,
     network_source_binding,
@@ -226,12 +226,13 @@ def execute_network_register_case(adapter: object) -> CaseExecution:
         completed, error_type = 0, type(error).__name__
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.adapter_method, status='NOT_RUN',
-                           data=None, evidence={}, error_type=error_type)
+                           data=None, evidence={}, error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=plan.case_id, parent_id=plan.parent_id,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution

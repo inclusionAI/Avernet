@@ -19,7 +19,7 @@ REQUIREMENTS = tuple('EDGE-BOT-SEARCH.' + name for name in (
     'name-fuzzy', 'public-online-not-friend', 'friend-true', 'hidden-status',
     'private-visibility', 'empty-query', 'ensure-tc-fixture', 'tc-true',
     'tc-false', 'anonymous', 'bad-limit', 'bad-visibility', 'bad-status'))
-_SOURCE_REVISION = '8559a7a5258a2cb6750befec187e50aa85060cc6'
+_SOURCE_REVISION = 'cbd3ac5471ceb429244c19b6cba902bc5d981477'
 
 
 def bot_search_source_binding() -> dict:

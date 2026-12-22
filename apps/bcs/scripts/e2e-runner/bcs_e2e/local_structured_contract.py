@@ -41,17 +41,17 @@ def structured_source_binding():
         if (set(value)!={'schema_version','source_revision','parent','sources','requirements'}
                 or value['schema_version']!=1 or value['parent']!=PARENT
                 or not re.fullmatch('[0-9a-f]{40}',value['source_revision'])
-                or set(value['sources'])!={'stories.sh','common.sh'}
+                or set(value['sources'])!={'stories_provider_collaboration.sh'}
                 or [r['id'] for r in value['requirements']]!=list(REQUIREMENTS)):
             raise ValueError
         texts={}
         for name,digest in value['sources'].items():
-            path=ROOT.parent/'e2e-test'/name
+            path=ROOT.parent/'e2e-test'/'stories_provider_collaboration.sh'
             if path.is_symlink() or not path.is_file() or path.stat().st_size>1_048_576:raise ValueError
             raw=path.read_bytes()
             if hashlib.sha256(raw).hexdigest()!=digest:raise ValueError
             texts[name]=raw.decode('utf-8')
-        body=original_body(texts['stories.sh'])
+        body=original_body(texts['stories_provider_collaboration.sh'])
         matches=re.findall(r'^    (api|bot)_(get|post|patch|delete) "([^"]+)"(?: (CEO))?',body,re.M)
         actual=[(method.upper(),path,'CEO' if wrapper=='bot' and role=='CEO' else 'HUMAN')
                 for wrapper,method,path,role in matches]

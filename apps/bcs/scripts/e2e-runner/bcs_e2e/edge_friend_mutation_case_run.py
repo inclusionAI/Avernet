@@ -9,12 +9,30 @@ from .inventory import executor_digest
 from .profile import ConfigError, fingerprint, identifier, load
 from .remote_edge_friend_mutation_adapter import RemoteEdgeFriendMutationAdapter
 from .run_state import RunStateError, write
+from .write_transport_friend import CLEANUP_FAILURE_PHASES
 
 SCHEMA_VERSION = 1
 REPORT_CONTRACT = "dual-edge-friend-mutation-case-run-v1"
 CREDENTIAL_KIND = "human_cookie+registered_bot_token_presence"
 MUTATION_RELATIONSHIP = "bounded-owned-bot-mutations"
 _FAILURE_DISPOSITION = "UNKNOWN_OWNED_BOT_MUTATIONS"
+
+_CLEANUP_COUNT_FIELDS = (
+    "attempted_count",
+    "pending_decisions",
+    "deleted_count",
+    "verified_count",
+    "failure_count",
+)
+_CLEANUP_DISPOSITIONS = frozenset({
+    "REGISTERED_BOTS_DELETED_404_VERIFIED",
+    "REGISTERED_BOTS_CLEANUP_UNCONFIRMED",
+    "NOT_REQUIRED",
+})
+_CLEANUP_STATUSES = frozenset({"PASS", "BLOCKED", "FAILED", "NOT_RUN"})
+_CLEANUP_PHASE_ORDER = CLEANUP_FAILURE_PHASES
+_CLEANUP_ERROR_DETAIL = "edge_friend_cleanup_unconfirmed"
+_CLEANUP_FAILED_DETAIL = "cleanup_registered_bots failed"
 
 _CASE_KEY_BY_ID = {
     case_id.removeprefix("LOCAL-EDGE-").removesuffix("-01").lower(): case_id
@@ -228,6 +246,201 @@ def _fresh_state_dir(path: Path) -> Path:
     return state_dir
 
 
+def _bounded_error_detail(error: BaseException) -> str | None:
+    detail = str(error) or None
+    if detail is not None and len(detail) > 800:
+        detail = detail[:797] + "..."
+    return detail
+
+
+def _cleanup_counts(raw: dict, expected: int | None = None) -> dict | None:
+    """Project strict integer cleanup counters and reject contradictory claims."""
+    counts = {}
+    for key in _CLEANUP_COUNT_FIELDS:
+        if key not in raw:
+            continue
+        value = raw[key]
+        if type(value) is not int or value < 0:
+            return None
+        counts[key] = value
+    attempted = counts.get("attempted_count")
+    deleted = counts.get("deleted_count")
+    verified = counts.get("verified_count")
+    failed = counts.get("failure_count")
+    if expected is not None and attempted is not None and attempted != expected:
+        return None
+    if attempted is not None and deleted is not None and deleted > attempted:
+        return None
+    if attempted is not None and verified is not None and verified > attempted:
+        return None
+    if deleted is not None and verified is not None and verified > deleted:
+        return None
+    if attempted is not None and failed is not None and failed > attempted:
+        return None
+    return counts
+
+
+def _cleanup_phases(raw: dict) -> list[str]:
+    """Accept only the reviewed constant cleanup-stage labels."""
+    value = raw.get("failure_phases")
+    if not isinstance(value, (list, tuple)):
+        return []
+    observed = {item for item in value if isinstance(item, str) and item in _CLEANUP_PHASE_ORDER}
+    return [phase for phase in _CLEANUP_PHASE_ORDER if phase in observed]
+
+
+def _cleanup_blocked_receipt(detail: str, *, counts: dict | None = None,
+                             phases: list[str] | None = None,
+                             error_type: str = "RunStateError") -> dict:
+    receipt = {
+        "status": "BLOCKED",
+        "operation": "cleanup_registered_bots",
+        "disposition": "REGISTERED_BOTS_CLEANUP_UNCONFIRMED",
+        "error_type": error_type,
+        "error_detail": detail,
+    }
+    if counts:
+        receipt.update(counts)
+    if phases is not None:
+        receipt["failure_phases"] = phases
+    return receipt
+
+
+def _cleanup_exception_receipt(error: BaseException, expected: int) -> dict:
+    """Project only sanitized counts/phases from a cleanup exception."""
+    error_type = "RunStateError" if isinstance(error, RunStateError) else type(error).__name__
+    if isinstance(error, RunStateError) and error.args == (_CLEANUP_ERROR_DETAIL,):
+        detail = _CLEANUP_ERROR_DETAIL
+    else:
+        detail = _CLEANUP_FAILED_DETAIL
+    raw = getattr(error, "cleanup_receipt", None)
+    counts = None
+    phases = []
+    if isinstance(raw, dict):
+        counts = _cleanup_counts(raw, expected)
+        if counts is None:
+            return _cleanup_blocked_receipt(
+                "cleanup_registered_bots returned an invalid receipt")
+        phases = _cleanup_phases(raw)
+    return _cleanup_blocked_receipt(detail, counts=counts, phases=phases, error_type=error_type)
+
+
+def _project_cleanup_result(result: dict, expected: int) -> dict:
+    """Allowlist the adapter receipt so raw errors, IDs and credentials cannot leak."""
+    status = result.get("status")
+    if not isinstance(status, str) or status not in _CLEANUP_STATUSES:
+        return _cleanup_blocked_receipt(
+            "cleanup_registered_bots returned an unclassified receipt")
+    counts = _cleanup_counts(result, expected)
+    if counts is None:
+        return _cleanup_blocked_receipt(
+            "cleanup_registered_bots returned an invalid receipt")
+    phases = _cleanup_phases(result)
+    disposition = result.get("disposition")
+    if status == "PASS":
+        if (result.get("failure_phases") not in (None, [], ())
+                or counts.get("failure_count", 0) != 0
+                or (expected and (counts.get("failure_count") != 0
+                                  or counts.get("attempted_count") != expected
+                                  or counts.get("deleted_count") != expected
+                                  or counts.get("verified_count") != expected
+                                  or disposition != "REGISTERED_BOTS_DELETED_404_VERIFIED"))):
+            return _cleanup_blocked_receipt("incomplete Bot cleanup receipt")
+        receipt = {
+            "status": "PASS",
+            "operation": "cleanup_registered_bots",
+            "failure_phases": phases,
+        }
+        if isinstance(disposition, str) and disposition in _CLEANUP_DISPOSITIONS:
+            receipt["disposition"] = disposition
+        receipt.update(counts)
+        return receipt
+    return _cleanup_blocked_receipt(
+        _CLEANUP_ERROR_DETAIL, counts=counts, phases=phases)
+
+
+def _cleanup_registered_bots(adapter: object | None) -> dict:
+    """Run the adapter-owned Bot cleanup hook and project a sanitized receipt.
+
+    The concrete remote adapter owns the actual friendship/request cleanup and
+    station-Bot deletion.  Keeping this hook at the case-run boundary makes it
+    unconditional: a PASS, a normal BLOCKED result, an exception, and a
+    KeyboardInterrupt all take the same finally path.  Older no-resource test
+    doubles do not expose the hook; they are treated as a no-op only when they
+    have no registered Bot inventory.  A real adapter with registered Bots but
+    no hook is fail-closed.
+    """
+    if adapter is None:
+        return {
+            "status": "PASS",
+            "operation": "cleanup_registered_bots",
+            "disposition": "NOT_REQUIRED",
+            "attempted_count": 0,
+            "deleted_count": 0,
+            "verified_count": 0,
+        }
+
+    expected = len(getattr(adapter, "_registered", {}) or {})
+    cleanup = getattr(adapter, "cleanup_registered_bots", None)
+    if callable(cleanup):
+        try:
+            result = cleanup()
+        except BaseException as error:
+            return _cleanup_exception_receipt(error, expected)
+        if result is None and not expected:
+            return {
+                "status": "PASS",
+                "operation": "cleanup_registered_bots",
+                "disposition": "REGISTERED_BOTS_DELETED_404_VERIFIED",
+            }
+        if isinstance(result, dict):
+            return _project_cleanup_result(result, expected)
+        return _cleanup_blocked_receipt(
+            "cleanup_registered_bots returned an invalid receipt")
+
+    registered = getattr(adapter, "_registered", None)
+    if registered:
+        return _cleanup_blocked_receipt(
+            "adapter has registered Bots but no cleanup_registered_bots hook")
+    return {
+        "status": "PASS",
+        "operation": "cleanup_registered_bots",
+        "disposition": "NOT_REQUIRED",
+        "attempted_count": 0,
+        "deleted_count": 0,
+        "verified_count": 0,
+    }
+
+
+def _blocked_case_snapshot(plan: object, error: BaseException | None) -> dict:
+    """Build a bounded case receipt when adapter setup/execution raised early."""
+    requirements = getattr(plan, "requirements", ())
+    error_type = type(error).__name__ if error is not None else "RunStateError"
+    error_detail = _bounded_error_detail(error) if error is not None else "case execution did not produce a result"
+    return {
+        "case_id": plan.case_id,
+        "parent_id": plan.parent_id,
+        "status": "BLOCKED",
+        "completed_count": 0,
+        "total_count": len(requirements),
+        "ready_to_execute": False,
+        "error_type": error_type,
+        "error_detail": error_detail,
+        "steps": [
+            {
+                "requirement_id": requirement.requirement_id,
+                "method": requirement.adapter_method,
+                "status": "NOT_RUN",
+                "data": None,
+                "evidence": {},
+                "error_type": error_type if index == 0 else None,
+                "error_gap": getattr(error, "gap", None) if index == 0 and error is not None else None,
+                "error_detail": error_detail if index == 0 else None,
+            }
+            for index, requirement in enumerate(requirements)
+        ],
+    }
+
 def dual_edge_friend_mutation_case_run(
     *,
     profile_path: Path,
@@ -237,6 +450,7 @@ def dual_edge_friend_mutation_case_run(
     run_id: str,
     allow_write: bool,
     confirm_run_id: str,
+    registration_guard=None,
 ) -> dict:
     key = normalize_edge_friend_mutation_case_key(case_key)
     case_id = _CASE_KEY_BY_ID[key]
@@ -282,17 +496,33 @@ def dual_edge_friend_mutation_case_run(
         "state_dir": str(state_dir),
     }
     write(binding_file, binding)
+    adapter = None
+    execution = None
+    primary_error: BaseException | None = None
+    cleanup = {
+        "status": "BLOCKED",
+        "operation": "cleanup_registered_bots",
+        "error_type": "RunStateError",
+        "error_detail": "cleanup did not run",
+    }
     try:
         adapter = RemoteEdgeFriendMutationAdapter(gateway_profile, station_profile)
+        if registration_guard is not None:
+            adapter.registration_guard = registration_guard
         execution = execute_case(plan, adapter)
-    except (ConfigError, RunStateError, OSError) as error:
-        raise ConfigError(
-            f"Edge friend-mutation case execution is unavailable: {error}") from None
+    except BaseException as error:
+        primary_error = error
+    finally:
+        cleanup = _cleanup_registered_bots(adapter)
 
-    success = execution.status == "PASS"
+    case_snapshot = execution.snapshot() if execution is not None else _blocked_case_snapshot(plan, primary_error)
+    execution_status = execution.status if execution is not None else "BLOCKED"
+    execution_success = execution_status == "PASS"
+    cleanup_success = cleanup.get("status") == "PASS"
+    success = execution_success and cleanup_success
     if success:
-        disposition = planned_disposition
-    elif _singlebox_closure_gap(execution):
+        disposition = cleanup["disposition"] if getattr(adapter, "_registered", None) else planned_disposition
+    elif execution is not None and _singlebox_closure_gap(execution) and cleanup_success:
         # A case blocked solely by a reviewed, documented preprod service scope
         # gap never mutates the shared fixture; its receipt keeps the planned
         # gap disposition instead of the conservative unknown-mutations label.
@@ -312,18 +542,19 @@ def dual_edge_friend_mutation_case_run(
             "gateway": _environment_slice(gateway_profile),
             "station": _environment_slice(station_profile),
         },
-        "case": execution.snapshot(),
+        "case": case_snapshot,
         "case_scope": {
             "requirement_ids": requirement_ids,
             "public_operations": public_operations,
         },
         "execution": {
-            "status": execution.status,
-            "completed_count": execution.completed_count,
-            "total_count": execution.total_count,
-            "error_type": execution.error_type,
-            "error_detail": execution.error_detail,
+            "status": execution_status,
+            "completed_count": execution.completed_count if execution is not None else 0,
+            "total_count": execution.total_count if execution is not None else len(plan.requirements),
+            "error_type": execution.error_type if execution is not None else (type(primary_error).__name__ if primary_error else "RunStateError"),
+            "error_detail": execution.error_detail if execution is not None else _bounded_error_detail(primary_error),
         },
+        "cleanup": cleanup,
         "credential_kind": CREDENTIAL_KIND,
         "resource_disposition": disposition,
         "remote_validation": "NOT_RUN",
@@ -332,5 +563,16 @@ def dual_edge_friend_mutation_case_run(
         "documented_gaps": DOCUMENTED_GAPS,
         "state_dir": str(state_dir),
     }
+    # Binding is evidence as well as an input receipt. Rewrite it after the
+    # finally block so cleanup status cannot be lost when a case blocks/fails.
+    binding["cleanup"] = cleanup
+    binding["resource_disposition"] = disposition
+    write(binding_file, binding)
+
     write(report_file, report)
+    if primary_error is not None:
+        if isinstance(primary_error, (ConfigError, RunStateError, OSError)):
+            raise ConfigError(
+                f"Edge friend-mutation case execution is unavailable: {primary_error}") from None
+        raise primary_error
     return report

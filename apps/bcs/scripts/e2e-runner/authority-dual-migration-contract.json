@@ -11,9 +11,9 @@
     "preprod": "REMOTE_ADMISSION_GATED_READ_ONLY"
   },
   "sources": {
-    "authority.sh": "/Users/shenlifang/work/codes/datamarket/teamclaw/Avernet/.worktree/e2e-dev-fresh/apps/bcs/scripts/e2e-test/authority.sh"
+    "authority.sh": "88a9ddf416f89a6d0626c8c78a863f71c2f5b1720def4992dc56270def004424"
   },
-  "source_revision": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "source_file_revisions": {
     "authority.sh": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac"
   },

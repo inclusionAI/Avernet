@@ -25,8 +25,8 @@ PARENT = "story_user_runs_structured_collaboration"
 DENSITY_PARENT_COUNT = 17
 NEW_ASSERTION_COUNT = 26
 DENSITY_ASSERTION_COUNT = DENSITY_PARENT_COUNT + NEW_ASSERTION_COUNT
-SOURCE_FILE = "apps/bcs/scripts/e2e-test/stories.sh"
-SOURCE_PATH = Path(__file__).resolve().parents[2].parent / "e2e-test" / "stories.sh"
+SOURCE_FILE = "apps/bcs/scripts/e2e-test/stories_provider_collaboration.sh"
+SOURCE_PATH = Path(__file__).resolve().parents[2].parent / "e2e-test" / "stories_provider_collaboration.sh"
 
 
 @dataclass(frozen=True)
@@ -62,63 +62,63 @@ class ParsedAssertion:
 
 # The 17 request-level status assertions are the existing parent obligations.
 _PARENT_ROWS = (
-    ("P01", "Group", 824, 'require_status "user lists collaboration templates" "200"', "templates.list", 200, "STRUCTURED.templates-list"),
-    ("P02", "Group", 828, 'require_status "user opens a collaboration template" "200"', "templates.detail", 200, "STRUCTURED.template-detail"),
-    ("P03", "Group", 867, 'require_status "user creates a structured collaboration group" "200"', "group.create", 200, "STRUCTURED.group-create"),
-    ("P04", "Group", 874, 'require_status "user reads the structured collaboration group" "200"', "group.read", 200, "STRUCTURED.group-read"),
-    ("P05", "Group", 878, 'require_status "user reads the bound collaboration definition" "200"', "definition.read", 200, "STRUCTURED.definition-read"),
-    ("P06", "Group", 897, 'require_status "user patches the collaboration definition" "200"', "definition.patch", 200, "STRUCTURED.definition-patch"),
-    ("P07", "Group", 913, 'require_status "upgrade to an unpublished definition is rejected" "404"', "definition.upgrade", 404, "STRUCTURED.upgrade-missing"),
-    ("P08", "Join", 919, 'require_status "user starts the bound state-machine workflow" "202"', "run.start", 202, "STRUCTURED.run-start"),
-    ("P09", "Join", 928, 'require_status "user reads state-machine run status" "200"', "run.read", 200, "STRUCTURED.run-read"),
-    ("P10", "Join", 933, 'require_status "user inspects state-machine graph" "200"', "run.graph", 200, "STRUCTURED.graph-read"),
-    ("P11", "Join", 938, 'require_status "user inspects the active state-machine node" "200"', "run.node", 200, "STRUCTURED.node-read"),
-    ("P12", "Join", 943, 'require_status "user checks whether the workflow needs Human input" "200"', "run.pending-human", 200, "STRUCTURED.pending-human-empty"),
-    ("P13", "Message", 955, 'require_status "Human response endpoint rejects a bot task node" "400"', "run.human-response", (400, 409), "STRUCTURED.human-response-denied"),
-    ("P14", "Leave", 967, 'require_status "user cancels the state-machine run" "200"', "run.cancel", (200, 409), "STRUCTURED.run-cancel"),
-    ("P15", "Leave", 972, 'require_status "user reads cancelled state-machine run" "200"', "run.terminal", 200, "STRUCTURED.run-terminal"),
-    ("P16", "Leave", 976, 'require_status "user cannot rerun an aborted state-machine run" "409"', "run.rerun", 409, "STRUCTURED.rerun-aborted-denied"),
-    ("P17", "Leave", 981, 'require_status "structured collaboration fixture is cleaned up" "200"', "group.delete", 200, "STRUCTURED.group-delete"),
+    ("P01", "Group", 22, 'require_status "user lists collaboration templates" "200"', "templates.list", 200, "STRUCTURED.templates-list"),
+    ("P02", "Group", 26, 'require_status "user opens a collaboration template" "200"', "templates.detail", 200, "STRUCTURED.template-detail"),
+    ("P03", "Group", 65, 'require_status "user creates a structured collaboration group" "200"', "group.create", 200, "STRUCTURED.group-create"),
+    ("P04", "Group", 72, 'require_status "user reads the structured collaboration group" "200"', "group.read", 200, "STRUCTURED.group-read"),
+    ("P05", "Group", 76, 'require_status "user reads the bound collaboration definition" "200"', "definition.read", 200, "STRUCTURED.definition-read"),
+    ("P06", "Group", 95, 'require_status "user patches the collaboration definition" "200"', "definition.patch", 200, "STRUCTURED.definition-patch"),
+    ("P07", "Group", 111, 'require_status "upgrade to an unpublished definition is rejected" "404"', "definition.upgrade", 404, "STRUCTURED.upgrade-missing"),
+    ("P08", "Join", 117, 'require_status "user starts the bound state-machine workflow" "202"', "run.start", 202, "STRUCTURED.run-start"),
+    ("P09", "Join", 126, 'require_status "user reads state-machine run status" "200"', "run.read", 200, "STRUCTURED.run-read"),
+    ("P10", "Join", 131, 'require_status "user inspects state-machine graph" "200"', "run.graph", 200, "STRUCTURED.graph-read"),
+    ("P11", "Join", 136, 'require_status "user inspects the active state-machine node" "200"', "run.node", 200, "STRUCTURED.node-read"),
+    ("P12", "Join", 141, 'require_status "user checks whether the workflow needs Human input" "200"', "run.pending-human", 200, "STRUCTURED.pending-human-empty"),
+    ("P13", "Message", 153, 'require_status "Human response endpoint rejects a bot task node" "400"', "run.human-response", (400, 409), "STRUCTURED.human-response-denied"),
+    ("P14", "Leave", 167, 'require_status "user cancels the state-machine run" "200"', "run.cancel", (200, 409), "STRUCTURED.run-cancel"),
+    ("P15", "Leave", 177, 'require_status "user reads cancelled state-machine run" "200"', "run.terminal", 200, "STRUCTURED.run-terminal"),
+    ("P16", "Leave", 181, 'require_status "user cannot rerun a completed or aborted state-machine run" "409"', "run.rerun", 409, "STRUCTURED.rerun-aborted-denied"),
+    ("P17", "Leave", 186, 'require_status "structured collaboration fixture is cleaned up" "200"', "group.delete", 200, "STRUCTURED.group-delete"),
 )
 
 # These are the 26 field/error/state child assertions which close the density
 # gap.  Source quotes intentionally stay short and exact so an anchor drift is
 # visible in review without copying the upstream story into the runner.
 _FIELD_ROWS = (
-    ("F01", "Group", 825, 'assert_contains "template catalog includes guided answer"', "templates.list", "templates[*].id", "single-bot-guided-answer"),
-    ("F02", "Group", 829, 'assert_json_eq "template detail keeps requested id"', "templates.detail", "id", "single-bot-guided-answer"),
-    ("F03", "Group", 830, 'assert_json_eq "template detail keeps requested language"', "templates.detail", "lang", "zh-CN"),
-    ("F04", "Group", 831, 'assert_json_not_empty "template detail includes authoring YAML"', "templates.detail", "yaml", "NON_EMPTY"),
-    ("F05", "Group", 875, 'assert_json_eq "structured group records state-machine strategy"', "group.read", "group_strategy", "state_machine"),
-    ("F06", "Group", 882, 'assert_not_empty "bound definition has an id"', "definition.read", "default_definition.id", "NON_EMPTY"),
-    ("F07", "Group", 883, 'assert_not_empty "bound definition has a version"', "definition.read", "default_definition.version", "NON_EMPTY"),
-    ("F08", "Group", 884, 'assert_json_eq "bound definition preserves original YAML"', "definition.read", "yaml_source", "original"),
-    ("F09", "Group", 900, 'assert_eq "definition patch increments version"', "definition.patch", "default_definition.version", "BASE_VERSION_PLUS_ONE"),
-    ("F10", "Group", 901, 'assert_contains "definition patch persists revised instruction"', "definition.patch", "body", "Draft and verify"),
-    ("F11", "Group", 914, 'assert_contains "missing upgrade target identifies the definition"', "definition.upgrade", "error.body", "DEFINITION_ID"),
-    ("F12", "Group", 915, 'assert_contains "missing upgrade target identifies the version"', "definition.upgrade", "error.body", "MISSING_VERSION"),
-    ("F13", "Join", 922, 'assert_not_empty "state-machine start returns run id"', "run.start", "run.run_id", "NON_EMPTY"),
-    ("F14", "Join", 923, 'assert_json_eq "state-machine run belongs to structured group"', "run.start", "run.group_id", "GROUP_ID"),
-    ("F15", "Join", 924, 'assert_json_not_empty "state-machine start returns node state"', "run.start", "nodes.0.node_id", "NON_EMPTY"),
-    ("F16", "Join", 929, 'assert_json_eq "run status read-back keeps run id"', "run.read", "run.run_id", "RUN_ID"),
-    ("F17", "Join", 930, 'assert_json_not_empty "run status exposes lifecycle state"', "run.read", "run.status", "NON_EMPTY"),
-    ("F18", "Join", 934, 'assert_json_eq "graph identifies the active run"', "run.graph", "run.run_id", "RUN_ID"),
-    ("F19", "Join", 935, 'assert_json_eq "graph exposes the answer node"', "run.graph", "nodes.0.node_id", "answer"),
-    ("F20", "Join", 939, 'assert_json_eq "node detail identifies answer node"', "run.node", "node.node_id", "answer"),
-    ("F21", "Join", 940, 'assert_json_eq "node detail belongs to active run"', "run.node", "node.run_id", "RUN_ID"),
-    ("F22", "Join", 944, 'assert_eq "bot-only workflow has no pending Human input"', "run.pending-human", "body", []),
-    ("F23", "Message", 956, 'assert_contains "Human response rejection identifies the node kind"', "run.human-response", "error.body", "not a human_input node"),
-    ("F24", "Leave", 968, 'assert_json_eq "cancelled state-machine run is aborted"', "run.cancel", "run.status", "aborted"),
-    ("F25", "Leave", 973, 'assert_json_eq "cancelled state-machine run remains aborted"', "run.terminal", "run.status", "aborted"),
-    ("F26", "Leave", 977, 'assert_contains "rerun rejection explains the Failed-only source rule"', "run.rerun", "error.body", "must be failed before rerun"),
+    ("F01", "Group", 23, 'assert_contains "template catalog includes guided answer"', "templates.list", "templates[*].id", "single-bot-guided-answer"),
+    ("F02", "Group", 27, 'assert_json_eq "template detail keeps requested id"', "templates.detail", "id", "single-bot-guided-answer"),
+    ("F03", "Group", 28, 'assert_json_eq "template detail keeps requested language"', "templates.detail", "lang", "zh-CN"),
+    ("F04", "Group", 29, 'assert_json_not_empty "template detail includes authoring YAML"', "templates.detail", "yaml", "NON_EMPTY"),
+    ("F05", "Group", 73, 'assert_json_eq "structured group records state-machine strategy"', "group.read", "group_strategy", "state_machine"),
+    ("F06", "Group", 80, 'assert_not_empty "bound definition has an id"', "definition.read", "default_definition.id", "NON_EMPTY"),
+    ("F07", "Group", 81, 'assert_not_empty "bound definition has a version"', "definition.read", "default_definition.version", "NON_EMPTY"),
+    ("F08", "Group", 82, 'assert_json_eq "bound definition preserves original YAML"', "definition.read", "yaml_source", "original"),
+    ("F09", "Group", 98, 'assert_eq "definition patch increments version"', "definition.patch", "default_definition.version", "BASE_VERSION_PLUS_ONE"),
+    ("F10", "Group", 99, 'assert_contains "definition patch persists revised instruction"', "definition.patch", "body", "Draft and verify"),
+    ("F11", "Group", 112, 'assert_contains "missing upgrade target identifies the definition"', "definition.upgrade", "error.body", "DEFINITION_ID"),
+    ("F12", "Group", 113, 'assert_contains "missing upgrade target identifies the version"', "definition.upgrade", "error.body", "MISSING_VERSION"),
+    ("F13", "Join", 120, 'assert_not_empty "state-machine start returns run id"', "run.start", "run.run_id", "NON_EMPTY"),
+    ("F14", "Join", 121, 'assert_json_eq "state-machine run belongs to structured group"', "run.start", "run.group_id", "GROUP_ID"),
+    ("F15", "Join", 122, 'assert_json_not_empty "state-machine start returns node state"', "run.start", "nodes.0.node_id", "NON_EMPTY"),
+    ("F16", "Join", 127, 'assert_json_eq "run status read-back keeps run id"', "run.read", "run.run_id", "RUN_ID"),
+    ("F17", "Join", 128, 'assert_json_not_empty "run status exposes lifecycle state"', "run.read", "run.status", "NON_EMPTY"),
+    ("F18", "Join", 132, 'assert_json_eq "graph identifies the active run"', "run.graph", "run.run_id", "RUN_ID"),
+    ("F19", "Join", 133, 'assert_json_eq "graph exposes the answer node"', "run.graph", "nodes.0.node_id", "answer"),
+    ("F20", "Join", 137, 'assert_json_eq "node detail identifies answer node"', "run.node", "node.node_id", "answer"),
+    ("F21", "Join", 138, 'assert_json_eq "node detail belongs to active run"', "run.node", "node.run_id", "RUN_ID"),
+    ("F22", "Join", 142, 'assert_eq "bot-only workflow has no pending Human input"', "run.pending-human", "body", []),
+    ("F23", "Message", 154, 'assert_contains "Human response rejection identifies the node kind"', "run.human-response", "error.body", "not a human_input node"),
+    ("F24", "Leave", 172, 'assert_json_eq "cancelled running state-machine run is aborted"', "run.cancel", "run.status", "aborted"),
+    ("F25", "Leave", 178, 'assert_json_eq "cancelled state-machine run preserves its terminal state"', "run.terminal", "run.status", "aborted"),
+    ("F26", "Leave", 182, 'assert_contains "rerun rejection explains the Failed-only source rule"', "run.rerun", "error.body", "must be failed before rerun"),
 )
 
 # These source probes are deliberately not charged to the 43 parsed points.
 # Keeping them visible prevents a future report from claiming they were lost.
 UNLOCATED_SOURCE_PROBES = (
-    {"source_line": 870, "source_quote": 'assert_not_empty "structured group has an id"', "reason": "flow guard used to bind later requests; not in the parsed 43 roster"},
-    {"source_line": 953, "source_quote": 'assert_status "Human response endpoint refuses a converged run without a kind error" "409"', "reason": "conditional alternate to parent P13, not a separate parsed field site"},
-    {"source_line": 965, "source_quote": 'assert_status "user cancel reports the run is already converged" "409"', "reason": "conditional alternate to parent P14, not a separate parsed field site"},
+    {"source_line": 68, "source_quote": 'assert_not_empty "structured group has an id"', "reason": "flow guard used to bind later requests; not in the parsed 43 roster"},
+    {"source_line": 151, "source_quote": 'assert_status "Human response endpoint refuses a converged run without a kind error" "409"', "reason": "conditional alternate to parent P13, not a separate parsed field site"},
+    {"source_line": 165, "source_quote": 'assert_status "user cancel reports the run is already converged" "409"', "reason": "conditional alternate to parent P14, not a separate parsed field site"},
 )
 
 

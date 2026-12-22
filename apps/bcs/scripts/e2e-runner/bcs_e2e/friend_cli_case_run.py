@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import json
 
-from .friend_cli_profile import validate_friend_cli_profile
+from .friend_cli_profile import credential_kind, validate_friend_cli_profile
 from .friend_cli_runner import FriendCliRunner, FriendCliRunnerError
 from .inventory import executor_digest
 from .local_friend_cli_accept_contract import (
@@ -115,9 +115,7 @@ def dual_friend_cli_case_run(
         "resource_disposition": FIXTURE_EFFECT,
         "remote_validation": "NOT_RUN",
         "grants_release_credit": False,
-        "credential_kind": (
-            "owned_local_bot_token" if profile["environment"]["tier"] == "local" else "human_cookie"
-        ),
+        "credential_kind": credential_kind(profile),
     }
     write(state_dir / REPORT_FILE, report)
     return report

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_channel_contract import PARENT, channel_source_binding
 from .run_state import RunStateError
 
@@ -183,6 +183,7 @@ def execute_channel_bindings_case(adapter: object) -> CaseExecution:
     plan = channel_bindings_case_plan()
     validate_channel_bindings_adapter(adapter)
     method = getattr(adapter, plan.adapter_method)
+    detail: str | None = None
     try:
         result = method()
         if not isinstance(result, AdapterCall):
@@ -213,6 +214,7 @@ def execute_channel_bindings_case(adapter: object) -> CaseExecution:
         completed, error_type = 4, None
     except Exception as error:
         completed, error_type = 0, type(error).__name__
+        detail = failure_category(error)
         steps = tuple(
             StepOutcome(
                 requirement_id=requirement_id,
@@ -231,7 +233,7 @@ def execute_channel_bindings_case(adapter: object) -> CaseExecution:
         steps=steps,
         completed_count=completed,
         total_count=4,
-        error_type=error_type,
+        error_type=error_type, error_detail=detail,
         ready_to_execute=error_type is None,
     )
     execution.validate()

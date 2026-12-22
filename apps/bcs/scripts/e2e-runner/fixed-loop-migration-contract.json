@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "story_fixed_loop_human_editor_workflow",
   "sources": {
     "fixed_loop_story.sh": "14939d995cd1134b6be626a44f823a53dcf134f5b702187e0d8639fb6b15b92d",
     "fixed_loop_story.py": "8fc6daeace717e1e030478c398ed1a770df192c69fcd7622cd34cbdca11d17d5",
-    "common.sh": "e220c6f2d4bd0ee3a8d660d617896e76febc992d613ede33c06271d03989012c"
+    "common.sh": "d1a9018c32304941e1926a604940c0e448d04b9f71994ee5b37252961a73876d"
   },
   "requirements": [
     {

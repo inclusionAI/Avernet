@@ -38,7 +38,7 @@ class EventContractTests(unittest.TestCase):
                 with self.assertRaises(RunStateError):event_source_binding()
 
     def test_embedded_python_does_not_truncate_subscription_delete_or_group_cleanup(self):
-        text=(ROOT.parent/'e2e-test/stories.sh').read_text()
+        text=(ROOT.parent/'e2e-test/stories_provider_collaboration.sh').read_text()
         body=source_body(text,PARENT,'story_provider_callback_survives_slow_judge')
         self.assertIn('revision=3',body);self.assertIn('${public_prefix}/groups/${group_id}"',body)
         self.assertIn('len(values) == len(set(values))',body)

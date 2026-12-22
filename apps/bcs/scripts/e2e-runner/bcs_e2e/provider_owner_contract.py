@@ -1,6 +1,6 @@
 """Source binding for the upstream Provider owner-isolation black-box Story.
 
-The upstream story (provider_scope_story.py, frozen at git tip f181ba44,
+The upstream story (provider_scope_story.py, frozen at git tip c8db1e69,
 provider-scoped owner collaboration #2654) is one self-contained Python script
 driven against one live BCS HTTP boundary plus its Workbench WebSocket: it
 bootstraps two disjoint mock Humans through the loopback X-Mock-User-Id
@@ -13,15 +13,15 @@ writes, public/private Group transitions, the same_owner promotion with its
 behavior by removing the restricted Bots and deletes every Group and provider
 Bot on teardown. The runner treats it as one black-box child process beside one
 owned BCS runtime and freezes the story, its shell entry, the per-obligation
-anchor map and the 45-check accounting before any executor exists.
+anchor map and the 48-check accounting before any executor exists.
 
 Truthful status: the parent is a long-unregistered upstream story registered
-2026-10-29 into the known-unmapped backlog (not part of the reviewed 30-Story
+2026-10-29 into the known-unmapped backlog (not part of the reviewed 31-Story
 release denominator), the preprod public-v1 gateway exposes no Provider
 admin face and no provider_admin_token credential channel (REMOTE_UNSUPPORTED
-by design), and the owned-local live replay currently blocks at story request
+by design), and the historical owned-local replay blocked at original request
 8 because provider-registered Bots receive no bcs-edge-permission owner edges
-(the frozen story predates the #2625 bot-authority model). All three facts are
+(the original story predates the #2625 bot-authority model). All three facts are
 frozen in the contract as documented gaps; nothing here claims release credit.
 """
 from __future__ import annotations
@@ -44,7 +44,7 @@ SHELL_SOURCE = ROOT.parent / 'e2e-test' / 'provider_scope_story.sh'
 REPO_ROOT = ROOT.parents[3]
 SHELL_RELATIVE = 'apps/bcs/scripts/e2e-test/provider_scope_story.sh'
 STORY_RELATIVE = 'apps/bcs/scripts/e2e-test/provider_scope_story.py'
-SOURCE_REVISION = '8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac'
+SOURCE_REVISION = 'c8db1e69753e0e657a1b184afabab2c8fd828cb7'
 REQUIREMENTS = tuple('PROVIDER-OWNER.' + name for name in (
     'mock-human-bootstrap', 'provider-registration', 'provider-bot-mint',
     'public-visibility-writes', 'public-group-create',
@@ -67,29 +67,27 @@ STORY_MARKERS = (
 )
 MARKER_PREFIX = 'Provider scope story: '
 MARKER_SUFFIX = ' live API assertions passed'
-# Upstream Story.checks accounting, frozen from provider_scope_story.py at
-# f181ba44. request() (L40-41) and ws_connect (L95-96) are the only two
-# increment sites; execution multiplicity comes from the two literal-tuple
-# loops in run(): the three-Bot visibility loop (L116-118) and the two-Bot
-# member-removal loop (L152-153).
-#   direct self.request executions: 33
-#     straight-line sites L102,103,104,110,120,121,123,124,125,126,129,130,
-#       131,135,137,139,140,141,142,143,144,146,147,148,154,155,156,158 (28)
-#       plus visibility loop L117 x3 and member-removal loop L153 x2 (5)
-#   self.bot executions (L109,114,115,128): 4
-#   self.group executions (L119,132,133,134,138): 5
-#   self.ws_connect executions (L149,150,157): 3
-#   total: 33 + 4 + 5 + 3 = 45
-# Separately frozen but NOT marker-counted: the two explicit metadata asserts
-# (L122, L125) and the three Workbench 101-upgrade guards (L69, per connect).
-STORY_CHECKS = 45
+# Story.run at c8db1e69: 36 direct requests (including two bot-detail
+# selectors and the cross-provider 404), 4 Bot mints, 5 Group creations
+# and 3 Workbench connects. Each helper contributes one counted check.
+# Outside the marker: two provider metadata assertions, the bot-detail
+# identity assertion twice, and three Workbench 101-upgrade guards.
+STORY_CHECKS = 48
 # Deterministic loopback principal the frozen story drives as its owner
 # (foreign principal is minted by the story itself as scopeforeign<uuid4>).
 OWNER_ID = 'provider-owner-story'
-# Behavior literals frozen from the upstream story at
-# f181ba448a8bd5844c9517d8543ff3b6bb9d66bb. Every obligation keeps its
-# literals; story drift fails the binding instead of silently re-scoping an
-# obligation.
+# The detail lookups are part of mint verification, not separate receipts.
+BOT_DETAIL_ANCHORS = (
+    'f"/providers/{pid}/bot-detail"',
+    'for selector in ({"bot_uuid": local}, {"provider_bot_ref": local_ref}):',
+    'profile = self.request(',
+    '"GET", detail + "?" + urllib.parse.urlencode(selector)',
+    'token=provider["provider_admin_token"]',
+    'assert (profile["bot_uuid"], profile["provider_bot_ref"], profile["created_by"])',
+    '(local, local_ref, self.owner)',
+    'self.request("GET", f"{detail}?bot_uuid={cloud}", token=admin, status=404)',
+)
+
 ANCHORS = {
     'PROVIDER-OWNER.mock-human-bootstrap': (
         '"POST", "/me/ensure-human", {}',
@@ -102,6 +100,7 @@ ANCHORS = {
     'PROVIDER-OWNER.provider-bot-mint': (
         '"name": "Owner scope " + ref, "owners": [owner], "provider_bot_ref": ref',
         '"name": "Cloud scope story", "auth": {"mode": "static_bearer"}',
+        *BOT_DETAIL_ANCHORS,
         '"cloud-" + uuid.uuid4().hex',
         '"foreign-" + uuid.uuid4().hex',
     ),
@@ -293,6 +292,7 @@ def provider_owner_source_binding() -> dict:
         rows = value['requirements']
         if [row['id'] for row in rows] != list(REQUIREMENTS):
             raise ValueError
+        story_lines = story_text.splitlines()
         previous_end = 0
         for row in rows:
             if (set(row) != {'id', 'expectation', 'story_lines', 'markers'}
@@ -302,11 +302,15 @@ def provider_owner_source_binding() -> dict:
                         or len(row['story_lines']) != 2
                         or any(type(item) is not int for item in row['story_lines'])
                         or not 1 <= row['story_lines'][0] <= row['story_lines'][1]
-                        or row['story_lines'][1] > len(story_text.splitlines()))
+                        or row['story_lines'][1] > len(story_lines))
                     or row['story_lines'][0] <= previous_end
                     or row['markers'] != list(MARKER_KEYS)):
                 raise ValueError
-            previous_end = row['story_lines'][1]
+            start, previous_end = row['story_lines']
+            if row['id'] == 'PROVIDER-OWNER.provider-bot-mint':
+                mint = '\n'.join(story_lines[start - 1:previous_end])
+                if any(anchor not in mint for anchor in BOT_DETAIL_ANCHORS):
+                    raise RunStateError('provider-owner bot-detail coverage changed')
             for literal in ANCHORS[row['id']]:
                 if literal not in story_text:
                     raise RunStateError('provider-owner obligation anchor changed: ' + row['id'])

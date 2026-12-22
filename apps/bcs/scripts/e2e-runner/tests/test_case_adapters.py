@@ -18,10 +18,10 @@ from bcs_e2e.run_state import RunStateError
 
 
 class CaseAdapterTests(unittest.TestCase):
-    def test_adapter_method_names_match_the_full_22_requirement_plan(self):
+    def test_adapter_method_names_match_the_full_23_requirement_plan(self):
         plan = slow_judge_case_rewrite()
         expected = tuple(plan.adapters[name] for name in plan.requirement_ids)
-        self.assertEqual(len(expected), 22)
+        self.assertEqual(len(expected), 23)
         self.assertEqual(expected, ADAPTER_METHOD_NAMES)
         self.assertEqual(len(set(ADAPTER_METHOD_NAMES)), len(ADAPTER_METHOD_NAMES))
 

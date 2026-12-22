@@ -9,6 +9,7 @@ for transport, identity, state and cleanup.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 
 from .case_adapters import AdapterCall, validate_adapter_contract
 from .case_rewrite import (
@@ -92,6 +93,21 @@ class CaseExecution:
         }
 
 
+def failure_category(error: BaseException) -> str | None:
+    """Project a status or a fixed transport category, never remote text."""
+    message = str(error)
+    status = re.search(r"\bHTTP ([345][0-9]{2})\b", message)
+    if status:
+        return 'HTTP ' + status.group(1)
+    if message in {'network, TLS, timeout or JSON decoding error',
+                   'network, TLS, timeout or decoding error'}:
+        return 'NETWORK_OR_DECODE_ERROR'
+    if message in {'public response envelope is invalid', 'expected JSON object',
+                   'expected object in response data'}:
+        return 'INVALID_RESPONSE_SHAPE'
+    return None
+
+
 def record_error_detail(error: BaseException) -> str | None:
     """Cap the first failing exception text for envelope diagnostics."""
     detail = str(error) or None
@@ -157,7 +173,7 @@ def execute_case(plan: CaseRewritePlan, adapter: object) -> CaseExecution:
 
 
 def execute_slow_judge_case(adapter: object) -> CaseExecution:
-    """Run all 22 reviewed slow-Judge obligations against a supplied adapter."""
+    """Run all 23 reviewed slow-Judge obligations against a supplied adapter."""
     return execute_case(slow_judge_case_rewrite(), adapter)
 
 

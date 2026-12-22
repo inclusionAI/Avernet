@@ -1,6 +1,6 @@
 """Environment-neutral case rewrite contracts for the reviewed case parents.
 
-This module is the first explicit case layer for the 22 reviewed slow-Judge
+This module is the first explicit case layer for the 23 reviewed slow-Judge
 obligations and the 8 reviewed fixed-Loop obligations. It does **not**
 execute a story, start a runtime, mutate a fixture, or replace the existing
 owned-local runner. Its purpose is to translate each frozen source contract
@@ -116,28 +116,29 @@ class CaseRewritePlan:
 
 
 _ADAPTER_METHODS = {
-    REQUIREMENTS[0]: 'ensure_empty_provider_sandbox',
-    REQUIREMENTS[1]: 'register_provider',
-    REQUIREMENTS[2]: 'publish_provider_bot',
-    REQUIREMENTS[3]: 'publish_provider_bot_visibility',
-    REQUIREMENTS[4]: 'request_provider_bot_friendship',
-    REQUIREMENTS[5]: 'provider_bot_friendship_list',
-    REQUIREMENTS[6]: 'create_judged_group',
-    REQUIREMENTS[7]: 'bind_explicit_run_receipt_boundary',
-    REQUIREMENTS[8]: 'start_judged_run',
-    REQUIREMENTS[9]: 'deliver_review_request',
-    REQUIREMENTS[10]: 'await_review_response',
-    REQUIREMENTS[11]: 'bind_publish_receipt_boundary',
-    REQUIREMENTS[12]: 'submit_review_callback_before_deadline',
-    REQUIREMENTS[13]: 'observe_judge_started',
-    REQUIREMENTS[14]: 'await_judging_state',
-    REQUIREMENTS[15]: 'read_judging_review_node',
-    REQUIREMENTS[16]: 'release_owned_judge',
-    REQUIREMENTS[17]: 'deliver_publish_request',
-    REQUIREMENTS[18]: 'submit_publish_callback',
-    REQUIREMENTS[19]: 'await_judged_run_completion',
-    REQUIREMENTS[20]: 'delete_judged_group',
-    REQUIREMENTS[21]: 'retire_provider_bot',
+    'JUDGE.sandbox-empty': 'ensure_empty_provider_sandbox',
+    'JUDGE.provider-register': 'register_provider',
+    'JUDGE.bot-publish': 'publish_provider_bot',
+    'JUDGE.bot-public': 'publish_provider_bot_visibility',
+    'JUDGE.friend-request': 'request_provider_bot_friendship',
+    'JUDGE.friend-request-accept': 'accept_provider_bot_friendship',
+    'JUDGE.friends-read': 'provider_bot_friendship_list',
+    'JUDGE.group-create': 'create_judged_group',
+    'JUDGE.explicit-receipt-boundary': 'bind_explicit_run_receipt_boundary',
+    'JUDGE.run-start': 'start_judged_run',
+    'JUDGE.review-delivery': 'deliver_review_request',
+    'JUDGE.awaiting-response': 'await_review_response',
+    'JUDGE.publish-receipt-boundary': 'bind_publish_receipt_boundary',
+    'JUDGE.review-callback-deadline': 'submit_review_callback_before_deadline',
+    'JUDGE.judge-started': 'observe_judge_started',
+    'JUDGE.judging': 'await_judging_state',
+    'JUDGE.review-node': 'read_judging_review_node',
+    'JUDGE.judge-release': 'release_owned_judge',
+    'JUDGE.publish-delivery': 'deliver_publish_request',
+    'JUDGE.publish-callback': 'submit_publish_callback',
+    'JUDGE.run-completed': 'await_judged_run_completion',
+    'JUDGE.group-delete': 'delete_judged_group',
+    'JUDGE.bot-retire': 'retire_provider_bot',
 }
 
 _ENVIRONMENTS = (

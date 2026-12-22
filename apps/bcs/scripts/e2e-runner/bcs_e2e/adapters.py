@@ -19,7 +19,7 @@ from .edge_read_case import (
     FRIEND_CONNECTIONS_PUBLIC_CASE_ID,
     FRIEND_REQUESTS_CASE_ID,
     FRIEND_REQUESTS_PUBLIC_CASE_ID,
-    edge_read_case_plans,
+    edge_read_case_plan,
     edge_read_public_aliases,
 )
 
@@ -347,8 +347,7 @@ class RemoteEdgeReadAdapter:
         if not isinstance(profile, dict):
             raise RunStateError("Remote Edge read adapter requires an admitted profile")
         execution_case_id = aliases.get(case_id, case_id)
-        self.plan = next(row for row in edge_read_case_plans()
-                         if row.case_id == execution_case_id)
+        self.plan = edge_read_case_plan(execution_case_id)
         entrypoint = profile.get("entrypoint", {})
         environment = profile.get("environment", {})
         valid_entrypoint = (

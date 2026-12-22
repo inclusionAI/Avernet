@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "story_user_runs_and_shares_sessions",
   "sources": {
-    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
-    "group.sh": "2bbb82c417261900265ce39f69aebb01633bb0700c4d7c71c1a2c9d7d9131c1d",
-    "common.sh": "e220c6f2d4bd0ee3a8d660d617896e76febc992d613ede33c06271d03989012c",
-    "group_session_ws_probe.py": "954b4b962f2eaffd5aba06db2b9702221c3ef2cd443185987e157980a51eec04"
+    "stories.sh": "6ea1b154c87f0643d918fb8fe7e9a288defdc767c9df8757baebd58fcd3a9300",
+    "group.sh": "4675a31d023be272c2399a5dfe397041ef51e004bcca178aa313796c80807c74",
+    "common.sh": "d1a9018c32304941e1926a604940c0e448d04b9f71994ee5b37252961a73876d",
+    "group_session_ws_probe.py": "73258ba7db18c5700b69c849670396b786ef5cab77883ff2e9b1b4c4b381dc55"
   },
   "requirements": [
     {

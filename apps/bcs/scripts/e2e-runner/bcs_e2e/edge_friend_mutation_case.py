@@ -17,6 +17,7 @@ pending result instead of the stale 409 expectation.
 from __future__ import annotations
 
 import hashlib
+import subprocess
 from pathlib import Path
 
 from .case_rewrite import (
@@ -25,6 +26,7 @@ from .case_rewrite import (
     CaseRewritePlan,
     CaseRewriteRequirement,
 )
+from .edge_read_contract import _friend_source, _FRIEND_SOURCE
 from .run_state import RunStateError, read
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -196,23 +198,27 @@ CASES = (
         case_id='LOCAL-EDGE-TC-FRIEND-AUTH-SYNC-01',
         requirement_id='EDGE_FRIEND_MUTATIONS.tc-friend-auth-sync-readdress',
         kind='http', method='POST',
-        path='/collaboration/friend-connections/requests/{id}/accept',
+        path='/openapi/v1/collaboration/friend-connections/requests/{id}/accept',
         actor='FORWARDED_HUMAN', adapter_method='run_tc_friend_auth_sync_readdress',
         expectation=(
-            'a backend-issued forwarded Human principal on create and accept '
-            'produces one TC friend-auth sync with the same approver identity '
+            'a denied self-approval followed by owner approval '
+            'produces one TC friend-auth sync with the owner identity '
             're-addressed as a bcs-issued backend token and no credential '
             'echo'),
         function_name='test_ep_tc_friend_auth_sync_readdressed_principal',
         required_literals=(
             'X-Avernet-Principal: $principal',
             '/admin/bots/${tc_bot}/ensure',
-            '/collaboration/friend-connections/requests',
+            '/openapi/v1/collaboration/friend-connections/requests',
             'control/friend-auth-sync/requests',
             '("iss", "bcs"),',
             '("aud", "backend"),',
             '("owner_work_no", owner_work_no),',
             '("action", "grant"),',
+            'applicant cannot approve TC friend request',
+            'denied applicant approval produces no friend-auth sync',
+            'if subject.get("id") != "85020":',
+            '("human_work_no", "153998"),',
         ),
     ),
     EdgeFriendMutationCase(
@@ -229,10 +235,10 @@ CASES = (
             'without silently forgiving a missing scope'),
         function_name='test_ep_dept_scope_parses_object_friend_ext_entries',
         required_literals=(
-            '/admin/bots/e2e-friend-ext-bot/ensure',
-            'openapi/v1/collaboration/bots/e2e-friend-ext-bot',
+            '_ep_new_bot "$target" 85020 protected',
+            'openapi/v1/collaboration/bots/$target',
             'DEPT_FREE',
-            'X-Mock-User-Id: 511488',
+            '_ep_principal 511488',
             'F4858',
             'deptNo',
             'priority": 7',
@@ -251,11 +257,11 @@ TC_REQUIREMENT_ROWS = (
     {
         'id': 'EDGE_FRIEND_MUTATIONS.tc-friend-auth-sync-create-accept',
         'kind': 'http', 'method': 'POST',
-        'path': '/collaboration/friend-connections/requests/{request_id}/accept',
+        'path': '/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept',
         'actor': 'FORWARDED_HUMAN',
         'adapter_method': 'run_tc_friend_request_create_accept',
         'expectation': (
-            'one forwarded Human request create and receiver-side accept build '
+            'applicant self-approval is denied without sync; owner accept builds '
             'the TC friendship before any sync receipt is claimed'),
     },
     {
@@ -285,7 +291,7 @@ DEPT_REQUIREMENT_ROWS = (
     {
         'id': 'EDGE_FRIEND_MUTATIONS.dept-scope-human-no-check',
         'kind': 'http', 'method': 'POST',
-        'path': '/collaboration/friend-connections/requests',
+        'path': '/openapi/v1/collaboration/friend-connections/requests',
         'actor': 'FORWARDED_HUMAN',
         'adapter_method': 'run_dept_scope_human_no_check',
         'expectation': (
@@ -295,7 +301,7 @@ DEPT_REQUIREMENT_ROWS = (
     {
         'id': 'EDGE_FRIEND_MUTATIONS.dept-scope-human-user-scope',
         'kind': 'http', 'method': 'POST',
-        'path': '/collaboration/friend-connections/requests',
+        'path': '/openapi/v1/collaboration/friend-connections/requests',
         'actor': 'FORWARDED_HUMAN',
         'adapter_method': 'run_dept_scope_human_user_scope',
         'expectation': (
@@ -306,7 +312,7 @@ DEPT_REQUIREMENT_ROWS = (
     {
         'id': 'EDGE_FRIEND_MUTATIONS.dept-scope-bot-agent-scope',
         'kind': 'http', 'method': 'POST',
-        'path': '/collaboration/friend-connections/requests',
+        'path': '/openapi/v1/collaboration/friend-connections/requests',
         'actor': 'BOT_CALLER',
         'adapter_method': 'run_dept_scope_bot_agent_scope',
         'expectation': (
@@ -322,11 +328,29 @@ _REQUIREMENTS_BY_CASE = {
 TOTAL_ASSERTION_COUNT = sum(len(_REQUIREMENTS_BY_CASE.get(row.case_id, (1,))) for row in CASES)
 
 
-def _source_digest() -> str:
-    path = E2E_TEST_DIR / SOURCE_FILE
+# Only these parents have no single live equivalent. The split private check
+# now uses different owners; a legacy execution is NOT credit for both stories.
+_LEGACY_PARENTS = frozenset({
+    'test_ep_friend_connections_friend_accept_reject_cancel',
+    'test_ep_friend_connections_friend_revoke',
+    'test_ep_friend_connections_full_lifecycle',
+    'test_ep_friend_connections_mutual_auto_approve',
+    'test_ep_connect_private_and_discover_branches',
+})
+_LIVE_DIGESTS = {
+    'edge_permission.sh': 'de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b',
+    'tc_friend_auth_sync.sh': 'cc7744c301c7259c1dab7118626b4b1aee8b062faf19eb3a9c6841669946778c',
+}
+
+
+def _live_source(name: str) -> str:
+    path = E2E_TEST_DIR / name
     if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_048_576:
-        raise RunStateError('edge_permission.sh is missing, symlinked or oversized')
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+        raise RunStateError(name + ' is missing, symlinked or oversized')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != _LIVE_DIGESTS[name]:
+        raise RunStateError(name + ' drift: unreviewed live script')
+    return raw.decode('utf-8')
 
 
 def _function_body(text: str, function_name: str) -> str:
@@ -370,12 +394,38 @@ def _case_requirements(spec: EdgeFriendMutationCase) -> tuple[dict, ...]:
     return (row,)
 
 
+def legacy_friend_text() -> str:
+    """Verified input for the retired and split friend parents, never executed."""
+    try:
+        return _friend_source({'legacy_source': _FRIEND_SOURCE}).decode('utf-8')
+    except (OSError, subprocess.SubprocessError, ValueError):
+        raise RunStateError('edge_permission.sh drift: frozen input unavailable or changed') from None
+
+
 def edge_friend_mutation_source_binding(case_id: str) -> dict:
     """Bind one legacy entrypoint to its reviewed edge_permission.sh source."""
     spec = edge_friend_mutation_case_spec(case_id)
-    digest = _source_digest()
-    text = (E2E_TEST_DIR / SOURCE_FILE).read_text(encoding='utf-8')
+    text = _live_source(SOURCE_FILE)
+    sources = {SOURCE_FILE: _LIVE_DIGESTS[SOURCE_FILE]}
+    provenance = {}
+    if spec.function_name in _LEGACY_PARENTS:
+        provenance['legacy_source'] = dict(_FRIEND_SOURCE)
+        text = legacy_friend_text()
+    elif spec.function_name == 'test_ep_tc_friend_auth_sync_readdressed_principal':
+        include = 'tc_friend_auth_sync.sh'
+        if text.count('source "${SCRIPT_DIR}/tc_friend_auth_sync.sh"') != 1:
+            raise RunStateError('edge_permission.sh drift: TC include is missing or duplicated')
+        text = _live_source(include)
+        sources[include] = _LIVE_DIGESTS[include]
     body = _function_body(text, spec.function_name)
+    if spec.function_name == 'test_ep_error_and_admission_branches':
+        if '_ep_with_temps _ep_admission_case' not in body:
+            raise RunStateError('edge_permission.sh drift: admission case lost its temporary scope')
+        body += _function_body(text, '_ep_admission_case')
+    if spec.function_name == 'test_ep_dept_scope_parses_object_friend_ext_entries':
+        if '_ep_with_temps _ep_dept_case' not in body:
+            raise RunStateError('edge_permission.sh drift: department case lost its temporary scope')
+        body += _function_body(text, '_ep_dept_case')
     missing = [literal for literal in spec.required_literals
                if literal not in body]
     if missing:
@@ -384,9 +434,10 @@ def edge_friend_mutation_source_binding(case_id: str) -> dict:
             + ' no longer contains ' + ', '.join(missing))
     return {
         'schema_version': 1,
-        'source_revision': digest,
+        'source_revision': sources[SOURCE_FILE],
         'parent': spec.parent,
-        'sources': {SOURCE_FILE: digest},
+        'sources': sources,
+        **provenance,
         'requirements': [dict(row) for row in _case_requirements(spec)],
     }
 

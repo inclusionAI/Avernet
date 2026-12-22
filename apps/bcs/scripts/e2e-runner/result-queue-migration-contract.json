@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "source_file_revisions": {
     "result_queue_story.py": "71860eae99c62d7bf1349a0f46562f6395acbf1e",
     "fixed_loop_story.py": "c6f00120949078f14cb0d3602fb8301f2ccb1803",
@@ -16,7 +16,7 @@
   "sources": {
     "result_queue_story.py": "b672cc7bc0543686426159d8a694389fe621f9c1cbf9557ee1ae1f1cd41d1dca",
     "fixed_loop_story.py": "8fc6daeace717e1e030478c398ed1a770df192c69fcd7622cd34cbdca11d17d5",
-    "http_provider_judge_mock.py": "fe56c8c2d79ce141fe1d2784cc21c184c90000bb8e6908c976168f3bdfad70c4"
+    "http_provider_judge_mock.py": "53b82cc3c935a7f8138ca3dd711f0ba08cc016ce356ca5bc2e826d8f79d0f5ba"
   },
   "required_story_arguments": [
     "--base-url",

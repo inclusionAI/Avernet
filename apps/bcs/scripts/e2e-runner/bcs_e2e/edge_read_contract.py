@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 from pathlib import Path
 import re
+import subprocess
 
 from .run_state import RunStateError, read
 
@@ -21,7 +22,27 @@ FRIEND_CONNECTIONS_PARENT = 'test_ep_friend_connections_friend_request_and_list'
 ADMISSION_REQUIREMENTS = tuple('EDGE-ADMISSION.' + name for name in ('human-actor', 'actor-kind'))
 FRIEND_REQUESTS_REQUIREMENTS = tuple('EDGE-FRIEND-REQUESTS.' + name for name in ('received', 'sent', 'all'))
 FRIEND_CONNECTIONS_REQUIREMENTS = tuple('EDGE-FRIEND-CONNECTIONS.' + name for name in ('list', 'list-repeat'))
-_SOURCE_REVISION = '8559a7a5258a2cb6750befec187e50aa85060cc6'
+_SOURCE_REVISION = 'cbd3ac5471ceb429244c19b6cba902bc5d981477'
+
+
+# The unversioned friend list parents were retired in e7fd9d7602. Keep
+# validating the live script AND the original, non-executed migration input.
+_FRIEND_SOURCE = {
+    'revision': '8559a7a5258a2cb6750befec187e50aa85060cc6',
+    'sha256': 'e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983',
+}
+
+
+def _friend_source(binding: dict) -> bytes:
+    if binding.get('legacy_source') != _FRIEND_SOURCE:
+        raise ValueError('unreviewed friend source')
+    blob = _FRIEND_SOURCE['revision'] + ':apps/bcs/scripts/e2e-test/edge_permission.sh'
+    raw = subprocess.run(['git', '--no-replace-objects', 'cat-file', 'blob', blob],
+                         cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         env={'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0'}, timeout=5).stdout
+    if hashlib.sha256(raw).hexdigest() != _FRIEND_SOURCE['sha256']:
+        raise ValueError('friend source mismatch')
+    return raw
 
 
 def _body(text: str, parent: str) -> str:
@@ -43,7 +64,10 @@ def _calls(body: str) -> list[tuple[str, str, str]]:
 def _binding(filename: str, parent: str, requirements: tuple[str, ...]) -> dict:
     try:
         value = read(ROOT / filename)
-        if (set(value) != {'schema_version', 'source_revision', 'parent', 'sources', 'requirements'}
+        fields = {'schema_version', 'source_revision', 'parent', 'sources', 'requirements'}
+        if parent in (FRIEND_CONNECTIONS_PARENT, FRIEND_REQUESTS_PARENT):
+            fields.add('legacy_source')
+        if (set(value) != fields
                 or value['schema_version'] != 1
                 or value['parent'] != parent
                 or value['source_revision'] != _SOURCE_REVISION
@@ -57,6 +81,8 @@ def _binding(filename: str, parent: str, requirements: tuple[str, ...]) -> dict:
         raw = path.read_bytes()
         if hashlib.sha256(raw).hexdigest() != value['sources']['edge_permission.sh']:
             raise ValueError
+        if 'legacy_source' in fields:
+            raw = _friend_source(value)
         text = raw.decode('utf-8')
         body = _body(text, parent)
         actual = _calls(body)
@@ -85,7 +111,7 @@ def _binding(filename: str, parent: str, requirements: tuple[str, ...]) -> dict:
                     or not 1 <= len(row['expectation']) <= 2048):
                 raise ValueError
         return value
-    except (OSError, UnicodeError, ValueError, TypeError, KeyError):
+    except (OSError, subprocess.SubprocessError, UnicodeError, ValueError, TypeError, KeyError):
         raise RunStateError(f'{parent} original read-only source map changed') from None
 
 

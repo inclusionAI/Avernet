@@ -213,10 +213,7 @@ def local_environment():
             CS_TOKEN_ENV: ROLE_TOKENS["cs"]}
 
 
-def list_text():
-    return "Trusted-team fixture Bots:\n" + "".join(
-        "  " + BOT_IDS[role] + "\n" for role in ROLES)
-
+def list_text(): return "Bots in network:\n" + "\n".join(BOT_IDS.values()) + "\n"
 
 def group_create_text():
     return ("Group created:\n  ID: " + GROUP_ID + "\n  Driver: "
@@ -277,7 +274,9 @@ def output_for(tag, arguments):
     if tag == "get":
         return (0, ("Bot: " + arguments[1] + "\n").encode(), b"")
     if tag == "discover":
-        return (0, ("Fixture: " + BOT_IDS["cs"] + "\n").encode(), b"")
+        queries = {bot.split(":")[0]: bot for bot in BOT_IDS.values()}
+        queries[FIXTURE_NAMES["cs"]] = BOT_IDS["cs"]
+        return (0, ("Fixture: " + queries[arguments[-1]] + "\n").encode(), b"")
     if tag == "visibility_get":
         return (0, b"Visibility: public\n", b"")
     if tag == "visibility_set":
@@ -950,13 +949,14 @@ class OperatorCliCaseTests(unittest.TestCase):
         self.assertEqual(execution.status, "PASS")
         self.assertEqual(execution.completed_count, 13)
         self.assertIsNone(execution.error_type)
-        self.assertEqual(script.count, 25)
-        self.assertEqual(len(script.commands), 25)
+        self.assertEqual(script.count, 33)
+        self.assertEqual(len(script.commands), 33)
         self.assertEqual(runner_instance.executed,
                          list(OPERATOR_CLI_CLI_OPERATIONS))
         tag_counts = Counter(
             operation_tag(command[command.index("--log-level") + 2:])
             for command in script.commands)
+        self.assertEqual(tag_counts["discover"], 9)
         self.assertEqual(tag_counts["visibility_get"], 3)
         self.assertEqual(tag_counts["visibility_set"], 2)
         self.assertEqual(tag_counts["update_status"], 2)

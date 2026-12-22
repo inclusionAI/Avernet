@@ -38,17 +38,16 @@ No transport, no credential resolution.
 """
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
+from ..edge_friend_mutation_case import _LIVE_DIGESTS, _live_source, legacy_friend_text
+from ..edge_read_contract import _FRIEND_SOURCE
 from ..run_state import RunStateError
 
 SOURCE_FILE = "edge_permission.sh"
 SOURCE_RELPATH = "apps/bcs/scripts/e2e-test/edge_permission.sh"
-SOURCE_PATH = Path(__file__).resolve().parents[3] / "e2e-test" / SOURCE_FILE
 
 PARENTS = (
     "test_ep_error_and_admission_branches",
@@ -625,7 +624,8 @@ class DensityLeaf:
             "parent_id": self.parent_id, "relation": self.relation, "family": self.family,
             "kind": self.kind, "method": self.method, "path": self.path, "actor": self.actor,
             "evaluator_key": self.evaluator_key, "expectation": self.expectation,
-            "source_file": SOURCE_RELPATH, "assertion_line": self.assertion_line,
+            "source_file": SOURCE_RELPATH, "legacy_source": dict(_FRIEND_SOURCE),
+            "assertion_line": self.assertion_line,
             "assertion_quote": self.assertion_quote,
             "request_lines": list(self.request_lines), "request_quotes": list(self.request_quotes),
             "seam": dict(self.seam), "recorded_keys": list(self.recorded_keys),
@@ -634,15 +634,16 @@ class DensityLeaf:
 
 
 def _source_lines() -> list[str]:
-    if SOURCE_PATH.is_symlink() or not SOURCE_PATH.is_file():
-        raise RunStateError("edge_permission.sh source is missing or symlinked")
-    if SOURCE_PATH.stat().st_size > 1_048_576:
-        raise RunStateError("edge_permission.sh source is oversized")
-    return SOURCE_PATH.read_text(encoding="utf-8").splitlines()
+    # The 2026-10-31 roster refers to the pre-split, pre-retirement file.
+    # Validate the live script independently; never apply old line numbers to it.
+    _live_source(SOURCE_FILE)
+    return legacy_friend_text().splitlines()
 
 
 def source_digest() -> str:
-    return hashlib.sha256(SOURCE_PATH.read_bytes()).hexdigest()
+    """The current script digest for cross-checks against the migration bindings."""
+    _live_source(SOURCE_FILE)
+    return _LIVE_DIGESTS[SOURCE_FILE]
 
 
 def _function_body_lines(lines: list[str], parent: str) -> list[int]:
@@ -824,5 +825,5 @@ def density_reconciliation() -> dict[str, Any]:
             "writes, warm-ups, degrade probes, warn-only journey probes and completion passes are "
             "disclosed, never counted; a request line may feed two leaves by design (the mutual accept "
             "POST anchors both the decided-row leaf and the both-edges leaf)"),
-        "source_digest": source_digest(),
+        "source_digest": source_digest(), "legacy_source": dict(_FRIEND_SOURCE),
     }

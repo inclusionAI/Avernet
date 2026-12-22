@@ -1,11 +1,12 @@
 """Owned-local black-box Run lifecycle for the Provider owner-isolation Story.
 
-The upstream Provider owner-isolation story (frozen at f181ba44) is one
+The upstream Provider owner-isolation story (frozen at c8db1e69) is one
 self-contained Python child process against a single live owned BCS runtime:
 it bootstraps the owner Human and a disjoint foreign Human through the
 loopback mock-admission header (X-Mock-User-Id), registers one restricted
 collaboration-scope Provider and one standard Provider, mints owner-owned and
-foreign-owned provider Bots under the provider_admin_token, walks the owner
+foreign-owned provider Bots under the provider_admin_token, checks bot-detail
+by UUID and reference and rejects a cross-provider UUID, walks the owner
 boundary across public visibility writes, public/private Group transitions,
 the same_owner promotion with its 409/403 one-way gates, member add/deny,
 invite-link join, Session create/read/chat and the Workbench WebSocket 101
@@ -14,10 +15,10 @@ Group and provider Bot on teardown. The frozen binding and the black-box
 child receipt land inside the owned runtime's story-scoped state directory;
 nothing credential-bearing is ever captured into evidence.
 
-Truthful live status: the current dev binary gates these surfaces on the
-#2625 bot-authority owner edges, which provider registration never seeds, so
-the child blocks at story request 8 (PUT /bots/{bot_uuid}/visibility -> 403
-"owner or manager role required"). That drift is frozen as documented gap
+The historical replay blocked on missing #2625 bot-authority owner edges at
+request 8 (PUT /bots/{bot_uuid}/visibility -> 403 "owner or manager role
+required"). The three bot-detail GETs move this PUT to request 11 in the
+48-check story; no new live replay is implied. That drift is frozen as documented gap
 OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT in the migration contract; this
 executor faithfully surfaces it as BLOCKED with the first-failure evidence
 instead of re-scoping the upstream story. No release credit is claimed and
@@ -70,10 +71,11 @@ def validate_provider_owner_binary(binary: Path, binary_sha256: str) -> Path:
 
 def _parse_story_marker(text: str) -> tuple[bool, int]:
     """Single strict marker; the live HTTP+WS checks count proves real checks."""
-    match = MARKER_PATTERNS[0].match(text)
-    if match is None:
+    match = MARKER_PATTERNS[0].fullmatch(text.removesuffix('\n'))
+    if match is None or len(match.group(1)) > len(str(STORY_CHECKS)):
         return False, 0
-    return True, int(match.group(1))
+    # Preserve a stale count in the receipt, but never mark it compliant.
+    return match.group(1) == str(STORY_CHECKS), int(match.group(1))
 
 
 def _terminate_process_group(process: subprocess.Popen) -> None:
@@ -215,10 +217,8 @@ def local_provider_owner_run(*, binary: Path, binary_sha256: str, state_dir: Pat
                        'stderr_sha256': _sha256(story_stderr), 'stderr_bytes': len(story_stderr)}
             write(root / 'provider-owner-child.json', receipt)
         owned_record = read(root / 'owned-bcs.json')
-        # The documented owner-edge drift blocks the frozen story today: the
-        # pass path is still enforced exactly (marker + frozen 45-check
-        # accounting + clean teardown), it simply must not be reached by a
-        # re-scoped or partially executed child.
+        # Require the full 48-check marker and clean teardown even when the
+        # failure corresponds to a documented owner-edge gap.
         child_pass = (error is None and story is not None and receipt is not None
                       and receipt['exit_code'] == 0 and not receipt['timed_out']
                       and receipt['markers'].get(MARKER_KEYS[0]) is True

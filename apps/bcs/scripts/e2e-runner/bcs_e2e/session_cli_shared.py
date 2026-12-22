@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_session_contract import session_source_binding
 from .run_state import RunStateError
 from .session_cli_profile import (
@@ -275,6 +275,7 @@ def execute_session_cli_invite_join_case(adapter: object) -> CaseExecution:
         raise RunStateError("Session CLI invite-join requires its shared adapter")
     records: list[dict] = []
     error_type: str | None = None
+    detail: str | None = None
     group_id = ""
     session_id = ""
     try:
@@ -313,6 +314,7 @@ def execute_session_cli_invite_join_case(adapter: object) -> CaseExecution:
         session_id = adapter.session_id or ""
     except Exception as error:
         error_type = type(error).__name__
+        detail = failure_category(error)
     status = "PASS" if error_type is None else "NOT_RUN"
     step = StepOutcome(
         requirement_id=SESSION_CLI_INVITE_JOIN_REQUIREMENT_ID,
@@ -333,14 +335,14 @@ def execute_session_cli_invite_join_case(adapter: object) -> CaseExecution:
             "remote_validation": "NOT_RUN",
             "grants_release_credit": False,
         },
-        error_type=error_type,
+        error_type=error_type, error_detail=detail,
     )
     execution = CaseExecution(
         case_id=SESSION_CLI_INVITE_JOIN_CASE_ID,
         parent_id="story_user_runs_and_shares_sessions",
         status="PASS" if error_type is None else "BLOCKED",
         steps=(step,), completed_count=1 if error_type is None else 0, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=detail, ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -790,6 +792,7 @@ def execute_session_cli_lifecycle_case(adapter: object) -> CaseExecution:
         raise RunStateError("Session CLI lifecycle requires its shared adapter")
     records: list[dict] = []
     error_type: str | None = None
+    detail: str | None = None
     group_id = ""
     session_id = ""
     try:
@@ -808,7 +811,7 @@ def execute_session_cli_lifecycle_case(adapter: object) -> CaseExecution:
             adapter.verify_group_deleted(),
         )
         operations = (
-            "session-cli.group.create",
+            "session-cli.driver-only.group.create",
             "session-cli.session.create",
             SESSION_CLI_SESSION_PATCH_TITLE_OPERATION,
             SESSION_CLI_SESSION_MEMBER_ADD_OPERATION,
@@ -840,6 +843,7 @@ def execute_session_cli_lifecycle_case(adapter: object) -> CaseExecution:
         session_id = ""
     except Exception as error:
         error_type = type(error).__name__
+        detail = failure_category(error)
     status = "PASS" if error_type is None else "NOT_RUN"
     step = StepOutcome(
         requirement_id=SESSION_CLI_LIFECYCLE_REQUIREMENT_ID,
@@ -865,14 +869,14 @@ def execute_session_cli_lifecycle_case(adapter: object) -> CaseExecution:
             "remote_validation": "NOT_RUN",
             "grants_release_credit": False,
         },
-        error_type=error_type,
+        error_type=error_type, error_detail=detail,
     )
     execution = CaseExecution(
         case_id=SESSION_CLI_LIFECYCLE_CASE_ID,
         parent_id="story_user_runs_and_shares_sessions",
         status="PASS" if error_type is None else "BLOCKED",
         steps=(step,), completed_count=1 if error_type is None else 0, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=detail, ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution

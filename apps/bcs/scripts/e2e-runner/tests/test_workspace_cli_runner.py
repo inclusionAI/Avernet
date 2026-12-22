@@ -185,6 +185,20 @@ class WorkspaceCliRunnerTests(unittest.TestCase):
         self.assertIn("returned nonzero", str(caught.exception))
         self.assertIn("boom from cli", str(caught.exception))
 
+    def test_gateway_failure_only_projects_http_status(self):
+        for stderr in (b'HTTP 401', b'{"status":401}', b'status=401'):
+            runner = WorkspaceCliRunner(
+                validate_workspace_cli_profile(profile_value(gateway=True)),
+                binary=self.binary, binary_sha256=self.digest, state_dir=self.state)
+            result = subprocess.CompletedProcess([], 1, b"private body", stderr +
+                                                 b" Bearer secret " + COOKIE.encode())
+            with patch.dict(os.environ, self.env), \
+                 patch("bcs_e2e.workspace_cli_runner.capture", return_value=result) as capture:
+                with self.assertRaises(WorkspaceCliRunnerError) as caught:
+                    runner.execute("group.create")
+            self.assertTrue(capture.call_args.kwargs["collect_stderr"])
+            self.assertEqual(str(caught.exception), "workspace product CLI returned nonzero: HTTP 401")
+
     def test_cookie_gateway_get_command(self):
         result, command, context, _ = self.run_execute("group.get", gateway=True)
         self.assertEqual(command[-6:], ["--json", "--log-level", "error", "get-group",

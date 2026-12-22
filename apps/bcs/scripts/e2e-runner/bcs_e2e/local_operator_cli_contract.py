@@ -189,7 +189,7 @@ def custom_collaboration_source_binding():
             '--topic "CLI custom release workflow"',
             'assert_contains "custom collaboration group contains its driver" "$BCS_CLI_STDOUT" "$BOT_PM_UUID"',
             'assert_contains "custom collaboration group contains its reviewer" "$BCS_CLI_STDOUT" "$BOT_ENG_UUID"',
-            'api_get "/groups/${group_id}"',
+            'api_get "/groups/${group_id}"\n    require_status "operator reads the custom collaboration group" "200"',
             'assert_json_eq "custom collaboration group uses state-machine strategy" "$RESPONSE" "group_strategy" "state_machine"',
             '_cli_story_create_pm_group "CLI one-shot custom collaboration trial"',
             'session add-member "$trial_session_id"',

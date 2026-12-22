@@ -67,9 +67,9 @@
     }
   ],
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "sources": {
-    "cli-stories.sh": "97a57d7943e520995f1eb2052c4853b1966e80d6fe2b65b3594cfeb0b99874ea"
+    "cli-stories.sh": "8c248211e1e456e2b827ad996e78d3c6aabaa44c271db204c128f84e7e9f8550"
   },
   "density_requirements": [
     {
@@ -78,8 +78,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-valid. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 161,
-      "line_end": 161,
+      "line_start": 169,
+      "line_end": 169,
       "source_quote": "    assert_json_eq \"custom collaboration YAML is valid\" \"$BCS_CLI_STDOUT\" \"valid\" \"true\""
     },
     {
@@ -88,8 +88,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-role-count. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 162,
-      "line_end": 162,
+      "line_start": 170,
+      "line_end": 170,
       "source_quote": "    assert_json_eq \"custom collaboration exposes two roles\" \"$BCS_CLI_STDOUT\" \"summary.participants\" \"2\""
     },
     {
@@ -98,8 +98,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-node-count. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 163,
-      "line_end": 163,
+      "line_start": 171,
+      "line_end": 171,
       "source_quote": "    assert_json_eq \"custom collaboration exposes two nodes\" \"$BCS_CLI_STDOUT\" \"summary.nodes\" \"2\""
     },
     {
@@ -108,8 +108,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-planner-required. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 125,
-      "line_end": 127,
+      "line_start": 133,
+      "line_end": 135,
       "source_quote": "  planner:\n    display_name: Release planner\n    required: true"
     },
     {
@@ -118,8 +118,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-reviewer-required. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 128,
-      "line_end": 130,
+      "line_start": 136,
+      "line_end": 138,
       "source_quote": "  reviewer:\n    display_name: Engineering reviewer\n    required: true"
     },
     {
@@ -128,8 +128,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-plan-assignee. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 137,
-      "line_end": 142,
+      "line_start": 145,
+      "line_end": 150,
       "source_quote": "      plan:\n        kind: bot_task\n        display_name: Plan release\n        assignee:\n          type: bot_binding\n          binding: planner"
     },
     {
@@ -138,8 +138,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-review-assignee. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 147,
-      "line_end": 152,
+      "line_start": 155,
+      "line_end": 160,
       "source_quote": "      review:\n        kind: bot_task\n        display_name: Review release\n        assignee:\n          type: bot_binding\n          binding: reviewer"
     },
     {
@@ -148,8 +148,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-acyclic. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 135,
-      "line_end": 135,
+      "line_start": 143,
+      "line_end": 143,
       "source_quote": "    graph_mode: acyclic"
     },
     {
@@ -158,8 +158,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-plan-review-edge. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 144,
-      "line_end": 146,
+      "line_start": 152,
+      "line_end": 154,
       "source_quote": "        transitions:\n          complete:\n            targets: [review]"
     },
     {
@@ -168,8 +168,8 @@
       "command": "validate_yaml",
       "expectation": "Source-backed field contract: yaml-review-final. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 147,
-      "line_end": 154,
+      "line_start": 155,
+      "line_end": 162,
       "source_quote": "      review:\n        kind: bot_task\n        display_name: Review release\n        assignee:\n          type: bot_binding\n          binding: reviewer\n        instruction: Review the plan and produce the final recommendation.\n        final_output: true\" > \"$yaml_file\""
     },
     {
@@ -178,8 +178,8 @@
       "command": "trial_create_group",
       "expectation": "Source-backed field contract: trial-group-id. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 67,
-      "line_end": 67,
+      "line_start": 75,
+      "line_end": 75,
       "source_quote": "    assert_not_empty \"CLI-created group returns an id\" \"$CLI_STORY_GROUP_ID\""
     },
     {
@@ -188,8 +188,8 @@
       "command": "trial_create_group",
       "expectation": "Source-backed field contract: trial-session-id. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 170,
-      "line_end": 171,
+      "line_start": 178,
+      "line_end": 179,
       "source_quote": "    trial_session_id=$(printf '%s\\n' \"$BCS_CLI_STDOUT\" | sed -n 's/^  Session: //p' | head -1)\n    assert_not_empty \"one-shot trial group returns its current session\" \"$trial_session_id\""
     },
     {
@@ -198,8 +198,8 @@
       "command": "trial_add_member",
       "expectation": "Source-backed field contract: human-member. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 180,
-      "line_end": 182,
+      "line_start": 188,
+      "line_end": 190,
       "source_quote": "    _cli_story_run \"operator joins the trial session as a Human\" PM \\\n        session add-member \"$trial_session_id\" \\\n        --bot-uuid \"human_${BCS_MOCK_USER_ID}\" --role consultant || {"
     },
     {
@@ -208,8 +208,8 @@
       "command": "trial_add_member",
       "expectation": "Source-backed field contract: human-consultant. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 180,
-      "line_end": 182,
+      "line_start": 188,
+      "line_end": 190,
       "source_quote": "    _cli_story_run \"operator joins the trial session as a Human\" PM \\\n        session add-member \"$trial_session_id\" \\\n        --bot-uuid \"human_${BCS_MOCK_USER_ID}\" --role consultant || {"
     },
     {
@@ -218,8 +218,8 @@
       "command": "trial_permission",
       "expectation": "Source-backed field contract: permission-allowed. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 194,
-      "line_end": 194,
+      "line_start": 202,
+      "line_end": 202,
       "source_quote": "    assert_json_eq \"group owner may run a one-shot state machine\" \"$BCS_CLI_STDOUT\" \"allowed\" \"true\""
     },
     {
@@ -228,8 +228,8 @@
       "command": "trial_permission",
       "expectation": "Source-backed field contract: permission-session. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 195,
-      "line_end": 195,
+      "line_start": 203,
+      "line_end": 203,
       "source_quote": "    assert_json_eq \"permission belongs to the current session\" \"$BCS_CLI_STDOUT\" \"session_id\" \"$trial_session_id\""
     },
     {
@@ -238,8 +238,8 @@
       "command": "trial_permission",
       "expectation": "Source-backed field contract: permission-group. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 196,
-      "line_end": 196,
+      "line_start": 204,
+      "line_end": 204,
       "source_quote": "    assert_json_eq \"permission belongs to the temporary chat group\" \"$BCS_CLI_STDOUT\" \"group_id\" \"$trial_group_id\""
     },
     {
@@ -248,8 +248,8 @@
       "command": "trial_start_run",
       "expectation": "Source-backed field contract: run-id. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 206,
-      "line_end": 207,
+      "line_start": 214,
+      "line_end": 215,
       "source_quote": "    run_id=$(json_path \"$BCS_CLI_STDOUT\" \"run.run_id\")\n    assert_not_empty \"one-shot custom collaboration returns a run id\" \"$run_id\""
     },
     {
@@ -258,8 +258,8 @@
       "command": "trial_start_run",
       "expectation": "Source-backed field contract: run-session. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 208,
-      "line_end": 208,
+      "line_start": 216,
+      "line_end": 216,
       "source_quote": "    assert_json_eq \"one-shot run stays in the current session\" \"$BCS_CLI_STDOUT\" \"run.session_id\" \"$trial_session_id\""
     },
     {
@@ -268,8 +268,8 @@
       "command": "trial_start_run",
       "expectation": "Source-backed field contract: run-group. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 209,
-      "line_end": 209,
+      "line_start": 217,
+      "line_end": 217,
       "source_quote": "    assert_json_eq \"one-shot run stays in the temporary chat group\" \"$BCS_CLI_STDOUT\" \"run.group_id\" \"$trial_group_id\""
     },
     {
@@ -278,8 +278,8 @@
       "command": "trial_query_graph",
       "expectation": "Source-backed field contract: graph-run-id. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 218,
-      "line_end": 218,
+      "line_start": 226,
+      "line_end": 226,
       "source_quote": "    assert_json_eq \"CLI graph keeps the Run identity\" \"$BCS_CLI_STDOUT\" \"run.run_id\" \"$run_id\""
     },
     {
@@ -288,8 +288,8 @@
       "command": "trial_query_pending",
       "expectation": "Source-backed field contract: pending-human-empty. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 219,
-      "line_end": 221,
+      "line_start": 227,
+      "line_end": 229,
       "source_quote": "    _cli_story_run \"operator checks pending Human input through CLI\" PM \\\n        collaborate query --run \"$run_id\" --pending || return\n    assert_eq \"Bot-only workflow exposes no Human response target\" \"$BCS_CLI_STDOUT\" \"[]\""
     },
     {
@@ -298,8 +298,8 @@
       "command": "trial_respond_guard",
       "expectation": "Source-backed field contract: respond-refused. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 222,
-      "line_end": 225,
+      "line_start": 230,
+      "line_end": 233,
       "source_quote": "    # Exercise the reply guard against a real Bot-only Run; it must never POST\n    # a Human response to a node absent from the authorized pending list.\n    if bcs_cli_json PM collaborate respond --run \"$run_id\" --node plan --content \"invalid Human reply\"; then\n        assert_eq \"CLI refuses a non-pending Human node\" \"accepted\" \"rejected\""
     },
     {
@@ -308,8 +308,8 @@
       "command": "trial_respond_guard",
       "expectation": "Source-backed field contract: respond-not-pending. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 227,
-      "line_end": 227,
+      "line_start": 235,
+      "line_end": 235,
       "source_quote": "        assert_contains \"CLI explains that the node is not pending\" \"$BCS_CLI_STDERR\" \"not pending\""
     },
     {
@@ -318,8 +318,8 @@
       "command": "trial_messages",
       "expectation": "Source-backed field contract: panel-component. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 237,
-      "line_end": 238,
+      "line_start": 245,
+      "line_end": 246,
       "source_quote": "    assert_contains \"one-shot history restores the AixUI state-machine panel\" \\\n        \"$BCS_CLI_STDOUT\" \"bcsPanel.StateMachineRunView\""
     },
     {
@@ -328,8 +328,8 @@
       "command": "trial_messages",
       "expectation": "Source-backed field contract: panel-run. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 239,
-      "line_end": 239,
+      "line_start": 247,
+      "line_end": 247,
       "source_quote": "    assert_contains \"restored AixUI panel points at the one-shot run\" \"$BCS_CLI_STDOUT\" \"$run_id\""
     },
     {
@@ -338,8 +338,8 @@
       "command": "cancel_trial_run",
       "expectation": "Source-backed field contract: cancel-terminal. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 244,
-      "line_end": 248,
+      "line_start": 252,
+      "line_end": 256,
       "source_quote": "    cleanup_status=$(json_path \"$RESPONSE\" \"run.status\")\n    case \"$cleanup_status\" in\n        aborted|completed|failed) cleanup_status=\"terminal\" ;;\n    esac\n    assert_eq \"one-shot trial is terminal after cleanup\" \"$cleanup_status\" \"terminal\""
     },
     {
@@ -348,8 +348,8 @@
       "command": "read_trial_session",
       "expectation": "Source-backed field contract: session-running. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 250,
-      "line_end": 252,
+      "line_start": 258,
+      "line_end": 260,
       "source_quote": "    api_get \"/sessions/${trial_session_id}\"\n    require_status \"operator reads the chat session after the one-shot trial\" \"200\" || return\n    assert_json_eq \"one-shot execution preserves the chat session\" \"$RESPONSE\" \"status\" \"running\""
     },
     {
@@ -358,8 +358,8 @@
       "command": "create_persistent_group",
       "expectation": "Source-backed field contract: persistent-id. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 265,
-      "line_end": 266,
+      "line_start": 275,
+      "line_end": 276,
       "source_quote": "    group_id=$(json_path \"$BCS_CLI_STDOUT\" \"id\")\n    assert_not_empty \"custom collaboration group returns an id\" \"$group_id\""
     },
     {
@@ -368,8 +368,8 @@
       "command": "create_persistent_group",
       "expectation": "Source-backed field contract: persistent-driver. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 267,
-      "line_end": 267,
+      "line_start": 277,
+      "line_end": 277,
       "source_quote": "    assert_contains \"custom collaboration group contains its driver\" \"$BCS_CLI_STDOUT\" \"$BOT_PM_UUID\""
     },
     {
@@ -378,8 +378,8 @@
       "command": "create_persistent_group",
       "expectation": "Source-backed field contract: persistent-reviewer. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 268,
-      "line_end": 268,
+      "line_start": 278,
+      "line_end": 278,
       "source_quote": "    assert_contains \"custom collaboration group contains its reviewer\" \"$BCS_CLI_STDOUT\" \"$BOT_ENG_UUID\""
     },
     {
@@ -388,8 +388,8 @@
       "command": "read_persistent_group",
       "expectation": "Source-backed field contract: persistent-strategy. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 272,
-      "line_end": 274,
+      "line_start": 282,
+      "line_end": 284,
       "source_quote": "    api_get \"/groups/${group_id}\"\n    require_status \"operator reads the custom collaboration group\" \"200\" || return\n    assert_json_eq \"custom collaboration group uses state-machine strategy\" \"$RESPONSE\" \"group_strategy\" \"state_machine\""
     },
     {
@@ -398,9 +398,9 @@
       "command": "delete_trial_group",
       "expectation": "Source-backed field contract: trial-cleanup. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 254,
-      "line_end": 254,
-      "source_quote": "    api_delete \"/groups/${trial_group_id}?bot_id=${BOT_PM_UUID}\""
+      "line_start": 181,
+      "line_end": 181,
+      "source_quote": "        api_delete \"/groups/${trial_group_id}?bot_id=${BOT_PM_UUID}\""
     },
     {
       "id": "CUSTOM-COLLABORATION.persistent-cleanup",
@@ -408,8 +408,8 @@
       "command": "delete_persistent_group",
       "expectation": "Source-backed field contract: persistent-cleanup. Missing observations never grant PASS.",
       "source_file": "cli-stories.sh",
-      "line_start": 276,
-      "line_end": 276,
+      "line_start": 286,
+      "line_end": 286,
       "source_quote": "    api_delete \"/groups/${group_id}?bot_id=${BOT_PM_UUID}\""
     }
   ]

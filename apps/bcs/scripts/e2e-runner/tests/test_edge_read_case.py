@@ -56,6 +56,34 @@ class _ReadAdapter:
 
 
 class EdgeReadCaseTests(unittest.TestCase):
+    def test_unrelated_drift_only_blocks_affected_case_and_full_inventory(self):
+        with patch('bcs_e2e.edge_read_case.friend_requests_list_source_binding',
+                   side_effect=RunStateError('friend source drift')):
+            adapter = _ReadAdapter()
+            self.assertEqual(execute_edge_read_case(ADMISSION_CASE_ID, adapter).status, 'PASS')
+            self.assertEqual(adapter.calls, 2)
+            with self.assertRaisesRegex(RunStateError, 'friend source drift'):
+                execute_edge_read_case(FRIEND_REQUESTS_CASE_ID, adapter)
+            with self.assertRaisesRegex(RunStateError, 'friend source drift'):
+                edge_read_case_plans()
+            self.assertEqual(adapter.calls, 2)
+
+    def test_blocked_admission_projects_only_safe_failure_category(self):
+        for message, detail in [('HTTP 401; sensitive body', 'HTTP 401'),
+                                ('HTTP 503; sensitive body', 'HTTP 503'),
+                                ('private message', None),
+                                ('expected JSON object', 'INVALID_RESPONSE_SHAPE')]:
+            adapter = _ReadAdapter()
+            with patch.object(adapter, 'read_admission_human_actor',
+                              side_effect=RuntimeError(message)):
+                report = execute_edge_read_case(ADMISSION_CASE_ID, adapter).snapshot()
+            self.assertEqual(report['status'], 'BLOCKED')
+            self.assertEqual(report['error_detail'], detail)
+            self.assertEqual(report['steps'][0]['error_detail'], detail)
+            self.assertIsNone(report['steps'][1]['error_detail'])
+            self.assertNotIn(message, str(report))
+            self.assertEqual(adapter.calls, 0)
+
     def test_edge_read_cases_have_environment_neutral_method_seams(self):
         admission, requests, connections = edge_read_case_plans()
         self.assertEqual(admission.case_id, ADMISSION_CASE_ID)

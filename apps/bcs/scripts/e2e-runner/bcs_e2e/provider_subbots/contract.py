@@ -35,7 +35,7 @@ STORY_RELATIVE = 'apps/bcs/scripts/e2e-test/agentpass_subbots_story.py'
 SHELL_RELATIVE = 'apps/bcs/scripts/e2e-test/e2e.sh'
 DOC_RELATIVE = 'apps/bcs/docs/agentpass-subbots.md'
 CONFIG_FRAGMENT = Path(__file__).with_name('provider-subbots-required.json')
-SOURCE_REVISION = '49ce1afc9f3d2b1f1dc9ec485f8cd368ade2b873'
+SOURCE_REVISION = 'fd2b24dd58461c9465069f80a76391e258c80c55'
 REQUIREMENTS = tuple('PROVIDER-SUBBOTS.' + name for name in (
     'provider-registration-discovery',
     'admin-complete-ref-validation',
@@ -151,7 +151,7 @@ ANCHORS = {
     ),
     'PROVIDER-SUBBOTS.deletion-tombstone-retirement': (
         '"delete reviewer"',
-        '"deleted slug cannot be reclaimed"',
+        '"Provider registration reactivates a deleted slug"',
         '"scoped path cannot reclaim deleted slug"',
         '"delete coder"',
         '"retire test Provider"',

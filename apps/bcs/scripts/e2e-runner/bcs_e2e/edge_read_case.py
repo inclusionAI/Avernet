@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Mapping
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .edge_read_contract import (
     ADMISSION_PARENT,
     ADMISSION_REQUIREMENTS,
@@ -149,16 +149,23 @@ def _plan(case_id: str, parent_id: str, binding: dict,
     return plan
 
 
+def edge_read_case_plan(case_id: str) -> EdgeReadCasePlan:
+    """Bind the selected case only; inventory still validates the entire family."""
+    if case_id == ADMISSION_CASE_ID:
+        return _plan(case_id, ADMISSION_PARENT, admission_source_binding(), ADMISSION_REQUIREMENTS)
+    if case_id == FRIEND_REQUESTS_CASE_ID:
+        return _plan(case_id, FRIEND_REQUESTS_PARENT,
+                     friend_requests_list_source_binding(), FRIEND_REQUESTS_REQUIREMENTS)
+    if case_id == FRIEND_CONNECTIONS_CASE_ID:
+        return _plan(case_id, FRIEND_CONNECTIONS_PARENT,
+                     friend_connections_list_source_binding(), FRIEND_CONNECTIONS_REQUIREMENTS)
+    raise RunStateError('unknown Edge read case ID')
+
+
 def edge_read_case_plans() -> tuple[EdgeReadCasePlan, ...]:
     """Return the finite read-only case plans in stable inventory order."""
-    return (
-        _plan(ADMISSION_CASE_ID, ADMISSION_PARENT,
-              admission_source_binding(), ADMISSION_REQUIREMENTS),
-        _plan(FRIEND_REQUESTS_CASE_ID, FRIEND_REQUESTS_PARENT,
-              friend_requests_list_source_binding(), FRIEND_REQUESTS_REQUIREMENTS),
-        _plan(FRIEND_CONNECTIONS_CASE_ID, FRIEND_CONNECTIONS_PARENT,
-              friend_connections_list_source_binding(), FRIEND_CONNECTIONS_REQUIREMENTS),
-    )
+    return tuple(edge_read_case_plan(case_id) for case_id in (
+        ADMISSION_CASE_ID, FRIEND_REQUESTS_CASE_ID, FRIEND_CONNECTIONS_CASE_ID))
 
 
 def validate_edge_read_adapter(adapter: object, plan: EdgeReadCasePlan) -> None:
@@ -179,8 +186,7 @@ def edge_read_public_aliases() -> dict[str, str]:
 
 
 def admission_public_adaptability() -> dict:
-    plan = next(row for row in edge_read_case_plans()
-                if row.case_id == ADMISSION_CASE_ID)
+    plan = edge_read_case_plan(ADMISSION_CASE_ID)
     return {
         'case_id': ADMISSION_PUBLIC_CASE_ID,
         'legacy_id': plan.parent_id,
@@ -202,8 +208,7 @@ def admission_public_adaptability() -> dict:
 
 
 def friend_requests_public_adaptability() -> dict:
-    plan = next(row for row in edge_read_case_plans()
-                if row.case_id == FRIEND_REQUESTS_CASE_ID)
+    plan = edge_read_case_plan(FRIEND_REQUESTS_CASE_ID)
     return {
         'case_id': FRIEND_REQUESTS_PUBLIC_CASE_ID,
         'legacy_id': plan.parent_id,
@@ -223,8 +228,7 @@ def friend_requests_public_adaptability() -> dict:
 
 
 def friend_connections_public_adaptability() -> dict:
-    plan = next(row for row in edge_read_case_plans()
-                if row.case_id == FRIEND_CONNECTIONS_CASE_ID)
+    plan = edge_read_case_plan(FRIEND_CONNECTIONS_CASE_ID)
     return {
         'case_id': FRIEND_CONNECTIONS_PUBLIC_CASE_ID,
         'legacy_id': plan.parent_id,
@@ -246,13 +250,11 @@ def execute_edge_read_case(case_id: str, adapter: object) -> CaseExecution:
     """Run one finite read-only plan without retry or environment fallback."""
     aliases = edge_read_public_aliases()
     execution_case_id = aliases.get(case_id, case_id)
-    plans = edge_read_case_plans()
-    plan = next((row for row in plans if row.case_id == execution_case_id), None)
-    if plan is None:
-        raise RunStateError('unknown Edge read case ID')
+    plan = edge_read_case_plan(execution_case_id)
     validate_edge_read_adapter(adapter, plan)
     steps: list[StepOutcome] = []
     error_type: str | None = None
+    detail: str | None = None
     completed = 0
     for requirement in plan.requirements:
         method_name = requirement.adapter_method
@@ -273,13 +275,14 @@ def execute_edge_read_case(case_id: str, adapter: object) -> CaseExecution:
             completed += 1
         except Exception as error:
             error_type = type(error).__name__
+            detail = failure_category(error)
             steps.append(StepOutcome(requirement_id=requirement.requirement_id,
                                      method=method_name, status='NOT_RUN', data=None,
-                                     evidence={}, error_type=error_type))
+                                     evidence={}, error_type=error_type, error_detail=detail))
     execution = CaseExecution(case_id=plan.case_id, parent_id=plan.parent_id,
                               status='PASS' if error_type is None else 'BLOCKED',
                               steps=tuple(steps), completed_count=completed,
-                              total_count=len(steps), error_type=error_type,
+                              total_count=len(steps), error_type=error_type, error_detail=detail,
                               ready_to_execute=error_type is None)
     execution.validate()
     if case_id != execution.case_id:

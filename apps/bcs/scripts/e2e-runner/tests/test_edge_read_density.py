@@ -21,6 +21,7 @@ reads credentials, opens a transport, or writes outside temporary directories.
 """
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import stat
@@ -35,6 +36,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from bcs_e2e.edge_read_contract import _friend_source  # noqa: E402
 from bcs_e2e.edge_permission_backlog import (  # noqa: E402
     density_case_run,
     density_contract,
@@ -59,7 +61,6 @@ from bcs_e2e.edge_permission_backlog.density_obligations import (  # noqa: E402
     EXISTING_BY_PARENT,
     PARSED_BY_PARENT,
     PARENTS,
-    SOURCE_PATH,
     build_density_obligations,
     density_reconciliation,
     source_digest,
@@ -334,7 +335,14 @@ class TestDensityRoster(unittest.TestCase):
         assert_family_alignment()
 
     def test_leaf_anchors_carry_upstream_quotes(self):
-        lines = SOURCE_PATH.read_text(encoding="utf-8").splitlines()
+        recon = density_reconciliation()
+        source = recon["legacy_source"]
+        self.assertEqual(source["revision"], "8559a7a5258a2cb6750befec187e50aa85060cc6")
+        self.assertEqual(source["sha256"], "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983")
+        raw = _friend_source({"legacy_source": source})
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), source["sha256"])
+        self.assertNotEqual(source["sha256"], recon["source_digest"])
+        lines = raw.decode("utf-8").splitlines()
         for leaf in build_density_obligations():
             self.assertIn(leaf.assertion_quote, lines[leaf.assertion_line - 1],
                           leaf.obligation_id)

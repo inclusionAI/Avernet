@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
 from .case_executor import CaseExecution, StepOutcome, record_error_detail
+from .friend_cli_profile import ROLE_CREDENTIAL
 from .run_state import RunStateError
 
 
@@ -173,7 +174,7 @@ def execute_friend_cli_accept_case(adapter: object) -> CaseExecution:
         _validate_cli_result(
             before, operation="friend.requests.before", role="member",
             arguments=("friend", "requests", "--direction", "received", "--status", "pending"),
-            credential_kinds={"owned_local_bot_token", "human_cookie"},
+            credential_kinds={"owned_local_bot_token", "human_cookie", ROLE_CREDENTIAL},
             case_class="precheck")
         _validate_no_pending(before.data, driver, member)
         records.append(before.evidence)
@@ -183,7 +184,7 @@ def execute_friend_cli_accept_case(adapter: object) -> CaseExecution:
         _validate_cli_result(
             created, operation="friend.request", role="driver",
             arguments=("friend", "request", "--bot-uuid", member),
-            credential_kinds={"owned_local_bot_token", "human_cookie"},
+            credential_kinds={"owned_local_bot_token", "human_cookie", ROLE_CREDENTIAL},
             case_class="request")
         request_id = _validate_created(created.data, driver, member)
         records.append(created.evidence)
@@ -193,7 +194,7 @@ def execute_friend_cli_accept_case(adapter: object) -> CaseExecution:
         _validate_cli_result(
             selected, operation="friend.requests.select", role="member",
             arguments=("friend", "requests", "--direction", "received", "--status", "pending"),
-            credential_kinds={"owned_local_bot_token", "human_cookie"},
+            credential_kinds={"owned_local_bot_token", "human_cookie", ROLE_CREDENTIAL},
             case_class="request")
         _validate_selected(selected.data, driver, member, request_id)
         records.append(selected.evidence)
@@ -203,7 +204,7 @@ def execute_friend_cli_accept_case(adapter: object) -> CaseExecution:
         _validate_cli_result(
             accepted, operation="friend.accept", role="member",
             arguments=("friend", "accept", "--request-id", request_id),
-            credential_kinds={"owned_local_bot_token", "human_cookie"},
+            credential_kinds={"owned_local_bot_token", "human_cookie", ROLE_CREDENTIAL},
             case_class="decision")
         _validate_accepted(accepted.data)
         records.append(accepted.evidence)
@@ -213,7 +214,7 @@ def execute_friend_cli_accept_case(adapter: object) -> CaseExecution:
         _validate_cli_result(
             final, operation="friend.list", role="driver",
             arguments=("friend", "list",),
-            credential_kinds={"owned_local_bot_token", "human_cookie"},
+            credential_kinds={"owned_local_bot_token", "human_cookie", ROLE_CREDENTIAL},
             case_class="verify")
         _validate_final_list(final.data, member)
         records.append(final.evidence)

@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_structured_contract import PARENT, structured_source_binding
 from .run_state import RunStateError
 
@@ -154,6 +154,7 @@ def execute_structured_templates_case(adapter: object) -> CaseExecution:
     plan = structured_templates_case_plan()
     validate_structured_templates_adapter(adapter)
     method = getattr(adapter, plan.adapter_method)
+    detail: str | None = None
     try:
         result = method()
         if not isinstance(result, AdapterCall):
@@ -178,6 +179,7 @@ def execute_structured_templates_case(adapter: object) -> CaseExecution:
         completed, error_type = 2, None
     except Exception as error:
         completed, error_type = 0, type(error).__name__
+        detail = failure_category(error)
         steps = tuple(
             StepOutcome(
                 requirement_id=requirement_id,
@@ -196,7 +198,7 @@ def execute_structured_templates_case(adapter: object) -> CaseExecution:
         steps=steps,
         completed_count=completed,
         total_count=2,
-        error_type=error_type,
+        error_type=error_type, error_detail=detail,
         ready_to_execute=error_type is None,
     )
     execution.validate()

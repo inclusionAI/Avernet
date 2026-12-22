@@ -20,7 +20,7 @@ from .edge_read_case import (
     FRIEND_REQUESTS_CASE_ID,
     FRIEND_CONNECTIONS_CASE_ID,
     EdgeReadCasePlan,
-    edge_read_case_plans,
+    edge_read_case_plan,
 )
 from .edge_search_case import CASE_ID, EdgeSearchCasePlan, edge_search_case_plan
 from .inventory import executor_digest
@@ -48,8 +48,7 @@ class OwnedEdgeReadAdapter:
                 or case_id not in {ADMISSION_CASE_ID, FRIEND_REQUESTS_CASE_ID,
                                    FRIEND_CONNECTIONS_CASE_ID}):
             raise RunStateError('Edge read adapter requires the exact owned runtime, identity and case')
-        self.plan: EdgeReadCasePlan = next(
-            row for row in edge_read_case_plans() if row.case_id == case_id)
+        self.plan: EdgeReadCasePlan = edge_read_case_plan(case_id)
         if (runtime.inputs is None or runtime.state != 'RUNNING' or runtime.ready is not True
                 or identities.runtime is not runtime or identities.root != runtime.root
                 or identities.run_id != runtime.run_id or identities.roles != ('CEO',)

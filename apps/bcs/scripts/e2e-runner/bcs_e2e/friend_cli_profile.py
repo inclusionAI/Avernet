@@ -10,6 +10,16 @@ from .profile import ConfigError, identifier, object_keys, parsed_origin, unique
 FRIEND_CLI_PROFILE_CONTRACT = "dual-friend-cli-profile-v1"
 
 
+ROLE_AUTH = "human-cookie-with-owned-role-bot-token"
+ROLE_CREDENTIAL = "human_cookie_with_owned_role_bot_token"
+
+
+def credential_kind(profile: dict) -> str:
+    if profile["environment"]["tier"] == "local":
+        return "owned_local_bot_token"
+    return ROLE_CREDENTIAL if profile["auth"]["kind"] == ROLE_AUTH else "human_cookie"
+
+
 def _env_ref(value: object, where: str) -> str:
     if (not isinstance(value, str)
             or not 3 <= len(value) <= 100
@@ -83,6 +93,11 @@ def validate_friend_cli_profile(raw: object) -> dict:
             raise ConfigError("auth.kind: local friendship CLI requires owned Bot tokens")
         _env_ref(auth["driver_token_env"], "auth.driver_token_env")
         _env_ref(auth["member_token_env"], "auth.member_token_env")
+    elif isinstance(profile["auth"], dict) and profile["auth"].get("kind") == ROLE_AUTH:
+        fields = {"cookie_env", "driver_token_env", "member_token_env"}
+        auth = object_keys(profile["auth"], fields | {"kind"}, "auth")
+        if len({_env_ref(auth[k], "auth." + k) for k in fields}) != len(fields):
+            raise ConfigError("auth: Cookie and role token references must be distinct")
     else:
         auth = object_keys(profile["auth"], {"kind", "cookie_env"}, "auth")
         if auth["kind"] != "human-cookie":

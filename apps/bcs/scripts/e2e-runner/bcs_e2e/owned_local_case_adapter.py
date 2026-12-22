@@ -1,7 +1,7 @@
 """Owned-local adapter for the reviewed slow-Judge case.
 
 This concrete adapter keeps the business obligation order frozen while mapping
-all 22 obligations to a live, runner-owned BCS and Provider/Judge sandbox.
+all 23 obligations to a live, runner-owned BCS and Provider/Judge sandbox.
 Each operation fails closed; no environment may reinterpret a shared obligation.
 """
 from __future__ import annotations
@@ -72,6 +72,7 @@ class OwnedLocalCaseAdapter:
             raise RunStateError('Owned-local slow-Judge adapter already attempted this runtime')
         self._credentials: dict[str, str] = {}
         self._ids: dict[str, str] = {}
+        self._already_friends = False
         self._secrets = tuple()
         self._attempted: set[str] = set()
         self._digest = ''
@@ -140,7 +141,7 @@ class OwnedLocalCaseAdapter:
     def _wire(self, *, method: str, path: str, body: dict | None,
               authorization: str = '', exact_status: int,
               accepted_statuses: tuple[int, ...] | None = None,
-              provider_id: str = '') -> tuple[int, dict]:
+              provider_id: str = '', bot_runtime: bool = False) -> tuple[int, dict]:
         _require(path.startswith('/') and len(path) <= 2048
                  and not any(ord(char) < 32 for char in path),
                  'Owned-local slow-Judge path is invalid')
@@ -153,6 +154,9 @@ class OwnedLocalCaseAdapter:
                  'Owned-local slow-Judge request exceeds its byte budget')
         headers = {'Accept': 'application/json', 'Content-Type': 'application/json',
                    'X-Request-ID': 'e2e-slow-judge-' + self.run_id + '-' + str(len(self.state['steps']))}
+        if bot_runtime:
+            _require(not authorization and not provider_id)
+            headers['X-BCS-Bot-Token'] = self._credentials['bot_runtime']
         if authorization:
             headers['Authorization'] = authorization
         if provider_id:
@@ -316,7 +320,7 @@ class OwnedLocalCaseAdapter:
         try:
             path = '/bots/' + quote(self._ids['provider_bot_uuid'], safe='') + '/visibility'
             status, value = self._wire(method='PUT', path=path,
-                                       body={'visibility': 'public'}, exact_status=200)
+                                       body={'visibility': 'public'}, bot_runtime=True, exact_status=200)
             self._acknowledge(row, status)
             _require(isinstance(value, dict) and value.get('success') is True
                      and isinstance(value.get('data'), dict)
@@ -344,9 +348,21 @@ class OwnedLocalCaseAdapter:
         row = self._begin('request_provider_bot_friendship')
         try:
             body = {'from_bot': self.ceo_bot_id, 'to_bot': self._ids['provider_bot_uuid']}
-            status, _ = self._wire(method='POST', path='/friends/request', body=body,
-                                   exact_status=200, accepted_statuses=(200, 201))
+            status, value = self._wire(method='POST', path='/friends/request', body=body,
+                                       exact_status=200, accepted_statuses=(200, 201))
             self._acknowledge(row, status)
+            _require(value.get('success') is True)
+            data = value.get('data')
+            if data is None:
+                _require(status == 200 and value.get('message') == 'Already friends')
+                self._already_friends = True
+            else:
+                _require(isinstance(data, dict) and data.get('from_bot') == self.ceo_bot_id
+                         and data.get('to_bot') == self._ids['provider_bot_uuid']
+                         and data.get('status') == 'pending')
+                request_id = identifier(data.get('id'), 'owned friend request ID')
+                _require(request_id not in ('.', '..'))
+                self._ids['friend_request_id'] = request_id
             evidence = {
                 'transport': 'owned-local-http', 'method': 'POST', 'path': '/friends/request',
                 'http_status': status, 'from_bot': self.ceo_bot_id,
@@ -358,6 +374,31 @@ class OwnedLocalCaseAdapter:
             if isinstance(error, (KeyboardInterrupt, SystemExit)):
                 raise
             raise RunStateError('Owned-local CEO-to-Provider trust request failed') from None
+
+    def accept_provider_bot_friendship(self) -> AdapterCall:
+        row = self._begin('accept_provider_bot_friendship')
+        try:
+            request_id = self._ids.get('friend_request_id')
+            if request_id is None:
+                # Only an explicit Already friends acknowledgement permits replay.
+                # The following friends-read obligation still proves membership.
+                _require(self._already_friends)
+                return self._pass(row, {'disposition': 'already-friends', 'request_sent': False})
+            path = '/friends/requests/' + quote(request_id, safe='') + '/accept'
+            status, value = self._wire(method='POST', path=path, body={},
+                                       bot_runtime=True, exact_status=200)
+            self._acknowledge(row, status)
+            _require(value.get('success') is True)
+            return self._pass(row, {
+                'transport': 'owned-local-http', 'method': 'POST', 'http_status': status,
+                'path': '/friends/requests/{friend_request_id}/accept',
+                'authentication': 'provider-runtime', 'request_sent': True,
+            })
+        except BaseException as error:
+            self._blocked(row, error)
+            if isinstance(error, (KeyboardInterrupt, SystemExit)):
+                raise
+            raise RunStateError('Owned-local Provider Bot acceptance was not confirmed') from None
 
     def provider_bot_friendship_list(self) -> AdapterCall:
         row = self._begin('provider_bot_friendship_list')

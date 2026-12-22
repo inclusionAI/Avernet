@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from bcs_e2e.friend_cli_profile import ConfigError, validate_friend_cli_profile
+from bcs_e2e.friend_cli_profile import ConfigError, ROLE_AUTH, validate_friend_cli_profile
 from bcs_e2e.local_friend_cli_accept_contract import (
     CASE_ID,
     execute_friend_cli_accept_case,
@@ -154,6 +154,16 @@ class FriendCliAcceptTests(unittest.TestCase):
         self.assertEqual(row["environments"], ["singlebox-product-cli", "preprod-product-cli"])
         self.assertEqual(row["remote_validation"], "NOT_RUN")
         self.assertFalse(row["grants_release_credit"])
+
+    def test_role_auth_rejects_cookie_only_evidence_before_writing(self):
+        profile = base_profile(gateway=True)
+        profile["auth"].update(kind=ROLE_AUTH, driver_token_env="BCS_E2E_DRIVER_BOT_TOKEN",
+                               member_token_env="BCS_E2E_MEMBER_BOT_TOKEN")
+        runner = ScriptedRunner(outputs=standard_outputs())
+        adapter = RemoteFriendCliAcceptAdapter(profile, runner)
+        with self.assertRaisesRegex(RunStateError, "role credential evidence"):
+            adapter.read_initial_member_requests()
+        self.assertEqual(runner.calls, [("friend.requests.before", None)])
 
     def test_local_and_gateway_use_one_product_cli_sequence(self):
         for gateway in (False, True):

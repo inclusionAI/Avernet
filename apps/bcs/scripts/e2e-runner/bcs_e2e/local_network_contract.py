@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 
 from .run_state import RunStateError, read
 
@@ -194,12 +194,13 @@ def execute_network_bots_query_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_BOTS_QUERY_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -334,12 +335,13 @@ def execute_network_bots_mine_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_BOTS_MINE_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -483,12 +485,13 @@ def execute_network_actor_list_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_ACTOR_LIST_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -635,12 +638,13 @@ def execute_network_actor_search_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_ACTOR_SEARCH_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -784,12 +788,13 @@ def execute_network_bots_paged_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_BOTS_PAGED_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -975,12 +980,13 @@ def execute_network_platform_asset_case(adapter: object) -> CaseExecution:
         step = StepOutcome(requirement_id=plan.requirement.requirement_id,
                            method=plan.requirement.adapter_method,
                            status='NOT_RUN', data=None, evidence={},
-                           error_type=error_type)
+                           error_type=error_type, error_detail=failure_category(error))
     execution = CaseExecution(
         case_id=NETWORK_PLATFORM_ASSET_CASE_ID, parent_id=PARENT,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=step.error_detail,
+        ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution

@@ -6,6 +6,8 @@ from contextlib import redirect_stdout
 import hashlib
 import io
 import json
+import os
+import subprocess
 from pathlib import Path
 import sys
 import tempfile
@@ -23,7 +25,8 @@ from bcs_e2e.friend_cli_case_run import dual_friend_cli_case_run
 from bcs_e2e.migration_inventory import migration_plan
 from bcs_e2e.profile import ConfigError
 from bcs_e2e.run_state import read
-from test_remote_friend_cli_accept_adapter import base_profile
+from test_remote_friend_cli_accept_adapter import base_profile, standard_outputs
+from test_friend_cli_runner import profile_value, COOKIE, DRIVER_TOKEN, MEMBER_TOKEN
 
 RUN_ID = "friend-cli-run-1"
 CASE_ID = "DUAL-FRIEND-CLI-ACCEPT-01"
@@ -130,6 +133,29 @@ class FriendCliCaseRunTests(unittest.TestCase):
         self.assertEqual(report["environment"]["entrypoint_kind"], "gateway")
         raw = json.dumps(report, sort_keys=True)
         self.assertNotIn("cookie-secret", raw)
+
+    def test_role_credential_artifacts_and_five_command_sequence(self):
+        profile = profile_value(gateway=True, roles=True)
+        source = self.root / 'profile.json'
+        source.write_text(json.dumps(profile))
+        state = self.root / 'state'
+        env = {'BCS_E2E_DRIVER_BOT_TOKEN': DRIVER_TOKEN, 'BCS_E2E_MEMBER_BOT_TOKEN': MEMBER_TOKEN,
+               'BCS_E2E_HUMAN_COOKIE': COOKIE}
+        outputs = iter(standard_outputs().values())
+        def answer(cmd, **kwargs):
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(next(outputs)).encode(), b'')
+        with patch.dict(os.environ, env), patch('bcs_e2e.friend_cli_runner.capture', side_effect=answer) as cli:
+            report = dual_friend_cli_case_run(
+                profile_path=source, cli_binary=self.cli_binary, cli_binary_sha256=self.cli_sha256,
+                state_dir=state, run_id=RUN_ID, allow_write=True, confirm_run_id=RUN_ID)
+        self.assertEqual(report['status'], 'PASS')
+        self.assertEqual(report['credential_kind'], 'human_cookie_with_owned_role_bot_token')
+        self.assertEqual([c.kwargs['environment']['BCN_BOT_TOKEN'] for c in cli.call_args_list],
+                         [MEMBER_TOKEN, DRIVER_TOKEN, MEMBER_TOKEN, MEMBER_TOKEN, DRIVER_TOKEN])
+        for path in state.iterdir():
+            self.assertTrue(path.is_file())
+            for secret in env.values():
+                self.assertNotIn(secret, path.read_text())
 
     def test_permissions_and_fresh_state_are_enforced(self):
         state_dir = self.root / "state"

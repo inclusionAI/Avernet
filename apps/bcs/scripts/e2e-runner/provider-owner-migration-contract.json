@@ -8,15 +8,15 @@
     "preprod": "REMOTE_UNSUPPORTED"
   },
   "sources": {
-    "provider_scope_story.py": "389176bcfb5e8d217074f4e28f5a3e2a1693b83017bc61f385789d089bf99518",
+    "provider_scope_story.py": "9de72618dbc01974a7d3761bd918ea820c2b3d737903bae6da45dc76fc65c4b8",
     "provider_scope_story.sh": "40f97dc908dac01299399cefc3401dae6af03cd305065a144c6e7a166a584c7f"
   },
-  "source_revision": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
+  "source_revision": "c8db1e69753e0e657a1b184afabab2c8fd828cb7",
   "source_file_revisions": {
-    "provider_scope_story.py": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac",
-    "provider_scope_story.sh": "8630ec157b6458e9b4e1fdbf8cf2ebb7ef7afbac"
+    "provider_scope_story.py": "c8db1e69753e0e657a1b184afabab2c8fd828cb7",
+    "provider_scope_story.sh": "f181ba448a8bd5844c9517d8543ff3b6bb9d66bb"
   },
-  "story_checks": 45,
+  "story_checks": 48,
   "story_markers": [
     "Provider scope story: {checks} live API assertions passed"
   ],
@@ -59,10 +59,10 @@
     },
     {
       "id": "PROVIDER-OWNER.provider-bot-mint",
-      "expectation": "Four provider Bots are minted through the provider admin token: one restricted-scope Bot owned by the owner, one Bot under a second standard-scope Provider owned by the owner, one restricted-scope Bot owned by the foreign Human (foreign scope), and later one owner-owned third Bot; each mint returns its bot_uuid.",
+      "expectation": "Four provider Bots are minted through the provider admin token: one restricted-scope Bot owned by the owner, one Bot under a second standard-scope Provider owned by the owner, one restricted-scope Bot owned by the foreign Human (foreign scope), and later one owner-owned third Bot; each mint returns its bot_uuid. Before minting the foreign Bot, the first Provider admin reads GET /providers/{pid}/bot-detail separately by bot_uuid and provider_bot_ref. Both results must match (bot_uuid, provider_bot_ref, created_by) == (local, local_ref, self.owner); selecting the other Provider’s cloud Bot by UUID must return 404.",
       "story_lines": [
         109,
-        115
+        124
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -72,8 +72,8 @@
       "id": "PROVIDER-OWNER.public-visibility-writes",
       "expectation": "The owner sets public visibility on its own two Bots and the foreign Human sets public visibility on its own foreign-scope Bot; each PUT /bots/{bot_uuid}/visibility succeeds for the minting owner only.",
       "story_lines": [
-        116,
-        118
+        125,
+        127
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -83,8 +83,8 @@
       "id": "PROVIDER-OWNER.public-group-create",
       "expectation": "The standard-scope (cloud) Bot drives a public Group whose participants are the owner restricted-scope Bot and the owner Human (human_<owner>); group creation succeeds and returns the group id used by every later boundary exercise.",
       "story_lines": [
-        119,
-        119
+        128,
+        128
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -94,8 +94,8 @@
       "id": "PROVIDER-OWNER.restricted-scope-downgrade-denied",
       "expectation": "While the restricted policy protects the group membership, PATCHing the restricted Provider to collaboration_scope same_owner together with a rename is rejected 409 and leaves the Provider metadata unchanged: name stays the original and collaboration_scope stays standard.",
       "story_lines": [
-        120,
-        122
+        129,
+        131
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -105,8 +105,8 @@
       "id": "PROVIDER-OWNER.group-private-transition",
       "expectation": "PATCHing the Group to visibility private succeeds; the private transition itself is not the policy barrier for restricted Provider Bots.",
       "story_lines": [
-        123,
-        123
+        132,
+        132
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -116,8 +116,8 @@
       "id": "PROVIDER-OWNER.same-owner-promotion",
       "expectation": "The provider admin token promotes the restricted Provider to collaboration_scope same_owner, and the promoted scope is observable through the authenticated provider metadata read-back.",
       "story_lines": [
-        124,
-        125
+        133,
+        134
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -127,8 +127,8 @@
       "id": "PROVIDER-OWNER.legacy-standard-downgrade-denied",
       "expectation": "Once any restricted-scope Bot is attached to the Group, downgrading the restricted Provider back to collaboration_scope standard is rejected 403: the restricted policy is a one-way gate for attached Bots.",
       "story_lines": [
-        126,
-        126
+        135,
+        135
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -138,8 +138,8 @@
       "id": "PROVIDER-OWNER.restricted-bot-attach",
       "expectation": "Under the current restricted policy the owner mints a third restricted Bot, sets it public and adds it as a member of the private Group; the restricted attachment path itself succeeds.",
       "story_lines": [
-        127,
-        130
+        136,
+        139
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -149,8 +149,8 @@
       "id": "PROVIDER-OWNER.foreign-member-add-denied",
       "expectation": "Adding the foreign-scope restricted Bot to the private Group is rejected 403: same_owner collaboration forbids cross-owner membership.",
       "story_lines": [
-        131,
-        131
+        140,
+        140
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -160,8 +160,8 @@
       "id": "PROVIDER-OWNER.restricted-driver-foreign-member-denied",
       "expectation": "Creating a new Group driven by the owner restricted-scope Bot with the foreign-scope Bot as participant is rejected 403.",
       "story_lines": [
-        132,
-        132
+        141,
+        141
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -171,8 +171,8 @@
       "id": "PROVIDER-OWNER.foreign-driver-group-denied",
       "expectation": "Creating a new Group driven by the foreign-scope restricted Bot with the owner Bot as participant is rejected 403.",
       "story_lines": [
-        133,
-        133
+        142,
+        142
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -182,8 +182,8 @@
       "id": "PROVIDER-OWNER.cross-provider-member-denied",
       "expectation": "Creating a public Group driven by the owner restricted-scope Bot with the standard-scope cloud Bot as participant is rejected 403: restricted Bots may not collaborate into public cross-scope Groups.",
       "story_lines": [
-        134,
-        134
+        143,
+        143
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -193,8 +193,8 @@
       "id": "PROVIDER-OWNER.restricted-group-visibility-upgrade-denied",
       "expectation": "PATCHing the private Group back to public visibility is rejected 403 while restricted Provider Bots remain members.",
       "story_lines": [
-        135,
-        135
+        144,
+        144
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -204,8 +204,8 @@
       "id": "PROVIDER-OWNER.private-bot-collaboration-without-friendship",
       "expectation": "The exact private-Bot collaboration requirement needs no friendship: setting the cloud Bot private, creating a Group driven by the owner Bot with the private cloud Bot as participant succeeds, and the cloud Bot is restored to public afterwards.",
       "story_lines": [
-        136,
-        139
+        145,
+        148
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -215,8 +215,8 @@
       "id": "PROVIDER-OWNER.invite-foreign-join-denied",
       "expectation": "The invite-link surface mints an invite_token for the owner; the foreign Human joining through that link is rejected 403 while the owner Human joining through the same link succeeds.",
       "story_lines": [
-        140,
-        142
+        149,
+        151
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -226,8 +226,8 @@
       "id": "PROVIDER-OWNER.session-owner-boundary",
       "expectation": "Creating a chat Session on the Group returns 201 with a session_id for the owner, while the foreign Human creating a Session on the same Group is rejected 403.",
       "story_lines": [
-        143,
-        144
+        152,
+        153
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -237,8 +237,8 @@
       "id": "PROVIDER-OWNER.session-messages-owner-boundary",
       "expectation": "Reading Session messages succeeds for the owner Human and is rejected 400 for the foreign Human: session-scoped reads carry the owner boundary.",
       "story_lines": [
-        145,
-        147
+        154,
+        156
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -248,8 +248,8 @@
       "id": "PROVIDER-OWNER.session-foreign-chat-denied",
       "expectation": "Posting a chat message to the owner Session as the foreign Human is rejected 403 before any delivery occurs.",
       "story_lines": [
-        148,
-        148
+        157,
+        157
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -259,8 +259,8 @@
       "id": "PROVIDER-OWNER.workbench-ws-owner-boundary",
       "expectation": "The Workbench WebSocket answers the 101 Switching Protocols upgrade and the exact connect request projection respects the owner boundary: the owner Human connect converges ok=true and the foreign Human connect converges ok=false.",
       "story_lines": [
-        149,
-        150
+        158,
+        159
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -270,8 +270,8 @@
       "id": "PROVIDER-OWNER.legacy-restore-on-restricted-bot-removal",
       "expectation": "Removing all restricted Bots from the Group membership restores legacy behavior without a permanent group policy: the visibility patch to public succeeds, the foreign Human joins through the earlier invite link, reads the Session messages and converges its Workbench connect to ok=true.",
       "story_lines": [
-        151,
-        157
+        160,
+        166
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -281,8 +281,8 @@
       "id": "PROVIDER-OWNER.restricted-member-readd-denied",
       "expectation": "Re-adding the owner restricted-scope Bot to the restored legacy Group is still rejected 403, and the story prints the frozen live-API assertion count marker.",
       "story_lines": [
-        158,
-        159
+        167,
+        168
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -292,8 +292,8 @@
       "id": "PROVIDER-OWNER.cleanup-disposition",
       "expectation": "Teardown deletes both Groups through the bot_id query of their respective drivers and deletes every minted provider Bot through the provider admin token; any cleanup failure fails the whole story instead of leaking provider state.",
       "story_lines": [
-        161,
-        166
+        170,
+        175
       ],
       "markers": [
         "owned-local-provider-owner-compliance"
@@ -307,7 +307,7 @@
   "evidence_granularity": "OWNED_CHILD_RECEIPT",
   "documented_gaps": {
     "PREPROD_PROVIDER_ADMIN_FACE_ABSENT": "The preprod faces expose group.* and session.* routes only (profiles/preprod.example.json route_bindings and the live preprod profile); the Provider registration/admin surface (/providers, /providers/{provider_id}/bots) is a BCS-internal face authenticated by the provider_admin_token bearer and admitted through loopback X-Mock-User-Id headers, neither of which exists on the preprod gateway, and no provider_admin_token credential channel is declared in any preprod profile auth.header_env. Remote preprod execution of this slice is unsupported by design, not by missing effort.",
-    "OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT": "Live owned-runtime replay on the current dev binary (first attempted 2026-10-30 against apps/bcs/target/debug/bcs, binary sha256 dcbc39f07cedb62c8764987caa9fb05983dd7b3b1e6185022281cf0daa73d8d3) blocks at story request 8: PUT /bots/{bot_uuid}/visibility answered 403 \"owner or manager role required for bot bot_...\" and GET /bots/{bot_uuid} answered 403 \"Not authorized to access bot\". Provider Bot registration records created_by but never seeds bcs-edge-permission owner/manager edges, and POST /me/ensure-human backfills only list_legacy_bots_for_owner (legacy registration path), so the minting Human never gains an authority role over provider-registered Bots. The upstream story was frozen at f181ba44 (2026-10-22, provider-scoped owner collaboration #2654) and predates the bot-authority model c6f001209 (2026-10-27, #2625) that made these surfaces require authority edges. The frozen map stays unmodified; the drift is recorded here and the slice stays LOCAL_EXECUTOR_ONLY BLOCKED until a reviewed product decision re-scopes either the seeding contract or the story.",
+    "OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT": "Historical owned-runtime replay on the then-current dev binary (first attempted 2026-10-30 against apps/bcs/target/debug/bcs, binary sha256 dcbc39f07cedb62c8764987caa9fb05983dd7b3b1e6185022281cf0daa73d8d3) blocked at original story request 8: PUT /bots/{bot_uuid}/visibility answered 403 \"owner or manager role required for bot bot_...\" and GET /bots/{bot_uuid} answered 403 \"Not authorized to access bot\". Provider Bot registration records created_by but never seeds bcs-edge-permission owner/manager edges, and POST /me/ensure-human backfills only list_legacy_bots_for_owner (legacy registration path), so the minting Human never gains an authority role over provider-registered Bots. The upstream story was frozen at f181ba44 (2026-10-22, provider-scoped owner collaboration #2654) and predates the bot-authority model c6f001209 (2026-10-27, #2625) that made these surfaces require authority edges. The revised story adds three bot-detail requests before the first visibility PUT (now request 11); no replay of this revision is claimed. The slice stays LOCAL_EXECUTOR_ONLY BLOCKED until a reviewed product decision re-scopes either the seeding contract or the story.",
     "WORKBENCH_WS_MOCK_ADMISSION": "The Workbench WebSocket 101 upgrade and the owner/foreign connect projection boundary depend on loopback X-Mock-User-Id admission available only on the owned-local runtime; no preprod Workbench WebSocket evidence is claimed by this slice."
   },
   "adaptability": {

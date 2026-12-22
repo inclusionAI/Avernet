@@ -109,7 +109,13 @@ def prepare_local_bcs_inputs(root: Path, *, run_id: str, port: int,
         'BCS_E2E_INVITE_SECRET': secrets.token_hex(32),
         'BCS_E2E_SHARE_SECRET': secrets.token_hex(32),
     }
+    # Both surfaces verify the same per-run principal, without inheriting host keys.
+    environment['BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY'] = environment[
+        'AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE']
     config = {
+        'api': {'auth': {'chain': ['gateway'], 'gateway': {
+            'issuers': ['gateway', 'backend'], 'audience': 'bcs', 'key_id': 'bare',
+            'signing_key_secret': 'bcs-api-principal-signing-key'}}},
         'bind': '127.0.0.1', 'port': port, 'bots_base_dir': str(root / 'bots'),
         'bcs_endpoint': origin, 'botchat_url': origin,
         'store_messages': store_messages, 'dingtalk_accounts': [], 'api_keys': [],
@@ -172,6 +178,13 @@ def prepare_local_bcs_inputs(root: Path, *, run_id: str, port: int,
         config['manifest']['bundles'] = [panel_asset.install(root, run_id=run_id)]
     if template_asset is not None:
         template_asset.install(root, run_id=run_id)
+    # The server loads this mandatory sibling even for a standalone JSON config.
+    catalog = Path(__file__).resolve().parents[3] / 'configs' / 'catalog-labels.toml'
+    if catalog.is_symlink() or not catalog.is_file():
+        raise RuntimeContractError('owned BCS catalog labels source is missing or unsafe')
+    fd = os.open(root / catalog.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, 'wb') as stream:
+        stream.write(catalog.read_bytes())
     path = root / 'bcs-config.json'
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:

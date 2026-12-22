@@ -141,7 +141,13 @@ class OwnedEdgeFriendFixtureAdmission:
             raise RunStateError('Edge friend-mutation Case ensure requires a completed base fixture admission')
         existing = [dict(row) for row in self.state.get('case_fixture_ensures', [])
                     if row.get('case_id') == case_id]
-        if existing:
+        # The department case alone has a second slot: its isolated Bot caller.
+        if existing and not (
+                case_id == 'LOCAL-EDGE-DEPT-SCOPE-FRIEND-EXT-01' and len(existing) == 1
+                and existing[0].get('bot_uuid') == 'e2e-friend-ext-bot'
+                and existing[0].get('status') == 'PASS'
+                and bot_id == 'e2e-friend-ext-sender' and staff_no == '153998'
+                and visibility == 'protected' and user_visibility is None):
             raise RunStateError('Edge friend-mutation Case ensure cannot be retried')
         if 'case_fixture_ensures' not in self.state:
             self.state['case_fixture_ensures'] = []

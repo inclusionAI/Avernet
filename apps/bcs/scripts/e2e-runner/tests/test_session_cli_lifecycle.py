@@ -140,7 +140,7 @@ def profile_value(*, preprod=False, mutate=None):
 
 def group_output():
     return (f"Group created:\n  ID: {GROUP}\n  Driver: {DRIVER}\n"
-             f"  Participants: {DRIVER},{MEMBER}\n"
+             f"  Participants: {DRIVER}\n"
              f"  Session: {GROUP}:00000001\n").encode()
 
 
@@ -255,6 +255,7 @@ class SessionCliLifecycleTests(unittest.TestCase):
                 result, adapter, commands, contexts = self.run_case(preprod=preprod)
                 self.assertEqual(result.status, "PASS")
                 self.assertEqual(adapter.group_id, GROUP)
+                self.assertEqual(commands[0][commands[0].index("--participants") + 1], DRIVER)
                 self.assertEqual(commands[1][-2:], ["--title", "lifecycle-sess"])
                 snapshot = result.snapshot()
                 self.assertEqual(snapshot["steps"][0]["evidence"]["requests"][1]["case_class"],

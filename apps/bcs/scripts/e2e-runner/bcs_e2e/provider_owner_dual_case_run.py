@@ -1,7 +1,7 @@
 """Dual owned-local/preprod execution surface for Provider owner isolation.
 
 Migrates the frozen ``story_provider_owner_isolation`` slice (24 obligations,
-45 live HTTP+WS checks, upstream shell parsed to one minimal story) from the
+48 live HTTP+WS checks, upstream shell parsed to one minimal story) from the
 owned-local-only backlog surface to a dual-environment case run. The owned-local
 leg delegates unchanged to the frozen backlog executor
 :func:`bcs_e2e.local_provider_owner_run.local_provider_owner_run`. The preprod
@@ -251,8 +251,8 @@ def provider_owner_dual_adaptability() -> dict:
         'blocker': (
             'The preprod public-v1 gateway exposes no Provider registration/admin face and '
             'no provider_admin_token credential channel (PREPROD_PROVIDER_ADMIN_FACE_ABSENT); '
-            'the owned-local live replay blocks at story request 8 because provider-registered '
-            'Bots receive no bcs-edge-permission owner edges '
+            'the historical owned-local replay blocked at the first visibility PUT (originally '
+            'request 8, now 11 after three bot-detail GETs) due to missing Bot owner edges '
             '(OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT). Dual execution is a migration '
             'receipt, not release credit.'),
     }
@@ -537,7 +537,8 @@ def _local_execution(result: dict) -> CaseExecution:
     marker_ok = result.get('child_receipt', {}).get('markers', {}).get(MARKER_KEYS[0]) is True
     canonical = result.get('canonical_summary', {}).get('status')
     passed = (result.get('status') == LOCAL_STATUS and marker_ok
-              and observed == STORY_CHECKS and canonical == 'LOCAL_SUITE_PASS')
+              and type(observed) is int and observed == STORY_CHECKS
+              and canonical == 'LOCAL_SUITE_PASS')
     # The case-level receipt fences any child failure under the family BLOCKED
     # class; the raw child error_type stays visible on local_owned_run instead
     # of leaking an executor-internal class into the dual case snapshot.

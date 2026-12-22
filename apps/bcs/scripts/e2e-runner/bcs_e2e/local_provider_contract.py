@@ -27,14 +27,14 @@ def provider_source_binding():
         if (set(value) != {'schema_version', 'source_revision', 'parent', 'sources', 'requirements'}
                 or value['schema_version'] != 1 or value['parent'] != PARENT
                 or not re.fullmatch('[0-9a-f]{40}', value['source_revision'])
-                or set(value['sources']) != {'stories.sh'}
+                or set(value['sources']) != {'stories_provider_collaboration.sh'}
                 or [r['id'] for r in value['requirements']] != list(REQUIREMENTS)):
             raise ValueError
-        path = ROOT.parent/'e2e-test/stories.sh'
+        path = ROOT.parent/'e2e-test/stories_provider_collaboration.sh'
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 1_048_576:
             raise ValueError
         raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != value['sources']['stories.sh']:
+        if hashlib.sha256(raw).hexdigest() != value['sources']['stories_provider_collaboration.sh']:
             raise ValueError
         text = raw.decode('utf-8')
         def body(function):
@@ -54,7 +54,7 @@ def provider_source_binding():
             raise ValueError
         for item in value['requirements']:
             if (set(item) != {'id', 'function', 'source', 'method', 'path', 'expectation'}
-                    or item['source'] != 'stories.sh' or not isinstance(item['expectation'], str)
+                    or item['source'] != 'stories_provider_collaboration.sh' or not isinstance(item['expectation'], str)
                     or not 1 <= len(item['expectation']) <= 2048):
                 raise ValueError
         return value

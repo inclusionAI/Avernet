@@ -1,9 +1,13 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
+  "legacy_source": {
+    "revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+    "sha256": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983"
+  },
   "parent": "test_ep_friend_connections_friend_requests_list",
   "sources": {
-    "edge_permission.sh": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983"
+    "edge_permission.sh": "de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b"
   },
   "requirements": [
     {

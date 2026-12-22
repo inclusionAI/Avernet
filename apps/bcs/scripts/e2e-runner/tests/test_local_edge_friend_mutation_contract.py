@@ -7,6 +7,7 @@ for TC friend-auth-sync and four for object/string/garbage department scope.
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bcs_e2e.edge_friend_mutation_case import (
@@ -133,6 +134,19 @@ class EdgeFriendMutationContractTests(unittest.TestCase):
                 [row['id'] for row in binding['requirements']],
                 list(plan.requirement_ids))
 
+    def test_retired_split_and_live_parent_provenance_are_distinct(self):
+        rows = [edge_friend_mutation_source_binding(key) for key in CASE_IDS]
+        self.assertEqual([i for i, row in enumerate(rows) if 'legacy_source' in row], [0, 1, 3, 4, 6])
+        self.assertEqual(set(rows[7]['sources']), {'edge_permission.sh', 'tc_friend_auth_sync.sh'})
+        self.assertNotEqual(rows[0]['legacy_source']['sha256'], rows[0]['sources']['edge_permission.sh'])
+        with patch('bcs_e2e.edge_friend_mutation_case._friend_source', side_effect=ValueError):
+            with self.assertRaisesRegex(RunStateError, 'frozen input'):
+                edge_friend_mutation_source_binding(CASE_IDS[0])
+            edge_friend_mutation_source_binding(CASE_IDS[2])
+        with patch.object(Path, 'read_bytes', return_value=b'unreviewed'):
+            with self.assertRaisesRegex(RunStateError, 'unreviewed live script'):
+                edge_friend_mutation_source_binding(CASE_IDS[0])
+
     def test_function_body_extraction_rejects_missing_or_unterminated_drift(self):
         with self.assertRaises(RunStateError):
             _function_body('unrelated() {\n  echo ok\n}\n', 'test_x')
@@ -206,13 +220,16 @@ class EdgeFriendMutationContractTests(unittest.TestCase):
                         {'error': 'out_of_scope'})
             def _forwarded_request(self, **_values):
                 return 403, {'error': 'out_of_scope'}
-            def _token(self, _role):
-                return 'owned-bot-token'
+            case_id = 'LOCAL-EDGE-DEPT-SCOPE-FRIEND-EXT-01'
+            def ensure_case_bot(self, **values):
+                self.sender = values['bot_id']
+                return {'created': True}
             def _finish(self, _row, evidence, data):
                 return {'evidence': evidence, 'data': data}
             def _blocked(self, _row, _error):
                 pass
         adapter = RefusingAdapter()
+        adapter.fixture_admission = adapter
         human = OwnedEdgeFriendMutationExtrasMixin.run_dept_scope_human_user_scope(
             adapter)
         self.assertEqual(human['evidence']['human_user_scope_status'], 403)
@@ -220,6 +237,7 @@ class EdgeFriendMutationContractTests(unittest.TestCase):
         self.assertIsNone(human['evidence']['human_user_scope_request_id'])
         bot = OwnedEdgeFriendMutationExtrasMixin.run_dept_scope_bot_agent_scope(
             adapter)
+        self.assertEqual(adapter.sender, 'e2e-friend-ext-sender')
         self.assertEqual(bot['evidence']['bot_agent_scope_status'], 403)
         self.assertEqual(bot['evidence']['bot_agent_scope_outcome'], 'out_of_scope')
         self.assertIsNone(bot['evidence']['bot_agent_scope_request_id'])

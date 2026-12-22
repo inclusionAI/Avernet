@@ -8,17 +8,12 @@ no path is treated as a universal community-edition route.  The remote
 adapter is a deliberate placeholder: preprod is ``NOT_RUN`` and never inherits
 a local model PASS.
 
-This one focused module carries both independent TestCase slices so the
-runner's frozen focused-module inventory is not inflated.  The two root JSON
-contracts remain separate and each keeps its own requirement, obligations,
-failure semantics and expected values.
 """
 from __future__ import annotations
 
 import base64
 from collections.abc import Mapping
 from dataclasses import dataclass
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -26,13 +21,12 @@ import secrets
 from typing import Any
 from urllib.parse import quote
 
+from .edge_friend_mutation_case import _live_source, edge_friend_mutation_source_binding
 from .run_state import RunStateError, read
 
 ROOT = Path(__file__).resolve().parents[1]
-E2E_TEST_DIR = ROOT.parent / 'e2e-test'
 REPO_ROOT = ROOT.parents[3]
 SOURCE_FILE = 'edge_permission.sh'
-SOURCE_PATH = E2E_TEST_DIR / SOURCE_FILE
 SUITE = 'owned-local-edge-friend-mutations-v1'
 PROFILE_NAMES = ('owned-local', 'remote-public')
 STATE_DIR_PREFIX = 'edge-backlog-'
@@ -260,21 +254,20 @@ def _validate_contract(
                 or payload['evidence_granularity'] != 'OWNED_LOCAL_RECEIPT'
                 or not re.fullmatch('[0-9a-f]{40}', str(payload['source_git_revision']))
                 or not re.fullmatch('[0-9a-f]{64}', str(payload['source_revision']))
-                or payload['sources'] != {SOURCE_FILE: payload['source_revision']}
                 or payload['source_anchors'] != list(expected_anchors)
                 or [row.get('id') for row in payload['requirements']] != [requirement_id]
                 or [row.get('method') for row in payload['requirements']] != [requirement_method]
                 or [row.get('path') for row in payload['requirements']] != [requirement_path]):
             raise ValueError
-        if (SOURCE_PATH.is_symlink() or not SOURCE_PATH.is_file()
-                or SOURCE_PATH.stat().st_size > 1_048_576):
-            raise ValueError
-        digest = hashlib.sha256(SOURCE_PATH.read_bytes()).hexdigest()
-        if digest != payload['source_revision']:
-            raise EdgeBacklogFailure(
-                'SOURCE_DIGEST_DRIFT', 'edge_permission.sh differs from its frozen digest',
-                expected=payload['source_revision'], observed=digest)
-        body = _function_body(SOURCE_PATH.read_text(encoding='utf-8'), function_name)
+        binding = edge_friend_mutation_source_binding(case_id)
+        if (payload['sources'] != binding['sources']
+                or payload['source_revision'] != binding['source_revision']):
+            raise EdgeBacklogFailure('SOURCE_DIGEST_DRIFT', 'live Edge sources changed',
+                                     expected=payload['sources'], observed=binding['sources'])
+        if case_id == TC_CASE_ID:
+            body = _function_body(_live_source('tc_friend_auth_sync.sh'), function_name)
+        else:
+            body = _function_body(_live_source(SOURCE_FILE), '_ep_dept_case')
         for anchor in expected_anchors:
             if anchor not in body:
                 raise EdgeBacklogFailure(
@@ -325,7 +318,8 @@ def _validate_contract(
             raise EdgeBacklogFailure(
                 'FAILURE_SEMANTICS_INCOMPLETE', 'obligation failure codes are undefined',
                 expected=sorted(referenced - set(defined)))
-        if not isinstance(payload['expected_values'], dict):
+        if payload['expected_values'] != (TC_EXPECTED_VALUES if case_id == TC_CASE_ID
+                                          else DEPT_EXPECTED_VALUES):
             raise ValueError
         return payload
     except EdgeBacklogFailure:
@@ -387,7 +381,7 @@ def require_status(status: object, binding: RouteBinding, code: str) -> int:
 
 
 def require_equal(observed: object, expected: object, code: str, detail: str) -> None:
-    if observed != expected:
+    if type(observed) is not type(expected) or observed != expected:
         raise EdgeBacklogFailure(code, detail, expected=expected, observed=observed)
 
 
@@ -430,18 +424,22 @@ TC_CONTRACT_FILE = 'tc-friend-auth-sync-migration-contract.json'
 TC_BOT = '2026e2e-tc-bot:85020'
 TC_BOT_API_ID = '2026e2e-tc-bot'
 TC_OWNER_WORK_NO = '85020'
-TC_APPROVER_SUBJECT_ID = '153998'
+TC_APPROVER_SUBJECT_ID = TC_OWNER_WORK_NO
+TC_APPLICANT = '153998'
 
 TC_SOURCE_ANCHORS = (
     'local tc_bot="2026e2e-tc-bot:85020"',
     '/admin/bots/${tc_bot}/ensure',
     'X-Avernet-Principal: $principal',
-    '/collaboration/friend-connections/requests',
-    '/collaboration/friend-connections/requests/${request_id}/accept',
+    '/openapi/v1/collaboration/friend-connections/requests',
+    '/openapi/v1/collaboration/friend-connections/requests/${request_id}/accept',
     'control/friend-auth-sync/requests',
     '("iss", "bcs"),',
     '("aud", "backend"),',
-    'if subject.get("id") != "153998":',
+    'if subject.get("id") != "85020":',
+    'applicant cannot approve TC friend request',
+    'denied applicant approval produces no friend-auth sync',
+    '("human_work_no", "153998"),',
     'expected exactly 1 sync call',
     '("owner_work_no", owner_work_no),',
     '("action", "grant"),',
@@ -470,15 +468,15 @@ TC_OWNED_LOCAL_PROFILE = RouteProfile(
             actor='SERVICE_KEY'),
         'create': RouteBinding(
             operation='create', method='POST',
-            path='/collaboration/friend-connections/requests',
-            success_statuses=(200,), actor='FORWARDED_HUMAN'),
+            path='/openapi/v1/collaboration/friend-connections/requests',
+            success_statuses=(201,), actor='FORWARDED_HUMAN'),
         'accept': RouteBinding(
             operation='accept', method='POST',
-            path='/collaboration/friend-connections/requests/{request_id}/accept',
+            path='/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept',
             success_statuses=(200,), actor='FORWARDED_HUMAN'),
         'revoke': RouteBinding(
             operation='revoke', method='DELETE',
-            path='/collaboration/friend-connections/{actor}',
+            path='/openapi/v1/collaboration/friend-connections',
             success_statuses=(200,), actor='FORWARDED_HUMAN'),
         'sync_control_clear': RouteBinding(
             operation='sync_control_clear', method='POST',
@@ -519,12 +517,12 @@ TC_EXPECTED_VALUES = {
     'tc_bot': TC_BOT,
     'tc_bot_api_id': TC_BOT_API_ID,
     'owner_work_no': TC_OWNER_WORK_NO,
-    'approver_subject_id': TC_APPROVER_SUBJECT_ID,
+    'approver_subject_id': TC_APPROVER_SUBJECT_ID, 'applicant': TC_APPLICANT,
     'sync_action': 'grant',
     'sync_call_count': 1,
     'readdressed_issuer': 'bcs',
     'readdressed_audience': 'backend',
-    'owned_local_statuses': {'ensure': 200, 'create': 200, 'accept': 200},
+    'owned_local_statuses': {'ensure': 200, 'create': 201, 'denied': 403, 'accept': 200},
     'upstream_failure': 're-addressed principal subject/claims differ from the expected approver identity',
 }
 
@@ -537,7 +535,7 @@ def load_tc_contract() -> tuple[dict, dict[str, RouteProfile]]:
         requirement_id=TC_REQUIREMENT_ID,
         function_name=TC_FUNCTION_NAME,
         requirement_method='POST',
-        requirement_path='/collaboration/friend-connections/requests/{request_id}/accept',
+        requirement_path='/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept',
         expected_route_profiles=TC_ROUTE_PROFILES,
         expected_anchors=TC_SOURCE_ANCHORS,
         expected_failure_codes=TC_FAILURE_CODES,
@@ -593,19 +591,17 @@ def assert_tc_create(status: object, response: object, *,
     return request_ids[0]
 
 
-def assert_tc_accept(status: object, response: object, *,
+def assert_tc_accept(status: object, response: object, *, request_id: str,
                      binding: RouteBinding = TC_OWNED_LOCAL_PROFILE.route('accept')) -> None:
     require_status(status, binding, 'ACCEPT_STATUS_MISMATCH')
     envelope = _object(response, 'EDGE_NOT_BUILT',
                        'accept response must be a JSON object')
     data = _object(envelope.get('data'), 'EDGE_NOT_BUILT',
                    'accept response must carry data')
-    edge_ids = data.get('edge_ids')
-    if not isinstance(edge_ids, list) or not edge_ids or not all(
-            isinstance(edge_id, str) and edge_id for edge_id in edge_ids):
-        raise EdgeBacklogFailure(
-            'EDGE_NOT_BUILT', 'accept must return at least one non-empty edge id',
-            observed=edge_ids)
+    edge = data.get('edge_id')
+    if (type(edge) is not int or not 0 < edge < 2**64 or data.get('status') != 'approved'
+            or data.get('request_id') != request_id):
+        raise EdgeBacklogFailure('EDGE_NOT_BUILT', 'accept must return the approved request and edge')
 
 
 def assert_tc_sync_view(view: object) -> dict:
@@ -628,6 +624,8 @@ def assert_tc_sync_view(view: object) -> dict:
                   'sync body must carry the bare TC bot id')
     require_equal(body.get('owner_work_no'), TC_OWNER_WORK_NO, 'SYNC_BODY_MISMATCH',
                   'sync body must carry the TC owner work number')
+    require_equal(body.get('human_work_no'), TC_APPLICANT, 'SYNC_BODY_MISMATCH',
+                  'sync must grant access to the applicant')
     require_equal(body.get('action'), TC_EXPECTED_VALUES['sync_action'],
                   'SYNC_BODY_MISMATCH', 'sync body must be a grant')
     claims = decode_principal_claims(record.get('principal'))
@@ -660,14 +658,16 @@ def assert_tc_owned_local_transcript(transcript: Mapping[str, Any]) -> dict:
     value = _object(transcript, 'TRANSCRIPT_INVALID',
                     'owned-local transcript must be an object')
     required = {'ensure_status', 'create_status', 'create_response',
-                'accept_status', 'accept_response', 'sync_view'}
+                'accept_status', 'accept_response', 'sync_view', 'denied_status', 'denied_sync_count'}
     if set(value) != required:
         raise EdgeBacklogFailure(
             'TRANSCRIPT_INVALID', 'owned-local transcript has unexpected keys',
             expected=sorted(required), observed=sorted(value))
     assert_tc_ensure(value['ensure_status'])
     request_id = assert_tc_create(value['create_status'], value['create_response'])
-    assert_tc_accept(value['accept_status'], value['accept_response'])
+    require_equal(value['denied_status'], 403, 'ACCEPT_STATUS_MISMATCH', 'no self-approval')
+    require_equal(value['denied_sync_count'], 0, 'SYNC_CALL_COUNT_MISMATCH', 'no self-grant')
+    assert_tc_accept(value['accept_status'], value['accept_response'], request_id=request_id)
     sync = assert_tc_sync_view(value['sync_view'])
     return {
         'status': 'LOCAL_MODEL_PASS',
@@ -740,14 +740,14 @@ SCOPED_SHAPE = {
 }
 
 DEPT_SOURCE_ANCHORS = (
-    '/admin/bots/e2e-friend-ext-bot/ensure',
-    'openapi/v1/collaboration/bots/e2e-friend-ext-bot',
+    '_ep_new_bot "$target" 85020 protected',
+    'openapi/v1/collaboration/bots/$target',
     '"friend_check_in_strategy": "DEPT_FREE"',
     '"deptNo": "L3480", "deptName": "蚂蚁集团-信贷事业群"',
     '"F4858"',
     '"view_scope_user_friend_deps"',
     '"view_scope_agent_friend_deps"',
-    'X-Mock-User-Id: 511488',
+    '_ep_principal 511488',
     '"priority": 7',
     'no_check_scope_friend_deps',
     'bot request runs agent-scope parser',
@@ -779,20 +779,20 @@ DEPT_OWNED_LOCAL_PROFILE = RouteProfile(
             success_statuses=(200,), actor='BOT_OWNER'),
         'no_check_create': RouteBinding(
             operation='no_check_create', method='POST',
-            path='/collaboration/friend-connections/requests',
-            success_statuses=(200,), actor='HUMAN_APPLICANT'),
+            path='/openapi/v1/collaboration/friend-connections/requests',
+            success_statuses=(201,), actor='HUMAN_APPLICANT'),
         'scoped_patch': RouteBinding(
             operation='scoped_patch', method='PATCH',
             path='/openapi/v1/collaboration/bots/{bot_id}',
             success_statuses=(200,), actor='BOT_OWNER'),
         'human_scoped_create': RouteBinding(
             operation='human_scoped_create', method='POST',
-            path='/collaboration/friend-connections/requests',
-            success_statuses=(200, 403), actor='HUMAN_APPLICANT'),
+            path='/openapi/v1/collaboration/friend-connections/requests',
+            success_statuses=(201, 403), actor='HUMAN_APPLICANT'),
         'bot_scoped_create': RouteBinding(
             operation='bot_scoped_create', method='POST',
-            path='/collaboration/friend-connections/requests',
-            success_statuses=(200, 403), actor='BOT_CALLER'),
+            path='/openapi/v1/collaboration/friend-connections/requests',
+            success_statuses=(201, 403), actor='BOT_CALLER'),
     },
 )
 
@@ -845,10 +845,10 @@ DEPT_EXPECTED_VALUES = {
     'owned_local_statuses': {
         'ensure': 200,
         'mixed_patch': 200,
-        'no_check_create': 200,
+        'no_check_create': 201,
         'scoped_patch': 200,
-        'human_scoped_create': [200, 403],
-        'bot_scoped_create': [200, 403],
+        'human_scoped_create': [201, 403],
+        'bot_scoped_create': [201, 403],
     },
     'upstream_failure': 'friend_ext object entries are not parsed into the expected scope labels',
 }

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "8a721dfa84a8859e0087f5f3ead1ca1e458a2519",
   "parent": "caller_execution_story",
   "suite": "owned-local-caller-execution-v1",
   "case_id": "LOCAL-CALLER-EXEC-01",
@@ -9,8 +9,8 @@
     "preprod": "REMOTE_UNSUPPORTED"
   },
   "sources": {
-    "caller_execution_story.py": "7d7f565b0b9c6e2d72c1ba4df452027e8af47e0400decb981703d9d10d893945",
-    "caller_e2e_coverage.sh": "6aba9a19086d37a0500a03d38d0574acd0bda7480d12e52e357a68081fae3a64"
+    "caller_execution_story.py": "5a22b238182f6de31ad70e996994ce7b84c73ae04e4fbf77a7bc909b5be813d3",
+    "caller_e2e_coverage.sh": "b0ce890099d93c8e3f46f5dde9d6ef1c0366f5f0c8818e8b89ef3f08f9bdcc02"
   },
   "test_utils_binary": {
     "cargo_package": "bcs",
@@ -31,8 +31,8 @@
       "id": "LOCAL-CALLER-EXEC.provider-bot-binding",
       "expectation": "Human principal, provider, provider Bot, public visibility and caller channel binding are created through original business APIs before any ingress.",
       "story_lines": [
-        124,
-        136
+        112,
+        170
       ],
       "markers": [
         "http-queue-provider"
@@ -42,8 +42,8 @@
       "id": "LOCAL-CALLER-EXEC.binding-mode-guard",
       "expectation": "Group-target caller binding and caller execution_mode on an existing group binding are both rejected; the default-mode group binding is accepted.",
       "story_lines": [
-        137,
-        139
+        172,
+        175
       ],
       "markers": [
         "http-queue-provider"
@@ -53,8 +53,8 @@
       "id": "LOCAL-CALLER-EXEC.ingress-rejection",
       "expectation": "Missing credential, blank credential, empty sender and missing ingress key are rejected with 422/401 and never reach the provider queue.",
       "story_lines": [
-        140,
-        145
+        176,
+        180
       ],
       "markers": [
         "http-queue-provider"
@@ -64,8 +64,8 @@
       "id": "LOCAL-CALLER-EXEC.queue-pause",
       "expectation": "With pause_dispatch enabled, queued caller messages from two distinct humans remain queued and are not dispatched early.",
       "story_lines": [
-        147,
-        151
+        182,
+        186
       ],
       "markers": [
         "http-queue-provider"
@@ -75,8 +75,8 @@
       "id": "LOCAL-CALLER-EXEC.caller-context-token",
       "expectation": "After dispatch resumes, caller_context subject and caller_execution_token are delivered per request with strict per-human isolation and never copied into message content.",
       "story_lines": [
-        153,
-        165
+        195,
+        200
       ],
       "markers": [
         "http-queue-provider"
@@ -86,8 +86,8 @@
       "id": "LOCAL-CALLER-EXEC.downgrade-no-inherit",
       "expectation": "Binding downgrade to default blocks credential inheritance for new ingress while already accepted queued work still delivers.",
       "story_lines": [
-        167,
-        171
+        203,
+        205
       ],
       "markers": [
         "http-queue-provider"
@@ -97,8 +97,8 @@
       "id": "LOCAL-CALLER-EXEC.sse-token",
       "expectation": "Provider webhook switched to /sse still receives the caller execution token per request and the streamed run converges to completed.",
       "story_lines": [
-        172,
-        177
+        208,
+        507
       ],
       "markers": [
         "http-queue-provider"
@@ -108,8 +108,8 @@
       "id": "LOCAL-CALLER-EXEC.cache-loss-fail-closed",
       "expectation": "BCS restart loses the in-memory caller credential cache while the durable queue survives; the queued caller delivery fails closed instead of falling back to provider identity.",
       "story_lines": [
-        179,
-        266
+        218,
+        537
       ],
       "markers": [
         "cache-loss-fail-closed"
@@ -119,8 +119,8 @@
       "id": "LOCAL-CALLER-EXEC.token-redaction",
       "expectation": "SQLite dump and every .log file under the story directory are free of raw caller tokens.",
       "story_lines": [
-        268,
-        277
+        339,
+        555
       ],
       "markers": [
         "credential-redaction"
@@ -130,7 +130,7 @@
   "story_markers": [
     "Caller HTTP/queue/provider E2E: {http_assertions} HTTP assertions passed",
     "Durable queue/cache-loss restart fails closed: PASS",
-    "Caller credential persistence and log redaction: PASS"
+    "Caller credential persistence and {environment} log policy: PASS"
   ],
   "remote_validation": "NOT_RUN",
   "grants_release_credit": false,

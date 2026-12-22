@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from .file_transport import RemoteFileClient
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_session_contract import PARENT, session_source_binding
 from .run_state import RunStateError
 from .write_transport import WriteClient
@@ -290,6 +290,7 @@ def execute_session_cli_create_get_case(adapter: object) -> CaseExecution:
     validate_session_cli_create_get_adapter(adapter)
     records: list[dict] = []
     error_type: str | None = None
+    detail: str | None = None
     group_id = ""
     session_id = ""
     try:
@@ -329,6 +330,7 @@ def execute_session_cli_create_get_case(adapter: object) -> CaseExecution:
         session_id = adapter.session_id or ""
     except Exception as error:
         error_type = type(error).__name__
+        detail = failure_category(error)
 
     step = StepOutcome(
         requirement_id=SESSION_CLI_CREATE_GET_REQUIREMENT_ID, method=CASE_METHOD,
@@ -347,14 +349,14 @@ def execute_session_cli_create_get_case(adapter: object) -> CaseExecution:
             "remote_validation": "NOT_RUN",
             "grants_release_credit": False,
         },
-        error_type=error_type,
+        error_type=error_type, error_detail=detail,
     )
     completed = 1 if error_type is None else 0
     execution = CaseExecution(
         case_id=SESSION_CLI_CREATE_GET_CASE_ID, parent_id=PARENT,
         status="PASS" if error_type is None else "BLOCKED",
         steps=(step,), completed_count=completed, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=detail, ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution
@@ -437,6 +439,7 @@ def execute_session_cli_bot_groups_case(adapter: object) -> CaseExecution:
     if not isinstance(adapter, RemoteSessionCliBotGroupsAdapter):
         raise RunStateError("Session CLI Bot-groups requires its shared adapter")
     records, error_type, group_id = [], None, ""
+    detail: str | None = None
     try:
         calls = (adapter.create_owned_cli_group(), adapter.read_driver_bot_groups(),
                  adapter.delete_owned_group(), adapter.verify_group_deleted())
@@ -461,6 +464,7 @@ def execute_session_cli_bot_groups_case(adapter: object) -> CaseExecution:
         group_id = adapter.group_id or ""
     except Exception as error:
         error_type = type(error).__name__
+        detail = failure_category(error)
     status = "PASS" if error_type is None else "NOT_RUN"
     step = StepOutcome(
         requirement_id=SESSION_CLI_BOT_GROUPS_REQUIREMENT_ID,
@@ -471,11 +475,11 @@ def execute_session_cli_bot_groups_case(adapter: object) -> CaseExecution:
         evidence={} if error_type is not None else {
             "requests": records, "fixture_effect": FINAL_EFFECT,
             "remote_validation": "NOT_RUN", "grants_release_credit": False},
-        error_type=error_type)
+        error_type=error_type, error_detail=detail)
     execution = CaseExecution(
         case_id=SESSION_CLI_BOT_GROUPS_CASE_ID, parent_id=PARENT,
         status="PASS" if error_type is None else "BLOCKED", steps=(step,),
         completed_count=1 if error_type is None else 0, total_count=1,
-        error_type=error_type, ready_to_execute=error_type is None)
+        error_type=error_type, error_detail=detail, ready_to_execute=error_type is None)
     execution.validate()
     return execution

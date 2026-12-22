@@ -1,8 +1,10 @@
 """WriteClient friend plane: edge friend-request mutations, station Bot register/delete/read, and the shared friend-connection writes."""
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 import re
 import time
 import uuid
@@ -15,6 +17,7 @@ from .preprod_log_observer import request_id_from_environment
 from .correlation import new_traceparent, record_response_id
 from .profile import identifier, unique_keys
 from .route_bindings import require_edge_case_binding
+from .run_state import RunStateError
 from .write_transport_error import WriteTransportError
 
 
@@ -436,3 +439,222 @@ class WriteFriendTransportMixin:
         if response.get("status") != ("approved" if decision == "accept" else "rejected"):
             raise WriteTransportError("friend-connection decision status differs")
         return response, record
+
+
+_ID_PATTERN = re.compile(r"[A-Za-z0-9_.:@-]{1,128}")
+
+CLEANUP_FAILURE_PHASES = (
+    "registered_identity",
+    "pending_cleanup",
+    "station_client",
+    "station_legacy_revoke",
+    "station_bot_delete",
+    "station_bot_read",
+)
+
+
+@contextmanager
+def station_auth(key: str, token: str):
+    """Limit the environment override to client construction in this serial runner."""
+    previous = os.environ.get(key)
+    try:
+        os.environ[key] = token
+        yield
+    finally:
+        if previous is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = previous
+
+
+class RegisteredBotCleanup:
+    def _track_registered_bot(self, tag: str, bot_id: str, token: str) -> None:
+        # Record before rebuilding the client: even its constructor can fail.
+        occupied = [self.driver_actor_id, self.member_actor_id]
+        occupied.extend(row["bot_uuid"] for row in self._registered.values())
+        if (not _ID_PATTERN.fullmatch(bot_id) or tag in self._registered
+                or any(bot_id.split(":")[0] == other.split(":")[0] for other in occupied)):
+            raise RunStateError("station registration did not yield a fresh identity")
+        self._registered[tag] = {"bot_uuid": bot_id, "token": token, "token_sha256": self._token_digest(token)}
+
+    def _cleanup_pending_for_bot(self, bot_id: str, *, denied: bool = False) -> tuple[int, list[dict]]:
+        """Cancel/reject pending rows involving one registered Bot.
+
+        The Human Cookie owns all registered fixtures, so the public friend
+        decision route is the least-privileged cleanup path.  Rows are
+        collected from both the dedicated driver and the temporary Bot views;
+        request IDs are deduplicated and every row is validated before a
+        decision is sent.
+        """
+        records: list[dict] = []
+        rows_by_id: dict[str, dict] = {}
+        unexpected_pending = False
+        for actor_id in (self.driver_actor_id, bot_id):
+            for operation in (
+                "friend.mutation.requests_sent.read",
+                "friend.mutation.requests_received.read",
+            ):
+                data, record = self._read(self.reader, operation, actor_id=actor_id)
+                records.append(record)
+                rows = self._page_rows(data)
+                if len(rows) != data["total"]:
+                    raise RunStateError("pending cleanup page is incomplete")
+                if denied and actor_id == bot_id:
+                    # A denied request must leave this fresh Bot pristine. Never
+                    # make decisions on an unrelated account's requests.
+                    if record.get("http_status") != 200 or record.get("bound_actor_id") != bot_id:
+                        raise RunStateError("denial pending view is not bound to the registered Bot")
+                    unexpected_pending |= bool(rows)
+                for row in rows:
+                    request_id = row.get("request_id")
+                    from_actor = row.get("from_actor")
+                    to_actor = row.get("to_actor")
+                    if (not isinstance(request_id, str)
+                            or not _ID_PATTERN.fullmatch(request_id)
+                            or not isinstance(from_actor, dict)
+                            or not isinstance(to_actor, dict)):
+                        raise RunStateError("pending cleanup row is outside its bounded contract")
+                    from_id = from_actor.get("id")
+                    to_id = to_actor.get("id")
+                    if (from_actor.get("type") != "bot" or to_actor.get("type") != "bot"
+                            or (from_id, to_id) not in ((bot_id, self.driver_actor_id),
+                                                       (self.driver_actor_id, bot_id))
+                            or row.get("status") != "pending"):
+                        continue
+                    prior = rows_by_id.get(request_id)
+                    if prior and prior["from_actor"]["id"] != from_id:
+                        raise RunStateError("conflicting pending cleanup pair")
+                    rows_by_id[request_id] = row
+        decisions = 0
+        for request_id, row in rows_by_id.items():
+            from_id = row["from_actor"]["id"]
+            to_id = row["to_actor"]["id"]
+            action = "cancel" if from_id == bot_id else "reject"
+            self._decide(action=action, sender=from_id, receiver=to_id,
+                         request_id=request_id, expected=(200,))
+            decisions += 1
+        if unexpected_pending:
+            raise RunStateError("denied Bot has unexpected pending requests")
+        return decisions, records
+
+    def _denied_pair_empty(self, bot_id: str) -> bool:
+        # Only B19 has a verified 403 + station no_edge and no subsequent
+        # friendship writes. Prove both Gateway views empty immediately before
+        # disposal. Ambiguous evidence must never waive the normal revoke.
+        for actor_id in (self.driver_actor_id, bot_id):
+            data, record = self._read(self.reader, "friend.mutation.connections.read", actor_id=actor_id)
+            if (record.get("http_status") != 200 or record.get("bound_actor_id") != actor_id
+                    or self._page_rows(data) or data["total"] != 0):
+                return False
+        return True
+
+    def cleanup_registered_bots(self) -> dict:
+        """Remove all registered fixture Bots and verify each with a 404 read.
+
+        Cleanup is deliberately best-effort across the whole inventory: a
+        failed relation cleanup or delete does not prevent later Bots from
+        being attempted.  The method raises a constant ``RunStateError``
+        after all attempts when any Bot is not fully confirmed, so callers
+        cannot report PASS with an unknown owned resource.  The raised error
+        carries only the sanitized count/phase receipt below; raw transport
+        errors, identities and credentials never leave this method.
+        """
+        pending_count = 0
+        deleted_count = 0
+        verified_count = 0
+        failure_count = 0
+        failed_phases: set[str] = set()
+        for registered in list(self._registered.values()):
+            if registered.get("cleanup_status") == "verified":
+                deleted_count += 1
+                verified_count += 1
+                continue
+            bot_id = registered.get("bot_uuid")
+            bot_token = registered.get("token")
+            if (not isinstance(bot_id, str) or _ID_PATTERN.fullmatch(bot_id) is None
+                    or not isinstance(bot_token, str) or not bot_token):
+                failure_count += 1
+                failed_phases.add("registered_identity")
+                continue
+            bot_failed = False
+            skip_revoke = False
+            denied = registered.get("denial_verified") is True
+            try:
+                if denied:
+                    count, _ = self._cleanup_pending_for_bot(bot_id, denied=True)
+                else:
+                    count, _ = self._cleanup_pending_for_bot(bot_id)
+                pending_count += count
+                if denied and count:
+                    raise RunStateError("denied pair required pending cleanup")
+            except Exception:
+                bot_failed = True
+                failed_phases.add("pending_cleanup")
+            if denied and not bot_failed:
+                try:
+                    skip_revoke = self._denied_pair_empty(bot_id)
+                except Exception:
+                    # Fall back to normal revoke, still requiring its exact receipt.
+                    skip_revoke = False
+            try:
+                station_client = self._station_client_for_bot(bot_token)
+            except Exception:
+                # Skip station disposal for this Bot; later Bots are still attempted.
+                bot_failed = True
+                failed_phases.add("station_client")
+            else:
+                if not skip_revoke:
+                    try:
+                        revoked, _ = station_client.station_legacy_revoke(self.driver_actor_id)
+                        if revoked.get("success") is not True:
+                            bot_failed = True
+                            failed_phases.add("station_legacy_revoke")
+                    except Exception:
+                        # Still retire the owned Bot; never claim complete cleanup.
+                        bot_failed = True
+                        failed_phases.add("station_legacy_revoke")
+                delete_ok = False
+                try:
+                    left, _ = station_client.station_bot_delete(bot_id)
+                    if left.get("left") is not True or left.get("bot_uuid") != bot_id:
+                        bot_failed = True
+                        failed_phases.add("station_bot_delete")
+                    else:
+                        deleted_count += 1
+                        delete_ok = True
+                except Exception:
+                    bot_failed = True
+                    failed_phases.add("station_bot_delete")
+                if delete_ok:
+                    try:
+                        verified, read_record = station_client.station_bot_read(bot_id)
+                        if (read_record.get("http_status") != 404
+                                or verified.get("code") != "bot_not_found"):
+                            bot_failed = True
+                            failed_phases.add("station_bot_read")
+                        else:
+                            verified_count += 1
+                    except Exception:
+                        bot_failed = True
+                        failed_phases.add("station_bot_read")
+            if bot_failed:
+                failure_count += 1
+            else:
+                registered["cleanup_status"] = "verified"
+        phases = [phase for phase in CLEANUP_FAILURE_PHASES if phase in failed_phases]
+        result = {
+            "status": "PASS" if failure_count == 0 else "BLOCKED",
+            "operation": "cleanup_registered_bots",
+            "disposition": "REGISTERED_BOTS_DELETED_404_VERIFIED" if failure_count == 0 else "REGISTERED_BOTS_CLEANUP_UNCONFIRMED",
+            "attempted_count": len(self._registered),
+            "pending_decisions": pending_count,
+            "deleted_count": deleted_count,
+            "verified_count": verified_count,
+            "failure_count": failure_count,
+            "failure_phases": phases,
+        }
+        if failure_count:
+            error = RunStateError("edge_friend_cleanup_unconfirmed")
+            error.cleanup_receipt = dict(result)
+            raise error
+        return result

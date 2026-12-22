@@ -65,18 +65,19 @@ def _tc_transcript(subject_id=TC_APPROVER_SUBJECT_ID):
     })
     return {
         'ensure_status': 200,
-        'create_status': 200,
+        'denied_status': 403, 'denied_sync_count': 0,
+        'create_status': 201,
         'create_response': {
             'data': {'request_ids': ['request-1'], 'status': 'pending'},
         },
         'accept_status': 200,
-        'accept_response': {'data': {'edge_ids': ['edge-1']}},
+        'accept_response': {'data': {'edge_id': 1, 'request_id': 'request-1', 'status': 'approved'}},
         'sync_view': {
             'requests': [{
                 'body': {
                     'bot_id': TC_BOT_API_ID,
                     'owner_work_no': TC_OWNER_WORK_NO,
-                    'action': 'grant',
+                    'human_work_no': '153998', 'action': 'grant',
                 },
                 'principal': principal,
             }],
@@ -89,7 +90,7 @@ def _dept_transcript():
         'ensure_status': 200,
         'mixed_patch_status': 200,
         'mixed_scope': MIXED_SCOPE['friend_ext'],
-        'no_check_status': 200,
+        'no_check_status': 201,
         'scoped_patch_status': 200,
         'scoped_scope': SCOPED_SHAPE['friend_ext'],
         'human_scoped_status': 403,
@@ -108,7 +109,7 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
         self.assertEqual(tc['requirements'][0]['method'], 'POST')
         self.assertEqual(
             tc['requirements'][0]['path'],
-            '/collaboration/friend-connections/requests/{request_id}/accept')
+            '/openapi/v1/collaboration/friend-connections/requests/{request_id}/accept')
         self.assertEqual(dept['case_id'], DEPT_CASE_ID)
         self.assertEqual(dept['parent'], DEPT_PARENT)
         self.assertEqual(dept['suite'], SUITE)
@@ -128,11 +129,11 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
         self.assertEqual(set(tc_profiles), {'owned-local', 'remote-public'})
         self.assertEqual(set(dept_profiles), {'owned-local', 'remote-public'})
 
-    def test_route_profiles_make_the_station_face_divergence_explicit(self):
+    def test_route_profiles_share_v1_create_but_keep_ensure_native(self):
         tc_native = TC_OWNED_LOCAL_PROFILE.route('create')
         tc_public = TC_REMOTE_PUBLIC_PROFILE.route('create')
-        self.assertEqual(tc_native.path, '/collaboration/friend-connections/requests')
-        self.assertEqual(tc_native.success_statuses, (200,))
+        self.assertEqual(tc_native.path, '/openapi/v1/collaboration/friend-connections/requests')
+        self.assertEqual(tc_native.success_statuses, (201,))
         self.assertEqual(
             tc_public.path,
             '/openapi/v1/collaboration/friend-connections/requests')
@@ -143,8 +144,8 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
 
         dept_native = DEPT_OWNED_LOCAL_PROFILE.route('no_check_create')
         dept_public = DEPT_REMOTE_PUBLIC_PROFILE.route('no_check_create')
-        self.assertEqual(dept_native.path, '/collaboration/friend-connections/requests')
-        self.assertEqual(dept_native.success_statuses, (200,))
+        self.assertEqual(dept_native.path, '/openapi/v1/collaboration/friend-connections/requests')
+        self.assertEqual(dept_native.success_statuses, (201,))
         self.assertEqual(
             dept_public.path,
             '/openapi/v1/collaboration/friend-connections/requests')
@@ -187,14 +188,14 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
         self.assertEqual(receipt['sync']['sync_call_count'], 1)
         self.assertEqual(receipt['sync']['issuer'], 'bcs')
         self.assertEqual(receipt['sync']['audience'], 'backend')
-        self.assertEqual(receipt['sync']['approver_subject_id'], '153998')
+        self.assertEqual(receipt['sync']['approver_subject_id'], '85020')
         self.assertIs(receipt['grants_release_credit'], False)
 
         wrong = _tc_transcript(subject_id='999999')
         with self.assertRaises(EdgeBacklogFailure) as raised:
             assert_tc_sync_view(wrong['sync_view'])
         self.assertEqual(raised.exception.code, 'SYNC_PRINCIPAL_MISMATCH')
-        self.assertEqual(raised.exception.expected, '153998')
+        self.assertEqual(raised.exception.expected, '85020')
         self.assertEqual(raised.exception.observed, '999999')
 
         duplicate = copy.deepcopy(_tc_transcript()['sync_view'])
@@ -204,6 +205,20 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
         self.assertEqual(raised.exception.code, 'SYNC_CALL_COUNT_MISMATCH')
         self.assertEqual(raised.exception.expected, 1)
         self.assertEqual(raised.exception.observed, 2)
+
+    def test_tc_rejects_self_approval_grants_and_mismatched_edges(self):
+        for key, value in [('denied_status', 200), ('denied_sync_count', 1), ('create_status', 200)]:
+            with self.subTest(key=key), self.assertRaises(EdgeBacklogFailure):
+                assert_tc_owned_local_transcript(dict(_tc_transcript(), **{key: value}))
+        for key, value in [('edge_id', True), ('status', 'pending'), ('request_id', 'other')]:
+            bad = _tc_transcript()
+            bad['accept_response']['data'][key] = value
+            with self.subTest(key=key), self.assertRaises(EdgeBacklogFailure):
+                assert_tc_owned_local_transcript(bad)
+        bad = _tc_transcript()
+        bad['sync_view']['requests'][0]['body']['human_work_no'] = '85020'
+        with self.assertRaises(EdgeBacklogFailure):
+            assert_tc_owned_local_transcript(bad)
 
     def test_dept_parser_prefers_name_keeps_strings_and_drops_garbage(self):
         self.assertEqual(
@@ -290,7 +305,7 @@ class LocalEdgeBacklogContractTests(unittest.TestCase):
     def test_expected_values_keep_the_upstream_failure_facts(self):
         tc, _ = load_tc_contract()
         dept, _ = load_dept_contract()
-        self.assertEqual(tc['expected_values']['approver_subject_id'], '153998')
+        self.assertEqual(tc['expected_values']['approver_subject_id'], '85020')
         self.assertEqual(tc['expected_values']['readdressed_issuer'], 'bcs')
         self.assertEqual(tc['expected_values']['readdressed_audience'], 'backend')
         self.assertEqual(dept['expected_values'],

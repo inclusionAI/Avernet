@@ -1,13 +1,13 @@
 {
   "schema_version": 1,
-  "source_revision": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983",
-  "source_git_revision": "71860eae99c62d7bf1349a0f46562f6395acbf1e",
+  "source_revision": "de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b",
+  "source_git_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "test_ep_dept_scope_parses_object_friend_ext_entries",
   "suite": "owned-local-edge-friend-mutations-v1",
   "case_id": "LOCAL-EDGE-DEPT-SCOPE-FRIEND-EXT-01",
   "function_name": "test_ep_dept_scope_parses_object_friend_ext_entries",
   "sources": {
-    "edge_permission.sh": "e395ff4f203cd4fb0a7396230240c2542a8caadd0675eaa8b9dc5a8294986983"
+    "edge_permission.sh": "de7bc8d76c1c0e4f7f5226bf069b000937340f845a207237c3be6176a853885b"
   },
   "environment": {
     "local": {
@@ -44,9 +44,9 @@
         },
         "no_check_create": {
           "method": "POST",
-          "path": "/collaboration/friend-connections/requests",
+          "path": "/openapi/v1/collaboration/friend-connections/requests",
           "success_statuses": [
-            200
+            201
           ],
           "actor": "HUMAN_APPLICANT"
         },
@@ -60,18 +60,18 @@
         },
         "human_scoped_create": {
           "method": "POST",
-          "path": "/collaboration/friend-connections/requests",
+          "path": "/openapi/v1/collaboration/friend-connections/requests",
           "success_statuses": [
-            200,
+            201,
             403
           ],
           "actor": "HUMAN_APPLICANT"
         },
         "bot_scoped_create": {
           "method": "POST",
-          "path": "/collaboration/friend-connections/requests",
+          "path": "/openapi/v1/collaboration/friend-connections/requests",
           "success_statuses": [
-            200,
+            201,
             403
           ],
           "actor": "BOT_CALLER"
@@ -144,8 +144,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 180,
-          "line_end": 183,
+          "line_start": 231,
+          "line_end": 235,
           "contains": [
             "/admin/bots/{bot_uuid}/ensure",
             "post(routes::ensure::ensure_bot)"
@@ -170,8 +170,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 180,
-          "line_end": 183,
+          "line_start": 231,
+          "line_end": 235,
           "contains": [
             "/admin/bots/{bot_uuid}/ensure",
             "post(routes::ensure::ensure_bot)"
@@ -205,8 +205,8 @@
         },
         {
           "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/bot.rs",
-          "line_start": 140,
-          "line_end": 161,
+          "line_start": 144,
+          "line_end": 165,
           "contains": [
             "async fn update_bot",
             "StatusCode::OK"
@@ -240,8 +240,8 @@
         },
         {
           "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/bot.rs",
-          "line_start": 140,
-          "line_end": 161,
+          "line_start": 144,
+          "line_end": 165,
           "contains": [
             "async fn update_bot",
             "StatusCode::OK"
@@ -253,25 +253,33 @@
       "operation": "no_check_create",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 208,
-          "line_end": 211,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/requests",
-            "post(routes::friend_connections::create_friend_request)"
+            "\"/openapi/v1/collaboration\"",
+            "routes::bot::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 62,
-          "line_end": 90,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 72,
+          "line_end": 77,
           "contains": [
-            "POST /collaboration/friend-connections/requests",
-            "create_friend_request",
-            "Ok(Json(envelope(&CreateFriendRequestResponse"
+            "\"/friend-connections/requests\"",
+            "post(create_friend_connection_request)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 110,
+          "line_end": 127,
+          "contains": [
+            "create_friend_connection_request",
+            "StatusCode::CREATED"
           ]
         }
       ]
@@ -337,8 +345,8 @@
         },
         {
           "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/bot.rs",
-          "line_start": 140,
-          "line_end": 161,
+          "line_start": 144,
+          "line_end": 165,
           "contains": [
             "async fn update_bot",
             "StatusCode::OK"
@@ -350,25 +358,33 @@
       "operation": "human_scoped_create",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 208,
-          "line_end": 211,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/requests",
-            "post(routes::friend_connections::create_friend_request)"
+            "\"/openapi/v1/collaboration\"",
+            "routes::bot::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 62,
-          "line_end": 90,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 72,
+          "line_end": 77,
           "contains": [
-            "POST /collaboration/friend-connections/requests",
-            "create_friend_request",
-            "Ok(Json(envelope(&CreateFriendRequestResponse"
+            "\"/friend-connections/requests\"",
+            "post(create_friend_connection_request)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 110,
+          "line_end": 127,
+          "contains": [
+            "create_friend_connection_request",
+            "StatusCode::CREATED"
           ]
         }
       ]
@@ -412,25 +428,33 @@
       "operation": "bot_scoped_create",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
       "sources": [
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/router.rs",
-          "line_start": 208,
-          "line_end": 211,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/mod.rs",
+          "line_start": 15,
+          "line_end": 28,
           "contains": [
-            "/collaboration/friend-connections/requests",
-            "post(routes::friend_connections::create_friend_request)"
+            "\"/openapi/v1/collaboration\"",
+            "routes::bot::router()"
           ]
         },
         {
-          "file": "apps/bcs/crates/adapters/http/bcs-http/src/routes/friend_connections.rs",
-          "line_start": 62,
-          "line_end": 90,
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 72,
+          "line_end": 77,
           "contains": [
-            "POST /collaboration/friend-connections/requests",
-            "create_friend_request",
-            "Ok(Json(envelope(&CreateFriendRequestResponse"
+            "\"/friend-connections/requests\"",
+            "post(create_friend_connection_request)"
+          ]
+        },
+        {
+          "file": "apps/bcs/crates/adapters/http/bcs-api-http/src/v1/openapi/routes/friend_connection.rs",
+          "line_start": 110,
+          "line_end": 127,
+          "contains": [
+            "create_friend_connection_request",
+            "StatusCode::CREATED"
           ]
         }
       ]
@@ -480,8 +504,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/services/bcs-edge-permission/src/connect.rs",
-          "line_start": 203,
-          "line_end": 225,
+          "line_start": 197,
+          "line_end": 208,
           "contains": [
             "friend_ext_scope_entry_match_label",
             "trimmed",
@@ -498,8 +522,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/services/bcs-edge-permission/src/connect.rs",
-          "line_start": 227,
-          "line_end": 269,
+          "line_start": 210,
+          "line_end": 252,
           "contains": [
             "bot_friend_ext_scope_friend_deps",
             "warn!",
@@ -518,8 +542,8 @@
       "sources": [
         {
           "file": "apps/bcs/crates/services/bcs-edge-permission/src/connect.rs",
-          "line_start": 374,
-          "line_end": 397,
+          "line_start": 235,
+          "line_end": 252,
           "contains": [
             "bot_friend_ext_view_scope_user_friend_deps",
             "bot_friend_ext_view_scope_agent_friend_deps"
@@ -527,8 +551,8 @@
         },
         {
           "file": "apps/bcs/crates/services/bcs-edge-permission/src/connect.rs",
-          "line_start": 1052,
-          "line_end": 1085,
+          "line_start": 374,
+          "line_end": 407,
           "contains": [
             "caller_department_matches_friend_allowlist",
             "bot_friend_ext_no_check_scope_friend_deps",
@@ -573,8 +597,8 @@
       "sources": [
         {
           "file": "apps/bcs/scripts/e2e-test/edge_permission.sh",
-          "line_start": 840,
-          "line_end": 864,
+          "line_start": 325,
+          "line_end": 344,
           "contains": [
             "\"friend_check_in_strategy\": \"DEPT_FREE\"",
             "\"deptNo\": \"L3480\", \"deptName\": \"蚂蚁集团-信贷事业群\"",
@@ -588,16 +612,16 @@
       "operation": "upstream-scoped-applications",
       "profile": "owned-local",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
       "sources": [
         {
           "file": "apps/bcs/scripts/e2e-test/edge_permission.sh",
-          "line_start": 877,
-          "line_end": 969,
+          "line_start": 358,
+          "line_end": 454,
           "contains": [
             "human request parses object/string exemption scopes into the allowlist",
             "scoped friend_ext re-patch accepted",
-            "X-Mock-User-Id: 511488",
+            "_ep_principal 511488",
             "bot request runs agent-scope parser incl. garbage drop"
           ]
         }
@@ -614,14 +638,14 @@
     }
   ],
   "source_anchors": [
-    "/admin/bots/e2e-friend-ext-bot/ensure",
-    "openapi/v1/collaboration/bots/e2e-friend-ext-bot",
+    "_ep_new_bot \"$target\" 85020 protected",
+    "openapi/v1/collaboration/bots/$target",
     "\"friend_check_in_strategy\": \"DEPT_FREE\"",
     "\"deptNo\": \"L3480\", \"deptName\": \"蚂蚁集团-信贷事业群\"",
     "\"F4858\"",
     "\"view_scope_user_friend_deps\"",
     "\"view_scope_agent_friend_deps\"",
-    "X-Mock-User-Id: 511488",
+    "_ep_principal 511488",
     "\"priority\": 7",
     "no_check_scope_friend_deps",
     "bot request runs agent-scope parser"
@@ -650,8 +674,8 @@
     {
       "id": "dept-scope-friend-ext.human-no-check",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
-      "expectation": "A Human application runs the no_check object and legacy-string parser arms and lands pending with 200.",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
+      "expectation": "A Human application runs the no_check object and legacy-string parser arms and lands pending with 201.",
       "failure_codes": [
         "HUMAN_REQUEST_STATUS_MISMATCH"
       ]
@@ -669,8 +693,8 @@
     {
       "id": "dept-scope-friend-ext.human-scoped-application",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
-      "expectation": "A different Human applicant runs the user view-scope object and garbage-drop arms and answers 200 or 403.",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
+      "expectation": "A different Human applicant runs the user view-scope object and garbage-drop arms and answers 201 or 403.",
       "failure_codes": [
         "SCOPED_REQUEST_STATUS_MISMATCH"
       ]
@@ -678,8 +702,8 @@
     {
       "id": "dept-scope-friend-ext.bot-scoped-application",
       "method": "POST",
-      "path": "/collaboration/friend-connections/requests",
-      "expectation": "A Bot caller runs the agent view-scope object and garbage-drop arms and answers 200 or 403.",
+      "path": "/openapi/v1/collaboration/friend-connections/requests",
+      "expectation": "A Bot caller runs the agent view-scope object and garbage-drop arms and answers 201 or 403.",
       "failure_codes": [
         "BOT_SCOPE_STATUS_MISMATCH"
       ]
@@ -728,8 +752,8 @@
     {
       "code": "HUMAN_REQUEST_STATUS_MISMATCH",
       "stage": "human-no-check-application",
-      "expected": "HTTP 200 for the first Human application on the owned-local profile",
-      "observed_if_mismatch": "non-200 status before the parser obligation is observed"
+      "expected": "HTTP 201 for the first Human application on the owned-local profile",
+      "observed_if_mismatch": "non-201 status before the parser obligation is observed"
     },
     {
       "code": "SCOPED_PATCH_STATUS_MISMATCH",
@@ -740,13 +764,13 @@
     {
       "code": "SCOPED_REQUEST_STATUS_MISMATCH",
       "stage": "human-scoped-application",
-      "expected": "HTTP 200 or 403 after the Human object/garbage scope parser runs",
+      "expected": "HTTP 201 or 403 after the Human object/garbage scope parser runs",
       "observed_if_mismatch": "any other status"
     },
     {
       "code": "BOT_SCOPE_STATUS_MISMATCH",
       "stage": "bot-scoped-application",
-      "expected": "HTTP 200 or 403 after the Bot object/garbage agent-scope parser runs",
+      "expected": "HTTP 201 or 403 after the Bot object/garbage agent-scope parser runs",
       "observed_if_mismatch": "any other status"
     }
   ],
@@ -772,14 +796,14 @@
     "owned_local_statuses": {
       "ensure": 200,
       "mixed_patch": 200,
-      "no_check_create": 200,
+      "no_check_create": 201,
       "scoped_patch": 200,
       "human_scoped_create": [
-        200,
+        201,
         403
       ],
       "bot_scoped_create": [
-        200,
+        201,
         403
       ]
     },

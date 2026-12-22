@@ -2,13 +2,13 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import time
 from typing import Any
 from urllib.parse import quote
 import uuid
 
 from .case_adapters import AdapterCall
+from .write_transport_friend import RegisteredBotCleanup, station_auth
 from .local_edge_backlog import MIXED_SCOPE, SCOPED_SHAPE, assert_dept_scope_parse
 from .profile import ConfigError
 from .route_bindings import require_edge_case_binding
@@ -34,6 +34,8 @@ _STATION_OPERATIONS = (
     "friend_connection_mutation.register_token.read",
     "friend_connection_mutation.register_bot.create",
     "friend_connection_mutation.legacy_revoke",
+    "friend_connection_mutation.station_bot_delete",
+    "friend_connection_mutation.station_bot_read",
     "friend_connection_mutation.station_admission.read",
     "friend_connection_mutation.station_discover_collaborate.read",
     "friend_connection_mutation.station_discover_role_no_org.read",
@@ -64,7 +66,7 @@ _PREPROD_BLOCKED_METHODS = {
 }
 
 
-class RemoteEdgeFriendMutationAdapter:
+class RemoteEdgeFriendMutationAdapter(RegisteredBotCleanup):
     def __init__(self, gateway_profile: dict, station_profile: dict):
         if not isinstance(gateway_profile, dict) or not isinstance(station_profile, dict):
             raise RunStateError("Edge friend mutations require admitted Gateway and station profiles")
@@ -138,6 +140,7 @@ class RemoteEdgeFriendMutationAdapter:
         }
         station_gateway_profile["edge_case_bindings"] = station_bindings
         self.station_gateway_writer = WriteClient(station_gateway_profile)
+        self.registration_guard = None
         self._registered: dict[str, dict] = {}
         self._verify_ownership()
 
@@ -189,7 +192,13 @@ class RemoteEdgeFriendMutationAdapter:
                 raise RunStateError("Edge friend-mutation evidence must not expose a registered Bot token")
         return AdapterCall(data=data, evidence=evidence)
 
+    def _station_client_for_bot(self, bot_token: str):
+        auth_env = self.station_profile["auth"]["header_env"]["Authorization"]
+        with station_auth(auth_env, bot_token):
+            return WriteClient(self.station_profile)
+
     def _provision_member(self, tag: str, *, visibility: str, strategy: str) -> tuple[str, list[dict]]:
+        self._require(tag not in self._registered, "duplicate station Bot lease")
         requests: list[dict] = []
         observation = self.station_reader.read("station.register_token.read")
         token_data, token_record = observation.data, observation.evidence
@@ -200,18 +209,20 @@ class RemoteEdgeFriendMutationAdapter:
         authorization_ref = self.station_profile["auth"]["header_env"]["Authorization"]
         # The register-token writer uses only the register token; the profile's
         # Authorization reference is temporarily seeded and filtered by transport.
-        os.environ[authorization_ref] = token
-        register_writer = WriteClient(self.station_profile)
+        with station_auth(authorization_ref, token):
+            register_writer = WriteClient(self.station_profile)
+        if self.registration_guard is not None:
+            self.registration_guard.reserve(tag)
         data, register_record = register_writer.station_register_bot(token, bot_name)
         bot_id = data.get("bot_uuid") if isinstance(data, dict) else None
         bot_token = data.get("bot_token") if isinstance(data, dict) else None
         if not isinstance(bot_id, str) or not bot_id or not isinstance(bot_token, str) or not bot_token:
             raise RunStateError("station registration did not return a Bot UUID and owned-Bot token")
-        # Rebuild only after registration so legacy dual-identity writes send the
-        # newly owned Bot Bearer. The token exists in memory and this env ref only.
-        os.environ[authorization_ref] = bot_token
-        self.station_writer = WriteClient(self.station_profile)
-        self._registered[tag] = {"bot_uuid": bot_id, "token": bot_token, "token_sha256": self._token_digest(bot_token)}
+        if self.registration_guard is not None:
+            self.registration_guard.claim(tag, bot_id)
+        self._track_registered_bot(tag, bot_id, bot_token)
+        with station_auth(authorization_ref, bot_token):
+            self.station_writer = WriteClient(self.station_profile)
         patch_data, patch_record = self.writer.patch_bot_friend_profile(
             bot_id, visibility=visibility, friend_check_in_strategy=strategy
         )
@@ -253,10 +264,10 @@ class RemoteEdgeFriendMutationAdapter:
             raise RunStateError("friend-mutation page contains an invalid row")
         return rows
 
-    def _request_row(self, *, data: object, candidates: set[str], sender: str | None = None, receiver: str | None = None) -> dict | None:
+    def _request_row(self, *, data: object, candidates: set[str] | None, sender: str | None = None, receiver: str | None = None) -> dict | None:
         matching = []
         for row in self._page_rows(data):
-            if row.get("request_id") not in candidates:
+            if candidates is not None and row.get("request_id") not in candidates:
                 continue
             if sender is not None and row.get("from_actor") != self._actor(sender):
                 continue
@@ -306,7 +317,9 @@ class RemoteEdgeFriendMutationAdapter:
                 ("friend.mutation.requests_received.read", member, actor_id)):
             data, record = self._read(self.reader, operation, actor_id=actor_id)
             requests.append(record)
-            if self._request_row(data=data, candidates=set(),
+            if len(self._page_rows(data)) != data["total"]:
+                raise RunStateError("pending denial page is incomplete")
+            if self._request_row(data=data, candidates=None,
                                  sender=sender, receiver=receiver) is not None:
                 raise RunStateError("friend pair still has a visible pending request")
 
@@ -649,6 +662,7 @@ class RemoteEdgeFriendMutationAdapter:
         no_edge = self._admission(bot_id=member, actor_id=self.driver_actor_id, requests=requests)
         if no_edge.get("allowed") is not False or no_edge.get("reason") != "no_edge":
             raise RunStateError("private member station admission differs from the contract")
+        self._registered["connect-private-discover"]["denial_verified"] = True
         discover_empty_data, discover_empty_record = self._read(self.station_reader, "station.discover.collaborate.read", target_actor_id=member)
         requests.append(discover_empty_record)
         if discover_empty_data.get("bots") != [] or discover_empty_data.get("count") != 0:

@@ -5,6 +5,7 @@ orchestrator landing recipe; the runner root is located dynamically so the file
 needs no edit when it moves.
 """
 import ast
+from collections import Counter
 import copy
 import json
 import sys
@@ -25,6 +26,7 @@ def _runner_root() -> Path:
 ROOT = _runner_root()
 sys.path.insert(0, str(ROOT))
 from bcs_e2e.run_state import RunStateError
+from bcs_e2e import provider_owner_contract as contract
 from bcs_e2e.provider_owner_contract import (ANCHORS, DOCUMENTED_GAPS, MARKER_KEYS,
                                               MARKER_PATTERNS, MARKER_PREFIX, MARKER_SUFFIX,
                                               OWNER_ID, REQUIREMENTS, SOURCE_REVISION,
@@ -34,10 +36,10 @@ from bcs_e2e.provider_owner_contract import (ANCHORS, DOCUMENTED_GAPS, MARKER_KE
 from bcs_e2e.inventory import (KNOWN_UNMAPPED_LEGACY_IDS, REVIEWED_RELEASE_PARENT_COUNT,
                                current_manifest, reviewed_release_inventory)
 
-GOOD_MARKER_LINE = 'Provider scope story: 45 live API assertions passed'
+GOOD_MARKER_LINE = 'Provider scope story: 48 live API assertions passed'
 
 
-def _count_frozen_story_checks(path: Path) -> int:
+def _frozen_story_checks(path: Path) -> list[ast.Call]:
     """Re-derive the frozen marker accounting from the upstream story text.
 
     request() and ws_connect() are the only Story.checks increment sites;
@@ -49,10 +51,9 @@ def _count_frozen_story_checks(path: Path) -> int:
     run = next(node for node in story.body
                if isinstance(node, ast.FunctionDef) and node.name == 'run')
     counted = {'request', 'ws_connect', 'bot', 'group'}
-    total = 0
+    calls = []
 
     def walk(statements, multiplier):
-        nonlocal total
         for statement in statements:
             if (isinstance(statement, ast.For)
                     and isinstance(statement.iter, (ast.Tuple, ast.List))):
@@ -64,19 +65,19 @@ def _count_frozen_story_checks(path: Path) -> int:
                         and isinstance(node.func.value, ast.Name)
                         and node.func.value.id == 'self'
                         and node.func.attr in counted):
-                    total += multiplier
+                    calls.extend([node] * multiplier)
 
     walk(run.body, 1)
-    return total
+    return calls
 
 
 class MarkerTests(unittest.TestCase):
     def test_marker_pattern_parses_the_checks_count(self):
         match = MARKER_PATTERNS[0].match(GOOD_MARKER_LINE)
         self.assertIsNotNone(match)
-        self.assertEqual(match.group(1), '45')
+        self.assertEqual(match.group(1), '48')
         self.assertIsNone(MARKER_PATTERNS[0].match(GOOD_MARKER_LINE[:-len(' passed')]))
-        self.assertIsNone(MARKER_PATTERNS[0].match('Provider scope story: 45 checks passed'))
+        self.assertIsNone(MARKER_PATTERNS[0].match('Provider scope story: 48 checks passed'))
 
     def test_marker_literals_remain_in_the_upstream_story(self):
         text = STORY_SOURCE.read_text(encoding='utf-8')
@@ -91,14 +92,32 @@ class MarkerTests(unittest.TestCase):
 
 class StaticAccountingTests(unittest.TestCase):
     def test_frozen_story_checks_derive_from_the_upstream_text(self):
-        self.assertEqual(_count_frozen_story_checks(STORY_SOURCE), STORY_CHECKS)
-        self.assertEqual(STORY_CHECKS, 45)
+        self.assertEqual(len(_frozen_story_checks(STORY_SOURCE)), STORY_CHECKS)
+        self.assertEqual(STORY_CHECKS, 48)
 
     def test_marker_accounting_derivation_table(self):
-        # 33 direct request executions (28 straight-line + 3 visibility-loop
-        # + 2 member-removal-loop), 4 provider Bot mints, 5 Group creations
-        # and 3 Workbench WebSocket connect projections.
-        self.assertEqual(33 + 4 + 5 + 3, STORY_CHECKS)
+        # Direct requests: 27 outside loops, 2 detail selectors, 3 visibility
+        # writes, 2 session reads and 2 member removals.
+        calls = _frozen_story_checks(STORY_SOURCE)
+        expected = {'request': 36, 'bot': 4, 'group': 5, 'ws_connect': 3}
+        self.assertEqual(sum(expected.values()), STORY_CHECKS)
+        self.assertEqual(Counter(call.func.attr for call in calls), expected)
+
+    def test_minted_bot_detail_is_provider_scoped(self):
+        tree = ast.parse(STORY_SOURCE.read_text(encoding='utf-8'))
+        run = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)
+                   and node.name == 'run')
+        expected = ast.parse('''
+detail = f"/providers/{pid}/bot-detail"
+for selector in ({"bot_uuid": local}, {"provider_bot_ref": local_ref}):
+    profile = self.request("GET", detail + "?" + urllib.parse.urlencode(selector), token=provider["provider_admin_token"])
+    assert (profile["bot_uuid"], profile["provider_bot_ref"], profile["created_by"]) == (local, local_ref, self.owner)
+self.request("GET", f"{detail}?bot_uuid={cloud}", token=admin, status=404)
+''')
+        actual = [node for node in run.body if 116 <= node.lineno <= 123]
+        self.maxDiff = None
+        self.assertEqual([ast.unparse(node) for node in actual],
+                         [ast.unparse(node) for node in expected.body])
 
     def test_explicit_asserts_stay_outside_the_marker_count(self):
         text = STORY_SOURCE.read_text(encoding='utf-8')
@@ -107,6 +126,26 @@ class StaticAccountingTests(unittest.TestCase):
 
 
 class ContractTests(unittest.TestCase):
+    def test_each_source_tracks_its_own_git_tip(self):
+        value = json.loads((ROOT / 'provider-owner-migration-contract.json').read_text(encoding='utf-8'))
+        self.assertEqual(value['source_file_revisions'], {
+            'provider_scope_story.py': contract._git_tip(contract.STORY_RELATIVE),
+            'provider_scope_story.sh': contract._git_tip(contract.SHELL_RELATIVE),
+        })
+
+    def test_isolation_contract_matches_the_source_map(self):
+        value = provider_owner_source_binding()
+        dual = json.loads((ROOT / 'provider-owner-isolation-migration-contract.json').read_text(encoding='utf-8'))
+        self.assertEqual(dual['local_backlog']['story_checks'], STORY_CHECKS)
+        self.assertEqual(dual['upstream_assertions']['structural_python'], STORY_CHECKS)
+        self.assertEqual(dual['upstream_assertions']['not_marker_counted_frozen'], 2 + 2 + 3)
+        self.assertEqual(dual['documented_gaps'], value['documented_gaps'])
+        self.assertEqual(dual['dual_surface']['adaptability'], value['adaptability'])
+        self.assertFalse(dual['grants_release_credit'])
+        self.assertEqual(dual['remote_validation'], 'NOT_RUN')
+        self.assertEqual([{k: v for k, v in row.items() if k != 'shell_note'}
+                          for row in dual['obligations']], value['requirements'])
+
     def test_binding_freezes_the_complete_upstream_map(self):
         value = provider_owner_source_binding()
         self.assertEqual(set(value), {'schema_version', 'source_revision', 'source_file_revisions',
@@ -166,6 +205,8 @@ class ContractTests(unittest.TestCase):
             'owner': lambda value: value.__setitem__('owner_id', '002'),
             'sources-drop': lambda value: value['sources'].pop('provider_scope_story.py'),
             'sources-extra': lambda value: value['sources'].__setitem__('rogue.py', '0' * 64),
+            'stale-story-checks': lambda value: value.__setitem__('story_checks', 45),
+            'missing-detail': lambda value: value['requirements'][2].__setitem__('story_lines', [109, 115]),
             'story-checks': lambda value: value.__setitem__('story_checks', 44),
             'gap-drop': lambda value: value['documented_gaps'].pop('OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT'),
             'adaptability-envs': lambda value: value['adaptability'].__setitem__(
@@ -225,8 +266,8 @@ class ObligationTests(unittest.TestCase):
             previous_end = end
             for literal in ANCHORS[row['id']]:
                 self.assertIn(literal, self.text, row['id'])
-        self.assertGreaterEqual(covered, 54)
-        self.assertEqual(previous_end, 166)
+        self.assertEqual(covered, 73)
+        self.assertEqual(previous_end, 175)
 
     def test_owner_boundary_matrix_covers_both_principals(self):
         text = self.text

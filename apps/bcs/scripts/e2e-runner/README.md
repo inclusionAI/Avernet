@@ -28,6 +28,106 @@ python3 runner.py plan --profile profiles/local.mock.json
 python3 -m unittest discover -s tests -v
 ```
 
+The private `profiles/preprod.tri-account.json` inventory has two entry points.
+`tri_account_preprod_run.py` runs standalone cross-account scenarios; see
+`docs/preprod-tri-account-profile.md`. The `tri_account` module instead binds
+one representative profile per kit from A's templates. Run from this directory
+with **new private state directories outside the checkout**:
+
+```sh
+state=$(mktemp -d)
+python3 -B -m tri_account --state-dir "$state/offline"
+python3 -B -m tri_account --state-dir "$state/check" --preflight
+```
+
+Offline binding reads local credentials but does not contact preprod. Online
+starts are credential-refreshing by default; `--no-refresh-cookies` is a controlled
+diagnostics exception, not the default write path. Preflight adds GETs only:
+it binds templates, reports readiness, and never creates or approves a temp Bot.
+Repeat `--kit NAME` to select kits. To invoke admitted native runners, use a new
+state directory and replace `--preflight` with
+`--allow-write --run-id ID --confirm-run-id ID` (explicit write approval).
+Inspect `summary.json` and, for online modes, `preflight.json`. Binding, readiness,
+inventory and probes do not establish a full story pass or release readiness.
+The gate never repairs fixed Bot visibility or friendships. It also never
+substitutes a fixed peer for C's fresh pair.
+
+The CLI's `--authorize-temp-bot` is **optional and narrowly gated**. When
+provided with a write run, it must be combined with explicitly selected fresh
+kits and matching run IDs. The launcher executes fixed read-only kits first,
+then the shared C-owned temporary pair (`kit-edge-friend-conn`,
+`kit-edge-friend-requests`, `kit-friend`), then the independent temporary
+operator trio, then explicitly authorized Edge station cases, and finally the
+remaining same-account and cross-account kits. A temporary trio is an 18-step
+smoke path; it must not be reported as the fixed five-role operator-cli pass.
+
+The Edge mutation kits (`kit-edge-friend-mutation`,
+`kit-b19-private-friend-reject`, `kit-b6-owner-friend-roster`,
+`kit-b20-discover-branches`) require the
+additional `--authorize-station-peers` opt-in. They lease bounded case-owned
+station Bots, register them serially, and require exact deletion/404 receipts.
+B20 now uses C's driver and three temporary slots (one leased member plus two
+station registrations), never A's fixed team. Compare driver connections and
+pending requests before and after the station case, not just Bot deletion.
+For B19 only, a verified private-target denial (403 and station `no_edge`),
+empty temporary pending queues, no pending decisions and two complete empty
+connection views permit omitting a redundant revoke. Deletion and exact 404
+verification are still required. Read `station_case_status` separately from
+`station_cleanup` and `station_failure_phases` in `summary.json`.
+An unconfirmed cleanup blocks every later phase. `kit-network-register` is
+blocked because its current contract retains its registration. Non-trio-only
+write rounds compare all seven fixed Bots' visibility, legacy friends, gateway
+connections and pending requests. Missing baseline data prevents writes;
+`postflight.json` records differences by alias only and fails the round without
+attempting automatic repair.
+
+Automatic approval requires Playwright and its matching Chromium headless
+shell (set `PLAYWRIGHT_BROWSERS_PATH` for a private installation). The pool
+launches it before creating any Bot; `fresh_browser_unavailable` means no
+creation was attempted. `setup_stage` identifies the failed setup step. After approval, allow up to
+300 seconds for a cold engine; neither `ISSUED` nor HTTP 409 is readiness.
+`--ordered-round` is required
+when explicitly mixing fixed and temporary kits; no implicit interleaving is
+performed. `--authorize-temp-bot` is never implied for preflight or regular
+runs, and omission keeps fresh kits blocked/deferred.
+
+In the preprod profile the five fixed roles share one Human Cookie and remain
+separate owned Bot identities; the native driver token is supplied only where
+required by the CLI. LocalMock may issue independent role tokens. Do not use
+C-created temporary Bots to rewrite the fixed five-role assets: temporary Bots
+are for mutation isolation and bounded station/trio paths, not fixture
+replacement.
+
+Use a new private state directory, an explicit run ID, and only listed
+fresh-pair kits:
+
+```sh
+state=$(mktemp -d)/tri-account-fresh
+run_id="fresh-$(date +%s)"
+python3 -B -m tri_account \
+  --state-dir "$state" \
+  --kit kit-edge-friend-conn \
+  --kit kit-edge-friend-requests \
+  --allow-write \
+  --run-id "$run_id" \
+  --confirm-run-id "$run_id" \
+  --authorize-temp-bot
+```
+
+The tri-account launcher uses the installed `~/.local/bin/bcs-cli` and checks
+its digest. There is no per-kit binary override. The example deliberately
+selects only the two readers. To include the writer, add `--kit kit-friend`
+and `--temp-credential-helper /absolute/private/path/to/issuer` with the
+default profile. There is no built-in issuer. An `ISSUED` status is not a Token.
+The C-only trio also needs this helper. Omitting the helper reports
+`fresh_bot_token_required` for that writer, without preventing the readers
+from running or creating a Bot solely for a blocked writer.
+
+Do not paste Cookie, Bot token, approval URL, or account values into shell,
+report or evidence files. This example intentionally accepts only the C fresh-Bot
+gate; it is not a promise that the kit passes, and the returned evidence still
+must be reviewed. The example creates and deletes a real temporary Bot.
+
 `plan` does not read credentials, contact a service, create resources or write
 reports. It freezes three pilot case IDs and exposes their effects and assertion IDs;
 All three shared Stories have opt-in real local regression; remote validation

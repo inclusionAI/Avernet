@@ -7,7 +7,7 @@ This module grants no release credit and never infers a live fixture result.
 from __future__ import annotations
 
 from .case_adapters import AdapterCall
-from .edge_read_case import ADMISSION_CASE_ID, edge_read_case_plans
+from .edge_read_case import ADMISSION_CASE_ID, edge_read_case_plan
 from .profile import ConfigError
 from .route_bindings import require_edge_case_binding
 from .run_state import RunStateError
@@ -33,8 +33,7 @@ class RemoteEdgeAdmissionAdapter:
         if (not valid_entrypoint or entrypoint.get("api_face") != "public-v1"
                 or entrypoint.get("manifest_face") != "internal-v1"):
             raise RunStateError("Edge admission requires an admitted public-v1/native-face Singlebox or gateway profile")
-        self.plan = next(row for row in edge_read_case_plans()
-                         if row.case_id == ADMISSION_CASE_ID)
+        self.plan = edge_read_case_plan(ADMISSION_CASE_ID)
         try:
             self.human_actor_binding = require_edge_case_binding(profile, _HUMAN_ACTOR_OPERATION)
             self.actor_kind_binding = require_edge_case_binding(profile, _ACTOR_KIND_OPERATION)

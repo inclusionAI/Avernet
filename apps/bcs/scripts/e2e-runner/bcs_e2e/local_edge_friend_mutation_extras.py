@@ -15,6 +15,7 @@ from http.client import HTTPConnection
 from urllib.parse import quote, urlsplit
 
 from .case_adapters import AdapterCall
+from .local_edge_backlog import assert_tc_accept, assert_tc_create
 from .profile import identifier, unique_keys
 from .run_state import RunStateError
 
@@ -24,6 +25,7 @@ _TC_BOT_PREFIX = '2026e2e-tc-bot:'
 _TC_OWNER = '85020'
 _FRIEND_EXT_BOT = 'e2e-friend-ext-bot'
 _MIXED_SCOPE = {
+    'user_visibility': 'protected',
     'friend_check_in_strategy': 'DEPT_FREE',
     'friend_ext': {
         'public_user_approval': {'status': 'AGREE'},
@@ -61,7 +63,7 @@ class OwnedEdgeFriendMutationExtrasMixin:
     """Implement the two backlog obligations against the same adapter base."""
 
     def _principal_token(self, *, user_id: str, username: str,
-                         issuer: str) -> str:
+                         issuer: str, bot_id: str | None = None) -> str:
         key = self.runtime.inputs.environment.get('AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE')
         if not isinstance(key, str) or not key:
             raise RunStateError('owned runtime lost its principal signing-key reference')
@@ -78,6 +80,12 @@ class OwnedEdgeFriendMutationExtrasMixin:
                 },
             }],
         }
+        if bot_id is not None:
+            claims['principals'] = [{
+                'type': 'bot', 'tenant': 'bcs-e2e',
+                'bot': {'bot_uuid': bot_id, 'owner_id': user_id, 'app_id': 0,
+                        'agent_code': bot_id, 'tenant': 'bcs-e2e'},
+            }]
         encode = lambda value: base64.urlsafe_b64encode(
             json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
         ).rstrip(b'=').decode('ascii')
@@ -166,37 +174,32 @@ class OwnedEdgeFriendMutationExtrasMixin:
                 allow_write=True)
             self._mock_request(method='POST',
                                path='/control/friend-auth-sync/clear', body={})
-            approver = '153998'
-            principal = self._principal_token(
-                user_id=approver, username='tc-sync-approver', issuer='backend')
-            _, created = self._forwarded_request(
-                method='POST', path='/collaboration/friend-connections/requests',
-                body={'to_bot': tc_bot, 'message': 'owned-local tc friend-auth sync'},
-                principal=principal, mock_user_id=approver, exact_status=200)
-            payload = created.get('data') if isinstance(created, dict) else None
-            request_ids = payload.get('request_ids') if isinstance(payload, dict) else None
-            if (not isinstance(request_ids, list) or not request_ids
-                    or not all(isinstance(item, str) and item for item in request_ids)
-                    or payload.get('status') != 'pending'):
-                raise RunStateError('TC friend request did not create one pending row')
-            request_id = request_ids[0]
-            _, accepted = self._forwarded_request(
-                method='POST',
-                path='/collaboration/friend-connections/requests/'
-                     + quote(identifier(request_id, 'TC friend request ID'), safe='') + '/accept',
-                body={}, principal=principal, mock_user_id=approver,
-                exact_status=200)
-            accepted_data = accepted.get('data') if isinstance(accepted, dict) else None
-            if (not isinstance(accepted_data, dict)
-                    or not isinstance(accepted_data.get('edge_ids'), list)
-                    or not accepted_data['edge_ids']):
-                raise RunStateError('TC friend accept did not build an edge')
+            applicant = self._principal_token(
+                user_id='153998', username='tc-sync-applicant', issuer='backend')
+            owner = self._principal_token(
+                user_id=_TC_OWNER, username='tc-sync-owner', issuer='backend')
+            path = '/openapi/v1/collaboration/friend-connections/requests'
+            status, created = self._forwarded_request(
+                method='POST', path=path, body={'to_actor': {'type': 'bot', 'id': tc_bot},
+                                                'message': 'owned-local tc friend-auth sync'},
+                principal=applicant, exact_status=201)
+            request_id = assert_tc_create(status, created)
+            accept = path + '/' + quote(identifier(request_id, 'TC request ID'), safe='') + '/accept'
+            self._forwarded_request(method='POST', path=accept, body={},
+                                    principal=applicant, exact_status=403)
+            denied = self._mock_request(method='GET', path='/control/friend-auth-sync/requests')
+            if denied.get('requests') != []:
+                raise RunStateError('TC self-approval denial must not produce a grant')
+            status, accepted = self._forwarded_request(
+                method='POST', path=accept, body={}, principal=owner, exact_status=200)
+            assert_tc_accept(status, accepted, request_id=request_id)
             self._tc_state = {
                 'request_id': request_id, 'tc_bot': tc_bot,
-                'owner_work_no': _TC_OWNER, 'approver': approver,
+                'owner_work_no': _TC_OWNER, 'approver': _TC_OWNER,
             }
             return self._finish(row, evidence={
                 'http_status': 200, 'request_id': request_id,
+                'denied_status': 403, 'denied_sync_count': 0,
                 'created_status': 'pending', 'accepted': True,
                 'bot_id': tc_bot, 'owner_work_no': _TC_OWNER,
             }, data={
@@ -225,6 +228,7 @@ class OwnedEdgeFriendMutationExtrasMixin:
             if (not isinstance(body, dict)
                     or body.get('bot_id') != _TC_BOT_PREFIX[:-1]
                     or body.get('owner_work_no') != _TC_OWNER
+                    or body.get('human_work_no') != '153998'
                     or body.get('action') != 'grant'):
                 raise RunStateError(
                     'TC friend-auth sync body differs from the frozen contract')
@@ -299,15 +303,15 @@ class OwnedEdgeFriendMutationExtrasMixin:
                 user_id=applicant, username='friend-ext-object-parser',
                 issuer='gateway')
             _, created = self._forwarded_request(
-                method='POST', path='/collaboration/friend-connections/requests',
-                body={'to_bot': _FRIEND_EXT_BOT,
+                method='POST', path='/openapi/v1/collaboration/friend-connections/requests',
+                body={'to_actor': {'type': 'bot', 'id': _FRIEND_EXT_BOT},
                       'message': 'owned-local object friend_ext parse'},
-                principal=principal, mock_user_id=applicant, exact_status=200)
+                principal=principal, exact_status=201)
             status, request_id = self._dept_payload(created, 'Human no-check create')
             if status != 'pending' or request_id is None:
                 raise RunStateError('Human no-check create did not land a pending row')
             return self._finish(row, evidence={
-                'http_status': 200, 'human_no_check_status': status,
+                'http_status': 201, 'human_no_check_status': status,
                 'human_no_check_request_id': request_id,
                 'parser_path': 'human-no-check',
             }, data={
@@ -335,12 +339,12 @@ class OwnedEdgeFriendMutationExtrasMixin:
                 user_id=applicant, username='friend-ext-object-parser',
                 issuer='gateway')
             human_http_status, scoped_status = self._forwarded_request(
-                method='POST', path='/collaboration/friend-connections/requests',
-                body={'to_bot': _FRIEND_EXT_BOT,
+                method='POST', path='/openapi/v1/collaboration/friend-connections/requests',
+                body={'to_actor': {'type': 'bot', 'id': _FRIEND_EXT_BOT},
                       'message': 'owned-local scoped friend_ext parse'},
-                principal=principal, mock_user_id=applicant,
-                exact_status=403, accepted_statuses=(200, 403))
-            if human_http_status == 200:
+                principal=principal,
+                exact_status=403, accepted_statuses=(201, 403))
+            if human_http_status == 201:
                 status, request_id = self._dept_payload(
                     scoped_status, 'Human user-scope create')
                 if status not in ('pending', 'approved', 'public_no_edge'):
@@ -368,12 +372,20 @@ class OwnedEdgeFriendMutationExtrasMixin:
     def run_dept_scope_bot_agent_scope(self) -> AdapterCall:
         row = self._begin()
         try:
-            bot_http_status, bot_created = self._wire(
-                method='POST', path='/collaboration/friend-connections/requests',
-                body={'to_bot': _FRIEND_EXT_BOT},
-                authorization=self._token('PM'),
-                exact_status=403, accepted_statuses=(200, 403))
-            if bot_http_status == 200:
+            sender = 'e2e-friend-ext-sender'
+            receipt = self.fixture_admission.ensure_case_bot(
+                case_id=self.case_id, bot_id=sender, staff_no='153998',
+                visibility='protected', allow_write=True)
+            if receipt.get('created') is not True:
+                raise RunStateError('department Bot sender must be newly created')
+            caller = self._principal_token(user_id='153998', username='scope-bot',
+                                           issuer='gateway', bot_id=sender)
+            bot_http_status, bot_created = self._forwarded_request(
+                method='POST', path='/openapi/v1/collaboration/friend-connections/requests',
+                body={'to_actor': {'type': 'bot', 'id': _FRIEND_EXT_BOT}},
+                principal=caller,
+                exact_status=403, accepted_statuses=(201, 403))
+            if bot_http_status == 201:
                 status, request_id = self._dept_payload(
                     bot_created, 'Bot agent-scope create')
                 if status not in ('pending', 'approved', 'public_no_edge'):

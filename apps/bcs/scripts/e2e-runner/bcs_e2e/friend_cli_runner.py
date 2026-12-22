@@ -10,7 +10,7 @@ import time
 import uuid
 
 from .bounded_process import capture, ProcessCaptureError, stderr_failure_detail
-from .friend_cli_profile import validate_friend_cli_profile
+from .friend_cli_profile import ROLE_CREDENTIAL, credential_kind, validate_friend_cli_profile
 from .local_cli import require_cli_binary
 from .profile import unique_keys
 from .run_state import write
@@ -62,16 +62,24 @@ class FriendCliRunner:
         self.executed: list[str] = []
 
     def _credentials(self, role: str) -> tuple[str, str]:
+        """Return only the current role's Bot token and the gateway Cookie."""
+        auth = self.profile["auth"]
         if self.profile["environment"]["tier"] == "local":
-            key = ("driver_token_env" if role == "driver" else "member_token_env")
-            value = os.environ.get(self.profile["auth"][key], "")
-            if not value:
+            token = os.environ.get(auth[f"{role}_token_env"], "")
+            if not token:
                 raise FriendCliRunnerError("friendship CLI owned Bot credential is absent")
-            return "owned_local_bot_token", value
-        value = os.environ.get(self.profile["auth"]["cookie_env"], "")
-        if not value:
+            return token, ""
+        cookie = os.environ.get(auth["cookie_env"], "")
+        if not cookie.strip():
             raise FriendCliRunnerError("friendship CLI Human Cookie is absent")
-        return "human_cookie", value
+        if credential_kind(self.profile) != ROLE_CREDENTIAL:
+            return "", cookie
+        # Require both identities before the first operation, never fall back to Cookie.
+        tokens = {r: os.environ.get(auth[f"{r}_token_env"], "") for r in ("driver", "member")}
+        if (not all(t and t.isascii() and t.isprintable() and not any(c.isspace() for c in t)
+                    for t in tokens.values()) or len({cookie, *tokens.values()}) != 3):
+            raise FriendCliRunnerError("friendship CLI requires distinct owned Bot credentials")
+        return tokens[role], cookie
 
     def _contract(self, operation: str, request_id: str | None):
         if operation == "friend.request":
@@ -107,14 +115,14 @@ class FriendCliRunner:
             path = path.replace("{member_id}", self.member_id)
         return role, method, path, arguments
 
-    def _context(self, role: str, credential_kind: str, credential: str):
+    def _context(self, role: str, token: str, cookie: str):
         root = self.state_dir / f"friend-cli-{uuid.uuid4().hex}"
         root.mkdir(mode=0o700)
         for name in ("home", "bot", "tmp"):
             (root / name).mkdir(mode=0o700)
         context = root / "bot" / ".bcs" / "session.json"
         data = {
-            "token": credential if credential_kind == "owned_local_bot_token" else "",
+            "token": token if not cookie else "",
             "bot_uuid": self.profile["actors"][role]["bot_id"],
             "api_base_url": self.origin,
         }
@@ -126,8 +134,10 @@ class FriendCliRunner:
             "TMPDIR": str(root / "tmp"),
             "LANG": "C",
         }
-        if credential_kind == "human_cookie":
-            environment["BCS_COOKIE"] = credential
+        if cookie:
+            environment["BCS_COOKIE"] = cookie
+            if token:
+                environment["BCN_BOT_TOKEN"] = token
             # Select the reviewed non-Office OAuth transport. The Cookie still
             # carries the gateway user session; the product CLI must not probe
             # the remote BCS URL and fall into the Office OAuth path.
@@ -150,13 +160,14 @@ class FriendCliRunner:
         if operation in self.executed:
             raise FriendCliRunnerError("friendship CLI operation was already executed")
         role, method, path, arguments = self._contract(operation, request_id)
-        credential_kind, credential = self._credentials(role)
+        token, cookie = self._credentials(role)
+        secrets = [value.encode() for value in (token, cookie) if value]
         root = context = environment = None
         primary: BaseException | None = None
         cleanup_status = "NOT_WRITTEN"
         started = time.monotonic()
         try:
-            root, context, environment = self._context(role, credential_kind, credential)
+            root, context, environment = self._context(role, token, cookie)
             command = [str(self.binary), "--url", self.origin, "--json",
                        "--log-level", "error", *arguments]
             result = capture(
@@ -168,10 +179,10 @@ class FriendCliRunner:
             if result.returncode != 0:
                 raise FriendCliRunnerError(
                     "friendship product CLI returned nonzero: "
-                    + (stderr_failure_detail(result, [credential.encode()])
+                    + (stderr_failure_detail(result, secrets)
                        or "<no stderr>"))
             raw = result.stdout
-            if credential.encode() in raw:
+            if any(secret in raw for secret in secrets):
                 raise FriendCliRunnerError("friendship product CLI emitted its credential")
             data = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_keys)
         except ProcessCaptureError as error:
@@ -205,7 +216,7 @@ class FriendCliRunner:
             "command_arguments": list(arguments),
             "http_method_declared": method,
             "route_declared": path,
-            "credential_kind": credential_kind,
+            "credential_kind": credential_kind(self.profile),
             "exit_status": 0,
             "elapsed_ms": round((time.monotonic() - started) * 1000, 2),
             "remote_validation": "NOT_RUN",

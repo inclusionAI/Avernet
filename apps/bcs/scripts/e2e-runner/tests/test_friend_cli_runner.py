@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys_path_marker = None  # keep import order explicit and readable.
 import sys
 sys_path_marker = sys.path.insert(0, str(ROOT))
-from bcs_e2e.friend_cli_profile import validate_friend_cli_profile
+from bcs_e2e.friend_cli_profile import ROLE_AUTH, ROLE_CREDENTIAL, ConfigError, validate_friend_cli_profile
 from bcs_e2e.friend_cli_runner import FriendCliRunner, FriendCliRunnerError
 
 ROOT_GUARD = ROOT.parents[3] / "scripts/ci/e2e_runner_case_guard.py"
@@ -26,8 +26,8 @@ DRIVER_TOKEN = "driver-token-private-value"
 MEMBER_TOKEN = "member-token-private-value"
 
 
-def profile_value(*, gateway=False):
-    return {
+def profile_value(*, gateway=False, roles=False):
+    profile = {
         "schema_version": 1, "contract": "dual-friend-cli-profile-v1",
         "environment": {"tier": "preprod" if gateway else "local",
                          "id": "preprod" if gateway else "local",
@@ -52,6 +52,10 @@ def profile_value(*, gateway=False):
                    "failure_retention_hours": 24},
         "cli": {"transport": "product-cli", "command_family": "friend", "api_face": "legacy"},
     }
+    if roles:
+        profile["auth"].update(kind=ROLE_AUTH, driver_token_env="BCS_E2E_DRIVER_BOT_TOKEN",
+                               member_token_env="BCS_E2E_MEMBER_BOT_TOKEN")
+    return profile
 
 
 def output_for(operation):
@@ -90,8 +94,8 @@ class FriendCliRunnerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
 
     def run_execute(self, operation, *, gateway=False, returncode=0,
-                    body=None, leak=False):
-        profile = validate_friend_cli_profile(profile_value(gateway=gateway))
+                    body=None, leak=False, roles=False, stderr=b""):
+        profile = validate_friend_cli_profile(profile_value(gateway=gateway, roles=roles))
         runner = FriendCliRunner(profile, binary=self.binary,
                                  binary_sha256=self.digest, state_dir=self.root)
         command: list[str] = []
@@ -108,8 +112,8 @@ class FriendCliRunnerTests(unittest.TestCase):
             context_state["cwd"] = kwargs["cwd"]
             raw = json.dumps(output_for(operation)).encode()
             if leak:
-                raw = json.dumps({"secret": COOKIE}).encode()
-            return subprocess.CompletedProcess(cmd, returncode, raw, b"")
+                raw = json.dumps({"secret": COOKIE if leak is True else leak}).encode()
+            return subprocess.CompletedProcess(cmd, returncode, raw, stderr)
 
         with patch.dict(os.environ, self.env), \
              patch("bcs_e2e.friend_cli_runner.capture", side_effect=fake_capture) as capture:
@@ -124,6 +128,8 @@ class FriendCliRunnerTests(unittest.TestCase):
                                     "--json", "--log-level", "error", "friend", "requests",
                                     "--direction", "received", "--status", "pending"])
         self.assertEqual(context["cookie"], COOKIE)
+        self.assertNotIn("BCS_FRIEND_CALLER_BOT_UUID", context["environment"])
+        self.assertNotIn("BCN_ACTOR_BOT_ID", context["environment"])
         self.assertEqual(context["context"], {"token": "", "bot_uuid": MEMBER,
                                                "api_base_url": "https://gateway.example.com"})
         self.assertEqual(context["environment"]["tc_sdb_nenv"], "production")
@@ -132,9 +138,54 @@ class FriendCliRunnerTests(unittest.TestCase):
         self.assertEqual(evidence["operation"], "friend.requests.before")
         self.assertEqual(evidence["caller_role"], "member")
         self.assertEqual(evidence["credential_kind"], "human_cookie")
+        self.assertNotIn("bot_uuid=", evidence["route_declared"])
         serialized = json.dumps(result, sort_keys=True)
         self.assertNotIn(COOKIE, serialized)
         self.assertFalse(Path(context["cwd"]).exists())
+
+    def test_standard_cli_uses_only_current_role_token_and_cookie(self):
+        for op, role, token, bot in [
+            ("friend.requests.before", "member", MEMBER_TOKEN, MEMBER),
+            ("friend.request", "driver", DRIVER_TOKEN, DRIVER),
+            ("friend.requests.select", "member", MEMBER_TOKEN, MEMBER),
+            ("friend.accept", "member", MEMBER_TOKEN, MEMBER),
+            ("friend.list", "driver", DRIVER_TOKEN, DRIVER),
+        ]:
+            with self.subTest(op=op):
+                result, cmd, ctx, _ = self.run_execute(op, gateway=True, roles=True)
+                env = ctx["environment"]
+                self.assertEqual(env["BCN_BOT_TOKEN"], token)
+                self.assertEqual(env["BCS_COOKIE"], COOKIE)
+                self.assertNotIn("BCS_FRIEND_CALLER_BOT_UUID", env)
+                self.assertNotIn(MEMBER_TOKEN if role == "driver" else DRIVER_TOKEN, env.values())
+                self.assertEqual(ctx["context"]["bot_uuid"], bot)
+                self.assertEqual(ctx["context"]["token"], "")
+                self.assertFalse(Path(ctx["cwd"]).exists())
+                self.assertEqual(result["evidence"]["credential_kind"], ROLE_CREDENTIAL)
+                self.assertEqual(result["evidence"]["caller_role"], role)
+                for secret in self.env.values():
+                    self.assertNotIn(secret, json.dumps([cmd, result, ctx["context"]]))
+
+    def test_missing_or_shared_role_token_never_falls_back_to_cookie(self):
+        for key, value in [("BCS_E2E_DRIVER_BOT_TOKEN", ""), ("BCS_E2E_MEMBER_BOT_TOKEN", ""),
+                           ("BCS_E2E_MEMBER_BOT_TOKEN", DRIVER_TOKEN), ("BCS_E2E_MEMBER_BOT_TOKEN", COOKIE)]:
+            with patch.dict(self.env, {key: value}), self.assertRaisesRegex(FriendCliRunnerError, "distinct"):
+                self.run_execute("friend.requests.before", gateway=True, roles=True)
+        invalid = profile_value(gateway=True, roles=True)
+        invalid["auth"]["member_token_env"] = invalid["auth"]["driver_token_env"]
+        with self.assertRaises(ConfigError):
+            validate_friend_cli_profile(invalid)
+
+    def test_role_token_and_cookie_are_filtered_on_both_streams(self):
+        for secret in (MEMBER_TOKEN, COOKIE):
+            with self.assertRaisesRegex(FriendCliRunnerError, "emitted its credential"):
+                self.run_execute("friend.requests.before", gateway=True, roles=True, leak=secret)
+        with self.assertRaisesRegex(FriendCliRunnerError, "nonzero") as exc:
+            self.run_execute("friend.request", gateway=True, roles=True, returncode=1,
+                             stderr=f"{COOKIE} {DRIVER_TOKEN}".encode())
+        for value in self.env.values():
+            self.assertNotIn(value, str(exc.exception))
+        self.assertFalse(list(self.root.glob("friend-cli-*")))
 
     def test_local_profile_uses_role_token_and_cleans_private_context(self):
         result, command, context, _ = self.run_execute("friend.request")
@@ -144,6 +195,7 @@ class FriendCliRunnerTests(unittest.TestCase):
                                                "api_base_url": "http://127.0.0.1:21000"})
         self.assertNotIn("BCS_COOKIE", context)
         self.assertNotIn("tc_sdb_nenv", context["environment"])
+        self.assertNotIn("BCS_FRIEND_CALLER_BOT_UUID", context["environment"])
         serialized = json.dumps(result, sort_keys=True)
         self.assertNotIn(DRIVER_TOKEN, serialized)
         self.assertFalse(Path(context["cwd"]).exists())

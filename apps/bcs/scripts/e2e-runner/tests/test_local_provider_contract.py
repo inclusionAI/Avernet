@@ -33,7 +33,7 @@ class ProviderContractTests(unittest.TestCase):
             elif mutation == 'method': rows['PROVIDER.admin-start']['method'] = 'GET'
             elif mutation == 'path': rows['PROVIDER.admin-start']['path'] = '/invented'
             elif mutation == 'function': rows['PROVIDER.org-create']['function'] = PARENT
-            elif mutation == 'source': value['sources']['stories.sh'] = '0'*64
+            elif mutation == 'source': value['sources']['stories_provider_collaboration.sh'] = '0'*64
             else: value['requirements'][0]['expectation'] = ''
             with self.subTest(mutation=mutation), patch('bcs_e2e.local_provider_contract.read', return_value=value):
                 with self.assertRaises(RunStateError): provider_source_binding()

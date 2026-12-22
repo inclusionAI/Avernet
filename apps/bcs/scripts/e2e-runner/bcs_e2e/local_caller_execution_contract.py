@@ -28,15 +28,15 @@ MARKER_KEYS = ('http-queue-provider', 'cache-loss-fail-closed', 'credential-reda
 MARKER_PATTERNS = (
     re.compile(r'^Caller HTTP/queue/provider E2E: ([0-9]+) HTTP assertions passed$', re.M),
     re.compile(r'^Durable queue/cache-loss restart fails closed: PASS$', re.M),
-    re.compile(r'^Caller credential persistence and log redaction: PASS$', re.M),
+    re.compile(r'^Caller credential persistence and local log policy: PASS$', re.M),
 )
 STORY_MARKERS = (
     'Caller HTTP/queue/provider E2E: {http_assertions} HTTP assertions passed',
     'Durable queue/cache-loss restart fails closed: PASS',
-    'Caller credential persistence and log redaction: PASS',
+    'Caller credential persistence and {environment} log policy: PASS',
 )
 MARKER1_PREFIX = 'Caller HTTP/queue/provider E2E: '
-# Behavior literals frozen from the upstream story at 74dd751b6. Every
+# Behavior literals frozen from the upstream story at 8a721dfa8. Every
 # obligation must keep its literals; story drift fails the binding instead of
 # silently re-scoping an obligation.
 ANCHORS = {
@@ -65,16 +65,18 @@ ANCHORS = {
         "credential='<test-token-default>'"),
     'LOCAL-CALLER-EXEC.sse-token': (
         'server_port}/sse', "credential='test-token-sse'",
-        "assert streamed['extensions']['caller_execution_token'] == {'type': 'iam-token', "
-        "'token': 'test-token-sse'}"),
+        "assert streamed['extensions']['caller_execution_token'] == {'type': self.credential_type, "
+        "'token': 'test-token-sse'}",
+        "if streamed_status == ('completed',):", "raise AssertionError('SSE final did not complete the queued run')"),
     'LOCAL-CALLER-EXEC.cache-loss-fail-closed': (
         "credential='test-token-lost'", "process.send_signal(signal.SIGTERM)",
-        "process = subprocess.Popen([binary, '-c', str(config_path)]",
+        "process = subprocess.Popen([binary, '-c', str(config_path), *policy_args]",
         "status == 'failed'",
         "assert provider.received.empty(), 'cache loss fell back to provider identity'"),
     'LOCAL-CALLER-EXEC.token-redaction': (
         "'test-token' not in durable", "db.iterdump()", "root.rglob('*.log')",
-        "'test-token' not in log_path.read_text()"),
+        "assert 'test-token' not in line", "if story.environment == 'local':",
+        "assert not diagnostic_lines", "            verify_caller_token_logs(root, story)"),
 }
 
 
@@ -140,8 +142,10 @@ def caller_execution_source_binding() -> dict:
                     or not row['markers'] or any(marker not in MARKER_KEYS for marker in row['markers'])
                     or len(set(row['markers'])) != len(row['markers'])):
                 raise ValueError
+            start, end = row['story_lines']
+            section = '\n'.join(story_text.splitlines()[start - 1:end])
             for literal in ANCHORS[row['id']]:
-                if literal not in story_text:
+                if literal not in section:
                     raise RunStateError('caller-execution obligation anchor changed: ' + row['id'])
             if row['id'] == 'LOCAL-CALLER-EXEC.cache-loss-fail-closed' \
                     and row['markers'] != ['cache-loss-fail-closed']:

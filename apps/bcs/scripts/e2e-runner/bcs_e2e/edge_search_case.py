@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .edge_search_contract import PARENT, bot_search_source_binding
 from .run_state import RunStateError
 
@@ -277,6 +277,7 @@ def execute_edge_search_case(adapter: object) -> CaseExecution:
     validate_edge_search_adapter(adapter, plan)
     steps: list[StepOutcome] = []
     error_type: str | None = None
+    detail: str | None = None
     completed = 0
     for requirement in plan.requirements:
         method_name = requirement.adapter_method
@@ -298,13 +299,14 @@ def execute_edge_search_case(adapter: object) -> CaseExecution:
             completed += 1
         except Exception as error:
             error_type = type(error).__name__
+            detail = failure_category(error)
             steps.append(StepOutcome(requirement_id=requirement.requirement_id,
                                      method=method_name, status='NOT_RUN', data=None,
-                                     evidence={}, error_type=error_type))
+                                     evidence={}, error_type=error_type, error_detail=detail))
     execution = CaseExecution(case_id=plan.case_id, parent_id=plan.parent_id,
                               status='PASS' if error_type is None else 'BLOCKED',
                               steps=tuple(steps), completed_count=completed,
-                              total_count=len(steps), error_type=error_type,
+                              total_count=len(steps), error_type=error_type, error_detail=detail,
                               ready_to_execute=error_type is None)
     execution.validate()
     return execution
@@ -473,6 +475,7 @@ def execute_edge_bot_search_candidates_case(adapter: object) -> CaseExecution:
     validate_edge_bot_search_candidates_adapter(adapter)
     steps: list[StepOutcome] = []
     error_type: str | None = None
+    detail: str | None = None
     completed = 0
     for requirement in plan.requirements:
         method_name = requirement.adapter_method
@@ -494,14 +497,15 @@ def execute_edge_bot_search_candidates_case(adapter: object) -> CaseExecution:
             completed += 1
         except Exception as error:
             error_type = type(error).__name__
+            detail = failure_category(error)
             steps.append(StepOutcome(requirement_id=requirement.requirement_id,
                                      method=method_name, status='NOT_RUN',
-                                     data=None, evidence={}, error_type=error_type))
+                                     data=None, evidence={}, error_type=error_type, error_detail=detail))
     execution = CaseExecution(
         case_id=plan.case_id, parent_id=plan.parent_id,
         status='PASS' if error_type is None else 'BLOCKED',
         steps=tuple(steps), completed_count=completed, total_count=len(steps),
-        error_type=error_type, ready_to_execute=error_type is None,
+        error_type=error_type, error_detail=detail, ready_to_execute=error_type is None,
     )
     execution.validate()
     return execution

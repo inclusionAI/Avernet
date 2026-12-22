@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .case_adapters import AdapterCall
-from .case_executor import CaseExecution, StepOutcome
+from .case_executor import CaseExecution, StepOutcome, failure_category
 from .local_structured_contract import (
     PARENT,
     REQUIREMENTS,
@@ -290,6 +290,7 @@ def execute_structured_core_case(adapter: object) -> CaseExecution:
     validate_structured_core_adapter(adapter)
     steps: list[StepOutcome] = []
     error_type: str | None = None
+    detail: str | None = None
     completed = 0
     for index, requirement in enumerate(plan.requirements):
         method_name = requirement.adapter_method
@@ -316,14 +317,15 @@ def execute_structured_core_case(adapter: object) -> CaseExecution:
             completed += 1
         except Exception as error:
             error_type = type(error).__name__
+            detail = failure_category(error)
             steps.append(StepOutcome(requirement_id=requirement.requirement_id,
                                      method=method_name, status='NOT_RUN',
                                      data=None, evidence={},
-                                     error_type=error_type))
+                                     error_type=error_type, error_detail=detail))
     execution = CaseExecution(case_id=plan.case_id, parent_id=plan.parent_id,
                               status='PASS' if error_type is None else 'BLOCKED',
                               steps=tuple(steps), completed_count=completed,
-                              total_count=15, error_type=error_type,
+                              total_count=15, error_type=error_type, error_detail=detail,
                               ready_to_execute=error_type is None)
     execution.validate()
     return execution

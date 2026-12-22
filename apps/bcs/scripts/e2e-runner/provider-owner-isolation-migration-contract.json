@@ -1,7 +1,7 @@
 {
   "contract": "provider-owner-isolation-migration-contract-v1",
   "documented_gaps": {
-    "OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT": "Live owned-runtime replay on the current dev binary (first attempted 2026-10-30 against apps/bcs/target/debug/bcs, binary sha256 dcbc39f07cedb62c8764987caa9fb05983dd7b3b1e6185022281cf0daa73d8d3) blocks at story request 8: PUT /bots/{bot_uuid}/visibility answered 403 \"owner or manager role required for bot bot_...\" and GET /bots/{bot_uuid} answered 403 \"Not authorized to access bot\". Provider Bot registration records created_by but never seeds bcs-edge-permission owner/manager edges, and POST /me/ensure-human backfills only list_legacy_bots_for_owner (legacy registration path), so the minting Human never gains an authority role over provider-registered Bots. The upstream story was frozen at f181ba44 (2026-10-22, provider-scoped owner collaboration #2654) and predates the bot-authority model c6f001209 (2026-10-27, #2625) that made these surfaces require authority edges. The frozen map stays unmodified; the drift is recorded here and the slice stays LOCAL_EXECUTOR_ONLY BLOCKED until a reviewed product decision re-scopes either the seeding contract or the story.",
+    "OWNED_LOCAL_PROVIDER_BOT_OWNER_EDGE_DRIFT": "Historical owned-runtime replay on the then-current dev binary (first attempted 2026-10-30 against apps/bcs/target/debug/bcs, binary sha256 dcbc39f07cedb62c8764987caa9fb05983dd7b3b1e6185022281cf0daa73d8d3) blocked at original story request 8: PUT /bots/{bot_uuid}/visibility answered 403 \"owner or manager role required for bot bot_...\" and GET /bots/{bot_uuid} answered 403 \"Not authorized to access bot\". Provider Bot registration records created_by but never seeds bcs-edge-permission owner/manager edges, and POST /me/ensure-human backfills only list_legacy_bots_for_owner (legacy registration path), so the minting Human never gains an authority role over provider-registered Bots. The upstream story was frozen at f181ba44 (2026-10-22, provider-scoped owner collaboration #2654) and predates the bot-authority model c6f001209 (2026-10-27, #2625) that made these surfaces require authority edges. The revised story adds three bot-detail requests before the first visibility PUT (now request 11); no replay of this revision is claimed. The slice stays LOCAL_EXECUTOR_ONLY BLOCKED until a reviewed product decision re-scopes either the seeding contract or the story.",
     "PREPROD_PROVIDER_ADMIN_FACE_ABSENT": "The preprod faces expose group.* and session.* routes only (profiles/preprod.example.json route_bindings and the live preprod profile); the Provider registration/admin surface (/providers, /providers/{provider_id}/bots) is a BCS-internal face authenticated by the provider_admin_token bearer and admitted through loopback X-Mock-User-Id headers, neither of which exists on the preprod gateway, and no provider_admin_token credential channel is declared in any preprod profile auth.header_env. Remote preprod execution of this slice is unsupported by design, not by missing effort.",
     "WORKBENCH_WS_MOCK_ADMISSION": "The Workbench WebSocket 101 upgrade and the owner/foreign connect projection boundary depend on loopback X-Mock-User-Id admission available only on the owned-local runtime; no preprod Workbench WebSocket evidence is claimed by this slice."
   },
@@ -143,7 +143,7 @@
     "registration_module": "bcs_e2e.local_backlog_story_commands.py",
     "report_command": "local-provider-owner-report",
     "status": "LOCAL_PROVIDER_OWNER_PASS",
-    "story_checks": 45,
+    "story_checks": 48,
     "suite": "owned-local-provider-owner-v1"
   },
   "migration_target": "DUAL",
@@ -154,7 +154,7 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; the child bootstraps owner and foreign Humans via the loopback X-Mock-User-Id header; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; the child bootstraps owner and foreign Humans via the loopback X-Mock-User-Id header; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
         102,
         103
@@ -166,22 +166,22 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
         104,
         108
       ]
     },
     {
-      "expectation": "Four provider Bots are minted through the provider admin token: one restricted-scope Bot owned by the owner, one Bot under a second standard-scope Provider owned by the owner, one restricted-scope Bot owned by the foreign Human (foreign scope), and later one owner-owned third Bot; each mint returns its bot_uuid.",
+      "expectation": "Four provider Bots are minted through the provider admin token: one restricted-scope Bot owned by the owner, one Bot under a second standard-scope Provider owned by the owner, one restricted-scope Bot owned by the foreign Human (foreign scope), and later one owner-owned third Bot; each mint returns its bot_uuid. Before minting the foreign Bot, the first Provider admin reads GET /providers/{pid}/bot-detail separately by bot_uuid and provider_bot_ref. Both results must match (bot_uuid, provider_bot_ref, created_by) == (local, local_ref, self.owner); selecting the other Provider’s cloud Bot by UUID must return 404.",
       "id": "PROVIDER-OWNER.provider-bot-mint",
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
         109,
-        115
+        124
       ]
     },
     {
@@ -190,10 +190,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        116,
-        118
+        125,
+        127
       ]
     },
     {
@@ -202,10 +202,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        119,
-        119
+        128,
+        128
       ]
     },
     {
@@ -214,10 +214,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        120,
-        122
+        129,
+        131
       ]
     },
     {
@@ -226,10 +226,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        123,
-        123
+        132,
+        132
       ]
     },
     {
@@ -238,10 +238,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        124,
-        125
+        133,
+        134
       ]
     },
     {
@@ -250,10 +250,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        126,
-        126
+        135,
+        135
       ]
     },
     {
@@ -262,10 +262,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        127,
-        130
+        136,
+        139
       ]
     },
     {
@@ -274,10 +274,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        131,
-        131
+        140,
+        140
       ]
     },
     {
@@ -286,10 +286,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        132,
-        132
+        141,
+        141
       ]
     },
     {
@@ -298,10 +298,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        133,
-        133
+        142,
+        142
       ]
     },
     {
@@ -310,10 +310,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        134,
-        134
+        143,
+        143
       ]
     },
     {
@@ -322,10 +322,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        135,
-        135
+        144,
+        144
       ]
     },
     {
@@ -334,10 +334,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        136,
-        139
+        145,
+        148
       ]
     },
     {
@@ -346,10 +346,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        140,
-        142
+        149,
+        151
       ]
     },
     {
@@ -358,10 +358,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        143,
-        144
+        152,
+        153
       ]
     },
     {
@@ -370,10 +370,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        145,
-        147
+        154,
+        156
       ]
     },
     {
@@ -382,10 +382,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        148,
-        148
+        157,
+        157
       ]
     },
     {
@@ -394,10 +394,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        149,
-        150
+        158,
+        159
       ]
     },
     {
@@ -406,10 +406,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        151,
-        157
+        160,
+        166
       ]
     },
     {
@@ -418,10 +418,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 48-check run; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        158,
-        159
+        167,
+        168
       ]
     },
     {
@@ -430,10 +430,10 @@
       "markers": [
         "owned-local-provider-owner-compliance"
       ],
-      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is marker-counted in the frozen 45-check run; teardown deletes every Group and provider Bot and restores legacy behavior; local executor evidence: owned-provider-owner child receipt + flow report",
+      "shell_note": "shell step 2 is the single python3 story child (provider_scope_story.py --base-url \"$BCS_API_BASE_URL\" --owner \"$BCS_MOCK_USER_ID\"); this obligation rides inside that one child and is required by the exit gate after the 48-check marker; teardown deletes every Group and provider Bot; local executor evidence: owned-provider-owner child receipt + flow report",
       "story_lines": [
-        161,
-        166
+        170,
+        175
       ]
     }
   ],
@@ -456,7 +456,7 @@
       },
       {
         "step": 2,
-        "meaning": "single black-box story child; --owner fixes the loopback mock-admission principal provider-owner-story; the child prints the frozen \"45 live API assertions\" marker",
+        "meaning": "single black-box story child; --owner fixes the loopback mock-admission principal provider-owner-story; the child prints the frozen \"48 live API assertions\" marker",
         "shell_lines": [
           "python3 \"$SCRIPT_DIR/provider_scope_story.py\" --base-url \"$BCS_API_BASE_URL\" \\",
           "    --owner \"$BCS_MOCK_USER_ID\" || result=$?"
@@ -490,7 +490,7 @@
       },
       {
         "step": 3,
-        "meaning": "case-level exit gate; the dual local window maps it to the CaseExecution PASS gate (24/24 obligations + frozen 45-check accounting); the dual preprod leg fail-closes BLOCKED with the documented Provider admin gap; the parsed-upstream count (parsed_upstream_steps=1) is this single exit-gate assertion",
+        "meaning": "case-level exit gate; the dual local window maps it to the CaseExecution PASS gate (24/24 obligations + frozen 48-check accounting); the dual preprod leg fail-closes BLOCKED with the documented Provider admin gap; the parsed-upstream count (parsed_upstream_steps=1) is this single exit-gate assertion",
         "shell_lines": [
           "assert_eq \"Provider owner boundary survives group/session/Workbench transitions\" \"$result\" \"0\""
         ],
@@ -526,8 +526,8 @@
   },
   "upstream_assertions": {
     "shell": 1,
-    "structural_python": 45,
-    "not_marker_counted_frozen": 5,
-    "note": "45 marker-counted live API assertions from the child receipt; separately frozen but NOT marker-counted: two explicit metadata asserts and three Workbench 101-upgrade guards"
+    "structural_python": 48,
+    "not_marker_counted_frozen": 7,
+    "note": "48 marker-counted live API checks expected; separately frozen but NOT marker-counted: two provider metadata assertions, two bot-detail identity assertions (one per selector) and three Workbench 101-upgrade guards"
   }
 }

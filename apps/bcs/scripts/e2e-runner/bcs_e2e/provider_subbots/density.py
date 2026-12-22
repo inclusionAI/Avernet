@@ -68,7 +68,7 @@ LOCAL_DENSITY_GAP = "LOCAL_SUBBOTS_CHILD_RECEIPT_INCOMPLETE"
 LOCAL_EXECUTOR = "owned-local-child-story"
 LOCAL_DERIVATION = "FROZEN_CHILD_RECEIPT_COLLECTIVE"
 WRAPPER_FUNCTION = "story_provider_operator_manages_subbots"
-WRAPPER_LINES = (97, 103)
+WRAPPER_LINES = (131, 138)
 WRAPPER_CHILD = "agentpass_subbots_story.py"
 WRAPPER_MARKER = (
     'assert_eq "subbots registration and runtime identity journey" "$result" "0"')

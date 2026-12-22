@@ -24,7 +24,7 @@ GOOD_STDOUT = (b'booting owned child\n'
                b'dispatch queue converged\n'
                b'Durable queue/cache-loss restart fails closed: PASS\n'
                b'story synthetic stderr kept minimal\n'
-               b'Caller credential persistence and log redaction: PASS\n')
+               b'Caller credential persistence and local log policy: PASS\n')
 
 
 def story_seam(stdout=GOOD_STDOUT, exit_code=0, timed_out=False, error=None):
@@ -60,11 +60,11 @@ class MarkerOrderingTests(unittest.TestCase):
         self.assertEqual(_parse_story_markers(text), ((True, True, True), 27))
         self.assertEqual(_parse_story_markers('Durable queue/cache-loss restart fails closed: PASS\n'), ((False, False, False), 0))
         missing_middle = (GOOD_STDOUT.replace(b'Durable queue/cache-loss restart fails closed: PASS\n', b'')
-                        .replace(b'Caller credential persistence and log redaction: PASS\n', b'next\n').decode())
+                        .replace(b'Caller credential persistence and local log policy: PASS\n', b'next\n').decode())
         self.assertEqual(_parse_story_markers(missing_middle), ((True, False, False), 27))
         self.assertEqual(_parse_story_markers('Caller HTTP/queue/provider E2E: 0 HTTP assertions passed\n'
                                               'Durable queue/cache-loss restart fails closed: PASS\n'
-                                              'Caller credential persistence and log redaction: PASS\n'),
+                                              'Caller credential persistence and local log policy: PASS\n'),
                          ((True, True, True), 0))
 
 
@@ -170,6 +170,7 @@ class CallerExecutionRunTests(unittest.TestCase):
         self.assertTrue(child['redaction_gate'])
         self.assertEqual(child['argv'][1], str(STORY_SOURCE))
         self.assertIn('--binary', child['argv'])
+        self.assertEqual(child['argv'][-2:], ['--environment', 'local'])
         self.assertNotIn('test-token', json.dumps(child))
         case = read(state / 'caller-execution.json')
         self.assertEqual(case['status'], 'LOCAL_CALLER_EXECUTION_PASS')
@@ -193,7 +194,7 @@ class CallerExecutionRunTests(unittest.TestCase):
 
     def test_missing_marker_nonzero_exit_or_timeout_block_without_pass_claims(self):
         for name, seam in (
-                ('missing-marker3', story_seam(GOOD_STDOUT.replace(b'Caller credential persistence and log redaction: PASS\n', b''))),
+                ('missing-marker3', story_seam(GOOD_STDOUT.replace(b'Caller credential persistence and local log policy: PASS\n', b''))),
                 ('nonzero-exit', story_seam(exit_code=130)),
                 ('timed-out', story_seam(timed_out=True))):
             with self.subTest(case=name):
@@ -209,7 +210,7 @@ class CallerExecutionRunTests(unittest.TestCase):
 
     def test_raw_token_in_child_streams_blocks_and_never_lands_in_evidence(self):
         state = self.root / 'state-token'
-        contaminated = b'Caller HTTP/queue/provider E2E: 27 HTTP assertions passed\nDurable queue/cache-loss restart fails closed: PASS\ntest-token leaked\nCaller credential persistence and log redaction: PASS\n'
+        contaminated = b'Caller HTTP/queue/provider E2E: 27 HTTP assertions passed\nDurable queue/cache-loss restart fails closed: PASS\ntest-token leaked\nCaller credential persistence and local log policy: PASS\n'
         with patch('bcs_e2e.local_caller_execution_run._launch_story', story_seam(contaminated)):
             result = local_caller_execution_run(**run_kwargs(state, self.binary, self.digest))
         self.assertEqual(result['status'], 'BLOCKED')

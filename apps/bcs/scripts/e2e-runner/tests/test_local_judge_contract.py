@@ -11,28 +11,30 @@ from bcs_e2e.inventory import current_manifest
 
 
 class JudgeContractTests(unittest.TestCase):
-    def test_complete22_requirements_include_timed_callback_both_running_phases_and_completion(self):
+    def test_complete23_requirements_include_timed_callback_both_running_phases_and_completion(self):
         binding=judge_source_binding();rows=binding['requirements']
-        self.assertEqual(len(rows),22);self.assertEqual(sum(r['kind']=='http' for r in rows),12)
+        self.assertEqual(len(rows),23);self.assertEqual(sum(r['kind']=='http' for r in rows),13)
         self.assertEqual(sum(r['kind']=='poll' for r in rows),3)
-        self.assertIn('one-second',rows[12]['expectation']);self.assertEqual(rows[12]['path'],'/bot/events')
-        self.assertEqual(rows[10]['path'],rows[14]['path'])
+        self.assertIn('one-second',rows[13]['expectation']);self.assertEqual(rows[13]['path'],'/bot/events')
+        self.assertEqual(rows[11]['path'],rows[15]['path'])
         self.assertEqual(rows[-2]['method'],'DELETE');self.assertEqual(rows[-1]['actor'],'PROVIDER_ADMIN')
+        self.assertEqual(rows[5]['actor'],'PROVIDER_RUNTIME')
+        self.assertEqual(rows[5]['path'],'/friends/requests/${friend_request_id}/accept')
         self.assertEqual(rows[3]['actor'],'PROVIDER_RUNTIME');self.assertIn('runtime credential',rows[3]['expectation'])
 
     def test_omitted_poll_wrong_actor_or_modified_source_never_pass(self):
         original=judge_source_binding()
         for change in ('missing','reorder','actor','visibility-actor','method','path','kind','source','callback-path','poll-path'):
             value=copy.deepcopy(original)
-            if change=='missing':value['requirements'].pop(10)
+            if change=='missing':value['requirements'].pop(11)
             elif change=='reorder':value['requirements'].reverse()
-            elif change=='actor':value['requirements'][12]['actor']='HUMAN_LOCAL'
+            elif change=='actor':value['requirements'][13]['actor']='HUMAN_LOCAL'
             elif change=='visibility-actor':value['requirements'][3]['actor']='HUMAN_LOCAL'
-            elif change=='method':value['requirements'][20]['method']='GET'
-            elif change=='path':value['requirements'][15]['path']='/state-machine-runs'
-            elif change=='kind':value['requirements'][14]['kind']='http'
-            elif change=='callback-path':value['requirements'][12]['path']='/not-events'
-            elif change=='poll-path':value['requirements'][10]['path']='/not-graph'
+            elif change=='method':value['requirements'][21]['method']='GET'
+            elif change=='path':value['requirements'][16]['path']='/state-machine-runs'
+            elif change=='kind':value['requirements'][15]['kind']='http'
+            elif change=='callback-path':value['requirements'][13]['path']='/not-events'
+            elif change=='poll-path':value['requirements'][11]['path']='/not-graph'
             else:value['sources']['stories.sh']='0'*64
             with self.subTest(change=change),patch('bcs_e2e.local_judge_contract.read',return_value=value):
                 with self.assertRaises(RunStateError):judge_source_binding()

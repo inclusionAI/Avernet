@@ -1,11 +1,12 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "d6d6125a7b97493ea590792063a9203e979abb67",
   "parent": "story_provider_callback_survives_slow_judge",
   "sources": {
-    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
-    "common.sh": "e220c6f2d4bd0ee3a8d660d617896e76febc992d613ede33c06271d03989012c",
-    "http_provider_judge_mock.py": "fe56c8c2d79ce141fe1d2784cc21c184c90000bb8e6908c976168f3bdfad70c4",
+    "stories_provider_collaboration.sh": "f7e3f8f54821828cb64bfab65dc4e3dade215880d183e88c64825e5b4ac8dec7",
+    "stories.sh": "6ea1b154c87f0643d918fb8fe7e9a288defdc767c9df8757baebd58fcd3a9300",
+    "common.sh": "d1a9018c32304941e1926a604940c0e448d04b9f71994ee5b37252961a73876d",
+    "http_provider_judge_mock.py": "53b82cc3c935a7f8138ca3dd711f0ba08cc016ce356ca5bc2e826d8f79d0f5ba",
     "mock_services.sh": "712273ff91e486d42cd47419d0cd809149b02809add0ade4af6afb7358d4b9c5"
   },
   "requirements": [
@@ -48,6 +49,14 @@
       "path": "/friends/request",
       "actor": "HUMAN_LOCAL",
       "expectation": "HTTP200or201 establishes original CEO-to-Provider Bot trust."
+    },
+    {
+      "id": "JUDGE.friend-request-accept",
+      "kind": "http",
+      "method": "POST",
+      "path": "/friends/requests/${friend_request_id}/accept",
+      "actor": "PROVIDER_RUNTIME",
+      "expectation": "The Provider runtime Bot accepts its inbound friend request; the original pending-by-default trust setup must become an exact accepted-request assertion before the driver trusts it."
     },
     {
       "id": "JUDGE.friends-read",

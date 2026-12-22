@@ -44,9 +44,10 @@ from bcs_e2e.provider_owner_contract import (CASE_ID, MARKER_KEYS, REQUIREMENTS,
                                               provider_owner_source_binding)
 from bcs_e2e.run_state import RunStateError, read
 
-GOOD_STDOUT = b'Provider scope story: 45 live API assertions passed\n'
+GOOD_STDOUT = b'Provider scope story: 48 live API assertions passed\n'
+STALE_STDOUT = b'Provider scope story: 45 live API assertions passed\n'
 DRIFT_STDERR = (b'Traceback (most recent call last):\n'
-                b'  File "provider_scope_story.py", line 117, in run\n'
+                b'  File "provider_scope_story.py", line 126, in run\n'
                 b'AssertionError: PUT /bots/{bot_uuid}/visibility: expected 200, '
                 b'received 403 owner or manager role required\n')
 RUNTIME_ORIGIN = 'http://127.0.0.1:39999'
@@ -173,7 +174,7 @@ class ProviderOwnerRunTests(unittest.TestCase):
                          [sys.executable, str(STORY_SOURCE), '--base-url', RUNTIME_ORIGIN, '--owner', OWNER_ID])
         self.assertNotIn('Bearer', json.dumps(child))
         self.assertEqual(child['markers'], dict.fromkeys(MARKER_KEYS, True))
-        self.assertEqual(child['observed_checks'], 45)
+        self.assertEqual(child['observed_checks'], 48)
         self.assertEqual(child['redaction_gate'], True)
         self.assertEqual(child['exit_code'], 0)
         self.assertEqual((state / STORY_LOG_NAME).read_bytes(), GOOD_STDOUT)
@@ -187,7 +188,7 @@ class ProviderOwnerRunTests(unittest.TestCase):
         self.assertEqual(case['story_lines'],
                          {row['id']: list(row['story_lines'])
                           for row in provider_owner_source_binding()['requirements']})
-        self.assertEqual(case['story_markers'], {'observed': [True], 'http_checks': 45})
+        self.assertEqual(case['story_markers'], {'observed': [True], 'http_checks': 48})
         self.assertEqual(case['runtime_shutdown'], {'status': 'STOPPED', 'returncode': 0})
         self.assertEqual(case['resource_disposition'], 'STORY_SCOPED_TEMPORARY_DIRECTORY')
         self.assertEqual(case['credentials']['credential_memory'], 'NOT_CAPTURED')
@@ -233,6 +234,8 @@ class ProviderOwnerRunTests(unittest.TestCase):
         variants = {
             'nonzero-exit': {'exit_code': 130},
             'missing-marker': {'stdout': b''},
+            'stale-checks': {'stdout': STALE_STDOUT},
+            'conflicting-markers': {'stdout': GOOD_STDOUT + STALE_STDOUT},
             'wrong-checks': {'stdout': b'Provider scope story: 44 live API assertions passed\n'},
             'zero-checks': {'stdout': b'Provider scope story: 0 live API assertions passed\n'},
             'timed-out': {'exit_code': -9, 'timed_out': True},
@@ -243,12 +246,17 @@ class ProviderOwnerRunTests(unittest.TestCase):
                 state, result = self._success_run(story=story_overrides,
                                                   state_dir=self.root / f'state-{name}')
                 self.assertEqual(result['status'], 'BLOCKED', name)
+                if name == 'stale-checks':
+                    child = read(state / 'provider-owner-child.json')
+                    self.assertEqual(child['observed_checks'], 45)
+                    self.assertEqual(child['markers'], dict.fromkeys(MARKER_KEYS, False))
                 self.assertFalse((state / 'provider-owner.json').exists(), name)
                 summary = build_provider_owner_report(state)
                 self.assertEqual(summary['status'], 'BLOCKED', name)
 
     def test_live_owner_edge_drift_reality_blocks_without_pass_claims(self):
-        # The frozen story today dies at request 8 (PUT visibility -> 403) on the
+        # Simulate the historical visibility 403 at its new position (request 11).
+        # The original replay blocked at request 8 due to missing
         # #2625 authority edges that provider registration never seeds. The
         # executor must surface that reality as BLOCKED with evidence, never as
         # a re-scoped pass and never as invented success.
@@ -270,13 +278,16 @@ class ProviderOwnerRunTests(unittest.TestCase):
         self.assertTrue(all(row['status'] == 'NOT_RUN' for row in summary['requirements']))
 
     def test_credential_bearing_streams_block_and_never_land_in_evidence(self):
-        state, result = self._success_run(
-            story=dict(stdout=b'Provider scope story: 45 live API assertions passed\n'
-                               b'provider_admin_token=abc\n'))
-        self.assertEqual(result['status'], 'BLOCKED')
-        self.assertFalse((state / STORY_LOG_NAME).exists())
-        self.assertFalse((state / STORY_ERR_LOG_NAME).exists())
-        self.assertEqual(read(state / 'provider-owner-child.json')['redaction_gate'], False)
+        canary = b'provider_admin_token=abc\n'
+        for stream in ('stdout', 'stderr'):
+            with self.subTest(stream=stream):
+                story = {'stdout': GOOD_STDOUT, 'stderr': b''}
+                story[stream] += canary
+                state, result = self._success_run(story=story, state_dir=self.root / stream)
+                self.assertEqual(result['status'], 'BLOCKED')
+                self.assertFalse((state / STORY_LOG_NAME).exists())
+                self.assertFalse((state / STORY_ERR_LOG_NAME).exists())
+                self.assertEqual(read(state / 'provider-owner-child.json')['redaction_gate'], False)
 
     def test_permissions_fresh_state_and_exact_confirmation_are_enforced(self):
         state = self.root / 'state'
@@ -359,10 +370,14 @@ class ProviderOwnerRunTests(unittest.TestCase):
 
 class ProviderOwnerMarkerTests(unittest.TestCase):
     def test_strict_single_marker_with_checks_count(self):
-        self.assertEqual(_parse_story_marker(GOOD_STDOUT.decode()), (True, 45))
-        self.assertEqual(_parse_story_marker('Provider scope story: 44 live API assertions passed\n'), (True, 44))
+        self.assertEqual(_parse_story_marker(GOOD_STDOUT.decode()), (True, 48))
+        self.assertEqual(_parse_story_marker('Provider scope story: 44 live API assertions passed\n'), (False, 44))
+        self.assertEqual(_parse_story_marker(STALE_STDOUT.decode()), (False, 45))
+        for extra in (GOOD_STDOUT, STALE_STDOUT, b'noise\n', b'\n'):
+            with self.subTest(extra=extra):
+                self.assertEqual(_parse_story_marker((GOOD_STDOUT + extra).decode()), (False, 0))
         self.assertEqual(_parse_story_marker(''), (False, 0))
-        self.assertEqual(_parse_story_marker('booting runtime\nProvider scope story: 45 live API assertions passed\n'), (False, 0))
+        self.assertEqual(_parse_story_marker('booting runtime\nProvider scope story: 48 live API assertions passed\n'), (False, 0))
         self.assertEqual(_parse_story_marker('Provider scope story: not-a-number\n'), (False, 0))
 
     def test_redaction_gate_covers_all_credential_likelihoods(self):

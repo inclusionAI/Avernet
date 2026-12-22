@@ -2,12 +2,12 @@
 
 The owned-local leg delegates unchanged to the frozen flat black-box executor
 (``local_slow_judge_run`` over the reused owned loopback Provider/Judge receiver;
-22 obligations, register identity mode, inherited ledger MOCK gate).  The preprod
+23 obligations, register identity mode, inherited ledger MOCK gate).  The preprod
 leg is admitted by a bearer profile, resolves the driver Bot token and Human
 Cookie only from named process-environment references, and then fail-closes at
 journey admission: the frozen bearer slow-Judge journey child is a mainline seam
 that this wave does not publish, so the preprod leg opens zero sockets and
-records 22 honest NOT_RUN obligations.  Any preprod fail-closed outcome emits the
+records 23 honest NOT_RUN obligations.  Any preprod fail-closed outcome emits the
 machine-readable BLOCKED evidence leaf under
 ``~/.codex/bcs-e2e/20261031-migration-w3a-s28-slow-judge-preprod``.
 
@@ -683,7 +683,7 @@ def register_slow_judge_dual_case_commands(commands) -> None:
     """Drop-in seam helper; mainline owns registration and inventory edits."""
     _arguments(commands.add_parser(
         COMMAND,
-        help='Run the 22-obligation slow-Judge provider callback journey through '
+        help='Run the 23-obligation slow-Judge provider callback journey through '
              'owned-local or fail-closed preprod journey admission'))
 
 

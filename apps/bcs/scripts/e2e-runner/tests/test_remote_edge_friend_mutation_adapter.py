@@ -616,3 +616,171 @@ class AdapterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class _CleanupStationClient:
+    def __init__(self, bot_id: str, calls: list[tuple], *, fail_delete: bool = False):
+        self.bot_id = bot_id
+        self.calls = calls
+        self.fail_delete = fail_delete
+
+    def station_legacy_revoke(self, target):
+        self.calls.append(("revoke", self.bot_id, target))
+        return {"success": True, "error": None, "data": {"revoked_edges": []}}, {"http_status": 200}
+
+    def station_bot_delete(self, bot_id):
+        self.calls.append(("delete", bot_id))
+        if self.fail_delete:
+            raise RunStateError("delete failed")
+        return {"left": True, "bot_uuid": bot_id}, {"http_status": 200}
+
+    def station_bot_read(self, bot_id):
+        self.calls.append(("read", bot_id))
+        return {"code": "bot_not_found"}, {"http_status": 404}
+
+
+class AdapterCleanupTests(unittest.TestCase):
+    def test_cleanup_deletes_every_registered_bot_and_verifies_404(self):
+        adapter, _ = AdapterTest().adapter()
+        adapter._registered = {
+            "one": {"bot_uuid": "temp-one", "token": "token-one"},
+            "two": {"bot_uuid": "temp-two", "token": "token-two"},
+        }
+        calls = []
+        clients = {
+            bot_id: _CleanupStationClient(bot_id, calls)
+            for bot_id in ("temp-one", "temp-two")
+        }
+        with patch.object(adapter, "_cleanup_pending_for_bot", side_effect=[(2, []), (1, [])]), \
+             patch.object(adapter, "_station_client_for_bot",
+                          side_effect=lambda token: clients["temp-one" if token == "token-one" else "temp-two"]):
+            result = adapter.cleanup_registered_bots()
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["attempted_count"], 2)
+        self.assertEqual(result["pending_decisions"], 3)
+        self.assertEqual(result["deleted_count"], 2)
+        self.assertEqual(result["verified_count"], 2)
+        self.assertEqual([call[0] for call in calls], ["revoke", "delete", "read", "revoke", "delete", "read"])
+
+    def test_cleanup_continues_after_one_delete_failure_and_fails_closed(self):
+        adapter, _ = AdapterTest().adapter()
+        adapter._registered = {
+            "one": {"bot_uuid": "temp-one", "token": "token-one"},
+            "two": {"bot_uuid": "temp-two", "token": "token-two"},
+        }
+        calls = []
+        clients = {
+            "temp-one": _CleanupStationClient("temp-one", calls, fail_delete=True),
+            "temp-two": _CleanupStationClient("temp-two", calls),
+        }
+        with patch.object(adapter, "_cleanup_pending_for_bot", return_value=(0, [])), \
+             patch.object(adapter, "_station_client_for_bot",
+                          side_effect=lambda token: clients["temp-one" if token == "token-one" else "temp-two"]):
+            with self.assertRaisesRegex(RunStateError, "edge_friend_cleanup_unconfirmed"):
+                adapter.cleanup_registered_bots()
+        self.assertIn(("delete", "temp-one"), calls)
+        self.assertIn(("delete", "temp-two"), calls)
+        self.assertIn(("read", "temp-two"), calls)
+
+    def test_revoke_failure_still_deletes_and_verifies_but_blocks(self):
+        adapter, _ = AdapterTest().adapter()
+        adapter._track_registered_bot("one", "temp-one", "token-one")
+        calls = []
+        client = _CleanupStationClient("temp-one", calls)
+        with patch.object(adapter, "_cleanup_pending_for_bot", return_value=(0, [])), \
+             patch.object(adapter, "_station_client_for_bot", return_value=client), \
+             patch.object(client, "station_legacy_revoke", side_effect=RunStateError("revoke")):
+            with self.assertRaisesRegex(RunStateError, "edge_friend_cleanup_unconfirmed"):
+                adapter.cleanup_registered_bots()
+        self.assertEqual(calls, [("delete", "temp-one"), ("read", "temp-one")])
+
+    def test_denied_pair_requires_both_empty_bound_views_to_skip_revoke(self):
+        for fault in (None, "partial", "wrong_actor", "present", "unavailable", "decision"):
+            with self.subTest(fault=fault):
+                _, adapter, harness = AdapterTest().run_method("run_connect_private_discover")
+                bot_id = harness.current_member
+                calls = []
+                client = _CleanupStationClient(bot_id, calls)
+                def read(reader, op, *, actor_id):
+                    self.assertEqual(op, "friend.mutation.connections.read")
+                    page = {"items": [], "total": 0, "page": 1}
+                    record = {"http_status": 200, "bound_actor_id": actor_id}
+                    if actor_id == bot_id:
+                        if fault == "unavailable":
+                            raise RunStateError("unavailable")
+                        if fault == "partial":
+                            page["total"] = 1
+                        if fault == "present":
+                            page.update(items=[{"actor": adapter._actor(DRIVER)}], total=1)
+                        if fault == "wrong_actor":
+                            record["bound_actor_id"] = DRIVER
+                    return page, record
+                with patch.object(adapter, "_read", side_effect=read) as reads, \
+                     patch.object(adapter, "_cleanup_pending_for_bot", return_value=(int(fault == "decision"), [])), \
+                     patch.object(adapter, "_station_client_for_bot", return_value=client):
+                    if fault == "decision":
+                        with self.assertRaisesRegex(RunStateError, "edge_friend_cleanup_unconfirmed"):
+                            adapter.cleanup_registered_bots()
+                    else:
+                        self.assertEqual(adapter.cleanup_registered_bots()["verified_count"], 1)
+                expected = ["delete", "read"] if fault is None else ["revoke", "delete", "read"]
+                self.assertEqual([call[0] for call in calls], expected)
+                if fault is None:
+                    self.assertEqual([c.kwargs["actor_id"] for c in reads.call_args_list], [DRIVER, bot_id])
+
+    def test_denied_bot_requires_pristine_incoming_and_outgoing_queues(self):
+        for direction in ("empty", "sent", "received", "unbound"):
+            with self.subTest(direction=direction):
+                _, adapter, harness = AdapterTest().run_method("run_connect_private_discover")
+                bot = harness.current_member
+                if direction in ("sent", "received"):
+                    sender, receiver = (bot, "outside") if direction == "sent" else ("outside", bot)
+                    harness.pending.append({"from_actor": adapter._actor(sender), "to_actor": adapter._actor(receiver),
+                                            "status": "pending", "request_id": "other-request"})
+                def read(reader, op, *, actor_id):
+                    data, record = harness.read(op, {"actor_id": actor_id})
+                    record["bound_actor_id"] = "wrong" if direction == "unbound" else actor_id
+                    return data, record
+                calls = []
+                client = _CleanupStationClient(bot, calls)
+                with patch.object(adapter, "_read", side_effect=read), patch.object(adapter, "_decide") as decide, \
+                     patch.object(adapter, "_station_client_for_bot", return_value=client):
+                    if direction == "empty":
+                        self.assertEqual(adapter.cleanup_registered_bots()["status"], "PASS")
+                        self.assertEqual([c[0] for c in calls], ["delete", "read"])
+                    else:
+                        with self.assertRaises(RunStateError) as error:
+                            adapter.cleanup_registered_bots()
+                        self.assertEqual(error.exception.cleanup_receipt["failure_phases"], ["pending_cleanup"])
+                        self.assertEqual([c[0] for c in calls], ["revoke", "delete", "read"])
+                    decide.assert_not_called()
+
+    def test_denial_must_check_pending_rows_without_known_request_ids(self):
+        adapter, harness = AdapterTest().adapter()
+        for sender, receiver in ((DRIVER, MEMBER), (MEMBER, DRIVER)):
+            harness.pending = [{"from_actor": adapter._actor(sender), "to_actor": adapter._actor(receiver),
+                                "request_id": "unexpected", "status": "pending"}]
+            with self.assertRaisesRegex(RunStateError, "visible pending"):
+                adapter._pending_pair_absent(member=MEMBER, actor_id=DRIVER, requests=[])
+        with patch.object(adapter, "_read", return_value=({"page": 1, "total": 1, "items": []}, {})):
+            with self.assertRaisesRegex(RunStateError, "incomplete"):
+                adapter._pending_pair_absent(member=MEMBER, actor_id=DRIVER, requests=[])
+
+    def test_never_register_a_fixture_or_duplicate_for_cleanup(self):
+        adapter, _ = AdapterTest().adapter()
+        adapter._track_registered_bot("one", "temp-one", "token-one")
+        for peer in (adapter.driver_actor_id, adapter.member_actor_id, "temp-one", "temp-one:owner"):
+            with self.assertRaisesRegex(RunStateError, "fresh identity"):
+                adapter._track_registered_bot("two", peer, "other")
+        self.assertEqual(list(adapter._registered), ["one"])
+
+    def test_pending_cleanup_is_pair_scoped_and_requires_full_pages(self):
+        adapter, _ = AdapterTest().adapter()
+        row = {"request_id": "r1", "from_actor": adapter._actor("other"),
+               "to_actor": adapter._actor("temp-one"), "status": "pending"}
+        page = {"page": 1, "total": 1, "items": [row]}
+        with patch.object(adapter, "_read", return_value=(page, {})), patch.object(adapter, "_decide") as decide:
+            self.assertEqual(adapter._cleanup_pending_for_bot("temp-one")[0], 0)
+            page["total"] = 2
+            with self.assertRaisesRegex(RunStateError, "incomplete"):
+                adapter._cleanup_pending_for_bot("temp-one")
+            decide.assert_not_called()

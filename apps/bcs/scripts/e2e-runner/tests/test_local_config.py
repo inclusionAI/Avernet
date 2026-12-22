@@ -21,6 +21,15 @@ class LocalConfigTests(unittest.TestCase):
             b = prepare_local_bcs_inputs(Path(tmp) / 'b', run_id='run-b', port=45002)
             config = json.loads(a.config_path.read_text())
             self.assertEqual(config['bind'], '127.0.0.1')
+            catalog = a.root / 'catalog-labels.toml'
+            self.assertEqual(catalog.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(catalog.read_bytes(),
+                             (Path(__file__).resolve().parents[3] / 'configs' / catalog.name).read_bytes())
+            self.assertEqual(config['api']['auth']['chain'], ['gateway'])
+            self.assertEqual(config['api']['auth']['gateway']['signing_key_secret'],
+                             'bcs-api-principal-signing-key')
+            self.assertEqual(a.environment['BCS_SECRET_BCS_API_PRINCIPAL_SIGNING_KEY'],
+                             a.environment['AVERNET_SECRET_PRINCIPAL_SIGNING_KEY_VALUE'])
             self.assertEqual(config['llm']['type'], 'none')
             self.assertFalse(config['bcsfuse']['enabled'])
             self.assertFalse(config['eventing']['dispatcher_enabled'])

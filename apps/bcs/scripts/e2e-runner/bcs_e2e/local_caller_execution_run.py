@@ -146,7 +146,7 @@ def local_caller_execution_run(*, binary: Path, binary_sha256: str, state_dir: P
     root = state_dir.resolve()
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
     write(root / 'caller-execution-binding.json', binding)
-    argv = [sys.executable, str(STORY_SOURCE), '--binary', str(binary)]
+    argv = [sys.executable, str(STORY_SOURCE), '--binary', str(binary), '--environment', 'local']
     error = None
     child = None
     previous = signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

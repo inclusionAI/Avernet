@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
-  "source_revision": "8559a7a5258a2cb6750befec187e50aa85060cc6",
+  "source_revision": "cbd3ac5471ceb429244c19b6cba902bc5d981477",
   "parent": "story_user_has_direct_agent_conversation",
   "sources": {
-    "stories.sh": "cbf6060ba0b5a24075493b4a5ff5ed7b8cefb49e8fe4bbd28629c951b62104c7",
+    "stories.sh": "6ea1b154c87f0643d918fb8fe7e9a288defdc767c9df8757baebd58fcd3a9300",
     "actor.sh": "9b7679964e0afdac13ad34960ddb475cf09e710c751efbbdd5005555f1056497",
-    "common.sh": "e220c6f2d4bd0ee3a8d660d617896e76febc992d613ede33c06271d03989012c"
+    "common.sh": "d1a9018c32304941e1926a604940c0e448d04b9f71994ee5b37252961a73876d"
   },
   "requirements": [
     {

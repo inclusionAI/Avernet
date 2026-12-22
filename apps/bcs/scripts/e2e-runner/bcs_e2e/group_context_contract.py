@@ -66,7 +66,7 @@ def group_context_source_binding() -> dict:
             '_cli_story_run "operator gets the updated group context entry" PM group-context get',
             'api_delete "/groups/${group_id}?bot_id=${BOT_PM_UUID}"',
         )
-        if any(body.count(anchor) != 1 for anchor in anchors[:-1]) or body.count(anchors[-1]) != 9:
+        if any(body.count(anchor) != 1 for anchor in anchors[:-1]) or body.count(anchors[-1]) != 12:
             raise RunStateError("Group Context source anchors changed")
         ids = [row["id"] for row in value["requirements"]]
         if len(ids) != len(ADAPTER_METHODS) or len(set(ids)) != len(ids):

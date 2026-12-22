@@ -35,17 +35,17 @@ class FakeAdapter:
 
 
 class CaseExecutorTests(unittest.TestCase):
-    def test_successful_case_hover_completes_only_after_all_22_steps(self):
+    def test_successful_case_hover_completes_only_after_all_23_steps(self):
         plan = slow_judge_case_rewrite()
         adapter = FakeAdapter()
         execution = execute_slow_judge_case(adapter)
         self.assertEqual(execution.status, 'PASS')
-        self.assertEqual(execution.completed_count, 22)
-        self.assertEqual(execution.total_count, 22)
+        self.assertEqual(execution.completed_count, 23)
+        self.assertEqual(execution.total_count, 23)
         self.assertIsNone(execution.error_type)
         self.assertTrue(execution.ready_to_execute)
         self.assertEqual([step.method for step in execution.steps], list(plan.adapters[name] for name in plan.requirement_ids))
-        self.assertEqual([step.status for step in execution.steps], ['PASS'] * 22)
+        self.assertEqual([step.status for step in execution.steps], ['PASS'] * 23)
 
     def test_a_failing_method_blocks_the_case_and_keeps_later_steps_not_run(self):
         fail_method = ADAPTER_METHOD_NAMES[12]
@@ -56,7 +56,7 @@ class CaseExecutorTests(unittest.TestCase):
         self.assertEqual(execution.error_type, 'RuntimeError')
         self.assertFalse(execution.ready_to_execute)
         self.assertEqual([step.status for step in execution.steps[:12]], ['PASS'] * 12)
-        self.assertEqual([step.status for step in execution.steps[12:]], ['NOT_RUN'] * 10)
+        self.assertEqual([step.status for step in execution.steps[12:]], ['NOT_RUN'] * 11)
 
     def test_non_adapter_return_value_blocks_before_progress_credit(self):
         class BadAdapter(FakeAdapter):
@@ -74,8 +74,8 @@ class CaseExecutorTests(unittest.TestCase):
         snapshot = execution.snapshot()
         self.assertEqual(snapshot['case_id'], 'LOCAL-SLOW-JUDGE-01')
         self.assertEqual(snapshot['status'], 'PASS')
-        self.assertEqual(snapshot['completed_count'], 22)
-        self.assertEqual(snapshot['total_count'], 22)
+        self.assertEqual(snapshot['completed_count'], 23)
+        self.assertEqual(snapshot['total_count'], 23)
         self.assertTrue(snapshot['ready_to_execute'])
         self.assertEqual([step['method'] for step in snapshot['steps']], list(ADAPTER_METHOD_NAMES))
 

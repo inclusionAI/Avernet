@@ -1,6 +1,7 @@
 """Read-only Edge source maps are migration inputs, not execution or release credit."""
 import copy
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -56,6 +57,24 @@ class EdgeReadContractTests(unittest.TestCase):
         self.assertEqual([row['path'] for row in value['requirements']],
                          [expected_path, expected_path])
         self.assertEqual([row['actor'] for row in value['requirements']], ['CEO_BOT'] * 2)
+
+    def test_friend_source_rejects_unreviewed_or_missing_history(self):
+        for binding in (friend_requests_list_source_binding, friend_connections_list_source_binding):
+            for field, length in [('sha256', 64), ('revision', 40)]:
+                value = binding()
+                value['legacy_source'][field] = '0' * length
+                with self.subTest(binding=binding.__name__, field=field), \
+                        patch('bcs_e2e.edge_read_contract.read', return_value=value), \
+                        patch('bcs_e2e.edge_read_contract.subprocess.run') as git:
+                    with self.assertRaises(RunStateError):
+                        binding()
+                    git.assert_not_called()
+            for error in (FileNotFoundError(), subprocess.CalledProcessError(128, 'git'), None):
+                with self.subTest(binding=binding.__name__, error=error), \
+                        patch('bcs_e2e.edge_read_contract.subprocess.run', side_effect=error) as git:
+                    git.return_value.stdout = b'unreviewed blob'
+                    with self.assertRaises(RunStateError):
+                        binding()
 
     def test_all_source_maps_reject_drift_and_invented_fields(self):
         originals = (admission_source_binding(), friend_connections_list_source_binding(),

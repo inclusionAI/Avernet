@@ -1541,7 +1541,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — status",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.001",
@@ -1568,7 +1568,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1608,7 +1608,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.002",
@@ -1635,7 +1635,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1675,7 +1675,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.003",
@@ -1702,7 +1702,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1742,7 +1742,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.004",
@@ -1769,7 +1769,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1809,7 +1809,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.005",
@@ -1836,7 +1836,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1876,7 +1876,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.006",
@@ -1903,7 +1903,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -1943,7 +1943,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.007",
@@ -1970,7 +1970,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a bare token) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2010,7 +2010,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — status",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.008",
@@ -2037,7 +2037,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2077,7 +2077,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.009",
@@ -2104,7 +2104,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2144,7 +2144,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.010",
@@ -2171,7 +2171,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2211,7 +2211,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.011",
@@ -2238,7 +2238,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2278,7 +2278,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.012",
@@ -2305,7 +2305,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2345,7 +2345,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.013",
@@ -2372,7 +2372,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2412,7 +2412,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.014",
@@ -2439,7 +2439,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a matching Actor) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2479,7 +2479,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 — status",
       "expected_status": 401,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.015",
@@ -2506,7 +2506,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2546,7 +2546,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.016",
@@ -2573,7 +2573,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 1, sibling a with sibling Actor b) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2747,7 +2747,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — status",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.017",
@@ -2774,7 +2774,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2814,7 +2814,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.018",
@@ -2841,7 +2841,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2881,7 +2881,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.019",
@@ -2908,7 +2908,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -2948,7 +2948,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.020",
@@ -2975,7 +2975,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3015,7 +3015,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.021",
@@ -3042,7 +3042,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3082,7 +3082,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.022",
@@ -3109,7 +3109,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3149,7 +3149,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.023",
@@ -3176,7 +3176,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b bare token) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3216,7 +3216,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — status",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.024",
@@ -3243,7 +3243,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3283,7 +3283,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.025",
@@ -3310,7 +3310,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3350,7 +3350,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.026",
@@ -3377,7 +3377,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3417,7 +3417,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.027",
@@ -3444,7 +3444,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3484,7 +3484,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.028",
@@ -3511,7 +3511,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3551,7 +3551,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.029",
@@ -3578,7 +3578,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3618,7 +3618,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.030",
@@ -3645,7 +3645,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b matching Actor) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3685,7 +3685,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 — status",
       "expected_status": 401,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.031",
@@ -3712,7 +3712,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -3752,7 +3752,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "self-lookup-actor-binding",
       "id": "PROVIDER-SUBBOTS-DENSITY.self-lookup-actor-binding.032",
@@ -3779,7 +3779,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (registration loop iteration 2, sibling b with sibling Actor a) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4190,7 +4190,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 status",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — status",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.003",
@@ -4217,7 +4217,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 status",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4257,7 +4257,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.004",
@@ -4284,7 +4284,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4324,7 +4324,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.005",
@@ -4351,7 +4351,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4391,7 +4391,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.006",
@@ -4418,7 +4418,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4458,7 +4458,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.007",
@@ -4485,7 +4485,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4525,7 +4525,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.008",
@@ -4552,7 +4552,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4592,7 +4592,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (after reviewer metadata patch) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "metadata-update-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.metadata-update-parent-immutability.009",
@@ -4619,7 +4619,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (after reviewer metadata patch) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (after reviewer metadata patch) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4721,7 +4721,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 status",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — status",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.002",
@@ -4748,7 +4748,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 status",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4792,7 +4792,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.003",
@@ -4819,7 +4819,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4863,7 +4863,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.004",
@@ -4890,7 +4890,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -4934,7 +4934,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.005",
@@ -4961,7 +4961,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -5005,7 +5005,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.006",
@@ -5032,7 +5032,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -5076,7 +5076,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.007",
@@ -5103,7 +5103,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -5147,7 +5147,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Bot onboarding) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (after Bot onboarding) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "onboard-parent-immutability",
       "id": "PROVIDER-SUBBOTS-DENSITY.onboard-parent-immutability.008",
@@ -5174,7 +5174,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (after Bot onboarding) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (after Bot onboarding) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -5988,7 +5988,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 — status",
       "expected_status": 401,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.002",
@@ -6015,7 +6015,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (after Provider disable) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6051,7 +6051,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.003",
@@ -6078,7 +6078,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after Provider disable) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6114,7 +6114,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 — status",
       "expected_status": 401,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.004",
@@ -6141,7 +6141,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (after Provider disable) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6177,7 +6177,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after Provider disable) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.005",
@@ -6204,7 +6204,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after Provider disable) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after Provider disable) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6423,7 +6423,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 status",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — status",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.009",
@@ -6450,7 +6450,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 status",
+      "title": "Bot self lookup (after Provider enable) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6486,7 +6486,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.010",
@@ -6513,7 +6513,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6549,7 +6549,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.011",
@@ -6576,7 +6576,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (after Provider enable) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6612,7 +6612,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.012",
@@ -6639,7 +6639,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (after Provider enable) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6675,7 +6675,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.013",
@@ -6702,7 +6702,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6738,7 +6738,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.014",
@@ -6765,7 +6765,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6801,7 +6801,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.015",
@@ -6828,7 +6828,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (after Provider enable) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6864,7 +6864,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 status",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — status",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.016",
@@ -6891,7 +6891,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 status",
+      "title": "Bot self lookup (after Provider enable) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6927,7 +6927,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.017",
@@ -6954,7 +6954,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -6990,7 +6990,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.018",
@@ -7017,7 +7017,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (after Provider enable) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7053,7 +7053,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.019",
@@ -7080,7 +7080,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (after Provider enable) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7116,7 +7116,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.020",
@@ -7143,7 +7143,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7179,7 +7179,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.021",
@@ -7206,7 +7206,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (after Provider enable) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7242,7 +7242,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after Provider enable) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (after Provider enable) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "disable-enable-state",
       "id": "PROVIDER-SUBBOTS-DENSITY.disable-enable-state.022",
@@ -7269,7 +7269,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (after Provider enable) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (after Provider enable) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7430,7 +7430,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (after reviewer deletion) is rejected with 401 — status",
       "expected_status": 401,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.002",
@@ -7457,7 +7457,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after reviewer deletion) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (after reviewer deletion) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7493,7 +7493,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after reviewer deletion) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.003",
@@ -7520,7 +7520,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after reviewer deletion) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after reviewer deletion) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7556,7 +7556,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 status",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — status",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.004",
@@ -7583,7 +7583,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 status",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7619,7 +7619,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup disables caching",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.005",
@@ -7646,7 +7646,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7682,7 +7682,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 Bot remains registered",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — Bot remains registered",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.006",
@@ -7709,7 +7709,7 @@
         ]
       },
       "subkind": "registered",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 Bot remains registered",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — Bot remains registered",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7745,7 +7745,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 metadata update preserves parent identity",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — metadata update preserves parent identity",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.007",
@@ -7772,7 +7772,7 @@
         ]
       },
       "subkind": "parent_matches",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 metadata update preserves parent identity",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — metadata update preserves parent identity",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7808,7 +7808,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup selects the credential's Bot",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup selects the credential's Bot",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.008",
@@ -7835,7 +7835,7 @@
         ]
       },
       "subkind": "bot_id_matches",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup selects the credential's Bot",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup selects the credential's Bot",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7871,7 +7871,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup preserves composed ref",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup preserves composed ref",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.009",
@@ -7898,7 +7898,7 @@
         ]
       },
       "subkind": "ref_matches",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self lookup preserves composed ref",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self lookup preserves composed ref",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -7934,7 +7934,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self projection contains no runtime token",
+      "expectation": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self projection contains no runtime token",
       "expected_status": 200,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.010",
@@ -7961,7 +7961,7 @@
         ]
       },
       "subkind": "token_absent",
-      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds \u2014 self projection contains no runtime token",
+      "title": "Bot self lookup (after reviewer deletion, live sibling) succeeds — self projection contains no runtime token",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -8240,7 +8240,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after coder deletion) is rejected with 401 \u2014 status",
+      "expectation": "Bot self lookup (after coder deletion) is rejected with 401 — status",
       "expected_status": 401,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.015",
@@ -8267,7 +8267,7 @@
         ]
       },
       "subkind": "status",
-      "title": "Bot self lookup (after coder deletion) is rejected with 401 \u2014 status",
+      "title": "Bot self lookup (after coder deletion) is rejected with 401 — status",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -8303,7 +8303,7 @@
         ],
         "primary_segment": "self_lookup"
       },
-      "expectation": "Bot self lookup (after coder deletion) is rejected with 401 \u2014 self lookup disables caching",
+      "expectation": "Bot self lookup (after coder deletion) is rejected with 401 — self lookup disables caching",
       "expected_status": 401,
       "family": "deletion-tombstone-retirement",
       "id": "PROVIDER-SUBBOTS-DENSITY.deletion-tombstone-retirement.016",
@@ -8330,7 +8330,7 @@
         ]
       },
       "subkind": "cache_control",
-      "title": "Bot self lookup (after coder deletion) is rejected with 401 \u2014 self lookup disables caching",
+      "title": "Bot self lookup (after coder deletion) is rejected with 401 — self lookup disables caching",
       "upstream_label": "Bot self lookup"
     },
     {
@@ -8401,8 +8401,8 @@
       "leaf_count": 3,
       "parent": "PROVIDER-SUBBOTS.provider-registration-discovery",
       "story_lines": [
-        145,
-        165
+        149,
+        167
       ]
     },
     {
@@ -8410,8 +8410,8 @@
       "leaf_count": 6,
       "parent": "PROVIDER-SUBBOTS.admin-complete-ref-validation",
       "story_lines": [
-        167,
-        182
+        174,
+        184
       ]
     },
     {
@@ -8419,8 +8419,8 @@
       "leaf_count": 3,
       "parent": "PROVIDER-SUBBOTS.admin-sibling-registration",
       "story_lines": [
-        183,
-        212
+        187,
+        208
       ]
     },
     {
@@ -8428,7 +8428,7 @@
       "leaf_count": 6,
       "parent": "PROVIDER-SUBBOTS.scoped-complete-ref-validation",
       "story_lines": [
-        213,
+        217,
         238
       ]
     },
@@ -8437,8 +8437,8 @@
       "leaf_count": 4,
       "parent": "PROVIDER-SUBBOTS.scoped-sibling-distinct-identity",
       "story_lines": [
-        239,
-        268
+        243,
+        263
       ]
     },
     {
@@ -8446,8 +8446,8 @@
       "leaf_count": 2,
       "parent": "PROVIDER-SUBBOTS.duplicate-reference-conflicts",
       "story_lines": [
-        204,
-        268
+        208,
+        267
       ]
     },
     {
@@ -8455,8 +8455,8 @@
       "leaf_count": 34,
       "parent": "PROVIDER-SUBBOTS.self-lookup-actor-binding",
       "story_lines": [
-        273,
-        306
+        277,
+        303
       ]
     },
     {
@@ -8464,8 +8464,8 @@
       "leaf_count": 4,
       "parent": "PROVIDER-SUBBOTS.legacy-api-actor-binding",
       "story_lines": [
-        277,
-        291
+        281,
+        288
       ]
     },
     {
@@ -8473,8 +8473,8 @@
       "leaf_count": 9,
       "parent": "PROVIDER-SUBBOTS.metadata-update-parent-immutability",
       "story_lines": [
-        307,
-        319
+        311,
+        318
       ]
     },
     {
@@ -8482,8 +8482,8 @@
       "leaf_count": 8,
       "parent": "PROVIDER-SUBBOTS.onboard-parent-immutability",
       "story_lines": [
-        320,
-        328
+        321,
+        324
       ]
     },
     {
@@ -8491,8 +8491,8 @@
       "leaf_count": 7,
       "parent": "PROVIDER-SUBBOTS.parent-discovery-fail-closed",
       "story_lines": [
-        329,
-        355
+        335,
+        356
       ]
     },
     {
@@ -8500,8 +8500,8 @@
       "leaf_count": 4,
       "parent": "PROVIDER-SUBBOTS.callback-actor-binding",
       "story_lines": [
-        357,
-        399
+        370,
+        392
       ]
     },
     {
@@ -8509,8 +8509,8 @@
       "leaf_count": 1,
       "parent": "PROVIDER-SUBBOTS.signed-principal-live-state",
       "story_lines": [
-        401,
-        409
+        389,
+        412
       ]
     },
     {
@@ -8518,8 +8518,8 @@
       "leaf_count": 23,
       "parent": "PROVIDER-SUBBOTS.disable-enable-state",
       "story_lines": [
-        411,
-        438
+        414,
+        437
       ]
     },
     {
@@ -8527,8 +8527,8 @@
       "leaf_count": 17,
       "parent": "PROVIDER-SUBBOTS.deletion-tombstone-retirement",
       "story_lines": [
-        440,
-        479
+        444,
+        500
       ]
     }
   ],
@@ -8568,11 +8568,11 @@
   },
   "schema_version": 1,
   "source_case_id": "LOCAL-PROVIDER-SUBBOTS-01",
-  "source_revision": "49ce1afc9f3d2b1f1dc9ec485f8cd368ade2b873",
+  "source_revision": "fd2b24dd58461c9465069f80a76391e258c80c55",
   "sources": {
     "agentpass-subbots.md": "de098859f3aaf91d0c004811ae4bec2f004274ddc3373ebaa124380f471ca313",
-    "agentpass_subbots_story.py": "32ac5b874a7a3f2fdf7a2f0336c4eb589636c8177aae12556bbb95afef4ef577",
-    "e2e.sh": "b774d990bf98a6fc0729d763c7fcea8fd21fdee3b655822c2316408f8ce5d155"
+    "agentpass_subbots_story.py": "94ff9d944ab22bdb0fca3583ce6ecb28882f89bf4bf8f170e2b64edb65cab8ac",
+    "e2e.sh": "7ed15c53feb435c2b6eede740027a55777133907eccc63a9b35ce181a5d145ca"
   },
   "sources_relative": {
     "product_doc": "apps/bcs/docs/agentpass-subbots.md",
@@ -8585,8 +8585,8 @@
     "child": "apps/bcs/scripts/e2e-test/agentpass_subbots_story.py",
     "function": "story_provider_operator_manages_subbots",
     "lines": [
-      97,
-      103
+      131,
+      138
     ],
     "marker_assertion": "assert_eq \"subbots registration and runtime identity journey\" \"$result\" \"0\"",
     "note": "One legacy shell wrapper embeds one self-checking Python child; the child executes the 131 live HTTP checks that this contract obligationizes.",
