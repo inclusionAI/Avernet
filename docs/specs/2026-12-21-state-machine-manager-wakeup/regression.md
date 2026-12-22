@@ -1,6 +1,81 @@
 # #2610 集成回归与交付复核
 
-## 交付复核
+## 最新提交复核
+
+2026-12-22，在独立、无本地未提交改动的副本中，以 `0e03443f1c` 为检查对象。钩子刷新 `origin/oss-camp2026` 后，远端提交和 `git merge-base` 均为 `e8e220099e`。功能来自 `3899f554e8`，`0e03443f1c` 只增加了本轮对局报告、逐次 JSON 和离线核验脚本。下列检查按各自范围列示，数量有重叠。
+
+### 真实模型验收
+
+[逐次记录](acceptance-3899f554e8.md)和[脱敏 JSON](acceptance-3899f554e8.json)保留了连续 10 次注入。5 局各一次发言、一次投票，先从 5 名玩家中抽签，再等指定玩家接单。每次从 SIGKILL 到同轮同阶段首次重开的时间均在 60 秒内，最慢 10.337 秒，中位数 9.079 秒。原 Run 各有一个失败事件、一条仅主持人收到的私有 Send 和一次核验。10 个后继 Run 全部完成，5 局均揭晓。
+
+核对十组私有结果与公开事件，均未发现玩家词或节点产物。其他玩家均未收到私有结果。每局另有一条普通计票稿在会话关闭后才入队，均未实际发送。这 5 条普通消息未计入私有通知。此前有两次主持人断线需要人工催办，详见[专项对局与补修记录](phase5.md#专项对局与人工介入)。早期样本和脚本回归均独立统计。
+
+### 本地完整预推送
+
+在仓库根目录直接运行钩子，标准输入为空时它检查本地 HEAD。运行环境为 macOS arm64、Rust 1.94、Python 3.12。清除继承的 `LOG_FORMAT`，使用 Singlebox 联合覆盖率默认的模拟模型及独立运行数据，避免影响真实模型对局。无需执行推送。
+
+```sh
+env -u LOG_FORMAT AVERNET_PRE_PUSH_MERGE_TARGET=origin/oss-camp2026 \
+  OCB_PRE_PUSH_RUN_CI=1 .githooks/pre-push </dev/null
+python3 singlebox/ci/verify_singlebox_coverage_artifacts.py \
+  --reports-dir singlebox/.dependencies/coverage/singlebox/reports
+python3 docs/specs/2026-12-21-state-machine-manager-wakeup/verify_acceptance.py
+```
+
+**通过**。2026-12-22 22:04–22:45（UTC+8），针对 `origin/oss-camp2026` 的完整钩子退出码为 0，包含明文凭据扫描、BCS 工作区测试、Singlebox 联合覆盖率和产物校验。联合报告覆盖 12 个模块。复制回本地标准报告目录后，逐文件核对 3,054 个 SHA-256 摘要，再次运行产物校验通过。
+
+- BCS nextest 执行 7,789 项，全部通过，另有 63 项跳过。2 项较慢，`bcs-http::session_collection_contract` 的 `ordinary_list_with_participant_surfaces_collected_fields` 出现一次 `LEAK` 警告。以 `--stress-count 3` 单独重跑，3 次均通过且未重现警告。
+- Backend 验收 **63 项通过**，18 条警告。BCS 共享栈用户故事的脚本摘要为 **783 通过、0 失败、总数 784**。与上次相同，脚本未说明 1 项计数差异，未将其记为通过。
+- 四个独立进程套件全部通过，私有结果 HTTP 18 项、WebSocket 恢复 13 项、历史兼容 3 项、协作管理 5 项。
+
+| BCS 联合覆盖率 | 本次结果 | 要求 |
+| --- | ---: | ---: |
+| 运行时行 | 69,695 / 133,982（52.02%） | ≥ 41% |
+| 方法 | 8,147 / 17,725（45.96%） | ≥ 36% |
+| HTTP 路由 | 167 / 167 | 100% |
+| CLI 叶命令 | 66 / 66 | 100% |
+| 可插桩变更行 | 7,385 / 10,916（67.65%） | > 60% |
+
+[钩子](../../../devops/hook/pre_push.sh)为变更行传入 50%。本次另从 `bcs/changed_line_coverage.json` 按仓库约定复算，满足更严格的 60% 要求。未调整阈值或排除项。
+
+### 专项回归
+
+| 检查 | 本轮结果 |
+| --- | --- |
+| 发布与交接 | 装配层 `result_tests` 35 项通过，覆盖重放、群关闭、资格撤销及回执不明确的分支 |
+| 协作与消息 | `bcs-collaboration-runtime` 377 项、`bcs-message-flow` 681 项、CLI `custom_collaboration_test` 13 项通过 |
+| 数据库 | 在只绑定回环地址的临时 MySQL 8.4.13 上，协作快照与重跑、私有结果、事件存储 3 项真实契约通过。测试后移除实例 |
+| 协议 | 事件目录、事件订阅、StateMachine Run 和消息投递 OpenAPI 聚焦套件 30 项通过。另见下方扩展套件对照 |
+| 主持人和副屏 | 80 个测试及 63 个子测试、Profile 技能刷新、4 组副屏聚焦用例均通过 |
+| 检查工具 | 凭据扫描及变更行覆盖率脚本 29 项、标题规则 4 项通过。用实际草稿运行标题策略和 PR-1，均通过 |
+| 复核 | `git diff --check`、明文凭据扫描、架构基线文件非增长、变更源文件行数检查及离线证据校验均通过 |
+
+### 重跑接口的独立对照
+
+使用本地 BCS 和模拟 Provider，对同一个失败 Run 连续两次提交无请求体的 `POST /state-machine-runs/{run_id}/reruns`。每种配置独立运行 3 组。仓库本地配置显式开启 `state_machine_history.persistence_enabled` 时，3 组均依次返回 201、200。显式关闭时，3 组均返回 201、409，错误指向事务所引用的记录缺失，根因待查。
+
+[主持人脚本](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/undercover.py)通过 `collaborate run` 在原 Chat 内新建 Run，调用 `POST /sessions/{session}/state-machine-runs`，未调用上述重跑接口。这些对照没有计入玩家故障注入验收。
+
+### 扩展检查与目标分支对照
+
+事件与 OpenAPI 全集在本分支 **187 项通过、3 项失败**，目标分支 **183 项通过、3 项失败**。两侧失败的测试标识一致，分别涉及 Bot Self 请求头、Group 详情和 Session 成员更新的 403 描述。对照包含目标提交中的 Gateway 契约快照。具体测试名见[原有门禁问题](#既有门禁问题)。
+
+以 `BCS_BASE_REF=origin/oss-camp2026` 和本地 PR 正文运行 [BCS 架构检查](../../../apps/bcs/scripts/ci/arch-check.sh)，**8 项通过、6 项失败、1 项跳过**。配置校验 145 项通过。对失败项使用相同的检查逻辑比对目标提交源码，忽略行号、重复执行和过期天数的差异，未发现新增违规。
+
+| 检查 | 目标提交 | 本分支 | 对照口径 |
+| --- | ---: | ---: | --- |
+| DEP-1~8 | 3 | 3 | 依赖方向违规。补跑 `cargo-machete 0.9.1` 后两侧另报相同的 11 条未使用依赖 |
+| LINT-1 | 67 | 67 | 导入规则命中行 |
+| LINT-4 | 7 | 7 | trait 命名问题 |
+| TEST-1、R25 | 161 | 158 | 两个入口调用同一脚本，按 R25.1 和 R25.2 的唯一缺项计数。R25.3 在本分支通过 |
+| WAIVER-1 | 2 | 2 | 过期豁免 |
+
+架构入口运行时缺少 `cargo-public-api`，跳过 API-1。补装的 0.53.0 不接受[检查脚本](../../../apps/bcs/scripts/ci/check-public-api.sh)里的 `--diff-git-checkouts` 参数。另用本机 Rust 1.94 为两侧三个 crate 分别导出 rustdoc JSON，以 `cargo public-api diff` 直接对照。只在生成 JSON 时为对应 crate 启用 rustdoc 实验选项。确认 `bcs-config-api` 和 `bcs-protocol` 公开接口不变，`bcs-service-api` 有破坏性变更且版本从 1.0.0 升至 2.0.0。PR 草稿包含影响分析。此项单独核验，不计作 API-1 通过。
+
+---
+
+## 历史交付复核
+
 
 2026-12-22，目标分支 `origin/oss-camp2026` 为 `e8e220099e`，设计基线为 `5c40602d0f`。以下复测包含第五阶段的中文 Bot ID 修正和交付审阅后的会话读取修正。分组测试与下方历史记录有重叠，不能相加。
 
@@ -111,6 +186,8 @@ cargo test --locked --manifest-path apps/bcs/Cargo.toml -p bcs-event-store --tes
 ```
 
 ## 既有门禁问题
+
+以下为第三、四阶段的历史结果，最新检查及与目标分支的逐项对照见[最新提交复核](#最新提交复核)。
 
 扩展 OpenAPI 套件的三项失败与第二阶段旧工作树对照一致，涉及 Bot Self 请求头、Group 详情与 Session 成员更新的 403 描述。对应测试为 `test_bot_self_is_internal_and_authenticates_bearer_in_bcs`、`test_group_detail_uses_human_or_owned_bot_resource_access`、`test_update_session_participant_accepts_bot_and_human_modes`。本次新增的创建者契约和相关事件套件均通过。
 
