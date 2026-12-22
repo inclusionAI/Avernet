@@ -402,45 +402,87 @@ The workflow shares Seat Notebook's topology and status logic in
 tied players, excluding themselves, without abstaining. The host's explicit
 polling interval and manual mode take precedence. With defaults, a visible
 Return Line probes the graph every second for eight seconds after a change.
-An unchanged graph reuses the last projection between full reads. Hidden,
-stalled and terminal views fall back to the normal cadence and stop rules.
+When more ballots arrive, it can fit one extra graph check halfway to
+the next poll. Only a new peak in completed seats can trigger this check.
+A stable count, a retry of an already counted seat or a hidden tab earns
+no extra checks. Unchanged graphs reuse the last projection between full
+reads. Stalled and terminal views keep the normal backoff and stop rules.
+
+All themes use graph status for individual ballot receipts. Even opening
+a seat reads its voting start time from the graph, so the panel never
+needs a player's ballot detail to display receipt status. Speech and
+referee outputs still use their detail endpoints. On a successful return
+to the same pending ballot, keyboard focus resumes at the checked option,
+including abstention. A new attempt clears the vote and its confirmation.
 
 ### Recorded game and follow-up checks
 
-The [113-second recording](test/undercover-game/recordings/return-line.mp4)
-shows one of four local singlebox games on this build. The right side is
-the official web client cropped to the panel at 1.5× speed. The left
-side shows the latest aligned checkpoint from that game. The comparison
-updates at 15 checkpoints (104 node comparisons). Local selections are
-masked. Watch the failed return at 0:10, reread at 0:32, empty revote at
-0:43 and tie-break ballot at 1:05. Two controlled bot errors interrupted
-one vote and one speech run. The referee reopened each stage.
+[Watch one game in 106 seconds](test/undercover-game/recordings/return-line.mp4).
+The official singlebox client serves the panel from a local BCS. Five scripted
+WebSocket players and a browser at seat 4 play against the repository referee.
+At 1.5× speed, the right side shows the panel with local choices covered.
+The left side holds the most recent synchronized public checkpoint.
 
-Run `node test/undercover-game/recordings/return-line/recheck.mjs` from
-the panel directory. It needs only Node. [The data](test/undercover-game/recordings/return-line/recheck.json)
-covers all four games on the same production UMD with
-scripted WebSocket players and a browser operating seat 4. No human
-usability timing was collected. The SHA-256 identifies the served UMD.
+| Time | What to check |
+| --- | --- |
+| 0:08 | A failed return keeps the mark and the input closed. |
+| 0:24 | After a reload the player can still catch up on two clues. |
+| 0:31 | A retry on the same ballot restores focus to the checked option. |
+| 0:41 | A controlled failure reopens voting with nothing selected. |
+| 0:53 | A separate 3–3 tie leads to two speakers and six voters. |
+| 1:25 | A reopened speech stage replaces the earlier clues. |
 
-In the three interrupted games, a failed return preserved the mark. The
-original ballot was unsent in two games and accepted in one. Each
-reopened vote began empty and received one fresh submission from seat 4.
-All three games also reopened a failed speech run. A separate tie-break used
-two speakers and all six living voters. The timing pairs give node start
-and end offsets in ms within each run. A missing time is null. Posts list
-the one-based run, input node and HTTP status, without the response body.
+From this panel directory, run
+`node test/undercover-game/recordings/return-line/recheck.mjs`.
+The [offline data](test/undercover-game/recordings/return-line/recheck.json)
+needs only Node. The check validates the film digest, graph timing, submissions,
+failed returns and public node comparisons. Add `--check-build` after
+`npm run verify` to compare the local UMD with the recorded one. Different
+toolchains can produce different bytes. No human usability timing was collected.
 
-The 56 checkpoints waited for alignment (383 matching node states).
-Independent sampling attempted a read every 250 ms against the latest
-observer graph. The 2,026 samples include 281 gaps, 1,481 matching vectors
-and 264 partial matches. Of 11,833 comparable node states, 11,328 agreed.
-These are asynchronous observations. An ordinal comes from the observer
-and the comparison requires matching node sets, not raw browser run IDs.
+Each build played two games. A vote and a speech stage were interrupted
+and reopened in each. Seat 4 had either withheld or submitted its first vote.
+Each game also included five simulated read failures and a separate tie.
+The film is a fifth game, excluded from the two pairs.
 
-Each sample row holds a repeat count, run ordinal, graph and on-screen
-states in sorted node order (P pending, R running, C completed, F failed).
-Ordinal zero covers other themes, unavailable or differing node sets and
-observer changes during a read. Checkpoint rows omit the repeat count.
+| Observation | Earlier build | This build |
+| --- | ---: | ---: |
+| Checks aligned with BCS, response and screen | 30/30 | 30/30 |
+| Matching node states at those checks | 208/208 | 208/208 |
+| Extra submissions during failed returns | 0 | 0 |
+| Reopened ballots with no selection or confirmation | 2/2 | 2/2 |
+| Focus restored to checked option on the same ballot | 0/4 | 4/4 |
+| Individual ballot detail reads | 43 | 0 |
+| Matching voting vectors in periodic sampling | 405/509 | 429/499 |
+| All phases, matches / comparable samples | 869/1,049 | 832/965 |
+| Gaps | 132 | 120 |
+| Graph, pending and detail GET attempts, including failures | 498 | 474 |
+| GET attempts per minute | 96.38 | 99.74 |
+| Median manual retry to visible input (ms) | 84.5 | 121.5 |
+
+The two pairs ran sequentially, with different elapsed times. Browser GET
+attempts do not measure database calls. Aligned checkpoints wait for the
+display. Independent samples at roughly 250 ms can catch the UI between
+polls. A sample requires the same node set and a stable observer reading.
+Its run number comes from the observer. Gaps cover other themes, missing
+or different node sets and observer transitions.
+
+Node times are relative milliseconds within the run. A missing time is
+null. Posts list browser and server run ordinals, node and HTTP status.
+Checkpoint rows hold label, theme, display and response times, three run
+ordinals and three state vectors. Samples use repeat count, run number,
+observer and displayed vectors. Run zero carries a gap reason. States
+follow sorted node names (P pending, R running, C completed, F failed).
+
+`replay` contains summary pairs of milliseconds with different vectors in
+a separate zero-latency JSDOM experiment. Both UMDs used the same 16 observed
+voting sequences at four starting offsets. These repeat the paired games.
+The offline check recomputes the aggregate from saved pairs. It cannot
+independently establish the origin of a recording or recreate the network.
+
+The [older film](https://github.com/cai-56/Avernet/blob/ebda47b931f6dde5e56c9bb4c89de02b37c44721/apps/bcs/assets/panel/test/undercover-game/recordings/return-line.mp4)
+and its [four-game check](https://github.com/cai-56/Avernet/blob/ebda47b931f6dde5e56c9bb4c89de02b37c44721/apps/bcs/assets/panel/test/undercover-game/recordings/return-line/recheck.mjs)
+remain pinned to the build before graph-only receipts and focus restoration.
 
 ### Earlier recording and workflow check
 

@@ -89,6 +89,13 @@ function outputForGraphNode(detail: StateMachineNodeDetailResponse, params: Unde
   return event;
 }
 
+// A surviving ballot keeps its checked radio as the keyboard entry point.
+// A new attempt has no selection, so focus its first eligible option.
+function voteFocus(root?: Element | null) {
+ return root?.querySelector<HTMLInputElement>('[name="vote-choice"]:checked')
+   ?? root?.querySelector<HTMLInputElement>('[name="vote-choice"]');
+}
+
 function GamePanel({params,customInterval,className,style,onInteraction,onAction}:{params:UndercoverGamePanelParams;customInterval:boolean;className?:string;style?:CSSProperties;onInteraction?:UndercoverGamePanelProps['onInteraction'];onAction?:UndercoverGamePanelProps['onAction']}){
  const [graph,setGraph]=useState<Awaited<ReturnType<typeof fetchRunGraph>>>(); const [pending,setPending]=useState<Awaited<ReturnType<typeof fetchPendingHumanNodes>>>([]); const [resolvedEvents,setResolvedEvents]=useState<PublicOutputEvent[]>([]); const [loading,setLoading]=useState(true); const [refreshing,setRefreshing]=useState(false); const [error,setError]=useState<string|null>(null); const [selected,setSelected]=useState<string|null>(null); const [detail,setDetail]=useState<StateMachineNodeDetailResponse|null>(null); const [speech,setSpeech]=useState(''); const [vote,setVote]=useState(''); const [confirmed,setConfirmed]=useState(false); const [actionError,setActionError]=useState<string|null>(null); const [showWord,setShowWord]=useState(false); const [composition,setComposition]=useState<RoomComposition>('wide'); const [recovery,setRecovery]=useState<'idle'|'sending'|'accepted'|'failed'|'unavailable'>('idle');
  const rootRef=useRef<HTMLElement|null>(null); const requestRef=useRef<AbortController|null>(null); const snapshotRef=useRef<{runId:string;model:UndercoverGameViewModel;stamp:string;changed:number;read:number}|null>(null);
@@ -96,7 +103,40 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const [publishedResult,setPublishedResult]=useState<{runId:string;value:PublicGameResult}|null>(null);
  const [resultError,setResultError]=useState<{message:string;blocking:boolean}|null>(null);
  const publicResultRef=useRef<PublicGameResult|undefined>(undefined); const terminalResultPolls=useRef(0);
- const resolveOutputs=useCallback(async(g:Awaited<ReturnType<typeof fetchRunGraph>>,c:AbortController)=>{await Promise.all(completedMappedNodes(g.nodes??[],params).map(async node=>{const attempt=node.attempt??1;const key=`${params.runId}:${node.node_id}:${attempt}`;if(outputCacheRef.current.has(key))return;let request=outputRequestsRef.current.get(key);if(!request){request=fetchNodeDetail(params.apiBaseUrl??'',params.runId,node.node_id,c.signal).then(d=>outputForGraphNode(d,params,node.node_id,attempt)).then(event=>{if(event&&!c.signal.aborted)outputCacheRef.current.set(key,event);return event}).catch(e=>{if(e instanceof Error&&e.name==='AbortError')throw e;throw new Error(`发言内容加载失败：${errorMessage(e)}`)}).finally(()=>outputRequestsRef.current.delete(key));outputRequestsRef.current.set(key,request)}await request}));return [...outputCacheRef.current.values()].filter(event=>event.runId===params.runId)},[params]);
+ const resolveOutputs=useCallback(async(g:Awaited<ReturnType<typeof fetchRunGraph>>,c:AbortController)=>{
+   const voting=params.phase.includes('vot');
+   const receipts:PublicOutputEvent[]=[];
+   await Promise.all(completedMappedNodes(g.nodes??[],params).map(async node=>{
+     const attempt=node.attempt??1;
+     const key=`${params.runId}:${node.node_id}:${attempt}`;
+     if(outputCacheRef.current.has(key))return;
+     // Derive public receipts from this graph only. A retried node may
+     // stop being complete. The ballot payload stays at BCS.
+     const actorId=params.nodeActorMap[node.node_id];
+     if(voting&&actorId!==params.host.actorId){
+       receipts.push({
+         identity:`${params.gameSessionId??'phase'}:${key}`,runId:params.runId,
+         nodeId:node.node_id,actorId,attempt,text:'已投票',pending:false,timestamp:node.completed_at,
+       });
+       return;
+     }
+     let request=outputRequestsRef.current.get(key);
+     if(!request){
+       request=fetchNodeDetail(params.apiBaseUrl??'',params.runId,node.node_id,c.signal)
+         .then(d=>outputForGraphNode(d,params,node.node_id,attempt))
+         .then(event=>{
+           if(event&&!c.signal.aborted)outputCacheRef.current.set(key,event);
+           return event;
+         }).catch(e=>{
+           if(e instanceof Error&&e.name==='AbortError')throw e;
+           throw new Error(`发言内容加载失败：${errorMessage(e)}`);
+         }).finally(()=>outputRequestsRef.current.delete(key));
+       outputRequestsRef.current.set(key,request);
+     }
+     await request;
+   }));
+   return [...receipts,...outputCacheRef.current.values()].filter(event=>event.runId===params.runId);
+ },[params]);
  const refresh=useCallback(async(initial=false,probe=false,onReady?:()=>void):Promise<boolean>=>{
    requestRef.current?.abort();
    const c=new AbortController();
@@ -156,18 +196,28 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    setError(null);setPublishedResult(null);setResultError(null);setResolvedEvents([]);
    setSpeech('');setVote('');setConfirmed(false);setShowWord(false);setActionError(null);
    focusedActionRef.current='';
+   let sampledVotes=0;
+   let midpoint=false;
    const schedule=()=>{
      if(!params.autoRefresh||generation!==pollGenerationRef.current)return;
      const recent=snapshotRef.current;
      // Only the new theme's default cadence can speed up. Back off when
      // hidden, stalled, failed, terminal or configured by the host.
-     const fast=foreground.current&&!document.hidden&&recent&&!recent.model.terminal&&Date.now()-recent.changed<8000;
+     const fast=foreground.current&&!document.hidden&&recent!==null&&!recent.model.terminal&&Date.now()-recent.changed<8000;
+     // An increase in votes earns one extra graph check between polls.
+     // The next half-step returns to the regular one-second grid.
+     const votes=recent?.model.completedTurns??0;
+     const extra=fast&&!midpoint&&params.phase.includes('vot')&&votes>sampledVotes
+       &&Date.now()-recent.changed<2000;
+     const half=fast&&(midpoint||extra);
+     if(!midpoint)sampledVotes=Math.max(sampledVotes,votes);
+     midpoint=extra;
      pollTimerRef.current=window.setTimeout(async()=>{
        if(generation!==pollGenerationRef.current)return;
-       if(requestRef.current){schedule();return}
+       if(requestRef.current||(extra&&(!foreground.current||document.hidden))){schedule();return}
        const probe=Boolean(fast&&foreground.current&&!document.hidden&&Date.now()-recent.read<DEFAULT_POLLING_INTERVAL);
        if(!await refresh(false,probe))schedule();
-     },fast?1000:params.pollingInterval);
+     },half?500:fast?1000:params.pollingInterval);
    };
    void refresh(true).then(terminal=>{if(!terminal)schedule()});
    return()=>{
@@ -267,7 +317,11 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const pk=params.phase.startsWith('pk_'); const phaseLabel=(pk?'PK ':'')+(params.phase.toLowerCase().includes('vot')?'投票':'发言');
  const allowAbstain=!pk&&(parsed.context?.action!=='vote'||parsed.context.allowAbstain);
  const upstream=useMemo(()=>normalizeCurrentRoundUpstream(action?.upstream_artifacts,params),[action?.upstream_artifacts,params]);
- useEffect(()=>{if(!theme||away||!action||submitted||stale||focusedActionRef.current===actionKey)return;focusedActionRef.current=actionKey;if(actionKind==='speech')inputRef.current?.focus();else (rootRef.current?.querySelector('[name="vote-choice"]') as HTMLElement|null)?.focus()},[actionKey,actionKind,stale,submitted,action,away,theme]);
+ useEffect(()=>{
+   if(!theme||away||!action||submitted||stale||focusedActionRef.current===actionKey)return;
+   focusedActionRef.current=actionKey;
+   (actionKind==='speech'?inputRef.current:voteFocus(rootRef.current))?.focus();
+ },[actionKey,actionKind,stale,submitted,action,away,theme]);
  const currentResult=publishedResult?.runId===params.runId&&publishedResult.value.gameSessionId===(params.gameSessionId??params.sessionId)&&publishedResult.value.hostActorId===params.host.actorId&&publishedResult.value.round===params.round&&publishedResult.value.attempt===params.attempt?publishedResult.value:undefined;
  const result=useMemo(()=>line&&shown.status!=='completed'?undefined:currentResult?publicGameResultView(currentResult,params):resultError?.blocking?undefined:gameResult(shown),[line,currentResult,params,resultError,shown]);
  const [dismissedGame,setDismissedGame]=useState<string|null>(null);
@@ -275,7 +329,16 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
  const showResult=Boolean(result&&dismissedGame!==resultKey);
  useEffect(()=>{if(showResult)setSelected(null)},[showResult]);
  const actors=shown.actors.filter(a=>a.kind==='player'); const host=shown.actors.find(a=>a.kind==='host'); const appearances=useMemo(()=>assignBotAppearances(params.seatOrder),[params.seatOrder]); const candidates=useMemo(()=>eligibleVoteCandidates(params.voteCandidates).filter(c=>c.actorId!==params.currentViewerActorId&&(!pk||params.pkCandidates?.includes(c.actorId))),[params.voteCandidates,params.currentViewerActorId,pk,params.pkCandidates]); const selectedActor=shown.actors.find(a=>a.actor.actorId===selected);
- useEffect(()=>{if(!selectedActor?.node?.node_id){setDetail(null);return}const c=new AbortController();void fetchNodeDetail(params.apiBaseUrl??'',params.runId,selectedActor.node.node_id,c.signal).then(setDetail).catch(()=>setDetail(null));return()=>c.abort()},[params.apiBaseUrl,params.runId,selectedActor?.node?.node_id]);
+ // A seat dialog must not undo the graph-only ballot policy.
+ const ballotDetail=selectedActor?.kind==='player'&&params.phase.includes('vot');
+ const startedAt=ballotDetail?selectedActor.node?.started_at:detail?.node.started_at;
+ useEffect(()=>{
+   if(ballotDetail||!selectedActor?.node?.node_id){setDetail(null);return}
+   const c=new AbortController();
+   void fetchNodeDetail(params.apiBaseUrl??'',params.runId,selectedActor.node.node_id,c.signal)
+     .then(setDetail).catch(()=>setDetail(null));
+   return()=>c.abort();
+ },[params.apiBaseUrl,params.runId,selectedActor?.node?.node_id,ballotDetail]);
  useEffect(()=>{if(!selectedActor)return;const handler=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.preventDefault();setSelected(null);window.setTimeout(()=>returnFocusRef.current?.focus(),0)}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler)},[selectedActor]);
  const openDetail=(id:string,type:'select-actor'|'select-bubble',element:HTMLElement)=>{returnFocusRef.current=element;setSelected(id);onInteraction?.({type,actorId:id,runId:params.runId});window.setTimeout(()=>closeRef.current?.focus(),0)}; const closeDetail=()=>{setSelected(null);window.setTimeout(()=>returnFocusRef.current?.focus(),0)};
  const submit=async(event:FormEvent)=>{event.preventDefault();if(away||!action||submitting||submitted||stale||result||parsed.error||currentKey.current!==actionKey)return;if(rejected.closed()||(deadline&&deadline<=Date.now())){record('expired');return}let content:string;let interactionAction:'speech'|'vote'|'abstain';if(actionKind==='vote'){if(!confirmed||!vote){setActionError(allowAbstain?'请选择一位可投玩家或弃权，并确认选择。':'请选择一位 PK 玩家，并确认选择。');return}if(vote==='__abstain__'?!allowAbstain:!candidates.some(c=>c.actorId===vote)){setActionError('请选择合法投票对象。');return}content=vote==='__abstain__'?serializeVoteAbstain():serializeVoteTarget(vote);interactionAction=vote==='__abstain__'?'abstain':'vote'}else{const ctx=parsed.context?.action==='speech'?parsed.context:undefined;const max=ctx?.maxChars??params.rules.speechMaxChars??25;const valid=validateSpeech(speech,max,ctx?.word,ctx?.forbidOwnWord??params.rules.forbidOwnWord);if(!valid.valid){setActionError(valid.error==='empty'?'发言内容不能为空。':valid.error==='too_long'?`发言不能超过 ${max} 个字。`:'发言不能包含你自己的词。');return}if(byteLength(speech.trim())>(params.maxResponseBytes??65536)){setActionError('发言超过传输大小限制。');return}content=speech.trim();interactionAction='speech'}
@@ -328,7 +391,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
     const root=rootRef.current;
     root?.querySelector('[data-region="panel-scene"]')?.scrollTo?.(0,0);
     const dock=root?.querySelector('[data-region="action-dock"]');
-    (dock?.querySelector<HTMLElement>('textarea, input[type=radio]:checked')??dock?.querySelector<HTMLElement>('input[type=radio],[data-result-trigger]')??root?.querySelector<HTMLElement>('.signal button'))?.focus();
+    (dock?.querySelector('textarea')??voteFocus(dock)??dock?.querySelector<HTMLElement>('[data-result-trigger]')??root?.querySelector<HTMLElement>('.signal button'))?.focus();
    });
  };
  return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
@@ -348,7 +411,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    {!result&&(!action||submitted||stale||parsed.error)&&<DockFooter data-region="dock-footer">{recoveryControls}</DockFooter>}
   </Dock>}
   {result&&showResult&&<GameOverDialog line={line} notebook={notebook} result={result} round={shown.round} onClose={()=>setDismissedGame(resultKey)}/>}
-  {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{detail?.node.started_at?new Date(detail.node.started_at).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
+  {!showResult&&selectedActor&&<ModalBackdrop data-region="panel-overlay" onMouseDown={e=>{if(e.target===e.currentTarget)closeDetail()}}><Modal role="dialog" aria-modal="true" aria-label={`${selectedActor.actor.displayName} 详情`}><div style={{display:'flex',justifyContent:'space-between'}}><DockTitle>{selectedActor.actor.displayName}</DockTitle><SecondaryButton ref={closeRef} type="button" onClick={closeDetail}>关闭</SecondaryButton></div><Detail><dt>座位与身份</dt><dd>{selectedActor.kind==='host'?'主持人':`${(selectedActor.actor as PlayerActor).seatNumber}号 · ${(selectedActor.actor as PlayerActor).isHuman?'Human 玩家':'Bot 玩家'}`}</dd><dt>公开状态</dt><dd>{selectedActor.kind==='host'?'主持中':LABELS[selectedActor.state as PlayerState]}</dd><dt>最近发言</dt><dd>{selectedActor.latestOutput?.text??selectedActor.publicHistory[selectedActor.publicHistory.length-1]?.text??'暂无'}</dd></Detail>{selectedActor.publicHistory.length>0&&<><strong>公开历史</strong><History>{selectedActor.publicHistory.map((x,i)=><li key={`${x.actorId}-${i}`}>第 {params.publicHistory.find(r=>r.speeches.includes(x))?.round??'?'} 轮{params.publicHistory.find(r=>r.speeches.includes(x))?.stage==='pk'?' PK':''}：{x.text}</li>)}</History></>}<details><summary>技术详情</summary><Detail><dt>节点</dt><dd>{selectedActor.node?.node_id??'无'}</dd><dt>尝试</dt><dd>{selectedActor.node?.attempt??params.attempt}</dd><dt>状态</dt><dd>{selectedActor.node?.status??'unknown'}</dd><dt>开始时间</dt><dd>{startedAt?new Date(startedAt).toLocaleString():'未提供'}</dd></Detail></details></Modal></ModalBackdrop>}
  </Container>
 }
 export default function UndercoverGamePanel(props:UndercoverGamePanelProps){const normalized=useMemo(()=>{try{return{params:normalizePanelParams(props),error:null}}catch(e){return{params:null,error:e instanceof PanelParamsError||e instanceof Error?e.message:'Invalid panel parameters.'}}},[props]);if(!normalized.params)return <InvalidPanel error={normalized.error??'Invalid panel parameters.'} className={props.className} style={props.style}/>;return <GamePanel key={JSON.stringify([normalized.params.groupId, normalized.params.gameSessionId??normalized.params.sessionId, normalized.params.currentViewerActorId])} params={normalized.params} customInterval={(props.pollingInterval??props.data?.pollingInterval)!=null} className={props.className} style={props.style} onInteraction={props.onInteraction} onAction={props.onAction}/>}

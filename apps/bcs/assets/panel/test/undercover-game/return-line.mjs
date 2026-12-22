@@ -280,6 +280,24 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     globalThis.ResizeObserver = previousObserver;
   }
 
+  // All three themes can show a receipt from the public graph. Opening a
+  // seat or returning to an interrupted vote must not read a ballot payload.
+  for (const mode of ['vote', 'pk-vote']) {
+    const ballots = [];
+    await scene(mode, edit(route => {
+      if (/^vote_[1-6]$/.test(route)) ballots.push(route);
+    }), p => { p.groupId = 'ballots-' + mode; });
+    await check('button[aria-label^="打开 2号"]');
+    assert.match(find('[role=dialog]').textContent, /已投票/);
+    await click('关闭');
+    await click('夹页手记');
+    await refresh();
+    await click('回到现场');
+    await refresh();
+    assert.match(feed(), /2号 已投票/);
+    assert.deepEqual(ballots, [], 'ballot details must stay at BCS');
+  }
+
   // Drive the scheduler deterministically. Short checks must not refetch
   // inputs on a stable graph, or override an explicit host cadence.
   const timer = window.setTimeout;
@@ -289,7 +307,7 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     Date.now = () => now;
     Object.defineProperty(document, 'hidden', { value: false, configurable: true, writable: true });
     window.setTimeout = (fn, ms, ...args) => {
-      if (![1000, 3000, 5100].includes(ms)) return timer(fn, ms, ...args);
+      if (![500, 1000, 3000, 5100].includes(ms)) return timer(fn, ms, ...args);
       next = { fn, ms };
       return -1;
     };
@@ -318,19 +336,41 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     await advance(1000);
     assert.equal(reads, 4);
     assert.match(feed(), /3号 已投票/);
-    await advance(1000);
+    // Only a new high-water mark earns a midpoint graph check. An idle
+    // ballot returns to one second and keeps the full read at three.
+    await advance(500);
+    assert.equal(reads, 4);
+    await advance(500);
+    assert.equal(reads, 4);
     await advance(1000);
     await advance(1000);
     assert.equal(reads, 5, 'a stable graph must still refresh pending inputs');
+    assert.equal(graphs, 9, 'only one extra graph probe for a new receipt');
     document.hidden = true;
     await advance(1000);
     await advance(3000);
     document.hidden = false;
-    await scene('vote', update, p => { p.groupId = 'poll'; p.autoRefresh = true; p.pollingInterval = 5100; });
+    // A queued midpoint must back off when the page is hidden. No
+    // background full read is allowed to replace that half-second probe.
+    moved = false;
+    await scene('pk-vote', update, p => { p.groupId = 'hidden'; p.autoRefresh = true; });
+    await click('回到现场');
+    moved = true;
+    await advance(3000);
+    const visibleGraphs = graphs;
+    document.hidden = true;
+    await advance(500);
+    assert.equal(graphs, visibleGraphs);
+    assert.equal(next?.ms, 3000);
+    document.hidden = false;
+    await scene('vote', update, p => { p.groupId = 'explicit'; p.autoRefresh = true; p.pollingInterval = 5100; });
+    await click('回到现场');
     await advance(5100);
     assert.equal(next?.ms, 5100);
     // A failed return must not consume the only read position. Simulate
     // two observations in the same stage, without inventing any new clue.
+    await check('input[value="chen"]');
+    await check('[type=checkbox]');
     await click('标记离席');
     const normalFetch = globalThis.fetch;
     globalThis.fetch = async () => { throw new Error('private transport detail'); };
@@ -343,6 +383,15 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     await click('回到当前');
     assert.ok(find('form'));
     assert.doesNotMatch(feed(), /离席标记/);
+
+    // Recovery on the same input should resume at the selected seat.
+    assert.ok(find('input[value="chen"]').checked && find('[type=checkbox]').checked);
+    assert.equal(document.activeElement?.getAttribute('value'), 'chen', 'resume the selected vote');
+    await check('input[value="__abstain__"]');
+    await click('标记离席');
+    await click('回到当前');
+    assert.equal(document.activeElement?.getAttribute('value'), '__abstain__');
+    assert.equal(find('[type=checkbox]').checked, false);
 
     // The fresh pending read on return takes priority over an older local vote.
     await click('标记离席');
