@@ -8,7 +8,8 @@ import uuid
 from typing import Any
 
 from injector import inject
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, func
+from agentclaw.community.core.repository.json_expression import JsonText, SafeJsonDocument
 
 from agentclaw.community.core.repository.implementations.task.task_graph_bbs_overview import (
     TaskGraphBbsOverviewMixin,
@@ -279,29 +280,32 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
                 raise TaskStateError("intake session is not confirmed")
             if intake.owner_user_id != task_info.owner_user_id:
                 raise TaskStateError("intake owner mismatch")
-            props = dict(graph.extend_props)
-            props[_GRAPH_STATUS_KEY] = graph.status.value
-            db.add(TaskInfoModel(
-                task_id=task_info.task_id,
-                intake_session_id=session_id,
-                source_type=task_info.source_type,
-                owner_user_id=task_info.owner_user_id,
-                owner_bot_id=task_info.owner_bot_id,
-                execution_config=self._json(task_info.execution_config),
-                task_spec=self._json(task_info.task_spec.to_dict()),
-                status=Status.RUNNING.value,
-                env=get_current_env(),
-                executor_app=get_current_executor_app(),
-                graph_run_id=str(graph.run_id),
-                graph_loop_round=graph.loop_round,
-                graph_output=self._json(graph.output),
-                graph_extend_props=self._json(props),
-                graph_version=1,
-            ))
-            db.flush()
-            self._upsert_current_rows(db, graph)
-            db.flush()
+            self._insert_initial_graph(db, task_info, graph, session_id)
         return 1
+
+    def _insert_initial_graph(self, db, task_info, graph, session_id=None):
+        props = dict(graph.extend_props)
+        props[_GRAPH_STATUS_KEY] = graph.status.value
+        db.add(TaskInfoModel(
+            task_id=task_info.task_id,
+            intake_session_id=session_id,
+            source_type=task_info.source_type,
+            owner_user_id=task_info.owner_user_id,
+            owner_bot_id=task_info.owner_bot_id,
+            execution_config=self._json(task_info.execution_config),
+            task_spec=self._json(task_info.task_spec.to_dict()),
+            status=Status.RUNNING.value,
+            env=get_current_env(),
+            executor_app=get_current_executor_app(),
+            graph_run_id=str(graph.run_id),
+            graph_loop_round=graph.loop_round,
+            graph_output=self._json(graph.output),
+            graph_extend_props=self._json(props),
+            graph_version=1,
+        ))
+        db.flush()
+        self._upsert_current_rows(db, graph)
+        db.flush()
 
     def save_graph(
         self,
@@ -854,6 +858,8 @@ class TaskGraphRepository(TaskGraphBbsOverviewMixin, TaskGraphRepositoryProtocol
                 .filter(
                     TaskInfoModel.env == get_current_env(),
                     TaskInfoModel.executor_app == get_current_executor_app(),
+                    func.coalesce(JsonText(SafeJsonDocument(TaskInfoModel.execution_config),
+                                           "$.orchestration_mode"), "") != "context_collab",
                     TaskInfoModel.status.in_(
                         [Status.PENDING.value, Status.PLANNING.value, Status.RUNNING.value]
                     ),
