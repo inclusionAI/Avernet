@@ -82,7 +82,8 @@ from agentclaw.community.core.service_bot.services.publish_approval_service impo
     PublishApprovalService,
 )
 from agentclaw.community.core.service_bot.services.publish_flow.stage_status_mixin import (
-    progress_stage_order,
+    progress_read_should_reenqueue,
+    progress_workflow_id,
 )
 from agentclaw.community.core.service_bot.services.publish_flow_service import (
     PublishFlowService,
@@ -815,12 +816,14 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
         actor_id: str,
         owner_id: str,
     ) -> dict[str, Any]:
-        """Read-only BaaS publish progress for one publication.
+        """BaaS publish progress for one publication.
 
-        Stage is status-driven (``progress_stage_order``) so a verify-track
-        publication can't read an online workflow and vice-versa. Within a stage
-        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]`` to track a
-        restart in flight. No matching workflow id → 409.
+        Stage is status-driven (``progress_workflow_id``); within a stage
+        ``ext["restart"][stage]`` wins over ``ext["publish"][stage]``. FAILED/
+        RELEASED records fall back to the ledger's newest deploy attempt per
+        stage (never in the reset-guarded republish windows) — no id → 409.
+        A parked ``*_PUB`` record whose read workflow is already terminal
+        re-arms the durable poll here (self-heal; pre-heal snapshot).
         """
         _, publication, _ = self._resolve_publication(
             bot_id,
@@ -828,22 +831,20 @@ class ServicePublicationFacade(ServicePublicationFacadeRollbackMixin, ServicePub
             actor_id=actor_id,
             owner_id=owner_id,
         )
-        ext = publication.ext or {}
-        restart_info = ext.get("restart", {}) or {}
-        publish_info = ext.get("publish", {}) or {}
-        baas_publish_id = None
-        for stage in progress_stage_order(publication.status):
-            baas_publish_id = restart_info.get(stage.value) or publish_info.get(stage.value)
-            if baas_publish_id:
-                break
+        _stage, baas_publish_id = progress_workflow_id(
+            publication.id, publication.ext, publication.status,
+            self._flow_service.latest_attempt_workflow)
         if not baas_publish_id:
             raise ServicePublicationConflictError(
                 "no BaaS publish workflow for this publication"
             )
-        return self._flow_service.get_baas_publish_progress(
+        progress = self._flow_service.get_baas_publish_progress(
             baas_publish_id=int(baas_publish_id),
             include_devices=True,
         )
+        if progress_read_should_reenqueue(publication.status, progress.get("status")):
+            self._flow_service.reenqueue_progress_poll(publication.id)
+        return progress
 
     async def cancel_staging(
         self, bot_id: str, *, actor_id: str, owner_id: str

@@ -101,6 +101,9 @@ def deps():
     values.collaborator_service.get_permission_level.return_value = (
         PermissionLevel.OWNER
     )
+    # Default: no ledger fallback row exists for the publication under test, so
+    # the ext-only resolution semantics of the existing progress tests are kept.
+    values.flow_service.latest_attempt_workflow.return_value = None
     values.publish_repo.list_by_source_bot.return_value = []
     values.publish_service.can_upgrade_publish.return_value = True
     values.lock_service.get_lock_info.return_value = SimpleNamespace(
@@ -2219,3 +2222,244 @@ def test_retry_failed_devices_rejects_foreign_publication_before_flow(deps, fiel
     with pytest.raises(ServicePublicationNotFoundError):
         deps.facade.retry_failed_devices("bot-1", 7, actor_id="owner", owner_id="owner")
     deps.flow_service.retry_failed_devices.assert_not_called()
+
+
+# --- publish-progress stale-run repair ----------------------------------------
+# Two defects surfaced by the QA report 「发布单展示问题，展示的是上一个发布单」:
+# (1) a record parked in a BaaS wait state (validate_pub/online_pub) whose
+#     workflow already finished never heals when the durable poll is lost, so
+#     the row keeps the「部署中」badge while the modal keeps showing the old
+#     completed run;
+# (2) a FAILED record whose failed-stage refs were never written (issue-time
+#     failure) or were cleared falls through to the other stage's workflow and
+#     displays a stale successful run as if it were the current publish.
+
+
+def _progress_env(deps, monkeypatch):
+    monkeypatch.setattr(
+        "agentclaw.community.core.service_bot.services.service_publication_facade.get_current_env",
+        lambda: "dev",
+    )
+
+
+def test_publish_progress_wait_state_rearms_durable_poll_when_terminal(deps, monkeypatch):
+    _progress_env(deps, monkeypatch)
+    # The reported shape: the verify workflow (123540) already finished
+    # SUCCESS but the record is still parked at validate_pub — an authorized
+    # progress read must re-arm the durable poll so the record heals instead of
+    # showing「部署中」plus a completed run forever.
+    parked = record(
+        1,
+        PublishStatus.VALIDATE_PUB,
+        ext={"publish": {"verify": 123540}},
+    )
+    deps.publish_repo.get_by_id.return_value = parked
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 123540,
+        "status": "SUCCESS",
+        "overall_progress": {"progress_percentage": 100},
+    }
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.reenqueue_progress_poll.assert_called_once_with(1)
+
+
+@pytest.mark.parametrize(
+    "status,progress_status",
+    [
+        (PublishStatus.VALIDATE_PUB, "ACTIVE"),
+        (PublishStatus.ONLINE_PUB, "PENDING"),
+        (PublishStatus.VALIDATING, "SUCCESS"),
+        (PublishStatus.SUCCESS, "SUCCESS"),
+    ],
+)
+def test_publish_progress_rearm_only_for_parked_terminal_reads(
+    deps, monkeypatch, status, progress_status
+):
+    _progress_env(deps, monkeypatch)
+    # Non-terminal workflow, or a record that is not parked in a wait state:
+    # no self-heal enqueue may fire.
+    active = record(
+        1,
+        status,
+        ext={"publish": {"verify": 123540, "online": 7701}},
+    )
+    deps.publish_repo.get_by_id.return_value = active
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 123540,
+        "status": progress_status,
+        "overall_progress": {"progress_percentage": 10},
+    }
+
+    deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.reenqueue_progress_poll.assert_not_called()
+
+
+def test_publish_progress_failed_issue_failure_reads_ledger_online_attempt(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # A record FAILED by an online attempt that never wrote ext.publish.online
+    # (issue-time failure) must not fall through to the previous verify run:
+    # the ledger holds the real (failed) online attempt to display.
+    failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={"publish": {"verify": 123540}, "source_status": "online_pub"},
+    )
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.flow_service.latest_attempt_workflow.return_value = 128271
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 128271,
+        "status": "FAILED",
+        "overall_progress": {"progress_percentage": 100},
+    }
+
+    result = deps.facade.get_publish_progress(
+        "bot-1", 1, actor_id="member", owner_id="owner"
+    )
+
+    assert result["publish_id"] == 128271
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=128271,
+        include_devices=True,
+    )
+
+
+def test_publish_progress_failed_respects_recorded_failure_stage_first(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # A verify-stage failure must display the failed verify run even though a
+    # stale successful online workflow (7777) sits in ext: the recorded
+    # failure stage (ext.failure.stage) is probed before the default
+    # (online, verify) order, and the ledger must not be consulted at all.
+    verify_failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={
+            "publish": {"online": 7777, "verify": 128259},
+            "failure": {"stage": "verify", "code": "HOOK_FAILED"},
+            "source_status": "validate_pub",
+        },
+    )
+    deps.publish_repo.get_by_id.return_value = verify_failed
+    deps.flow_service.latest_attempt_workflow.return_value = 128271
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 128259,
+        "status": "FAILED",
+        "overall_progress": {"progress_percentage": 100},
+    }
+
+    result = deps.facade.get_publish_progress(
+        "bot-1", 1, actor_id="member", owner_id="owner"
+    )
+
+    assert result["publish_id"] == 128259
+    deps.flow_service.get_baas_publish_progress.assert_called_once_with(
+        baas_publish_id=128259,
+        include_devices=True,
+    )
+    deps.flow_service.latest_attempt_workflow.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "status",
+    [PublishStatus.BUILDING, PublishStatus.BUILT, PublishStatus.DRAFT],
+)
+def test_publish_progress_republish_windows_never_consult_ledger(
+    deps, monkeypatch, status
+):
+    _progress_env(deps, monkeypatch)
+    # reset_failed_to_draft deliberately strips the stage refs so progress
+    # reads during the republish windows never surface the old publish id.
+    # Those windows (building/built/draft) must raise 409 without consulting
+    # the ledger, even when the ledger still holds rows for this record.
+    republished = record(
+        1,
+        status,
+        ext={"failure": {"stage": "verify"}, "source_status": ""},
+    )
+    deps.publish_repo.get_by_id.return_value = republished
+    deps.flow_service.latest_attempt_workflow.return_value = 128275
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.latest_attempt_workflow.assert_not_called()
+
+
+def test_publish_progress_restored_online_pub_keeps_ext_priority(deps, monkeypatch):
+    _progress_env(deps, monkeypatch)
+    # After a rollback restores the previous version, the restored record sits
+    # at online_pub with ext.publish.online written; the ext reference keeps
+    # priority and the ledger is not consulted.
+    restored = record(
+        1,
+        PublishStatus.ONLINE_PUB,
+        ext={"publish": {"online": 125956}},
+    )
+    deps.publish_repo.get_by_id.return_value = restored
+    deps.flow_service.latest_attempt_workflow.return_value = 128275
+    deps.flow_service.get_baas_publish_progress.return_value = {
+        "publish_id": 125956,
+        "status": "ACTIVE",
+        "overall_progress": {"progress_percentage": 40},
+    }
+
+    result = deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    assert result["publish_id"] == 125956
+    deps.flow_service.latest_attempt_workflow.assert_not_called()
+
+
+def test_publish_progress_failed_pre_issue_failure_fences_instead_of_falling_back(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # The pre-issue failure window: the online attempt failed before BaaS
+    # returned a publish id, so neither ext nor the operation ledger holds an
+    # online workflow id. The recorded failure stage fences the read — the
+    # stale successful verify run (123540) still in ext must NOT be displayed;
+    # the read reports 409 like any record without a current-attempt workflow.
+    pre_issue_failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={
+            "publish": {"verify": 123540},
+            "failure": {"stage": "online", "code": "HOOK_FAILED"},
+            "source_status": "online_pub",
+        },
+    )
+    deps.publish_repo.get_by_id.return_value = pre_issue_failed
+    deps.flow_service.latest_attempt_workflow.return_value = None
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
+
+
+def test_publish_progress_failed_fence_holds_without_recorded_failure_stage(
+    deps, monkeypatch
+):
+    _progress_env(deps, monkeypatch)
+    # Same fence sourced from the parked source status (online_pub → online)
+    # when no ext.failure was written: the ledger has no id for the failed
+    # online attempt, so the earlier verify success cannot mask it. Contrast
+    # with test_publish_progress_failed_issue_failure_reads_ledger_online_attempt,
+    # where a ledger id exists and is displayed.
+    failed = record(
+        1,
+        PublishStatus.FAILED,
+        ext={"publish": {"verify": 123540}, "source_status": "online_pub"},
+    )
+    deps.publish_repo.get_by_id.return_value = failed
+    deps.flow_service.latest_attempt_workflow.return_value = None
+
+    with pytest.raises(ServicePublicationConflictError):
+        deps.facade.get_publish_progress("bot-1", 1, actor_id="member", owner_id="owner")
+
+    deps.flow_service.get_baas_publish_progress.assert_not_called()
