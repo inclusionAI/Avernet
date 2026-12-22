@@ -12,6 +12,12 @@ The default run includes `stories`, `edge_permission` and `register`; use
 resident Bots to be onboarded first. The CLI collaboration trial uses resident
 PM/ENG even though its run is one-shot.
 
+If the deployment already has an extra resident Bot (EXT), set
+`BCS_E2E_EXT_BOT_UUID` to its `bot_<8 lowercase hex digits>` UUID before
+starting `e2e.sh`. This extends both fixture mutation protection and the CLI
+trial's before/after identity checks. It does not onboard another Bot or
+require EXT in the default five-Bot deployment.
+
 For temporary registration, call `bot_fixture_create` **directly in the case
 shell**, not in a pipeline or command substitution. Use `BOT_FIXTURE_UUID` and
 a function-local `BOT_FIXTURE_TOKEN`; never log a credential or full response.

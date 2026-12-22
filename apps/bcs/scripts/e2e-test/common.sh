@@ -21,6 +21,13 @@ BOT_ENG_ID="${BOT_ENG_ID:-研发}"
 BOT_QA_ID="${BOT_QA_ID:-验证}"
 BOT_CS_ID="${BOT_CS_ID:-客服}"
 
+# The five default UUIDs resolve after setup. Keep variable names so the
+# fixture guards and identity checks read the same resolved roster.
+_bot_resident_vars=(BOT_CEO_UUID BOT_PM_UUID BOT_ENG_UUID BOT_QA_UUID BOT_CS_UUID)
+if [[ -n ${BCS_E2E_EXT_BOT_UUID:-} ]]; then
+    _bot_resident_vars+=(BCS_E2E_EXT_BOT_UUID)
+fi
+
 # ============================================================================
 # Colors
 # ============================================================================
@@ -387,8 +394,8 @@ resolve_all_bot_uuids() {
     BOT_QA_UUID=$(resolve_bot_uuid "$BOT_QA_ID")
     BOT_CS_UUID=$(resolve_bot_uuid "$BOT_CS_ID")
 
-    local failed=0
-    for var in BOT_CEO_UUID BOT_PM_UUID BOT_ENG_UUID BOT_QA_UUID BOT_CS_UUID; do
+    local failed=0 var
+    for var in "${_bot_resident_vars[@]}"; do
         if [ -z "${!var}" ]; then
             fail "Could not resolve UUID for $var"
             failed=$((failed + 1))

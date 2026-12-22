@@ -26,6 +26,10 @@ set -euo pipefail
 case "${BCS_E2E_SECRET_ORIGIN:-loopback}" in loopback|remote) ;; *) echo "Invalid BCS_E2E_SECRET_ORIGIN" >&2; exit 2 ;; esac
 case "${BCS_E2E_AGENT_VERIFIER:-absent}" in absent|present) ;; *) echo "Invalid BCS_E2E_AGENT_VERIFIER" >&2; exit 2 ;; esac
 case "${BCS_E2E_CHAT_ENGINE:-mock}" in mock|live) ;; *) echo "Invalid BCS_E2E_CHAT_ENGINE" >&2; exit 2 ;; esac
+if [[ -n ${BCS_E2E_EXT_BOT_UUID:-} && ! $BCS_E2E_EXT_BOT_UUID =~ ^bot_[0-9a-f]{8}$ ]]; then
+    echo 'Invalid BCS_E2E_EXT_BOT_UUID' >&2
+    exit 2
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 

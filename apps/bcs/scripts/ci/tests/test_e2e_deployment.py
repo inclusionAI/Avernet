@@ -74,7 +74,7 @@ class DeploymentTests(unittest.TestCase):
                     story.check_parent_rejection("bot-token")
 
     def test_invalid_contract_is_rejected_before_setup(self):
-        for key in ("SECRET_ORIGIN", "CHAT_ENGINE", "AGENT_VERIFIER"):
+        for key in ("SECRET_ORIGIN", "CHAT_ENGINE", "AGENT_VERIFIER", "EXT_BOT_UUID"):
             result = subprocess.run(["bash", str(STORIES / "e2e.sh"), "--list"],
                                     env={**os.environ, "BCS_E2E_" + key: "typo"}, capture_output=True)
             self.assertEqual(result.returncode, 2)

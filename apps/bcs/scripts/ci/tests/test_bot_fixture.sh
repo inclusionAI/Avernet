@@ -13,6 +13,7 @@ if [[ ${1:-} == --child ]]; then
     SCRIPT_DIR=$(cd "$(dirname "$0")/../../e2e-test" && pwd)
     BCS_API_BASE_URL=mock://offline
     curl() { touch "$TMPDIR/unexpected"; exit 98; }
+    if [[ $scenario == residents_ext ]]; then BCS_E2E_EXT_BOT_UUID=bot_00000016; fi
     source "$SCRIPT_DIR/common.sh"
     source "$SCRIPT_DIR/bot_fixture.sh"
     printf '%s\n' "$_RESPONSE_FILE" "$_RESPONSE_HEADERS_FILE" > "$TMPDIR/files"
@@ -129,12 +130,31 @@ if [[ ${1:-} == --child ]]; then
             if bot_fixture_delete "$first"; then die 'accepted unowned UUID'; fi
             if bot_fixture_change_owner "$first" 202 die unowned; then die 'accepted unowned transfer'; fi
             exit 0 ;;
-        residents)
-            for mock_uuid in "$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
+        residents|residents_ext)
+            expected=("$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID")
+            if [[ $scenario == residents_ext ]]; then expected+=("$BCS_E2E_EXT_BOT_UUID"); fi
+            for mock_uuid in "${expected[@]}"; do
                 if bot_fixture_create collision; then die 'accepted resident'; fi
+                # Even a stale pending entry must not authorize a resident mutation.
+                _bot_pending=("$mock_uuid:0:$_bot_case")
+                _bot_cleanup_users=("$BCS_MOCK_USER_ID")
                 if bot_fixture_delete "$mock_uuid"; then die 'allowed resident deletion'; fi
                 if bot_fixture_change_owner "$mock_uuid" 202 die resident; then die 'allowed resident transfer'; fi
+                _bot_pending=() _bot_cleanup_users=()
             done
+            seen=()
+            api_get() {
+                seen+=("${1#/bots/}")
+                HTTP_STATUS=200
+                RESPONSE="{\"bot_uuid\":\"${1#/bots/}\"}"
+                if [[ $1 == "/bots/${mismatch:-}" ]]; then RESPONSE='{}'; fi
+            }
+            bot_fixture_check_residents || die 'resident identity check failed'
+            [[ ${seen[*]} == "${expected[*]}" ]] || die 'wrong identity check roster'
+            if [[ $scenario == residents_ext ]]; then
+                mismatch=$BCS_E2E_EXT_BOT_UUID
+                if bot_fixture_check_residents; then die 'missed EXT identity change'; fi
+            fi
             bot_fixture_end
             exit 0 ;;
         transport)
@@ -250,6 +270,7 @@ for name in success explicit missing created duplicate assertion normal; do run_
 for name in authority_missing authority_fail_first authority_fail_last authority_success; do run_case "$name" 0; done
 run_case authority_term 143
 run_case residents 0 ''
+run_case residents_ext 0 ''
 run_case unsafe 0 ''
 run_case transport 0 ''
 run_case subshell 0 ''

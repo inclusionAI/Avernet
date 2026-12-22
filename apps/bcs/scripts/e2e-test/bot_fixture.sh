@@ -40,10 +40,11 @@ bot_fixture_begin() {
 }
 
 _bot_resident() {
-    case "$1" in
-        "$BOT_CEO_UUID"|"$BOT_PM_UUID"|"$BOT_ENG_UUID"|"$BOT_QA_UUID"|"$BOT_CS_UUID") return 0 ;;
-        *) return 1 ;;
-    esac
+    local var
+    for var in "${_bot_resident_vars[@]}"; do
+        [[ $1 == "${!var}" ]] && return 0
+    done
+    return 1
 }
 
 # Only accept string fields. Read sensitive JSON on stdin, not via argv.
@@ -107,11 +108,12 @@ _bot_register() {
 
 bot_fixture_create() {
     set +x
-    local query rc=0 _API_TIMEOUT=20
+    local query var rc=0 _API_TIMEOUT=20
     [[ $BASH_SUBSHELL == 0 && -n $_bot_case ]] || return 1
     BOT_FIXTURE_UUID='' BOT_FIXTURE_TOKEN=''
-    [[ -n ${BOT_CEO_UUID:-} && -n ${BOT_PM_UUID:-} && -n ${BOT_ENG_UUID:-} &&
-       -n ${BOT_QA_UUID:-} && -n ${BOT_CS_UUID:-} ]] || return 1
+    for var in "${_bot_resident_vars[@]}"; do
+        [[ -n ${!var:-} ]] || return 1
+    done
     bot_fixture_check_token || return 1
     query=$(printf '%s' "$RESPONSE" | python3 -c '
 import json, sys, urllib.parse
@@ -185,8 +187,9 @@ bot_fixture_end() {
 }
 
 bot_fixture_check_residents() {
-    local uuid rc=0
-    for uuid in "$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID"; do
+    local var uuid rc=0
+    for var in "${_bot_resident_vars[@]}"; do
+        uuid=${!var}
         api_get "/bots/$uuid"
         if [[ $HTTP_STATUS == 200 && $(_bot_field bot_uuid) == "$uuid" ]]; then
             assert_ok "resident identity unchanged uuid=$uuid" true

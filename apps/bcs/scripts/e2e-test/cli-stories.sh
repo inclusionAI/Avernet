@@ -116,7 +116,7 @@ _story_cli_direct_onboard() {
 #   - Validation returns the participant slots and graph summary from BCS.
 #   - Current-session authorization is decided by BCS and permits the group owner.
 #   - One-shot execution persists an AixUI panel without completing the chat session.
-#   - Trial cleanup removes the ephemeral agent but preserves all five resident identities.
+#   - Trial cleanup removes the ephemeral agent but preserves all configured resident identities.
 #   - Group creation binds logical roles without embedding Bot UUIDs in YAML.
 #   - The created group uses the state-machine strategy and contains both bound bots.
 story_cli_operator_creates_custom_collaboration() {
