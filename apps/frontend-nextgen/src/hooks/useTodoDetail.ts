@@ -1,5 +1,9 @@
 import type { TodoProductInteractionResponseType } from '@/domain/todos/models';
-import { loadTodo, loadTodoInteractions } from '@/services/todos/todoService';
+import {
+  loadTodo,
+  loadTodoInteractions,
+  reportTodoUserActionInBackground,
+} from '@/services/todos/todoService';
 import { useTodoStore } from '@/stores/todoStore';
 import { safeReportError } from '@/utils/errorToast';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -33,6 +37,7 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
   const resetDetail = useTodoStore((state) => state.resetDetail);
   const requestRef = useRef(0);
   const loadedTodoIdRef = useRef<string | null>(null);
+  const detailEventTodoIdRef = useRef<string | null>(null);
   const transitionSequenceRef = useRef(0);
   const settlingTransitionRef = useRef<number | null>(null);
   const [rolloutTransition, setRolloutTransition] = useState<RolloutTransition | null>(null);
@@ -60,6 +65,14 @@ export function useTodoDetail(todoId: string | null, onListRefresh?: () => Promi
       if (requestId !== requestRef.current) return;
       setSelectedTodo(todo);
       setInteractions(sortEvents(todoInteractions));
+      if (detailEventTodoIdRef.current !== todoId) {
+        detailEventTodoIdRef.current = todoId;
+        reportTodoUserActionInBackground({
+          eventName: 'todo_detail_view',
+          spaceId: todo.spaceId,
+          todoId,
+        });
+      }
     } catch (cause) {
       if (requestId !== requestRef.current) return;
       setError(cause instanceof Error ? cause.message : '待办详情加载失败');

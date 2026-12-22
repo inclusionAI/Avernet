@@ -12,6 +12,7 @@ import {
   importTodoDimaItems,
   loadTodoSourceProjects,
   loadTodoSourceWorkItems,
+  reportTodoUserActionInBackground,
 } from '@/services/todos/todoService';
 import { safeReportError } from '@/utils/errorToast';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -253,6 +254,10 @@ export function TodoDimaImportModal({
       const duplicateCount = imported.filter((item) => item.status === 'duplicate').length;
       const failedCount = imported.filter((item) => item.status === 'failed').length;
       if (importedCount > 0) {
+        reportTodoUserActionInBackground({
+          eventName: 'todo_create_from_dima',
+          spaceId,
+        });
         notifySuccess(`已导入 ${importedCount} 个 Dima 工作项，待办列表已刷新`);
         await onImported();
       }

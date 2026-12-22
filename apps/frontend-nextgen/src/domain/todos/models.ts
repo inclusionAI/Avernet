@@ -45,6 +45,8 @@ export interface BotTeamNode {
   completionGate: string;
   gateFailureAction: BotTeamGateFailureAction;
   stageInstruction: string;
+  /** Empty means no extra review notification Bot. */
+  reviewNotifyBotId?: string;
 }
 
 export interface BotTeamRecord {

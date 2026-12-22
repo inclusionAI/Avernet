@@ -627,3 +627,78 @@ async def test_create_rejects_bot_outside_space_before_persisting_template() -> 
         )
 
     assert templates.calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_persists_review_notify_bot_and_resolves_space_bot() -> None:
+    service, templates, _access, bots, _auto_imports = _service()
+    definition = replace(
+        _bot_team_definition(),
+        nodes=(
+            _bot_team_definition().nodes[0],
+            replace(
+                _bot_team_definition().nodes[1],
+                review_notify_bot_id="bot_notify",
+            ),
+        ),
+    )
+
+    detail = await service.create_bot_team(
+        space_id=7,
+        actor_id="admin_1",
+        definition=definition,
+        env="pre",
+    )
+
+    assert bots.calls == [
+        "bot_requirement",
+        "bot_simulator",
+        "bot_reviewer",
+        "bot_notify",
+    ]
+    assert detail.revisions[-1].nodes[1].review_notify_bot_id == "bot_notify"
+    created_definition = templates.calls[0]["definition"]
+    assert created_definition.stages[1].review_notify_bot_id == "bot_notify"
+    assert created_definition.stages[2].review_notify_bot_id is None
+
+
+def test_review_notify_bot_requires_approval() -> None:
+    definition = replace(
+        _bot_team_definition(),
+        nodes=(
+            replace(
+                _bot_team_definition().nodes[0],
+                review_notify_bot_id="bot_notify",
+            ),
+        ),
+    )
+
+    with pytest.raises(
+        TodoTemplateValidationError,
+        match="review_notify_bot_id requires approval",
+    ):
+        TodoBotTeamService._to_template_definition(definition)
+
+
+@pytest.mark.asyncio
+async def test_create_rejects_missing_review_notify_bot_before_persisting() -> None:
+    service, templates, _access, _bots, _auto_imports = _service(available_bots=False)
+    definition = replace(
+        _bot_team_definition(),
+        nodes=(
+            _bot_team_definition().nodes[0],
+            replace(
+                _bot_team_definition().nodes[1],
+                review_notify_bot_id="bot_notify",
+            ),
+        ),
+    )
+
+    with pytest.raises(TodoBotScopeError, match="not available"):
+        await service.create_bot_team(
+            space_id=7,
+            actor_id="admin_1",
+            definition=definition,
+        )
+
+    assert templates.calls == []

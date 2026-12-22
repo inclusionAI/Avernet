@@ -1,6 +1,8 @@
 import type { BotDomain } from '@/domain/botWorkshop';
+import type { TodoUserActionEventInput } from '@/domain/todos/userActionEvents';
 import type { TodoBotOption, TodoOwner } from '@/domain/todos/models';
 import { listTodoBotInventory, listTodoSpaceMembers, TODO_ENDPOINTS } from '@/services/backendApi/todos/todoController';
+import { reportTodoUserActionEvent } from '@/services/backendApi/todos/todoService';
 import type { BackendApiEnvelope } from '@/services/backendApi/types';
 import { isEnvelopeSuccess } from '@/services/backendApi/types';
 import { mapBotList } from '@/services/botWorkshop/botMapper';
@@ -20,6 +22,7 @@ export {
   archiveTodoBotTeam,
   cancelTodo,
   completeTodoStageReview,
+  reportTodoUserActionEvent,
   createTodoAutoImportRule,
   downloadTodoArtifactContent,
   importTodoDimaItems,
@@ -91,5 +94,17 @@ export async function loadTodoMentionBots(spaceId: number): Promise<TodoBotOptio
     if (!bot.id || seen.has(bot.id)) return [];
     seen.add(bot.id);
     return [{ botId: bot.id, botName: bot.name || bot.id }];
+  });
+}
+
+/**
+ * Report one product action without blocking the business result.
+ *
+ * A metrics outage must not turn a successful Todo action into a failed user
+ * operation, so retries and persistence problems are logged only.
+ */
+export function reportTodoUserActionInBackground(input: TodoUserActionEventInput): void {
+  void reportTodoUserActionEvent(input).catch((error: unknown) => {
+    console.error('[TodoUserActionMetric] report failed:', error);
   });
 }

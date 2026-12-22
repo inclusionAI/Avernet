@@ -168,6 +168,27 @@ describe('mapBotTeamNodeDto gate failure action contract', () => {
     ).toBe('执行本节点前先阅读需求文档。');
   });
 
+  it('保留审核通知 Bot，审批关闭时清空', () => {
+    const base = mapBotTeamNodeDto(node);
+    expect(base.reviewNotifyBotId).toBe('');
+
+    expect(
+      mapBotTeamNodeDto({
+        ...node,
+        approval_required: true,
+        review_notify_bot_id: 'bot-notify',
+      }).reviewNotifyBotId,
+    ).toBe('bot-notify');
+
+    expect(
+      mapBotTeamNodeDto({
+        ...node,
+        approval_required: false,
+        review_notify_bot_id: 'bot-notify',
+      }).reviewNotifyBotId,
+    ).toBe('');
+  });
+
   it('保留自动调整配置并拒绝未知 action', () => {
     expect(
       mapBotTeamNodeDto({ ...node, gate_failure_action: 'automated_replan' })

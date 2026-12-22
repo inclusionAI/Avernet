@@ -25,6 +25,11 @@ import type {
   TodoStatus,
   UpdateTodoAutoImportRuleInput,
 } from '@/domain/todos/models';
+import {
+  createTodoUserActionEventId,
+  type TodoUserActionEventInput,
+  type TodoUserActionEventResult,
+} from '@/domain/todos/userActionEvents';
 import { BackendRequestError } from '../httpClient';
 import { isEnvelopeSuccess, type BackendApiEnvelope, type BackendApiPage } from '../types';
 import {
@@ -36,6 +41,7 @@ import {
   createTodo,
   createTodoAutoImportRule as createTodoAutoImportRuleRequest,
   createTodoInteraction,
+  createTodoUserActionEvent,
   createTodoProductInteraction,
   downloadTodoArtifactContent as downloadTodoArtifactContentRequest,
   getBotTeam,
@@ -211,6 +217,27 @@ export async function loadTodoProgress(
   return mapTodoProgressDto(unwrap(response, TODO_ENDPOINTS.progress(todoId)));
 }
 
+interface TodoUserActionEventResultDto {
+  event_id?: string;
+  event_name?: string;
+  created?: boolean;
+}
+
+export async function reportTodoUserActionEvent(
+  input: TodoUserActionEventInput,
+): Promise<TodoUserActionEventResult> {
+  const eventId = createTodoUserActionEventId(input.eventName);
+  const data = unwrap<TodoUserActionEventResultDto>(
+    await createTodoUserActionEvent({ ...input, eventId }),
+    TODO_ENDPOINTS.userActionEvents,
+  );
+  return {
+    eventId,
+    eventName: input.eventName,
+    created: data.created === true,
+  };
+}
+
 export async function addTodo(input: CreateTodoInput): Promise<TodoRecord> {
   const response = await createTodo(input);
   return mapTodoDto(unwrap(response, TODO_ENDPOINTS.list));
@@ -292,6 +319,7 @@ export async function startTodoRun(todoId: string): Promise<TodoRecord> {
   return mapTodoDto(data);
 }
 
+export type { TodoUserActionEventInput, TodoUserActionEventResult };
 export type { TodoStatus };
 
 export async function loadTodoArtifacts(todoId: string): Promise<TodoArtifact[]> {
