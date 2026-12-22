@@ -181,7 +181,7 @@ function clip(value: string, limit: number): string {
   return prefix.trim() ? `${escapeMarkdown(prefix.trim())}（完整内容见任务页）` : "内容较长，请查看完整任务。";
 }
 
-function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEvent, kind: GroupNotification["kind"], baseUrl: string) {
+function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEvent, kind: GroupNotification["kind"], taskPageUrl: string) {
   let title: string;
   const sections: string[] = [];
   const section = (label: string, value: string, limit = 240) => {
@@ -257,8 +257,8 @@ function notificationContent(task: RecoveryStoredTask, event: RecoveryTimelineEv
       section("结束说明", "本次自愈已结束，后续由 Owner 处理。");
     } else if (task.completionReason !== undefined || task.status === "failed" || task.status === "canceled") section("结束说明", event.summary);
   }
-  const url = new URL("/insight", baseUrl);
-  url.searchParams.set("module", "monitoring"); url.searchParams.set("recoveryTaskId", task.taskId);
+  const url = new URL(taskPageUrl);
+  url.searchParams.set("recoveryTaskId", task.taskId);
   const context = `**Bot**：${clip(task.request.target.bot_id, 150)}\n\n**Entity ID**：${clip(task.request.target.entity_id, 150)}`;
   return { title: `会话自愈｜${title}`, text: `## 会话自愈｜${title}\n\n${[context, ...sections].join("\n\n")}\n\n[查看完整任务与处理记录](${url.href})` };
 }
@@ -271,7 +271,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     config: RecoveryAppConfigStore;
     botConfigurations?: BotDiagnosisRecoveryConfigStore;
     sender: { send(input: { webhook: string; timeoutSeconds: number; title: string; text: string }): Promise<void> };
-    publicBaseUrl: string;
+    taskPageUrl: string;
   }) {}
 
   after(input: GroupNotification): void {
@@ -311,7 +311,7 @@ export class SessionRecoveryGroupNotifier implements RecoveryActionNotifier {
     let sent = false;
     try {
       await this.deps.sender.send({ webhook, timeoutSeconds: config.timeout_seconds,
-        ...notificationContent(task, source, input.kind, this.deps.publicBaseUrl) });
+        ...notificationContent(task, source, input.kind, this.deps.taskPageUrl) });
       sent = true;
       logRepairEvent("session-recovery", "session_recovery_notification", "request_succeeded", { ...context,
         outcome: "succeeded", status: "accepted", elapsedMs: Date.now() - startedAt });

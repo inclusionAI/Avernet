@@ -31,6 +31,7 @@ export function createSessionRecoveryRuntime(options: {
   publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
   notificationSender?: RecoveryNotificationSender | null; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
   bcsSessionLookup?: import("../common/bcs-session.js").BcsSessionLookup;
+  groupTaskPageUrl?: string;
   resolveSessionUrl?: ConstructorParameters<typeof SessionRecoveryNotifier>[5];
   trajectory?: BotSessionTrajectoryReader; nasRoots: string[];
   observationMs?: number; leaseSeconds?: number; launchGraceSeconds?: number;
@@ -54,7 +55,8 @@ export function createSessionRecoveryRuntime(options: {
   const notificationConfig = new AppConfigRepository(options.db);
   const botConfigurations = new BotDiagnosisRecoveryConfigRepository(options.db);
   const actionNotifier = new SessionRecoveryGroupNotifier({ controlPlaneEnvironment, tasks: store,
-    config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(), publicBaseUrl: options.publicBaseUrl });
+    config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(),
+    taskPageUrl: options.groupTaskPageUrl ?? new URL("/insight?module=monitoring", options.publicBaseUrl).href });
   const reporter = new HttpRecoveryResultReporter({ baseUrl: options.publicBaseUrl });
   let tasks: SessionRecoveryTaskService;
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);

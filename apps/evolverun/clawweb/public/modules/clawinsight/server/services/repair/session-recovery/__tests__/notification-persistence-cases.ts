@@ -26,7 +26,7 @@ it("persists deduplicated group delivery facts without changing the business ver
   const before = await current(task.taskId);
   let finish!: () => void;
   const sender = { send: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })) };
-  const deps = { botConfigurations: notificationBotConfig(), controlPlaneEnvironment: "pre" as const, tasks, sender, publicBaseUrl: "https://service.invalid",
+  const deps = { botConfigurations: notificationBotConfig(), controlPlaneEnvironment: "pre" as const, tasks, sender, taskPageUrl: "https://service.invalid",
     config: { findByKey: async () => ({ enabled: 1, config_json: JSON.stringify({ routes: { test: { webhook: "https://robot.invalid/send", timeout_seconds: 10 } } }) }) } };
   const notice = { taskId: task.taskId, eventId: sent.toolCallId, kind: "message" as const };
   new SessionRecoveryGroupNotifier(deps).after(notice);
