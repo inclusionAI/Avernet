@@ -542,11 +542,34 @@ impl MessageFlowService for BcsMessageFlow {
         }
         Ok(())
     }
+    async fn run_result_path(&self, cmd: &bcs_service_api::RunResultCommand)
+        -> ServiceResult<bcs_service_api::RunResultPath> {
+        run_result::path(self, cmd).await
+    }
+
+    async fn publish_run_result(
+        &self, cmd: bcs_service_api::RunResultCommand,
+        path: bcs_service_api::RunResultPath, lookup_only: bool,
+    ) -> ServiceResult<bcs_service_api::RunResultOutcome> {
+        run_result::publish(self, cmd, path, lookup_only).await
+    }
+
+    async fn publish_chat_result_with_receipt(
+        &self, cmd: bcs_service_api::StateMachineResultPublishCommand,
+    ) -> bcs_service_api::StateMachineChatResultOutcome {
+        use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+        match state_machine_result::publish(self, cmd).await {
+            (Ok(()), _) => Receipt::Published,
+            (Err(error), true) => Receipt::DeliveryUnknown { error: error.to_string() },
+            (Err(error), false) => Receipt::Failed { error: error.to_string() },
+        }
+    }
+
     async fn publish_state_machine_result(
         &self,
         cmd: bcs_service_api::StateMachineResultPublishCommand,
     ) -> ServiceResult<()> {
-        state_machine_result::publish(self, cmd).await
+        state_machine_result::publish(self, cmd).await.0
     }
 
     async fn handle_web_send(&self, cmd: WebSendCommand) -> ServiceResult<WebSendOutcome> {
@@ -779,6 +802,7 @@ mod persistence;
 pub(crate) use persistence::{try_persist_group_message, persisted_message_visibility};
 use persistence::{persisted_inbound_content};
 mod state_machine_result;
+pub(crate) mod run_result;
 mod web_send;
 pub use web_send::{handle_web_send};
 mod group_send;

@@ -102,6 +102,10 @@ pub async fn run(
             changed = changes.recv() => match changed {
                 Ok(rows) => for row in rows {
                     let Some(flow) = flow.upgrade() else { return; };
+                    if crate::group_flow::run_result::private(&row) {
+                        flow.release_unsent_output(&row).await;
+                        continue;
+                    }
                     if !matches!(tokio::time::timeout(Duration::from_secs(2), publish_status(&flow, &row)).await, Ok(Ok(()))) {
                         tracing::warn!("delivery state event failed; status API remains authoritative");
                     }
@@ -192,6 +196,7 @@ async fn publish_status(
     let (Some(message), Some(session)) = (message, session) else {
         return Ok(());
     };
+    if message.message_type == "run_result" { return Ok(()); }
     if session.group_id != row.group_id || message.group_id != row.group_id {
         return Ok(());
     }

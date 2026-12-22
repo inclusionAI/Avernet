@@ -56,6 +56,24 @@ impl MessageFlowService for InstrumentedMessageFlowService {
         self.inner.record_delivery_acceptance(request_id, bot_id, downstream_run_id).await
     }
 
+    async fn run_result_path(&self, cmd: &bcs_service_api::RunResultCommand)
+        -> ServiceResult<bcs_service_api::RunResultPath> {
+        self.inner.run_result_path(cmd).await
+    }
+
+    async fn publish_run_result(
+        &self, cmd: bcs_service_api::RunResultCommand,
+        path: bcs_service_api::RunResultPath, lookup_only: bool,
+    ) -> ServiceResult<bcs_service_api::RunResultOutcome> {
+        self.inner.publish_run_result(cmd, path, lookup_only).await
+    }
+
+    async fn publish_chat_result_with_receipt(
+        &self, cmd: bcs_service_api::StateMachineResultPublishCommand,
+    ) -> bcs_service_api::StateMachineChatResultOutcome {
+        self.inner.publish_chat_result_with_receipt(cmd).await
+    }
+
     async fn publish_state_machine_result(
         &self,
         cmd: bcs_service_api::StateMachineResultPublishCommand,

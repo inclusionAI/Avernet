@@ -37,6 +37,12 @@ async fn queued_group_failure_preserves_offline_notice() {
 }
 
 #[tokio::test]
+async fn private_result_failure_has_no_preview_or_broadcast_but_later_chat_still_does() {
+    check_notice(DeliveryFlowKind::Group, GroupStrategy::Chat, false, DeliveryType::Send,
+        Event::TransportRejected, true, NoticeMode::AfterRunResult).await;
+}
+
+#[tokio::test]
 async fn failures_across_ticks_preserve_later_offline_and_retryable_notices() {
     for mode in [NoticeMode::OfflineFirst, NoticeMode::RetryableFirst, NoticeMode::OfflineAcrossTicks] {
         check_notice(DeliveryFlowKind::Group, GroupStrategy::Chat, false, DeliveryType::Send, Event::TransportRejected, true, mode).await;
@@ -44,7 +50,7 @@ async fn failures_across_ticks_preserve_later_offline_and_retryable_notices() {
 }
 
 #[derive(Clone, Copy)]
-enum NoticeMode { Online, Offline, OfflineFirst, RetryableFirst, OfflineAcrossTicks }
+enum NoticeMode { Online, Offline, OfflineFirst, RetryableFirst, OfflineAcrossTicks, AfterRunResult }
 
 async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, private: bool, kind: DeliveryType, terminal_event: Event, expected: bool, mode: NoticeMode) {
     let fixture = support::FlowTestSupport::new_group_with_driver_and_observer().await;
@@ -81,6 +87,24 @@ async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, priv
         bcs_message_flow::delivery_notifications::run(weak_flow, changes, receiver).await;
     });
     if staggered { start.take().unwrap().send(()).unwrap(); }
+    let command = |row: &bcs_domain::message_delivery::PersistedMessageDelivery, event| DeliveryTransitionCommand {
+        delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version, event,
+        now_ms: row.available_at_ms + 100, request_id: None, actor_id: None, reply: None, transport_context_json: None, deadline_at_ms: None,
+    };
+    let after_result = matches!(mode, NoticeMode::AfterRunResult);
+    if after_result {
+        use bcs_service_api::{MessageFlowService, RunResultCommand, RunResultOutcome, RunResultPath};
+        let result = flow.publish_run_result(RunResultCommand {
+            run_id: "private-id".into(), group_id: "group-1".into(), session_id: "group-1:failure".into(),
+            creator_bot_id: "bot-driver".into(), created_at_ms: 100,
+            content: "[State Machine Run Result]\n{\"run_id\":\"private-id\"}".into(),
+        }, RunResultPath::Managed, false).await.unwrap();
+        assert!(matches!(result, RunResultOutcome::Queued { .. }));
+        let rows = service.snapshot(None).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        let active = service.transition(command(&rows[0], Event::StartSend)).await.unwrap();
+        service.transition(command(&active, Event::TransportRejected)).await.unwrap();
+    }
     let admitted = service.admit(AdmitMessageDeliveries {
         display_message: None, message_id: "initial-context".into(), flow_kind,
         now_ms: 100, expire_at_ms: None, event: None,
@@ -95,10 +119,6 @@ async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, priv
             audience: Some(if private { MessageAudience::Directed { actor_ids: vec!["bot-driver".into()] } } else { MessageAudience::FullOnly }),
         },
     }).await.unwrap();
-    let command = |row: &bcs_domain::message_delivery::PersistedMessageDelivery, event| DeliveryTransitionCommand {
-        delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version, event,
-        now_ms: 200, request_id: None, actor_id: None, reply: None, transport_context_json: None, deadline_at_ms: None,
-    };
     let mut deliveries = admitted.deliveries.iter().collect::<Vec<_>>();
     deliveries.sort_by_key(|row| &row.target_bot_id);
     if matches!(mode, NoticeMode::RetryableFirst) { deliveries.reverse(); }
@@ -130,7 +150,14 @@ async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, priv
         return;
     }
     wait_for_notices(&frontend, 1).await;
+    // The biased receiver drains all committed transitions before the first tick.
+    shutdown.send(true).unwrap();
+    notifications.await.unwrap();
     let frames = frontend.commands().await;
+    if after_result {
+        assert!(frames.iter().all(|cmd| !cmd.event_json.contains("private-id")
+            && !cmd.event_json.contains("[State Machine Run Result]")));
+    }
     let failure = frames.iter().find(|cmd| serde_json::from_str::<serde_json::Value>(&cmd.event_json).unwrap()["event"] == "chat").unwrap();
     let event: serde_json::Value = serde_json::from_str(&failure.event_json).unwrap();
     assert_eq!(event["bot_uuid"], bcs_service_api::BCS_SYSTEM_MESSAGE);
@@ -153,11 +180,8 @@ async fn check_notice(flow_kind: DeliveryFlowKind, strategy: GroupStrategy, priv
     assert!(!failure.event_json.contains("initial context"));
     assert!(failure.run_fallback.is_none());
     assert_eq!(bcs_service_api::port::repo::MessageRepoPort::get_current_seq(repo.as_ref(), "group-1:failure").await.unwrap(),
-        if flow_kind == DeliveryFlowKind::Group { 2 } else { 1 });
+        if after_result { 3 } else if flow_kind == DeliveryFlowKind::Group { 2 } else { 1 });
     assert_eq!(frames.iter().filter(|cmd| serde_json::from_str::<serde_json::Value>(&cmd.event_json).unwrap()["event"] == "chat").count(), 1);
-
-    shutdown.send(true).unwrap();
-    notifications.await.unwrap();
 }
 
 struct OfflineDelivery;

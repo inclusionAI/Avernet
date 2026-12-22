@@ -1,85 +1,7 @@
 use super::*;
 
-/// F4 parity for the NON-managed path (review R1): when the queue
-/// admission did not select a Session but eventing persistence
-/// WILL anchor this message to one (eventing-enabled
-/// Chat/ManagerWorker send), resolve the SAME Session up front —
-/// the exact lookup `try_persist_group_message` performs — so the
-/// sender-membership gate below sees the actual write target and
-/// the resolved id flows unchanged to routing, persistence and
-/// delivery. Group-only sends (no eventing, or a StateMachine
-/// Group, whose persistence never anchors to a Session) resolve
-/// to `None` and keep their legacy shape. Without any Running
-/// Session the eventing contract fails closed with the same error
-/// persistence would raise — before ANY side effect, not after.
-pub(super) async fn resolve_unmanaged_eventing_session(
-    flow: &BcsMessageFlow,
-    group: &Group,
-) -> ServiceResult<Option<String>> {
-    if flow.event_record_factory.is_none() || group.group_strategy == GroupStrategy::StateMachine {
-        return Ok(None);
-    }
-    let session_management = flow.session_management.as_ref().ok_or_else(|| {
-        ServiceError::InternalError(
-            "Eventing message persistence requires session management".to_string(),
-        )
-    })?;
-    let session = session_management
-        .list_by_group(&group.id, Some(SessionStatus::Running), 0, 1, None, None)
-        .await
-        .map_err(|error| ServiceError::InternalError(error.to_string()))?
-        .into_iter()
-        .next()
-        .ok_or_else(|| ServiceError::InvalidOperation {
-            message: format!(
-                "cannot persist message.created for Group '{}' without a running Session",
-                group.id
-            ),
-            request_id: None,
-        })?;
-    Ok(Some(session.id))
-}
-
-/// F4 target-membership gate for a Session the admission layer
-/// selected implicitly (no explicit `session_id` reached this
-/// boundary). The Session is read once through Session
-/// management; a missing row or storage failure is an error —
-/// never a membership bypass. Rejection happens BEFORE any
-/// status reactivation, routing or persistence side effect.
-pub(super) async fn ensure_resolved_session_sender_membership(
-    flow: &BcsMessageFlow,
-    session_id: &str,
-    from_actor_id: &str,
-) -> ServiceResult<()> {
-    let session = flow
-        .session_management
-        .as_ref()
-        .ok_or_else(|| {
-            ServiceError::InternalError("queue Session management unavailable".into())
-        })?
-        .get(session_id)
-        .await
-        .map_err(|error| {
-            ServiceError::InternalError(format!("queue Session membership read failed: {error}"))
-        })?
-        .ok_or_else(|| {
-            ServiceError::InternalError(format!(
-                "queue admission resolved unknown Session '{session_id}'"
-            ))
-        })?;
-    match session
-        .participants
-        .iter()
-        .find(|participant| participant.bot_uuid == from_actor_id)
-    {
-        Some(participant) if participant.effective_mode() != ParticipantMode::Absent => {
-            Ok(())
-        }
-        _ => Err(ServiceError::Forbidden(format!(
-            "sender '{from_actor_id}' is not a participant of the resolved Session"
-        ))),
-    }
-}
+mod session_guard;
+pub(super) use session_guard::{ensure_resolved_session_sender_membership, resolve_unmanaged_eventing_session};
 
 pub async fn handle_web_send(
     flow: &BcsMessageFlow,
@@ -91,7 +13,7 @@ pub async fn handle_web_send(
 pub(super) async fn handle_web_send_with_result(
     flow: &BcsMessageFlow,
     mut cmd: WebSendCommand,
-    result_message: Option<&state_machine_result::ResultMessage>,
+    mut result_message: Option<&mut state_machine_result::ResultMessage>,
 ) -> ServiceResult<WebSendOutcome> {
     log_message_received(&cmd, MessageLogMode::FreeChat);
 
@@ -240,7 +162,7 @@ pub(super) async fn handle_web_send_with_result(
     };
     let freeze_session = session_snapshot_for_freeze(flow, cmd.session_id.as_deref()).await;
     let prepared_command = crate::queued_admission::prepare_group_admission_with_message(flow, &group, &cmd, &decision,
-        &sender_display_name, from_bot_owner.clone(), result_message.map(|result| (result.id.as_str(), &result.message))).await?;
+        &sender_display_name, from_bot_owner.clone(), result_message.as_deref().map(|result| (result.id.as_str(), &result.message))).await?;
     // F1 (spec §8.2 — recheck R6): the managed row becomes runnable
     // THE MOMENT the durable admission commits (the queue publishes
     // it before this call returns, and any scan may pick it up).
@@ -451,6 +373,11 @@ pub(super) async fn handle_web_send_with_result(
 
     let admission = match prepared_command {
         Some(command) => {
+            if let Some(result) = result_message.as_deref_mut() {
+                // A lost admission acknowledgement can hide a committed Send.
+                result.creator_send_possible = command.targets.iter().any(|t|
+                    t.kind == DeliveryType::Send && t.target_bot_id == cmd.from_actor_id && t.rejection.is_none());
+            }
             let admitted = flow
                 .managed_deliveries
                 .as_ref()
@@ -486,7 +413,11 @@ pub(super) async fn handle_web_send_with_result(
         }
         None => None,
     };
-    if let (Some(result), Some(admitted)) = (result_message, admission.as_ref()) {
+    if let (Some(result), Some(admitted)) = (result_message.as_deref_mut(), admission.as_ref()) {
+        // Other targets may have failed even though this creator was accepted.
+        result.creator_send_possible = admitted.duplicate || admitted.deliveries.iter().any(|d|
+            d.state.kind == DeliveryType::Send && d.target_bot_id == cmd.from_actor_id
+                && d.state.status != bcs_domain::message_delivery::MessageDeliveryStatus::RejectedCapacity);
         if let Err(error) = result.validate_admission(admitted, &decision) {
             // The managed admission already committed — the queue
             // finishes that work by itself. This operation's direct
@@ -533,7 +464,7 @@ pub(super) async fn handle_web_send_with_result(
         }
     }
     if admission.is_none() {
-        if let Some(result) = result_message {
+        if let Some(result) = result_message.as_deref() {
             result.persist(flow).await?;
         } else {
             try_persist_group_message(
@@ -665,6 +596,15 @@ pub(super) async fn handle_web_send_with_result(
             })
             .await;
 
+        if delivery_type == DeliveryType::Send && target_bot_id == cmd.from_actor_id {
+            if let Some(result) = result_message.as_deref_mut() {
+                result.creator_send_possible |= match &delivery {
+                    Ok(receipt) => receipt.delivered,
+                    Err(ServiceError::DeliveryNotSent { .. }) => false,
+                    Err(_) => true,
+                };
+            }
+        }
         match delivery {
             Ok(result) => {
                 log_bot_deliver_result(

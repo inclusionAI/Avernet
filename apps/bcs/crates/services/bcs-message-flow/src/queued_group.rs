@@ -1,6 +1,7 @@
 //! Versioned group intent and send-time reconstruction. No wire frames, message
 //! bodies, attachment URLs or credentials are stored in a delivery projection.
 use crate::BcsMessageFlow;
+use crate::group_flow::run_result;
 use crate::group_flow::{
     ContextProjection, apply_outbound_interceptors, apply_session_participant_scope,
     context_projection_for_delivery, frame_protocol_version, request_session_key,
@@ -49,6 +50,8 @@ pub struct QueuedGroupProjection {
     version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     task: Option<crate::queued_task::TaskIntent>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    run_result: bool,
     /// Initialization context must survive ordinary history TTL/count limits.
     #[serde(default)]
     required_context: bool,
@@ -225,6 +228,11 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         {
             return Err(invalid("queue attempt frame identity mismatch"));
         }
+        if run_result::private(delivery) && run_result::current_group(
+            &flow, &delivery.group_id, &delivery.session_id, &delivery.target_bot_id,
+        ).await?.is_none() {
+            return Err(invalid("run result creator no longer eligible"));
+        }
         let run_context = flow
             .bot_run_context
             .as_ref()
@@ -396,6 +404,14 @@ fn invalid(message: &str) -> ServiceError {
 }
 
 impl QueuedGroupProjection {
+    pub(crate) fn run_result(group: &Group, creator: &str) -> ServiceResult<Self> {
+        let mut projection = Self::system(group, creator, false)?;
+        projection.run_result = true;
+        projection.sender_name = bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME.into();
+        projection.mentions = vec![creator.into()];
+        Ok(projection)
+    }
+
     pub(crate) fn timeout_notice(row: &PersistedMessageDelivery, manager: &str) -> ServiceResult<Self> {
         let mut projection = Self::decode(row).map_err(|e| invalid(&e))?;
         projection.caller_execution = None;
@@ -432,7 +448,7 @@ impl QueuedGroupProjection {
         let snapshot = crate::protocol_context::group_context_input(group);
         Ok(Self {
             caller_execution: None,
-            version: 1, task: None, required_context, drain_context: false, policy_version: None,
+            version: 1, task: None, run_result: false, required_context, drain_context: false, policy_version: None,
             driver_bot: snapshot.driver_bot, originator: snapshot.originator,
             participants: snapshot.participants.into_iter().map(|p| ParticipantProjection {
                 id: p.id, name: p.name, role: p.role, is_bot: p.is_bot,
@@ -491,6 +507,7 @@ impl QueuedGroupProjection {
         Ok(Self {
             caller_execution: crate::caller_execution::ExecutionRef::from_command(command),
             task: None,
+            run_result: false,
             required_context: false,
             drain_context: false,
             policy_version: None,
@@ -530,10 +547,18 @@ impl QueuedGroupProjection {
         })
     }
 
-    fn decode(row: &PersistedMessageDelivery) -> Result<Self, String> {
+    pub(crate) fn decode(row: &PersistedMessageDelivery) -> Result<Self, String> {
         let projection: Self = serde_json::from_value(row.semantic_projection_json.clone())
             .map_err(|_| "invalid queued group projection".to_string())?;
         if projection.version != 1 || !matches!(row.flow_kind, DeliveryFlowKind::Group | DeliveryFlowKind::System | DeliveryFlowKind::Task)
+            || (projection.run_result && (row.flow_kind != DeliveryFlowKind::Group
+                || row.state.kind != DeliveryType::Send || projection.caller_execution.is_some()
+                || projection.mentions != std::slice::from_ref(&row.target_bot_id)
+                || projection.reply_context.is_some() || projection.direct_bot
+                || projection.sender_owner.is_some() || projection.thinking.is_some()
+                || projection.forward_hop.is_some() || !projection.provider_route_headers.is_empty()
+                || !matches!(projection.text_projection, TextProjection::Original)
+                || projection.sender_name != bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME))
             || (row.flow_kind != DeliveryFlowKind::System && projection.required_context)
             || (projection.task.is_some() != (row.flow_kind == DeliveryFlowKind::Task)) {
             return Err("unsupported queued group projection version or flow".into());
@@ -615,7 +640,14 @@ async fn prepare_queued_group_bounded(
     if group.status != GroupStatus::Active {
         return Err(invalid("queue group is no longer active"));
     }
-    apply_session_participant_scope(flow, &mut group, Some(&row.session_id)).await?;
+    if projection.run_result {
+        if session.id != row.session_id || !run_result::eligible(flow, &group, &session, &row.target_bot_id).await? {
+            return Err(invalid("ineligible queued run result recipient"));
+        }
+        group.participants = session.participants;
+    } else {
+        apply_session_participant_scope(flow, &mut group, Some(&row.session_id)).await?;
+    }
     let source = repo
         .get_message_by_id(&row.session_id, &row.source_message_id)
         .await
@@ -628,7 +660,10 @@ async fn prepare_queued_group_bounded(
     if let Some(task) = crate::queued_task::intent(row)? {
         crate::queued_task::authorize(&group, &task, &source.sender_id, &row.target_bot_id)?;
     }
-    let actors = if row.flow_kind == DeliveryFlowKind::System { vec![&row.target_bot_id] }
+    if (projection.run_result || source.message_type == "run_result") && !run_result::matches_send(&source, row) {
+        return Err(invalid("private run result identity mismatch"));
+    }
+    let actors = if row.flow_kind == DeliveryFlowKind::System || projection.run_result { vec![&row.target_bot_id] }
         else { vec![&source.sender_id, &row.target_bot_id] };
     for actor in actors {
         if !group.participants.iter().any(|p| &p.bot_uuid == actor) {
@@ -640,6 +675,9 @@ async fn prepare_queued_group_bounded(
         .get(&row.target_bot_id)
         .await
         .ok_or_else(|| invalid("queue target no longer exists"))?;
+    if projection.run_result && (bot.actor_kind != bcs_service_api::ActorKind::Bot || bot.bot_uuid != row.target_bot_id) {
+        return Err(invalid("run result requires the original creator Bot"));
+    }
     if bot.status == ActorStatus::Hidden {
         return Err(invalid("queue target is hidden"));
     }

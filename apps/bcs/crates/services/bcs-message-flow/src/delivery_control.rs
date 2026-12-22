@@ -336,6 +336,9 @@ async fn visible(
     message: &PersistedMessage,
     sequence_access: SequenceAccess,
 ) -> ServiceResult<()> {
+    if message.message_type == "run_result" {
+        return Err(ServiceError::Forbidden("private run result delivery".into()));
+    }
     if message.session_id != session.id || message.group_id != session.group_id {
         return Err(ServiceError::Forbidden(
             "message does not belong to this session".into(),

@@ -720,7 +720,13 @@ impl ManagedMessageDeliveryService for ManagedMessageDelivery {
                     bcs_domain::message_delivery::DeliveryFlowKind::Task => policy.policy.manages_task(&target.target_bot_id),
                     _ => policy.policy.manages_group(&target.target_bot_id),
                 };
-                if (!enabled && !drain)
+                // The collaboration checkpoint already fixed this path.
+                // Only the repository-validated private Group Send may drain
+                // after disable. Capacity, pause and scheduler fencing remain.
+                let pinned_result = command.flow_kind == bcs_domain::message_delivery::DeliveryFlowKind::Group
+                    && command.message.message_type == "run_result"
+                    && target.semantic_projection_json["run_result"] == true;
+                if (!enabled && !drain && !pinned_result)
                     || (drain && target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()) != Some(policy.version))
                     || target.semantic_projection_json.get("policy_version").and_then(|v| v.as_u64()).is_some_and(|version| version != policy.version) {
                     return Err(ManagedDeliveryError::Conflict);

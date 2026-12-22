@@ -7,6 +7,8 @@ use bcs_domain::message_delivery::MessageDeliveryStatus as Status;
 
 pub(super) struct ResultMessage {
     pub id: String,
+    /// Internal evidence for the runtime only. Never serialized in history.
+    pub creator_send_possible: bool,
     pub message: NewMessage,
 }
 
@@ -59,9 +61,10 @@ impl ResultMessage {
     }
 }
 
-pub(super) async fn publish(flow: &BcsMessageFlow, cmd: StateMachineResultPublishCommand) -> ServiceResult<()> {
+pub(super) async fn publish(flow: &BcsMessageFlow, cmd: StateMachineResultPublishCommand) -> (ServiceResult<()>, bool) {
     let key = format!("state-machine-result:{}", cmd.run_id);
-    let result = ResultMessage {
+    let mut result = ResultMessage {
+        creator_send_possible: false,
         id: physical_message_id(&key),
         message: NewMessage {
             group_id: cmd.group_id.clone(), session_id: cmd.session_id.clone(),
@@ -79,9 +82,12 @@ pub(super) async fn publish(flow: &BcsMessageFlow, cmd: StateMachineResultPublis
         from_name: None, message: cmd.content, mentions: Vec::new(), attachments: None,
         thinking: None, idempotency_key: Some(key), source_im_message_id: None,
         channel_sender_identity: None, sender_conn_id: None, provider_bypass_headers: Vec::new(),
-    }, Some(&result)).await?;
-    if outcome.bot_deliveries.iter().any(|target| !target.delivered || target.error.is_some()) {
-        return Err(ServiceError::InternalError("Chat result legacy delivery was not accepted".into()));
-    }
-    Ok(())
+    }, Some(&mut result)).await;
+    let status = outcome.and_then(|outcome| {
+        if outcome.bot_deliveries.iter().any(|target| !target.delivered || target.error.is_some()) {
+            return Err(ServiceError::InternalError("Chat result legacy delivery was not accepted".into()));
+        }
+        Ok(())
+    });
+    (status, result.creator_send_possible)
 }

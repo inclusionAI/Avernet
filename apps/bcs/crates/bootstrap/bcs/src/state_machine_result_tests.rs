@@ -18,6 +18,8 @@ async fn unconfigured_message_flow_does_not_prewrite_chat_result_history() {
 mod flow_support;
 #[path = "../../../services/bcs-message-flow/tests/support/session.rs"]
 mod session_support;
+#[path = "run_result_tests.rs"]
+mod run_result;
 
 async fn publication_fixture(queued: bool) -> (
     MessageFlowStateMachineResultPublisher,
@@ -445,6 +447,37 @@ async fn authorized_group_owner_receives_its_one_shot_result_with_queue_on_or_of
                 }
                 assert!(delivery.targets().await.iter().any(|target| target.bot_id() == group.driver_bot));
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn publication_receipt_distinguishes_creator_rejection_from_partial_or_unknown_send() {
+    use bcs_service_api::StateMachineChatResultOutcome as Receipt;
+    for (queued, rejected) in [(true, false), (false, false), (false, true)] {
+        let (publisher, _, managed, delivery, _) = publication_fixture_with_options(
+            GroupStrategy::Chat, queued.then(|| BTreeMap::from([("bot-driver".into(), 10)])),
+        ).await;
+        let mut command = publication_command();
+        command.sender_bot_id = "bot-driver".into();
+        if queued {
+            delivery.not_delivered_for("bot-observer").await;
+        } else if rejected {
+            delivery.not_delivered_for("bot-driver").await;
+        } else {
+            delivery.fail_for("bot-driver").await;
+        }
+        let receipt = publisher.publish_chat_result_with_receipt(command).await;
+        if rejected {
+            assert!(matches!(receipt, Receipt::Failed { .. }), "{receipt:?}");
+        } else {
+            assert!(matches!(receipt, Receipt::DeliveryUnknown { .. }), "{receipt:?}");
+        }
+        if queued {
+            let rows = managed.snapshot(None).await.unwrap();
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].target_bot_id, "bot-driver");
+            assert_eq!(rows[0].state.kind, bcs_service_api::DeliveryType::Send);
         }
     }
 }

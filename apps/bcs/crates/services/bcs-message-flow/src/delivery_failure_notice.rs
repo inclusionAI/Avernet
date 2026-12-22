@@ -30,6 +30,7 @@ pub(crate) async fn publish(
         let Some(source) = repository.get_message_by_id(&row.session_id, &row.source_message_id)
             .await.map_err(|_| ServiceError::InternalError("failure notice source lookup failed".into()))?
         else { return Ok(()); };
+        if source.message_type == "run_result" { return Ok(()); }
         let mut offline_names = Vec::new();
         let mut delivery_failed = false;
         for row in failed {

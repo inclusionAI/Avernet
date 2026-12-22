@@ -87,6 +87,24 @@ impl MessageFlowStateMachineResultPublisher {
 
 #[async_trait]
 impl StateMachineResultPublisherPort for MessageFlowStateMachineResultPublisher {
+    async fn run_result_path(&self, cmd: &bcs_service_api::RunResultCommand)
+        -> ServiceResult<bcs_service_api::RunResultPath> {
+        self.message_flow.run_result_path(cmd).await
+    }
+
+    async fn publish_run_result(
+        &self, cmd: bcs_service_api::RunResultCommand,
+        path: bcs_service_api::RunResultPath, lookup_only: bool,
+    ) -> ServiceResult<bcs_service_api::RunResultOutcome> {
+        self.message_flow.publish_run_result(cmd, path, lookup_only).await
+    }
+
+    async fn publish_chat_result_with_receipt(
+        &self, cmd: bcs_service_api::StateMachineResultPublishCommand,
+    ) -> bcs_service_api::StateMachineChatResultOutcome {
+        self.message_flow.publish_chat_result_with_receipt(cmd).await
+    }
+
     async fn publish_state_machine_result(
         &self,
         cmd: StateMachineResultPublishCommand,

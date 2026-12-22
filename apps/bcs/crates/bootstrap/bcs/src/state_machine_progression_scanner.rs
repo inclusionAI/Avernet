@@ -56,6 +56,67 @@ async fn run(
     interval: Duration,
     batch_size: usize,
 ) {
+    // A slow direct provider must never delay progression, IM or cleanup pages.
+    // Both loops share the scanner's cancellation and shutdown boundary.
+    tokio::join!(
+        run_progression(election.clone(), runtime.clone(), interval, batch_size),
+        run_results(election, runtime, interval, batch_size),
+    );
+}
+
+async fn run_results(
+    election: Arc<dyn LeaderElectionPort>,
+    runtime: Arc<dyn CollaborationRuntimeService>,
+    interval: Duration,
+    batch_size: usize,
+) {
+    let mut ticker = tokio::time::interval(interval);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut backoff = RecoveryBackoff::new(interval);
+    let mut cursor = None;
+    'pages: loop {
+        ticker.tick().await;
+        if !is_leader(election.as_ref()).await {
+            cursor = None;
+            continue;
+        }
+        if !backoff.ready() { continue; }
+        let scan = runtime.recover_state_machine_run_results(cursor.clone(), batch_size);
+        tokio::pin!(scan);
+        let result = loop {
+            tokio::select! {
+                result = &mut scan => break result,
+                _ = ticker.tick() => {
+                    if !is_leader(election.as_ref()).await {
+                        cursor = None;
+                        continue 'pages;
+                    }
+                }
+            }
+        };
+        match result {
+            Ok(page) => {
+                backoff.record_page(page.scanned, !page.failures.is_empty());
+                cursor = page.next_run_id;
+                for failure in page.failures {
+                    warn!(target: "state_machine_progression_scanner", run_id = %failure.run_id,
+                        "private Run result recovery failed");
+                }
+            }
+            Err(_) => {
+                backoff.record(true);
+                warn!(target: "state_machine_progression_scanner", "private Run result page failed");
+            }
+        }
+    }
+}
+
+async fn run_progression(
+    election: Arc<dyn LeaderElectionPort>,
+    runtime: Arc<dyn CollaborationRuntimeService>,
+    interval: Duration,
+    batch_size: usize,
+) {
     let mut cursor = None;
     let mut session_cursor = None;
     let mut im_cursor = None;
@@ -216,6 +277,9 @@ mod tests {
     struct Runtime {
         calls: Mutex<Vec<Option<String>>>,
         session_calls: Mutex<Vec<Option<String>>>,
+        result_calls: Mutex<Vec<Option<String>>>,
+        block_result: AtomicBool,
+        result_cancelled: Arc<AtomicUsize>,
         im_calls: Mutex<Vec<Option<String>>>,
         cleanup_calls: Mutex<Vec<Option<String>>>,
         history_calls: Mutex<Vec<Option<String>>>,
@@ -250,6 +314,16 @@ mod tests {
             if self.fail_cleanup.swap(false, Ordering::SeqCst) { return Err(CollaborationRuntimeError::InvalidRequest("cleanup page failed".into())); }
             Ok(StateMachineProgressionRecoveryPage { scanned: if cursor.is_none() { 2 } else { 1 },
                 next_run_id: cursor.is_none().then(|| "cleanup-2".into()), ..Default::default() })
+        }
+        async fn recover_state_machine_run_results(&self, cursor: Option<String>, limit: usize) -> Result<StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
+            assert_eq!(limit, 2);
+            self.result_calls.lock().unwrap().push(cursor.clone());
+            if self.block_result.load(Ordering::SeqCst) {
+                let _cancel = Cancelled(self.result_cancelled.clone());
+                return std::future::pending().await;
+            }
+            Ok(StateMachineProgressionRecoveryPage { scanned: if cursor.is_none() { 2 } else { 1 },
+                next_run_id: cursor.is_none().then(|| "result-2".into()), ..Default::default() })
         }
         async fn recover_state_machine_terminal_im(&self, cursor: Option<String>, limit: usize) -> Result<StateMachineProgressionRecoveryPage, CollaborationRuntimeError> {
             assert_eq!(limit, 2); self.im_calls.lock().unwrap().push(cursor.clone());
@@ -302,7 +376,8 @@ mod tests {
         let runtime = Arc::new(Runtime {
             history_calls: Mutex::new(Vec::new()), history_cancelled: Arc::new(AtomicUsize::new(0)),
             calls: Mutex::new(Vec::new()), session_calls: Mutex::new(Vec::new()), blocked,
-            im_calls: Mutex::new(Vec::new()), fail_im: AtomicBool::new(false), im_cancelled: Arc::new(AtomicUsize::new(0)),
+            block_result: AtomicBool::new(blocked), result_cancelled: Arc::default(),
+            result_calls: Mutex::default(), im_calls: Mutex::new(Vec::new()), fail_im: AtomicBool::new(false), im_cancelled: Arc::new(AtomicUsize::new(0)),
             cleanup_calls: Mutex::new(Vec::new()), fail_cleanup: AtomicBool::new(false), cleanup_cancelled: Arc::new(AtomicUsize::new(0)),
             fail_run: AtomicBool::new(false), fail_session: AtomicBool::new(false),
             cancelled: Arc::new(AtomicUsize::new(0)), session_cancelled: Arc::new(AtomicUsize::new(0)),
@@ -325,6 +400,7 @@ mod tests {
             assert!(runtime.calls.lock().unwrap().is_empty());
             assert!(runtime.session_calls.lock().unwrap().is_empty());
             assert!(runtime.im_calls.lock().unwrap().is_empty());
+            assert!(runtime.result_calls.lock().unwrap().is_empty());
             assert!(runtime.cleanup_calls.lock().unwrap().is_empty());
             assert!(runtime.history_calls.lock().unwrap().is_empty());
             drop(task);
@@ -350,9 +426,21 @@ mod tests {
     #[tokio::test]
     async fn cursor_advances_past_failure_and_wraps_at_end_of_sweep() {
         let (_, runtime, task) = start(1, false);
-        until(|| runtime.calls.lock().unwrap().len() >= 3).await;
+        until(|| runtime.calls.lock().unwrap().len() >= 3 && runtime.result_calls.lock().unwrap().len() >= 3).await;
+        assert_eq!(&runtime.result_calls.lock().unwrap()[..3], &[None, Some("result-2".into()), None]);
         assert_eq!(&runtime.calls.lock().unwrap()[..3], &[None, Some("run-2".into()), None]);
         drop(task);
+    }
+
+    #[tokio::test]
+    async fn blocked_private_results_allow_progress_and_stop_on_demotion() {
+        let (election, runtime, mut task) = start(1, false);
+        runtime.block_result.store(true, Ordering::SeqCst);
+        until(|| runtime.session_calls.lock().unwrap().len() >= 5).await;
+        assert_eq!(runtime.result_calls.lock().unwrap().len(), 1);
+        election.leader.store(0, Ordering::SeqCst);
+        until(|| runtime.result_cancelled.load(Ordering::SeqCst) == 1).await;
+        task.shutdown().await;
     }
 
     #[tokio::test]
@@ -411,12 +499,14 @@ mod tests {
             && !runtime.session_calls.lock().unwrap().is_empty()
             && !runtime.im_calls.lock().unwrap().is_empty()
             && !runtime.cleanup_calls.lock().unwrap().is_empty()
+            && !runtime.result_calls.lock().unwrap().is_empty()
             && !runtime.history_calls.lock().unwrap().is_empty()).await;
 
         task.shutdown().await;
         // These are synchronous assertions at the dependency-teardown boundary:
-        // abort-without-join would leave the five page futures alive here.
+        // abort-without-join would leave the six page futures alive here.
         assert_eq!(runtime.cancelled.load(Ordering::SeqCst), 1);
+        assert_eq!(runtime.result_cancelled.load(Ordering::SeqCst), 1);
         assert_eq!(runtime.session_cancelled.load(Ordering::SeqCst), 1);
         assert_eq!(runtime.im_cancelled.load(Ordering::SeqCst), 1);
         assert_eq!(runtime.cleanup_cancelled.load(Ordering::SeqCst), 1);

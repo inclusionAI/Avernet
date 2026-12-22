@@ -36,6 +36,21 @@ these strings both as Send sources and bound Inject context. Fully managed
 replays reuse durable deliveries; mixed replays fail as ambiguous because legacy
 recipients have no durable delivery ledger. Runtime retry policy is unchanged.
 
+Failed and explicitly aborted Chat Runs use a separate server-only creator Send.
+The collaboration checkpoint fixes the delivery path before handoff. Managed
+replays verify the unique original message and Send, including body, audience,
+target and delivery state. A previously selected queue path can drain after
+policy disable, subject to current capacity, pause and scheduler health.
+Direct calls respect pending work and never retry transport uncertainty.
+Both paths require an active Group, a running Chat and exact Bot membership in
+the Group and Session. Each authorization reads the uncached Group snapshot
+to reject a removed or muted Bot even when the display cache still lists it.
+The queue repeats authorization at preparation and immediately before I/O.
+The private source has no public message event, Inject,
+display companion, delivery preview, IM hint or failure broadcast. Legacy
+Provider transcript projection removes the State Machine envelope from history.
+Roll out all readers and dispatchers before enabling the terminal producer.
+
 ## Provides
 
 The shared human-mention notify helper owns the per-Group external-notify

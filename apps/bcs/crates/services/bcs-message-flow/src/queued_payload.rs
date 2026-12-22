@@ -98,7 +98,7 @@ pub async fn read_bounded_queued_payload(
         if saved.is_some() && previous.is_none() { break; }
         if previous.is_some_and(|s| s.state_version != row.state.state_version) { return Err("stale context version".into()); }
         let message = repo.get_message_by_id(&carrier.session_id, &row.source_message_id).await.map_err(|_| "canonical message read failed")?.ok_or("canonical message missing")?;
-        if message.group_id != row.group_id || message.session_seq != row.source_session_seq {
+        if message.message_type == "run_result" || message.group_id != row.group_id || message.session_seq != row.source_session_seq {
             return Err("canonical message scope or sequence mismatch".into());
         }
         let body = canonical_text(&message)?;
@@ -164,6 +164,9 @@ pub async fn read_bounded_queued_payload(
     if saved.as_ref().is_some_and(|s| s != &selection) { return Err("context selection changed".into()); }
     let source = repo.get_message_by_id(&carrier.session_id, &carrier.source_message_id).await.map_err(|_| "canonical source read failed")?.ok_or("canonical source missing")?;
     if source.group_id != carrier.group_id || source.session_seq != carrier.source_session_seq { return Err("canonical source scope mismatch".into()); }
+    if source.message_type == "run_result" && !crate::group_flow::run_result::matches_send(&source, carrier) {
+        return Err("private run result cannot be used as another message's payload".into());
+    }
     let body = project(carrier, canonical_text(&source)?)?;
     if !text.is_empty() { text.push_str("\n当前请求：\n"); }
     text.push_str(&body);
