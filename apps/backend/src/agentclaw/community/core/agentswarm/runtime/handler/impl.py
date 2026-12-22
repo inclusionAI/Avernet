@@ -475,10 +475,10 @@ class SwarmRunHandler:
     def _resolve_agent_failure_policy(self, run) -> bool:
         """Whether this run tolerates a subagent's failure and keeps going.
 
-        The deployment config is the fallback, and it in turn falls back to
-        ``fail_run``; only an explicit, recognised value makes a run tolerant.
-        Read defensively: test harnesses build the handler with a partial
-        config, and a run loaded before this option existed carries no options.
+        A run with no options takes the deployment value; a run that named an
+        unrecognised one resolves to ``fail_run``. Read defensively: tests
+        build the handler with a partial config, and older runs carry no
+        options.
         """
         executor = getattr(self._config, "executor", None)
         config_value = getattr(executor, "agent_failure_policy", None)

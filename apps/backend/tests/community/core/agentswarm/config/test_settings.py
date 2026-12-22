@@ -227,13 +227,16 @@ class TestDefensiveParsing:
         assert cfg.executor.max_platform_workers == \
             bare.executor.max_platform_workers
 
-    def test_agent_failure_policy_defaults_to_fail_run(self):
-        # The tolerant policy is opt-in at BOTH layers: a bare deployment, an
-        # unrecognised deployment value and an unreadable run value must all
-        # land on fail_run, never on continue.
-        assert AgentSwarmConfig().executor.agent_failure_policy == "fail_run"
+    def test_agent_failure_policy_defaults_to_continue_but_a_typo_does_not(self):
+        # The tolerant policy is the default, and a typo is never the way to
+        # get it: an unrecognised deployment value lands on fail_run.
+        assert AgentSwarmConfig().executor.agent_failure_policy == "continue"
         assert AgentSwarmConfig.from_block(
             {"executor": {"agent_failure_policy": "ignore"}}
+        ).executor.agent_failure_policy == "fail_run"
+        # An explicit strict value still parses.
+        assert AgentSwarmConfig.from_block(
+            {"executor": {"agent_failure_policy": "fail_run"}}
         ).executor.agent_failure_policy == "fail_run"
 
     def test_agent_failure_policy_parses_both_spellings(self):

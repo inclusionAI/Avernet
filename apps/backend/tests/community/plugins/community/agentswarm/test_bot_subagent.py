@@ -597,6 +597,94 @@ def _mk_run_with(options) -> Run:
     )
 
 
+class TestAnEmptyAnswerSkipsTheJudge:
+    """Nothing came back, so there is nothing to grade — retry it directly.
+
+    Measured: a worker ended FAILED `EvalExhausted` whose reason was a
+    judge-worded "the answer is empty" — one model call spent to establish
+    that no work had been done.
+    """
+
+    def _scripted(self, replies, *, verdicts=('{"usable": true}',), retries=5):
+        class _Sequence(FakePlatform):
+            def chat(self, *args, **kwargs):
+                super().chat(*args, **kwargs)
+                return (self.replies.pop(0) if len(self.replies) > 1
+                        else self.replies[0])
+
+        gw = _Sequence(chat_reply=replies[0])
+        gw.replies = list(replies)
+        judge = FakeLlm(*verdicts)
+        opts = dm.RunOptions(answer_judge_max_retries=retries)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_an_empty_answer_is_re_prompted_without_a_verdict(self):
+        async def main():
+            gw, judge, sub = self._scripted(["", '{"result": "answered"}'])
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "answered"}
+            assert len(gw.chats) == 2
+            # The empty answer cost no model call to reject: exactly one
+            # verdict, and it graded the retry.
+            assert len(judge.requests) == 1
+            assert '{"result": "answered"}' in judge.requests[0].user_prompt
+            # ...and the retry continues the conversation it came from, with
+            # the emptiness named as the fault to fix.
+            assert gw.continues == [False, True]
+            assert gw.session_keys[0] == gw.session_keys[1]
+            assert "empty" in gw.chats[1][1]
+
+        asyncio.run(main())
+
+    def test_whitespace_only_counts_as_empty(self):
+        async def main():
+            gw, judge, sub = self._scripted(["  \n\t ", '{"result": "ok"}'])
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "ok"}
+            assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_the_retry_cap_still_bounds_it(self):
+        async def main():
+            gw, judge, sub = self._scripted([""], retries=1)
+            await sub.setup()
+            with pytest.raises(EvalExhausted) as exc:
+                await sub.run_task(_mk_envelope())
+
+            # One retry, then the terminal failure — and no judge call.
+            assert len(gw.chats) == 2
+            assert judge.requests == []
+            assert "empty" in str(exc.value)
+
+        asyncio.run(main())
+
+    def test_a_judge_disabled_run_still_accepts_the_first_answer(self):
+        # The documented no-gate contract: one leg, whatever came back. An
+        # empty answer is not retried here because the operator asked for no
+        # gate at all, not because emptiness passed a check.
+        async def main():
+            gw = FakePlatform(chat_reply="")
+            judge = FakeLlm('{"usable": false, "reason": "empty"}')
+            opts = dm.RunOptions(answer_judge_enabled=False)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=judge)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"text": ""}
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+
 class TestRetryLoop:
     """An unusable answer is re-prompted to the same Bot, bounded."""
 

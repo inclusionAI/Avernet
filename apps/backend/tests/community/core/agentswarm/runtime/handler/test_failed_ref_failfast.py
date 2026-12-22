@@ -132,7 +132,7 @@ class TestFailFastOnFailedBlockingRef:
         ]
         factory = _AlwaysFailsFactory({"a1"})
         env = _build_env(db, script, factory)
-        run = _mk_run(goal="failfast")
+        run = _with_policy(_mk_run(goal="failfast"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -209,7 +209,7 @@ class TestRehydrateFailFast:
     def test_prologue_aborts_before_running_an_orchestrator_turn(self, db):
         env = _build_env(db, [], FakeFactory(),
                          llm=RepeatingLLMProvider(_finish_decision("late")))
-        run = _mk_run(goal="rehydrate failfast")
+        run = _with_policy(_mk_run(goal="rehydrate failfast"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         agent = _mk_agent(run, "a1")
@@ -435,7 +435,7 @@ class TestSliceLostResultlessReschedule:
         ]
         factory = _AlwaysFailsFactory({"a1"})
         env = _build_env(db, script, factory)
-        run = _mk_run(goal="genuine fail pin")
+        run = _with_policy(_mk_run(goal="genuine fail pin"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(

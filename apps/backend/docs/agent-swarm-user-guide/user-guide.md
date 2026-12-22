@@ -236,7 +236,7 @@ override the deployment's orchestrator budgets.
 | `answer_judge_max_retries` | [0, 64] | How many times a rejected answer may be re-prompted (0 means no retry, not "no judge") |
 | `answer_judge_retry_timeout_seconds` | (0, 3600] | Deadline for one re-prompt leg (default 600, shorter than a first attempt; a run that narrows `bot_chat_timeout_seconds` narrows this leg with it) |
 | `bot_chat_timeout_seconds` | (0, 3600] | Deadline for one engine chat round trip |
-| `agent_failure_policy` | `fail_run` \| `continue` | What one subagent's terminal failure does to the run (default `fail_run`) |
+| `agent_failure_policy` | `fail_run` \| `continue` | What one subagent's terminal failure does to the run (default `continue`; an unrecognised value resolves to `fail_run`) |
 
 **The answer judge and its retry.** A bot agent's answer is graded before it is
 accepted, unless the run sets `answer_judge_enabled: false` — then the first
@@ -249,6 +249,14 @@ before a retry once `answer_judge_max_retries` is spent *or* the attempt's deadl
 failure whose recorded error carries the judge's reason. A retry is a message,
 not a spawn, so it consumes no agent or decision budget — only wall time.
 
+An **empty answer** is not sent to the judge at all: nothing came back, so there
+is nothing to grade and no model call is spent on it. It is rejected with a
+fixed reason ("the answer was empty…") and re-prompted through the same bounded
+retry loop, so a Bot that keeps returning nothing is retried
+`answer_judge_max_retries` times and then fails the attempt, exactly like a
+judge-rejected answer. With `answer_judge_enabled: false` the no-gate contract
+still applies: the first answer ships as-is, empty or not, in one leg.
+
 Both legs of one attempt share the deadline the run asked for: when a run sets
 `bot_chat_timeout_seconds` below the retry default, the re-prompt leg is
 narrowed to the same value instead of keeping 600 s. A 300 s chat cap with a
@@ -258,21 +266,28 @@ that set 300 s did not ask for that.
 **When one agent fails.** `agent_failure_policy` decides what a subagent's
 terminal failure does to the run that spawned it:
 
-- `fail_run` (**default**) — as soon as an awaited agent can never deliver a
-  result, the run fails with `termination_reason: error`, carrying that agent's
-  name, attempt count and error. The safe answer when the run's output is
-  meaningless unless every part of it is present.
-- `continue` — the dead agent is dropped from the wait and reported to the
-  orchestrator as `failed_agents` in its next prompt, together with its
-  objective and error. The run then finishes with the results it does have, or
-  re-dispatches the failed objective, whose dedup entry is retired with the
-  agent (a failed agent is not work in flight). Right for batch work — ten
-  computed items are worth more than a run that discards them because the
-  eleventh died — and the caller decides per submit.
+- `continue` (**default**) — the dead agent is dropped from the wait and
+  reported to the orchestrator as `failed_agents` in its next prompt, together
+  with its objective and error. The run then finishes with the results it does
+  have, or re-dispatches the failed objective, whose dedup entry is retired with
+  the agent (a failed agent is not work in flight). This is the default because
+  batch work loses more from discarding nine computed items than from shipping
+  them: measured on the simulator, one item that could not be answered inside
+  the chat cap ended a `fail_run` (default at the time) run already holding two
+  correct answers, while `continue` finished the same body with every item
+  answered.
+- `fail_run` — as soon as an awaited agent can never deliver a result, the run
+  fails with `termination_reason: error`, carrying that agent's name, attempt
+  count and error. The right setting when the run's output is meaningless
+  unless every part of it is present.
 
 The policy is read from the run's own options, falling back to
 `agentswarm.executor.agent_failure_policy`; an unrecognised value never means
 `continue`, so a typo cannot widen a run's tolerance.
+
+Because a `continue` run can finish with a dispatch that failed, a terminal run
+reports both facts separately: `status` says the run ended, and §5.4's
+`failed_agents` says what died along the way.
 
 Responses:
 
@@ -308,6 +323,28 @@ declared `agent_catalog`, every spawned agent (with `bot_id` / `bot_state`
 for bot kind, its `attempts`, the full `attempt_ledger`, and `messages`
 including orchestrator decisions and `token_usage`), the `rounds` (stage
 index, cohort), and `guards` events.
+
+Two fields answer "what did this run lose?" — a `COMPLETED` run is not the
+same thing as a run whose every dispatch produced a result:
+
+```json
+{"status":"COMPLETED",
+ "failed_agents":[{"agent_id":"…","name":"worker_t02_03",
+                   "objective":"count the divisors…","status":"FAILED",
+                   "error":"EvalExhausted: …"}]}
+```
+
+- `failed_agents` — one entry per agent that ended without a result
+  (`FAILED`, or `KILLED`), with what it was asked and why it stopped, in spawn
+  order. Agents are listed per dispatch, not per item.
+- A failed dispatch may have been replaced: the orchestrator can re-spawn the
+  objective after a failure, and it rewords the objective when it does
+  (measured similarity 0.49–0.59), so this surface does **not** try to decide
+  whether the item was covered afterwards. It reports the failures; the caller
+  decides what they cost.
+
+Gate on `failed_agents` (not on `status` alone) when `final_answer` is consumed
+automatically, and treat a non-empty list as "look before you ship".
 
 ### 5.5 Cancelling — `POST /runs/{run_id}/cancel?tenant=…`
 

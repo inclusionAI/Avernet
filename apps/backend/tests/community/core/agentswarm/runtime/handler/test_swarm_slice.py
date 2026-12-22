@@ -228,6 +228,17 @@ def _mk_run(goal="swarm goal") -> dm.Run:
     )
 
 
+def _with_policy(run, policy: str):
+    """Name the failure policy a case exercises instead of inheriting it.
+
+    The deployment default is ``continue``, so a case about fail-fast has to
+    ask for fail-fast — and a case about tolerance has to ask for that.
+    """
+    run.run_options = dm.RunOptions(agent_failure_policy=policy)
+    run.run_options.to_metadata(run.request_metadata)
+    return run
+
+
 def _spawn_decision(name, objective, schema=None) -> str:
     agent = {"name": name, "objective": objective}
     if schema is not None:
@@ -639,7 +650,7 @@ class TestOutputSchemaValidation:
         # loaded CI runner and turn the expected failure into a reschedule.
         config = _config(agent_max_attempts=2)
         env = _build_env(db, script, factory, config=config)
-        run = _mk_run()
+        run = _with_policy(_mk_run(), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -672,7 +683,7 @@ class TestOutputSchemaValidation:
         factory = FakeFactory(scripts={"a1": [{"anything": 1}]})
         env = _build_env(db, script, factory,
                          config=_config(agent_max_attempts=3))
-        run = _mk_run()
+        run = _with_policy(_mk_run(), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(

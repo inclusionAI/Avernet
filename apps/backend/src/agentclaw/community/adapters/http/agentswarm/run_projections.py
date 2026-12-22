@@ -16,7 +16,8 @@ from agentclaw.community.adapters.http.agentswarm.expert_refs import (
 from agentclaw.community.adapters.http.agentswarm.schemas import (
     AgentAttemptDetailDTO, AgentCatalogSpecDTO, AgentDetailDTO,
     AgentMessageDetailDTO, AgentResultDetailDTO, GuardEventDetailDTO,
-    BotAuthorizationDTO, RoundDetailDTO, RunDetailDTO, RunSummaryDTO,
+    BotAuthorizationDTO, FailedAgentDetailDTO, RoundDetailDTO, RunDetailDTO,
+    RunSummaryDTO,
 )
 from agentclaw.community.core.agentswarm.catalog_rule import find_catalog_entry
 from agentclaw.community.core.agentswarm.domain.models import RunStatus
@@ -268,6 +269,16 @@ def _to_detail_dto(
                 created_at=g.created_at,
             )
             for g in detail.guards
+        ],
+        failed_agents=[
+            FailedAgentDetailDTO(
+                agent_id=f.agent_id,
+                name=f.name,
+                objective=f.objective,
+                status=f.status,
+                error=f.error,
+            )
+            for f in getattr(detail, "failed_agents", ())
         ],
     )
 

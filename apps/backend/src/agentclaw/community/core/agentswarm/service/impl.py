@@ -37,6 +37,7 @@ from agentclaw.community.core.agentswarm.service.protocols import (
     AgentEvent, AgentMessageDetail, AgentResultDetail, AgentAttemptDetail,
     BotAuthorizationDescriptor, BotAuthorizationSource,
     DefinitionManifestInvalid, DefinitionNameConflict, DefinitionRowConflict,
+    FailedAgentDetailItem,
     ManifestDocumentValidator,
     GlobalRunLimitExceeded, GuardEventDetailItem, GuardEventSummary,
     AgentKind,
@@ -52,6 +53,12 @@ logger = get_logger("agentswarm")
 # be acted on by a human, so it is never read from the authorization source.
 _TERMINAL_AGENT_STATUSES = frozenset({
     AgentStatus.COMPLETED, AgentStatus.FAILED, AgentStatus.KILLED,
+})
+
+#: Agent statuses that mean "this dispatch produced no result". KILLED counts:
+#: a cancelled agent answered nothing either, and its ledger says who stopped it.
+_UNANSWERED_AGENT_STATUSES = frozenset({
+    AgentStatus.FAILED.value, AgentStatus.KILLED.value,
 })
 
 
@@ -619,6 +626,17 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             )
             for row in self._round_repo.list_by_run(rid, tid)
         )
+        failed_agents = tuple(
+            FailedAgentDetailItem(
+                agent_id=a.agent_id,
+                name=a.name,
+                objective=a.objective,
+                status=a.status,
+                error=a.error,
+            )
+            for a in agent_items
+            if a.status in _UNANSWERED_AGENT_STATUSES
+        )
         guards = tuple(
             GuardEventDetailItem(
                 event_id=str(row.id),
@@ -661,6 +679,7 @@ class AgentSwarmService(AgentSwarmServiceProtocol):
             agents=tuple(agent_items),
             rounds=rounds,
             guards=guards,
+            failed_agents=failed_agents,
         )
 
     def _require_llm_config(self) -> None:
