@@ -16,6 +16,8 @@ from unittest.mock import patch
 
 from test_undercover_panel import SCRIPT, undercover as uc
 
+real_cli = uc.bcs_cli
+
 
 class RunRecoveryTest(unittest.TestCase):
     def setUp(self):
@@ -380,6 +382,75 @@ class RunRecoveryTest(unittest.TestCase):
         self.assertEqual(self.invoke("status", *self.notice(run["run_id"]))["recovery"], "ignored")
         self.assertEqual(self.invoke("reveal", ok=False)["error"], "ALREADY_REVEALED")
 
+    def test_cancelled_before_notice_blocks_direct_reveal_and_retry_of_a_staged_upload(self):
+        run = self.settle_ballots([3, 3, 1, 3, 3, 3])
+        before = self.state()
+        self.terminal(run, status="aborted", reason="user_aborted", node_id=None, attempt=None)
+        for staged in (False, True):
+            with self.subTest(staged=staged), patch.object(uc, "publish_public_result") as publish:
+                uc.save_state({**before, **({"public_result": {"staged": True}} if staged else {})})
+                if staged:
+                    self.assertEqual(self.invoke("publish-result")["recovery"], "cancelled")
+                self.assertEqual(self.invoke("reveal")["recovery"], "cancelled")
+                publish.assert_not_called()
+                self.assertEqual(self.state()["terminal_run"], "cancelled")
+                self.assertEqual("public_result" in self.state(), staged)
+                self.assertNotIn("revealed_at", self.state())
+
+    def test_reveal_needs_positive_proof_and_rechecks_after_upload(self):
+        run = self.settle_ballots([3, 3, 1, 3, 3, 3])
+        before = self.state()
+        uc.save_state({**before, "settled_run": {**before["settled_run"], "attempt": 7}})
+        self.assertEqual(self.invoke("reveal")["recovery"], "unverified")
+        uc.save_state(before)
+        self.active = None
+        receipt = self.runs[run["run_id"]]
+        with patch.object(uc, "publish_public_result") as publish:
+            for changed in ({}, {"completed": 1}, {"completed": True, "created_by": "foreign"},
+                            {"completed": True, "session_id": "foreign"}, {"completed": True, "run_id": "other"}):
+                with patch.dict(receipt, changed):
+                    self.assertEqual(self.invoke("reveal")["recovery"], "unverified")
+                    self.assertEqual(self.state(), before)
+            publish.assert_not_called()
+        self.active = run["run_id"]
+        def cancel_during_upload(_state):
+            self.terminal(run, status="aborted", reason="user_aborted")
+        with patch.object(uc, "publish_public_result", side_effect=cancel_during_upload):
+            self.assertEqual(self.invoke("reveal")["recovery"], "cancelled")
+        self.assertNotIn("revealed_at", self.state())
+        self.assertEqual(self.state()["settled_run"]["run_id"], run["run_id"])
+
+    def test_cancellation_during_file_lookup_blocks_upload(self):
+        run = self.settle_ballots([3, 3, 1, 3, 3, 3])
+        self.active = run["run_id"]
+
+        def cancel_after_list(*args):
+            if args[1] == "session":
+                self.assertEqual(args[2:4], ("file", "list"))
+                self.terminal(run, status="aborted", reason="user_aborted")
+                return 0, json.dumps({"items": [], "total": 0}), ""
+            return self.cli(*args)
+
+        with patch.object(uc, "bcs_cli", side_effect=cancel_after_list):
+            result = self.invoke("reveal", ok=False)
+        self.assertEqual((result["error"], result["recovery"]), ("REVEAL_BLOCKED", "cancelled"))
+        self.assertNotIn("result_file_id", self.state())
+        self.assertNotIn("revealed_at", self.state())
+
+    def test_staged_upload_survives_tally_failure_but_not_a_late_notice(self):
+        run = self.settle_ballots([3, 3, 1, 3, 3, 3])
+        self.active = run["run_id"]
+        with patch.object(uc, "publish_public_result", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            self.invoke("reveal")
+        self.assertIn("public_result", self.state())
+        notice = self.terminal(run, node_id="tally")
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "ignored")
+        with patch.object(uc, "publish_public_result") as publish, patch.object(uc, "emit") as emit:
+            uc.cmd_reveal(argparse.Namespace(session=self.session))
+            publish.assert_called_once()
+            self.assertEqual(emit.call_args.args[0]["winner"], "civilian")
+        self.assertTrue(self.state()["revealed_at"])
+
     def test_cancelled_tally_cannot_trigger_eulogy_or_reveal(self):
         initial = self.state()
         for command, votes in (("render-ping", [4, 1, 1, 1, 1, 1]), ("reveal", [3, 3, 1, 3, 3, 3])):
@@ -521,6 +592,65 @@ class RunRecoveryTest(unittest.TestCase):
             self.assertEqual(result["recovery"], "cancelled")
             self.assertFalse(result["submitted"])
         self.assertEqual(self.posts, 1)
+
+    def launch_failure(self, status, *, bind=True, prefix="", replace=False, wrong_id=False):
+        def fail(flag, service, action, *args):
+            if action != "run":
+                return self.cli(flag, service, action, *args)
+            state = self.state()
+            pending = state["pending_submission"]
+            receipt = {"error": "forbidden", "message": "secret-submit-error"}
+            if bind:
+                receipt["rejected_submission_id"] = "another" if wrong_id else pending["submission_id"]
+            if replace:
+                pending["submission_id"] = "another"
+                uc.save_state(state)
+            err = f"{prefix}Error: Start session state-machine run failed ({status}): {json.dumps(receipt)}\n"
+            return 1, "", err
+        return patch.object(uc, "bcs_cli", side_effect=fail)
+
+    def test_proven_rejection_releases_only_this_intent_and_preserves_retry_budget(self):
+        initial = self.state()
+        for status in ("401 Unauthorized", "403 Forbidden", "409 Conflict", "400 Bad Request"):
+            with self.subTest(status=status), self.launch_failure(status):
+                self.assertEqual(self.invoke("open-round", ok=False)["error"], "SUBMISSION_REJECTED")
+                self.assertEqual(self.state(), initial)
+        self.invoke("open-round")
+        notice = self.terminal()
+        self.assertEqual(self.invoke("status", *notice)["recovery"], "retry")
+        before = self.state()
+        with self.launch_failure("403 Forbidden"):
+            result = self.invoke("open-round", "--retry", *notice, ok=False)
+            self.assertEqual(result["error"], "SUBMISSION_REJECTED")
+        self.assertEqual(self.state(), before)
+        self.assertEqual(self.invoke("open-round", "--retry", *notice)["retry_count"], 1)
+
+    def test_late_rejection_never_removes_newer_intent(self):
+        with self.launch_failure("403 Forbidden", replace=True):
+            self.assertEqual(self.invoke("open-round")["recovery"], "ignored")
+        self.assertEqual(self.state()["pending_submission"]["submission_id"], "another")
+
+    def test_failed_to_exec_is_recoverable_but_cli_timeout_is_not(self):
+        import subprocess
+        def run(*args):
+            return real_cli(*args) if args[2] == "run" else self.cli(*args)
+        for exc in (FileNotFoundError(), PermissionError(), subprocess.TimeoutExpired("cli", 90)):
+            with patch.object(uc, "bcs_cli", side_effect=run), patch.object(uc.subprocess, "run", side_effect=exc):
+                result = self.invoke("open-round", ok=False)
+            pending = isinstance(exc, subprocess.TimeoutExpired)
+            self.assertEqual(result["error"], "SUBMISSION_PENDING" if pending else "SUBMISSION_REJECTED")
+            self.assertEqual("pending_submission" in self.state(), pending)
+
+    def test_unbound_post_admission_or_ambiguous_error_cannot_release_intent(self):
+        initial = self.state()
+        for status, kwargs in (("403 Forbidden", {"bind": False}), ("400 Bad Request", {"wrong_id": True}),
+                               ("500 Internal Server Error", {}),
+                               ("403 Forbidden", {"prefix": "private-query-error "})):
+            uc.save_state(initial)
+            with self.launch_failure(status, **kwargs):
+                self.assertEqual(self.invoke("open-round", ok=False)["error"], "SUBMISSION_PENDING")
+            self.assertEqual(self.invoke("open-round")["recovery"], "pending")
+            self.assertIn("pending_submission", self.state())
 
     def test_lost_response_and_missing_nested_run_id_reconcile_by_exact_submission(self):
         self.mode = "lost"

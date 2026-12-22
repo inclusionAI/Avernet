@@ -20,6 +20,16 @@ from uc_graph import (
 )
 
 Query = Callable[..., dict[str, Any]]
+
+
+class SubmissionRejected(Exception):
+    """An exec failure (no ID) or a structured pre-creation rejection from BCS."""
+
+    def __init__(self, submission_id: str | None = None):
+        super().__init__()
+        self.submission_id = submission_id
+
+
 MAX_RETRIES = 2
 RESULT_SENDER = "bcs_state_machine"
 RUNNING = {
@@ -192,32 +202,38 @@ def _same_session(state: dict[str, Any], data: dict[str, Any], owner: str) -> bo
             and data.get(owner) == state["referee_uuid"])
 
 
+def _active_final_node(state: dict[str, Any], run: dict[str, Any], query: Query) -> bool:
+    # A node can fail before its Run is closed. This graph has a single
+    # zero-based BCS attempt per node. A game retry creates a new Run.
+    permission = query("collaborate", "permission", "--session", state["session_id"])
+    node = permission.get("active_creator_node")
+    expected = {"speak": "collect", "vote": "tally"}.get(run.get("kind"))
+    return bool(_same_session(state, permission, "caller_bot_id")
+                and permission.get("allowed") is False
+                and permission.get("reason_code") == "state_machine_run_active"
+                and _identifier(run.get("run_id"))
+                and permission.get("active_run_id") == run["run_id"]
+                and expected and isinstance(node, dict) and node.get("node_id") == expected
+                and type(node.get("attempt")) is int and node["attempt"] == 0)
+
+
 def commit_outputs(state: dict[str, Any], query: Query) -> None:
     """The rules have computed the result in memory. Check BCS before persisting it."""
     if run := state.get("current_run"):
-        # A node can fail before its Run is closed. This graph has a single
-        # zero-based BCS attempt per node. A game retry creates a new Run.
-        permission = query("collaborate", "permission", "--session", state["session_id"])
-        node = permission.get("active_creator_node")
-        expected = {"speak": "collect", "vote": "tally"}.get(run.get("kind"))
-        if (not _same_session(state, permission, "caller_bot_id")
-                or permission.get("allowed") is not False
-                or permission.get("reason_code") != "state_machine_run_active"
-                or not _identifier(run.get("run_id"))
-                or permission.get("active_run_id") != run["run_id"]
-                or not expected or not isinstance(node, dict) or node.get("node_id") != expected
-                or type(node.get("attempt")) is not int or node["attempt"] != 0):
+        if not _active_final_node(state, run, query):
             die("STALE_ATTEMPT", "无法确认本次运行仍在进行，未写入产物。停止旧节点。"
                 "仅当最新投递是 BCS 头确认来自 bcs_state_machine 的 [State Machine Run Result] 时，"
                 "立即按私有运行结果规则执行 status 核验，无需人类催办。否则停止。")
         # The final node still owes BCS a reply. Preserve its original scope
         # even when a regular ballot has already created the PK stage.
         state["settled_run"] = {**run, "phase": state["phase"]}
+        if submission := state.pop("current_submission_id", None):
+            state["settled_run"]["submission_id"] = submission
         del state["current_run"]
     save_state(state)
 
 
-def _continuation(state: dict[str, Any], run_id: str) -> str:
+def _continuation(state: dict[str, Any], run_id: str, *, allow_staged_reveal: bool = False) -> str:
     """Match the one settled phase whose normal echo might never arrive."""
     run = state.get("settled_run")
     if (not run or run["run_id"] != run_id or run["phase"] != state["phase"]
@@ -239,7 +255,7 @@ def _continuation(state: dict[str, Any], run_id: str) -> str:
         return "render-ping"
     if phase in ("AWAIT_PK_SPEAK_START", "AWAIT_NEXT_ROUND"):
         return "open-round"
-    if phase == "FINISHED" and not state.get("revealed_at") and not state.get("public_result"):
+    if phase == "FINISHED" and not state.get("revealed_at") and (allow_staged_reveal or not state.get("public_result")):
         return "reveal"
     return ""
 
@@ -259,10 +275,11 @@ def _matches_current(state: dict[str, Any], run_id: str) -> bool:
             and active == {"run_id": run_id, **run_scope(state, kind)})
 
 
-def _terminal_decision(state: dict[str, Any], run_id: str, query: Query, continuation: str) -> str:
+def _terminal_decision(state: dict[str, Any], run_id: str, query: Query, continuation: str,
+                       *, recheck: bool = False) -> str:
     if continuation:
         run = state["settled_run"]
-        if run.get("continuation"):
+        if run.get("continuation") and not recheck:
             return "ignored"
     elif _matches_current(state, run_id):
         run = state["current_run"]
@@ -305,6 +322,38 @@ MESSAGES = {
     "exhausted": "本轮常规与 PK 合计已重开两次，停止重开，请新建会话。",
     "reconciled": "已核对提交回执，结束激活，不重复提交。",
 }
+
+
+def reveal_blocker(state: dict[str, Any], query: Query) -> dict[str, str]:
+    """A local win can precede cancellation, the terminal notice and the tally reply."""
+    if state.get("terminal_run") == "cancelled":
+        return {"recovery": "cancelled", "next_action": MESSAGES["cancelled"]}
+    run = state.get("settled_run")
+    if not run:  # Standalone simulation has no BCS binding.
+        return {}
+    unverified = {"recovery": "unverified", "next_action": "无法核实终局投票运行，不发布、不揭晓。请维护者核对。"}
+    run_id = run["run_id"]
+    if _continuation(state, run_id, allow_staged_reveal=True) != "reveal":
+        return unverified
+    if _active_final_node(state, run, query):
+        return {}
+    outcome = _terminal_decision(state, run_id, query, "reveal", recheck=True)
+    if outcome == "cancelled":
+        state["terminal_run"] = outcome
+        save_state(state)
+        return {"recovery": outcome, "next_action": MESSAGES[outcome]}
+    # A staged upload was authorized before the tally failed. It may be
+    # resumed explicitly, but its late notice must not launch a second reveal.
+    if outcome == "continue" and (run.get("continuation") == "reveal" or state.get("public_result")):
+        return {}
+    # A missing failure result can also mean missing evidence. Only the
+    # creator's exact original submission can prove successful completion.
+    if outcome == "ignored" and (submission := run.get("submission_id")):
+        receipt = query("collaborate", "query", "--run", run_id, "--submission-id", submission).get("run")
+        if (isinstance(receipt, dict) and _same_session(state, receipt, "created_by")
+                and receipt.get("run_id") == run_id and receipt.get("completed") is True):
+            return {}
+    return unverified
 
 
 def continuation_blocker(state: dict[str, Any], args: argparse.Namespace) -> dict[str, str]:
@@ -397,6 +446,7 @@ def _commit(state: dict[str, Any], run_id: str) -> None:
     if previous:
         state.setdefault("processed_runs", {})[previous] = run_id
     state["current_run"] = {**scope, "run_id": run_id}
+    state["current_submission_id"] = intent["submission_id"]
     del state["pending_submission"]
     state.pop("terminal_run", None)
     save_state(state)
@@ -429,12 +479,19 @@ def reconcile(state: dict[str, Any], args: argparse.Namespace, query: Query) -> 
 
 
 def confirm_submission(args: argparse.Namespace, intent: dict[str, Any], payload: dict[str, Any],
-                       data: dict[str, Any], query: Query) -> dict[str, Any]:
+                       data: dict[str, Any] | SubmissionRejected, query: Query) -> dict[str, Any]:
     with locked(args.session):
         state = load_state(args.session)
         if state.get("pending_submission") != intent:
             # Another activation may already have reconciled this receipt.
             return {"submitted": False, "recovery": "ignored", "next_action": MESSAGES["ignored"]}
+        if isinstance(data, SubmissionRejected):
+            if data.submission_id is None or data.submission_id == intent["submission_id"]:
+                del state["pending_submission"]
+                save_state(state)
+                die("SUBMISSION_REJECTED", "已确认本次未创建运行。请维护者核对权限和运行环境，"
+                    "修复后重试原命令。本次停止，不自动重发。", submitted=False)
+            data = {}  # A rejection of some other request proves nothing.
         run_id = _receipt_id(state, data)
         if run_id:
             _commit(state, run_id)

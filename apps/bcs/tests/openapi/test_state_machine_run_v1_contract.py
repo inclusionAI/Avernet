@@ -105,6 +105,9 @@ def test_native_creator_queries_only_project_owned_run_facts() -> None:
     assert not result.is_valid(dict(notice, attempt=-1))
     run = dict(scope, created_by="bot")
     receipt.validate({"run": run})
+    receipt.validate({"run": dict(run, completed=True)})
+    assert not receipt.is_valid({"run": dict(run, completed=False)})
+    assert not receipt.is_valid({"run": dict(run, completed=1)})
     for key in ("input", "output", "error", "artifact", "submission_id", "nodes"):
         assert not result.is_valid({**notice, key: "sentinel"})
         assert not receipt.is_valid({"run": {**run, key: "sentinel"}})

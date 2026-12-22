@@ -2,6 +2,13 @@
 use crate::types::StateMachineRunStatus;
 use serde::{Deserialize, Serialize};
 
+/// Only a proven pre-creation rejection permits releasing a durable launch intent.
+#[derive(Debug)]
+pub enum SessionRunStartError {
+    Rejected(super::CollaborationRuntimeError),
+    Unconfirmed(super::CollaborationRuntimeError),
+}
+
 /// Private, point-in-time proof of one outstanding provider request.
 #[derive(Debug, Serialize)]
 pub struct ActiveCreatorNode {
@@ -53,4 +60,7 @@ pub struct CreatorSubmission {
     pub group_id: String,
     pub session_id: String,
     pub created_by: String,
+    /// Positive evidence only. An absent failure result is not proof of success.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub completed: bool,
 }

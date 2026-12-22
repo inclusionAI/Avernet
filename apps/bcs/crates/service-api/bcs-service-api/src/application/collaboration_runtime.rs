@@ -473,7 +473,7 @@ pub struct RerunStateMachineOutcome {
 mod creator;
 pub use creator::{
     ActiveCreatorNode, CreatorRunAccess, CreatorRunResult, CreatorSubmission, RunResultSummary,
-    SessionStateMachinePermissionSnapshot,
+    SessionRunStartError, SessionStateMachinePermissionSnapshot,
 };
 mod termination;
 pub use termination::{
@@ -528,6 +528,14 @@ pub trait CollaborationRuntimeService: Send + Sync {
         Err(CollaborationRuntimeError::InvalidRequest(
             "session state-machine start is not implemented".to_string(),
         ))
+    }
+
+    /// Legacy implementations cannot say whether a failed call persisted a Run.
+    async fn start_session_state_machine_run_with_receipt(
+        &self,
+        cmd: StartSessionStateMachineRunCommand,
+    ) -> Result<StartStateMachineRunOutcome, SessionRunStartError> {
+        self.start_session_state_machine_run(cmd).await.map_err(SessionRunStartError::Unconfirmed)
     }
 
     async fn get_state_machine_run(

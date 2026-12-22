@@ -53,9 +53,10 @@ from uc_graph import (
     render_speak_yaml, render_vote_yaml,
 )
 from uc_runs import (
-    MESSAGES, RUNNING, cmd_render_speak_run, cmd_render_vote_run, commit_outputs,
+    MESSAGES, RUNNING, SubmissionRejected, cmd_render_speak_run, cmd_render_vote_run, commit_outputs,
     confirm_submission, continuation_blocker, decision,
     is_notice, notice_session, prepare_speak_run, prepare_submission, prepare_vote_run, reconcile, retry_count,
+    reveal_blocker,
 )
 
 
@@ -74,18 +75,21 @@ def _bcs_env() -> dict[str, str]:
 
 def bcs_cli(*args: str, timeout: int = 90) -> tuple[int, str, str]:
     cmd = ["bcs-cli", *args]
+    launching = args[:3] == ("--json", "collaborate", "run")
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=_bcs_env())
-    except FileNotFoundError:
+    except (FileNotFoundError, PermissionError):
+        if launching:
+            raise SubmissionRejected() from None
         die(
             "NO_BCS_CLI",
             "运行环境未提供 bcs-cli。停止本次激活，报告运行环境未就绪，由维护者修复。",
         )
     except subprocess.TimeoutExpired:
-        if args[:3] == ("--json", "collaborate", "run"):
+        if launching:
             return 1, "", ""  # The POST may already have succeeded. Reconcile by submission ID.
         die("BCS_CLI_TIMEOUT", f"bcs-cli {args[0] if args else ''} 超过 {timeout} 秒没返回。")
-    if r.returncode != 0:
+    if r.returncode != 0 and not launching:
         diagnostic = r.stdout + "\n" + r.stderr
         if re.search(r"\b401\b|unauthorized|valid bot token is required", diagnostic, re.IGNORECASE):
             die("BCS_AUTH_FAILED", "BCS 未能认证当前 Bot。停止本次激活，请维护者检查原 Bot 的运行时认证与容器身份；不重新 connect、不查找或传递 token。")
@@ -126,6 +130,17 @@ def query_bcs(*args: str) -> dict[str, Any]:
     """Only successful structured responses can authorize or confirm a submission."""
     code, out, err = bcs_cli("--json", *args)
     if code:
+        if args[:2] == ("collaborate", "run"):
+            # Only the CLI's exact POST error envelope is a candidate. A 403
+            # diagnostic or even a real 4xx after creation proves nothing.
+            match = re.fullmatch(r"Error: Start session state-machine run failed \(4\d\d [^)\n]+\): (\{.*\})\n?", err)
+            if match:
+                try:
+                    body = json.loads(match[1])
+                except ValueError:
+                    return {}
+                if isinstance(body.get("rejected_submission_id"), str):
+                    raise SubmissionRejected(body["rejected_submission_id"])
         if args[-1] == "--result" and "State-machine request failed (404 " in err:
             return {"error": "not_found"}
         return {}
@@ -587,10 +602,13 @@ def open_run(args: argparse.Namespace, kind: str) -> dict[str, Any]:
 
     # Never hold the game lock across the POST. A competing activation must see
     # the durable intent and can only verify it, never issue another POST.
-    result = submit_run(
-        args.session, payload["yaml_path"], payload["input_path"],
-        payload["panel_params_path"], payload["panel_tab"], payload["bindings"],
-    )
+    try:
+        result = submit_run(
+            args.session, payload["yaml_path"], payload["input_path"],
+            payload["panel_params_path"], payload["panel_tab"], payload["bindings"],
+        )
+    except SubmissionRejected as rejected:
+        result = rejected
     return confirm_submission(args, intent, payload, result, query_bcs)
 
 
@@ -683,6 +701,8 @@ def publish_public_result(state: dict[str, Any]) -> None:
         state["result_file_id"] = found_file_id
         save_state(state)
         return
+    if blocked := reveal_blocker(state, query_bcs):
+        die("REVEAL_BLOCKED", blocked["next_action"], recovery=blocked["recovery"])
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / name
         target.write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
@@ -704,6 +724,9 @@ def cmd_publish_result(args: argparse.Namespace) -> None:
         state = load_state(args.session)
         if state["phase"] != "FINISHED" or not state.get("public_result"):
             die("NOT_REVEALED", "尚未生成公开终局结果，请先执行 reveal。")
+        if blocked := reveal_blocker(state, query_bcs):
+            emit(blocked)
+            return
         publish_public_result(state)
     emit({"ok": True, "published": True, "file_id": state["result_file_id"]})
 
@@ -749,12 +772,18 @@ def cmd_reveal(args: argparse.Namespace) -> None:
                 "如果你是刚被一个新会话叫醒的，那说明认错局了——新的一局要先 begin。"
                 "如果终局稿已经发出去了，就别再发一遍。",
             )
-        state.pop("settled_run", None)
+        if blocked := reveal_blocker(state, query_bcs):
+            emit(blocked)
+            return
         if current_stage(state).get("result_file"):
             if not state.get("public_result"):
                 state["public_result"] = build_public_result(state)
                 save_state(state)
             publish_public_result(state)
+            if blocked := reveal_blocker(state, query_bcs):
+                emit(blocked)
+                return
+        state.pop("settled_run", None)
         state["revealed_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         save_state(state)
     emit(

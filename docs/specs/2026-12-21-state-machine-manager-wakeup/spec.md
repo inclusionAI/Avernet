@@ -130,7 +130,7 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 含 HumanInput 的完整详情仍受人类身份保护。新增[原生创建者查询契约 v1](../../../apps/bcs/api-contracts/collaboration-creator/v1.yaml)。两条查询都要求认证 Bot 为原创建者，重新检查环境、活动群、运行中的 Chat 及两处自动成员资格。更换群主不会转移权限。
 
 - `bcs-cli --json collaborate query --run RUN --result` 读取终态检查点，返回身份范围和冻结摘要。无检查点、字段损坏或身份不匹配时停止自动动作。
-- `bcs-cli --json collaborate query --run RUN --submission-id UUID` 核对原始提交的 `input.submission_id`，仅返回 Run、群、会话和创建者。复制原输入的 rerun 不可认领该回执。这两个接口均不返回原始输入、产物、错误原文或取消理由。
+- `bcs-cli --json collaborate query --run RUN --submission-id UUID` 核对原始提交的 `input.submission_id`，返回 Run、群、会话和创建者。仅当原运行已成功完成时附带 `completed: true`。复制原输入的 rerun 不可认领该回执。这两个接口均不返回原始输入、产物、错误原文或取消理由。
 
 真实投递使用 `session_context.from_bot_id` 和 `recipient`，正文只提供候选 Run ID。纯文本激活没有会话 ID 时，先通过创建者摘要核实接收者与会话。主持人不根据最近一局推断会话，不把摘要中的节点 attempt 计入游戏预算。
 
@@ -159,6 +159,10 @@ Run 提交后立即尝试领取检查点，也允许 [progression scanner](../..
 [提交与查证](../../../singlebox/agents/6bots_undercover_game_profile/referee/skills/undercover-game-referee/scripts/uc_runs.py)在本局锁内先校验阶段和 BCS 槽位，按状态副本渲染。临发前持久化 UUIDv4、预期阶段、游戏尝试及先前 Run ID，释放文件锁后调用 CLI。收到与意图匹配的 `run.run_id` 后重新加锁，同时提交阶段、绑定新 Run、标记旧 Run 已处理。每轮常规与 PK、发言与投票、人工与自动共用两次重开预算。第三次失败保留诊断并停止重开。迟到的 `speeches-set` 与 `votes-set` 必须核对会话、轮次、阶段和游戏尝试。汇总与计票节点命令绑定生成它们的会话 ID，产物提交和重开都必须保留该参数。
 
 UUID 只用于关联。服务端没有新增幂等提交保证。响应丢失、缺 ID 或进程退出时，从当前活动 Run 或可信通知取得候选，用提交核验接口逐个查证。恰好一个匹配才可补记。槽位空闲、其他活动 Run、无匹配或多匹配都保留未决意图，禁止重新提交。并发通知复用已有决定。
+
+仅当本地无法启动 CLI，或原生会话启动接口在 4xx 响应中返回与本次 UUID 完全一致的 `rejected_submission_id` 时，脚本才在锁内核对并释放同一笔意图。运行时在创建前拒绝或明确未抢到空闲槽位才出具该证明。创建写入报错、快照失败、派发失败、旧版无证明的响应均按未决处理。明确拒绝后返回 `SUBMISSION_REJECTED`，保留原阶段、原运行和预算，当前激活不重发。
+
+已绑定的决胜票在生成公开结果前、上传前和返回底牌前都要核验。允许原主持人仍在执行同一计票节点、核验成功完成的原提交，或已由 `status` 授权且复查通过的末节点失败续办。缺少终态摘要不足以证明成功。主动取消生效后，即使未消费通知也会阻断揭晓。保留本次结算绑定直到确认揭晓，补发文件也受检查。BCS 核验、上传和本地回写不能组成同一事务，不能撤回最后一次核验后已发出的内容。
 
 ## 6. 验收与已知限制
 

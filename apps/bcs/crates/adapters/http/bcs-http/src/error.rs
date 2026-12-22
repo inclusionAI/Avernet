@@ -112,10 +112,8 @@ impl HttpAdapterError {
             }
         }
     }
-}
 
-impl IntoResponse for HttpAdapterError {
-    fn into_response(self) -> Response {
+    pub(crate) fn into_parts(self) -> (StatusCode, serde_json::Value) {
         let status = self.status();
         let message = self.to_string();
         let body = serde_json::json!({
@@ -125,6 +123,13 @@ impl IntoResponse for HttpAdapterError {
             "message": &message,
             "error": &message,
         });
+        (status, body)
+    }
+}
+
+impl IntoResponse for HttpAdapterError {
+    fn into_response(self) -> Response {
+        let (status, body) = self.into_parts();
         (status, Json(body)).into_response()
     }
 }

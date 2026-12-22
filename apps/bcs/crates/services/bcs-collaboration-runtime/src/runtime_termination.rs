@@ -178,7 +178,8 @@ impl CollaborationRuntime {
             return Err(CollaborationRuntimeError::RunNotFound(access.run_id));
         }
         Ok(CreatorSubmission { run_id: run.run_id, group_id: run.group_id,
-            session_id: run.session_id, created_by: access.caller_bot_id })
+            session_id: run.session_id, created_by: access.caller_bot_id,
+            completed: run.status == StateMachineRunStatus::Completed })
     }
 
     pub(super) async fn creator_result(&self, access: CreatorRunAccess)

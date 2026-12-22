@@ -386,6 +386,35 @@ async fn old_results_never_replay_direct_io_or_retry_a_terminal_queue_outcome() 
 }
 
 #[tokio::test]
+async fn only_rejection_before_run_creation_can_release_a_submission() {
+    use bcs_service_api::application::SessionRunStartError;
+    let mut h = Harness::new(&[]).await;
+    let sink = ResultSink::new(Path::Direct, vec![Outcome::Delivered]);
+    h.runtime = h.runtime.with_result_publisher(sink.clone());
+    let mut definition: Value = serde_yaml::from_str(&single_node_yaml()).unwrap();
+    for field in ["api_version", "id", "version"] { definition.as_object_mut().unwrap().remove(field); }
+    definition["participants"]["driver"].as_object_mut().unwrap().remove("bot_id");
+    let mut cmd = StartSessionStateMachineRunCommand {
+        session_id: chat(&h, single_node_yaml()).await.session_id.unwrap(),
+        caller_bot_id: "other".into(), definition_yaml: serde_yaml::to_string(&definition).unwrap(),
+        participant_bindings: BTreeMap::from([("driver".into(), RuntimeParticipantBinding {
+            source: "manual".into(), bot_ids: vec!["driver-bot".into()], extensions: Default::default(),
+        })]),
+        opening_message: None, input: Value::Null, judge_available: false,
+    };
+    assert!(matches!(h.runtime.start_session_state_machine_run_with_receipt(cmd.clone()).await,
+        Err(SessionRunStartError::Rejected(CollaborationRuntimeError::Forbidden(_)))));
+    assert!(sink.calls.lock().await.is_empty());
+    cmd.caller_bot_id = "driver-bot".into();
+    h.definitions.fail_save.store(true, Ordering::SeqCst);
+    let failure = h.runtime.start_session_state_machine_run_with_receipt(cmd).await.err().unwrap();
+    assert!(matches!(failure, SessionRunStartError::Unconfirmed(_)), "{failure:?}");
+    let calls = sink.calls.lock().await;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(body(&calls[0].0)["reason"], "startup_failed");
+}
+
+#[tokio::test]
 async fn startup_and_publication_have_separate_reasons_and_no_raw_errors() {
     for missing in [true, false] {
         let (mut h, _) = harness(&[]).await;

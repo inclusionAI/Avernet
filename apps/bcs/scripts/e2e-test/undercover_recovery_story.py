@@ -63,7 +63,7 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
             "seq": 1, "ts": int(time.time() * 1000), "state": state, "content": text,
         }}))
 
-    def uc(self, command, *args, error=None, lose_receipt=False, include_session=True):
+    def uc(self, command, *args, error=None, lose_receipt=False, reject_launch=False, include_session=True):
         env = {"PATH": str(self.binary.parent) + os.pathsep + os.environ["PATH"],
                "HOME": str(self.work), "BOT_DATA_DIR": str(self.work),
                "BCN_BOT_TOKEN": self.tokens[self.manager],
@@ -71,12 +71,17 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
                "BCS_API_BASE_URL": self.story.args.base_url, "NO_PROXY": "127.0.0.1"}
         if profile := os.environ.get("LLVM_PROFILE_FILE"):
             env["LLVM_PROFILE_FILE"] = profile
-        if lose_receipt:
-            # Run the actual CLI once. Only its submission response is lost.
+        if lose_receipt or reject_launch:
+            # Only the POST changes identity or loses its acknowledgment.
+            if reject_launch:
+                player = next(bot for bot in self.tokens if bot != self.manager)
+                env.update(POST_BOT=player, POST_TOKEN=self.tokens[player])
             wrapper = self.work / "bcs-cli"
             wrapper.write_text(
                 '#!/bin/sh\ncase " $* " in\n'
-                '  *" collaborate run "*) echo submit >> "$HOME/submits"; exec "$REAL_CLI" "$@" >/dev/null ;;\n'
+                '  *" collaborate run "*) echo submit >> "$HOME/submits"\n'
+                '    if [ -n "$POST_BOT" ]; then export BCN_BOT_UUID="$POST_BOT" BCN_BOT_TOKEN="$POST_TOKEN"; fi\n'
+                '    exec "$REAL_CLI" "$@" >/dev/null ;;\n'
                 '  *) exec "$REAL_CLI" "$@" ;;\nesac\n')
             wrapper.chmod(0o700)
             env.update(PATH=str(self.work) + os.pathsep + env["PATH"],
@@ -90,7 +95,7 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
         self.assertEqual(result.get("error"), error, command)
         self.assertEqual(proc.returncode, 2 if error else 0, command)
         self.assertEqual(result["ok"], error is None)
-        if lose_receipt:
+        if lose_receipt or reject_launch:
             self.assertEqual((self.work / "submits").read_text().splitlines(), ["submit"])
         return result
 
@@ -385,6 +390,15 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
         self.assertFalse(self.uc(*action[2:], include_session=False)["submitted"])
         self.assertEqual(self.runs(), before + [(successor["run_id"], self.gid, self.manager)])
 
+    def test_launch_rejection_after_permission_check_does_not_strand_game(self):
+        before = self.runs()
+        self.uc("open-round", reject_launch=True, error="SUBMISSION_REJECTED")
+        self.assertEqual(self.runs(), before)
+        self.assertEqual(self.uc("status")["phase"], "AWAIT_START")
+        accepted = self.uc("open-round")
+        self.assertEqual((accepted["attempt"], accepted["retry_count"]), (1, 0))
+        self.assertEqual(len(self.runs()), len(before) + 1)
+
     def test_collect_failure_before_settlement(self):
         self.check_final_node_failure(vote=False, settled=False)
 
@@ -597,6 +611,101 @@ class UndercoverRecovery(PrivateResultContext, IsolatedBcs):
         self.reply(frame, "cancelled")
         self.wait_delivery("run-result:" + pk["run_id"])
         self.assertEqual(self.runs(), before)
+
+    def start_server(self):
+        if getattr(self, self._testMethodName, None) not in (
+                self.test_cancelled_tally_blocks_reveal_before_notice,
+                self.test_active_tally_allows_reveal,
+                self.test_completed_tally_allows_reveal):
+            return super().start_server()
+        # The file API builds absolute upload URLs from configuration.
+        # Point them at this test's loopback server, never a developer stack.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+            config = self.config.read_text()
+            self.assertTrue("port = 0\n" in config)
+            self.assertTrue("127.0.0.1:21000/api/v1/collaboration" in config)
+            config = config.replace("port = 0\n", f"port = {port}\n", 1)
+            self.config.write_text(config.replace("127.0.0.1:21000", f"127.0.0.1:{port}"))
+        super().start_server()
+        self.assertEqual(self.story.args.base_url, f"http://127.0.0.1:{port}")
+
+    def settle_regular_stage(self, round_no, outputs, *, vote=False):
+        run = self.uc("open-vote" if vote else "open-round")["run_id"]
+        if vote:
+            self.reply(self.node(run, "vote_start"), "ready")
+        kind = "vote" if vote else "speak"
+        for seat, text in outputs.items():
+            node = f"{kind}_{seat}"
+            if seat == self.human:
+                self.human_input(run, node, text)
+            else:
+                self.reply(self.node(run, node), text)
+        final = self.node(run, "tally" if vote else "collect")
+        prompt = final["params"]["session_context"]["message"]
+        for seat, text in outputs.items():
+            self.assertTrue(f"[{kind}_{seat}]\n{text}" in prompt, "missing player output")
+        verdict = self.uc("votes-set" if vote else "speeches-set", "--round", str(round_no),
+                          "--stage", "regular", "--attempt", "1", "--json", json.dumps(outputs))
+        return run, final, verdict
+
+    def complete_settled_stage(self, run, final):
+        self.reply(final, "summary")
+        echo = self.receive(self.manager)
+        self.assertTrue("summary" in echo["params"]["session_context"]["message"])
+        self.reply(echo, "received")
+        self.wait_delivery(f"state-machine-result:{run}")
+        self.assertEqual(self.status(run), "completed")
+
+    def settle_deciding_bot_vote(self):
+        # Eliminate the human in round one. Round two has no HumanInput
+        # nodes, so the creator can cancel even while tally is still active.
+        self.finish_stage(self.uc("open-round")["run_id"])
+        ballots = {seat: f"我投{self.human}号" for seat in self.bot_seats}
+        ballots[self.human] = "我弃权"
+        run, final, result = self.settle_regular_stage(1, ballots, vote=True)
+        self.assertEqual((result["phase"], result["eliminated"]["seat"]), ("AWAIT_NEXT_ROUND", self.human))
+        self.complete_settled_stage(run, final)
+        run, final, result = self.settle_regular_stage(2, {seat: f"偶尔遇到{seat}" for seat in self.bot_seats})
+        self.assertEqual(result["phase"], "AWAIT_VOTE_START")
+        self.complete_settled_stage(run, final)
+        ballots = {seat: "我投1号" if seat != 1 else "我弃权" for seat in self.bot_seats}
+        run, final, result = self.settle_regular_stage(2, ballots, vote=True)
+        self.assertEqual((result["phase"], self.status(run)), ("FINISHED", "running"))
+        return run, final
+
+    def result_files(self):
+        return self.db.execute(
+            "SELECT owner_actor_id=? AS owned_by_referee,status FROM bcs_session_files WHERE session_id=? "
+            "AND file_name LIKE 'undercover-result-%'", (self.manager, self.sid)).fetchall()
+
+    def test_cancelled_tally_blocks_reveal_before_notice(self):
+        run, _ = self.settle_deciding_bot_vote()
+        self.story.post(f"/state-machine-runs/{run}/cancel", {"reason": "private-cancellation"},
+                        headers={"Authorization": "Bearer " + self.tokens[self.manager]})
+        self.assertEqual(self.status(run), "aborted")
+        # The original tally activation has no notification args and has
+        # not called status since BCS accepted the cancellation.
+        result = self.uc("reveal")
+        self.assertEqual(result.get("recovery"), "cancelled")
+        self.assertFalse({"words", "seats", "finale_header"} & result.keys())
+        self.assertEqual(self.result_files(), [])
+        notice, _ = self.notice(run, "aborted", "user_aborted")
+        self.reply(notice, "received")
+        self.wait_delivery(f"run-result:{run}")
+
+    def test_active_tally_allows_reveal(self):
+        run, final = self.settle_deciding_bot_vote()
+        self.assertTrue(self.uc("reveal").get("finale_header"))
+        self.assertEqual(self.result_files(), [(1, "Ready")])
+        self.complete_settled_stage(run, final)
+
+    def test_completed_tally_allows_reveal(self):
+        run, final = self.settle_deciding_bot_vote()
+        self.complete_settled_stage(run, final)
+        self.assertTrue(self.uc("reveal").get("finale_header"))
+        self.assertEqual(self.result_files(), [(1, "Ready")])
 
     def disconnect_next_speaker(self, run):
         first = self.node(run, "speak_1")

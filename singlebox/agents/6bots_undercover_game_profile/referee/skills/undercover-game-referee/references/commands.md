@@ -118,6 +118,8 @@ uc init --session S --referee-uuid R --human human_123 \
 
 `current_run` 包含当前确认的运行 ID、轮次、常规或 PK、发言或投票和游戏尝试。
 `retry_count` 为整轮已确认的重开数。提交未决时 status 只查证此前提交，不会重新提交。
+`SUBMISSION_REJECTED` 表示已核实本次没有创建运行，阶段和预算不变。停止本次激活，
+维护者修复环境或权限后可重试原命令。`SUBMISSION_PENDING` 表示结果未知，即使槽位空闲也禁止重发。
 私有运行结果按 [SX](phase-machine.md#sx-卡住诊断) 传入来源和 ID。
 
 ```bash
@@ -299,6 +301,8 @@ uc mask --session S --seat N --text "遗言原话" [--max-chars 35]
 
 ### `reveal`
 
+已绑定投票运行的对局，在发布前及返回答案前重新核验计票节点或终态。
+返回 `recovery=cancelled` 或 `unverified` 时立即停止，不念稿、不重开、不执行 `finish`。
 只能在 `FINISHED` 调。每局成功揭晓一次：成功后再次执行返回 `ALREADY_REVEALED`。
 新版投票运行先保存公开结果快照，再通过 BCS 会话文件接口发布。发布失败返回
 `RESULT_PUBLISH_FAILED`，尚未确认揭晓；修复后重试 `reveal` 会核对同名文件，

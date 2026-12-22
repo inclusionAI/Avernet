@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::caller::authenticated_bot_from_headers;
 use super::{reject_judge_definition_value_when_unavailable, reject_judge_yaml_when_unavailable};
 use crate::state::HttpAppState;
-use bcs_service_api::application::CreatorRunAccess;
+use bcs_service_api::application::{CreatorRunAccess, SessionRunStartError};
 use bcs_service_api::{
     AuthenticatedHumanCaller, CollaborationDefinitionRef, CollaborationRuntimeError,
     HumanResponseSource, ListPendingHumanNodesCommand, RespondHumanNodeCommand,
@@ -139,26 +139,40 @@ pub async fn start_session_state_machine_run(
     headers: HeaderMap,
     Json(body): Json<StartSessionStateMachineRunRequest>,
 ) -> Response {
+    // Bind negative receipts to the original caller-supplied UUID. Never echo
+    // arbitrary Run input, or infer non-creation from the HTTP status alone.
+    let submission = body.input.get("submission_id").and_then(Value::as_str).filter(|id| {
+        matches!(id.len(), 32 | 36) && uuid::Uuid::parse_str(id).is_ok_and(|uuid|
+            uuid.get_version_num() == 4 && uuid.get_variant() == uuid::Variant::RFC4122)
+    }).map(str::to_owned);
+    let rejected = |(status, mut error): (StatusCode, Value)| {
+        if let Some(id) = &submission
+            && status.is_client_error()
+        {
+            error["rejected_submission_id"] = Value::String(id.clone());
+        }
+        (status, Json(error)).into_response()
+    };
     let caller_bot_id = match authenticated_bot_from_headers(&state, &headers).await {
         Ok(bot_id) => bot_id,
-        Err(error) => return error.into_response(),
+        Err(error) => return rejected(error.into_parts()),
     };
     if let Err(error) =
         reject_judge_yaml_when_unavailable(&state, &body.definition_yaml, "definition_yaml")
     {
-        return error.into_response();
+        return rejected(error.into_parts());
     }
     let opening_message = match body.opening_message {
         Some(opening_message) => match serde_json::from_value::<OpeningMessage>(opening_message) {
             Ok(opening_message) => Some(opening_message),
-            Err(error) => return invalid_opening_message_response(error.to_string()),
+            Err(error) => return rejected(invalid_opening_message(error.to_string())),
         },
         None => None,
     };
     match state
         .services
         .collaboration_runtime
-        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
+        .start_session_state_machine_run_with_receipt(StartSessionStateMachineRunCommand {
             session_id,
             caller_bot_id,
             definition_yaml: body.definition_yaml,
@@ -170,7 +184,8 @@ pub async fn start_session_state_machine_run(
         .await
     {
         Ok(outcome) => (StatusCode::ACCEPTED, Json(outcome.view)).into_response(),
-        Err(error) => collaboration_error_to_response(error),
+        Err(SessionRunStartError::Rejected(error)) => rejected(collaboration_error(error)),
+        Err(SessionRunStartError::Unconfirmed(error)) => collaboration_error_to_response(error),
     }
 }
 
@@ -457,6 +472,11 @@ fn unauthenticated_response() -> Response {
 }
 
 pub(crate) fn collaboration_error_to_response(error: CollaborationRuntimeError) -> Response {
+    let (status, body) = collaboration_error(error);
+    (status, Json(body)).into_response()
+}
+
+fn collaboration_error(error: CollaborationRuntimeError) -> (StatusCode, Value) {
     let (status, code) = match &error {
         CollaborationRuntimeError::RunNotFound(_) => (StatusCode::NOT_FOUND, "not_found"),
         CollaborationRuntimeError::NodeNotFound { .. } => (StatusCode::NOT_FOUND, "not_found"),
@@ -487,21 +507,19 @@ pub(crate) fn collaboration_error_to_response(error: CollaborationRuntimeError) 
     };
     (
         status,
-        Json(serde_json::json!({
+        serde_json::json!({
             "error": code,
             "message": error.to_string()
-        })),
+        }),
     )
-        .into_response()
 }
 
-fn invalid_opening_message_response(message: String) -> Response {
+fn invalid_opening_message(message: String) -> (StatusCode, Value) {
     (
         StatusCode::BAD_REQUEST,
-        Json(serde_json::json!({
+        serde_json::json!({
             "error": "invalid_opening_message",
             "message": message,
-        })),
+        }),
     )
-        .into_response()
 }

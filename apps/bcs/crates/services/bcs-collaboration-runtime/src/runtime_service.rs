@@ -1,5 +1,5 @@
 use super::*;
-use bcs_service_api::application::SessionStateMachinePermissionSnapshot;
+use bcs_service_api::application::{SessionRunStartError, SessionStateMachinePermissionSnapshot};
 
 #[async_trait]
 impl CollaborationRuntimeService for CollaborationRuntime {
@@ -33,14 +33,29 @@ impl CollaborationRuntimeService for CollaborationRuntime {
         &self,
         cmd: StartSessionStateMachineRunCommand,
     ) -> Result<StartStateMachineRunOutcome, CollaborationRuntimeError> {
-        self.execute_start_session_state_machine_run(cmd).await
+        self.start_session_state_machine_run_with_receipt(cmd).await.map_err(|failure| match failure {
+            SessionRunStartError::Rejected(error) | SessionRunStartError::Unconfirmed(error) => error,
+        })
+    }
+
+    async fn start_session_state_machine_run_with_receipt(
+        &self,
+        cmd: StartSessionStateMachineRunCommand,
+    ) -> Result<StartStateMachineRunOutcome, SessionRunStartError> {
+        let mut may_have_created = false;
+        self.execute_start_session_state_machine_run(cmd, &mut may_have_created).await
+            .map_err(|error| if may_have_created {
+                SessionRunStartError::Unconfirmed(error)
+            } else {
+                SessionRunStartError::Rejected(error)
+            })
     }
 
     async fn start_state_machine_run(
         &self,
         cmd: StartStateMachineRunCommand,
     ) -> Result<StartStateMachineRunOutcome, CollaborationRuntimeError> {
-        self.execute_start_state_machine_run(cmd).await
+        self.execute_start_state_machine_run(cmd, &mut false).await
     }
 
     async fn get_state_machine_run(

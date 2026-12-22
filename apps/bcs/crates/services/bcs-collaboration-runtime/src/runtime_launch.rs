@@ -115,6 +115,7 @@ impl CollaborationRuntime {
     pub(super) async fn execute_start_session_state_machine_run(
         &self,
         cmd: StartSessionStateMachineRunCommand,
+        may_have_created: &mut bool,
     ) -> Result<StartStateMachineRunOutcome, CollaborationRuntimeError> {
         let permission = self
             .get_session_state_machine_permission(SessionStateMachinePermissionCommand {
@@ -145,7 +146,7 @@ impl CollaborationRuntime {
             return Err(CollaborationRuntimeError::InvalidDefinition(details));
         }
 
-        self.start_state_machine_run(StartStateMachineRunCommand {
+        self.execute_start_state_machine_run(StartStateMachineRunCommand {
             group_id: permission.group_id,
             session_id: Some(cmd.session_id),
             definition_yaml: Some(cmd.definition_yaml),
@@ -156,13 +157,14 @@ impl CollaborationRuntime {
             input: cmd.input,
             caller_id: Some(cmd.caller_bot_id),
             authenticated_human: None,
-        })
+        }, may_have_created)
         .await
     }
 
     pub(super) async fn execute_start_state_machine_run(
         &self,
         cmd: StartStateMachineRunCommand,
+        may_have_created: &mut bool,
     ) -> Result<StartStateMachineRunOutcome, CollaborationRuntimeError> {
         // Session one-shot launches are the only path that supplies transient
         // participant bindings. Keep their persistence and concurrency rules
@@ -402,6 +404,9 @@ impl CollaborationRuntime {
         };
         let nodes = build_node_runs(&compiled, &run, &resolved_participant_bindings)?;
         let node_count = nodes.len();
+        // A store error can follow a commit. Only an explicit idle-slot loss
+        // proves that this request created nothing once we reach the write.
+        *may_have_created = true;
         let created = if is_one_shot_session_run {
             self.runs
                 .create_run_if_session_idle(run.clone(), nodes)
@@ -411,6 +416,7 @@ impl CollaborationRuntime {
             true
         };
         if !created {
+            *may_have_created = false;
             return Err(CollaborationRuntimeError::Conflict(
                 "state_machine_run_active: the current session already has an active state-machine run"
                     .to_string(),

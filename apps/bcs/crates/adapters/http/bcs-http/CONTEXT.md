@@ -28,6 +28,11 @@ GET/PUT /admin/message-delivery/policy allow authenticated Human identities from
   `/openapi/v1/collaboration` prefix; no unprefixed write aliases are mounted.
 - Authenticated Bot endpoints for querying current-session state-machine
   permission and submitting one-shot YAML, transient role bindings, and input.
+  A native `POST /sessions/{session_id}/state-machine-runs` client error (4xx)
+  may carry `rejected_submission_id` matching the provided `input.submission_id`
+  UUIDv4. Only the adapter rejecting before launch or a runtime-confirmed
+  rejection can supply this field. A missing field, even on 4xx, leaves the
+  creation outcome unknown. Existing error fields and HTTP statuses are preserved.
 - Native state-machine creator GETs authenticate the Bot in the same server
   environment as one-shot launch. The collaboration runtime authorizes each
   read. Responses use no-store. No Gateway, Human or owner-impersonation

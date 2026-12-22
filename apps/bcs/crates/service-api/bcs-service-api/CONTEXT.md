@@ -433,9 +433,15 @@ MessageFlowService exposes Human-only environment-wide delivery-policy read/repl
   A single store snapshot checks the active Run and its waiting attempt,
   returning only the node ID and zero-based attempt. No match, multiple
   matches or an older implementation omit this field. Launch policy is unchanged.
+  The v1 one-shot launch adapter can call `start_session_state_machine_run_with_receipt`.
+  A rejection proves that this invocation created no Run. Once creation starts,
+  only an explicit lost idle-slot race can prove rejection. Store errors and
+  legacy implementations report unconfirmed outcomes. Both methods use the
+  same authorization checks and perform only one launch.
 - `CollaborationRuntimeService` adds fail-closed v1 creator reads for the native
   Bot HTTP adapter and CLI. Only the original active Chat member can recover a
-  saved terminal summary or verify an exact submission UUID. The runtime reads
+  saved terminal summary or verify an exact submission UUID. That receipt adds
+  `completed: true` only for a successful original Run. The runtime reads
   the environment-scoped Run, current Session, Group authorization snapshot and
   Bot registry. Terminal lookup additionally reads one checkpoint by key. No
   history scan, new storage, Plugin API or HumanInput permission change is needed.

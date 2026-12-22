@@ -37,6 +37,27 @@ async fn lookup(fixture: &Fixture, uri: &str, token: Option<&str>, expected: Sta
 }
 
 #[tokio::test]
+async fn launch_rejection_binds_only_a_valid_submission_id_and_never_echoes_input() {
+    let (fixture, _, sid) = trial().await;
+    let uri = format!("/sessions/{sid}/state-machine-runs");
+    for id in [json!(SUBMISSION), json!("word-sentinel"), Value::Null] {
+        let (status, body) = fixture.request("POST", &uri, json!({
+            "definition_yaml": WORKFLOW_YAML, "participant_bindings": {},
+            "opening_message": 1,
+            "input": {"submission_id": id, "word":"word-sentinel"}
+        })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], "invalid_opening_message");
+        assert!(!body.to_string().contains("sentinel"));
+        if id == SUBMISSION {
+            assert_eq!(body["rejected_submission_id"], SUBMISSION);
+        } else {
+            assert!(body.get("rejected_submission_id").is_none());
+        }
+    }
+}
+
+#[tokio::test]
 async fn creator_result_and_submission_use_only_authenticated_bot_identity() {
     let (fixture, run, sid) = trial().await;
     let base = format!("/state-machine-runs/{run}");

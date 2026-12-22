@@ -56,21 +56,29 @@ async fn session_state_machine_contract_defaults_to_fail_closed() {
         CollaborationRuntimeError::InvalidRequest(_)
     ));
 
+    let command = StartSessionStateMachineRunCommand {
+        session_id: "session-1".to_string(),
+        caller_bot_id: "bot-owner".to_string(),
+        definition_yaml: "name: one-shot".to_string(),
+        participant_bindings: BTreeMap::new(),
+        opening_message: None,
+        input: Value::Null,
+        judge_available: false,
+    };
     let start_error = service
-        .start_session_state_machine_run(StartSessionStateMachineRunCommand {
-            session_id: "session-1".to_string(),
-            caller_bot_id: "bot-owner".to_string(),
-            definition_yaml: "name: one-shot".to_string(),
-            participant_bindings: BTreeMap::new(),
-            opening_message: None,
-            input: Value::Null,
-            judge_available: false,
-        })
+        .start_session_state_machine_run(command.clone())
         .await
         .expect_err("an unconfigured implementation must not start a run");
     assert!(matches!(
         start_error,
         CollaborationRuntimeError::InvalidRequest(_)
+    ));
+    // The compatibility adapter cannot infer non-creation from a legacy error.
+    assert!(matches!(
+        service.start_session_state_machine_run_with_receipt(command).await,
+        Err(bcs_service_api::application::SessionRunStartError::Unconfirmed(
+            CollaborationRuntimeError::InvalidRequest(_)
+        ))
     ));
 }
 

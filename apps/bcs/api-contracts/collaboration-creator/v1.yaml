@@ -141,6 +141,7 @@ components:
             group_id: {type: string, minLength: 1}
             session_id: {type: string, minLength: 1}
             created_by: {type: string, minLength: 1}
+            completed: {const: true, description: Present only after successful completion of this exact Run.}
     CreatorRunResult:
       type: object
       additionalProperties: false
