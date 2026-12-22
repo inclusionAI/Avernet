@@ -482,7 +482,8 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Todo user-action metrics adds one account-level operation without a Bot: 205 -> 206.
 # The bounded classification batch names its Bots per body item, like the
 # Space-scoped aggregates that accept a Bot in the body: none 206 -> 207.
-_BOT_ID_PLACEMENT = {"path": 268, "query": 2, "none": 207}
+# Resource file-name search adds one Bot-addressed operation: path 268 -> 269.
+_BOT_ID_PLACEMENT = {"path": 269, "query": 2, "none": 207}
 
 
 def _schema() -> dict:
