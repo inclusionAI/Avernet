@@ -5,14 +5,14 @@ import type { WorkflowLaunchService } from '../../services/workflow-launch.js';
 
 /** Engine signature authenticates transport, not the Bot or serving process. */
 export type ResolveWorkflowLaunchHost = (request: Request) => Promise<WorkflowLaunchHost | null>;
-type Operation = 'prepare' | 'admit' | 'bind';
+type Operation = 'resolve' | 'prepare' | 'admit' | 'bind';
 const fields = {
-  prepare: [], admit: ['candidateHash', 'packDigest', 'workflowDigest'], bind: ['admissionId', 'flowId'],
+  resolve: [], prepare: [], admit: ['candidateHash', 'packDigest', 'workflowDigest'], bind: ['admissionId', 'flowId'],
 };
 const identifier = /^[a-zA-Z0-9_.:-]{1,128}$/;
 const hash = /^[a-f0-9]{64}$/;
 const digest = /^sha256:[a-f0-9]{64}$/;
-function validate(body: unknown, operation: Operation): LaunchInput & Record<string, string> {
+export function validateLaunchInput(body: unknown, operation: Operation): LaunchInput & Record<string, string> {
   const keys = ['workflowId', 'launchKey', 'requestHash', ...fields[operation]];
   const invalid = () => new WorkflowLaunchError(400, 'INVALID_LAUNCH_INPUT');
   if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length !== keys.length) throw invalid();
@@ -21,7 +21,7 @@ function validate(body: unknown, operation: Operation): LaunchInput & Record<str
     const value = values[key];
     const format = key === 'workflowId' || key === 'launchKey' || key === 'flowId' ? identifier
       : key.endsWith('Digest') ? digest : hash;
-    if (!Object.hasOwn(values, key) || typeof value !== 'string' || !format.test(value)) throw invalid();
+    if (!Object.hasOwn(values, key) || typeof value !== 'string' || value !== value.trim() || !format.test(value)) throw invalid();
   }
   return { ...values } as LaunchInput & Record<string, string>;
 }
@@ -31,15 +31,16 @@ export function createInternalWorkflowLaunchRouter(
   resolveHost?: ResolveWorkflowLaunchHost,
 ): Router {
   const router = Router();
-  for (const operation of ['prepare', 'admit', 'bind'] as const) {
+  for (const operation of ['resolve', 'prepare', 'admit', 'bind'] as const) {
     router.post(`/${operation}`, asyncHandler(async (req, res) => {
       res.set('Cache-Control', 'private, no-store');
       try {
         if (!resolveHost) throw new WorkflowLaunchError(503, 'LAUNCH_HOST_UNAVAILABLE');
-        const input = validate(req.body, operation);
+        const input = validateLaunchInput(req.body, operation);
         const host = await resolveHost(req);
         if (!host) throw new WorkflowLaunchError(403, 'LAUNCH_NOT_AUTHORIZED');
         switch (operation) {
+          case 'resolve': res.json(await service.resolve(host, input)); break;
           case 'prepare': res.json(await service.prepare(host, input)); break;
           case 'admit': res.json(await service.admit(host, { ...input, candidateHash: input.candidateHash,
             packDigest: input.packDigest, workflowDigest: input.workflowDigest })); break;

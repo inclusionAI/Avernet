@@ -40,6 +40,7 @@ function toBotPermissionDto(row: BotWorkflowPermissionVersionRow) {
     versionMode: row.version_mode,
     primaryReleaseId: row.primary_release_id,
     bindingRevision: row.binding_revision,
+    ...(row.pending_release_id !== undefined ? { pendingReleaseId: row.pending_release_id } : {}),
   };
 }
 

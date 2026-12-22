@@ -21,7 +21,7 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
   const [draftCanEdit, setDraftCanEdit] = useState(permission.canEdit)
   const [draftBindingEnabled, setDraftBindingEnabled] = useState(permission.bindingEnabled ?? 0)
   const [draftVersionMode, setDraftVersionMode] = useState<WorkflowPermissionVersionMode>(permission.versionMode ?? 'follow')
-  const [draftPrimaryReleaseId, setDraftPrimaryReleaseId] = useState(retainedLock ?? '')
+  const [draftPrimaryReleaseId, setDraftPrimaryReleaseId] = useState(permission.pendingReleaseId ?? retainedLock ?? '')
   const [savingPermission, setSavingPermission] = useState(false)
   const [savingVersion, setSavingVersion] = useState(false)
   const [permissionSaveError, setPermissionSaveError] = useState<string | null>(null)
@@ -32,7 +32,7 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
   const loadingReleases = releaseOptions.status === 'loading'
   const releaseError = releaseOptions.status === 'error' ? releaseOptions.message : null
   const releases = releaseOptions.status === 'loaded' ? releaseOptions.response.versions.filter(release => !permission.lockUnavailable || release.releaseId !== permission.primaryReleaseId) : []
-  const validLock = !!draftPrimaryReleaseId && (draftPrimaryReleaseId === retainedLock || releases.some(r => r.releaseId === draftPrimaryReleaseId))
+  const validLock = !!draftPrimaryReleaseId && (draftPrimaryReleaseId === retainedLock || draftPrimaryReleaseId === permission.pendingReleaseId || releases.some(r => r.releaseId === draftPrimaryReleaseId))
   const cannotSaveVersion = savingVersion || versionConflict || (draftVersionMode === 'lock' && !validLock)
   const closeEditModal = () => onClose(versionConflict)
 
@@ -65,8 +65,8 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
         versionMode: draftVersionMode, primaryReleaseId: draftVersionMode === 'lock' ? draftPrimaryReleaseId : null,
       })
       onSave({ bindingEnabled: saved.bindingEnabled, versionMode: saved.versionMode, primaryReleaseId: saved.primaryReleaseId,
-        bindingRevision: saved.bindingRevision, lockUnavailable: saved.lockUnavailable })
-      setSaveStatus('版本配置已保存。权限的输入仍保留。')
+        bindingRevision: saved.bindingRevision, lockUnavailable: saved.lockUnavailable, pendingReleaseId: saved.pendingReleaseId })
+      setSaveStatus(saved.pendingReleaseId ? '已保存待发布版本；线上固定版本不变，随下一次 BOT 发布切换。' : '版本配置已保存。权限的输入仍保留。')
     } catch (err) {
       if (isBindingConflict(err)) {
         setVersionConflict(true)
@@ -156,7 +156,7 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
                 启用
               </label>
             </div>
-            <p className='mt-2 text-xs text-gray-500'>这里只保存配置，不修改访问权限。Bot 运行时尚未接入。</p>
+            <p className='mt-2 text-xs text-gray-500'>这里只保存版本配置，不修改访问权限。服务 BOT 已有固定版本时，改版随 BOT 发布生效。</p>
             <div className='mt-3 grid gap-3 sm:grid-cols-2'>
               <div>
                 <label htmlFor='permission-version-mode' className='block text-xs font-medium text-gray-600'>策略</label>
@@ -188,6 +188,10 @@ export default function BindingEditor({ workflowId, permission, releaseOptions, 
                   </option>
                   {retainedLock && !releases.some(release => release.releaseId === retainedLock) && (
                     <option value={retainedLock}>发布 {retainedLock}（原锁定）</option>
+                  )}
+                  {permission.pendingReleaseId && permission.pendingReleaseId !== retainedLock
+                    && !releases.some(release => release.releaseId === permission.pendingReleaseId) && (
+                    <option value={permission.pendingReleaseId}>发布 {permission.pendingReleaseId}（待发布）</option>
                   )}
                   {releases.map(release => (
                     <option key={release.releaseId} value={release.releaseId}>

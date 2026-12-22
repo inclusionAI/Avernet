@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { unchangedWorkflowLaunch } from '../contracts/workflow-launch.js';
 import { syncReadyForFlow } from './approval-ready-write.js';
 import {
   AUDITED_RETRY_ABORT_TYPE, AUDITED_RETRY_FINISH_TYPE, isAuditedRetryAbortInput, isAuditedRetryFinishInput, isExecutedRetryOutcome,
@@ -216,7 +217,7 @@ function validateCoverage(prior: JsonObject, final: JsonObject, target: string):
   const roster = new Set(Object.keys(before));
   // Frozen workflow nodes must not disappear, even if an incomplete node map was admitted.
   const snapshot = prior.workflowSnapshot;
-  if (!isDeepStrictEqual(snapshot, final.workflowSnapshot) || !isDeepStrictEqual(prior.workflowPin, final.workflowPin)) {
+  if (!unchangedWorkflowLaunch(prior, final) || !isDeepStrictEqual(snapshot, final.workflowSnapshot) || !isDeepStrictEqual(prior.workflowPin, final.workflowPin)) {
     throw checkpointConflict();
   }
   if (snapshot !== undefined) {

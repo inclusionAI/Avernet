@@ -46,6 +46,10 @@ from agentclaw.community.core.service_bot.services.publish_flow.errors import (
 from agentclaw.community.core.service_bot.services.publish_flow.ext_state import (
     PublishExtState,
 )
+from agentclaw.community.core.service_bot.services.publish_flow.workflow_binding_snapshot import (
+    WORKFLOW_BINDING_TARGETS,
+    snapshot_workflow_binding_targets,
+)
 from agentclaw.community.core.service_bot.services.publish_flow.provider_behavior import (
     ProviderBehaviorRouter,
 )
@@ -90,6 +94,7 @@ class BuildArtifactOnlyResult:
     center_skill_uuids: tuple[str, ...]
     artifact_ext: dict            # 完整的 artifact.ext，供 build() 合并
     employee_snapshot: object | None  # produce_artifact 前的数字员工快照
+    workflow_binding_targets: dict[str, dict[str, str]] | None = None
 
 
 class BuildStageRunner:
@@ -147,6 +152,7 @@ class BuildStageRunner:
         if not bot:
             raise PublishFlowServiceError(f"Bot not found: {bot_id}")
 
+        workflow_targets = snapshot_workflow_binding_targets(bot.get("ext"))
         await self._require_cli_delivery_idle(publish_record.source_bot_pk)
 
         # Build declares only Skill convergence. Per-domain file-backed engines
@@ -266,6 +272,7 @@ class BuildStageRunner:
             center_skill_uuids=center_skill_uuids,
             artifact_ext=artifact_ext,
             employee_snapshot=employee_snapshot,
+            workflow_binding_targets=workflow_targets,
         )
 
     async def _require_cli_delivery_idle(self, bot_pk: int) -> None:
@@ -318,7 +325,11 @@ class BuildStageRunner:
             ext.pop("failure", None)
             ext.pop("source_status", None)
             ext.pop("managed_cli", None)
-            ext.update(result.artifact_ext)
+            # The producer cannot supply or replace control-plane binding targets.
+            # Freeze the draft observed at the start of this successful build.
+            ext.update({key: value for key, value in result.artifact_ext.items() if key != WORKFLOW_BINDING_TARGETS})
+            if result.workflow_binding_targets is not None:
+                ext.setdefault(WORKFLOW_BINDING_TARGETS, result.workflow_binding_targets)
             center_skill_uuids = tuple(
                 sorted(
                     {

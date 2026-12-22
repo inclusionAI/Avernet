@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
+import { unchangedWorkflowLaunch } from '../contracts/workflow-launch.js';
 import { approvalReadyFlowSql } from './approval-ready-sql.js';
 import { syncReadyForFlow } from './approval-ready-write.js';
 import { hasResultSaveFailure } from './result-save-failure-marker.js';
@@ -59,6 +60,7 @@ function prepareCheckpoint(row: SavedRetryRun, next: State, stateJson: string, p
     }
     if (canonical && embedded && !isDeepStrictEqual(canonical, embedded)) throw new Error('Saved checkpoint disagreement');
     const current = canonical ?? embedded ?? {};
+    if (!unchangedWorkflowLaunch(current, next)) throw new Error('Workflow launch identity is immutable');
     if ([next, current].some(state => ['_fanoutIdentity', '_fanoutRevision'].some(key => Object.hasOwn(state, key)))) {
       throw new Error('Managed child checkpoints require revision CAS');
     }

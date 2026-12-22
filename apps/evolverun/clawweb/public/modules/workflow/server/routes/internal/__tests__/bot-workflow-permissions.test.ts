@@ -15,9 +15,8 @@ import { createExecutableWorkflowService } from "../../../services/executable-wo
 import { createInternalBotWorkflowPermissionsRouter } from "../bot-workflow-permissions.js";
 import { createInternalRunsRouter } from "../runs.js";
 
-vi.mock("@avernet/workflow/server/routes/internal-logger", () => ({ apiLog: vi.fn() }));
-vi.mock("../../internal-logger.js", () => ({
-  apiLog: vi.fn(), apiLogBody: vi.fn(), RUN_COMPLETION_LOG_PATH: "/runs/:flowId/completion",
+vi.mock("@avernet/workflow/server/routes/internal-logger", async importOriginal => ({
+  ...await importOriginal<typeof import("../../internal-logger.js")>(), apiLog: vi.fn(), apiLogBody: vi.fn(),
 }));
 
 const scope = { botId: "Bot", botOwnerId: "Owner", workflowId: "Flow" };
@@ -36,6 +35,8 @@ beforeEach(async () => {
   const app = express();
   app.use(express.json());
   app.use("/bot-workflow-permissions", createInternalBotWorkflowPermissionsRouter(repo));
+  app.use("/registration", createInternalBotWorkflowPermissionsRouter(repo, 'registration'));
+  app.use("/admission", createInternalBotWorkflowPermissionsRouter(repo, 'admission'));
   app.use("/unconfigured", createInternalBotWorkflowPermissionsRouter(null));
   app.use("/runs", createInternalRunsRouter(new FlowRunRepository(db)));
   server = app.listen(0, "127.0.0.1");
@@ -72,6 +73,22 @@ async function permissions(pre171 = false) {
 }
 
 describe("legacy bot workflow execute checks", () => {
+  it('advertises only composed readiness on managed opt-in responses, including denial', async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled, version_mode, binding_revision, primary_release_id)
+      VALUES ('Bot','Owner','Flow','pre',1,1,'lock',1,101)`);
+    const optIn = { includeLaunchPolicy: true };
+    expect(await check(optIn)).toEqual({ ...allow, launchPolicy: 'managed' });
+    expect(await check(optIn, '/admission/check')).toEqual({ ...allow, launchPolicy: 'managed', launchProtocol: 'admission' });
+    expect(await check(optIn, '/registration/check')).toEqual({ ...allow, launchPolicy: 'managed', launchProtocol: 'registration' });
+    expect(await check({ launchProtocol: 'registration', ...optIn })).toEqual({ ...allow, launchPolicy: 'managed' });
+    expect(await check({}, '/registration/check')).toEqual(allow);
+    await db.exec('UPDATE bot_workflow_permissions SET binding_enabled=0');
+    expect(await check(optIn, '/registration/check')).toEqual({ ...deny, launchPolicy: 'managed', launchProtocol: 'registration' });
+    await db.exec('UPDATE bot_workflow_permissions SET binding_enabled=NULL, version_mode=NULL, binding_revision=NULL, primary_release_id=NULL');
+    expect(await check(optIn, '/registration/check')).toEqual({ ...allow, launchPolicy: 'legacy' });
+  });
+
   it('refuses a stale service follow after publication without affecting personal Bots or unconfigured grants', async () => {
     await permissions();
     await db.exec(`CREATE TABLE workflow_deploy_history (id INTEGER PRIMARY KEY, workflow_id TEXT, action TEXT, is_active INTEGER);

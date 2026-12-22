@@ -4,7 +4,7 @@ import Database from "better-sqlite3";
 import { SqliteDatabase } from "../../db.js";
 import type { BotDirectory, DirectoryBot, ExactBotMembershipDirectory } from "../../services/bot-directory.js";
 import type { RunViewScope } from "../../services/run-view-permissions.js";
-import { BotPermissionAlreadyExists, BotWorkflowPermissionRepository } from "../bot-workflow-permission-repository.js";
+import { BotPermissionAlreadyExists, BotWorkflowPermissionRepository, InvalidWorkflowVersionConfiguration } from "../bot-workflow-permission-repository.js";
 
 describe("BotWorkflowPermissionRepository", () => {
   const databases: Database.Database[] = [];
@@ -81,6 +81,40 @@ describe("BotWorkflowPermissionRepository", () => {
   });
 
   describe("version configuration", () => {
+    it("stages a service Bot's next fixed release without changing the live binding", async () => {
+      const { db } = createRepo();
+      await db.exec("INSERT INTO bot_workflow_permissions VALUES (1,'bot','owner','wf','pre',1,1,0,0,0,1,'lock',903,5)");
+      const selection = { permissionId: '1', workflowId: 'wf', expectedRevision: '5', primaryReleaseId: '903', targetReleaseId: '904' };
+      const stage = vi.fn(async () => true);
+      const read = vi.fn(async () => selection);
+      const role = { botType: 'service' as const, canManage: true };
+      const repo = new BotWorkflowPermissionRepository(db, undefined, undefined, { environment: 'pre',
+        resolveTarget: async () => role, serviceBots: async () => [], stageFixedRelease: stage, readFixedReleaseTarget: read });
+      const access = await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' });
+      const changed = await repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '904', expected_revision: '5' }, async () => true, access!);
+      expect(stage).toHaveBeenCalledWith(expect.anything(), access, selection);
+      expect(changed).toMatchObject({ primary_release_id: '903', binding_revision: '5', pending_release_id: '904' });
+      expect(await repo.listVersionConfigurations('wf')).toMatchObject([{ primary_release_id: '903', binding_revision: '5' }]);
+      expect((await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' }))?.grant.pending_release_id).toBe('904');
+      const cancelled = await repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '903', expected_revision: '5' }, async () => true, access!);
+      expect(stage).toHaveBeenLastCalledWith(expect.anything(), access, { ...selection, targetReleaseId: '903' });
+      expect(cancelled).toMatchObject({ primary_release_id: '903', binding_revision: '5', pending_release_id: null });
+    });
+
+    it("does not switch the live service Bot when the publication draft port is unavailable", async () => {
+      const { db } = createRepo();
+      await db.exec("INSERT INTO bot_workflow_permissions VALUES (1,'bot','owner','wf','pre',1,1,0,0,0,1,'lock',903,5)");
+      const role = { botType: 'service' as const, canManage: true };
+      const repo = new BotWorkflowPermissionRepository(db, undefined, undefined, { environment: 'pre',
+        resolveTarget: async () => role, serviceBots: async () => [] });
+      const access = await repo.bindingAccess('wf', 'owner', { botId: 'bot', ownerId: 'owner' });
+      await expect(repo.updateVersionConfiguration(1, 'wf', { binding_enabled: 1,
+        version_mode: 'lock', primary_release_id: '904', expected_revision: '5' }, async () => true, access!))
+        .rejects.toBeInstanceOf(InvalidWorkflowVersionConfiguration);
+      expect(await repo.listVersionConfigurations('wf')).toMatchObject([{ primary_release_id: '903', binding_revision: '5' }]);
+    });
     it("increments binding revision without changing ACL, and ACL saves preserve version fields", async () => {
       const { repo } = createRepo();
       await repo.upsert({ bot_id: "bot-a", bot_owner_id: "owner-a", workflow_id: "wf", can_view: 1, can_execute: 0, can_edit: 0 });

@@ -272,8 +272,11 @@ The hint is read-only: it does not authorize a launch, select a release, or
 replace the trusted launch service's checks. Managed callers must use the
 [launch contract](internal-version-contract.md#bot-workflow-launch-v1-opt-in),
 including its independent receipt authorization for retry/recovery of an
-already admitted invocation after disablement. An ACL denial does not permit a
-new admission or a fallback to the legacy execution path.
+already admitted invocation after disablement. The optional `launchProtocol`
+on managed responses is trusted server wire readiness (`admission` or
+`registration`), including denied decisions; no client flag selects it. Omission
+retains historical admission. An ACL denial does not permit a new admission or
+a fallback to the legacy execution path.
 
 ## Per-Bot workflow version configuration (phase 1)
 
@@ -349,8 +352,15 @@ to the first deployment ID and advances their revisions. Subsequent releases
 never replace an existing lock. An explicit service follow skipped during
 activation (for example, another environment or a revoked grant) is not a
 license to execute a later default: a Bot manager must first lock a release.
-This does not publish a Bot, advance its
-runtime stage, or turn on the optional launch protocol.
+For an existing fixed service Bot, a fixed-to-fixed edit stages a target in
+`ac_bots.ext.workflowBindingTargets`. Backend snapshots validated targets into
+`ac_bot_publish.ext` at successful build commit; editing or building does not
+mutate the live primary release or binding revision. Only confirmed online
+cutover changes the live binding. Existing approval and version-management UI
+show live versus pending selections on scoped reads. This does not by itself
+publish a Bot, advance its runtime stage, or turn on the optional launch protocol.
+OCB must advertise historical admission until authoritative BaaS process
+provisioning and retirement are attached.
 
 **Default rule:** An executable workflow without a version policy follows the
 latest effective workflow YAML, exactly like `follow`. Read the active release
@@ -388,6 +398,13 @@ This is separate from phase 1. The same Bot may serve requests through two Bot
 publication versions during a BaaS online rollout. The release selected for a
 **new** workflow run depends on the process that actually serves it, not on when
 the request arrived. Existing runs keep their admitted release and snapshot.
+
+For opted-in hosts with an authoritative BaaS serving/revocation fence, the
+[zero-table bound Run contract](internal-version-contract.md#bot-bound-run-launch-zero-rolloutadmission-tables-opt-in)
+uses current grants and immutable publication history at resolve and Run
+registration. It needs the v171/v173 grant columns, not the v174/v175 tables.
+The historical journal protocol below and its schema remain available for
+legacy callers; public ClawWeb does not itself implement BaaS authority.
 
 - SQLite migration v173 adds nullable `bot_workflow_permissions.previous_release_id`.
   For MySQL/ZDAS, [v173](../../../../scripts/sql/workflow-bindings-v173.mysql.sql)
