@@ -415,10 +415,12 @@ async fn private_result_resolution_requires_the_exact_bot_and_join_boundary_and_
             resolution: DeliveryResolution::ConfirmedStopped, reason: "verified downstream stop".into(),
         };
         for (staff, joins) in [
-            ("4", json!({"human_4": seq})), // Membership without management.
-            ("3", json!({"bot-observer": seq})), // Controls only the other Bot.
-            ("1", json!({"human_1": seq + 1, "bot-driver": seq})), // Member joined late.
-            ("2", json!({"bot-driver": seq + 1, "bot-observer": seq})), // Cannot borrow another Bot's join.
+            ("4", json!({"human_4": seq - 1})), // Membership without management.
+            ("3", json!({"bot-observer": seq - 1})), // Controls only the other Bot.
+            ("1", json!({"human_1": seq, "bot-driver": seq - 1})), // Joined immediately after the notice.
+            ("2", json!({"bot-driver": seq, "bot-observer": seq - 1})), // Cannot borrow another Bot's join.
+            ("1", json!({"human_1": seq + 1, "bot-driver": seq - 1})),
+            ("2", json!({"bot-driver": seq + 1, "bot-observer": seq - 1})),
         ] {
             session.participant_join_seq = Some(joins);
             flow = flow.with_session_management(Arc::new(StaticSessionManagement::new(session.clone())));
@@ -426,7 +428,7 @@ async fn private_result_resolution_requires_the_exact_bot_and_join_boundary_and_
             assert!(matches!(flow.resolve_message_delivery(stop(staff)).await, Err(ServiceError::Forbidden(_))));
         }
         assert_eq!(service.active_count("bot-driver").await.unwrap(), 1);
-        session.participant_join_seq = Some(json!({"human_1": seq, "bot-driver": seq}));
+        session.participant_join_seq = Some(json!({"human_1": seq - 1, "bot-driver": seq - 1}));
         flow = flow.with_session_management(Arc::new(StaticSessionManagement::new(session)));
         for staff in ["1", "2"] {
             let views = flow.query_message_deliveries(query(staff)).await.unwrap();

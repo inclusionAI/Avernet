@@ -163,7 +163,8 @@ async fn authorize_result_control(
         SessionAccess::ThroughControlledBots(bots) if bots.iter().any(|bot| bot == owner) => owner,
         _ => return Err(denied()),
     };
-    if joined_sequence(session, viewer).is_some_and(|joined| message.session_seq < joined) {
+    // The join anchor records the last message already stored when this actor joined.
+    if joined_sequence(session, viewer).is_some_and(|joined| message.session_seq <= joined) {
         return Err(denied());
     }
     Ok(())

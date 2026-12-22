@@ -199,6 +199,78 @@ async fn revoked_membership_is_checked_at_admission_and_again_at_dispatch() {
 }
 
 #[tokio::test]
+async fn private_result_resolution_rejects_a_real_join_after_the_latest_notice() {
+    use bcs_service_api::core::message_delivery::DeliveryLifecycleEvent as Event;
+    use bcs_service_api::port::repo::{NewSessionParams, SessionRepoPort};
+    use bcs_service_api::{
+        DeliveryResolution, DeliveryTransitionCommand, ResolveMessageDeliveryCommand, SessionManagementService,
+    };
+
+    let db = Arc::new(bcs_db_local::LocalSqliteDbPlugin::new().unwrap());
+    crate::migrations::run_sqlite_migrations(db.as_ref()).await.unwrap();
+    let events = bcs_event_store::EventRecorder::new(
+        Arc::new(bcs_event_store::DbEventStore::sqlite(db.clone())), true, "dev", 7, 65536,
+    );
+    let sessions = Arc::new(bcs_session_store::MySqlSessionStore::sqlite(db.clone(), "dev".into()));
+    let repo = Arc::new(bcs_message_store::MySqlMessageStore::sqlite(db, "dev".into()));
+    let support = flow_support::FlowTestSupport::new_group_with_driver_and_observer().await;
+    let group = support.group.get("group-1").await.unwrap();
+    let session = sessions.create(&group.id, NewSessionParams {
+        participants: group.participants.iter().filter(|p| p.is_bot()).cloned().collect(),
+        ..Default::default()
+    }).await.unwrap();
+    let management = Arc::new(bcs_session::SessionManagementServiceImpl::new(
+        sessions, Arc::new(bcs_group_store::MemoryGroupRepo::new()),
+    ).with_event_record_factory(Arc::new(events)));
+    let service = Arc::new(bcs_message_flow::managed_delivery::ManagedMessageDelivery::new(repo.clone()));
+    let hook = bcs_test_support::lazy_authority_chain().hook;
+    hook.seed_owner("bot-observer", "2");
+    hook.seed_manager("bot-observer", "1");
+    let flow = bcs_message_flow::BcsMessageFlow::new(support.group, support.routing, support.registry,
+        support.bot_delivery, support.frontend_delivery)
+        .with_message_repo(repo).with_managed_deliveries(service.clone())
+        .with_session_management(management.clone()).with_bot_authority_hook(Some(hook));
+    let notice = RunResultCommand { session_id: session.id.clone(), ..command() };
+    assert!(matches!(flow.publish_run_result(notice, Path::Managed, false).await.unwrap(),
+        Outcome::Queued { .. }));
+    let mut row = service.snapshot(None).await.unwrap().pop().unwrap();
+    for event in [Event::StartSend, Event::TransportUnknown] {
+        row = service.transition(DeliveryTransitionCommand {
+            delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version, event,
+            now_ms: chrono::Utc::now().timestamp_millis(), request_id: None, actor_id: None, reply: None,
+            transport_context_json: None, deadline_at_ms: None,
+        }).await.unwrap();
+    }
+
+    assert_eq!(row.state.status, Status::Unknown);
+    // Neither joining nor rejoining inserts another message into the Session.
+    for (staff, actor) in [("1", "human_1"), ("2", "bot-observer")] {
+        if actor == "bot-observer" {
+            management.remove_participant(&session.id, actor).await.unwrap();
+        }
+        let member = group.participants.iter().find(|p| p.bot_uuid == actor).unwrap().clone();
+        management.add_participant(&session.id, member).await.unwrap();
+        let saved = management.get(&session.id).await.unwrap().unwrap();
+        assert_eq!(saved.participant_join_seq.unwrap()[actor], row.source_session_seq);
+        let caller = CallerContext::Human(HumanActor {
+            actor_id: format!("human_{staff}"), staff_no: staff.into(),
+        });
+        let query = DeliveryStatusQuery {
+            caller: caller.clone(), session_id: session.id.clone(), message_ids: vec![row.source_message_id.clone()],
+            client_msg_id: None,
+        };
+        let stop = ResolveMessageDeliveryCommand {
+            caller, session_id: session.id.clone(), message_id: row.source_message_id.clone(),
+            delivery_id: row.delivery_id.clone(), expected_state_version: row.state.state_version,
+            resolution: DeliveryResolution::ConfirmedStopped, reason: "verified downstream stop".into(),
+        };
+        assert!(matches!(flow.resolve_message_delivery(stop).await, Err(ServiceError::Forbidden(_))));
+        assert!(matches!(flow.query_message_deliveries(query).await, Err(ServiceError::Forbidden(_))));
+    }
+    assert_eq!(service.active_count("bot-observer").await.unwrap(), 1);
+}
+
+#[tokio::test]
 async fn stale_display_group_cannot_reauthorize_a_removed_creator() {
     let fixture = flow_support::FlowTestSupport::new_group_with_driver_and_observer().await;
     let group = fixture.group.get("group-1").await.unwrap();

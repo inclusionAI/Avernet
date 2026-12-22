@@ -139,9 +139,11 @@ resolution retain the strict join boundary. No View Actor override is added.
 For a private run_result, a Human currently managing the target Bot can
 inspect the unique Unknown or CancelUnknown Send by exact message ID and
 record a confirmed stop. Both operations enforce the strict join boundary
-on the Human or the exact controlled Bot used to access the Session. They
-omit the preview and clear the downstream Run ID. The original result stays
-private and the audited version check allows only one terminal transition.
+on the Human or the exact controlled Bot used to access the Session. A recorded
+join sequence is the last message already written when that actor joined.
+Only later notices qualify. Both operations omit the preview and clear the
+downstream Run ID. The original result stays private and the audited version
+check allows only one terminal transition.
 Queue status reads and targeted frontend events also enforce Human participant scope/audience; queueing does not bypass visibility.
 
 Storage-only retries preserve scheduler work/results across transient DB failures,

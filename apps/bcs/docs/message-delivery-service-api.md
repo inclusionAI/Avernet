@@ -443,6 +443,7 @@ active Provider 的精确 delivery 取消返回 `exact_abort_not_supported`，�
    生产者键为 `run-result:{run_id}`，超过 64 字节时使用该键的 SHA-256 小写十六进制摘要。
    只有当前能管理目标 Bot 的 Human 可查询该通知唯一的 `unknown` 或 `cancel_unknown` Send。
    本人是会话成员时按本人加入序号校验，否则须通过该目标 Bot 访问并按其加入序号校验。
+   加入序号记录入会时已写入的最后一条消息。有记录时，通知序号必须严格大于加入序号。
    两种方式均不使用入会前历史窗口。查询及处置响应省略 `content_preview`，`run_id` 为 null。
 2. 核实下游执行已经停止后，将查询得到的 `delivery_id`、`state_version` 分别用于处置路径及
    `expected_state_version`，填写非空理由，操作仅允许 `confirmed_stopped`。无法确认时保留占用。
