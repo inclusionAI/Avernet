@@ -306,9 +306,11 @@ provides:
   - TaskArtifactRepositoryProtocol
   - TodoRepositoryProtocol
   - TodoAutoImportRepositoryProtocol
+  - TodoBotTeamReviewNotificationRepositoryProtocol
   - TodoTemplateRepositoryProtocol
   - TodoArtifactRepositoryProtocol
   - TodoProductInteractionRepositoryProtocol
+  - TodoUserActionEventRepositoryProtocol
   - TodoProgressProjectionRepositoryProtocol
   - TodoArtifactRepository
   # publishing
@@ -415,8 +417,10 @@ provides:
   - TaskArtifactRepository
   - TodoRepository
   - TodoAutoImportRepository
+  - TodoBotTeamReviewNotificationRepository
   - TodoTemplateRepository
   - TodoProductInteractionRepository
+  - TodoUserActionEventRepository
   - TodoProgressProjectionRepository
 consumes:
   - DatabasePlugin                # the per-profile session seam, injected into every implementation

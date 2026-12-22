@@ -160,6 +160,7 @@ export function mapBotTeamNodeDto(dto: BotTeamNodeDto): BotTeamNode {
     completionGate,
     gateFailureAction,
     stageInstruction: stringValue(dto.stage_instruction),
+    reviewNotifyBotId: Boolean(dto.approval_required) ? stringValue(dto.review_notify_bot_id) : '',
   };
 }
 

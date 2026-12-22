@@ -341,6 +341,7 @@ describe('todoController', () => {
           completionGate: '代码已提交并通过验证',
           gateFailureAction: 'automated_replan',
           stageInstruction: '执行前先阅读需求文档。',
+          reviewNotifyBotId: 'bot-notify',
         },
       ],
     });
@@ -361,6 +362,7 @@ describe('todoController', () => {
             completion_gate: '代码已提交并通过验证',
             gate_failure_action: 'automated_replan',
             stage_instruction: '执行前先阅读需求文档。',
+            review_notify_bot_id: 'bot-notify',
           },
         ],
       },

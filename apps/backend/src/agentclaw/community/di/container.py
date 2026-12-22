@@ -172,6 +172,7 @@ from agentclaw.community.di.todo_config import (
     TodoStateSyncConfig,
     TodoProductInteractionRetryConfig,
     TodoGateFailureSchedulerConfig,
+    TodoBotTeamReviewNotifySchedulerConfig,
     TodoProductCancellationSchedulerConfig,
 )
 from agentclaw.community.di.space_knowledge_capture_config import (
@@ -379,6 +380,7 @@ def build_injector(
     _app_injector.get(TodoProductInteractionRetryConfig)
     _app_injector.get(TodoGateFailureSchedulerConfig)
     _app_injector.get(TodoProductCancellationSchedulerConfig)
+    _app_injector.get(TodoBotTeamReviewNotifySchedulerConfig)
     _app_injector.get(SpaceKnowledgeCaptureConfig)
     # Validate before lifecycle discovery can swallow a raising provider.
     _app_injector.get(BotKnowledgeLifecycleConfig)
