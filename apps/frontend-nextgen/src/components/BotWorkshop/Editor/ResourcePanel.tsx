@@ -189,7 +189,7 @@ export function ResourcePanel({
         </div>
       </div>
       <div className="border-b border-divider bg-card px-8 py-3 lg:px-10">
-        <div className="relative max-w-md" title={desktop ? '桌面 Bot 暂不支持搜索文件' : undefined}>
+        <div className="relative max-w-md">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             aria-label="按文件名搜索文件"
@@ -200,14 +200,15 @@ export function ResourcePanel({
             className="pl-9 pr-9"
           />
           {searchKeyword ? (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="icon"
               aria-label="清空文件搜索"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:bg-muted"
+              className="absolute right-1 top-1/2 size-7 -translate-y-1/2 text-muted-foreground"
               onClick={() => setSearchKeyword('')}
             >
               <X aria-hidden className="size-4" />
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
