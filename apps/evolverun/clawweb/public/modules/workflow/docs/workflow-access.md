@@ -236,6 +236,45 @@ decision from this handler returns a denial with `hasRecords: true` and
 fall back on a transport outage before a reply reaches them. View and edit
 checks are separate; a disabled binding does not revoke those permissions.
 
+ClawMind can opt in to read the launch-routing policy in the same ACL snapshot
+by adding the literal Boolean `includeLaunchPolicy: true` to an execute check.
+A successful decision also contains `launchPolicy: "legacy" | "managed"`:
+
+- `legacy`: no exact grant for the Bot, owner, workflow and server environment,
+  a pre-v171 grant, or a grant with all four binding columns NULL.
+- `managed`: a valid configured follow/lock grant (enabled or disabled), or
+  an explicitly inactive grant created by binding management. An inactive or
+  disabled grant still vetoes new execution (`allowed: false`). Other ACL grants
+  and environment rows cannot change this classification.
+
+Duplicate exact rows, incomplete or contradictory binding configurations,
+partial schemas on an exact grant, and storage failures return the existing
+`{allowed: false, hasRecords: true, code: "EXECUTE_PERMISSION_UNAVAILABLE"}`
+without a launch policy. No binding details or release IDs are returned.
+Requests without the opt-in and view/edit checks retain their existing shapes
+and behavior. Deploy this reader before relying on the field; absence of the
+field from an older server is not an affirmative `legacy` decision.
+
+**Upgrade precondition:** An older opted-in launch host (`admitFollow: true`)
+may already have admitted invocations for an all-NULL grant. Before enabling
+DB-based routing or removing that host's old routing scope, stop new admissions
+in the affected scopes, identify every such exact grant and migrate it through
+authorized binding management to explicit follow (enabled, positive binding
+revision, no primary release). Preserve the existing admission journal,
+authenticated scope and original launch keys; check receipt replay before cutover
+and never create a duplicate admission or legacy Run for the same invocation.
+If migration or receipt routing cannot be verified, retain the old routing scope
+and defer cutover. The DB policy classifies any remaining all-NULL grant as
+`legacy`, regardless of its history; the policy check does not search historical
+admissions or automatically migrate grants.
+
+The hint is read-only: it does not authorize a launch, select a release, or
+replace the trusted launch service's checks. Managed callers must use the
+[launch contract](internal-version-contract.md#bot-workflow-launch-v1-opt-in),
+including its independent receipt authorization for retry/recovery of an
+already admitted invocation after disablement. An ACL denial does not permit a
+new admission or a fallback to the legacy execution path.
+
 ## Per-Bot workflow version configuration (phase 1)
 
 ### Compatibility boundary

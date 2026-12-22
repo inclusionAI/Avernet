@@ -15,11 +15,12 @@ export function createInternalBotWorkflowPermissionsRouter(botPermRepo: BotWorkf
 
   /** POST /check — check if a bot has a specific permission on a workflow */
   router.post("/check", asyncHandler(async (req: Request, res: Response) => {
-    const { botId, botOwnerId, workflowId, permission } = (req.body ?? {}) as {
+    const { botId, botOwnerId, workflowId, permission, includeLaunchPolicy } = (req.body ?? {}) as {
       botId?: string;
       botOwnerId?: string;
       workflowId?: string;
       permission?: string;
+      includeLaunchPolicy?: boolean;
     };
     apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission });
 
@@ -30,12 +31,16 @@ export function createInternalBotWorkflowPermissionsRouter(botPermRepo: BotWorkf
         if (!botPermRepo || !isConcreteId(botId) || !isConcreteId(botOwnerId) || !isConcreteId(workflowId)) {
           throw new Error("Execute permission cannot be established");
         }
-        const { allowed, hasRecords } = await botPermRepo.checkExecutePermission(botId, botOwnerId, workflowId);
-        if (typeof allowed !== "boolean" || typeof hasRecords !== "boolean" || (allowed && !hasRecords)) {
+        const requested = includeLaunchPolicy === true;
+        const { allowed, hasRecords, launchPolicy } = requested
+          ? await botPermRepo.checkExecutePermission(botId, botOwnerId, workflowId, true)
+          : await botPermRepo.checkExecutePermission(botId, botOwnerId, workflowId);
+        if (typeof allowed !== "boolean" || typeof hasRecords !== "boolean" || (allowed && !hasRecords)
+          || (requested && ((launchPolicy !== "legacy" && launchPolicy !== "managed") || (launchPolicy === "managed" && !hasRecords)))) {
           throw new Error("Invalid execute decision");
         }
         apiLog("READ", "/bot-workflow-permissions/check", { botId, botOwnerId, workflowId, permission, status: 200, allowed, hasRecords });
-        res.json({ allowed, hasRecords });
+        res.json({ allowed, hasRecords, ...(requested ? { launchPolicy } : {}) });
       } catch {
         // Keep the dependency failure observable without exposing SQL or
         // letting legacy engines mistake a non-2xx response for no policy.

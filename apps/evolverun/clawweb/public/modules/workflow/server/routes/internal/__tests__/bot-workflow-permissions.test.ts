@@ -83,13 +83,16 @@ describe("legacy bot workflow execute checks", () => {
     });
     const decision = () => managed.checkExecutePermission('Bot', 'Owner', 'Flow');
     expect(await decision()).toEqual(allow);
+    expect(await managed.checkExecutePermission('Bot', 'Owner', 'Flow', true)).toEqual({ ...allow, launchPolicy: 'managed' });
     await db.exec("INSERT INTO workflow_deploy_history VALUES (1, 'Flow', 'deploy', 1)");
     expect(await decision()).toEqual(deny);
+    expect(await managed.checkExecutePermission('Bot', 'Owner', 'Flow', true)).toEqual({ ...deny, launchPolicy: 'managed' });
     expect(canFollowPublished).toHaveBeenCalledWith({ botId: 'Bot', ownerId: 'Owner' });
     canFollowPublished.mockResolvedValueOnce(true);
     expect(await decision()).toEqual(allow);
     await db.exec('UPDATE bot_workflow_permissions SET binding_enabled=NULL,version_mode=NULL,binding_revision=NULL');
     expect(await decision()).toEqual(allow);
+    expect(await managed.checkExecutePermission('Bot', 'Owner', 'Flow', true)).toEqual({ ...allow, launchPolicy: 'legacy' });
   });
 
   it.each([
@@ -238,5 +241,206 @@ describe("legacy bot workflow execute checks", () => {
     expect((await put("completion", { status: "succeeded", completed_at: 120, retry_epoch: 1 })).status).toBe(200);
     expect(await db.query("SELECT * FROM flow_runs")).toEqual([expect.objectContaining({ ...run, status: "succeeded", retry_epoch: 1 })]);
     expect(await check()).toEqual(deny);
+  });
+});
+
+
+describe("opt-in execute launch policy", () => {
+  const requested = { includeLaunchPolicy: true };
+  const legacy = { launchPolicy: "legacy" };
+  const managed = { launchPolicy: "managed" };
+  const insertExact = () => db.exec(`INSERT INTO bot_workflow_permissions
+    (bot_id, bot_owner_id, workflow_id, env, can_execute, can_view, can_edit)
+    VALUES ('Bot', 'Owner', 'Flow', 'pre', 1, 1, 1)`);
+
+  it("distinguishes a confirmed empty policy, pre-v171 schema and untouched v171 grant without writes or a second ACL read", async () => {
+    await permissions(true);
+    expect(await check(requested)).toEqual({ allowed: false, hasRecords: false, ...legacy });
+    await insertExact();
+    const query = vi.spyOn(db, "query");
+    const exec = vi.spyOn(db, "exec");
+    expect(await check(requested)).toEqual({ ...allow, ...legacy });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[0][0]).toBe("PRAGMA table_info(bot_workflow_permissions)");
+    expect(query.mock.calls[1][0]).toMatch(/^SELECT p\.\* FROM /);
+    expect(exec).not.toHaveBeenCalled();
+    // A partially installed schema is not a confirmed legacy policy.
+    await db.exec(workflowBindingMigrations[0].sql[0]);
+    expect(await check(requested)).toEqual(unavailable);
+    expect(await check()).toEqual(allow);
+    for (const sql of workflowBindingMigrations[0].sql.slice(1)) await db.exec(sql);
+    expect(await check(requested)).toEqual({ ...allow, ...legacy });
+    query.mockClear();
+    expect(await check({ includeLaunchPolicy: false })).toEqual(allow);
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toMatch(/^SELECT p\.\* FROM /);
+    expect(await check({ includeLaunchPolicy: "true" })).toEqual(allow);
+    expect(await check({ ...requested, permission: "view" })).toEqual(allow);
+    expect(await check({ ...requested, permission: "edit" })).toEqual(allow);
+  });
+
+  it("classifies only the exact current environment, Bot, owner and workflow independently of additive ACLs", async () => {
+    await permissions();
+    await db.exec(`INSERT INTO bot_workflow_permissions
+      (bot_id, bot_owner_id, workflow_id, env, can_execute, binding_enabled, version_mode, binding_revision) VALUES
+      ('*', '*', 'Flow', 'pre', 1, 0, NULL, NULL),
+      ('Bot', '*', 'Flow', 'pre', 0, 2, NULL, NULL),
+      (NULL, 'Owner', 'Flow', 'pre', 0, 2, NULL, NULL),
+      ('Bot', 'Owner', 'Flow', 'prod', 1, 0, 'follow', 4),
+      ('Bot', 'Owner', 'Flow', 'PRE', 1, 2, NULL, NULL),
+      ('bot', 'Owner', 'Flow', 'pre', 1, 2, NULL, NULL),
+      ('Bot', 'owner', 'Flow', 'pre', 1, 2, NULL, NULL),
+      ('Bot', 'Owner', 'flow', 'pre', 1, 2, NULL, NULL)`);
+    expect(await check({ ...requested, env: 'prod' })).toEqual({ ...allow, ...legacy });
+    await insertExact();
+    expect(await check(requested)).toEqual({ ...allow, ...legacy });
+    vi.stubEnv("SERVER_ENV", "gray");
+    expect(await check({ ...requested, env: 'pre' })).toEqual({ ...deny, ...managed });
+    expect(await check({ ...requested, botId: 'Other' })).toEqual({ ...allow, ...legacy });
+  });
+
+  it.each([
+    [1, "follow", null, 9, true], [1, "lock", "9223372036854775807", "9007199254740993", true],
+    [0, "follow", null, 9, false], [0, "lock", "9007199254740993", 9, false],
+    [0, null, null, null, false],
+  ])("classifies a valid explicit binding (%s, %s, %s, %s) as managed", async (enabled, mode, release, revision, allowed) => {
+    await permissions();
+    await insertExact();
+    await db.exec(`INSERT INTO bot_workflow_permissions (bot_id, bot_owner_id, workflow_id, env, can_execute)
+      VALUES ('*', '*', 'Flow', 'prod', 1)`);
+    await db.exec(`UPDATE bot_workflow_permissions SET binding_enabled=?, version_mode=?, primary_release_id=?, binding_revision=?
+      WHERE bot_id='Bot'`, [enabled, mode, release, revision]);
+    const query = vi.spyOn(db, "query");
+    expect(await check(requested)).toEqual({ allowed, hasRecords: true, ...managed });
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(query.mock.calls[1][0]).toContain("CAST(p.primary_release_id AS CHAR)");
+    expect(query.mock.calls[1][0]).toContain("CAST(p.binding_revision AS CHAR)");
+    expect(query.mock.calls[1][0]).not.toContain("previous_release_id");
+    expect(await check()).toEqual({ allowed, hasRecords: true });
+    await db.exec("UPDATE bot_workflow_permissions SET can_execute = 0");
+    expect(await check(requested)).toEqual({ ...deny, ...managed });
+  });
+
+  it.each([
+    "binding_enabled=2", "binding_enabled=1", "version_mode='follow'", "binding_revision=1", "primary_release_id=5", "can_execute=2",
+    "binding_enabled=1, version_mode='follow', binding_revision=0",
+    "binding_enabled=1, version_mode='follow', binding_revision=1, primary_release_id=5",
+    "binding_enabled=1, version_mode='lock', binding_revision=1",
+    "binding_enabled=1, version_mode='lock', binding_revision=1, primary_release_id=-1",
+    "binding_enabled=1, version_mode='lock', binding_revision=1, primary_release_id='garbage'",
+    "binding_enabled=1, version_mode='lock', binding_revision=1.5, primary_release_id=1",
+    "binding_enabled=0, version_mode='unexpected', binding_revision=1",
+  ])("fails closed on inconsistent configuration: %s", async configuration => {
+    await permissions();
+    await insertExact();
+    await db.exec(`UPDATE bot_workflow_permissions SET ${configuration}`);
+    expect(await check(requested)).toEqual(unavailable);
+  });
+
+  it.each(["primary_release_id", "binding_revision", "previous_release_id"])(
+    "reads %s losslessly at the signed SQL limit and rejects out-of-range or non-integer storage", async column => {
+      await permissions();
+      for (const sql of workflowBindingMigrations[1].sql) await db.exec(sql);
+      await insertExact();
+      await db.exec(`UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='lock',
+        binding_revision=1, primary_release_id=9007199254740993, previous_release_id=5`);
+      await db.exec(`UPDATE bot_workflow_permissions SET ${column}=9223372036854775807`);
+      expect(await check(requested)).toEqual({ ...allow, ...managed });
+      // SQLite stores max+1 as REAL. The raw JS numbers for max and max+1
+      // compare equal, so only the SQL text projection/storage class is safe.
+      const [valid] = await db.query<{ value: number }>(`SELECT ${column} AS value FROM bot_workflow_permissions`);
+      await db.exec(`UPDATE bot_workflow_permissions SET ${column}=9223372036854775808`);
+      const [invalid] = await db.query<{ value: number; kind: string }>(`SELECT ${column} AS value, typeof(${column}) AS kind FROM bot_workflow_permissions`);
+      expect(invalid).toEqual({ value: valid.value, kind: "real" });
+      expect(await check(requested)).toEqual(unavailable);
+      await db.exec(`UPDATE bot_workflow_permissions SET ${column}=CAST('1' AS BLOB)`);
+      expect(await check(requested)).toEqual(unavailable);
+      expect(await check()).toEqual(allow);
+    });
+
+  it.each(["mysql", "zdas"] as const)("selects SQL text for BIGINTs on %s and rejects an exact out-of-range decimal", async dbType => {
+    await permissions();
+    await insertExact();
+    Object.assign(db, { dbType });
+    const read = db.query.bind(db);
+    const query = vi.spyOn(db, "query").mockImplementation(async (sql, params) => {
+      if (sql.includes("information_schema.COLUMNS")) return read("PRAGMA table_info(bot_workflow_permissions)");
+      return read(sql, params);
+    });
+    await db.exec(`UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='lock',
+      binding_revision=9223372036854775807, primary_release_id=9223372036854775807`);
+    expect(await check(requested)).toEqual({ ...allow, ...managed });
+    expect(query.mock.calls[0][0]).toContain("TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bot_workflow_permissions'");
+    expect(query.mock.calls[1][0]).toContain("CAST(p.binding_revision AS CHAR) AS launch_policy_binding_revision");
+    expect(query.mock.calls[1][0]).not.toContain("typeof(");
+    const columns = await read("PRAGMA table_info(bot_workflow_permissions)");
+    // MySQL unsigned/malformed schemas may expose an exact decimal above
+    // signed BIGINT max; the returned text, not the rounded raw value, wins.
+    query.mockResolvedValueOnce(columns).mockResolvedValueOnce([{
+      bot_id: "Bot", bot_owner_id: "Owner", workflow_id: "Flow", env: "pre", can_execute: 1,
+      binding_enabled: 1, version_mode: "lock", binding_revision: Number("9223372036854775808"), primary_release_id: Number("9223372036854775807"),
+      launch_policy_binding_revision: "9223372036854775808", launch_policy_primary_release_id: "9223372036854775807",
+    }]);
+    expect(await check(requested)).toEqual(unavailable);
+  });
+
+  it("fails closed if v171 arrives between schema inspection and the single ACL snapshot", async () => {
+    await permissions(true);
+    await insertExact();
+    const read = db.query.bind(db);
+    const query = vi.spyOn(db, "query").mockImplementationOnce(async (sql, params) => {
+      const columns = await read(sql, params);
+      for (const ddl of workflowBindingMigrations[0].sql) await db.exec(ddl);
+      await db.exec("UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='follow', binding_revision=1");
+      return columns;
+    });
+    expect(await check(requested)).toEqual(unavailable);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(await check(requested)).toEqual({ ...allow, ...managed });
+  });
+
+  it("recognizes v173 lock policies without treating contradictory previous-release evidence as legacy", async () => {
+    await permissions();
+    for (const sql of workflowBindingMigrations[1].sql) await db.exec(sql);
+    await insertExact();
+    await db.exec("UPDATE bot_workflow_permissions SET previous_release_id=4");
+    expect(await check(requested)).toEqual(unavailable);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled=1, version_mode='lock', binding_revision=9, primary_release_id=5");
+    expect(await check(requested)).toEqual({ ...allow, ...managed });
+  });
+
+  it("does not hide duplicate exact rows behind a disabled grant or legacy ACL semantics", async () => {
+    await permissions();
+    await insertExact();
+    await insertExact();
+    expect(await check()).toEqual(allow);
+    expect(await check(requested)).toEqual(unavailable);
+    await db.exec("UPDATE bot_workflow_permissions SET binding_enabled=0 WHERE id=1");
+    expect(await check()).toEqual(deny);
+    expect(await check(requested)).toEqual(unavailable);
+  });
+
+  it("does not leak errors or default a missing/contradictory policy, a failed read, or an unavailable database to legacy", async () => {
+    expect(await check(requested)).toEqual(unavailable);
+    await permissions();
+    await insertExact();
+    const decision = vi.spyOn(repo, "checkExecutePermission");
+    decision.mockResolvedValueOnce(allow);
+    expect(await check(requested)).toEqual(unavailable);
+    decision.mockResolvedValueOnce({ allowed: false, hasRecords: false, launchPolicy: "managed" });
+    expect(await check(requested)).toEqual(unavailable);
+    const read = db.query.bind(db);
+    const query = vi.spyOn(db, "query").mockRejectedValueOnce(new Error("private schema information"));
+    expect(await check(requested)).toEqual(unavailable);
+    expect(query).toHaveBeenCalledTimes(1);
+    query.mockClear();
+    query.mockImplementationOnce((sql, params) => read(sql, params)).mockRejectedValueOnce(new Error("private query information"));
+    expect(await check(requested)).toEqual(unavailable);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(await check(requested, "/unconfigured/check")).toEqual(unavailable);
+    expect(await check({ ...requested, botId: "*" })).toEqual(unavailable);
+    expect(await check(requested)).toEqual({ ...allow, ...legacy });
+    Object.assign(db, { dbType: "noop" });
+    expect(await check(requested)).toEqual(unavailable);
   });
 });

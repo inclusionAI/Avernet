@@ -350,6 +350,11 @@ is the literal `unconfigured`; the release ID remains a decimal string. The
 activation record, published commit and serving process are checked again on
 admission. Existing receipts keep the original release across policy changes.
 
+Before switching an older opted-in host to DB-based launch routing, migrate
+its admitted all-NULL grants to explicit follow and retain the original receipt
+namespace. See the [upgrade precondition](workflow-access.md#executable-discovery-and-bot-configuration)
+for the execute check; do not replay these invocations through legacy execution.
+
 Install v175 before enrolling processes or enabling durable follow. A v174
 host without either capability may continue to use single-version grants if
 the rollout table is positively absent. A present rollout requires evidence,
