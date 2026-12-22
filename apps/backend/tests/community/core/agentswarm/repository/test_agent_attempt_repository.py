@@ -703,3 +703,56 @@ class TestRunsWithSettledUndestroyedBindings:
 
         assert first == [str(r.run_id) for r in records[:2]]
         assert [str(ref.run_id) for ref in rest] == [str(records[2].run_id)]
+
+
+def _provisioned(db, record: dm.Run, agent_id: str, index: int, *,
+                 result_status=None, is_deleted=False) -> None:
+    with db.orm_session() as session:
+        session.add(om.AcAgentSwarmAgentAttemptModel(
+            tenant=TENANT, run_id=record.run_id, agent_id=agent_id,
+            claim_epoch=1, slice_retry_index=index,
+            executor_kind=dm.AgentKind.BOT.value,
+            executor_id=f"ac_{uuid.uuid4().hex[:8]}", executor_name="ac-x",
+            binding_state=BINDING_STATE_BOUND,
+            result_status=result_status, is_deleted=is_deleted,
+        ))
+
+
+class TestCountAgentProvisionings:
+    """The pool's lifetime attempt budget: personas this agent spent.
+
+    Every row is a provisioning start, including one with no ending at all —
+    that is exactly what a slice dying mid-flight leaves behind, and it is
+    the failure the budget has to bound (a resumed claim must not mint the
+    next persona on top of a spent budget).
+    """
+
+    def test_unsettled_and_failed_rows_are_spent_attempts(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1)                     # slice died
+        _provisioned(db, record, agent_id, 2, result_status="FAILED")
+        _provisioned(db, record, agent_id, 3, result_status="TIMEOUT")
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 3
+
+    def test_parked_row_is_the_wait_not_a_spent_try(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1, result_status="FAILED")
+        _provisioned(db, record, agent_id, 2,
+                     result_status=dm.PARKED_ATTEMPT_RESULT_STATUS)
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 1
+
+    def test_soft_deleted_rows_and_other_agents_are_excluded(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1)
+        _provisioned(db, record, agent_id, 2, is_deleted=True)
+        _provisioned(db, record, uuid.uuid4().hex, 1)
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 1
