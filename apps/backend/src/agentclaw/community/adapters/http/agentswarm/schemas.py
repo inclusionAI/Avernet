@@ -65,8 +65,10 @@ class RunOptionsDTO(BaseModel):
     wire caps below (a run may widen its turn budget for slow
     human-in-the-loop authorizations, or tighten its spawn ceiling).
     agent_failure_policy chooses what a subagent's terminal failure does to
-    the run — fail it (default) or continue with the results already
-    collected."""
+    the run — continue with the results already collected (default) or fail
+    the run. An unrecognised value is refused at the wire by the literal
+    below and resolves to fail_run anywhere else, so a typo never widens a
+    run's tolerance."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -134,11 +136,10 @@ class RunOptionsDTO(BaseModel):
     agent_failure_policy: Literal["fail_run", "continue"] | None = Field(
         default=None,
         description="What one subagent's terminal failure does to the run. "
-        "'fail_run' (default) fails the run when an awaited agent can never "
-        "deliver a result. 'continue' drops that agent's wait ref, reports it "
-        "to the orchestrator as failed and lets the run finish with the "
-        "results it does have. Replaces the deployment's "
-        "executor.agent_failure_policy for this run.")
+        "'continue' (default) drops that agent's wait ref, reports it to the "
+        "orchestrator as failed and lets the run finish with the results it "
+        "does have. 'fail_run' fails the run instead. Replaces the "
+        "deployment's executor.agent_failure_policy for this run.")
 
 
 class AgentDefinitionRefDTO(BaseModel):
@@ -554,6 +555,23 @@ class GuardEventDetailDTO(BaseModel):
     created_at: int
 
 
+class FailedAgentDetailDTO(BaseModel):
+    """One agent that ended without a result."""
+
+    agent_id: str
+    name: str
+    objective: str | None = Field(
+        default=None,
+        description="What the agent was asked; the join key with the run's "
+        "subtask list when the caller maps failures back onto items.",
+    )
+    status: str
+    error: str | None = Field(
+        default=None,
+        description="Why it stopped, as the executor recorded it.",
+    )
+
+
 class RunDetailDTO(RunSummaryDTO):
     tenant: str
     goal: str
@@ -562,6 +580,14 @@ class RunDetailDTO(RunSummaryDTO):
     agents: list[AgentDetailDTO] = Field(default_factory=list)
     rounds: list[RoundDetailDTO] = Field(default_factory=list)
     guards: list[GuardEventDetailDTO] = Field(default_factory=list)
+    failed_agents: list[FailedAgentDetailDTO] = Field(
+        default_factory=list,
+        description="Agents that ended without a result. Read this beside "
+        "`status`: a run can be COMPLETED and still have a dispatch that "
+        "failed. Whether a later agent covered that objective is not "
+        "inferable from the rows — the orchestrator rewords the objective "
+        "when it re-spawns — so this reports the failures, not a verdict.",
+    )
 
 
 class CancelResponseDTO(BaseModel):

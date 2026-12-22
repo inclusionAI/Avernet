@@ -85,6 +85,61 @@ def test_both_options_survive_the_metadata_round_trip(field):
     opts.to_metadata(md)
     assert RunOptions.from_metadata(md) == opts
 
+class TestAgentFailurePolicyResolution:
+    """Two layers, one closed set, and a typo that never widens tolerance."""
+
+    def test_absent_takes_the_deployment_value(self):
+        opts = RunOptions()
+        assert opts.resolved_agent_failure_policy("continue") == "continue"
+        assert opts.resolved_agent_failure_policy("fail_run") == "fail_run"
+
+    def test_a_recognised_run_value_wins(self):
+        assert RunOptions(
+            agent_failure_policy="fail_run"
+        ).resolved_agent_failure_policy("continue") == "fail_run"
+        assert RunOptions(
+            agent_failure_policy="continue"
+        ).resolved_agent_failure_policy("fail_run") == "continue"
+
+    def test_an_unrecognised_run_value_never_falls_to_the_deployment(self):
+        # "Could not read" must not equal "named nothing": falling through
+        # would let a typo inherit the tolerant default.
+        for raw in ("Dunno", "Continues", "failrun", "true"):
+            assert RunOptions(
+                agent_failure_policy=raw
+            ).resolved_agent_failure_policy("continue") == "fail_run", raw
+
+    def test_an_unrecognised_deployment_value_never_resolves_to_continue(self):
+        for raw in ("nonsense", "", None):
+            assert RunOptions().resolved_agent_failure_policy(raw) == "fail_run", raw
+
+    def test_a_garbage_value_survives_the_metadata_round_trip(self):
+        # Normalising at read time would erase the difference between "no
+        # policy named" and "a policy this build cannot read", and those two
+        # resolve to opposite policies.
+        class _Md:
+            def __init__(self) -> None:
+                self.extend: dict[str, str] = {}
+
+        opts = RunOptions(agent_failure_policy="Continuee")
+        md = _Md()
+        opts.to_metadata(md)
+
+        back = RunOptions.from_metadata(md)
+        assert back.agent_failure_policy == "Continuee"
+        assert back.resolved_agent_failure_policy("continue") == "fail_run"
+
+    def test_a_recognised_value_survives_the_round_trip(self):
+        class _Md:
+            def __init__(self) -> None:
+                self.extend: dict[str, str] = {}
+
+        opts = RunOptions(agent_failure_policy="fail_run")
+        md = _Md()
+        opts.to_metadata(md)
+        assert RunOptions.from_metadata(md) == opts
+
+
 class TestAnswerJudgeEnabledMetadata:
     """The flag is stored as text; reading it must not conflate states."""
 
