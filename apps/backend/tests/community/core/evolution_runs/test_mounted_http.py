@@ -465,6 +465,33 @@ def test_catalog_lifecycle_and_run_operations(api):
     assert call("GET", "/runs?limit=1")["next_cursor"] == "1"
 
 
+def test_run_timeouts_are_frozen_and_can_be_overridden_on_clone(api):
+    call = api.request
+    call("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    rid = call("POST", "/runs", 202, json=RUN)["run_id"]
+    run = "/runs/" + rid
+    assert call("GET", run)["timeouts"] == {"strategy_s": 3600, "evaluation_s": 0}
+    for seconds in (179, 10801, True, 3600.0, "7200", None):
+        call("POST", "/runs", 422, json=RUN | {"budget": {"strategy_timeout_s": seconds}})
+    call("POST", "/runs", 422, json=RUN | {"budget": None})
+    body = {
+        "budget": {"strategy_timeout_s": 10800},
+        "execution_mode": "strategy_and_eval",
+        "evaluation": {"profile_ref": "full", "timeout_s": 43200},
+    }
+    clone = call("POST", run + ":clone", 202, json=body)["run_id"]
+    spec = api.journal[clone]["payload"]["spec"]
+    assert (spec["max_wall_clock_s"], spec["eval_timeout_s"]) == (10800, 43200)
+    assert call("GET", "/runs/" + clone)["timeouts"] == {
+        "strategy_s": 10800,
+        "evaluation_s": 43200,
+    }
+    call("POST", "/runs/" + clone + ":cancel", 202)
+    retry = call("POST", "/runs/" + clone + ":retry", 202)["run_id"]
+    assert call("GET", "/runs/" + retry)["timeouts"] == call("GET", "/runs/" + clone)["timeouts"]
+    assert call("GET", run)["timeouts"]["strategy_s"] == 3600
+
+
 def test_one_run_two_evaluations_and_late_progress(api):
     from agentclaw.community.core.evolution_runs.control.objects import event
 
