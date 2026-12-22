@@ -19,6 +19,7 @@ class HarnessActionKind(StrEnum):
     ASK_PROGRESS = "ask_progress"
     LONG_RUN_INTERVENTION = "long_run_intervention"
     MISSING_WORK_INTERVENTION = "missing_work_intervention"
+    STALE_WORK_INTERVENTION = "stale_work_intervention"
 
 
 MESSAGES = {
@@ -28,6 +29,9 @@ MESSAGES = {
     HarnessActionKind.MISSING_WORK_INTERVENTION: (
         "经检测，当前任务的stage：{stage_name}长时间处于RUNNING状态，"
         "但是检测不到实际工作消息，判定为任务异常，总体需要重试，请RE_DO"
+    ),
+    HarnessActionKind.STALE_WORK_INTERVENTION: (
+        "检测发现任务执行异常，请整体重试RE_DO"
     ),
 }
 

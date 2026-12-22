@@ -112,20 +112,26 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | --- | --- | --- |
 | CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
 | RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >1 hour since Stage dispatch, and newest history message >30 minutes old | `ProductProfileService.interactive(..., "检测发现任务执行异常，请整体重试RE_DO")` |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
 | RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
 
 A qualifying missing-work intervention takes precedence over an ordinary idle
-intervention in the same tick. With nonempty history, the ordinary rules are
+intervention in the same tick. The one-hour stale-message intervention is the
+next history-informed check: with nonempty history whose newest message is
+strictly more than thirty minutes old, it takes precedence over the two-hour
+and six-hour idle actions. Empty history continues to use the missing-work
+message, including after one hour. When history is fresh, the ordinary rules are
 unchanged. Among those rules, the six-hour intervention takes precedence on a
-first late scan; it does not also send the overdue two-hour question. A previously sent question does not postpone
-the six-hour escalation. The question uses the **persisted dispatch route's**
-Bot, owner, lifecycle and session, never a newly resolved/random candidate. It is
-a new message, not a Stage redispatch: it does not replace the Stage's original
-run/session route or mark execution finished. The provider must support messages
-to an existing working session; no live provider compatibility is asserted here.
-The intervention result is the existing planner's governed decision, not a
-promise that the harness itself has repaired or restarted the task.
+first late scan; it does not also send the overdue two-hour question. A
+previously sent question does not postpone the six-hour escalation. The question
+uses the **persisted dispatch route's** Bot, owner, lifecycle and session, never
+a newly resolved/random candidate. It is a new message, not a Stage redispatch:
+it does not replace the Stage's original run/session route or mark execution
+finished. The provider must support messages to an existing working session; no
+live provider compatibility is asserted here. The intervention result is the
+existing planner's governed decision, not a promise that the harness itself has
+repaired or restarted the task.
 
 ## Missing-work recovery without a startup receipt
 
@@ -175,6 +181,29 @@ Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
 type), in addition to the existing claim/result audit and send/failure logs.
 Neither message bodies nor provider exception text are logged or persisted.
+
+## Stale-message recovery after one hour
+
+For the latest actually RUNNING Stage, once its committed dispatch audit is
+strictly more than **one hour** old, the harness reads a bounded page (50) of
+session history and takes the newest parseable message timestamp across that
+page. Ordering is not assumed: the runtime API may return newest-first or
+unordered records. If the newest message is strictly more than **thirty
+minutes** old, the harness reserves the `stale_work_intervention` action and
+calls `ProductProfileService.interactive` with exactly:
+
+```text
+检测发现任务执行异常，请整体重试RE_DO
+```
+
+An exact thirty-minute message age or an exact one-hour dispatch age is not yet
+due. Empty history keeps the legacy missing-work message; fresh history leaves
+the ordinary two-hour/six-hour rules untouched. Nonempty history with no
+parseable timestamp anywhere in the page fails closed (no stale-message
+intervention) and logs `harness.message_time_unavailable`, rather than guessing
+an age from record order. The same bounded read/retry policy, exact execution
+and human-activity-epoch fencing, one-reservation-per-epoch identity and
+no-automatic-resend semantics as the missing-work rule apply.
 
 ## Human activity and trusted identity
 
@@ -234,6 +263,8 @@ Offline consumer/SQL/DI tests:
 `tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
 The missing-work rule's SQL/consumer tests are in
 `tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py`.
+The one-hour stale-message rule's SQL/consumer tests are in
+`tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
 Together they exercise the 12-hour creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
