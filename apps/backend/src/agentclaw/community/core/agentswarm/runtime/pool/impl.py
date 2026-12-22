@@ -77,6 +77,12 @@ _BREAKER_WAIT_MAX_SECONDS = 900.0
 # settled" without importing a repository, so both sides read one constant.
 _PARK_LEDGER_STATUS = PARKED_ATTEMPT_RESULT_STATUS
 
+# Error marker for an agent whose lifetime attempt budget is already spent.
+# It is NOT a slice-lost artifact: the run's wait must treat it as a dead
+# branch (fail fast / replan) instead of rescheduling the slice for another
+# attempt that the budget will refuse anyway.
+_ATTEMPTS_EXHAUSTED_ERROR = "attempts_exhausted"
+
 
 @dataclass
 class _WorkItem:
@@ -365,7 +371,22 @@ class SubagentRuntime:
         # Lifetime ordinal: the persona id is derived from it, so it cannot restart
         # at 1 per claim (that re-derives the previous slice's id and collides).
         ordinal_base = await self._next_ordinal(item)
-        for attempt in range(1, item.max_attempts + 1):
+        # The budget is per agent per RUN (D-J: one persona per attempt), so
+        # the ledger's rows from earlier slices count; a resumed claim must
+        # not mint persona N+1 for an agent that already spent N.
+        burned = await self._burned_attempts(item)
+        budget = max(0, item.max_attempts - burned)
+        if budget == 0:
+            logger.warning(
+                "[agentswarm][runtime] agent=%s attempt budget exhausted "
+                "burned=%d max_attempts=%d; failing without a fresh persona",
+                item.agent_id, burned, item.max_attempts,
+            )
+            return self._mk_result(
+                item, AgentStatus.FAILED, None,
+                _ATTEMPTS_EXHAUSTED_ERROR, burned,
+            )
+        for attempt in range(1, budget + 1):
             attempts_used = attempt
             ordinal = ordinal_base + attempt - 1
             if self._slice_lost.is_set():
@@ -583,7 +604,7 @@ class SubagentRuntime:
                         )
 
         await self._journal_result(
-            item, attempts_used, "FAILED", last_error,
+            item, ordinal_base + attempts_used - 1, "FAILED", last_error,
         )
         return self._mk_result(
             item, AgentStatus.FAILED, None, last_error, attempts_used,
@@ -602,6 +623,28 @@ class SubagentRuntime:
         if read is None:
             return 1
         return await read(item.run, item.agent_id)
+
+    async def _burned_attempts(self, item: _WorkItem) -> int:
+        """Provisionings this agent already spent in earlier slices.
+
+        Additive SPI read, the same shape as ``_next_ordinal``: a store double
+        (or an older composition) without the method keeps the pre-change
+        per-slice budget instead of taking the worker loop down.
+        """
+        if self._binding_store is None:
+            return 0
+        read = getattr(self._binding_store, "burned_attempts", None)
+        if read is None:
+            return 0
+        try:
+            return max(0, int(await read(item.run, item.agent_id) or 0))
+        except Exception:
+            logger.warning(
+                "[agentswarm][runtime] agent=%s burned-attempt read failed; "
+                "treating the budget as unspent", item.agent_id,
+                exc_info=True,
+            )
+            return 0
 
     @staticmethod
     def _is_non_retryable(exc: BaseException) -> bool:
