@@ -57,9 +57,13 @@ stage-gate approvals:
     device cannot report success on a publish that stays `FAILED`. A
     competing generation holding the clone slot refuses the retry
     (`UPDATE_RETRY_BLOCKED`).
-  - *Success ordering*: an `UPDATE` with a clone writes `SUCCESS` only after
-    `complete_update_transfer` returns, so a failed transfer cannot leave a
-    `SUCCESS` publish whose source is still the live generation.
+  - *Success ordering*: an `UPDATE` with a clone completes relationship
+    transfer and writes `SUCCESS` in one ORM session/transaction
+    (`complete_update_transfer(..., publish_id=publish_id)`): relationships
+    move, the old bot is marked `RELEASED` and soft-deleted, the new bot
+    becomes `ACTIVE`, and the publish row becomes `SUCCESS` together, so
+    either all of it lands or none. An `UPDATE` whose source has no devices
+    retires the source without a transfer and still completes `SUCCESS`.
   - *No empty-stage advance*: a stage under evaluation with zero batches is
     not complete; `all()` over an empty set must never advance the pipeline.
 - The admin/audit surface (`_admin_service.py`) exposes submit/approve/
@@ -89,7 +93,8 @@ exists per device attempt.
 ## Evidence
 
 - community: `src/secbaas/community/api/publish_manage/_enums.py` — types, stages, gates, batch/record enums
-- community: `src/secbaas/community/core/service/publish_manage/_publish_service.py` — pipeline execution
+- community: `src/secbaas/community/core/service/publish_manage/_publish_service.py` — pipeline execution and UPDATE completion
+- community: `src/secbaas/community/core/repository/bot/_orm_repository.py` — atomic `complete_update_transfer` (relationships, bot states, publish `SUCCESS`)
 - community: `src/secbaas/community/core/service/publish_manage/_publish_retry_orchestrator.py` — retry budgets
 - community: `src/secbaas/community/core/service/publish_manage/_admin_service.py` — approval surface
 - community: `src/secbaas/community/core/service/scheduler/_tasks/_publish_retry_sweep_task.py` — timed-out attempt sweep
