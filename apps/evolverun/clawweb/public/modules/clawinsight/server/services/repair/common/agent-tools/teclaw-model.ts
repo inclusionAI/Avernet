@@ -13,8 +13,13 @@ const record = (value: unknown): value is Config => !!value && typeof value === 
 const positive = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 0xffffffff;
 
+// Keep phone-shaped digit runs in a digest from being mistaken for personal data in tool receipts.
+function receiptDigest(sha256: string) {
+  return sha256.replace(/(.{8})(?=.)/g, "$1-");
+}
+
 export function validateOutputScope(scope: RecoveryActionScope) {
-  if (scope.operation !== outputLimitOperation || typeof scope.target !== "string" || !/^[a-f0-9]{64}$/.test(scope.target)
+  if (scope.operation !== outputLimitOperation || typeof scope.target !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{8}){7}$/.test(scope.target)
     || !positive(scope.from) || !positive(scope.to) || scope.to <= scope.from
     || Object.keys(scope).some(key => !["operation", "target", "from", "to"].includes(key))) {
     throw new RuntimeTaskError(422, "invalid_output_change", "需要读取回执的 configRevision 和调高前后的整数 from、to");
@@ -65,7 +70,7 @@ export class TeclawModel {
       throw new RuntimeTaskError(422, "unsafe_teclaw_config", "配置不完整或已脱敏，无法安全写回");
     }
     // Bind approval to the exact instance even when two devices contain identical JSON.
-    const revision = createHash("sha256").update(recoveryTargetFingerprint(target)).update(json).digest("hex");
+    const revision = receiptDigest(createHash("sha256").update(recoveryTargetFingerprint(target)).update(json).digest("hex"));
     return { config: body, model, limit, revision };
   }
 
@@ -82,7 +87,7 @@ export class TeclawModel {
     const { config, model, limit, revision } = await this.read(target);
     if (revision !== scope.target || scope.from !== limit) changed();
     const updated = { ...config, model_config: { ...model, max_output_tokens: scope.to } };
-    const backupSha256 = await this.backup(task.taskId, config);
+    const backupSha256 = receiptDigest(await this.backup(task.taskId, config));
     const current = await this.pin(task);
     if (current.deviceUuid !== target.deviceUuid || (await this.read(current)).revision !== revision) changed();
     const latest = await reload();

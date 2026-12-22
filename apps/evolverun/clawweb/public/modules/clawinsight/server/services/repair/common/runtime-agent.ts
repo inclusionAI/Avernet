@@ -471,7 +471,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     }
     return this.tool(task, body, "runtime_inspect", false, async (_, sessionReads) => {
       if (body.operation === "teclaw_model") {
-        if (task.request.target.engine !== "TE" || !this.deps.teclawModel || task.simulation) fail(403, "当前任务不支持读取 TE 实时模型配置");
+        if (task.request.target.engine !== "TE" || !this.deps.teclawModel || task.simulation || task.execution?.effectRecheck) fail(403, "当前任务不支持读取 TE 实时模型配置");
         return this.deps.teclawModel.inspect(task);
       }
       if (body.operation === "bcs_session") {

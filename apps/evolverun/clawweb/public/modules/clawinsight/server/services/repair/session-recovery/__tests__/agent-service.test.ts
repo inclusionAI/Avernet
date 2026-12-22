@@ -446,7 +446,7 @@ it("backs up and changes only the approved TE output limit on one pinned device"
   expect(send.mock.calls[3][0]).toMatchObject({ target: { botId: "default", deviceUuid }, path: "/api/v1/file/upload",
     upload: { targetPath: "/config/teclaw.json", content: JSON.stringify(updated) } });
   const { backupSha256 } = applied.result as { backupSha256: string };
-  const backup = await artifacts.getObject(`evolution/session-recovery/${ack.task_id}/${backupSha256}.json`);
+  const backup = await artifacts.getObject(`evolution/session-recovery/${ack.task_id}/${backupSha256.replaceAll("-", "")}.json`);
   expect(JSON.parse(backup.content.toString())).toEqual(config);
   expect(JSON.stringify(read.result)).not.toContain("plugins");
   expect(JSON.stringify(await agent.toolGet(await load(), applied.toolCallId))).not.toContain("plugins");
