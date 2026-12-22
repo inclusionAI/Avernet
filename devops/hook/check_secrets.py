@@ -271,6 +271,12 @@ RUST_TYPE_FIELD_RE = re.compile(
     r"^\s*pub(?:\(crate\))?\s+\w+\s*:\s*"
     r"(?:[A-Za-z_]\w*::)*[A-Z]\w*(?:<(?:[A-Za-z_]\w*::)*[A-Z]\w*>)?\s*,?\s*$"
 )
+# Private enum fields and function parameters also use a colon. Match only
+# the declaration up to the current type, never other assignments on the line.
+RUST_OPTION_DECL_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:pub(?:\(\w+\))?\s+)?(?:async\s+)?fn\s+\w+\((?:[^(){};]*,\s*)?)?"
+    r"\w+\s*:\s*$"
+)
 
 
 def _rust_assignment(content: str, assignment: re.Match[str]) -> tuple[bool, bool]:
@@ -314,6 +320,9 @@ def _rust_assignment(content: str, assignment: re.Match[str]) -> tuple[bool, boo
     if suspicious:
         return False, True
     if RUST_TYPE_FIELD_RE.fullmatch(content):
+        return True, False
+    if (RUST_OPTION_DECL_PREFIX_RE.fullmatch(content[:assignment.start("bare")])
+            and re.match(r"^Option<(?:String|&str)>\s*[,)]", expression)):
         return True, False
     # Require a path/member access or call: an arbitrary bare high-entropy
     # identifier must never be mistaken for a runtime expression.
