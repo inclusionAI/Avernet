@@ -83,7 +83,7 @@ def summary(row):
             mount.get("eval_deadline_ts") or mount.get("deadline_ts")
         ),
         "candidate_id": api.get("candidate_id") or candidate_id(row),
-        "gate": p.get("gate") or {"verdict": "pending"},
+        "gate": None if api.get("scoring") else p.get("gate") or {"verdict": "pending"},
         "recommendation": p.get("recommendation"),
         "outcome": (
             "technical_failure"
@@ -225,7 +225,11 @@ def progress(ctx, row):
     profile = ctx.cfg.profiles[config["profile_ref"]]
     total = profile["total"] or len(config["cases"])
     pair = p.get("bot_eval_pair") or {}
-    receipt = read(ctx, row, "eval/progress.json") if profile["kind"] == "repo" else {}
+    receipt = (
+        read(ctx, row, "eval/progress.json")
+        if profile["kind"] == "repo" and "scores" not in p
+        else {}
+    )
     if profile["kind"] == "repo" and row["state"] in ("expired", "cancelled", "failed"):
         # Late worker output is diagnostic only and cannot turn a terminal
         # failure into a scored result.
@@ -235,7 +239,9 @@ def progress(ctx, row):
         for k in ("parent", "candidate")
     }
     cases = []
-    raw = receipt.get("cases", [])
+    raw = p["scores"] if "scores" in p else receipt.get("cases", [])
+    if "scores" in p:
+        receipt = {"status": "completed"}
     if pair:
         raw = [
             {
@@ -313,6 +319,14 @@ def progress(ctx, row):
         "conditions_sha256": p["spec"]["conditions_sha256"],
         "baseline_id": config.get("baseline_id"),
     }
+    if api.get("scoring"):
+        result.pop("paired")
+        result.pop("baseline_id")
+        result.update(mode="candidate_only", execution=api["scoring"]["execution"])
+        result["raw"].pop("baseline")
+        for case in cases:
+            case.pop("baseline")
+            case.pop("change")
     return result, cases
 
 
@@ -397,6 +411,12 @@ def query_run(ctx, op, ids, q, row):
     )
     if op in ("evaluation", "cases", "case", "comparison"):
         result, cases = progress(ctx, row)
+        if api.get("scoring"):
+            require(
+                op != "comparison" and "change" not in q,
+                "resource_not_found",
+                Failure.MISSING,
+            )
         if op == "evaluation":
             return result
         if op == "case":

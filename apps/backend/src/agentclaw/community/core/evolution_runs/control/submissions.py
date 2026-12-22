@@ -9,7 +9,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 
 from ..mount_loop import enqueue_mounted
-from . import snapshots
+from . import scoring, snapshots
 from .cases import conditions, parse_cases
 from .catalog import resolve
 from .objects import digest, encode, require
@@ -21,11 +21,20 @@ from .repositories import resolve_targets
 
 def evaluation(config, kind, cfg: MountedPolicy):
     require(
-        set(config) <= {"profile_ref", "mode", "timeout_s", "cases", "baseline_id"}
-        and config.get("mode", "paired") == "paired",
+        isinstance(config, dict) and isinstance(config.get("profile_ref"), str),
         "incompatible_profile",
     )
     profile = cfg.profiles.get(config.get("profile_ref"))
+    if profile and profile.get("mode") == scoring.MODE:
+        require(kind == profile["kind"] == "repo", "incompatible_profile")
+        options = scoring.settings(config, profile)
+    else:
+        options = None
+        require(
+            set(config) <= {"profile_ref", "mode", "timeout_s", "cases", "baseline_id"}
+            and config.get("mode", "paired") == "paired",
+            "incompatible_profile",
+        )
     require(profile and profile["kind"] == kind, "incompatible_profile")
     timeout = config.get("timeout_s", profile["timeout_s"])
     maximum = profile.get("max_timeout_s", profile["timeout_s"])
@@ -37,8 +46,9 @@ def evaluation(config, kind, cfg: MountedPolicy):
     require(kind == "repo" or "baseline_id" not in config, "incompatible_profile")
     cases = parse_cases(config["cases"]) if kind == "bot" else ()
     return {
+        **({"scoring": options} if options else {}),
         "evaluator_ref": profile["evaluator_ref"],
-        "requested_mode": "paired",
+        "requested_mode": scoring.MODE if options else "paired",
         "eval_timeout_s": timeout,
         "conditions_sha256": conditions(cases)
         if cases
@@ -184,6 +194,7 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "requested_mode": "paired",
         }
     )
+    options = ev.pop("scoring", None)
     baseline = snapshots.bind_baseline(ctx, config, kwargs.get("repo_pins"))
     spec = ctx.runtime.payload(
         strategy_identity=cfg.strategy_identity,
@@ -214,6 +225,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "origin": origin,
         "mode": mode,
     }
+    if options:
+        spec["api"]["scoring"] = options
     if snapshot_request:
         spec["api"]["snapshot_request"] = snapshot_request
     if baseline:
@@ -250,8 +263,13 @@ def append(ctx, source, body, seed, fingerprint):
     api = spec["api"]
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
-    spec.update(evaluation(config, api["request"]["target"]["kind"], ctx.cfg))
+    ev = evaluation(config, api["request"]["target"]["kind"], ctx.cfg)
+    options = ev.pop("scoring", None)
+    spec.update(ev)
     api.pop("baseline", None)
+    api.pop("scoring", None)
+    if options:
+        api["scoring"] = options
     baseline = snapshots.bind_baseline(ctx, config, spec.get("repo_pins"))
     if baseline:
         require(

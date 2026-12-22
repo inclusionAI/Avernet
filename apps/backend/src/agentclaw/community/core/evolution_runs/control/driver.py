@@ -10,6 +10,7 @@ from agentclaw.community.core.evolution_runs.mount_driver import (
     MountRunState,
 )
 
+from . import scoring
 from .objects import digest, encode, require, safe_path, segment
 from .protocols import Failure
 from .repositories import verified_patches
@@ -88,11 +89,13 @@ class ApiMountDriver(MountRunDriver):
             )
 
     def _fork(self, spec, p, ts):
-        parent = segment(p["spec"]["api"]["parent_run_id"])
+        options = p["spec"]["api"].get("scoring")
+        mode = scoring.MODE if options else "paired"
         root = spec.run_oss_prefix()
         frozen = p["source_frozen"]
         self._check_baseline(spec, frozen)
         if spec.paired_bot_eval:
+            parent = segment(p["spec"]["api"]["parent_run_id"])
             for path in (
                 "input/parent_genome/manifest.json",
                 "input/parent_genome/owner.json",
@@ -116,13 +119,15 @@ class ApiMountDriver(MountRunDriver):
                 "run_id": spec.run_id,
                 "attempt": 1,
                 "evaluator_ref": spec.evaluator_ref,
-                "benchmark_mode": "paired",
+                "benchmark_mode": mode,
                 "conditions_sha256": spec.conditions_sha256,
                 "frozen_repos": frozen,
                 "repo_patches": patches,
                 "output_prefix": root + "/eval/output",
                 "strategy_output_prefix": root + "/output",
             }
+            if options:
+                request.update(options)
             if spec.baseline:
                 request["baseline"] = spec.baseline
             self._store.write_bytes(root + "/eval/request.json", encode(request))
@@ -131,7 +136,7 @@ class ApiMountDriver(MountRunDriver):
             phase="eval_queued",
             deadline_ts=ts + spec.eval_timeout_s,
             frozen_repos=frozen,
-            benchmark_mode="paired",
+            benchmark_mode=mode,
             eval_deadline_ts=ts + spec.eval_timeout_s,
         )
         self._notify(spec, state)
@@ -158,10 +163,28 @@ class ApiMountDriver(MountRunDriver):
             )
 
     def poll_strategy(self, state, spec, *, now=None):
-        api = self._payload(spec)["spec"].get("api")
+        payload = self._payload(spec)
+        api = payload["spec"].get("api")
         if api and api["mode"] == "strategy_only":
             spec = replace(spec, params=spec.params | {"analysis_only": True})
         result = super().poll_strategy(state, spec, now=now)
+        if api and api.get("scoring"):
+            next_state, settlement = result
+            if (
+                next_state.phase == "completed"
+                and settlement
+                and settlement.repo_patches
+            ):
+                return self._fork(
+                    spec,
+                    payload
+                    | {
+                        "repo_patches": [p.to_json() for p in settlement.repo_patches],
+                        "source_frozen": next_state.frozen_repos,
+                    },
+                    time.time() if now is None else now,
+                ), settlement
+            return result
         if api and api["mode"] == "strategy_only":
             # An executor with different evaluation defaults must never cause a
             # profile-less job to be published.
@@ -177,6 +200,11 @@ class ApiMountDriver(MountRunDriver):
         return result
 
     def poll_evaluation(self, state, spec, repo_patches, *, now=None):
+        if state.benchmark_mode == scoring.MODE:
+            options = self._payload(spec)["spec"]["api"]["scoring"]
+            return scoring.settle(
+                self._store, spec, state, time.time() if now is None else now, options
+            )
         if spec.baseline:
             root = spec.run_oss_prefix() + "/eval/"
             published = self._store.read_bytes(root + "output/result.json")

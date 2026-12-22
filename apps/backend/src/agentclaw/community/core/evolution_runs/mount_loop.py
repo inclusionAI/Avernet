@@ -143,7 +143,11 @@ def _spec_from_payload(
         pinned_snapshot=bool(spec_data.get("api") and spec_data.get("repo_pins")),
         baseline=(spec_data.get("api") or {}).get("baseline"),
         params=dict(spec_data.get("params") or {}),
-        requested_mode=BenchmarkMode(
+        # Independent scores bypass the comparison planner. Only the API
+        # driver dispatches them, after candidate verification.
+        requested_mode=None
+        if (spec_data.get("api") or {}).get("scoring")
+        else BenchmarkMode(
             str(spec_data.get("requested_mode") or BenchmarkMode.AFTER_ONLY.value)
         ),
         conditions_sha256=str(spec_data.get("conditions_sha256") or ""),
@@ -538,6 +542,9 @@ class MountRunLoopService:
                     "evaluation_kind": eval_settlement.kind,
                     "mount_state": next_state.to_dict(),
                 }
+                if eval_settlement.scores is not None:
+                    updated.update(scores=eval_settlement.scores, phase="completed")
+                    return self._journal.move(row, "completed", updated)
                 if eval_settlement.baseline is not None:
                     updated["baseline"] = asdict(eval_settlement.baseline)
                 if eval_settlement.gate is not None:

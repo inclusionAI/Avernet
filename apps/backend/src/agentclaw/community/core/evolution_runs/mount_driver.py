@@ -85,7 +85,7 @@ class MountRunSpec:
     repo_allowlist: tuple[str, ...] = ()
     repo_pins: tuple[str, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
-    requested_mode: BenchmarkMode = BenchmarkMode.AFTER_ONLY
+    requested_mode: BenchmarkMode | None = BenchmarkMode.AFTER_ONLY
     conditions_sha256: str = ""
     ceiling: PromotionCeiling = PromotionCeiling.NONE
     allowed_outbound_domains: tuple[str, ...] = ()

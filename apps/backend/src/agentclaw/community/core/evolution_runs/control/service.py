@@ -320,7 +320,13 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
 
         return page(
             [
-                dict(profile_ref=k, mode="paired", baseline=baseline(ctx, v), **v)
+                dict(
+                    profile_ref=k,
+                    baseline=None
+                    if v.get("mode") == "candidate_only"
+                    else baseline(ctx, v),
+                    **({"mode": "paired"} | v),
+                )
                 for k, v in ctx.cfg.profiles.items()
             ],
             q,
