@@ -432,3 +432,30 @@ async fn resolve_interaction_maps_business_rejection_to_retryable() {
 
     responder.await.unwrap();
 }
+
+#[tokio::test]
+async fn only_pinned_state_machine_dispatch_reports_proven_non_enqueue() {
+    let registry = BotConnectionRegistry::new();
+    let target = BotDeliveryTarget::WebSocket { bot_id: "pin".into() };
+    let (tx, rx) = mpsc::channel(1);
+    registry.connect("pin".into(), tx).await;
+    let id = registry.connection_identity(&target).await.unwrap();
+    let command = |group_type: &str| BotDeliveryCommand {
+        target: target.clone(), run_id: "request".into(),
+        frame: BcsFrame::Request(RequestFrame::new("request", "chat.send", Some(serde_json::json!({
+            "session_context": {"group_type": group_type}
+        })))),
+        delivery_kind: BotDeliveryKind::TaskDispatch,
+        provider_transport: Default::default(), provider_bypass_headers: Vec::new(),
+    };
+    drop(rx);
+    for connection in [&id[..], "other"] {
+        let result = registry.deliver_on_connection(command("state_machine"), connection).await.unwrap();
+        assert!(!result.delivered);
+        assert!(matches!(result.error, Some(ServiceError::DeliveryNotSent { retryable: true, .. })));
+        let task = registry.deliver_on_connection(command("task"), connection).await.unwrap();
+        assert!(matches!(task.error, Some(ServiceError::BotNotConnected(_))));
+    }
+    let unpinned = registry.deliver(command("state_machine")).await.unwrap();
+    assert!(matches!(unpinned.error, Some(ServiceError::BotNotConnected(_))));
+}

@@ -184,6 +184,23 @@ impl BotConnectionRegistry {
             })
     }
 
+    pub(super) async fn identity_for_sender(&self, bot_id: &str, sender: &mpsc::Sender<String>) -> Option<String> {
+        self.connections.read().await.get(bot_id)
+            .filter(|c| c.tx.same_channel(sender))
+            .map(|c| c.identity.clone())
+    }
+
+    /// A token-expiry or kick may already have removed the sender. Never
+    /// release the streaming slot or remove a different socket's registration.
+    pub(super) async fn disconnect_sender(&self, bot_id: &str, sender: &mpsc::Sender<String>) -> bool {
+        let mut connections = self.connections.write().await;
+        if connections.get(bot_id).is_some_and(|c| !c.tx.same_channel(sender)) {
+            return false;
+        }
+        connections.remove(bot_id);
+        true
+    }
+
     pub async fn disconnect(&self, bot_id: &str) {
         self.connections.write().await.remove(bot_id);
     }
@@ -505,11 +522,22 @@ impl BotConnectionRegistry {
                 delivered: true,
                 error: None,
             }),
-            Err(()) => Ok(BotDeliveryResult {
-                target_bot_id: bot_id.clone(),
-                delivered: false,
-                error: Some(ServiceError::BotNotConnected(bot_id.clone())),
-            }),
+            Err(()) => {
+                // No sender was selected, or the local channel returned the
+                // frame unqueued. Report that stronger fact for pinned state
+                // machine frames only; preserve ordinary Task/Send outcomes.
+                let pinned_node = expected_connection.is_some()
+                    && matches!(cmd.delivery_kind, bcs_service_api::BotDeliveryKind::TaskDispatch)
+                    && matches!(&cmd.frame, BcsFrame::Request(req) if req.method == "chat.send"
+                        && req.params.as_ref().and_then(|p| p.pointer("/session_context/group_type"))
+                            .and_then(|v| v.as_str()) == Some("state_machine"));
+                let error = if pinned_node {
+                    ServiceError::DeliveryNotSent { code: "connection_lost", retryable: true }
+                } else {
+                    ServiceError::BotNotConnected(bot_id.clone())
+                };
+                Ok(BotDeliveryResult { target_bot_id: bot_id.clone(), delivered: false, error: Some(error) })
+            }
         }
     }
 
@@ -645,5 +673,27 @@ impl BotConnectionControlPort for BotConnectionRegistry {
         let _ = conn.tx.send(frame_str).await;
         drop(conn);
         true
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn old_socket_cleanup_cannot_remove_replacement() {
+        let registry = BotConnectionRegistry::new();
+        let (old, _old_rx) = mpsc::channel(1);
+        let (new, _new_rx) = mpsc::channel(1);
+        registry.connect("bot".into(), old.clone()).await;
+        let first = registry.identity_for_sender("bot", &old).await.unwrap();
+        registry.connect("bot".into(), new.clone()).await;
+        let second = registry.identity_for_sender("bot", &new).await.unwrap();
+        assert_ne!(first, second);
+        assert!(registry.identity_for_sender("bot", &old).await.is_none());
+        assert!(!registry.disconnect_sender("bot", &old).await);
+        assert_eq!(registry.identity_for_sender("bot", &new).await, Some(second));
+        assert!(registry.disconnect_sender("bot", &new).await);
+        assert!(!registry.is_connected("bot").await);
     }
 }

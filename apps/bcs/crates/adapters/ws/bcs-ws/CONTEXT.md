@@ -178,3 +178,22 @@ Group policy and Session callback columns, indexes and values remain unchanged;
 runtime stores no longer read or write those fields. This retirement adds no
 schema migration. Stop old binaries to prevent legacy scanners and callbacks
 from continuing to run. See `apps/bcs/specs/2026-10-27-retire-service-session-policies/spec.md`.
+
+## State Machine dispatch and connection loss
+
+A Bot socket captures its opaque registry identity only when the registered
+sender matches its own channel. Cleanup cannot remove another channel's sender.
+It releases the streaming slot and both socket halves before calling the v1
+`CollaborationRuntimeService::handle_bot_disconnect` with the authenticated Bot,
+original connection identity and local leadership-loss probe. A replacement connection
+can return the original callback during application reconciliation.
+
+A pinned TaskDispatch `chat.send` with `session_context.group_type=state_machine`
+that never entered the writer channel gets the explicit retryable
+`DeliveryNotSent` result. There is no such assurance after enqueue, even on
+writer failure. Existing Send, Task, Inject and abort outcomes stay unchanged.
+The adapter sends no cancellation and decides no Node or Run transition.
+No new WS frames, credentials, subscriptions or registry scans are introduced.
+Conformance covers pinned sender replacement, closed writer rejection and
+ordinary Task compatibility in `tests/bot_delivery_port.rs` and the
+`connection_registry` cleanup tests.

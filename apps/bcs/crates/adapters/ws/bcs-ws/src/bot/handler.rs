@@ -83,6 +83,7 @@ pub async fn handle_connection(
 
     // Track registered bot_id for cleanup
     let mut registered_bot_id: Option<String> = None;
+    let mut connection_id = None;
     let mut observed_bot_uuid: Option<String> = None;
 
     info!(duration_ms = 0u64, "New WebSocket connection established");
@@ -118,6 +119,9 @@ pub async fn handle_connection(
                                 observed_bot_uuid = bot_uuid;
                             }
                             if registered {
+                                if let Some(bot) = &registered_bot_id {
+                                    connection_id = state.bot_connections.identity_for_sender(bot, &client_tx).await;
+                                }
                                 metrics_hook
                                     .registered(WsPeer::Bot, crate::bot::BOT_WS_ENDPOINT)
                                     .await;
@@ -264,15 +268,12 @@ pub async fn handle_connection(
         // Remove the old sender before releasing the runtime connection slot.
         // While the slot is occupied, reconnects are rejected; after it is
         // released, this handler must not remove a newly registered sender.
-        state.bot_connections.disconnect(bot_id).await;
-        if let Err(err) = state
-            .bot_runtime
-            .disconnect_streaming(BotRuntimeDisconnectCommand {
+        if state.bot_connections.disconnect_sender(bot_id, &client_tx).await {
+            if let Err(err) = state.bot_runtime.disconnect_streaming(BotRuntimeDisconnectCommand {
                 bot_id: bot_id.clone(),
-            })
-            .await
-        {
-            warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, error = %err, "Failed to record bot streaming disconnect");
+            }).await {
+                warn!(request_id = %bcs_observability::CurrentRequestId, bot_id = %bot_id, error = %err, "Failed to record bot streaming disconnect");
+            }
         }
 
         // Bot is now offline but token persists for reconnection
@@ -297,6 +298,10 @@ pub async fn handle_connection(
         }
     }
     write_handle.abort();
+    // Release both socket halves before entering application cleanup. A
+    // closing peer must be able to reconnect during the callback grace.
+    drop(ws_rx);
+    drop(client_tx);
     metrics_hook
         .closed(
             WsPeer::Bot,
@@ -305,6 +310,15 @@ pub async fn handle_connection(
             connected_at.elapsed(),
         )
         .await;
+
+    // Reconnect must be possible while the application reconciles lost work.
+    if let (Some(bot), Some(connection)) = (registered_bot_id, connection_id) {
+        if let Err(err) = state.collaboration_runtime
+            .handle_bot_disconnect(&bot, &connection, &|| leadership_shutdown.is_cancelled()).await
+        {
+            warn!(bot_id = %bot, error = %err, "Failed to reconcile disconnected Bot requests");
+        }
+    }
 }
 
 fn log_websocket_error(error: &impl std::fmt::Display, bot_uuid: Option<&str>, registered: bool) {
