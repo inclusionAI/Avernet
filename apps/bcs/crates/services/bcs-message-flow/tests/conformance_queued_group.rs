@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 #[path = "support/session.rs"]
 mod session_support;
+#[path = "support/creator_reconnect.rs"]
+mod creator_reconnect;
 #[path = "../../../test-support/message_flow_contract_support.rs"]
 mod support;
 use session_support::{StaticSessionManagement, test_session};

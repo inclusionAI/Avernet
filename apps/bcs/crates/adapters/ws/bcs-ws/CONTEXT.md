@@ -188,10 +188,15 @@ It releases the streaming slot and both socket halves before calling the v1
 original connection identity and local leadership-loss probe. A replacement connection
 can return the original callback during application reconciliation.
 
-A pinned TaskDispatch `chat.send` with `session_context.group_type=state_machine`
-that never entered the writer channel gets the explicit retryable
-`DeliveryNotSent` result. There is no such assurance after enqueue, even on
-writer failure. Existing Send, Task, Inject and abort outcomes stay unchanged.
+For pinned `chat.send`, a missing original sender or a closed local writer
+channel proves non-enqueue. The adapter reports retryable `DeliveryNotSent`
+with code `connection_lost` for StateMachine TaskDispatch. For Send with the
+StateMachine sender id and name, without forwarded identity, it reports
+`state_machine_send_not_enqueued`. A matching sender alone grants no retry.
+Message text is never used for classification. Only the application can
+authorize a retry from the durable private projection. There is no such
+assurance after enqueue, even on writer failure. Ordinary Send, Task, Inject,
+unpinned and abort outcomes stay unchanged.
 The adapter sends no cancellation and decides no Node or Run transition.
 No new WS frames, credentials, subscriptions or registry scans are introduced.
 Conformance covers pinned sender replacement, closed writer rejection and

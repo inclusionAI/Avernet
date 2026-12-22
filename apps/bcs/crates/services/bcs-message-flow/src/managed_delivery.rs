@@ -237,7 +237,15 @@ impl ManagedMessageDelivery {
                 .is_none_or(|reason| reason.trim().is_empty() || reason.len() > 1024)) {
             return Err(ManagedDeliveryError::Conflict);
         }
-        if matches!(event, Event::DefinitelyNotSent { retry: true }) {
+        let reconnect = matches!(event, Event::DefinitelyNotSent { retry: true })
+            && command.deadline_at_ms.is_some() && run_result::pinned(original);
+        if reconnect {
+            // Recompute under the owner lock against the matched request.
+            // The scheduler supplies a deadline only for proven WS non-enqueue.
+            if command.deadline_at_ms != run_result::retry_deadline(original) {
+                return Err(ManagedDeliveryError::Conflict);
+            }
+        } else if matches!(event, Event::DefinitelyNotSent { retry: true }) {
             if let Some(policy) = &policy {
                 event = Event::DefinitelyNotSent { retry: original.attempt_no <= policy.policy.safe_retry.as_ref().map_or(0, |retry| retry.max_retries) };
             }
@@ -338,7 +346,13 @@ impl ManagedMessageDelivery {
             primary.wait_reason =
                 Some(bcs_domain::message_delivery::DeliveryWaitReason::RetryBackoff);
             primary.transport_context_json = None;
-            primary.run_deadline_at_ms = None;
+            if reconnect {
+                // Keep the execution deadline across the fresh preparation.
+                // The tighter queue expiry also survives a scheduler restart.
+                primary.expire_at_ms = command.deadline_at_ms;
+            } else {
+                primary.run_deadline_at_ms = None;
+            }
         }
         if submitted {
             primary.submitted_at_ms = Some(command.now_ms);
@@ -365,7 +379,9 @@ impl ManagedMessageDelivery {
                 primary.context_selection_json = Some(selection);
             }
             primary.transport_context_json = command.transport_context_json;
-            primary.run_deadline_at_ms = command.deadline_at_ms;
+            if !run_result::reconnecting(original) {
+                primary.run_deadline_at_ms = command.deadline_at_ms;
+            }
         }
         if event == Event::Accepted {
             primary.accepted_at_ms = Some(command.now_ms);

@@ -531,8 +531,19 @@ impl BotConnectionRegistry {
                     && matches!(&cmd.frame, BcsFrame::Request(req) if req.method == "chat.send"
                         && req.params.as_ref().and_then(|p| p.pointer("/session_context/group_type"))
                             .and_then(|v| v.as_str()) == Some("state_machine"));
+                let pinned_notice = expected_connection.is_some()
+                    && matches!(cmd.delivery_kind, bcs_service_api::BotDeliveryKind::Send)
+                    && matches!(&cmd.frame, BcsFrame::Request(req) if req.method == "chat.send"
+                        && req.params.as_ref().and_then(|p| p.get("channel")).is_some_and(|channel|
+                            channel["actor_id"] == bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER
+                            && channel["actor_name"] == bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME
+                            && channel.get("identity_forwarding").is_none()));
                 let error = if pinned_node {
                     ServiceError::DeliveryNotSent { code: "connection_lost", retryable: true }
+                } else if pinned_notice {
+                    // The wire sender alone is not proof of private provenance.
+                    // The queue must check its durable projection before retry.
+                    ServiceError::DeliveryNotSent { code: "state_machine_send_not_enqueued", retryable: true }
                 } else {
                     ServiceError::BotNotConnected(bot_id.clone())
                 };

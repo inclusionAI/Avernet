@@ -358,13 +358,21 @@ Provider 拒绝本次调用：delivery 直接进入 `failed`、释放 lane 且�
 不会重新打开 delivery。
 
 每次进程启动或 master 接管后，调度器提供 10 秒的启动恢复窗口，允许 WebSocket Bot 重连。
-仅对尚未开始首次发送的私有 `run_result`，创建者另有从 Send 入队时起算的 15 秒重连窗口。
+首次发送私有 `run_result` 前，创建者另有从 Send 入队时起算的 15 秒重连窗口。
 两个窗口独立计时，结束时间取较晚者，队列 TTL 到期仍优先过期。等待时原投递保持
 `queued`，等待原因为 `bot_offline`，不增加 `attempt_no`，不占用执行名额。
 重连后按原投递重新核验会话、成员资格和连接。准备时失去连接也适用该等待规则，权限拒绝仍会失败。
 
 窗口结束后，已满足前序、容量、暂停和限速条件的 lane 头若仍离线，进入 `failed`，
-绑定 context 按未发送语义释放。已开始发送后，WebSocket 适配器明确返回
+绑定 context 按未发送语义释放。
+
+私有 `run_result` 首次开始发送后，若注册前复查发现原 WebSocket 连接已失效，或适配器明确证明
+帧未进入本地写通道，才可用 `DeliveryNotSent { code: "state_machine_send_not_enqueued", retryable: true }`
+在原投递上退避后重试一次。调度器必须核验私有投递标记。即使普通 Bot 与系统发送方同名且 ID 相同，
+其公开结果收到此回执仍按普通拒绝处理，不消耗通用 safe_retry 预算。重试截止时间取原入队时间
+加 15 秒、原队列 TTL 截止时间和首次 run 截止时间中的最早值，重启不延长。重试保留原
+delivery、run、幂等键和上下文选择，重新检查原创建者、会话、权限和当前 WebSocket 连接，
+使用新的 request ID，不能改走 Provider。已进入写通道后断线不能据此重发。适配器返回
 `delivered=false + BotNotConnected` 时仍直接失败，不重试。无法取得完整结果的传输异常仍进入 Unknown。
 
 进入 Unknown/CancelUnknown 时复用当前 queue_ttl_ms 重新计时；到期后转为 expired 并释放

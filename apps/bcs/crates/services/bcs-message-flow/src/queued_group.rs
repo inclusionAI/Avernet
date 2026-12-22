@@ -215,12 +215,20 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         // Preparation may outlive a Provider mutation or WS reconnect. Resolve
         // through the invalidation-aware store immediately before transport I/O.
         let current_target = flow.registry.resolve_delivery_target(&delivery.target_bot_id).await?;
-        if current_target != command.target || !flow.bot_delivery.is_available(&current_target).await {
+        if current_target != command.target {
             return Err(invalid("queue delivery target changed during preparation"));
+        }
+        let disconnected = |message| if run_result::private(delivery) && transport.connection_id.is_some() {
+            ServiceError::DeliveryNotSent { code: "state_machine_send_not_enqueued", retryable: true }
+        } else {
+            invalid(message)
+        };
+        if !flow.bot_delivery.is_available(&current_target).await {
+            return Err(disconnected("queue delivery target changed during preparation"));
         }
         if let Some(original_connection) = &transport.connection_id {
             if flow.bot_delivery.connection_identity(&current_target).await.as_ref() != Some(original_connection) {
-                return Err(invalid("queue connection changed during preparation"));
+                return Err(disconnected("queue connection changed during preparation"));
             }
         }
         let nonce = delivery
@@ -728,6 +736,9 @@ async fn prepare_queued_group_bounded(
         .registry
         .resolve_delivery_target(&row.target_bot_id)
         .await?;
+    if run_result::reconnecting(row) && delivery_target.is_http_provider() {
+        return Err(invalid("creator reconnect requires a WebSocket connection"));
+    }
     let relay_route_headers = bcs_config_api::queued_provider_headers::snapshot(&projection.provider_route_headers, &flow.queue_persistable_headers)
         .map_err(invalid)?;
     let provider_route_headers = if delivery_target.is_http_provider() { relay_route_headers.clone() } else { Vec::new() };

@@ -459,3 +459,43 @@ async fn only_pinned_state_machine_dispatch_reports_proven_non_enqueue() {
     let unpinned = registry.deliver(command("state_machine")).await.unwrap();
     assert!(matches!(unpinned.error, Some(ServiceError::BotNotConnected(_))));
 }
+
+#[tokio::test]
+async fn pinned_state_machine_send_distinguishes_non_enqueue_from_submission() {
+    let registry = BotConnectionRegistry::new();
+    let target = BotDeliveryTarget::WebSocket { bot_id: "creator".into() };
+    let (old, mut old_rx) = mpsc::channel(1);
+    registry.connect("creator".into(), old).await;
+    let pinned = registry.connection_identity(&target).await.unwrap();
+    let (current, mut current_rx) = mpsc::channel(1);
+    registry.connect("creator".into(), current).await;
+    let replacement = registry.connection_identity(&target).await.unwrap();
+    let send = |sender: &str| BotDeliveryCommand {
+        target: target.clone(), run_id: "notice".into(),
+        frame: BcsFrame::Request(RequestFrame::new("attempt", "chat.send", Some(serde_json::json!({
+            "channel": {"actor_id": sender, "actor_name": bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER_NAME},
+            "message": {"content": "[State Machine Run Result]"}
+        })))),
+        delivery_kind: BotDeliveryKind::Send,
+        provider_transport: Default::default(), provider_bypass_headers: Vec::new(),
+    };
+    let notice = || send(bcs_domain::BCS_STATE_MACHINE_MESSAGE_SENDER);
+    let stale = registry.deliver_on_connection(notice(), &pinned).await.unwrap();
+    assert!(!stale.delivered);
+    assert!(matches!(stale.error, Some(ServiceError::DeliveryNotSent { code: "state_machine_send_not_enqueued", retryable: true })));
+    let ordinary = registry.deliver_on_connection(send("human"), &pinned).await.unwrap();
+    assert!(matches!(ordinary.error, Some(ServiceError::BotNotConnected(_))));
+    let mut forwarded = notice();
+    let BcsFrame::Request(request) = &mut forwarded.frame else { unreachable!() };
+    request.params.as_mut().unwrap()["channel"]["identity_forwarding"] = true.into();
+    let forwarded = registry.deliver_on_connection(forwarded, &pinned).await.unwrap();
+    assert!(matches!(forwarded.error, Some(ServiceError::BotNotConnected(_))));
+    assert!(old_rx.try_recv().is_err() && current_rx.try_recv().is_err());
+    assert!(registry.deliver_on_connection(notice(), &replacement).await.unwrap().delivered);
+    assert!(current_rx.try_recv().unwrap().contains("attempt"));
+    drop(current_rx);
+    let closed = registry.deliver_on_connection(notice(), &replacement).await.unwrap();
+    assert!(matches!(closed.error, Some(ServiceError::DeliveryNotSent { code: "state_machine_send_not_enqueued", retryable: true })));
+    let direct = registry.deliver(notice()).await.unwrap();
+    assert!(matches!(direct.error, Some(ServiceError::BotNotConnected(_))));
+}

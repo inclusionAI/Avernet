@@ -45,6 +45,10 @@ replays verify the unique original message and Send, including body, audience,
 target and delivery state. A previously selected queue path can drain after
 policy disable, subject to current capacity, pause and scheduler health.
 Direct calls respect pending work and never retry transport uncertainty.
+They pin an available WebSocket identity across authorization and submission.
+Proven non-enqueue releases the unsent context and returns Deferred for the
+existing checkpoint to retry. A failed pin never falls back to a new socket.
+Providers and legacy transports without connection identities keep `deliver`.
 Both paths require an active Group, a running Chat and exact Bot membership in
 the Group and Session. Each authorization reads the uncached Group snapshot
 to reject a removed or muted Bot even when the display cache still lists it.
@@ -91,8 +95,17 @@ The two windows overlap. Queue expiry still applies. The original Send stays
 queued with reason `bot_offline` and takes no active slot. Preparation runs
 again against the current connection and authorization on reconnect.
 An eligible head still offline after the applicable windows fails before send
-and releases its bound context. A disconnect explicitly rejected by the
-WebSocket adapter after send-start remains a terminal failure.
+and releases its bound context. For the first pinned private Send, a lost
+connection before registration or proven local non-enqueue permits one
+reattempt after durable backoff, even without a general safe-retry policy.
+The scheduler supplies the cutoff on `DefinitelyNotSent` only for this
+retryable `state_machine_send_not_enqueued` proof. Matching public Send frames
+retain ordinary rejection even with generic retries enabled. The service checks the original attempt,
+request and cutoff under the Bot lock. The queued row keeps its run deadline,
+discards the old pin and expires at the earliest of admission plus 15 seconds,
+the original queue TTL and the run deadline. Preparation checks the original
+creator, session and fresh WebSocket identity again. No Provider fallback,
+ordinary rejection, timeout or uncertain send authorizes this retry.
 
 LiveDeliveryPolicy reconciles newer durable versions under the management snapshot
 write lock. Bootstrap invokes this every five seconds on the master to observe

@@ -94,6 +94,34 @@ pub(crate) fn private(row: &PersistedMessageDelivery) -> bool {
     row.semantic_projection_json.get("run_result").and_then(Value::as_bool) == Some(true)
 }
 
+// The original Send admission anchors both initial offline waiting and the
+// single retry of a pinned attempt that provably never entered the writer.
+pub(crate) fn reconnect_until(row: &PersistedMessageDelivery) -> i64 {
+    row.created_at_ms.saturating_add(15_000)
+}
+
+// Only a proven non-enqueue keeps the original run deadline while queued.
+pub(crate) fn reconnecting(row: &PersistedMessageDelivery) -> bool {
+    row.state.status == Status::Queued && row.run_deadline_at_ms.is_some() && private(row)
+}
+
+pub(crate) fn pinned(row: &PersistedMessageDelivery) -> bool {
+    private(row) && row.transport_context_json.as_ref().is_some_and(|transport| {
+        transport["owner"] == serde_json::json!(BotRunTransportOwner::WebSocket)
+            && transport["connection_id"].as_str().is_some_and(|id| !id.is_empty())
+    })
+}
+
+pub(crate) fn retry_deadline(row: &PersistedMessageDelivery) -> Option<i64> {
+    if !pinned(row) || row.flow_kind != DeliveryFlowKind::Group || row.state.kind != DeliveryType::Send
+        || row.state.status != Status::Dispatching || row.attempt_no != 1
+        || row.submitted_at_ms.is_some() || row.accepted_at_ms.is_some() {
+        return None;
+    }
+    let end = reconnect_until(row).min(row.run_deadline_at_ms?);
+    Some(row.expire_at_ms.map_or(end, |ttl| end.min(ttl)))
+}
+
 /// Verify both the canonical row and the routing projection before queue I/O.
 pub(crate) fn matches_send(source: &PersistedMessage, row: &PersistedMessageDelivery) -> bool {
     let key = format!("run-result:{}", source.run_id);
@@ -219,7 +247,15 @@ async fn direct(flow: &BcsMessageFlow, cmd: &RunResultCommand, group: &Group) ->
         else { return Ok(Outcome::Rejected); };
     let delivery_target = flow.registry.resolve_delivery_target(bot).await?;
     if delivery_target.bot_id() != bot { return Ok(Outcome::Ineligible); }
+    // Capture the socket before the availability and authorization checks.
+    // A newly online creator can supply its pin on the second read. Legacy
+    // transports without identities keep their existing direct send.
+    let websocket = !delivery_target.is_http_provider();
+    let mut connection = if websocket { flow.bot_delivery.connection_identity(&delivery_target).await } else { None };
     if !flow.bot_delivery.is_available(&delivery_target).await { return Ok(Outcome::Deferred); }
+    if websocket && connection.is_none() {
+        connection = flow.bot_delivery.connection_identity(&delivery_target).await;
+    }
     let version = frame_protocol_version(flow.registry.get_protocol_version(bot).await, &delivery_target);
     let Some(current) = current_group(flow, &cmd.group_id, &cmd.session_id, bot).await?
         else { return Ok(Outcome::Ineligible); };
@@ -233,10 +269,14 @@ async fn direct(flow: &BcsMessageFlow, cmd: &RunResultCommand, group: &Group) ->
     );
     flow.register_send_context(DeliveryType::Send, &delivery_target, &frame, &run_id, bot,
         &group.id, Some(&cmd.session_id), &[]).await?;
-    let result = flow.bot_delivery.deliver(BotDeliveryCommand {
+    let command = BotDeliveryCommand {
         target: delivery_target, run_id: run_id.clone(), frame, delivery_kind: BotDeliveryKind::Send,
         provider_transport: Default::default(), provider_bypass_headers: Vec::new(),
-    }).await;
+    };
+    let result = match connection {
+        Some(id) => flow.bot_delivery.deliver_on_connection(command, &id).await,
+        None => flow.bot_delivery.deliver(command).await,
+    };
     let outcome = direct_outcome(bot, result);
     if matches!(outcome, Outcome::Deferred | Outcome::Rejected)
         && flow.discard_send_context(&run_id).await.is_err() {

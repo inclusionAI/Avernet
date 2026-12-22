@@ -1,5 +1,6 @@
 //! Single scheduler with bounded preparation/send tasks and an independent,
 //! small abort task set. Admission flags never filter already-persisted work.
+use crate::group_flow::run_result;
 use crate::message_delivery::MessageDeliveryCore;
 use bcs_domain::{
     DeliveryType,
@@ -10,7 +11,7 @@ use bcs_service_api::core::message_delivery::{
     DeliveryLifecycleEvent as Event, DeliveryScheduleAction, DeliveryScheduleEntry,
     DeliveryScheduleSnapshot, MessageDeliverySchedulingCoreService,
 };
-use bcs_service_api::{BotAbortDeliveryResult, BotDeliveryPort, BotDeliveryResult, ServiceResult};
+use bcs_service_api::{BotAbortDeliveryResult, BotDeliveryPort, BotDeliveryResult, ServiceError, ServiceResult};
 use bcs_service_api::{
     DeliveryTransitionCommand, ManagedDeliveryError, ManagedDeliveryPreparationService,
     ManagedMessageDeliveryService, PreparedManagedDelivery,
@@ -67,16 +68,32 @@ fn now_ms() -> i64 {
 
 const TASK_ABORT_RESERVE: Duration = Duration::from_secs(5 * 60);
 
-// A creator can lose its connection while executing the very node whose
-// failure wakes it. Use the durable Send admission time, not the Run terminal
-// time, the scheduler epoch or the last wait-reason update.
-const RUN_RESULT_RECONNECT_MS: i64 = 15_000;
-
 fn waiting_for_creator(row: &PersistedMessageDelivery, now: i64) -> bool {
-    row.attempt_no == 0
+    (row.attempt_no == 0 || run_result::reconnecting(row))
         && !row.state.may_have_been_sent
-        && crate::group_flow::run_result::private(row)
-        && now < row.created_at_ms.saturating_add(RUN_RESULT_RECONNECT_MS)
+        && run_result::private(row)
+        && now < run_result::reconnect_until(row)
+}
+
+fn not_sent(
+    row: &PersistedMessageDelivery, retry: bool, error: Option<&ServiceError>,
+) -> DeliveryTransitionCommand {
+    let not_enqueued = matches!(error, Some(ServiceError::DeliveryNotSent {
+        code: "state_machine_send_not_enqueued", retryable: true,
+    }));
+    if !run_result::pinned(row) {
+        // A public result can have exactly the same wire actor id and name.
+        // It keeps the original WS rejection even with generic retries enabled.
+        return event(row, if not_enqueued { Event::TransportRejected } else { Event::DefinitelyNotSent { retry } });
+    }
+    let mut cmd = event(row, Event::DefinitelyNotSent { retry: false });
+    if not_enqueued {
+        if let Some(end) = run_result::retry_deadline(row).filter(|end| *end > cmd.now_ms) {
+            cmd.event = Event::DefinitelyNotSent { retry: true };
+            cmd.deadline_at_ms = Some(end);
+        }
+    }
+    cmd
 }
 
 fn run_timeout_for(row: &PersistedMessageDelivery, provider_timeout: Duration) -> Duration {
@@ -341,7 +358,7 @@ impl DeliveryRuntime {
                                 let timeout = self.config.io_timeout;
                                 work.spawn(async move {
                                     let result = tokio::time::timeout(timeout, preparation.prepare(&row)).await
-                                        .unwrap_or_else(|_| Err(bcs_service_api::ServiceError::InternalError("delivery preparation timed out".into())));
+                                        .unwrap_or_else(|_| Err(ServiceError::InternalError("delivery preparation timed out".into())));
                                     WorkResult::Prepared(row, result)
                                 });
                             }
@@ -361,7 +378,7 @@ impl DeliveryRuntime {
                             if row.state.state_version != prepared_row.state.state_version || row.state.status != Status::Queued { continue; }
                             let mut prepared = match result {
                                 Ok(prepared) => prepared,
-                                Err(bcs_service_api::ServiceError::BotNotConnected(id))
+                                Err(ServiceError::BotNotConnected(id))
                                     if id == row.target_bot_id && waiting_for_creator(row, checked_at) => continue,
                                 Err(_) => { storage!(self.transition(event(row, Event::PreparationFailed))); continue; }
                             };
@@ -420,19 +437,35 @@ impl DeliveryRuntime {
                             cursors.insert(bot.clone(), row.session_id.clone());
                             // All subsequent failures are conservative possible sends.
                             // Registration failure is provably before transport I/O.
-                            if !matches!(tokio::time::timeout(self.config.io_timeout, self.preparation.before_send(&started, &prepared.command)).await, Ok(Ok(()))) {
+                            let registered = tokio::time::timeout(self.config.io_timeout, self.preparation.before_send(&started, &prepared.command)).await;
+                            if !matches!(registered, Ok(Ok(()))) {
                                 let Some(current) = storage!(self.get(&started.delivery_id)) else { continue; };
                                 let retry = current.attempt_no <= retries;
-                                let mut failed = event(&current, Event::DefinitelyNotSent { retry });
+                                let error = registered.ok().and_then(Result::err);
+                                let mut failed = not_sent(&current, retry, error.as_ref());
                                 failed.request_id = Some(request_id);
                                 storage!(self.transition(failed.clone()));
                                 continue;
                             }
                             let io = self.transport.clone();
                             let timeout = self.config.io_timeout;
+                            let reconnect_until = if run_result::reconnecting(row) {
+                                row.expire_at_ms
+                            } else { None };
                             let connection_id = started.transport_context_json.as_ref()
                                 .and_then(|v| v.get("connection_id")).and_then(|v| v.as_str()).map(str::to_owned);
                             work.spawn(async move {
+                                // Registration and waiting for a writer can outlive
+                                // the remaining reconnect window. Never start late.
+                                let timeout = if let Some(end) = reconnect_until {
+                                    let remaining = end.saturating_sub(now_ms());
+                                    if remaining <= 0 {
+                                        return WorkResult::Sent(started.delivery_id, request_id, Some(Err(
+                                            ServiceError::DeliveryNotSent { code: "reconnect_expired", retryable: false }
+                                        )));
+                                    }
+                                    timeout.min(Duration::from_millis(remaining as u64))
+                                } else { timeout };
                                 let result = tokio::time::timeout(timeout, async {
                                     match connection_id {
                                         Some(id) => io.deliver_on_connection(prepared.command, &id).await,
@@ -447,18 +480,21 @@ impl DeliveryRuntime {
                                 // Submission is not ACK. A delivered=true result keeps
                                 // dispatching until a trusted Bot event proves receipt.
                                 {
-                                    let next = match &result {
-                                        Some(Err(bcs_service_api::ServiceError::DeliveryNotSent { code, retryable }))
+                                    let mut command = match &result {
+                                        Some(Ok(result)) if run_result::pinned(&row) && result.target_bot_id != row.target_bot_id => {
+                                            event(&row, Event::TransportUnknown)
+                                        }
+                                        Some(Err(error @ ServiceError::DeliveryNotSent { code, retryable }))
                                         | Some(Ok(BotDeliveryResult {
                                             delivered: false,
-                                            error: Some(bcs_service_api::ServiceError::DeliveryNotSent { code, retryable }),
+                                            error: Some(error @ ServiceError::DeliveryNotSent { code, retryable }),
                                             ..
                                         })) => {
                                             tracing::warn!(delivery_id = %id, %request_id, code, retryable, "delivery failed before submission");
                                             let (_, _, retries, _) = self.policies(&[row.target_bot_id.clone()]).await;
-                                            Event::DefinitelyNotSent { retry: *retryable && row.attempt_no <= retries }
+                                            not_sent(&row, *retryable && row.attempt_no <= retries, Some(error))
                                         }
-                                        Some(Ok(result)) if result.delivered => Event::Submitted,
+                                        Some(Ok(result)) if result.delivered => event(&row, Event::Submitted),
                                         Some(Ok(result)) => {
                                             tracing::warn!(
                                                 delivery_id = %id,
@@ -466,14 +502,13 @@ impl DeliveryRuntime {
                                                 error = ?result.error,
                                                 "delivery explicitly rejected; marking terminal failed"
                                             );
-                                            Event::TransportRejected
+                                            event(&row, Event::TransportRejected)
                                         }
                                         _ => {
                                             tracing::warn!(delivery_id = %id, %request_id, "delivery outcome unknown; no automatic resend");
-                                            Event::TransportUnknown
+                                            event(&row, Event::TransportUnknown)
                                         }
                                     };
-                                    let mut command = event(&row, next);
                                     command.request_id = Some(request_id);
                                     storage!(self.transition(command.clone()));
                                 }
