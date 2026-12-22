@@ -391,6 +391,10 @@ export const botEditorService = {
       ) ?? []
     );
   },
+  async searchResources(botId: string, keyword: string, ownerId?: string, scope?: ResourceRuntimeScope) {
+    const data = (await botEditorController.searchResources(botId, keyword, ownerId, scope)).data;
+    return { items: (data?.items ?? []).map((item) => mapResource(item)), truncated: data?.truncated ?? false };
+  },
   deleteResource: (botId: string, path: string, ownerId?: string) =>
     botEditorController.deleteResource(botId, path, ownerId),
   uploadResource: (botId: string, path: string, file: File, overwrite = false, ownerId?: string) =>

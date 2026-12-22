@@ -55,9 +55,14 @@ export interface SkillCenterReferenceDto extends BackendUnknownRecord {
 }
 export interface ResourceDto extends BackendUnknownRecord {
   path: string;
+  absolute_path?: string | null;
   name: string;
   type: 'file' | 'folder';
   size?: number | null;
+}
+export interface ResourceSearchResultDto extends BackendUnknownRecord {
+  items: ResourceDto[];
+  truncated: boolean;
 }
 export interface RoutineDto extends BackendUnknownRecord {
   routine_id: string;
@@ -405,6 +410,12 @@ export const botEditorController = {
       method: 'GET',
       params: userScopedParams({ path: directory, page: 1, page_size: 100, owner_id: ownerId, ...resourceScopeParams(scope) }),
       suppressErrorNotification,
+    }),
+  searchResources: (botId: string, keyword: string, ownerId?: string, scope?: ResourceRuntimeScope) =>
+    request<ResourceSearchResultDto>(path(botId, 'resources/search'), 'GET', {
+      keyword,
+      owner_id: ownerId,
+      ...resourceScopeParams(scope),
     }),
   createDirectory: (botId: string, resourcePath: string, ownerId?: string) =>
     request<ResourceDto>(path(botId, 'resources/mkdir'), 'POST', { path: resourcePath, owner_id: ownerId }),

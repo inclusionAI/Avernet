@@ -456,6 +456,61 @@ class ResourceFileService(ResourceFilePort):
         )
         return items
 
+    async def search_files(
+        self,
+        *,
+        entity_type: str = "staff",
+        entity_id: str,
+        bot_id: str,
+        engine_type: str,
+        keyword: str,
+        path: str = "",
+        limit: int = 500,
+        publish_id: str | None = None,
+        device_uuid: str | None = None,
+        runtime_context: DeviceContext | None = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Recursively find regular files whose names contain ``keyword``."""
+        ctx = runtime_context or self._resolve_ctx(
+            bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
+        )
+        device_fs = self._device_fs(
+            ctx, entity_type=entity_type, entity_id=entity_id, bot_id=bot_id, engine_type=engine_type,
+        )
+        needle = keyword.casefold()
+        queue = [path]
+        visited: set[str] = set()
+        matches: list[dict[str, Any]] = []
+        while queue:
+            current = queue.pop(0)
+            if current in visited:
+                continue
+            visited.add(current)
+            entries = await device_fs.list_dir(self._logical(current)) or []
+            for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
+                rel = self._rel_path(current, entry)
+                if not rel:
+                    continue
+                if bool(entry.get("is_dir", False)):
+                    queue.append(rel)
+                    continue
+                name = str(entry.get("name", ""))
+                if needle not in name.casefold():
+                    continue
+                if len(matches) >= limit:
+                    return matches, True
+                matches.append({
+                    "name": name,
+                    "path": rel,
+                    "absolute_path": entry.get("absolute_path") or entry.get("path") or self._logical(rel),
+                    "is_dir": False,
+                    "readonly": is_readonly(rel),
+                    "size": entry.get("size"),
+                    "size_human": entry.get("size_human"),
+                    "modified_at": entry.get("modified_at"),
+                })
+        return matches, False
+
     async def read_file(
         self,
         *,

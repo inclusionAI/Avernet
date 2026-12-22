@@ -31,14 +31,15 @@ class ResourceType(_DocumentedEnum):
 class FileEntry(BaseModel):
     """A file or folder in the bot's workspace.
 
-    The container's own storage layout is never exposed — `path` is relative to
-    the workspace root, not to any real filesystem the bot runs on.
+    `path` is the workspace-relative operation address. `absolute_path` is the
+    engine-view path shown and copied by the resource browser.
     """
 
     model_config = ConfigDict(
         json_schema_extra={
             "example": {
                 "path": "docs/spec.md",
+                "absolute_path": "/home/admin/workspace/docs/spec.md",
                 "name": "spec.md",
                 "type": "file",
                 "size": 2048,
@@ -54,6 +55,11 @@ class FileEntry(BaseModel):
         "whole path, not the directory. This is the addressing key: pass it "
         "as `path` on stat, download, preview, upload, mkdir and delete, "
         "exactly as listed."
+    )
+    absolute_path: str | None = Field(
+        default=None,
+        description="Full engine-view path used for display and copy actions. "
+        "Null when the provider does not report one.",
     )
     name: str = Field(
         description="Display name — the last segment of `path`."
@@ -73,6 +79,13 @@ class FileEntry(BaseModel):
     # rejected. ``readonly`` is always false in a listing: ``is_readonly``
     # matches dotfiles and workspace-root identity files, and ``list_dir``
     # filters both out before it is ever consulted.
+
+
+class ResourceSearchResult(BaseModel):
+    """Bounded recursive file-name search result."""
+
+    items: list[FileEntry] = Field(description="Matching files, addressed by workspace-relative path.")
+    truncated: bool = Field(description="Whether additional matches were omitted by the server limit.")
 
 
 class Preview(BaseModel):

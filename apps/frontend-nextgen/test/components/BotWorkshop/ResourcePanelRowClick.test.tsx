@@ -62,6 +62,37 @@ test('点击目录行名称区域即展开并懒加载子目录', async () => {
   expect(await screen.findByText('guide')).toBeInTheDocument();
 });
 
+test('按文件名递归搜索并复制完整工作区路径', async () => {
+  const onSearch = jest.fn().mockResolvedValue({
+    items: [{
+      path: 'docs/spec/README.md',
+      absolutePath: '/home/admin/workspace/docs/spec/README.md',
+      parentPath: '',
+      name: 'README.md',
+      type: 'file',
+      size: 12,
+    }],
+    truncated: false,
+  });
+  const onCopyPath = jest.fn().mockResolvedValue(undefined);
+  renderPanel({ onSearch, onCopyPath });
+
+  fireEvent.change(screen.getByRole('textbox', { name: '按文件名搜索文件' }), { target: { value: 'readme' } });
+  expect(await screen.findByText('README.md')).toBeInTheDocument();
+  expect(onSearch).toHaveBeenCalledWith('readme');
+
+  fireEvent.click(screen.getByRole('button', { name: '复制路径README.md' }));
+  expect(onCopyPath).toHaveBeenCalledWith('/home/admin/workspace/docs/spec/README.md');
+});
+
+test('桌面 Bot 禁用文件搜索', () => {
+  const onSearch = jest.fn();
+  renderPanel({ desktop: true, onSearch });
+
+  expect(screen.getByRole('textbox', { name: '按文件名搜索文件' })).toBeDisabled();
+  expect(onSearch).not.toHaveBeenCalled();
+});
+
 test('深层级行按祖先层级渲染缩进导轨', async () => {
   renderPanel();
   clickDocsName();
