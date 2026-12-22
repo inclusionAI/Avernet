@@ -74,12 +74,19 @@ class A2aChatTransport(ChatTransportBase):
         proxypass_token_minter: TokenMinter | None = None,
     ) -> None:
         super().__init__(
-            uri, headers=headers, client_id=client_id, client_version=client_version
+            uri,
+            headers=headers,
+            client_id=client_id,
+            client_version=client_version,
+            proxypass_token_minter=proxypass_token_minter,
         )
         if mode not in {"grey", "on"}:
             raise ValueError(f"invalid A2A transport mode: {mode!r}")
         self.mode = mode
         self._ignore_case = ignore_case
+        # Same injected minter as the base attribute (identical reference):
+        # the HTTP resolve leg reads this copy; main reconnect re-mints
+        # through ChatTransportBase.
         self._proxypass_token_minter = proxypass_token_minter
         self._current_name = "unknown"
         self.fallback_client: Any | None = None
