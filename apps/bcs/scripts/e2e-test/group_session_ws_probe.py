@@ -24,7 +24,7 @@ def _base64url(payload: bytes) -> str:
 
 
 def _gateway_principal_token(
-    *, user_id: str, username: str, tenant: str, signing_key: str, issuer: str
+    *, user_id: str, username: str, tenant: str, signing_key: str, issuer: str, bot_id: str = ""
 ) -> str:
     now = int(time.time())
     header = {"alg": "HS256", "kid": "bare", "typ": "JWT"}
@@ -47,6 +47,12 @@ def _gateway_principal_token(
             }
         ],
     }
+    if bot_id:
+        claims["principals"] = [{
+            "type": "bot", "tenant": tenant,
+            "bot": {"bot_uuid": bot_id, "owner_id": user_id, "app_id": 0,
+                    "agent_code": bot_id, "tenant": tenant},
+        }]
     encoded_header = _base64url(
         json.dumps(header, separators=(",", ":"), sort_keys=True).encode()
     )
@@ -140,6 +146,7 @@ def _parser() -> argparse.ArgumentParser:
     principal.add_argument("--username", required=True)
     principal.add_argument("--tenant", required=True)
     principal.add_argument("--signing-key", required=True)
+    principal.add_argument("--bot-id", default="")
     # BCS trusts both issuers: "gateway" is the forwarded shape, "backend" is
     # the re-addressed copy the friend work-order approval callback arrives
     # with (which BCS must re-address as iss=bcs before handing it back).
@@ -163,6 +170,7 @@ def main() -> int:
                     tenant=args.tenant,
                     signing_key=args.signing_key,
                     issuer=args.issuer,
+                    bot_id=args.bot_id,
                 )
             )
         else:

@@ -186,12 +186,21 @@ else
     resolve_all_bot_uuids || exit 2
 fi
 
-# Always clean up leftover groups driven by the test bots before running tests.
-# The BCS enforces a per-driver active-group cap; without this, repeated e2e
-# runs accumulate groups and `POST /groups` starts returning 400.
-# Clean CEO (default driver) and PM (CLI group tests driver) to ensure a clean state.
-cleanup_driver_groups "$BOT_CEO_UUID"
-cleanup_driver_groups "$BOT_PM_UUID"
+# Resident means suite-scoped, even when the whole Singlebox is disposable.
+# Never purge unrelated groups on a reused box. Dedicated reset is opt-in.
+resident_ids=("$BOT_CEO_UUID" "$BOT_PM_UUID" "$BOT_ENG_UUID" "$BOT_QA_UUID" "$BOT_CS_UUID")
+for i in "${!resident_ids[@]}"; do
+    for ((j=0; j<i; ++j)); do
+        if [[ "${resident_ids[i]%%:*}" == "${resident_ids[j]%%:*}" ]]; then
+            fail "Two resident roles resolved to the same Bot"; exit 2
+        fi
+    done
+done
+readonly -a resident_ids
+if [[ "${BCS_E2E_RESET_RESIDENT_GROUPS:-0}" == 1 ]]; then
+    cleanup_driver_groups "$BOT_CEO_UUID"
+    cleanup_driver_groups "$BOT_PM_UUID"
+fi
 
 # ============================================================================
 # Run Tests
