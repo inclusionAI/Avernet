@@ -84,10 +84,9 @@ class A2aChatTransport(ChatTransportBase):
             raise ValueError(f"invalid A2A transport mode: {mode!r}")
         self.mode = mode
         self._ignore_case = ignore_case
-        # Same injected minter as the base attribute (identical reference):
-        # the HTTP resolve leg reads this copy; main reconnect re-mints
-        # through ChatTransportBase.
-        self._proxypass_token_minter = proxypass_token_minter
+        # The injected minter is stored by the base __init__ (one shared
+        # reference): the HTTP resolve leg reads it for background HITL;
+        # main reconnect re-mints through ChatTransportBase.
         self._current_name = "unknown"
         self.fallback_client: Any | None = None
         self.routed_sessions: dict[str, str] = {}

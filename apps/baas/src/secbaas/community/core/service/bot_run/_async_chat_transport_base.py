@@ -19,8 +19,10 @@ from ._interaction_protocol import EngineInteractionResolveExchange
 
 logger = get_logger("core-bot-run")
 
-# 重连前按需续签的单次 mint 上限：baas resolve 链含网络 I/O，无界等待会
-# 拖死重连监控与该连接在池中的服务面。超时与 mint 异常同路径处理。
+# Upper bound for the on-reconnect mint call: the BaaS resolve chain does
+# real network I/O, so an unbounded wait would stall the reconnect monitor
+# and the pool's service surface for that connection. A timeout is handled
+# on the same path as a mint exception.
 _MINT_TIMEOUT_SECONDS = 10.0
 
 
@@ -38,7 +40,8 @@ class ChatTransportBase:
         self.headers = dict(headers or {})
         self.client_id = client_id or f"client-{uuid.uuid4().hex[:8]}"
         self.client_version = client_version
-        # 凭据快照的按需续签入口；None 时 reconnect 零 I/O，行为不变。
+        # On-demand renewal entry for the credential snapshot; with None a
+        # reconnect performs no mint I/O and behaves exactly as before.
         self._proxypass_token_minter = proxypass_token_minter
         self._client: Any | None = None
         # None is the pre-bind lifecycle state, never an omitted dependency.
@@ -113,10 +116,13 @@ class ChatTransportBase:
     async def _refresh_minted_auth(self) -> None:
         """Re-mint the credential snapshot before a main reconnect.
 
-        距建造超过代理 token TTL 后原样回放建造时快照会被代理拒（WS 握手
-        强校验 JWT），重连必须携带按需新签的 token。mint 异常/超时/空串
-        （直连或无代理凭证场景）保留 last-known token 继续本 attempt，
-        由既有重试预算显式失败留错，不静默清空既有合法头。
+        Replaying the construction-time snapshot is rejected by the proxy
+        once the token TTL has lapsed (WS handshakes enforce the JWT), so
+        a reconnect must present an on-demand freshly minted token. Mint
+        exceptions, timeouts and empty results (direct or credential-less
+        targets) keep the last-known token for this attempt; the existing
+        retry budget still surfaces the final failure explicitly and a
+        valid header is never silently cleared.
         """
         if self._proxypass_token_minter is None:
             return
@@ -135,7 +141,8 @@ class ChatTransportBase:
             self.headers["x-proxypass-token"] = token
 
     async def reconnect(self) -> dict[str, Any]:
-        # 每次重连尝试独立续签（reconnect 由重试循环逐 attempt 调用）。
+        # One independent re-mint per reconnect attempt (the retry loop
+        # calls reconnect once per attempt).
         await self._refresh_minted_auth()
         try:
             await self._close_main()

@@ -49,10 +49,40 @@ no per-request HTTP auth refresh and no A2A resolve arguments.
 
 ## Consequences
 
-- A reconnect that is rejected because of an expired token now presents a
-  freshly minted token instead of a guaranteed-stale one.
+**Positive:**
+
+- A reconnect that was previously rejected because of an expired token
+  now presents a freshly minted token; pooled connections survive
+  drop-and-reconnect cycles instead of dying permanently.
+
+**Negative:**
+
 - Reconnect latency gains at most one bounded mint call per attempt; the
-  retry count, backoff and exhaustion error surfaces are unchanged.
-- `docs/async-chat-transports.md` is amended where it asserted that WS
-  connections never mint: request legs still never mint, only the main
-  reconnection re-mints the credential snapshot.
+  mint is a resolve/signature pipeline with real I/O on the BaaS
+  binding path.
+
+**Risks:**
+
+- A minter outage no longer fails fast on the mint itself: the attempt
+  proceeds with the last-known token and fails on the handshake exactly
+  as before the change (explicit exhaustion, unchanged budget).
+
+## Evidence
+
+- Root-cause reproduction: production link traces for Dima
+  2026122200121941652 show connect at T+0, disconnect, then
+  "Reconnect attempt 1 failed: server rejected WebSocket connection:
+  HTTP 403" and "All 1 reconnect attempts exhausted" (captured under the
+  defect pipeline run evidence for 2026-12-22).
+- Enforcement side: sandbox-proxy WS-handshake JWT verification (PR
+  #4152); token TTL: `plugins/secret/env/_env_secret.py`
+  (`generate_proxy_token`, default 300 s).
+- Implementation: `_async_chat_transport_base.py`
+  (`_refresh_minted_auth` in `reconnect`), `_async_chat_client_a2a.py`
+  (`__init__` forwards the minter), `bootstrap/_chat_transport.py`
+  (off-mode selection passes `proxypass_token_minter`).
+- Counterexample tests: `tests/unit/core/service/bot_run/
+  test_async_chat_transport_contract.py` (fresh-token reconnect, mint
+  exception/timeout/empty fallbacks, minter-less reconnect, A2A grey/on
+  legs); old-red re-run against the pre-fix base shows those 8 cases
+  failing while the pre-existing 14 stay green.
