@@ -178,12 +178,13 @@ MAX_CATALOG_NAME_CHARS = SPAWN_NAME_MAX_CHARS - SPAWN_NAME_SUFFIX_CHARS
 
 #: What one subagent's terminal failure does to the run that spawned it.
 #:
-#: ``fail_run`` — an awaited ref whose agent can never produce a result fails
-#: the whole run. The default, and the only safe answer when the run's output
-#: is meaningless unless every part of it is present.
 #: ``continue`` — the dead ref is dropped from the wait, the failure is
 #: surfaced to the orchestrator, and the run proceeds with the results it has.
-#: Right for batch work where one lost item must not discard the others.
+#: The default: one lost item must not discard the others, and the
+#: orchestrator can re-spawn the objective whose dedup entry was retired.
+#: ``fail_run`` — an awaited ref whose agent can never produce a result fails
+#: the whole run, which is what a caller wants when the output is meaningless
+#: unless every part of it is present.
 AGENT_FAILURE_FAIL_RUN = "fail_run"
 AGENT_FAILURE_CONTINUE = "continue"
 AGENT_FAILURE_POLICIES = (AGENT_FAILURE_FAIL_RUN, AGENT_FAILURE_CONTINUE)
@@ -200,6 +201,18 @@ def normalize_agent_failure_policy(value: object) -> str | None:
         return None
     text = str(value).strip().lower()
     return text if text in AGENT_FAILURE_POLICIES else None
+
+
+def _raw_text(value: object) -> str | None:
+    """Text as stored, blank becoming None; no canonicalisation.
+
+    Keeps "absent" and "unrecognised" distinguishable — they resolve to
+    opposite policies.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
 
 
 def _as_bool(value: object) -> bool | None:
@@ -294,8 +307,11 @@ class RunOptions:
             max_total_agents=val("max_total_agents", int),
             max_width=val("max_width", int),
             max_attempts=val("max_attempts", int),
-            agent_failure_policy=val("agent_failure_policy",
-                                     normalize_agent_failure_policy),
+            # Raw, not normalised: an unrecognised stored value must stay
+            # visible so the resolver can reject it instead of reading it as
+            # "no policy named".
+            agent_failure_policy=_raw_text(
+                ext.get(f"{prefix}.agent_failure_policy")),
         )
 
     def to_metadata(self, md) -> None:
@@ -419,17 +435,13 @@ class RunOptions:
     def resolved_agent_failure_policy(self, config_value: str) -> str:
         """What a subagent's terminal failure does to this run.
 
-        ``fail_run`` (default) fails the run when an awaited agent can never
-        produce a result; ``continue`` drops that ref, surfaces the failure to
-        the orchestrator and lets the run finish with what the other agents
-        produced. A value this run did not set falls to the deployment's,
-        which itself falls back to ``fail_run`` — never to ``continue``, since
-        a mis-typed request must not widen a run's tolerance.
+        No request value falls to the deployment's. A request value this build
+        does not recognise gets ``fail_run``, never the deployment default:
+        a typo must not buy tolerance.
         """
         if self.agent_failure_policy is not None:
             policy = normalize_agent_failure_policy(self.agent_failure_policy)
-            if policy is not None:
-                return policy
+            return policy if policy is not None else AGENT_FAILURE_FAIL_RUN
         return (normalize_agent_failure_policy(config_value)
                 or AGENT_FAILURE_FAIL_RUN)
 

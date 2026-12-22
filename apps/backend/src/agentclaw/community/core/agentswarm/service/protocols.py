@@ -340,6 +340,17 @@ class GuardEventDetailItem:
 
 
 @dataclass(frozen=True)
+class FailedAgentDetailItem:
+    """One agent that ended without a result: what it was asked, why it stopped."""
+
+    agent_id: str
+    name: str
+    objective: str | None
+    status: str
+    error: str | None
+
+
+@dataclass(frozen=True)
 class RunDetail:
     """The full durable state of one run: rows, results, journal, telemetry.
 
@@ -387,6 +398,20 @@ class RunDetail:
     One entry per catalog that came from a stored definition; empty for an
     inline roster. Relating to the entry (not the spawned instance) is what lets
     a run that never spawned still report where it came from.
+    """
+
+    failed_agents: tuple[FailedAgentDetailItem, ...] = ()
+    """Agents that ended without a result, in spawn order.
+
+    Errors used to live only on the agent rows, which a caller reading the run
+    had to fetch and filter for itself. Reported here so "this run finished"
+    and "every dispatch produced a result" stay two separate questions.
+
+    A COMPLETED run with entries here is not necessarily incomplete: the
+    orchestrator may have re-spawned the objective after the failure, and it
+    rewords the objective when it does (measured: text similarity 0.49–0.59),
+    so no string match can tell a replaced dispatch from an abandoned one.
+    These are the facts; the caller decides what the failure cost.
     """
 
 

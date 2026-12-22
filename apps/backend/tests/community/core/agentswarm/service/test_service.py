@@ -710,6 +710,114 @@ class TestRunDetail:
         assert len(detail.guards) == 1
         assert detail.guards[0].kind == "width_exceeded"
 
+    def _detail_after(self, service, db, run_repo, dispatch_repo, rows,
+                      *, status=dm.RunStatus.COMPLETED):
+        run_id = asyncio.run(service.submit_async(_req("tenant-a")))
+        epoch = _claim_one_job(dispatch_repo, dm.TenantId("tenant-a"),
+                               dm.RunId(run_id))
+        agent_repo = AgentRepository(db)
+        for kwargs in rows:
+            agent_repo.create(_detail_agent(run_id, **kwargs))
+        run_repo.update_status(
+            dm.RunId(run_id), dm.TenantId("tenant-a"), status,
+            termination_reason=(
+                dm.TerminationReason.FINISH
+                if status is dm.RunStatus.COMPLETED
+                else dm.TerminationReason.ERROR
+            ),
+            final_answer="partial", claim_epoch=epoch,
+        )
+        return service.get_run_detail(run_id, "tenant-a")
+
+    def test_a_failed_agent_is_visible_beside_a_completed_run(
+            self, service, db, run_repo, dispatch_repo):
+        # The reason `continue` needs this surface: the run can finish while
+        # one dispatch went unanswered, so "COMPLETED" must not be read as
+        # "every dispatch produced a result".
+        detail = self._detail_after(
+            service, db, run_repo, dispatch_repo,
+            [
+                dict(agent_id="agent-1", name="r1", objective="first item",
+                     status=dm.AgentStatus.COMPLETED, idem="idem-1",
+                     output={"answer": 1}),
+                dict(agent_id="agent-2", name="r2", objective="second item",
+                     status=dm.AgentStatus.FAILED, idem="idem-2",
+                     error="did not finish within 300s"),
+            ],
+        )
+
+        assert detail.status == "COMPLETED"
+        (failed,) = detail.failed_agents
+        assert failed.agent_id == "agent-2"
+        assert failed.name == "r2"
+        assert failed.objective == "second item"
+        assert failed.status == "FAILED"
+        assert failed.error == "did not finish within 300s"
+
+    def test_a_reworded_respawn_still_leaves_the_failure_listed(
+            self, service, db, run_repo, dispatch_repo):
+        # Measured on the simulator: a retry re-spawns with a *different*
+        # objective text (similarity 0.49–0.59), so no string match can tell
+        # "replaced" from "abandoned". The list therefore reports the
+        # dispatch, and the reader decides what the failure cost.
+        detail = self._detail_after(
+            service, db, run_repo, dispatch_repo,
+            [
+                dict(agent_id="agent-1", name="r1", objective="same item",
+                     status=dm.AgentStatus.FAILED, idem="idem-1",
+                     error="EvalExhausted"),
+                dict(agent_id="agent-2", name="r1_retry",
+                     objective="same item, with a worked approach",
+                     status=dm.AgentStatus.COMPLETED, idem="idem-2",
+                     output={"answer": 1}),
+            ],
+        )
+
+        assert [f.agent_id for f in detail.failed_agents] == ["agent-1"]
+        assert not hasattr(detail, "degraded")
+
+    def test_a_failed_run_lists_what_died(self, service, db, run_repo,
+                                          dispatch_repo):
+        # KILLED counts as unanswered: a cancelled agent produced nothing.
+        detail = self._detail_after(
+            service, db, run_repo, dispatch_repo,
+            [
+                dict(agent_id="agent-1", name="r1", objective="one",
+                     status=dm.AgentStatus.FAILED, idem="idem-1",
+                     error="boom"),
+                dict(agent_id="agent-2", name="r2", objective="two",
+                     status=dm.AgentStatus.KILLED, idem="idem-2"),
+            ],
+            status=dm.RunStatus.FAILED,
+        )
+
+        assert [f.status for f in detail.failed_agents] == ["FAILED", "KILLED"]
+
+    def test_a_healthy_run_reports_no_failures(self, service, db, run_repo,
+                                               dispatch_repo):
+        detail = self._detail_after(
+            service, db, run_repo, dispatch_repo,
+            [dict(agent_id="agent-1", name="r1", objective="one",
+                  status=dm.AgentStatus.COMPLETED, idem="idem-1",
+                  output={"answer": 1})],
+        )
+        assert detail.failed_agents == ()
+
+
+def _detail_agent(run_id, *, agent_id, name, objective, status, idem,
+                  error=None, output=None) -> dm.Agent:
+    return dm.Agent(
+        agent_id=dm.AgentId(agent_id), run_id=dm.RunId(run_id),
+        tenant="tenant-a", parent_agent_id=None, depth=0, name=name,
+        role="research", kind=dm.AgentKind.LLM,
+        task_spec=dm.TaskEnvelope(
+            name=name, objective=objective, output_schema={},
+            boundaries="none", parent_goal="goal"),
+        spawn_round=1, status=status, attempts=1,
+        idempotency_key=dm.IdempotencyKey(idem), output=output, error=error,
+    )
+
+
 #: The Bot every submit in this suite names as its identity source. The
 #: service refuses a submit without one, so the value is fixed here rather
 #: than repeated at each call site; the seam resolves it (or is unbound, in

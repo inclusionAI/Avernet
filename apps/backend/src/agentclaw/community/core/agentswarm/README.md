@@ -146,6 +146,30 @@ engine leg with the pre-seam behavior.
    events persist every rejected decision; no-results runs poison-breach
    the reclaim counter into terminal STUCK (D40).
 
+### Failed agents, and what `COMPLETED` means
+
+`executor.agent_failure_policy` decides what one subagent's terminal failure
+does to the run; a run may override it per submit
+(`options.agent_failure_policy`), and an unrecognised value at either layer
+resolves to `fail_run` rather than to the default, so a typo never buys
+tolerance.
+
+- `continue` (default) — the dead ref leaves the wait, the failure reaches the
+  orchestrator's next prompt as `failed_agents` (objective + error), and the
+  run finishes with the results it has. Re-spawning that objective is allowed:
+  the dedup entry is retired with the agent.
+- `fail_run` — an awaited ref that can never deliver ends the run as
+  `FAILED`/`error`, naming the agent, its attempt count and its error.
+
+Because the default tolerates failure, a terminal run separates "ended" from
+"every dispatch produced a result": run detail carries `failed_agents` (one
+entry per FAILED or KILLED dispatch, with objective and error, derived at read
+time from the agent rows — no new column). It stops there deliberately: a
+re-spawned objective is reworded (measured similarity 0.49–0.59), so "was this
+failure replaced?" is not answerable from the rows — a guessed verdict was
+tried and falsified by a simulator run it labelled incomplete after every item
+had been answered.
+
 ### Worker recovery model
 
 | Decision | Behavior |
@@ -247,7 +271,7 @@ multi-pod deployments).
 | `maintenance.enabled` | true | reaper loop switch (single-knob disable) |
 | `maintenance.reaper_interval_seconds` | 300 | reaper sweep cadence, jittered |
 | `executor.max_platform_workers` | 4 | platform-bridge thread pool size per pod |
-| `executor.agent_failure_policy` | `fail_run` | a failed agent fails the run, or `continue` keeps the results it has |
+| `executor.agent_failure_policy` | `continue` | a failed agent is reported and the run keeps the results it has, or `fail_run` fails the run; an unrecognised value resolves to `fail_run` |
 | `enabled` | true | worker startup switch |
 
 ## Operations runbook

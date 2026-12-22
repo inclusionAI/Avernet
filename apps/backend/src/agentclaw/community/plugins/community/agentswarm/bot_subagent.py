@@ -117,6 +117,18 @@ class EvalVerdict:
     reason: str = ""
 
 
+#: Rejection for an answer with no content. Fixed rather than judged: nothing
+#: came back, which needs no model to see, and the retry that follows only
+#: needs a reason to act on.
+_EMPTY_ANSWER_VERDICT = EvalVerdict(
+    usable=False,
+    reason=(
+        "The answer was empty: it reported no value, no program and no output. "
+        "Do the work and reply with the result in the required form."
+    ),
+)
+
+
 class EvalExhausted(RuntimeError):
     """The judge never accepted the answer and no retry was left.
 
@@ -385,7 +397,7 @@ class AvernetSubagent:
         """Grade ``text`` and re-prompt until accepted or the budget runs out."""
         retries = 0
         while True:
-            verdict = await self._evaluate(objective, text)
+            verdict = await self._grade(objective, text)
             if verdict.usable:
                 return text
             # Bounded two ways, both checked before the retry is sent. The cap
@@ -569,6 +581,22 @@ class AvernetSubagent:
         """
         options = getattr(self._run, "run_options", None)
         return getattr(options, "model_name", None) or None
+
+    async def _grade(self, objective: str, answer: str) -> EvalVerdict:
+        """One verdict, with the empty answer decided without the judge.
+
+        An empty reply is rejected here and retried immediately: the verdict
+        needs no model, and asking one spent a call to get a model-worded
+        reason for work that had not been done (observed: an attempt FAILED
+        `EvalExhausted` with a judge-written "the answer is empty").
+        """
+        if not answer.strip():
+            logger.info(
+                "[agentswarm][eval] agent=%s usable=False judge=skipped "
+                "reason=empty answer", self.name,
+            )
+            return _EMPTY_ANSWER_VERDICT
+        return await self._evaluate(objective, answer)
 
     async def _evaluate(self, objective: str, answer: str) -> EvalVerdict:
         """Grade one answer against the objective.
