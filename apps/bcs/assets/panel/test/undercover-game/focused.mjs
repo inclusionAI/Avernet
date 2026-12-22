@@ -20,6 +20,22 @@ assert.deepEqual(model.actors.filter(x=>x.kind==='player').map(x=>x.actor.actorI
 assert.throws(()=>normalizePanelParams({phase:'speaking',round:1}),/runId is required/);
 
 const speakingParams={...params,phase:'speaking'};
+for (const status of ['failed', 'aborted']) {
+  const sentinels = ['PRIVATE_WORD', 'PRIVATE_HUMAN', 'PRIVATE_ARTIFACT', 'PRIVATE_ERROR', 'PRIVATE_CANCEL'];
+  const privateMessages = ['run_result', 'output', 'output', status, 'run_result'].map((event, index) => ({
+    content: sentinels[index],
+    metadata: {state_machine: {
+      event, run_id: index === 2 ? 'previous-run' : params.runId, node_id: 'node-host',
+      ...(index === 1 ? {visibility: 'private'} : {}),
+    }},
+  }));
+  for (const phase of [speakingParams, params]) {
+    const graph = {run: {run_id: params.runId, status}, nodes: []};
+    const visible = normalizeUndercoverGameViewModel(phase, graph, [], [...messages, ...privateMessages]);
+    assert.equal(visible.actors.find(actor => actor.kind === 'host').latestOutput.text, 'tallying');
+    assert.doesNotMatch(JSON.stringify(visible), /PRIVATE_/);
+  }
+}
 const normalizedUpstream=normalizeCurrentRoundUpstream([
   {node_id:'node-host',text:'主持人开场'},
   {node_id:'node-b',text:'二号先说'},
