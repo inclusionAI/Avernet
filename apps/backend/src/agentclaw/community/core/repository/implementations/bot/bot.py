@@ -552,9 +552,7 @@ class BotRepository(
     def list_bots_by_classification_addresses(
         self, pairs: List[tuple[str, Optional[str]]],
     ) -> List[Dict[str, Any]]:
-        """Delegates to ``classification_lookup.classification_address_rows``
-        (R9 size split); this repo's env filter keeps the tenant guard.
-        """
+        """R9 split: the bounded batch read lives in ``classification_lookup``."""
         if not pairs:
             return []
         with self._db.orm_session() as db:
@@ -563,9 +561,7 @@ class BotRepository(
             return classification_address_rows(db, self.Model, self._env(), pairs)
 
     def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
-        """Delegates to ``classification_lookup.stages_by_pks`` — one shared
-        resolver for single classification and the batch endpoint.
-        """
+        """One shared stage resolver lives in ``classification_lookup`` (R9 split)."""
         if not bot_pks:
             return {}
         with self._db.orm_session() as db:
