@@ -76,38 +76,32 @@ _cli_story_create_pm_group() {
     [[ -n "$CLI_STORY_GROUP_ID" ]]
 }
 
-_story_cli_direct_onboard() {
-    api_get "/register/token"
-    require_status "CLI onboarding fixture obtains a register token" "200" || return
-    local register_token bot_name register_path bot_uuid bot_token
-    register_token=$(json_path "$RESPONSE" "token")
-    bot_name="cli-direct-agent-$$-$(date +%s)"
-    assert_not_empty "CLI onboarding fixture has a register token" "$register_token"
-    [[ -n "$register_token" ]] || return
+_cli_register_and_onboard_fixture() {
+    local bot_name="$1" BOT_FIXTURE_TOKEN=""
+    bot_fixture_create "$bot_name" || return 1
+    local bot_uuid="$BOT_FIXTURE_UUID"
 
-    register_path="/register?token=$(urlencode "$register_token")&bot-name=$(urlencode "$bot_name")"
-    api_post "$register_path"
-    require_status "CLI onboarding fixture registers a temporary agent" "200" || return
-    bot_uuid=$(json_path "$RESPONSE" "bot_uuid")
-    bot_token=$(json_path "$RESPONSE" "bot_token")
-    assert_not_empty "CLI onboarding fixture returns bot id" "$bot_uuid"
-    assert_not_empty "CLI onboarding fixture returns bot token" "$bot_token"
-    [[ -n "$bot_uuid" && -n "$bot_token" ]] || return
-
-    _cli_story_run "operator directly onboards a temporary agent" "token:${bot_token}" onboard \
+    # Keep the CLI's token and captured output local. Both bcs_cli and
+    # _cli_story_run normally print command diagnostics that may echo credentials.
+    local BCS_CLI_TOKEN="" BCS_CLI_STDOUT="" BCS_CLI_STDERR="" rc=0
+    bcs_cli_json "token:${BOT_FIXTURE_TOKEN}" onboard \
         --name "$bot_name" --summary "Direct CLI onboarding story" \
-        --skills "triage,review" --domains "release" --scopes "local" || return
-    assert_json_eq "direct CLI onboarding keeps the registered bot id" "$BCS_CLI_STDOUT" "bot_uuid" "$bot_uuid"
-    assert_json_eq "direct CLI onboarding is persisted" "$BCS_CLI_STDOUT" "onboarded" "true"
-    assert_json_eq "direct CLI onboarding keeps the selected name" "$BCS_CLI_STDOUT" "name" "$bot_name"
+        --skills "triage,review" --domains "release" --scopes "local" >/dev/null 2>&1 || rc=$?
+    assert_eq "operator directly onboards a temporary agent" "$rc" "0"
+    [[ "$rc" = 0 ]] || return 1
+    _story_fixture_field_eq "direct CLI onboarding keeps the registered bot id" "$BCS_CLI_STDOUT" "bot_uuid" "$bot_uuid"
+    _story_fixture_field_eq "direct CLI onboarding is persisted" "$BCS_CLI_STDOUT" "onboarded" "True"
+    _story_fixture_field_eq "direct CLI onboarding keeps the selected name" "$BCS_CLI_STDOUT" "name" "$bot_name"
 
     api_get "/bots/${bot_uuid}"
-    require_status "directly onboarded CLI agent is queryable" "200" || return
-    assert_json_eq "CLI-onboarded capabilities are visible" "$RESPONSE" "capabilities.name" "$bot_name"
-    api_delete "/bots/${bot_uuid}"
-    require_status "temporary CLI-onboarded agent is removed" "200" || return
-    api_get "/bots/${bot_uuid}"
-    require_status "removed CLI-onboarded agent returns 404" "404" || return
+    _story_fixture_require_ok "directly onboarded CLI agent is queryable" || return 1
+    _story_fixture_field_eq "CLI-onboarded capabilities are visible" "$RESPONSE" "capabilities.name" "$bot_name"
+}
+
+_story_cli_direct_onboard() {
+    _cli_register_and_onboard_fixture "cli-direct-agent-$$-$(date +%s)" || return 1
+    local bot_uuid="$BOT_FIXTURE_UUID"
+    bot_fixture_delete "$bot_uuid" || return 1
 }
 
 # User story: An operator validates and trials a custom workflow before persisting it through bcs-cli.
@@ -122,10 +116,23 @@ _story_cli_direct_onboard() {
 #   - Validation returns the participant slots and graph summary from BCS.
 #   - Current-session authorization is decided by BCS and permits the group owner.
 #   - One-shot execution persists an AixUI panel without completing the chat session.
+#   - Trial cleanup removes the ephemeral agent but preserves all configured resident identities.
 #   - Group creation binds logical roles without embedding Bot UUIDs in YAML.
 #   - The created group uses the state-machine strategy and contains both bound bots.
 story_cli_operator_creates_custom_collaboration() {
     info "Story: an operator validates, trials, and persists a custom collaboration through bcs-cli"
+    # Mixed lifecycle: only the fixture is disposable. The one-shot trial binds
+    # resident PM/ENG and retires its own group, not its participants.
+    bot_fixture_check_residents || return 1
+    _cli_register_and_onboard_fixture "cli-trial-agent-$$-$(date +%s)" || return 1
+    local bot_uuid="$BOT_FIXTURE_UUID" rc=0
+    _cli_custom_collaboration_flow || rc=1
+    bot_fixture_delete "$bot_uuid" || rc=1
+    bot_fixture_check_residents || rc=1
+    return "$rc"
+}
+
+_cli_custom_collaboration_flow() {
     local yaml_file group_id trial_group_id trial_session_id run_id cleanup_status
     yaml_file="$(bcs_cli_mktemp bcs-custom-collaboration.XXXXXX)"
     printf '%s\n' "name: CLI custom release workflow

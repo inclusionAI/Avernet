@@ -13,7 +13,7 @@ BCSFUSE_PID_FILE=""
 
 # ============ Environment ============
 
-bcsfuse_load_env() {
+bcsfuse_resolve_paths() {
     # Resolve paths lazily so standalone mode can override them
     # via apply_singlebox_mode_defaults (called after source but before any
     # bcsfuse_* function runs).
@@ -21,6 +21,10 @@ bcsfuse_load_env() {
     BCSFUSE_ENV_FILE="${BCSFUSE_RUNTIME_DIR}/env/.env.local"
     BCSFUSE_PID_FILE="${BCSFUSE_RUNTIME_DIR}/pids/open_core.pid"
     BCSFUSE_LOG="${BCSFUSE_RUNTIME_DIR}/logs/bcsfuse.log"
+}
+
+bcsfuse_load_env() {
+    bcsfuse_resolve_paths
 
     # Layer 1: Project-level .env.local (shared with other modules)
     load_repo_env_file "${PROJECT_ROOT}/.env.local"
@@ -175,6 +179,8 @@ bcsfuse_setup() {
     fi
     log_info "bcsfuse dependencies synced successfully"
 
+    # Standalone setup can run before the first load_env call.
+    bcsfuse_resolve_paths
     # Create .runtime/ directory structure
     mkdir -p "${BCSFUSE_RUNTIME_DIR}"/{logs,pids,data,env}
 

@@ -17,12 +17,11 @@ singlebox_mock_model_pid_file() {
 
 singlebox_mock_model_is_ready() {
     local base_url="${1:-$(singlebox_mock_model_base_url)}"
-    curl --noproxy '*' -fsS "${base_url}/health" 2>/dev/null |
-        jq -e '
-            .status == "ok"
-            and .service == "singlebox-mock-model"
-            and (keys | sort) == ["service", "status"]
-        ' >/dev/null
+    # jq 1.6 can return success on empty input even with -e. A failed curl
+    # must not skip starting the mock required by the default chat stories.
+    local response
+    response="$(curl --noproxy '*' -fsS "${base_url}/health" 2>/dev/null)" || return 1
+    jq -se '. == [{"status":"ok","service":"singlebox-mock-model"}]' <<<"$response" >/dev/null
 }
 
 singlebox_mock_model_start() {
