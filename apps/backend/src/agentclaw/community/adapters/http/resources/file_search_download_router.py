@@ -49,6 +49,7 @@ from agentclaw.community.adapters.http.resources.file_router import _resolve_par
 from agentclaw.community.core.services.resource_file_service import (
     _HIDDEN_BASENAMES,
     _HIDDEN_DIRNAMES,
+    PYCACHE_DIRNAME,
     _POOL_SKILLS_LOCAL_RELPATH,
     _SKILLS_LOCAL_RELPATH,
     is_readonly,
@@ -145,6 +146,23 @@ def _search_should_descend(ws_dir_rel: str) -> bool:
             _POOL_SKILLS_LOCAL_RELPATH,
         )
     )
+
+
+def _download_should_descend(ws_dir_rel: str) -> bool:
+    """Whether the *download* walk should descend into directory ``ws_dir_rel``
+    (workspace-relative).
+
+    Unlike search (:func:`_search_should_descend`) this prunes nothing but the
+    regenerable ``__pycache__`` bytecode-cache directory (``PYCACHE_DIRNAME``,
+    owned by the resource-file service): the device lists its ``*.pyc`` entries
+    while the file-read API refuses to serve the bytecode (observed online as
+    an HTTP 403 that killed the whole zip), and the cache is machine-generated
+    from the sibling sources the archive already carries. System-named dirs
+    (``state``/``skills``/``conf``/``*_conf``) MUST keep descending — a
+    directory download is not a browser listing and must not inherit search's
+    hidden-tree pruning.
+    """
+    return PYCACHE_DIRNAME not in ws_dir_rel.split("/")
 
 
 logger = logging.getLogger(__name__)
@@ -591,7 +609,8 @@ async def download_directory(
     if device_fs is not None:
         try:
             entries = await _walk_device_fs(
-                device_fs, path, should_descend=None, max_files=_ZIP_DOWNLOAD_MAX_FILES + 1,
+                device_fs, path, should_descend=_download_should_descend,
+                max_files=_ZIP_DOWNLOAD_MAX_FILES + 1,
                 strict=True,
             )
         except _DeviceWalkLimitError as exc:
