@@ -896,6 +896,14 @@ async def offline_publish(
         logger.warning(f"[offline_publish] Publish not found: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
+    except PublishStatusInvalidError as e:
+        # Expected business rejection (e.g. offlining an UPGRADED historical
+        # record, see _resolve_offline_stage): warn, do not emit an ERROR-level
+        # line that error monitoring collects as production-error noise.
+        # Mirrors upgrade_publish.
+        logger.warning(f"[offline_publish] Invalid status: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=400, data=None)
+
     except BotPublishServiceError as e:
         logger.error(f"[offline_publish] Service error: {e}")
         return ApiResponse(success=False, message=str(e), error_code=400, data=None)

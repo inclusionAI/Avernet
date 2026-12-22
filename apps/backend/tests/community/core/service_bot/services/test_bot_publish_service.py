@@ -871,6 +871,34 @@ class TestOfflinePublish:
             await service.offline_publish(publish_id=1)
 
     @pytest.mark.asyncio
+    async def test_offline_publish_upgraded_status_rejected_as_status_invalid(self):
+        """UPGRADED(被新版本顶替的历史版本)下线是预期业务拒绝（产品规则 8e3b6d）。
+
+        必须抛 PublishStatusInvalidError（而非泛化 BotPublishServiceError），
+        使 router 以 warning 记录、不再产生线上错误监控级的噪音；
+        文案需提示对当前生效记录发起下线。线上样本：v1 记录在 v2 发布成功
+        同刻被翻转为 upgraded，随后 owner 对 v1 发起下线被拒。
+        """
+        mock_repo = Mock()
+        mock_record = _create_mock_record(
+            record_id=1,
+            status=PublishStatus.UPGRADED,
+        )
+        mock_repo.get_by_id.return_value = mock_record
+
+        mock_publish_flow_service = Mock()
+
+        service = _make_service(
+            bot_publish_repo=mock_repo,
+            publish_flow_service_provider=lambda: mock_publish_flow_service,
+        )
+
+        with pytest.raises(PublishStatusInvalidError, match="状态不支持下线") as exc_info:
+            await service.offline_publish(publish_id=1)
+        assert "已被新版本顶替" in str(exc_info.value)
+        assert "当前生效记录" in str(exc_info.value)
+
+    @pytest.mark.asyncio
     async def test_offline_publish_create_draft_failure(self):
         """创建草稿发布单失败时抛出 PublishAlreadyExistsError。"""
         from agentclaw.community.core.service_bot.services.bot_publish_service import (
