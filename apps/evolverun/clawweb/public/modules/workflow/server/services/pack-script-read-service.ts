@@ -4,6 +4,7 @@ import { withGitOperation } from '@avernet/clawweb-shared/server/services/git-ex
 import { resolveAutoHealGitSettings } from '../config/auto-heal-git-config.js';
 import { createTempRepo, removeTempRepo, type ClawFlowsGitConfig, type GitAuthor } from './clawflows-git-client.js';
 import { preparePackVersionRepo, fetchPackVersionRefs } from './pack-version-git-read.js';
+import { packVersionPhase } from './pack-version-observability.js';
 import { readPackScriptSnapshot, type PackScriptSnapshot, type PackScriptVersion } from './pack-script-snapshot.js';
 
 export type PackScriptReadInput = {
@@ -28,17 +29,23 @@ const safeCodes = new Set(['GIT_OPERATION_TIMEOUT', 'GIT_TIMEOUT', 'GIT_QUEUE_FU
 export async function readPackScriptsFromRemote(input: PackScriptReadInput): Promise<PackScriptSnapshot> {
   try {
     if (input.version !== undefined) return await readPackVersionFromRemote({ ...input, version: input.version, includeVersionFiles: input.includeVersionFiles === true });
-    const { gitConfig } = await resolveAutoHealGitSettings(input.db, input.gitConfig, input.gitAuthor);
+    // Phase-classified failures keep this reader diagnosable like the versioned
+    // reader: a 503 from this path must distinguish a mid-read refs change from
+    // a transport or queue failure without exposing provider details.
+    const { gitConfig } = await packVersionPhase('git_config', () => resolveAutoHealGitSettings(input.db, input.gitConfig, input.gitAuthor));
     return await withGitOperation({ workflowId: input.workflowId, operation: 'pack_script_read' }, async () => {
-      const repoDir = await createTempRepo();
+      const repoDir = await packVersionPhase('git_prepare', async () => {
+        const temp = await createTempRepo();
+        try { await preparePackVersionRepo(temp, gitConfig, input.workflowId); return temp; }
+        catch (error) { await removeTempRepo(temp); throw error; }
+      });
       try {
-        await preparePackVersionRepo(repoDir, gitConfig, input.workflowId);
-        const verify = await fetchPackVersionRefs(repoDir, gitConfig, input.workflowId);
+        const verify = await packVersionPhase('git_fetch', () => fetchPackVersionRefs(repoDir, gitConfig, input.workflowId));
         try {
-          return input.includeVersionFiles
-            ? await readPackScriptSnapshot(repoDir, input.workflowId, input.packId, undefined, { includeVersionFiles: true })
-            : await readPackScriptSnapshot(repoDir, input.workflowId, input.packId);
-        } finally { await verify(); }
+          return await packVersionPhase('snapshot', () => input.includeVersionFiles
+            ? readPackScriptSnapshot(repoDir, input.workflowId, input.packId, undefined, { includeVersionFiles: true })
+            : readPackScriptSnapshot(repoDir, input.workflowId, input.packId));
+        } finally { await packVersionPhase('git_verify', verify); }
       } finally {
         await removeTempRepo(repoDir);
       }
