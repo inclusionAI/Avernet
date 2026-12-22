@@ -353,14 +353,19 @@ never replace an existing lock. An explicit service follow skipped during
 activation (for example, another environment or a revoked grant) is not a
 license to execute a later default: a Bot manager must first lock a release.
 For an existing fixed service Bot, a fixed-to-fixed edit stages a target in
-`ac_bots.ext.workflowBindingTargets`. Backend snapshots validated targets into
-`ac_bot_publish.ext` at successful build commit; editing or building does not
-mutate the live primary release or binding revision. Only confirmed online
-cutover changes the live binding. Existing approval and version-management UI
-show live versus pending selections on scoped reads. This does not by itself
-publish a Bot, advance its runtime stage, or turn on the optional launch protocol.
-OCB must advertise historical admission until authoritative BaaS process
-provisioning and retirement are attached.
+`ac_bots.ext.workflowBindingTargets`. Before target enrollment and cutover,
+the trusted deployment coordinator must ask the ClawWeb host to freeze the exact
+validated selection against the publication record in `ac_bot_publish.ext`.
+The publication snapshot must be immutable and must not be inferred from a later
+draft at admission time. The ordinary Backend build and publication flow is
+unchanged. Editing or preparing does not mutate the live primary release or
+binding revision. Only confirmed online cutover changes the live binding.
+Existing approval and version-management UI show live versus pending selections
+on scoped reads. This does not by itself publish a Bot, advance its runtime
+stage, or turn on the optional launch protocol. OCB must advertise historical
+admission until coordinated preparation, authoritative BaaS process provisioning
+and retirement are attached and publication writers are verified to preserve the
+host-managed metadata.
 
 **Default rule:** An executable workflow without a version policy follows the
 latest effective workflow YAML, exactly like `follow`. Read the active release
