@@ -1,3 +1,4 @@
+import { configPath, inspectOutputLimit, increaseOutputLimit, outputOperation } from "./teclaw-output-limit.js";
 import { originalMcpOrigin } from "./session-mcp-source.js";
 import { heartbeatRecoveryExecution, verifyRecoveryExecution } from "./execution-control.js";
 import { recoveryTargetFingerprint, recoveryTargetSnapshot, messageTargetChange } from "./runtime-target.js";
@@ -44,6 +45,7 @@ export interface RuntimeProtocol<T, Policy> {
   scope: "session-recovery" | "runtime-repair";
   type: "session_recovery" | "runtime_repair";
   path: string; packageId: string | ((task: T) => string); label: string; marker: string;
+  allowOutputChange?(task: T): boolean;
   hasCustomKey?(task:T):boolean;
   credentials?(task:T): Promise<unknown>;
   logIssue(task:T, endMs:number): AgentToolContext["issue"];
@@ -433,6 +435,7 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
         sessionKey: task.request.session_key, offset: Number(offset), limit: Number(limit), traceId: body.trace_id as string | undefined, maxBytes: 128 * 1024,
         observationId: body.observation_id as string | undefined, field: body.field as "input" | "output" | undefined,
         contentOffset: body.content_offset as number | undefined, contentLimit: body.content_limit as number | undefined,
+        ...(this.protocol.allowOutputChange?.(task) ? { modelOutputEvidence: true } : {}),
         ...(ocAssessmentEvidence ? { ocAssessmentEvidence } : {}),
         ...(faultAtMs === undefined ? {} : { faultAtMs }),
         ...(task.simulation ? { until: { atMs: task.simulation.cutoffAtMs, traceId: task.simulation.cutoffNode.traceId,
@@ -474,6 +477,11 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
       }
       if (task.request.target.engine === "TE" && body.operation === "engine_read") {
         const request = body.request as EngineOperation | undefined;
+        if (this.protocol.allowOutputChange?.(task) && request?.method === "POST" && request.path === "/api/v1/file/read"
+          && (request.body as { file_path?: unknown })?.file_path === configPath) {
+          BotEngineOperations.validate("teclaw", request, false);
+          return inspectOutputLimit(this.deps.runtime, task.runtimeTarget!.target);
+        }
         const cronAlias = /^agent:[^:]+:cron:(c_[A-Za-z0-9_-]+)(?=:|$)/u.exec(task.request.session_key)?.[1];
         if (cronAlias && request?.method === "GET") {
           const detailPath = `/api/v1/bot/cron/${cronAlias}`;
@@ -519,6 +527,26 @@ export abstract class RuntimeAgent<T extends ExecutionTask, Check = never, Polic
     const action = task.plan.actions.find(item => item.actionId === body.actionId);
     if (!action) fail(422, "操作不属于获批方案");
     validateRecoveryAction(action);
+    const scope = action.operationScope;
+    if (scope?.operation === outputOperation) {
+      if (!this.protocol.allowOutputChange?.(task) || this.deps.controlPlaneEnvironment !== "pre"
+        || Object.keys(body).some(key => !["clientRequestId", "purpose", "actionId"].includes(key))) {
+        fail(403, "只能按获批的输出上限动作执行");
+      }
+      const target = task.runtimeTarget!.target;
+      return this.tool(task, body, "apply_action", true, markDispatched =>
+        increaseOutputLimit(this.deps.runtime, target, scope, async () => {
+          const resolved = await this.deps.targets.resolve(this.logicalTarget(task));
+          const latest = await this.required(task.taskId);
+          if (recoveryTargetFingerprint(resolved) !== task.runtimeTarget!.fingerprint
+            || latest.execution?.executionId !== task.execution?.executionId || latest.status !== "running"
+            || latest.execution?.state === "ended" || latest.execution?.invalidatedAt != null
+            || (latest.execution?.leaseExpiresAt ?? 0) <= Math.floor(this.now() / 1000)
+            || latest.phase !== "apply" || !latest.plan?.approvedAt || latest.plan.digest !== task.plan?.digest
+            || !this.protocol.allowOutputChange?.(latest)) fail(409, "目标或授权已变化，未修改输出上限");
+          markDispatched();
+        }), { approvedScope: scope, validateNewWrite: () => validateRecoveryAction(action) });
+    }
     const command = body.command;
     const engineOperation = body.engineOperation;
     if (command !== undefined && engineOperation !== undefined) fail(422, "一次调用只能提交一种实际执行操作");
