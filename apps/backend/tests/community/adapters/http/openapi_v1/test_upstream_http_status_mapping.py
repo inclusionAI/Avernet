@@ -374,3 +374,16 @@ def test_catchall_keeps_unrelated_exception_unmapped():
         "data": None,
         "request_id": "",
     }
+
+
+def test_envelope_table_covers_transport_error_family():
+    # Class-level pin beside the behavioral ones: the table itself holds the
+    # transport half of the httpx family, as its own entry (an entry keyed on
+    # ``httpx.HTTPError`` would read as covering both halves while
+    # ``HTTPStatusError``'s specific leaf behavior stays separately owned).
+    from agentclaw.community.adapters.http.openapi_v1.responses import (
+        ENVELOPE_ERRORS,
+    )
+
+    assert ENVELOPE_ERRORS[httpx.HTTPStatusError] == (502, "Upstream service error")
+    assert ENVELOPE_ERRORS[httpx.RequestError] == (502, "Upstream service error")
