@@ -124,7 +124,9 @@ export function ReturnLine({ step, model, graph, finished, active, expired, offl
         {mark && voting && !model.terminal && !offline &&
           <span>{published && clues + ' 条新发言 · '}已收 {model.completedTurns} 票</span>}
       </div>
-      {(!finished || mark) && <button type="button" disabled={checking || (!mark && (offline || !graph))} onClick={() => {
+      {/* Keep the retry target in the tab order during a pending read. */}
+      {(!finished || mark) && <button type="button" aria-disabled={checking || undefined} disabled={!mark && (offline || !graph)} onClick={() => {
+        if (checking) return;
         setReview(mark ? { run: p.runId + '/' + run, point: mark, open: false } : undefined);
         onMark(mark ? undefined : { keys: [...keys, ...seenSpeakers], step, attempt: p.attempt });
         setAll(false);

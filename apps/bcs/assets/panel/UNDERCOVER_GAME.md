@@ -322,10 +322,14 @@ Choose **回到现场** in the room toolbar. Mark **标记离席** before
 stepping away. The input closes, the clock keeps running and the timeline
 shows newly observed public items. The numbered seats stay in place even
 after elimination. Use **看全部** to check earlier clues and **只看新增**
-to return to the changes. **回到当前** checks the pending action first
-when polling is enabled or a refresh failed. A failed check keeps the
-mark and the form closed. Try the same button again after reconnecting.
-On success the mark clears and an available input gets focus.
+to return to the changes. Leave the recap with **回到当前**, **夹页手记**
+or **返回圆桌**. For a live stage or a failed refresh, each of these actions
+checks the graph and the pending input before opening the form. This is
+one explicit check even in manual mode. It does not start polling.
+While waiting, pressing the buttons again cannot send a second check.
+A failed read or a graph for another run keeps the mark and the form
+closed. Retry with the same key after reconnecting. On success the mark
+clears and an available input gets focus.
 
 Use **回看新增** to reread those clues while choosing a vote. **看全部**
 restores context. Both keep your draft and confirmation in the form.
@@ -378,13 +382,14 @@ UMD, independently of transfer compression.
 Singlebox remounts a UMD panel when the phase payload changes. A tab-local
 `sessionStorage` entry remembers an explicit theme selection for this
 group, game and viewer under a hashed key. Only Return Line can also keep
-numeric positions of public facts. Switching views conceals a revealed card
-and clears the reading mark. The room clears the preference. A separate flag keyed
+numeric positions of public facts. Switching views conceals a revealed card.
+The room clears the preference. A separate flag keyed
 by the hashed scope and input identity blocks a rejected input across
 remounts, including after switching back to the room. These records contain
 no words, clues, drafts, choices or instructions. Without storage or Web
 Crypto the view still works within one mount. Refresh failures hide the
-action and label any older snapshot.
+action and label any older snapshot. All themes keep transport error
+bodies out of the UI, including after a theme change.
 
 During speech, only a matching completed node and attempt can supply a
 live clue. During a vote, the timeline uses published speech history,
@@ -415,7 +420,30 @@ referee outputs still use their detail endpoints. On a successful return
 to the same pending ballot, keyboard focus resumes at the checked option,
 including abstention. A new attempt clears the vote and its confirmation.
 
+### Checking both exits from the recap
+
+In four independent local BCS sessions, seat 4 confirmed a vote without
+submitting it and marked the timeline. Browser reads were delayed until
+another vote node failed and the observer saw the run stop. Pressing Enter
+on **夹页手记** or **返回圆桌** in `d5a63d83` showed an enabled submit button
+before the new response arrived. Nobody pressed it. The updated panel
+kept the mark and hid the form in both cases. Both versions started the
+reopened vote with an empty choice. The room pair ran in reverse order.
+
+The `exits` records below use separate singlebox sessions, five scripted
+WebSocket players and a browser player. `during` and `after` describe the
+form while reads were delayed and after synchronization. `submissions`
+counts requests before, during and after the switch. Each failure tuple
+contains the interrupted read, hidden form, retained mark and extra posts.
+The 15 checkpoints per game record the displayed, requested and returned
+run numbers, then the observer, response and visible status vectors in
+sorted node order. As in the earlier tests, checkpoints wait for agreement.
+
 ### Recorded game and follow-up checks
+
+The film and the two pairs of games below use the build from `d5a63d83`.
+They predate the additional checks on theme changes and manual returns.
+Run `npm run verify` on the current checkout for those regression cases.
 
 [Watch one game in 106 seconds](test/undercover-game/recordings/return-line.mp4).
 The official singlebox client serves the panel from a local BCS. Five scripted
@@ -436,8 +464,9 @@ From this panel directory, run
 `node test/undercover-game/recordings/return-line/recheck.mjs`.
 The [offline data](test/undercover-game/recordings/return-line/recheck.json)
 needs only Node. The check validates the film digest, graph timing, submissions,
-failed returns and public node comparisons. Add `--check-build` after
-`npm run verify` to compare the local UMD with the recorded one. Different
+failed returns and public node comparisons, including both exits above.
+Add `--check-build` after `npm run verify` to match the UMD served in the
+two new exit tests. The movie retains its own separate build digest. Different
 toolchains can produce different bytes. No human usability timing was collected.
 
 Each build played two games. A vote and a speech stage were interrupted
@@ -445,7 +474,7 @@ and reopened in each. Seat 4 had either withheld or submitted its first vote.
 Each game also included five simulated read failures and a separate tie.
 The film is a fifth game, excluded from the two pairs.
 
-| Observation | Earlier build | This build |
+| Observation | Earlier build | Recorded build |
 | --- | ---: | ---: |
 | Checks aligned with BCS, response and screen | 30/30 | 30/30 |
 | Matching node states at those checks | 208/208 | 208/208 |

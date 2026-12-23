@@ -135,6 +135,14 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
   assert.equal(Boolean(find('form')), false);
   assert.doesNotMatch(frame.innerHTML, /雨伞/);
   assert.match(line().textContent, /同步中断/);
+  // A transport can echo private context in its error body. Changing
+  // themes after the failure must not reveal that text.
+  for (const name of ['夹页手记', '夹页手记', '回到现场']) {
+    await click(name);
+    assert.equal(frame.textContent.includes('雨伞'), false, 'raw transport error after switching themes');
+    assert.match(frame.textContent, /刷新失败/);
+    assert.equal(Boolean(find('form')), false);
+  }
   globalThis.fetch = working;
   await refresh();
   await check('input[value=lin]');
@@ -407,6 +415,88 @@ export async function testReturnLine({ frame, act, scene, submitForm, assertPriv
     window.setTimeout = timer;
     Date.now = clock;
     delete document.hidden;
+  }
+
+  // Leaving the recap through a theme button must also check the pending
+  // node. A completed ballot may still be present in the last local view.
+  {
+    const game = await scene('vote', undefined, p => {
+      p.groupId = 'switch-away'; p.autoRefresh = true;
+    });
+    await click('回到现场');
+    await check('input[value="chen"]');
+    await check('[type=checkbox]');
+    await click('标记离席');
+    const healthy = globalThis.fetch;
+    const pending = Promise.withResolvers();
+    let reads = 0;
+    globalThis.fetch = (url, init) => {
+      if (!url.endsWith('/pending-human-nodes')) return healthy(url, init);
+      reads++;
+      return pending.promise;
+    };
+    await click('夹页手记');
+    assert.equal(Boolean(find('form')), false, 'switch restored a previously confirmed vote before validation');
+    assert.equal(find('.signal button').getAttribute('aria-disabled'), 'true');
+    // The controls stay focusable while busy. Repeated activation cannot
+    // supersede the check or redirect it to another theme.
+    await click('回到当前');
+    await click('返回圆桌');
+    assert.equal(reads, 1);
+    await act(async () => pending.resolve(Response.json({ code: 20000, data: [] })));
+    assert.ok(find('[data-panel-theme=notebook]'));
+    assert.equal(Boolean(find('form')), false);
+    assert.equal(game.submissions.length, 0);
+    globalThis.fetch = healthy;
+  }
+
+  // Manual polling still permits an explicit return. Do not silently
+  // reopen a confirmed ballot when the referee has already withdrawn it.
+  {
+    let closed = false;
+    const game = await scene('vote', edit((route, data) => {
+      if (closed && route === 'pending-human-nodes') data.length = 0;
+    }), p => { p.groupId = 'manual-away'; p.autoRefresh = false; });
+    await click('回到现场');
+    await check('input[value="__abstain__"]');
+    await check('[type=checkbox]');
+    await click('标记离席');
+    closed = true;
+    await click('回到当前');
+    assert.equal(Boolean(find('form')), false, 'manual return revived a withdrawn input');
+    assert.equal(game.submissions.length, 0);
+  }
+
+  // A successful HTTP request for a different run cannot verify this
+  // checkpoint. Keep both the recap and the unsubmitted draft until retry.
+  {
+    let other = false;
+    const game = await scene('vote', edit((route, data) => {
+      if (other && route === 'graph') data.run.run_id = 'unrelated-run';
+    }), p => { p.groupId = 'wrong-graph'; });
+    await click('回到现场');
+    await check('input[value="lin"]');
+    await check('[type=checkbox]');
+    await click('标记离席');
+    other = true;
+    await click('返回圆桌');
+    assert.ok(line(), 'an unrelated graph consumed the checkpoint');
+    assert.match(feed(), /离席标记/);
+    assert.equal(Boolean(find('form')), false);
+    other = false;
+    await click('返回圆桌');
+    assert.ok(find('[data-panel-theme=room]'));
+    assert.ok(find('input[value="lin"]').checked && find('[type=checkbox]').checked);
+    assert.equal(document.activeElement?.getAttribute('value'), 'lin');
+    assert.equal(game.submissions.length, 0);
+    const normal = globalThis.fetch;
+    globalThis.fetch = (url, init) => init.method === 'POST'
+      ? Response.json({message:'未公开票面'}, {status:503}) : normal(url, init);
+    await submitForm();
+    assert.match(frame.textContent, /提交失败/);
+    await click('回到现场');
+    assert.equal(frame.textContent.includes('未公开票面'), false, 'raw submit error persisted across themes');
+    globalThis.fetch = normal;
   }
 
   // A vote can stop before any additional ballot arrives. The transition

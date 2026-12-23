@@ -72,7 +72,16 @@ const Modal=styled.div`width:min(560px,100%);max-height:calc(100% - 24px);overfl
 const Detail=styled.dl`display:grid;grid-template-columns:76px 1fr;gap:12px;font-size:12px;dt{color:#aab9ce}dd{margin:0;overflow-wrap:anywhere}`;
 
 const LABELS=stateLabels;
-function errorMessage(e:unknown){return e instanceof Error?e.message:'请求失败。'}
+// A response body or network exception can echo the private instruction.
+// Classify it before saving the error shared by all three themes.
+const detailFailure='发言内容加载失败，请重试';
+function errorMessage(e:unknown){
+ if(e instanceof ApiRequestError&&e.status){
+   if(e.status>=200&&e.status<300)return '游戏接口未返回 JSON，请检查副屏 API 地址及反向代理配置';
+   return '请求失败（HTTP '+e.status+'），请重试';
+ }
+ return e instanceof Error&&e.message===detailFailure?detailFailure:'请重试';
+}
 function deadlineText(value?:number){if(!value)return '从容思考，留意场上发言';const s=Math.max(0,Math.ceil((value-Date.now())/1000));return s<=0?'已到期':`剩余 ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
 function byteLength(value:string){return typeof TextEncoder!=='undefined'?new TextEncoder().encode(value).length:unescape(encodeURIComponent(value)).length;}
 function transitionText(params:UndercoverGamePanelParams,status:string){if(status==='failed'||status==='aborted')return params.phase.includes('vot')?'本阶段未正常完成，投票中断，请等待主持人处理。':'本阶段未正常完成，请刷新或告诉主持人卡住了。';if(params.phase.toLowerCase().includes('speak'))return '本轮发言已结束，主持人正在打开投票。';if(params.phase.toLowerCase().includes('vot'))return '投票已收齐，主持人正在计票或准备下一轮。';return '主持人正在准备下一阶段。';}
@@ -129,7 +138,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
            return event;
          }).catch(e=>{
            if(e instanceof Error&&e.name==='AbortError')throw e;
-           throw new Error(`发言内容加载失败：${errorMessage(e)}`);
+           throw new Error(detailFailure);
          }).finally(()=>outputRequestsRef.current.delete(key));
        outputRequestsRef.current.set(key,request);
      }
@@ -157,6 +166,8 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
        if(c.signal.aborted||stampOf(graph)===last?.stamp)return false;
      }
      const [g,p]=await Promise.all([graphRequest,fetchPendingHumanNodes(base,params.runId,c.signal)]);
+     // A mismatched graph cannot replace the last good view or release a mark.
+     if(g.run.run_id!==params.runId)throw new Error('Unexpected run');
      const outputs=await resolveOutputs(g,c);
      let finale=publicResultRef.current;
      let finaleError:{message:string;blocking:boolean}|null=null;
@@ -239,7 +250,6 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    return actor;
  })}),[snapshot,error]);
  const {theme,setTheme:chooseTheme,mark,setMark,step}=useReturnPoint(shown);
- const setTheme=(next:string)=>{setShowWord(false);chooseTheme(next)};
  const notebook=theme==='notebook', line=theme==='line';
  const away=line&&Boolean(mark);
  const [returning,setReturning]=useState(false);
@@ -353,7 +363,7 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
      record(conflict?'expired':undefined);
      if(generation!==pollGenerationRef.current||currentKey.current!==actionKey)return;
      if(conflict)void refresh(false);
-     else setActionError(line?'提交失败，请刷新后重试。':errorMessage(e));
+     else setActionError('提交失败，请刷新后重试。');
      return;
    }
    record('sent');
@@ -373,20 +383,22 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
    target?.focus({preventScroll:true});
    target?.scrollIntoView?.({block:'start'});
  };
- const onMark=(next?:LineMark)=>{
-   setShowWord(false);
-   if(next){setMark(next);return}
+ // Switching themes also leaves the recap. Keep its checkpoint until a
+ // successful read, so a shortcut cannot revive an unchecked ballot.
+ const resume=(themeAfter?:string)=>{
+   const finish=()=>themeAfter?chooseTheme(themeAfter):setMark(undefined);
    // Check before remounting the input. A hidden tab may have missed
    // the deadline or an entire attempt while its timers were throttled.
-   if((params.autoRefresh&&!shown.terminal)||error){
+   // This explicit action also checks manual mode, without starting a poll.
+   if(!shown.terminal||error){
      focusedActionRef.current='';
      setReturning(true);
      // Discard the read position only after the latest full read succeeds.
      // Failed and superseded requests leave the recap available for retry.
-     void refresh(false,false,()=>setMark(undefined)).finally(()=>setReturning(false));
+     void refresh(false,false,finish).finally(()=>setReturning(false));
      return;
    }
-   setMark(undefined);
+   finish();
    window.setTimeout(()=>{
     const root=rootRef.current;
     root?.querySelector('[data-region="panel-scene"]')?.scrollTo?.(0,0);
@@ -394,11 +406,20 @@ function GamePanel({params,customInterval,className,style,onInteraction,onAction
     (dock?.querySelector('textarea')??voteFocus(dock)??dock?.querySelector<HTMLElement>('[data-result-trigger]')??root?.querySelector<HTMLElement>('.signal button'))?.focus();
    });
  };
+ const onMark=(next?:LineMark)=>{
+   setShowWord(false);
+   if(next)setMark(next);else resume();
+ };
+ const setTheme=(next:string)=>{
+   if(returning)return;
+   setShowWord(false);
+   if(away)resume(next);else chooseTheme(next);
+ };
  return <Container ref={rootRef} className={className} style={style} data-layout={composition} data-short={short&&!showResult||undefined} data-action-active={!away&&active} data-panel-viewport="true" data-panel-theme={theme}>
   <div aria-live="polite" style={{position:'absolute',width:1,height:1,overflow:'hidden'}}>{active?`轮到你${actionKind==='vote'?'投票':'发言'}`:`${shown.completedTurns}/${shown.totalTurns} 位玩家已完成`}</div>
   <Header aria-hidden={showResult||undefined} data-game-content="true"><div><Eyebrow>{line?'RETURN LINE':notebook?'谁是卧底 · 玩家手记':'THE UNDERCOVER CLUB'}</Eyebrow><Title>{line?'回到现场':notebook?'夹页手记':'谁是卧底'}</Title><Meta><Phase>第 {shown.round} 轮 · {result?'终局':phaseLabel}</Phase>{shown.completedTurns}/{shown.totalTurns} 已完成</Meta><Progress aria-label="本轮完成进度" value={shown.completedTurns} max={Math.max(1,shown.totalTurns)}/></div><nav aria-label="面板工具" style={{display:'flex',flexDirection:composition==='narrow'?'column':'row',gap:4}}>
-   <SecondaryButton type="button" aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
-   <SecondaryButton type="button" onClick={()=>setTheme(line?'room':'line')}>{line?'返回圆桌':'回到现场'}</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} aria-pressed={notebook} onClick={()=>setTheme(notebook?'room':'notebook')}>夹页手记</SecondaryButton>
+   <SecondaryButton type="button" aria-disabled={returning||undefined} onClick={()=>setTheme(line?'room':'line')}>{line?'返回圆桌':'回到现场'}</SecondaryButton>
    {line&&composition==='narrow'&&<SecondaryButton type="button" onClick={()=>jump('workflow')}>看协作 ↓</SecondaryButton>}
    <SecondaryButton type="button" aria-label="刷新游戏状态" onClick={()=>{onInteraction?.({type:'refresh',runId:params.runId});void refresh(false)}} disabled={refreshing}>{refreshing?'同步中':'↻ 刷新'}</SecondaryButton></nav></Header>
   <Scene aria-hidden={showResult||undefined} data-game-content="true" data-region="panel-scene">

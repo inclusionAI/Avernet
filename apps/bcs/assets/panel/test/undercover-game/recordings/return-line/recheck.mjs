@@ -6,12 +6,9 @@ import { readFileSync } from 'node:fs';
 
 const file = path => readFileSync(new URL(path, import.meta.url));
 const digest = path => createHash('sha256').update(file(path)).digest('hex');
-const { games, movieSha256, builds, replay } = JSON.parse(file('./recheck.json'));
+const { games, movieSha256, builds, replay, exits } = JSON.parse(file('./recheck.json'));
 assert.equal(digest('../return-line.mp4'), movieSha256);
 assert.notEqual(builds[0], builds[1]);
-if (process.argv.includes('--check-build')) {
-  assert.equal(digest('../../../../dist/index.umd.js'), builds[1], 'use the recorded build toolchain');
-}
 
 const phases = ['speaking', 'voting', 'voting', 'pk_speaking', 'pk_voting', 'speaking', 'speaking', 'voting'];
 const ordinals = [1, 1, 1, 2, 2, 2, 2, 3, 4, 5, 6, 6, 7, 8, 8];
@@ -140,3 +137,38 @@ const pairs = replay.flatMap(r => r[1]);
 assert.deepEqual([0, 1].map(i => sum(pairs.map(p => p[i]))), [199904, 154286]);
 assert.equal(pairs.filter(([a, b]) => b < a).length, 62);
 console.log('Film and evidence verified. Replay summaries: 62 shorter, 2 unchanged.');
+
+// The movie stays pinned to the previous release. The four later sessions
+// cover both shortcuts, in opposite build orders, with a fresh run each time.
+assert.equal(builds[1], 'd916d4d24c7f6d8175e795e0e0e1ee5316c0bdfdace341029b254d14d6f6821f');
+assert.deepEqual(exits.map(x => x.target), ['notebook', 'notebook', 'room', 'room']);
+const latest = exits[1].sha;
+assert.match(latest, /^[a-f0-9]{64}$/);
+assert.ok(!builds.includes(latest));
+for (const [i, x] of exits.entries()) {
+  const fixed = i === 1 || i === 2;
+  assert.equal(x.sha, fixed ? latest : builds[1]);
+  assert.ok(x.served.length > 0 && x.served.every(hash => hash === x.sha));
+  assert.equal(x.status, 'failed');
+  assert.deepEqual(x.during, { theme: fixed ? 'line' : x.target, form: !fixed, checks: fixed ? 0 : 2,
+    enabled: !fixed, verifying: fixed, point: fixed });
+  assert.deepEqual(x.after, { theme: x.target, form: false });
+  assert.deepEqual(x.submissions, [1, 1, 1]); // Only the earlier speech had been sent.
+  assert.deepEqual(x.submittedRuns, [1, 3, 4, 5]);
+  assert.equal(x.voteReads, 0);
+  assert.equal(x.reopenedEmpty, true);
+  assert.deepEqual(x.failures, lanes.map(lane => [lane, true, true, 0]));
+  assert.deepEqual(x.checkpoints.map(p => p[0]), ordinals);
+  for (const [run, requested, returned, graph, response, screen] of x.checkpoints) {
+    assert.match(graph, /^[PRCF]+$/);
+    assert.equal(graph.length, Object.keys(games[2].runs[run - 1].timing).length);
+    assert.deepEqual([requested, returned, response, screen], [run, run, graph, graph]);
+  }
+  assert.match(x.checkpoints[6][3], /F/);
+  assert.match(x.checkpoints[11][3], /F/);
+  assert.match(x.checkpoints.at(-1)[3], /^C+$/);
+}
+if (process.argv.includes('--check-build')) {
+  assert.equal(digest('../../../../dist/index.umd.js'), latest, 'use the build from the latest two exit checks');
+}
+console.log('Both exits checked. Four sessions, 60 checkpoints, no extra submissions.');
