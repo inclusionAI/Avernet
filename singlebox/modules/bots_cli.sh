@@ -40,6 +40,14 @@ bots_purge_cli() {
                 BOTS_PROFILE_DIR="$dir"
                 shift 2
                 ;;
+            --bot-profile=*)
+                if [ "$target" != true ] || [ -n "$profile" ] || [[ ! ${1#*=} =~ ^[A-Za-z0-9_-]+$ ]]; then
+                    log_error "Specify --bot-profile=NAME only once after purge bots"
+                    return 1
+                fi
+                profile="${1#*=}"
+                shift
+                ;;
             --bot-profile)
                 if [ "$target" != true ] || [ -n "$profile" ] || [[ ! ${2:-} =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]]; then
                     log_error "Specify --bot-profile NAME only once after purge bots"

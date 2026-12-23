@@ -39,7 +39,6 @@ def get_bot(port, uuid, expected):
     try:
         conn.request('GET', '/bots/' + uuid, headers={
             'X-Mock-User-Id': os.getenv('BCS_MOCK_USER_ID', '001'),
-            'X-Mock-Nick-Name': os.getenv('BCS_MOCK_USER_NICK_NAME', 'admin'),
         })
         response = conn.getresponse()
         if response.status != expected:

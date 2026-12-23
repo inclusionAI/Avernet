@@ -447,6 +447,7 @@ show_help() {
     echo "  purge bots [--profile-dir DIR] [--bot-profile NAME [--allow-resident]]"
     echo "                                 Delete ephemeral bots from BCS, then remove only their confirmed-deleted session files"
     echo "                                 --bot-profile limits deletion to one exact profile (not display name)"
+    echo "                                 Use --bot-profile=-NAME for a profile starting with a dash"
     echo "                                 --allow-resident explicitly permits deleting that resident identity"
     echo "  status [group|service|all]     Show status (default: current all group)"
     echo "  check [service|group|all]      Check prerequisites (default: current all group)"

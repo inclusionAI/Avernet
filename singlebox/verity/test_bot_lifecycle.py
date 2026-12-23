@@ -4,11 +4,13 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -25,7 +27,6 @@ apply_singlebox_mode_defaults
 port_is_listening() { [ "$TEST_RUNNING" = true ]; }
 bots_dynamic_runtime_matches() { port_is_listening "$3"; }
 stop_port_processes_if_owned() { echo "$1" >> stopped; }
-bots_dynamic_rule_process_matches() { return 1; }
 command -v jq >/dev/null && declare -F "$1" >/dev/null || exit 127
 bcs_stop() { :; }
 set -x
@@ -70,7 +71,7 @@ class BotLifecycleTests(unittest.TestCase):
                 case.calls.append((self.command, path))
                 # Observe local state *before* replying, including to the GET.
                 for session, data in case.sessions.items():
-                    if path == '/bots/' + data['bot_uuid'] and not session.is_file():
+                    if unquote(path) == '/bots/' + data['bot_uuid'] and not session.is_file():
                         case.early_removal.append(path)
                 status = next(case.statuses, 500)
                 self.send_response(status)
@@ -112,8 +113,9 @@ class BotLifecycleTests(unittest.TestCase):
             self.files.append((note, profile))
 
     def invoke(self, command, *args, ok=True, running=False, legacy=False,
-               statuses=(), removed=()):
-        manifest = dict(version=1, port_start=31001, port_step=1, bots=self.bots)
+               statuses=(), removed=(), env=None):
+        version = 2 if any('runtime' in bot for bot in self.bots) else 1
+        manifest = dict(version=version, name='fixture', port_start=31001, port_step=1, bots=self.bots)
         (self.manifest / 'bots.json').write_text(json.dumps(manifest))
         self.calls.clear()
         self.statuses = iter(statuses)
@@ -125,7 +127,7 @@ class BotLifecycleTests(unittest.TestCase):
                 'STANDALONE_RUNTIME_DIR': str(self.root / 'standalone'),
                 'BOTS_PROFILE_DIR': '' if legacy else str(self.manifest),
                 'BCS_PORT': self.port, 'BCS_API_BASE_URL': self.url,
-                'TEST_RUNNING': 'true' if running else 'false',
+                'TEST_RUNNING': 'true' if running else 'false', **(env or {}),
             },
             capture_output=True, text=True, timeout=20, check=False,
         )
@@ -148,6 +150,90 @@ class BotLifecycleTests(unittest.TestCase):
                 self.assertTrue(all(actual.get(k) == v for k, v in expected.items()), session)
         for note, value in self.files:
             self.assertTrue(note.read_text() == value, note)
+
+    def test_rule_host_guards_equivalent_manifest_paths_including_old_pid_keys(self):
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.make_rule()
+        alias = self.root / 'alias'
+        alias.symlink_to(self.manifest)
+        pid_dir = self.root / 'singlebox/.dependencies'
+        pid_dir.mkdir(exist_ok=True)
+        binary = self.root / 'rule-host'
+        with subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)', str(binary),
+                               'run', '--manifest', f'{self.manifest}//bots.json', '--bcs-url', self.url]) as proc:
+            try:
+                (pid_dir / 'bots_manifest_old_rule.pid').write_text(str(proc.pid))
+                for directory in (str(self.manifest), str(self.manifest) + '/', './manifest', str(alias)):
+                    with self.subTest(directory=directory):
+                        self.invoke('main', 'purge', 'bots', '--profile-dir', directory, ok=False,
+                                    env={'BCS_RULE_BOT_BIN': str(binary)})
+                        self.assertIsNone(proc.poll())
+                        self.assertEqual(self.calls, [])
+            finally:
+                proc.terminate()
+        self.invoke('main', 'purge', 'bots', '--profile-dir', './manifest', statuses=(200, 404), removed=('temp',))
+        self.assertEqual(self.calls, deletion(TEMP))
+
+    def make_rule(self):
+        self.bots[-1].pop('source')
+        self.bots[-1]['runtime'] = dict(type='rule', behavior=dict(type='echo', repeat=1))
+
+    def test_chinese_nickname_and_header_validation_before_pending_record(self):
+        self.add_bot('temp', TEMP, 'ephemeral')
+        marker = next(iter(self.sessions)).with_name('purge-pending.json')
+        self.invoke('bots_purge', ok=False, env={'BCS_MOCK_USER_ID': 'bad\nheader'})
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.calls, [])
+        self.invoke('bots_purge', statuses=(200, 404), removed=('temp',),
+                    env={'BCS_MOCK_USER_NICK_NAME': '测试用户'})
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.calls, deletion(TEMP))
+
+    def test_dash_profile_requires_equals_and_resident_opt_in(self):
+        self.add_bot('-echo', RESIDENT)
+        self.make_rule()
+        for args in [('--bot-profile', '-echo', '--allow-resident'), ('--bot-profile=-echo',),
+                     ('--bot-profile=',), ('--bot-profile=-echo', '--bot-profile=-echo', '--allow-resident')]:
+            self.invoke('main', 'purge', 'bots', *args, ok=False)
+            self.assertEqual(self.calls, [])
+        self.invoke('main', 'purge', 'bots', '--bot-profile=-echo', '--allow-resident',
+                    statuses=(200, 404), removed=('-echo',))
+        self.assertEqual(self.calls, deletion(RESIDENT))
+
+    def explicit_openclaw(self, name):
+        self.add_bot('helper', name, 'resident')
+        self.bots[-1]['name'] = name
+        config = self.runtime / 'profiles/helper/openclaw.json'
+        config.write_text(json.dumps({
+            'channels': {'bcs': {'enabled': True, 'botId': name, 'bcsUrl': f'ws://127.0.0.1:{self.port}/ws/bot'}},
+            'agents': {'defaults': {'workspace': str(self.runtime / 'workspaces/helper')}},
+            'gateway': {'port': 31001, 'mode': 'local'},
+        }))
+
+    def test_explicit_id_must_match_config_and_session_and_be_one_encoded_segment(self):
+        name = '协作助手 ?#%'
+        self.explicit_openclaw(name)
+        session, data = next(iter(self.sessions.items()))
+        data['bot_uuid'] = TEMP
+        session.write_text(json.dumps(data))
+        self.invoke('bots_purge', 'helper', 'true', ok=False)
+        self.assertEqual(self.calls, [])
+        data['bot_uuid'] = name
+        session.write_text(json.dumps(data))
+        self.invoke('bots_purge', 'helper', 'true', statuses=(200, 404), removed=('helper',))
+        self.assertEqual(self.calls, deletion(quote(name, safe='')))
+
+    def test_explicit_id_rejects_path_traversal(self):
+        self.explicit_openclaw('../bots')
+        self.invoke('bots_purge', 'helper', 'true', ok=False)
+        self.assertEqual(self.calls, [])
+
+    def test_unselected_openclaw_identity_in_mixed_group(self):
+        self.explicit_openclaw('协作助手')
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.make_rule()
+        self.invoke('bots_purge', statuses=(200, 404), removed=('temp',))
+        self.assertEqual(self.calls, deletion(TEMP))
 
     def test_dynamic_stop_and_clean_preserve_both_identities_and_workspaces(self):
         self.add_bot('keep', RESIDENT, 'resident')

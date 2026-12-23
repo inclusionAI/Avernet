@@ -28,18 +28,23 @@ bots_dynamic_profile_dir() {
     local dir="${BOTS_PROFILE_DIR:-}"
     [ -n "$dir" ] || return 1
     case "$dir" in
-        /*) printf '%s\n' "$dir" ;;
-        *) printf '%s/%s\n' "$PROJECT_ROOT" "$dir" ;;
+        /*) ;;
+        *) dir="$PROJECT_ROOT/$dir" ;;
     esac
+    # The manifest argument, PID key and recovery record must agree even when
+    # callers use different spellings (or a symlink) for the same directory.
+    (CDPATH= cd -P -- "$dir" && pwd -P)
 }
 
 bots_dynamic_manifest() {
-    printf '%s/bots.json\n' "$(bots_dynamic_profile_dir)"
+    local dir
+    dir="$(bots_dynamic_profile_dir)" || return 1
+    printf '%s/bots.json\n' "$dir"
 }
 
 bots_dynamic_group_key() {
     local dir base safe_base hash
-    dir="$(bots_dynamic_profile_dir)"
+    dir="$(bots_dynamic_profile_dir)" || return 1
     base="$(basename "$dir")"
     safe_base="$(printf '%s' "$base" | tr -c 'A-Za-z0-9_-' '-')"
     if command -v shasum >/dev/null 2>&1; then
@@ -117,7 +122,7 @@ bots_dynamic_rule_process_matches() {
     esac
     kill -0 "$pid" 2>/dev/null || return 1
 
-    command="$(ps -p "$pid" -o command= 2>/dev/null || true)"
+    command="$(ps -ww -p "$pid" -o command= 2>/dev/null || true)"
     manifest="$(bots_dynamic_manifest)"
     binary="$(bots_dynamic_rule_binary)"
     case "$command" in
@@ -323,13 +328,11 @@ bots_dynamic_validate_manifest() {
     fi
 
     local dir manifest
-    dir="$(bots_dynamic_profile_dir)"
-    manifest="$(bots_dynamic_manifest)"
-
-    if [ ! -d "$dir" ]; then
-        log_error "Bot profile directory not found: ${dir}"
+    if ! dir="$(bots_dynamic_profile_dir)"; then
+        log_error "Bot profile directory not found: ${BOTS_PROFILE_DIR}"
         return 1
     fi
+    manifest="${dir}/bots.json"
     if [ ! -f "$manifest" ]; then
         log_error "Bot manifest not found: ${manifest}"
         return 1
