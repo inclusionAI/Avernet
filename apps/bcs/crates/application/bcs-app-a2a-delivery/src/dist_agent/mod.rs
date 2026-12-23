@@ -630,8 +630,12 @@ impl DistAgentClientPort for A2aDistAgentClient {
         let context = self.outbound(target, None, mode, &required);
         match context.scope(self.task(&client, &remote.task_id)).await {
             Ok(mut task) => {
+                let had_message = task.status.message.is_some();
                 let tool_observations = Mapper::new(tools.0, tools.1).take_tools(&mut task.status.message);
-                let (_, snapshot) = events::task_event(&task);
+                let (kind, mut snapshot) = events::task_event(&task);
+                if had_message && task.status.message.is_none() && kind == AgentEventKind::Snapshot {
+                    snapshot["observationOnly"] = json!(true);
+                }
                 QueryOutcome::Found {
                     remote: RemoteTaskRef { hitl: remote.hitl, ..events::remote_of(&task.id, &task.context_id) },
                     status: events::status_of(&task.status.state),

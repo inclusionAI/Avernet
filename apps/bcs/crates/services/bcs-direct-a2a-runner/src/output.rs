@@ -46,7 +46,7 @@ fn show(
 }
 
 impl Artifacts {
-    fn observe_tool(&mut self, key: &ArtifactId, tool: &Value) -> Result<Option<ArtifactCompletion>, RunnerError> {
+    fn observe_tool(&mut self, key: &ArtifactId, tool: &Value, part: &Value) -> Result<Option<ArtifactCompletion>, RunnerError> {
         let name = digest_json(&tool["name"]);
         let records = self.tools.entry(key.clone()).or_insert_with(|| ToolRecords {
             name: name.clone(), start: None, result: None,
@@ -62,7 +62,7 @@ impl Artifacts {
             Some("result") => (&mut records.result, ArtifactCompletion::Completed),
             _ => return Err(super::invalid("tool_phase")),
         };
-        let digest = digest_json(tool);
+        let digest = digest_json(part);
         match record {
             Some(previous) if *previous == digest => Ok(None),
             Some(_) => Err(super::invalid("conflicting_tool_record")),
@@ -117,7 +117,7 @@ impl Artifacts {
                 let tool = value.pointer("/message/parts/0/data").unwrap_or(&value["tool"]);
                 let id = tool["toolCallId"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| super::invalid("tool_id"))?;
                 let key = ArtifactId(digest_fields(&[b"direct-tool", id.as_bytes()]).0);
-                if self.observe_tool(&key, tool)?.is_some() {
+                if self.observe_tool(&key, tool, value.pointer("/message/parts/0").unwrap_or(tool))?.is_some() {
                     actions.push(ActionIntent::Observe { tid: tid.clone(), content: event.payload.clone() });
                 }
             }

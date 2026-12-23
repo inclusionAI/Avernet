@@ -18,6 +18,8 @@ pub struct DirectA2aRunner;
 pub struct DirectA2aState {
     deadline: Option<TimestampMillis>,
     replies: u64,
+    #[serde(default)]
+    has_description: bool,
     batch: Option<Digest>,
     waiting_message: Option<Digest>,
     awaiting: Option<WaitingState>,
@@ -170,11 +172,14 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                                 _ => continue,
                             };
                             if state.awaiting.is_some() && next != TaskStatus::Working { continue; }
+                            if snapshot && value["observationOnly"] == true { continue; }
                             let mut detail = detail_of(status);
                             if snapshot {
                                 detail.task_metadata = value["task"].get("metadata").cloned().map(Payload::Inline);
-                                if state.awaiting.is_none() && detail.is_empty() { continue; }
+                                if state.awaiting.is_none() && !state.has_description && detail.is_empty()
+                                    && next == TaskStatus::Working { continue; }
                             }
+                            state.has_description = detail.update.is_some() || next == TaskStatus::Submitted;
                             state.awaiting = None;
                             state.batch = None;
                             report(&mut actions, tid, next, detail);

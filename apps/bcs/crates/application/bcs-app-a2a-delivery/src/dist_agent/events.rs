@@ -127,21 +127,25 @@ impl Mapper {
             m.metadata.as_ref().is_some_and(|meta| meta.contains_key(crate::tools::EXTENSION))
                 || m.extensions.as_ref().is_some_and(|uris| uris.iter().any(|uri| uri == crate::tools::EXTENSION_V2))
         }) else { return Vec::new() };
-        // Validate each frame separately. The durable Runner detects duplicates
-        // and conflicts across both the current stream and previous owners.
-        let mut decoder = crate::tools::Tools::with_versions(self.tools.0, self.tools.1);
-        let Ok(records) = decoder.decode(&msg) else { return Vec::new() };
+        // The decoder may remove duplicate records. Decode one original part
+        // at a time so a later result always retains its own data and metadata.
+        let parts = std::mem::take(&mut msg.parts);
+        let mut single = msg.clone();
         if let Some(meta) = &mut msg.metadata { meta.remove(crate::tools::EXTENSION); }
         let uris = msg.extensions.get_or_insert_default();
         if !uris.iter().any(|e| e == crate::tools::EXTENSION_V2) { uris.push(crate::tools::EXTENSION_V2.into()); }
         let Some(template) = message_payload(&msg) else { return Vec::new() };
-        records.into_iter().enumerate().filter_map(|(i, record)| {
-            let mut message = template.clone();
-            let mut part = template["parts"][i].clone();
+        parts.into_iter().filter_map(|part| {
             use sha2::Digest;
+            single.parts = vec![part];
+            // Cross-frame and cross-holder conflicts are handled by the Runner.
+            let mut decoder = crate::tools::Tools::with_versions(self.tools.0, self.tools.1);
+            let record = decoder.decode(&single).ok()?.pop()?;
+            let mut part = serde_json::to_value(&single.parts[0]).ok()?;
+            if !self.tools.1 { part["data"] = record["data"].clone(); }
             let digest = sha2::Sha256::digest(part.to_string().as_bytes());
             if self.last_tool.replace(digest).as_ref() == Some(&digest) { return None; }
-            if !self.tools.1 { part["data"] = record["data"].clone(); }
+            let mut message = template.clone();
             message["parts"] = json!([part]);
             Some(Payload::Inline(json!({"message":message})))
         }).collect()
@@ -150,8 +154,18 @@ impl Mapper {
     pub fn map(&mut self, response: StreamResponse) -> Vec<RemoteEvent> {
         let (remote, tools, mut event) = match response {
             StreamResponse::Task(mut task) => {
-                let tools = self.take_tools(&mut task.status.message);
-                (remote_of(&task.id, &task.context_id), tools, Some(task_event(&task)))
+                let had_message = task.status.message.is_some();
+                let mut tools = self.take_tools(&mut task.status.message);
+                let (kind, mut payload) = task_event(&task);
+                if had_message && task.status.message.is_none() && kind == AgentEventKind::Snapshot {
+                    payload["observationOnly"] = json!(true);
+                }
+                if let Some(timestamp) = &task.status.timestamp {
+                    for tool in &mut tools {
+                        if let Payload::Inline(v) = tool { v["timestamp"] = json!(timestamp); }
+                    }
+                }
+                (remote_of(&task.id, &task.context_id), tools, Some((kind, payload)))
             }
             StreamResponse::ArtifactUpdate(update) => {
                 let mut payload = json!({

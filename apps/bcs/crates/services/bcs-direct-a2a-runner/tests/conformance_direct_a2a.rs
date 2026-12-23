@@ -606,3 +606,18 @@ async fn all_terminal_descriptions_remain_status_messages() {
             matches!(&detail.update, Some(Payload::Inline(v)) if v["message"] == message && v["timestamp"] == "2026-12-23T00:00:00Z")));
     }
 }
+
+#[tokio::test]
+async fn empty_working_snapshot_clears_progress_once_after_restore() {
+    let mut task = Task::new().await;
+    task.start().await;
+    let snapshot = |status| event(AgentEventKind::Snapshot, json!({"task":{"status":status}}));
+    let working = json!({"state":"TASK_STATE_WORKING"});
+    task.reduce(snapshot(json!({"state":"TASK_STATE_WORKING","message":{"parts":[{"text":"first"}]}}))).await;
+    let observation = event(AgentEventKind::Snapshot, json!({"task":{"status":working},"observationOnly":true}));
+    assert!(task.reduce(observation).await.actions.is_empty());
+    let clear = task.reduce(snapshot(working.clone())).await;
+    assert!(matches!(clear.actions.as_slice(), [ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }]
+        if detail.update.is_none()));
+    assert!(task.reduce(snapshot(working)).await.actions.is_empty());
+}

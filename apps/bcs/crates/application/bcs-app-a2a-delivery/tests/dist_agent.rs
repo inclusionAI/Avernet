@@ -956,3 +956,18 @@ async fn sends_that_fail_early_or_on_the_first_event_keep_agent_and_request_id()
     assert!(lines[3].contains("binding=\"JSONRPC\""), "{}", lines[3]);
     assert_safe(&lines);
 }
+
+#[tokio::test]
+async fn duplicate_parts_do_not_shift_tool_result_metadata() {
+    let extension = bcs_a2a_binding_api::tools::EXTENSION_V2;
+    let start = json!({"data":{"phase":"start","toolCallId":"lookup","name":"search"},"metadata":{"index":"start"}});
+    let result = json!({"data":{"phase":"result","toolCallId":"lookup","name":"search"},"metadata":{"index":"result"}});
+    let msg = json!({"messageId":"multi","role":"ROLE_AGENT","extensions":[extension],"parts":[start,start,result]});
+    let (client, agent) = fixture_with(vec![extension.to_owned()]).await;
+    agent.on("SendStreamingMessage", Answer::Sse(vec![status("TASK_STATE_WORKING", Some(msg))]));
+    let SendOutcome::Accepted { events: Some(stream), .. } = client.start(&target(), request("r")).await else { panic!() };
+    let events = collect(stream).await;
+    assert_eq!(kinds(&events), ["tool", "tool"]);
+    assert_eq!(payload(&events[0])["message"]["parts"][0], start);
+    assert_eq!(payload(&events[1])["message"]["parts"][0], result);
+}
