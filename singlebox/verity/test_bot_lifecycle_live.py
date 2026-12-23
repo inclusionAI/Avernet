@@ -25,13 +25,15 @@ ROLES = {
 }
 REQUIRED = {
     'test_register_full_flow': 1,
+    'test_ep_private_bot_rejects_friend_request': 2,
     'story_user_prepares_agent_network': 1,
     'story_operator_coordinates_with_cli': 1,
     'story_cli_operator_creates_custom_collaboration': 1,
     'story_cli_operator_diagnoses_service_and_registration_in_terminal': 2,
     'story_authority_user_journey': 2,
 }
-EVENT = re.compile(r'(removed )?ephemeral Bot case=(\w+) uuid=(bot_[0-9a-f]{8})( \(GET 404\))?$')
+EVENT = re.compile(r'(removed )?ephemeral Bot case=(\w+) uuid='
+                   r'(bot_[0-9a-f]{8}|e2e-(?:requester|private)-[0-9a-f]{32})( \(GET 404\))?$')
 
 
 def get_bot(port, uuid, expected):

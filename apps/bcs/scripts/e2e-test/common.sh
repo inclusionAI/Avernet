@@ -311,6 +311,7 @@ api_request_headers() {
         curl_args+=(-H "$1")
         shift
     done
+    if [[ -n "${_API_TIMEOUT:-}" ]]; then curl_args+=(--max-time "$_API_TIMEOUT"); fi
     [[ -n "$body" ]] && curl_args+=(-d "$body")
     _capture_response "${curl_args[@]}" "$url"
 }
