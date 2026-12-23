@@ -51,3 +51,17 @@ low-frequency sweep is the missed-event fallback.
 Periodic health scans use the shared BaaS HTTP pool and check up to five bots
 concurrently. Workers renew the scan lease while a round is in flight, and
 stop scheduling checks or writes when ownership cannot be confirmed.
+
+The periodic walk reads batches of 50 through `search_bots_for_health_scan`, a
+single-table, COUNT-free query filtered by environment, `bot_type`, soft-delete
+flag and SQL status exclusions, ordered by primary-key `id` and paged with the
+keyset `id > after_id` over `idx_bots_health_scan`. It avoids publish joins,
+cross-table sorts and OFFSET shifting when rows flip to `RELEASED` mid-round,
+which previously caused OceanBase query timeouts and skipped rows. Before the
+periodic scan starts, startup runs `_recover_pending_bots` even when periodic
+scanning is disabled. That best-effort read uses the user-facing `search_bots`
+path because PENDING inclusion is not supported by the scan read; read failure
+logs a WARNING and leaves PENDING recovery to the periodic scan or supervisor
+without failing boot. Recovery writes go through the existing lifecycle logic.
+See the [health scan repository tests](../../../../../tests/community/repository/bot/test_bot_repository_health_scan.py)
+and [lifecycle tests](../../../../../tests/community/core/desktop_bot/test_lifecycle_periodic.py).
