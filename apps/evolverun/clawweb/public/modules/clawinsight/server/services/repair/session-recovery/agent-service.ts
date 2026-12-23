@@ -1,3 +1,4 @@
+import { planNotificationProtocol } from "./plan-notification.js";
 import { validatePlanTransport } from "../common/report-validation.js";
 import { resolveTaskControlPlaneEnvironment } from "../common/task-control-plane.js";
 import { recoveryTargetFingerprint } from "../common/runtime-target.js";
@@ -111,7 +112,8 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
   async bootstrap(task: RecoveryStoredTask, assessmentHint = false) {
     const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.recovery, assessmentHint);
     const planNotificationCandidates = await this.recovery.planObserver?.candidates(task);
-    return planNotificationCandidates ? { ...context, planNotificationCandidates } : context;
+    // Keep optional observation data out of the plan protocol retained in compact closeout.
+    return planNotificationCandidates ? { ...context, planNotificationCandidates, planNotificationProtocol } : context;
   }
   async report(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.execution?.effectRecheck) {

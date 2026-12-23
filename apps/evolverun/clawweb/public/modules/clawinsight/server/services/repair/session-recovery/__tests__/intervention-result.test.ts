@@ -12,6 +12,7 @@ import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
+import { planProtocol } from "../../common/bootstrap-context.js";
 import { PlanNotificationObserver } from "../plan-notification.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
@@ -308,6 +309,29 @@ it("does not count environment-plan approval as a confirmed permission-handling 
   await service.decide(task.taskId, task.plan!.digest!, true, actor);
   expect((await current(task.taskId)).timeline.some(event => event.kind === "owner_decision")).toBe(true);
   expect((await current(task.taskId)).interventionStatus).toBe("none");
+});
+
+it("carries controlled problem descriptions from a top-level suggestion through a muted merge", async () => {
+  const problem = { basis: "配置异常", summary: "写入文件", scope: "工作区文件" };
+  let mergeInto: string | null = null;
+  for (const event_id of ["first", "repeat"]) {
+    const task = await create("approval", { event_id, delivery_key: event_id });
+    const read = await inspect(task);
+    await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
+      summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
+    const planning = await current(task.taskId);
+    const context = await agent.bootstrap(planning);
+    expect(context.planProtocol).toStrictEqual(planProtocol);
+    expect(context).toMatchObject({ planNotificationProtocol: { problem: { summary: expect.arrayContaining([problem.summary]) } } });
+    expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
+    await agent.report(planning, { kind: "plan", phase: "plan", plan,
+      notification: { mergeInto, reason: "核实相同修改范围", problem } });
+    await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject(
+      mergeInto ? { operation: "merge", issue_id: mergeInto } : { operation: "create" }));
+    expect((await current(task.taskId)).status).toBe("waiting_owner");
+    mergeInto = (await tasks.planObservations.find(task.taskId)).issue_id;
+  }
+  expect(notifier.notify).not.toHaveBeenCalled();
 });
 
 it("keeps misplaced notification advice out of the approval digest and only simulates the owner notification", async () => {
