@@ -289,8 +289,8 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       timeline: [...value.timeline, this.event("plan", "agent", plan.summary, { plan })] }), finalSummary, source);
     this.notifyGroup(task, "plan");
     if (task.status === "waiting_owner") {
-      this.logTask(task, "session_recovery_notification", "skipped", { channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" });
-      void this.deps.planObserver?.observe(task, notification);
+      if (this.deps.planObserver) void this.deps.planObserver.observe(task, notification);
+      else this.logTask(task, "session_recovery_notification", "skipped", { channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" });
     }
     if (task.status === "completed") await this.deps.agent.release(task);
     if (task.status === "completed") this.notifyGroup(task, "result");
@@ -480,6 +480,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       this.fail(403, "权限不足，请联系任务 Owner 开启分享");
     }
     const { execution: _execution, authorizationScopeDigest: _scope, aisExecution: _ais, interventionStatus, interventionAuditComplete: _auditCoverage, effectWait, effectResumeSlot, trajectoryIndexReads: _indexReads, noRecoveryReadFacts: _reasonFacts, ...view } = task;
+    if (!canOperate) view.timeline = view.timeline.filter(event => event.payload.channel !== "plan_card");
     const executions = await this.deps.agent.listExecutions(taskId);
     const botName = await this.deps.resolveBotName?.(task.request.target).catch(error => {
       logRepairEvent("session-recovery", "session_recovery_bot_name", "unavailable", { taskId, ...repairLogError(error) });
@@ -487,8 +488,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     });
     const classification = view.noRecoveryReason == null ? undefined : noRecoveryClassification(view.noRecoveryReason, view.selfRecoveryTiming);
     const judgmentClassification = view.judgment?.no_recovery_reason == null ? undefined : noRecoveryClassification(view.judgment.no_recovery_reason, view.judgment.self_recovery_timing);
-    const timeline = await this.deps.planObserver?.timeline(task, canOperate) ?? task.timeline;
-    return { ...view, timeline, ...classification, ...(judgmentClassification && view.judgment ? { judgment: { ...view.judgment,
+    return { ...view, ...classification, ...(judgmentClassification && view.judgment ? { judgment: { ...view.judgment,
       no_recovery_reason: judgmentClassification.noRecoveryReason, self_recovery_timing: judgmentClassification.selfRecoveryTiming } } : {}),
       ...(botName?.trim() ? { botName: botName.trim() } : {}), shared: task.shared === true, canOperate, canManageShare: canOperate,
       ...(canOperate ? { effectRecheckFacts: { interventionStatus, effectWait, hasResumeReservation: Boolean(effectResumeSlot),

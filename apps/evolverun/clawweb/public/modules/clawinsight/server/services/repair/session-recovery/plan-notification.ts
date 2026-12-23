@@ -1,9 +1,10 @@
 import { redactPersistableText } from "@avernet/clawweb-shared/server/services/redaction";
-import type { SessionRecoveryPlanObservations } from "../../../repositories/repair/session-recovery-plan-observation.js";
+import { planCardDay, type SessionRecoveryPlanObservations } from "../../../repositories/repair/session-recovery-plan-observation.js";
 import { outputLimitOperation, validateOutputScope } from "../common/agent-tools/teclaw-model.js";
 import { logRepairEvent } from "../common/logging.js";
-import type { AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
-import type { RecoveryStoredTask, RecoveryTimelineEvent } from "./task-contracts.js";
+import { recoveryCardConfiguration } from "./bot-configuration.js";
+import { deliverPlanCard, planNotificationMode, type PlanCardDeps } from "./plan-card.js";
+import type { RecoveryStoredTask } from "./task-contracts.js";
 
 type Problem = { basis: string; summary: string; scope: string };
 type Candidate = Problem & { issueId: string; affectedSessions: number };
@@ -51,12 +52,7 @@ function suggestion(raw: unknown): Suggestion {
 }
 
 export class PlanNotificationObserver {
-  constructor(private readonly records: SessionRecoveryPlanObservations, private readonly deps: {
-    environment: AgentControlPlaneEnvironment;
-    enabled: (task: RecoveryStoredTask) => Promise<boolean>;
-    taskPageUrl: string;
-    now: () => number;
-  }) {}
+  constructor(private readonly records: SessionRecoveryPlanObservations, private readonly deps: PlanCardDeps) {}
 
   private log(task: RecoveryStoredTask, event: string, fields: Parameters<typeof logRepairEvent>[3]) {
     logRepairEvent("session-recovery", "session_recovery_plan_observation", event, {
@@ -89,7 +85,9 @@ export class PlanNotificationObserver {
   private async readCandidates(task: RecoveryStoredTask, signal: AbortSignal) {
     if (!await this.deps.enabled(task)) return;
     signal.throwIfAborted();
-    const rows = await this.records.candidates(task, this.deps.now());
+    const mode = await planNotificationMode(this.deps);
+    signal.throwIfAborted();
+    const rows = await this.records.candidates(task, this.deps.now(), mode);
     signal.throwIfAborted();
     // Eight issues at most. Bound both the additional context and concurrent artifact reads.
     const result: Candidate[] = [];
@@ -122,31 +120,42 @@ export class PlanNotificationObserver {
       const observedAt = task.timeline.findLast(event => event.kind === "plan")?.at_ms ?? this.deps.now();
       const limit = advice.problem?.summary === "修正输出上限" && advice.problem.scope === "当前模型"
         ? outputChange(task) : undefined;
-      const ref = await this.records.put(task.taskId, { draft, advice, limit });
-      const record = await this.records.record(task, observedAt, advice.mergeInto, ref, this.deps.now());
-      if (record) this.log(task, "observed", { operation: record.operation, requestId: record.issue_id,
-        reason: advice.error ?? (advice.mergeInto && record.operation !== "merge" ? "invalid_candidate" : undefined) });
+      const mode = await planNotificationMode(this.deps);
+      const ref = await this.records.put(task.taskId, { draft, advice, limit, mode });
+      if (mode === "observe") {
+        const row = await this.records.record(task, observedAt, advice.mergeInto, ref, this.deps.now(), mode);
+        if (row) this.log(task, "observed", { operation: row.operation, requestId: row.issue_id,
+          reason: advice.error ?? (advice.mergeInto && row.operation !== "merge" ? "invalid_candidate" : undefined) });
+        return;
+      }
+      // Midnight may pass while waiting for the lock or preparing the card. Never send under yesterday's key.
+      let rollover: boolean;
+      do {
+        rollover = false;
+        const at = this.deps.now();
+        await this.records.withCard(task, at, async assertHeld => {
+          const config = await recoveryCardConfiguration(this.deps.config, this.deps.environment);
+          if (!config || !this.deps.sender?.sendCard || !this.deps.sender.updateCard ||
+              !await this.deps.enabled(task) || await planNotificationMode(this.deps) !== "send") {
+            this.log(task, "skipped", { reason: "plan_card_unavailable" });
+            return;
+          }
+          const now = this.deps.now();
+          if (planCardDay(at) !== planCardDay(now)) { rollover = true; return; }
+          assertHeld();
+          const row = await this.records.record(task, at, advice.mergeInto, ref, now, mode);
+          if (!row) return;
+          try {
+            const result = await deliverPlanCard(this.records, this.deps, task, row, config.template_id, assertHeld);
+            rollover = result === "rollover";
+            if (!rollover) this.log(task, result, { operation: row.operation, requestId: row.issue_id, dispatched: result === "delivered" });
+          } catch {
+            this.log(task, "delivery_unconfirmed", { operation: row.operation, requestId: row.issue_id });
+          }
+        });
+      } while (rollover);
     } catch {
       this.log(task, "record_failed", {});
-    }
-  }
-
-  // Project a read-only timeline event. Never expose drafts, reasoning or another task's contents.
-  async timeline(task: RecoveryStoredTask, canOperate: boolean): Promise<RecoveryTimelineEvent[]> {
-    if (!task.plan || task.plan.approvedAt && !task.timeline.some(event => event.kind === "owner_decision")) return task.timeline;
-    try {
-      const row = await this.records.find(task.taskId);
-      if (!row) return task.timeline;
-      const event: RecoveryTimelineEvent = {
-        event_id: "plan-observation-" + task.taskId, at_ms: Number(row.observed_at_ms), actor: "service",
-        kind: "notification", summary: "方案通知模拟记录，未实际发送",
-        payload: { kind: "plan", channel: "owner_text", simulated: true, operation: row.operation,
-          ...(row.operation === "merge" && canOperate ? { first_task_id: row.first_task_id } : {}) },
-      };
-      return [...task.timeline, event].sort((a, b) => a.at_ms - b.at_ms);
-    } catch {
-      this.log(task, "detail_failed", {});
-      return task.timeline;
     }
   }
 }
