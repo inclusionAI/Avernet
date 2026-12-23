@@ -17,7 +17,7 @@ from secbaas.community.tracer import get_tracer_plugin
 
 from ..bot_interaction import BotInteractionService
 from ._async_chat_client_transport import ChatTransport
-from ._chat_failure import ChatFailure
+from ._chat_failure import ChatFailure, nonblank_error_code
 from ._interaction_protocol import (
     EngineInteractionRequestedEvent,
     EngineInteractionResolvedEvent,
@@ -211,7 +211,10 @@ class AsyncChatEvents:
         error_code: str = "",
     ) -> None:
         failure = ChatFailure.from_error(
-            error_msg, source=source, raw_error_code=error_code
+            error_msg,
+            source=source,
+            raw_error_code=error_code,
+            error_code=nonblank_error_code(error_code),
         )
         apply_terminal_failure(
             state,
@@ -682,6 +685,7 @@ class AsyncChatEvents:
                 session_key,
                 payload.get("errorMessage", ""),
                 "error",
+                error_code=payload.get("errorCode", ""),
             )
             return
 
