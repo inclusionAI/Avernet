@@ -34,7 +34,7 @@ export interface CollaborationBotView {
   onlineAvailable?: boolean | null;
   templateType?: string;
   templateName?: string;
-  /** Caller 模式标记('caller'),遗留目录字段:新版目录接口不再下发,前端不再消费;保留仅为类型兼容。 */
+  /** Caller 模式标记('caller')，来自目录接口下发的 call_type；缺省按 owner 处理。 */
   callType?: string;
   detailsResolved?: boolean;
 }

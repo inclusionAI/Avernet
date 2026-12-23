@@ -321,3 +321,12 @@ test('uses established BCN address separately from resource locator and current 
       ownerId: 'staff_original', engineOwnerId: 'new-owner' }],
   });
 });
+
+test('目录下发的 call_type 原样透传到会话视图，缺省保持 undefined', async () => {
+  list.mockResolvedValue({ code: 200000, data: { items: [dto({ call_type: 'caller' })], total: 1 } });
+  const caller = await teamBotConversationService.listBots('human_viewer');
+  expect(caller.ok && caller.data[0].callType).toBe('caller');
+  list.mockResolvedValue({ code: 200000, data: { items: [dto()], total: 1 } });
+  const plain = await teamBotConversationService.listBots('human_viewer');
+  expect(plain.ok && plain.data[0].callType).toBeUndefined();
+});

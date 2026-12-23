@@ -222,3 +222,23 @@ test('buildConversationSessionRequestRange derives stage and supportsConversatio
   expect(supportsConversationInstanceScope({ ...base, isFriendBot: true })).toBe(false);
   expect(supportsConversationInstanceScope({ ...base, engine: 'teclaw' })).toBe(false);
 });
+
+test('withConversationSubjectParams follows the directory call_type for owned personal Bots', () => {
+  const owned: ChatBotView = {
+    ...base,
+    botId: 'personal:entity',
+    realBotId: 'personal',
+    botType: 'personal',
+    engineOwnerId: 'entity',
+  };
+  // owner 模式：本人自有个人 Bot 走受鉴权保护的管理会话接口，不附加 f_user_id（既有行为）。
+  expect(withConversationSubjectParams(owned, 'entity', { user_id: 'entity' })).not.toHaveProperty('f_user_id');
+  // caller 模式：按 caller 排除分支处理，显式附加 f_user_id 作为会话主体。
+  expect(withConversationSubjectParams({ ...owned, callType: 'caller' }, 'entity', { user_id: 'entity' })).toMatchObject({
+    f_user_id: 'entity',
+  });
+  // 缺省（目录未下发该字段）按 owner 处理，与 owner 模式一致。
+  expect(
+    withConversationSubjectParams({ ...owned, callType: undefined }, 'entity', { user_id: 'entity' }),
+  ).not.toHaveProperty('f_user_id');
+});

@@ -20,17 +20,13 @@ const botDetail = (overrides: Record<string, unknown>) => ({
 });
 const mockTransport = (bot: Record<string, unknown>) =>
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) return { instances: [{ id: 'c1' }, { id: 'c2' }, {}] };
     return bot;
   });
 const containerCalled = () =>
   sendMock.mock.calls.some(([url]) => typeof url === 'string' && url.includes('/containers'));
-const callerContextParams = () =>
-  sendMock.mock.calls
-    .filter(([url]) => typeof url === 'string' && url.endsWith('/caller-context'))
-    .map(([, options]) => (options as { params?: Record<string, unknown> }).params)
-    .pop();
+const callerContextCalled = () =>
+  sendMock.mock.calls.some(([url]) => typeof url === 'string' && url.endsWith('/caller-context'));
 const load = (stage?: RoutineStage) => loadRoutineContext({ botId: 'b1', userId: 'u1', entityId: 'u1', stage });
 
 beforeEach(() => {
@@ -62,16 +58,39 @@ it('teclaw 引擎即使线上阶段也不复用该接口', async () => {
   expect(containerCalled()).toBe(false);
 });
 
-it('Caller 配置请求不传 stage 参数，由后端按 Bot 当前发布状态判定', async () => {
+it('Caller 判定读详情记录列，不再请求 caller-context', async () => {
+  mockTransport(botDetail({ call_type: 'caller' }));
+  const context = await load('online');
+  expect(callerContextCalled()).toBe(false);
+  expect(context.caller_mode).toBe(true);
+});
+
+it('Caller 模式只开放正式运行环境，且不读取线上容器清单', async () => {
+  mockTransport(botDetail({ call_type: 'caller' }));
+  const context = await load('online');
+  expect(containerCalled()).toBe(false);
+  expect(context.environments[0].reason).toBe('Caller 模式仅支持正式运行环境');
+  expect(context.environments[2].reason).not.toBe('Caller 模式仅支持正式运行环境');
+});
+
+it('call_type 为 owner 或缺省时按 owner 处理并读取线上容器', async () => {
+  mockTransport(botDetail({ call_type: 'owner' }));
+  expect((await load('online')).caller_mode).toBe(false);
   mockTransport(botDetail({}));
-  await load('online');
-  expect(callerContextParams()).not.toHaveProperty('stage');
+  const context = await load('online');
+  expect(context.caller_mode).toBe(false);
+  expect(containerCalled()).toBe(true);
+});
+
+it('非服务 Bot 即使记录列为 caller 也按 owner 处理', async () => {
+  mockTransport(botDetail({ bot_type: 'personal', call_type: 'caller' }));
+  const context = await load('online');
+  expect(context.caller_mode).toBe(false);
 });
 
 it('仅草稿态时允许空线上清单，仍保留草稿管理能力', async () => {
   mockTransport(botDetail({}));
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) return { instances: [] };
     return botDetail({});
   });
@@ -87,7 +106,6 @@ it('仅草稿态时允许空线上清单，仍保留草稿管理能力', async (
 
 it('线上清单的真实读取故障仍显示提示，不中断草稿上下文', async () => {
   sendMock.mockImplementation(async (url: string) => {
-    if (url.endsWith('/caller-context')) return { bot_call_type: 'owner' };
     if (url.endsWith('/containers')) throw new Error('provider unavailable');
     return botDetail({});
   });

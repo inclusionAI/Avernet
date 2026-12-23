@@ -371,6 +371,8 @@ export interface ConversationInstanceScopeBot {
   engine?: string;
   /** 好友 Bot 不支持实例选择(后端既有约束,f_user_id 场景不限定实例)。 */
   isFriendBot?: boolean;
+  /** Caller 模式标记('caller')，来自目录接口的 call_type；缺省按 owner 处理。 */
+  callType?: string;
 }
 
 /**

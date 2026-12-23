@@ -74,8 +74,8 @@ export interface ChatBotView {
   isFriendBot?: boolean;
   /** 团队空间 Bot 写接口必须显式携带实体 owner，不能由登录用户推断。 */
   isTeamBot?: boolean;
-  /** 目录 DTO 的 call_type 透传(历史兼容):新版 openapi_v1 目录接口族不下发该字段,
-   *  恒 undefined;前端不再以此字段作任何判据,保留仅为类型兼容。 */
+  /** 目录接口下发的 call_type（'caller' | 'owner'），与 Bot 详情、metadata/queries 同源；
+   *  实例范围与会话主体判定均以此为 Caller 模式判据，缺省按 owner 处理。 */
   callType?: string;
 }
 

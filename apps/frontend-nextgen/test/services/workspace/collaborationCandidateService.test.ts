@@ -489,3 +489,29 @@ it('matches friend metadata by stable BCN address after Owner handoff', async ()
   const result = await collaborationCandidateService.listFriends('new', { actorType: 'human' });
   expect(result).toMatchObject({ ok: true, data: { items: [{ id: 'b1:old', name: 'Transferred' }] } });
 });
+
+it('passes the directory call_type through to candidate views and leaves it undefined when absent', async () => {
+  bc.listBotCandidates.mockResolvedValue({
+    code: 200000,
+    data: {
+      items: [
+        {
+          is_friend: false,
+          bot: {
+            kind: 'bot', bot_id: 'c1', name: 'Caller Bot', status: 'online',
+            reachability: 'reachable', visibility: 'public', call_type: 'caller',
+          },
+        },
+        {
+          is_friend: false,
+          bot: { kind: 'bot', bot_id: 'c2', name: 'Plain Bot', status: 'online', reachability: 'reachable', visibility: 'public' },
+        },
+      ],
+      total: 2,
+    },
+  });
+  const result = await collaborationCandidateService.listCandidates('actor');
+  expect(result.ok).toBe(true);
+  const byId = Object.fromEntries(result.ok ? result.data.items.map((item) => [item.id, item.callType]) : []);
+  expect(byId).toEqual({ 'c1': 'caller', 'c2': undefined });
+});

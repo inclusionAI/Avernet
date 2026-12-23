@@ -9,7 +9,7 @@ import {
   type RoutineScope,
 } from './types';
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
-/** Reuse published Bot/editor/Caller APIs; the previous local /api/cron/targets is not a contract. */
+/** Reuse the published Bot/editor APIs; the previous local /api/cron/targets is not a contract. */
 export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineContext> {
   const path = `/openapi/v1/bots/${encodeURIComponent(scope.botId)}`;
   const params = routineIdentityParams(scope);
@@ -17,25 +17,21 @@ export async function loadRoutineContext(scope: RoutineScope): Promise<RoutineCo
   const owner = string(bot.owner_id) || string(bot.owner_entity_id) || scope.entityId || '';
   const service = String(bot.bot_type).toLowerCase() === 'service';
   let canManage = Boolean(owner && owner === scope.userId);
-  let caller: boolean | undefined = service ? undefined : false;
+  // Caller 模式以 Bot 记录列为准：详情响应的 call_type 与 /bots 列表、
+  // /bots/metadata/queries 同源，不再按 stage 探测 caller-context。
+  const caller = service ? string(bot.call_type).toLowerCase() === 'caller' : false;
   const warnings: string[] = [];
-  const [roles, callerContext] = await Promise.allSettled([
-    canManage
-      ? Promise.resolve({ items: [] })
-      : sendRoutineRequest<{ items: Array<{ user_id: string; role: string }> }>(`${path}/editors`, { params }),
-    service
-      ? sendRoutineRequest<{ bot_call_type: 'caller' | 'owner' }>(`${path}/caller-context`, {
-          // Caller 配置由后端按 Bot 当前发布状态判定，请求不传 stage。
-          params,
-        })
-      : Promise.resolve({ bot_call_type: 'owner' }),
-  ]);
-  if (roles.status === 'fulfilled')
-    canManage ||= roles.value.items.some((item) => item.user_id === scope.userId && item.role === 'admin');
-  else warnings.push('无法确认管理员权限，当前仅可查看');
-  if (callerContext.status === 'fulfilled' && ['caller', 'owner'].includes(callerContext.value.bot_call_type))
-    caller = callerContext.value.bot_call_type === 'caller';
-  else if (service) warnings.push('Caller 配置读取失败，暂不能创建任务，请刷新重试');
+  try {
+    if (!canManage) {
+      const roles = await sendRoutineRequest<{ items: Array<{ user_id: string; role: string }> }>(
+        `${path}/editors`,
+        { params },
+      );
+      canManage ||= roles.items.some((item) => item.user_id === scope.userId && item.role === 'admin');
+    }
+  } catch {
+    warnings.push('无法确认管理员权限，当前仅可查看');
+  }
   const engine = string(bot.engine).toLowerCase();
   const environments: RoutineEnvironment[] = (['draft', 'verify', 'online'] as const).map((stage) => ({
     runtime_stage: stage,
