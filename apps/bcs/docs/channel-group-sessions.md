@@ -53,6 +53,9 @@ reuse of the current session.
 - Existing inbound deduplication still suppresses repeated message IDs.
 - Starting another session does not cancel or archive the previous run. Its
   replies retain their original channel route through session metadata.
+  New per-message Sessions record the originating message ID at creation.
+  Disabling the option while a reply is pending preserves that reply.
+  Older Sessions without this field retain the binding-based fallback.
 
 ### Contract and compatibility
 

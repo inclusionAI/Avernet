@@ -596,6 +596,7 @@ fn channel_meta(ctx: &ResolvedInboundContext, msg: &InboundMessage) -> serde_jso
             },
             "im_user_id": ctx.im_user_id,
             "context_projection": ctx.context_projection,
+            "per_message_source": ctx.new_session_per_message.then_some(&msg.msg_id),
         }
     })
 }

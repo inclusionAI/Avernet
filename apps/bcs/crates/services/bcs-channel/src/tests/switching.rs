@@ -219,3 +219,34 @@ async fn shared_route_preserves_sender_and_rechecks_live_bot_membership() -> Tes
     assert!(h.conversation_repo.route_for_session("target").await?.is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn per_message_reply_survives_disabling_the_flag_before_completion() -> TestResult {
+    let h = fixture(GroupChatScope::PerSender).await?;
+    let mut config = dingtalk_config("robot_1");
+    config[GROUP_CHAT_NEW_SESSION_CONFIG] = serde_json::json!(true);
+    h.service.update_binding_config("binding", config.clone()).await?;
+    for id in ["first", "second"] {
+        *h.message_flow.active_run_ids.lock().await = vec![format!("run-{id}")];
+        h.service.handle_inbound(verified_message("conv", "u1", id, "question")).await?;
+    }
+    let sends = h.message_flow.web_sends.lock().await;
+    let first = sends[0].session_id.as_deref().unwrap();
+    assert_ne!(Some(first), sends[1].session_id.as_deref());
+    config[GROUP_CHAT_NEW_SESSION_CONFIG] = serde_json::json!(false);
+    h.service.update_binding_config("binding", config).await?;
+    let mut event = outbound(first, ParticipantRole::Driver, false);
+    event.group_id = sends[0].group_id.clone();
+    event.run_id = "run-first".into();
+    event.source_im_message_id = Some("first".into());
+    drop(sends);
+
+    h.service.try_outbound(event.clone()).await?;
+    event.source_im_message_id = Some("unrelated".into());
+    h.service.try_outbound(event).await?;
+    let events = h.delivery.events.lock().await;
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].source_im_message_id.as_deref(), Some("first"));
+    assert_eq!(events[0].im_conversation_id, "conv");
+    Ok(())
+}
