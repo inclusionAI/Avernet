@@ -609,6 +609,42 @@
       },
       "AgentCatalogSpecDTO": {
         "properties": {
+          "definition_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored definition this entry came from; null for an inline roster. Reported per catalog entry, not per spawned agent: every spawn of one entry shares the same definition version.",
+            "title": "Definition Id"
+          },
+          "definition_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The stored definition's name, resolved when the detail is read, for the same reason as `source_bot_name`: the snapshot keeps `definition_id`, and a definition can be renamed or deleted after the run. Null when it was deleted; fall back to `definition_id`.",
+            "title": "Definition Name"
+          },
+          "definition_row_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exact definition version (row id) captured at submit.",
+            "title": "Definition Row Id"
+          },
           "engine": {
             "anyOf": [
               {
@@ -649,6 +685,42 @@
               }
             ],
             "title": "Role"
+          },
+          "source_bot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The existing Bot this entry was exported from; null unless the run was submitted with `bot_refs`. Like the definition fields, it is per catalog entry: the export is taken once at submit and every spawn of this entry runs the snapshot captured then, even if the Bot has since been edited or deleted.",
+            "title": "Source Bot Id"
+          },
+          "source_bot_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source Bot's display name, resolved when the detail is read. The snapshot keeps the pair (bot_id, owner_id), not a name, so this is the Bot's name *now* — a rename after submit changes it. Null when the source has since been deleted, which is why a reader must fall back to `source_bot_id`.",
+            "title": "Source Bot Name"
+          },
+          "source_bot_owner_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The source Bot's owner, reported beside the id because a bot_id is not globally unique.",
+            "title": "Source Bot Owner Id"
           },
           "source_expert_id": {
             "anyOf": [
@@ -837,58 +909,29 @@
       "AgentDetailDTO": {
         "properties": {
           "agent_id": {
-            "type": "string",
-            "title": "Agent Id"
+            "title": "Agent Id",
+            "type": "string"
           },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "role": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role"
-          },
-          "kind": {
-            "type": "string",
-            "title": "Kind"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "parent_agent_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Parent Agent Id"
-          },
-          "depth": {
-            "type": "integer",
-            "title": "Depth"
-          },
-          "spawn_round": {
-            "type": "integer",
-            "title": "Spawn Round"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "title": "Idempotency Key"
+          "attempt_ledger": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAttemptDetailDTO"
+            },
+            "title": "Attempt Ledger",
+            "type": "array"
           },
           "attempts": {
-            "type": "integer",
-            "title": "Attempts"
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "authorization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BotAuthorizationDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "bot_id": {
             "anyOf": [
@@ -912,7 +955,7 @@
             ],
             "title": "Bot State"
           },
-          "error": {
+          "catalog_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -921,27 +964,12 @@
                 "type": "null"
               }
             ],
-            "title": "Error"
+            "description": "The catalog entry this spawned agent came from. A spawned agent is named `{catalog_name}_{agent_id[:12]}`, so several agents can share one catalog entry — and therefore one definition version.",
+            "title": "Catalog Name"
           },
-          "output": {
-            "anyOf": [
-              {},
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Output"
-          },
-          "started_at": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Started At"
+          "depth": {
+            "title": "Depth",
+            "type": "integer"
           },
           "ended_at": {
             "anyOf": [
@@ -954,6 +982,68 @@
             ],
             "title": "Ended At"
           },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/AgentMessageDetailDTO"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The instruction this dispatch was given (`task_spec.objective`). Read from the agent row, which is created per dispatch: one catalog entry dispatched twice yields two agents with their own objective, and the same entry can be re-dispatched with a different one.",
+            "title": "Objective"
+          },
+          "output": {
+            "anyOf": [
+              {},
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "parent_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Agent Id"
+          },
           "result": {
             "anyOf": [
               {
@@ -964,32 +1054,37 @@
               }
             ]
           },
-          "attempt_ledger": {
-            "items": {
-              "$ref": "#/components/schemas/AgentAttemptDetailDTO"
-            },
-            "type": "array",
-            "title": "Attempt Ledger"
-          },
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/AgentMessageDetailDTO"
-            },
-            "type": "array",
-            "title": "Messages"
-          },
-          "authorization": {
+          "role": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/BotAuthorizationDTO"
+                "type": "string"
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Role"
+          },
+          "spawn_round": {
+            "title": "Spawn Round",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
           }
         },
-        "type": "object",
         "required": [
           "agent_id",
           "name",
@@ -1000,7 +1095,8 @@
           "idempotency_key",
           "attempts"
         ],
-        "title": "AgentDetailDTO"
+        "title": "AgentDetailDTO",
+        "type": "object"
       },
       "AgentKind": {
         "enum": [
@@ -1164,8 +1260,7 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/AgentKind",
-            "default": "llm"
+            "$ref": "#/components/schemas/AgentKind"
           },
           "metadata": {
             "additionalProperties": {
@@ -1196,14 +1291,15 @@
             "type": "string"
           },
           "role": {
-            "maxLength": 256,
+            "maxLength": 20000,
             "title": "Role",
             "type": "string"
           }
         },
         "required": [
           "name",
-          "role"
+          "role",
+          "kind"
         ],
         "title": "AgentSpecDTO",
         "type": "object"
@@ -25254,11 +25350,24 @@
             ],
             "title": "Error"
           },
+          "failed_agents": {
+            "description": "Agents that ended without a result. Read this beside `status`: a run can be COMPLETED and still have a dispatch that failed. Whether a later agent covered that objective is not inferable from the rows — the orchestrator rewords the objective when it re-spawns — so this reports the failures, not a verdict.",
+            "items": {
+              "$ref": "#/components/schemas/FailedAgentDetailDTO"
+            },
+            "title": "Failed Agents",
+            "type": "array"
+          },
           "final_answer": {
             "title": "Final Answer"
           },
           "goal": {
             "title": "Goal",
+            "type": "string"
+          },
+          "goal_excerpt": {
+            "default": "",
+            "title": "Goal Excerpt",
             "type": "string"
           },
           "guards": {
@@ -25278,6 +25387,11 @@
             },
             "title": "Rounds",
             "type": "array"
+          },
+          "row_id": {
+            "default": 0,
+            "title": "Row Id",
+            "type": "integer"
           },
           "run_id": {
             "title": "Run Id",
@@ -25326,8 +25440,78 @@
       },
       "RunOptionsDTO": {
         "additionalProperties": false,
-        "description": "Per-request operational overrides — values absent from the request\nfall back to the deployment's `agentswarm.orchestration.*` config.\n\nKeys mirror the yaml config keys so operators think in one\nvocabulary. Honored at runtime, clamped to deployment authority:\nmodel_name (provider default when unset), max_width and\nmax_attempts (tighten-only), per_attempt_timeout_seconds and\nslice_max_seconds (tighten-only), and setup_timeout_seconds —\nwhich may raise up to the deployment's slice room\n(slice_max_seconds minus per_attempt_timeout), so slow-env\nprovisioning can be re-budgeted from the request alone.\nmax_turns and max_total_agents are persisted with the run but do\nnot override the deployment's orchestrator budgets.",
+        "description": "Per-request operational overrides — values absent from the request\nfall back to the deployment's `agentswarm.orchestration.*` config.\n\nKeys mirror the yaml config keys so operators think in one\nvocabulary. Honored at runtime, clamped to deployment authority:\nmodel_name (provider default when unset), max_width and\nmax_attempts (tighten-only), per_attempt_timeout_seconds and\nslice_max_seconds (tighten-only), and setup_timeout_seconds —\nwhich may raise up to the deployment's slice room\n(slice_max_seconds minus per_attempt_timeout), so slow-env\nprovisioning can be re-budgeted from the request alone.\nbot_chat_timeout_seconds and the bot_chat/per-attempt pairing\nfollow the same slice math: the request may re-budget one engine\nchat round trip up to 3600s, with the per-attempt wait_for as the\nruntime cap.\nmax_turns and max_total_agents are the run's own budgets: a\nrequest value replaces the deployment default, bounded by the\nwire caps below (a run may widen its turn budget for slow\nhuman-in-the-loop authorizations, or tighten its spawn ceiling).\nagent_failure_policy chooses what a subagent's terminal failure does to\nthe run — continue with the results already collected (default) or fail\nthe run. An unrecognised value is refused at the wire by the literal\nbelow and resolves to fail_run anywhere else, so a typo never widens a\nrun's tolerance.",
         "properties": {
+          "agent_failure_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fail_run",
+                  "continue"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What one subagent's terminal failure does to the run. 'continue' (default) drops that agent's wait ref, reports it to the orchestrator as failed and lets the run finish with the results it does have. 'fail_run' fails the run instead. Replaces the deployment's executor.agent_failure_policy for this run.",
+            "title": "Agent Failure Policy"
+          },
+          "answer_judge_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whether this run grades each bot agent's answer. On by default. Set false to accept the first answer with no judge call — useful when the caller already validates the output, or to avoid the extra model call. answer_judge_max_retries is ignored while this is false, not rejected, so the two may be toggled independently.",
+            "title": "Answer Judge Enabled"
+          },
+          "answer_judge_max_retries": {
+            "anyOf": [
+              {
+                "maximum": 64.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many times a bot agent's rejected answer may be re-prompted before the turn fails. Replaces the deployment's executor.answer_judge_max_retries (5) within this cap; 0 disables the retry. The attempt deadline is checked too, so the retries that actually happen may be fewer.",
+            "title": "Answer Judge Max Retries"
+          },
+          "answer_judge_retry_timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 3600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upper bound for one eval retry leg (seconds). A retry revises an answer rather than producing one, so it defaults to executor.answer_judge_retry_timeout_seconds (600) — shorter than a first attempt. The attempt's own budget still bounds the loop.",
+            "title": "Answer Judge Retry Timeout Seconds"
+          },
+          "bot_chat_timeout_seconds": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 3600.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Upper bound for one engine chat round trip (seconds). Replaces the deployment's executor.bot_chat_timeout_seconds (default 1800) within this cap, so long-running turns can be given more room without a redeploy; the per-attempt timeout still bounds the whole leg.",
+            "title": "Bot Chat Timeout Seconds"
+          },
           "max_attempts": {
             "anyOf": [
               {
@@ -25345,7 +25529,7 @@
           "max_total_agents": {
             "anyOf": [
               {
-                "maximum": 64.0,
+                "maximum": 256.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -25359,7 +25543,7 @@
           "max_turns": {
             "anyOf": [
               {
-                "maximum": 50.0,
+                "maximum": 999.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -25367,7 +25551,7 @@
                 "type": "null"
               }
             ],
-            "description": "Orchestrator decision-turn budget.",
+            "description": "Orchestrator decision-turn budget. Replaces the deployment default within this cap — human-in-the-loop runs (bot personas parked on authorization) can widen it.",
             "title": "Max Turns"
           },
           "max_width": {
@@ -25401,7 +25585,7 @@
             "anyOf": [
               {
                 "exclusiveMinimum": 0.0,
-                "maximum": 600.0,
+                "maximum": 1800.0,
                 "type": "number"
               },
               {
@@ -25415,7 +25599,7 @@
             "anyOf": [
               {
                 "exclusiveMinimum": 0.0,
-                "maximum": 900.0,
+                "maximum": 1800.0,
                 "type": "number"
               },
               {
@@ -25482,6 +25666,16 @@
           },
           "final_answer": {
             "title": "Final Answer"
+          },
+          "goal_excerpt": {
+            "default": "",
+            "title": "Goal Excerpt",
+            "type": "string"
+          },
+          "row_id": {
+            "default": 0,
+            "title": "Row Id",
+            "type": "integer"
           },
           "run_id": {
             "title": "Run Id",
@@ -30553,17 +30747,34 @@
       "SubmitRunDTO": {
         "additionalProperties": false,
         "properties": {
+          "agent_refs": {
+            "description": "The roster as references to stored agent definitions. Supply either this or `agents`, never both: mixing them is refused. This may be combined with `bot_refs` and `expert_refs`, which are independent roster sources.",
+            "items": {
+              "$ref": "#/components/schemas/AgentDefinitionRefDTO"
+            },
+            "maxItems": 64,
+            "title": "Agent Refs",
+            "type": "array"
+          },
           "agents": {
             "items": {
               "$ref": "#/components/schemas/AgentSpecDTO"
             },
             "maxItems": 64,
-            "minItems": 1,
             "title": "Agents",
             "type": "array"
           },
+          "bot_refs": {
+            "description": "The roster as references to existing Bots. Each Bot's configuration is exported at submit and snapshotted onto the run. Supply at least one of `agents`, `agent_refs`, `bot_refs` or `expert_refs`. `bot_refs` and `expert_refs` compose freely with each other and with `agent_refs`; inline `agents` is the one form that cannot be combined with `agent_refs`.",
+            "items": {
+              "$ref": "#/components/schemas/BotRefDTO"
+            },
+            "maxItems": 64,
+            "title": "Bot Refs",
+            "type": "array"
+          },
           "expert_refs": {
-            "description": "The roster as references to experts from the collaboration-square catalog. Each expert is exported at submit as a self-contained document and snapshotted onto the run. Supply exactly one of `agents`, `agent_refs`, `bot_refs` or `expert_refs`: mixing them is refused.",
+            "description": "The roster as references to experts from the collaboration-square catalog. Each expert is exported at submit as a self-contained document and snapshotted onto the run. Supply at least one of `agents`, `agent_refs`, `bot_refs` or `expert_refs`; the reference forms compose freely with one another.",
             "items": {
               "$ref": "#/components/schemas/ExpertRefDTO"
             },
@@ -30587,6 +30798,19 @@
               }
             ],
             "title": "Idempotency Key"
+          },
+          "identity_bot_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Bot whose AgentPass identity this run's Bot agents run under. Required when any agent is bot-kind: a submit that omits it is refused with 400, and one naming a Bot the caller does not own, or that holds no issued passport, with 422. An llm-only run needs none and any value supplied is ignored.",
+            "title": "Identity Bot Id"
           },
           "model": {
             "anyOf": [
@@ -30628,8 +30852,7 @@
         },
         "required": [
           "tenant",
-          "goal",
-          "agents"
+          "goal"
         ],
         "title": "SubmitRunDTO",
         "type": "object"
@@ -35615,6 +35838,655 @@
         ],
         "title": "ServiceBotScaleResult",
         "type": "object"
+      },
+      "CreateDefinitionDTO": {
+        "additionalProperties": false,
+        "description": "Create an agent definition for the authenticated caller.",
+        "properties": {
+          "bot_type": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Type"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentKind"
+          },
+          "manifest_document": {
+            "default": "",
+            "description": "Full five-category bot_config_manifest YAML, validated once here and stored verbatim. Blank means \"no manifest\".",
+            "maxLength": 200000,
+            "title": "Manifest Document",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "CreateDefinitionDTO",
+        "type": "object"
+      },
+      "DefinitionDTO": {
+        "properties": {
+          "bot_type": {
+            "title": "Bot Type",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "string"
+          },
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "definition_row_id": {
+            "title": "Definition Row Id",
+            "type": "integer"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "instructions": {
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "manifest_digest": {
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "manifest_document": {
+            "title": "Manifest Document",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "modifier_id": {
+            "title": "Modifier Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_id": {
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_id",
+          "name",
+          "role",
+          "instructions",
+          "kind",
+          "bot_type",
+          "manifest_document",
+          "manifest_digest",
+          "owner_id",
+          "creator_id",
+          "modifier_id",
+          "definition_row_id",
+          "created_at"
+        ],
+        "title": "DefinitionDTO",
+        "type": "object"
+      },
+      "DefinitionListDTO": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionDTO"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size"
+        ],
+        "title": "DefinitionListDTO",
+        "type": "object"
+      },
+      "QueryDefinitionsDTO": {
+        "additionalProperties": false,
+        "description": "Filter/paging for the definition listing (POST, so no query string).",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "narrow by name",
+            "title": "Name"
+          },
+          "page": {
+            "default": 1,
+            "minimum": 1.0,
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Page Size",
+            "type": "integer"
+          }
+        },
+        "title": "QueryDefinitionsDTO",
+        "type": "object"
+      },
+      "DefinitionIdDTO": {
+        "additionalProperties": false,
+        "description": "The target of a POST-only definition read, version list, or delete.",
+        "properties": {
+          "definition_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Definition Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_id"
+        ],
+        "title": "DefinitionIdDTO",
+        "type": "object"
+      },
+      "UpdateDefinitionDTO": {
+        "additionalProperties": false,
+        "description": "Revise a definition: writes a new version under the same id.",
+        "properties": {
+          "bot_type": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Type"
+          },
+          "definition_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "definition_row_id": {
+            "description": "The version you read (every read returns it). A stale value is refused with 409 and no version is created; the field exists so that refusal can name the version that moved on, not to detect the conflict itself. There is no revision counter — a version is a row, so this is its id.",
+            "exclusiveMinimum": 0.0,
+            "title": "Definition Row Id",
+            "type": "integer"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AgentKind"
+          },
+          "manifest_document": {
+            "default": "",
+            "description": "Full five-category bot_config_manifest YAML, validated once here and stored verbatim. Blank means \"no manifest\".",
+            "maxLength": 200000,
+            "title": "Manifest Document",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "definition_id",
+          "definition_row_id"
+        ],
+        "title": "UpdateDefinitionDTO",
+        "type": "object"
+      },
+      "DefinitionVersionsDTO": {
+        "description": "A definition's whole history, plus whether the definition is deleted.\n\n``deleted`` is stated rather than inferred. A deleted definition and a\nsuperseded version both retire a row the same way, so without this a caller\nwould have to deduce \"deleted\" from every entry reporting ``is_live=false``\n— which is also what a definition whose only version was never edited looks\nlike. The history itself is still returned either way: retired versions stay\nreadable as history.",
+        "properties": {
+          "definition_id": {
+            "title": "Definition Id",
+            "type": "string"
+          },
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/DefinitionVersionDTO"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "definition_id",
+          "deleted",
+          "versions"
+        ],
+        "title": "DefinitionVersionsDTO",
+        "type": "object"
+      },
+      "DefinitionVersionDTO": {
+        "description": "One version in a definition's history. Never carries a retired body.",
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "integer"
+          },
+          "creator_id": {
+            "title": "Creator Id",
+            "type": "string"
+          },
+          "definition_row_id": {
+            "title": "Definition Row Id",
+            "type": "integer"
+          },
+          "is_live": {
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "manifest_digest": {
+            "title": "Manifest Digest",
+            "type": "string"
+          },
+          "modifier_id": {
+            "title": "Modifier Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_row_id",
+          "is_live",
+          "manifest_digest",
+          "creator_id",
+          "modifier_id",
+          "created_at"
+        ],
+        "title": "DefinitionVersionDTO",
+        "type": "object"
+      },
+      "AgentDefinitionRefDTO": {
+        "additionalProperties": false,
+        "description": "A reference to a stored agent definition.",
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional catalog name to spawn this agent under. Defaults to the definition's own name; a run may reference the same definition twice with distinct aliases.",
+            "title": "Alias"
+          },
+          "definition_id": {
+            "description": "The definition to provision this agent from.",
+            "maxLength": 128,
+            "title": "Definition Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "definition_id"
+        ],
+        "title": "AgentDefinitionRefDTO",
+        "type": "object"
+      },
+      "BotRefDTO": {
+        "additionalProperties": false,
+        "description": "An agent described by an existing Bot.\n\nThe Bot's configuration is exported at submit and snapshotted onto the run,\nso the run executes what it was submitted with even if the Bot is edited or\ndeleted afterwards. No definition is created and no template is stored: this\nis a roster source, not a durable artifact.",
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional catalog name to spawn this agent under. Defaults to the source Bot's name; a run may reference the same Bot twice with distinct aliases.",
+            "title": "Alias"
+          },
+          "bot_id": {
+            "description": "The Bot whose configuration this agent is provisioned from.",
+            "maxLength": 64,
+            "title": "Bot Id",
+            "type": "string"
+          },
+          "bot_type": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Type"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "identity_bot_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The Bot whose AgentPass identity this agent runs under. Defaults to this reference's own Bot — an agent exported from a Bot runs as that Bot unless the caller says otherwise. Naming one here overrides that default; the run-level `identity_bot_id` is not consulted while this agent has a source of its own.",
+            "title": "Identity Bot Id"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Defaults to a bot-kind agent: a Bot reference describes a persona to provision, so omitting this never silently produces an in-process agent."
+          },
+          "owner_id": {
+            "description": "The Bot's owner. A bot_id is not globally unique — the reserved `default` bot has a row per account — so the owner disambiguates the row the export reads.",
+            "maxLength": 128,
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bot_id",
+          "owner_id"
+        ],
+        "title": "BotRefDTO",
+        "type": "object"
+      },
+      "FailedAgentDetailDTO": {
+        "description": "One agent that ended without a result.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why it stopped, as the executor recorded it.",
+            "title": "Error"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "objective": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the agent was asked; the join key with the run's subtask list when the caller maps failures back onto items.",
+            "title": "Objective"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name",
+          "status"
+        ],
+        "title": "FailedAgentDetailDTO",
+        "type": "object"
+      },
+      "ExpertRefDTO": {
+        "additionalProperties": false,
+        "description": "An agent described by an expert from the collaboration-square catalog.\n\nThe expert is exported at submit and the document snapshotted onto the run,\nso the run executes what it was submitted with even if the catalog entry\nchanges afterwards. No definition is created and no bot is created: this is\na roster source, not a durable artifact.\n\nDeliberately simpler than :class:`BotRefDTO`. An expert has no owner (the\ncatalog is platform-owned and scoped by tenant, never by the caller), no\n``bot_id``, and no identity source of its own — it therefore carries no\n``identity_bot_id`` and falls through to the run-level one, exactly as an\ninline agent does.",
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional catalog name to spawn this agent under. Defaults to the expert's own name; a run may reference the same expert twice with distinct aliases.",
+            "title": "Alias"
+          },
+          "bot_type": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bot Type"
+          },
+          "engine": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine"
+          },
+          "expert_id": {
+            "description": "The expert whose persona this agent is provisioned from. Resolved in the caller's catalog scope; an expert outside it is refused exactly as an unknown one.",
+            "maxLength": 64,
+            "title": "Expert Id",
+            "type": "string"
+          },
+          "instructions": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Instructions",
+            "type": "string"
+          },
+          "role": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expert_id"
+        ],
+        "title": "ExpertRefDTO",
+        "type": "object"
       }
     }
   },
@@ -37471,6 +38343,60 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "description": "Sort column: run_id | status | started_at | ended_at. Unknown values fall back to newest-first.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sort column: run_id | status | started_at | ended_at. Unknown values fall back to newest-first.",
+              "title": "Sort"
+            }
+          },
+          {
+            "description": "Sort direction: asc | desc (default desc).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sort direction: asc | desc (default desc).",
+              "title": "Order"
+            }
+          },
+          {
+            "description": "Keyword search over the run id and the goal text.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword search over the run id and the goal text.",
+              "title": "Keyword"
             }
           }
         ],
@@ -130919,6 +131845,346 @@
             }
           }
         }
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/add": {
+      "post": {
+        "operationId": "create_definition_openapi_v1_agentswarm_agent_definitions_add_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateDefinitionDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Definition",
+        "tags": [
+          "agentswarm"
+        ]
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/list": {
+      "post": {
+        "operationId": "list_definitions_openapi_v1_agentswarm_agent_definitions_list_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryDefinitionsDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionListDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Definitions",
+        "tags": [
+          "agentswarm"
+        ]
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/get": {
+      "post": {
+        "operationId": "get_definition_openapi_v1_agentswarm_agent_definitions_get_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionIdDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Definition",
+        "tags": [
+          "agentswarm"
+        ]
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/update": {
+      "post": {
+        "operationId": "update_definition_openapi_v1_agentswarm_agent_definitions_update_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateDefinitionDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Definition",
+        "tags": [
+          "agentswarm"
+        ]
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/delete": {
+      "post": {
+        "operationId": "delete_definition_openapi_v1_agentswarm_agent_definitions_delete_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionIdDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Delete Definition Openapi V1 Agentswarm Agent Definitions Delete Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Definition",
+        "tags": [
+          "agentswarm"
+        ]
+      }
+    },
+    "/openapi/v1/agentswarm/agent/definitions/versions": {
+      "post": {
+        "operationId": "list_definition_versions_openapi_v1_agentswarm_agent_definitions_versions_post",
+        "parameters": [
+          {
+            "description": "tenant scope for the run",
+            "in": "query",
+            "name": "tenant",
+            "required": true,
+            "schema": {
+              "description": "tenant scope for the run",
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Tenant",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefinitionIdDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DefinitionVersionsDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Definition Versions",
+        "tags": [
+          "agentswarm"
+        ]
       }
     }
   }
