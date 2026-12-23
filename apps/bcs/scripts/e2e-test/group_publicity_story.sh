@@ -172,8 +172,28 @@ test_patch_group_member_roles_shape_publicity_hints() {
         "$RESPONSE" "id: $BOT_QA_UUID, role: manager, visibility: 'private', expected: 'public'): the manager of this Group cannot be removed; switch it to public visibility or contact its owner to change visibility"
     api_delete "/groups/$mw2_group_id/members/$BOT_QA_UUID"
     assert_eq "stored manager cannot be removed returns 400" "$HTTP_STATUS" "400"
+    # Driver-vs-manager split (stored-manager leg extension): the same
+    # ManagerWorker Group may hold a non-public driver seat and a non-public
+    # stored Manager at once. The removal rules protect the driver seat and
+    # the stored Manager separately, so each blocker is reported with the
+    # label that matches its own protection — the driver as `driver`, the
+    # stored Manager as `manager` — never both as manager.
+    api_put "/bots/$BOT_CEO_UUID/visibility" '{"visibility":"protected"}'
+    assert_eq "set CEO (non-manager driver) visibility protected returns 200" "$HTTP_STATUS" "200"
+    api_patch "/groups/$mw2_group_id" '{"visibility":"public"}'
+    assert_eq "stored-manager flip with both blockers returns 409" "$HTTP_STATUS" "409"
+    assert_contains "message reports the non-manager driver as driver" \
+        "$RESPONSE" "id: $BOT_CEO_UUID, role: driver, visibility: 'protected', expected: 'public'): the driver of this Group cannot be removed; switch it to public visibility or contact its owner to change visibility"
+    assert_contains "message keeps the stored manager label for QA" \
+        "$RESPONSE" "id: $BOT_QA_UUID, role: manager, visibility: 'private', expected: 'public'): the manager of this Group cannot be removed; switch it to public visibility or contact its owner to change visibility"
+    assert_not_contains "the driver seat is never labeled manager here" \
+        "$RESPONSE" "id: $BOT_CEO_UUID, role: manager"
+    api_put "/bots/$BOT_CEO_UUID/visibility" '{"visibility":"public"}'
+    assert_eq "restore CEO visibility after the driver-label leg returns 200" "$HTTP_STATUS" "200"
     api_put "/bots/$BOT_QA_UUID/visibility" '{"visibility":"public"}'
-    assert_eq "restore QA visibility after the stored-manager leg returns 200" "$HTTP_STATUS" "200"
+    assert_eq "restore QA visibility after the driver-label leg returns 200" "$HTTP_STATUS" "200"
+    api_patch "/groups/$mw2_group_id" '{"visibility":"public"}'
+    assert_eq "stored-manager flip succeeds once both blockers are public" "$HTTP_STATUS" "200"
 
     # Stored-role labels: a participant can carry the driver or observer
     # role without holding the structural position; the conflict reports
@@ -241,8 +261,32 @@ test_patch_group_member_roles_shape_publicity_hints() {
         "$(json_field "$RESPONSE" "code")" "non_public_participant"
     assert_contains "create guard names the private participant" \
         "$RESPONSE" "id: $BOT_QA_UUID, visibility: 'non-public', expected: 'public'"
-    assert_contains "create guard keeps the retry hint" \
-        "$RESPONSE" "Switch each listed Bot to public visibility or remove it from the Group, then retry"
+    assert_contains "create guard keeps the request-scoped retry hint for optional members" \
+        "$RESPONSE" "switch it to public visibility or remove it from the creation request, then retry"
+    assert_not_contains "create guard never points optional members at a Group removal" \
+        "$RESPONSE" "remove it from the Group"
     api_put "/bots/$BOT_QA_UUID/visibility" '{"visibility":"public"}'
     assert_eq "restore QA visibility after the create guard returns 200" "$HTTP_STATUS" "200"
+
+    # Driver-guard create leg: the required Driver itself may be the only
+    # non-public Bot. Pre-creation there is no Group to remove anyone from,
+    # and dropping the Driver from `participants` is refuted by the create
+    # command re-adding it from `driver_bot_uuid` — so the create-path
+    # conflict must name the Driver seat and advise visibility ownership or
+    # a different Driver, never a removal.
+    api_put "/bots/$BOT_CEO_UUID/visibility" '{"visibility":"protected"}'
+    assert_eq "set CEO (driver) visibility protected for the create guard returns 200" "$HTTP_STATUS" "200"
+    local driver_guard_body="{\"driver_bot\":\"$BOT_CEO_UUID\",\"visibility\":\"public\",\"participants\":[{\"bot_uuid\":\"$BOT_QA_UUID\"}],\"event_subscriptions\":[{\"name\":\"driver guard probe\",\"event_filters\":[\"group.*\"],\"payload\":{\"mode\":\"metadata_only\"},\"sink\":{\"type\":\"webhook\",\"url\":\"https://example.com/events\"}}]}"
+    api_post "/groups" "$driver_guard_body"
+    assert_eq "create with a protected driver rejected 409" "$HTTP_STATUS" "409"
+    assert_eq "driver create guard keeps the stable error code" \
+        "$(json_field "$RESPONSE" "code")" "non_public_participant"
+    assert_contains "create guard names the required Driver seat" \
+        "$RESPONSE" "id: $BOT_CEO_UUID, visibility: 'non-public', expected: 'public'): the required Driver of the new Group cannot be dropped from the creation request; switch it to public visibility, contact its owner to change visibility, or choose a public Driver Bot, then retry"
+    assert_not_contains "create guard never advises a removal for the required Driver" \
+        "$RESPONSE" "remove"
+    api_put "/bots/$BOT_CEO_UUID/visibility" '{"visibility":"public"}'
+    assert_eq "restore CEO visibility after the driver create guard returns 200" "$HTTP_STATUS" "200"
+    api_post "/groups" "$driver_guard_body"
+    assert_eq "create succeeds once the driver is public again" "$HTTP_STATUS" "200"
 }

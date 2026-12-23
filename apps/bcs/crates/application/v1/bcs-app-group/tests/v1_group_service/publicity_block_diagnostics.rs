@@ -443,3 +443,74 @@ async fn patch_to_public_resolution_path_follows_the_role_limits() {
     };
     assert_eq!(updated.visibility, GroupVisibility::Public);
 }
+
+#[tokio::test]
+async fn create_to_public_gives_the_required_driver_a_hint_the_caller_can_execute() {
+    // Reviewer scenario (create guard): creating a PUBLIC Group whose
+    // required Driver is non-public must reject with the stable conflict
+    // code, name the Driver seat, and only advise what the caller can do
+    // before the Group exists — "remove it from the Group" is impossible
+    // on a Group that does not exist yet, and dropping the Driver from
+    // `participants` would be re-added from `driver_bot_uuid`. Making the
+    // Driver public unblocks the retry.
+    let fixture = Fixture::new().await;
+    fixture.add_protected_bot("crew-driver").await;
+    fixture.add_bot_owned_by("open-crew", "crew-driver", "public").await;
+    let request = || CreateGroup {
+        caller: bot_principal("crew-driver"),
+        group: CreateGroupSpec::Collaboration(CreateCollaborationGroup {
+            catalog_labels: Default::default(),
+            human_mention_notify_mode: Default::default(),
+            originator: None,
+            name: Some("Create-time driver guard".into()),
+            context: None,
+            opening_message: None,
+            visibility: GroupVisibility::Public,
+            driver_bot_uuid: "crew-driver".into(),
+            participants: vec![CreateParticipant {
+                actor_id: "open-crew".into(),
+                role: ParticipantRole::Consultant,
+                tags: Vec::new(),
+                message_view_scope: None,
+            }],
+            collaboration: CollaborationConfiguration::Chat(ChatConfiguration {
+                delivery_policy: GroupDeliveryPolicy {
+                    bot_final_delivery: BotFinalDelivery::SendToDriver,
+                },
+            }),
+        }),
+    };
+
+    let error = fixture
+        .service
+        .create(request())
+        .await
+        .expect_err("non-public driver must block public creation");
+    let ApplicationError::Conflict { code, message } = &error else {
+        panic!("expected conflict, got {error:?}")
+    };
+    assert_eq!(code, "non_public_participant");
+    assert!(message.contains("1 participant Bot(s) block publicity"), "{message}");
+    assert!(
+        message.contains(
+            "'crew-driver' (id: crew-driver, visibility: 'non-public', expected: 'public'): the required Driver of the new Group cannot be dropped from the creation request; switch it to public visibility, contact its owner to change visibility, or choose a public Driver Bot, then retry"
+        ),
+        "{message}"
+    );
+    // No execution-impossible removal advice on the create path.
+    assert!(!message.contains("remove"), "{message}");
+    // The public participant is not a blocker and must not be listed.
+    assert!(!message.contains("open-crew"), "{message}");
+
+    // Positive control: once the Driver is public the same create succeeds.
+    fixture.add_public_bot("crew-driver").await;
+    let created = fixture
+        .service
+        .create(request())
+        .await
+        .expect("public driver admits public creation");
+    let GroupDetail::Collaboration(created) = created else {
+        panic!("expected collaboration detail")
+    };
+    assert_eq!(created.visibility, GroupVisibility::Public);
+}

@@ -824,14 +824,21 @@ pub(crate) struct PublicityBlocker {
 /// Role label for a publicity blocker. The Group coordinator identity
 /// (driver, then originator) wins over the stored participant role so the
 /// message names the structural position that removal actually protects.
-/// In a ManagerWorker Group the driver holds the Manager role
-/// (`GroupStrategy::lead_role`), so it is reported as the manager.
+/// In a ManagerWorker Group the driver is reported as the manager only
+/// when it also holds the stored Manager role: the member-removal rules
+/// protect the driver seat and the stored Manager separately, and the
+/// legacy create route admits a ManagerWorker Group whose driver keeps
+/// another stored role while a different participant is the Manager —
+/// there the driver is reported as the driver, so the hint states the
+/// removal reason that actually applies to it.
 pub(crate) fn publicity_blocker_role(
     group: &DomainGroup,
     participant: &bcs_service_api::Participant,
 ) -> &'static str {
     if participant.bot_uuid == group.driver_bot {
-        if group.group_strategy == GroupStrategy::ManagerWorker {
+        if group.group_strategy == GroupStrategy::ManagerWorker
+            && participant.role == bcs_service_api::ParticipantRole::Manager
+        {
             "manager"
         } else {
             "driver"
