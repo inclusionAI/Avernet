@@ -851,3 +851,25 @@ async fn follow_and_restore_deliver_a_unit_larger_than_the_former_output_quotas(
     };
     assert_eq!(display(&view).units[0].content.as_str().unwrap().len(), length);
 }
+
+#[tokio::test]
+async fn initial_delivery_includes_observations_while_reconnect_follows_only_new_events() {
+    let f = Fixture::new().await;
+    let tid = Tid(TID.into());
+    let observation = |commit| OutputEvent {
+        hop: HopMetadata::new(4000, Some("trace-a".into())), id: event_id(commit, 1), tid: tid.clone(),
+        body: OutputBody::Observation { content: Payload::Inline(serde_json::json!({"marker":commit})) },
+    };
+    let old = f.append_request(1, None, vec![observation(1)]).await;
+    f.feed.append(old).await.unwrap();
+    let RestoredTask::Live { view, cursor } = f.feed.restore_at_start(&scope(), &tid).await.unwrap().unwrap() else { panic!() };
+    assert_eq!(view.content.status, TaskStatus::Submitted);
+    let FollowItem::Events { items, .. } = f.feed.follow(scope(), cursor).next().await.unwrap().unwrap() else { panic!() };
+    assert_eq!(items, vec![observation(1)]);
+    let RestoredTask::Live { view, cursor } = f.feed.restore_at_stream_tail(&scope(), &tid).await.unwrap().unwrap() else { panic!() };
+    assert!(display(&view).units.is_empty());
+    let new = f.append_request(2, Some(event_id(1, 1)), vec![observation(2)]).await;
+    f.feed.append(new).await.unwrap();
+    let FollowItem::Events { items, .. } = f.feed.follow(scope(), cursor).next().await.unwrap().unwrap() else { panic!() };
+    assert_eq!(items, vec![observation(2)]);
+}

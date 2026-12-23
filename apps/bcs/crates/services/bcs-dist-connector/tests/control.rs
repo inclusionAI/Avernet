@@ -554,3 +554,33 @@ async fn an_idempotent_input_is_resent_a_bounded_number_of_times() {
     assert_eq!(rig.agent.count("input"), 4, "one send and three resends");
     assert_eq!(rig.doc().await["execution"]["confirmed_input_through"], serde_json::Value::Null);
 }
+
+#[tokio::test]
+async fn explicit_refusal_reopens_the_same_wait_without_accepting_or_replaying_the_reply() {
+    let rig = Rig::new().await;
+    let (_running, events) = accepted_call(&rig).await;
+    let message = json!({"messageId":"request", "role":"ROLE_AGENT", "extensions":[HITL_V1],
+        "parts":[{"data":{"phase":"requested","interactionId":"approval","kind":"exec"}}]});
+    let wait = json!({"state":"input_required","message":message});
+    rig.agent.on_task(found(TaskStatus::InputRequired, wait.clone()));
+    events.send(event(AgentEventKind::InputRequired { interaction: InputId(String::new()) }, wait)).unwrap();
+    drop(events);
+    until("waiting", || async { rig.kinds().await.len() == 1 }).await;
+    let mut input = pending(1);
+    input.payload = Payload::Inline(json!({"extensions":[HITL_V1], "waitingDigest": bcs_dist_encoding::digest_json(&message),
+        "parts":[{"data":{"phase":"resolve","interactionId":"approval","kind":"exec","decision":"allow_once"}}]}));
+    rig.agent.on_input(Reply::Rejected("http_422"));
+    rig.worker.push(input).await;
+    until("reopened", || async { rig.kinds().await.len() == 2 }).await;
+    let reports = rig.inbox_events().await;
+    assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
+    let Payload::Inline(restored) = &reports[1].1.payload else { panic!() };
+    assert_eq!(restored["message"], message);
+    assert_eq!(restored["retryRefused"], true);
+    assert!(rig.doc().await["execution"]["confirmed_input_through"].is_null());
+    assert_eq!(rig.agent.count("input"), 1);
+    rig.agent.on_input(Reply::Accepted);
+    rig.worker.push(pending(2)).await;
+    until("next attempt", || async { rig.doc().await["execution"]["confirmed_input_through"] == 2 }).await;
+    assert_eq!(rig.agent.count("input"), 2);
+}
