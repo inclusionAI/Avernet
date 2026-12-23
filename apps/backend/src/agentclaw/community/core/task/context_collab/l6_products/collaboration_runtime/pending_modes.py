@@ -178,6 +178,8 @@ class PendingModeRepository:
                 PrincipalRef.from_dict(pending["actor"]), "todo_platform_auto"
             )
             self.storage.authorization.check("create", actor, actor.actor)
+            if self.storage.can_claim is not None and not self.storage.can_claim(session):
+                return None
             pending.update(fence=uuid4().hex, lease_until=now.timestamp() + 240)
             row.execution_snapshot = canonical(pending)
             self.storage.event(

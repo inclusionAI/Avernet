@@ -23,6 +23,9 @@ The [task commission product boundary](context_collab/products/task_commission/R
 also documents its generic G3 step/metric/outcome reporting, bounded signed-Bot
 A2A Work ingress and executor-only compatibility progress enforcement.
 
+[模式调度应用切换](context_collab/g2_keep_reliable_live/harness/README.md#environment-wide-scheduling)
+使用 `task_config` 按环境控制新工作领取，不改变产品任务、绑定、对账及原会话通知的应用归属。
+
 ## Goal 与 Context Collaboration 的产品适配
 
 [产品适配器](task_center/collab_entry.py) 将正式建单与模式创建分为两个事务。启用前先安装
