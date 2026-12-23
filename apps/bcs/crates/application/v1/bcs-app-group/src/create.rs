@@ -2,6 +2,75 @@
 
 use super::*;
 
+/// Create-path translation of `GroupUseCaseError`: identical to
+/// `map_group_error` except for `ExistNonPublicBots`, whose generic hint
+/// tells the caller to "remove it from the Group" — an instruction that is
+/// not executable while the Group is still being created. The group does
+/// not exist yet and the required Driver is re-added from
+/// `driver_bot_uuid` even when it is dropped from `participants`, so the
+/// create conflict partitions the blocking Bots by role and only advises
+/// what the caller can actually do before the Group exists.
+pub(crate) fn map_create_group_error(
+    error: GroupUseCaseError,
+    driver_bot_uuid: &str,
+) -> ApplicationError {
+    match error {
+        GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }) => {
+            let non_public: Vec<(String, Option<String>, String)> = bots
+                .into_iter()
+                .map(|(bot_uuid, bot_name)| (bot_uuid, bot_name, "non-public".to_string()))
+                .collect();
+            ApplicationError::conflict(
+                "non_public_participant",
+                non_public_participant_create_detail(&non_public, driver_bot_uuid),
+            )
+        }
+        other => map_group_error(other),
+    }
+}
+
+/// Format the `non_public_participant` conflict for the Group CREATION
+/// path, where the Group does not exist yet. The required Driver cannot be
+/// "removed from the Group": the create command re-adds it from
+/// `driver_bot_uuid` even when it is dropped from `participants`, so its
+/// hint offers the resolutions the caller controls — switching it to
+/// public, contacting its owner, or choosing a public Driver Bot — while
+/// optional members are told to drop them from the creation request,
+/// which is executable before the Group exists.
+fn non_public_participant_create_detail(
+    non_public: &[(String, Option<String>, String)],
+    driver_bot_uuid: &str,
+) -> String {
+    let mut message = format!(
+        "All Bot participants must be public before Group visibility is public; {n} participant Bot(s) block publicity",
+        n = non_public.len()
+    );
+    if !non_public.is_empty() {
+        let members = non_public
+            .iter()
+            .map(|(bot_uuid, bot_name, visibility)| {
+                let head = format!(
+                    "'{name}' (id: {bot_uuid}, visibility: '{visibility}', expected: 'public')",
+                    name = bot_name.as_deref().unwrap_or(bot_uuid)
+                );
+                if bot_uuid == driver_bot_uuid {
+                    format!(
+                        "{head}: the required Driver of the new Group cannot be dropped from the creation request; switch it to public visibility, contact its owner to change visibility, or choose a public Driver Bot, then retry"
+                    )
+                } else {
+                    format!(
+                        "{head}: switch it to public visibility or remove it from the creation request, then retry"
+                    )
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("; ");
+        message.push_str(": ");
+        message.push_str(&members);
+    }
+    message
+}
+
 impl GroupServiceImpl {
     pub(crate) async fn create_collaboration(
         &self,
@@ -156,6 +225,10 @@ impl GroupServiceImpl {
             }
         }
 
+        // The Driver identity partitions the create-path conflict hints: the
+        // required Driver cannot be dropped from the request, optional
+        // members can — see `map_create_group_error`.
+        let driver_bot_uuid = request.driver_bot_uuid.clone();
         let participants = request
             .participants
             .into_iter()
@@ -189,7 +262,7 @@ impl GroupServiceImpl {
                 provisioning,
             })
             .await
-            .map_err(map_group_error)?;
+            .map_err(|error| map_create_group_error(error, &driver_bot_uuid))?;
         let initial_session_id = created.latest_running_session_id.clone();
         let initial_run = created.initial_run.clone();
 

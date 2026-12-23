@@ -63,6 +63,13 @@ impl GroupServiceImpl {
         }
         if let Some(visibility) = patch.visibility {
             if visibility == GroupVisibility::Public {
+                // Collect every blocking participant before rejecting so the
+                // owner sees the full conflict set — which member blocks, its
+                // role, current visibility, and a resolution hint that
+                // matches the member-removal rules — instead of a generic
+                // dead end on the first offender. No extra store reads: the
+                // per-Bot loads are the same registry reads as before.
+                let mut non_public: Vec<PublicityBlocker> = Vec::new();
                 for participant in &group.participants {
                     if participant.actor_kind != ActorKind::Bot {
                         continue;
@@ -78,11 +85,20 @@ impl GroupServiceImpl {
                         continue;
                     }
                     if bot.capabilities.visibility != "public" {
-                        return Err(ApplicationError::conflict(
-                            "non_public_participant",
-                            "All Bot participants must be public before Group visibility is public",
-                        ));
+                        non_public.push(PublicityBlocker {
+                            bot_uuid: bot.bot_uuid.clone(),
+                            name: bot.capabilities.name.clone(),
+                            visibility: bot.capabilities.visibility.clone(),
+                            role: publicity_blocker_role(&group, participant),
+                            removable: publicity_blocker_removable(&group, participant),
+                        });
                     }
+                }
+                if !non_public.is_empty() {
+                    return Err(ApplicationError::conflict(
+                        "non_public_participant",
+                        publicity_blocker_detail(&non_public),
+                    ));
                 }
             }
             group.visibility = visibility_name(visibility).to_string();
