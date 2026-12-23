@@ -486,7 +486,7 @@ async fn conformance_direct_a2a_replays_the_same_start() {
 
 #[tokio::test]
 async fn a_working_snapshot_closes_an_out_of_band_question() {
-    for auth in [false, true] {
+    for (auth, tool) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut task = Task::new().await;
         task.start().await;
         let id = InteractionId("question".into());
@@ -498,7 +498,7 @@ async fn a_working_snapshot_closes_an_out_of_band_question() {
             assert!(task.reduce(event(AgentEventKind::Snapshot, snapshot)).await.actions.is_empty());
             assert_eq!(serde_json::to_value(&task.state).unwrap()["awaiting"]["input_id"], "question");
         }
-        let working = json!({"task":{"status":{"state":"TASK_STATE_WORKING"}}});
+        let working = json!({"observationOnly":tool, "task":{"status":{"state":"TASK_STATE_WORKING"}}});
         let decision = task.reduce(event(AgentEventKind::Snapshot, working.clone())).await;
         assert!(matches!(decision.actions.as_slice(),
             [ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }] if detail.waiting.is_none()));

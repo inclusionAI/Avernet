@@ -42,7 +42,8 @@ their content. A status-only Final with an unfinished Delta fails the task.
 
 A whole-task Snapshot whose task.status.state is TASK_STATE_WORKING closes an
 open authorization/input question, clears awaiting and publishes Working with
-empty interactions. This also covers authorization completed outside Gateway.
+empty interactions. This also covers authorization completed outside Gateway
+when the next snapshot reports a tool in the same Working status.
 Missing/unspecified status is not evidence that a question is closed; repeated
 Working snapshots without an open question emit no redundant status change.
 
