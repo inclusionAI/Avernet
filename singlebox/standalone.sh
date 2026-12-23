@@ -31,7 +31,7 @@ case "$command" in
         ;;
     clean)
         shift
-        exec "${SCRIPT_DIR}/singlebox.sh" --standalone clean all "$@"
+        exec "${SCRIPT_DIR}/singlebox.sh" --standalone clean "$@"
         ;;
     -h|--help|help)
         exec "${SCRIPT_DIR}/singlebox.sh" --help

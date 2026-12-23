@@ -201,19 +201,20 @@ all_restart() {
 }
 
 all_clean() {
-    local svc rc=0
+    local svc
     for svc in "${STOP_ORDER[@]}"; do
-        # bcsfuse_clean resets databases, which is not a routine group cleanup.
-        if [ "$svc" = bcsfuse ]; then
-            bcsfuse_stop || rc=$?
-        elif type -t "${svc}_clean" &>/dev/null; then
+        # Reset sessions and SQLite together, before clearing BCSFuse data.
+        case "$svc" in
+            bots) bcs_bots_clean || return 1; continue ;;
+            bcs) continue ;;
+        esac
+        if type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || rc=$?
+            "${svc}_clean" || return 1
         else
             log_warn "No clean function for ${svc} — skipping"
         fi
     done
-    return "$rc"
 }
 
 all_status() {

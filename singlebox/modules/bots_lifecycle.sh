@@ -5,7 +5,7 @@
 # another PID file. Check those hosts too, without granting authority to kill.
 bots_rule_host_stopped() {
     local manifest pid_file pid command path
-    manifest="$(bots_dynamic_manifest)" || return 1
+    if [ "${1:-}" != all ]; then manifest="$(bots_dynamic_manifest)" || return 1; fi
     for pid_file in "$DEP_DIR"/bots_*_rule.pid; do
         [ -f "$pid_file" ] || continue
         pid="$(cat "$pid_file")" || return 1
@@ -14,12 +14,17 @@ bots_rule_host_stopped() {
         command="$(ps -ww -p "$pid" -o command=)" || return 1
         case "$command" in
             *" run --manifest "*)
+                [ "${1:-}" != all ] || return 1
                 path="${command#* run --manifest }"
                 path="${path%% --bcs-url *}"
                 [ -f "$path" ] && [ ! "$path" -ef "$manifest" ] || return 1
                 ;;
         esac
     done
+}
+
+bots_legacy_lifecycle_specs() {
+    bots_specs | awk -F '|' 'BEGIN {OFS="\t"} {print $1,$2,$3,"-","-","-","-","-","legacy","resident"}'
 }
 
 bots_purge() {
@@ -37,7 +42,7 @@ bots_purge() {
         fi
         specs="$(bots_dynamic_specs)" || return 1
     else
-        specs="$(bots_specs | awk -F '|' 'BEGIN {OFS="\t"} {print $1,$2,$3,"-","-","-","-","-","legacy","resident"}')" || return 1
+        specs="$(bots_legacy_lifecycle_specs)" || return 1
     fi
     # Check all targets before the first mutation. Include non-target profiles
     # in the plan so duplicate session UUIDs cannot bypass resident protection.

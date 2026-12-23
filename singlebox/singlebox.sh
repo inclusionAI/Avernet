@@ -10,7 +10,7 @@ set -e
 #   ./singlebox/singlebox.sh start [service|group|all]    # Start target (default: current all group)
 #   ./singlebox/singlebox.sh stop [service|group|all]     # Stop target (default: current all group)
 #   ./singlebox/singlebox.sh restart [service|group|all]  # Restart target (default: current all group)
-#   ./singlebox/singlebox.sh clean [service|group|all]    # Clean local runtime data for target
+#   ./singlebox/singlebox.sh clean <service|group|all>    # Explicit reset; BCS database deletion is destructive
 #   ./singlebox/singlebox.sh purge bots                   # Delete ephemeral bots from BCS, then remove local state
 #   ./singlebox/singlebox.sh status [group|service|all]   # Show status (default: current all group)
 #   ./singlebox/singlebox.sh check [service|group|all]    # Check prerequisites (default: current all group)
@@ -443,7 +443,7 @@ show_help() {
     echo "  start [service|group|all]      Start target (default: current all group)"
     echo "  stop [service|group|all]       Stop target (default: current all group)"
     echo "  restart [service|group|all]    Restart target (default: current all group)"
-    echo "  clean [service|group|all]      Clean runtime data; preserve the BCS database and bot identities"
+    echo "  clean <service|group|all>      Explicit cleanup; bcs, bcs_bots and all reset local SQLite"
     echo "  purge bots [--profile-dir DIR] [--bot-profile NAME [--allow-resident]]"
     echo "                                 Delete ephemeral bots from BCS, then remove only their confirmed-deleted session files"
     echo "                                 --bot-profile limits deletion to one exact profile (not display name)"
@@ -504,7 +504,8 @@ show_help() {
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile"
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile --exclusive-profile-dir platform-data --claude-profile-dir scripts/4bots_merchant_operations_profile_for_claude"
     echo "  $0 restart bcs_bots            Restart BCS + 5 local bot gateways"
-    echo "  $0 clean bcs                   Stop BCS and remove generated config, not its database"
+    echo "  $0 clean bcs                   Reset local SQLite and generated config (no Bot sessions)"
+    echo "  $0 clean bcs_bots              Reset local SQLite and matching Bot sessions, including residents"
     echo "  $0 clean bots                  Clean runtime files, keeping profiles, workspaces and sessions"
     echo "  $0 purge bots --profile-dir DIR --bot-profile NAME   Purge one ephemeral bot"
     echo "  $0 check                       Check prerequisites"
@@ -829,6 +830,10 @@ main() {
     # 处理命令
     # Default to current all group if no services specified
     if [ ${#services[@]} -eq 0 ]; then
+        if [ "$command" = clean ]; then
+            log_error 'Specify a clean target explicitly (clean all resets local data)'
+            return 1
+        fi
         services=(all)
     fi
     apply_hybrid_profile_defaults "$command" "${services[@]}" || exit 1
@@ -838,6 +843,9 @@ main() {
             # but bcs_frontend and bcsfuse are allowed because they are started
             # before bots and need the same profile dir to be wired into BCS.
             case "$svc" in
+                bcs_bots|all)
+                    [ "$command" = clean ] || { log_error "--profile-dir with $svc requires clean"; return 1; }
+                    ;;
                 bots|bcs_frontend|bcsfuse|hybrid|merchant_hybrid)
                     ;;
                 *)

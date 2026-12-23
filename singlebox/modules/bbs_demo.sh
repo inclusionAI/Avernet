@@ -107,7 +107,7 @@ bbs_demo_clean() {
     for svc in "${BBS_DEMO_STOP_ORDER[@]}"; do
         if type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
-            "${svc}_clean" || log_warn "${svc} clean reported warnings, continuing..."
+            "${svc}_clean" || return 1
         else
             log_warn "No clean function for ${svc} — skipping"
         fi

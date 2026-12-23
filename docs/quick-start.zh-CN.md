@@ -191,13 +191,16 @@ curl --noproxy '*' -fsS "${BCS_HTTP_URL}/health"
 ./singlebox/singlebox.sh restart
 ```
 
-清理 BCS 中间状态：
+### 重置本地 BCS 数据（不可逆）
 
-```bash
-./singlebox/singlebox.sh clean bcs
-```
+日常 `start`、`stop`、`restart` 和 E2E 不会重置 SQLite。首次启动失败时可以直接重试，或先执行 `clean bots`：它会停止 Bot、清理运行日志，但保留会话、首次注册进度和工作区。
 
-`clean bcs` 只停止 BCS，删除生成的运行配置，保留 SQLite 数据库；不会停止 Bot，也不会删除 Bot 身份、工作区或插件链接。如需停止 Bot，请先单独执行 `stop bots`。普通 `start` / `restart` 保留 `bcs.db*` 和 Bot 工作区。
+只有确定要丢弃**整个本地 BCS 的数据**（包括常驻 Bot 注册、群和消息）时，才显式选择以下命令：
+
+- `./singlebox/singlebox.sh clean bcs` 停止本地 BCS，删除 SQLite 数据库、配套文件和生成的配置。如果还有 Bot 会话，即使 Bot 已停止，也会拒绝重置，避免留下失效会话。
+- `./singlebox/singlebox.sh clean bcs_bots` 停止 Bot 和 BCS，重置同一数据库，并清除匹配的会话和首次注册进度。动态组需传入原来的 `--profile-dir DIR`。`clean all` 包含这一重置，还会清理其他服务，包括本地 BCSFuse 运行数据。
+
+请使用启动时的隔离运行目录、OpenClaw 根目录和端口。存在其他组的会话或尚未确认的 purge 时，重置会被拒绝。工作区和插件链接会保留，下次启动时 Bot 重新注册，不能依赖原 UUID。仅需删除单个身份时，请参阅 [Bot 生命周期](../singlebox/agents/README.md)。
 
 ## 9. 常见问题
 

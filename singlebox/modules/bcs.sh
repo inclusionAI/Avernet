@@ -477,7 +477,7 @@ diagnose_bcs_local_stack_failure() {
             log_error "  ${line}"
         done
         log_error "Solution: prefer an isolated stack: ./singlebox/singlebox.sh --standalone restart all"
-        log_error "  Use a separate STANDALONE_OPENCLAW_ROOT for this stack; clean preserves existing bot identities."
+        log_error "  Use a separate STANDALONE_OPENCLAW_ROOT for this stack; do not reset another stack."
         rm -f "$clean_log"
         return 0
     fi
@@ -828,20 +828,10 @@ remove_owned_bcn_plugin_symlink() {
     fi
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/bcs_reset.sh" || return $?
+
 bcs_clean() {
-    log_info "Cleaning BCS local runtime data..."
-
-    bcs_stop || return $?
-
-    # The database (including WAL) holds bot identities. Only remove the
-    # generated files from prepare_bcs_runtime_config, never a whole tree.
-    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
-    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
-        log_error "Refusing to clean unsafe BCS runtime config directory"
-        return 1
-    fi
-    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
-    log_info "BCS generated config cleaned; database and bot identities preserved"
+    bcs_reset bcs
 }
 
 bcs_status() {

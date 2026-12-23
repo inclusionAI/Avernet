@@ -27,7 +27,9 @@ singlebox/agents/
 
 ## 停止、清理和删除身份
 
-`stop bots` 只停止进程，`clean bots` 还会移除启动日志等可再生文件。两者保留 profile、工作区和会话；`clean bcs` 和 `clean bcs_bots` 也保留 BCS 数据库。旧五 Bot 脚本的 `force-stop-bots`、`clean-bots` 不删除身份。一次 Run 或 Session 结束也不会触发删除。
+`stop bots` 只停止进程，`clean bots` 还会移除启动日志等可再生文件。两者保留 profile、工作区、会话和首次启动进度。旧五 Bot 脚本的 `force-stop-bots`、`clean-bots` 不删除身份。一次 Run 或 Session 结束也不会触发删除。
+
+常驻身份的有效范围是当前 BCS 数据库。`clean bcs` 会删除本地 SQLite 和生成的配置，有 Bot 会话时拒绝执行。若确实要重置整个本地环境（包括常驻身份、群和消息），使用 `clean bcs_bots` 或范围更大的 `clean all`；动态组附带原 `--profile-dir DIR`。两者会同时清除匹配的会话和首次启动进度，不清空工作区，也不会向远端发出 DELETE。其他组的会话或未确认的 purge 会阻止重置。
 
 确需删除时，使用启动时的隔离根目录、端口和 manifest。不要让不同组共用同一个 profile。先停止 Bot，**保持本地 BCS 运行**。OpenClaw 需要 `lsof` 确认端口已停止。
 

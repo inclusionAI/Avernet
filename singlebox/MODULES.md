@@ -230,10 +230,12 @@ foo_help() {
 ./singlebox.sh start [service|group|all]    # Start (default: 当前 all 组)
 ./singlebox.sh stop [service|group|all]     # Stop (default: 当前 all 组)
 ./singlebox.sh restart [service|group|all]  # Restart (default: 当前 all 组)
-./singlebox.sh clean [service|group|all]    # Clean local runtime data
+./singlebox.sh clean <service|group|all>    # Explicit target; BCS resets are destructive
 ./singlebox.sh status [group|service|all]   # Show status (default: 当前 all 组)
 ./singlebox.sh check [service|group|all]    # Check prerequisites (default: 当前 all 组)
 ```
+
+`clean bots` 保留会话和注册进度；`clean bcs` 删除本地 SQLite 和生成配置，存在 Bot 会话时拒绝执行。`clean bcs_bots` 和 `clean all` 同步重置数据库及所选组的会话（含常驻身份），详见[重置说明](../docs/quick-start.zh-CN.md)。
 
 ### `check` 命令
 

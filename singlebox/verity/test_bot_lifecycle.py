@@ -27,9 +27,10 @@ apply_singlebox_mode_defaults
 port_is_listening() { [ "$TEST_RUNNING" = true ]; }
 bots_dynamic_runtime_matches() { port_is_listening "$3"; }
 stop_port_processes_if_owned() { echo "$1" >> stopped; }
-command -v jq >/dev/null && declare -F "$1" >/dev/null || exit 127
 bcs_stop() { :; }
-bcsfuse_stop() { :; }
+write_progress() { bots_bootstrap_state > "$(bots_bootstrap_file)"; }
+write_pid() { echo "$1" > "$(bots_dynamic_rule_pid_file)"; }
+command -v jq >/dev/null && declare -F "$1" >/dev/null || exit 127
 if [ "${FORCE_RM_FAILURE:-}" = true ]; then rm() { return 1; }; fi
 set -x
 "$@"
@@ -48,7 +49,7 @@ class BotLifecycleTests(unittest.TestCase):
         # Sourcing the real entry point loads .env.local and makes .dependencies
         # next to it. Stage only source files, never the checkout's local state.
         for pattern in ('singlebox/singlebox.sh', 'singlebox/env/*.sh', 'singlebox/modules/*.sh',
-                        'singlebox/modules/bots_purge.py', 'singlebox/lib/*.sh', 'apps/bcs/scripts/local_principal_env.sh'):
+                        'singlebox/modules/*.py', 'singlebox/lib/*.sh', 'apps/bcs/scripts/local_principal_env.sh'):
             for source in REPO.glob(pattern):
                 target = self.root / source.relative_to(REPO)
                 target.parent.mkdir(parents=True, exist_ok=True)
@@ -283,14 +284,114 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertFalse(db.exists())
         self.assertEqual(hidden.read_text(), "preserved")
 
-    def test_group_clean_preserves_bcs_database(self):
+    def local_database(self):
+        paths = []
+        for directory, names in (
+            ('bcs_data', ('bcs.db', 'bcs.db-wal', 'bcs.db-shm', 'bcs.db-journal')),
+            ('bcs-config', ('bcs-config.toml', 'bcs-config-local.toml', 'catalog-labels.toml',
+                            'agent-card-template-local.toml')),
+        ):
+            parent = self.root / 'standalone' / directory
+            parent.mkdir(parents=True)
+            note = parent / 'custom.txt'
+            note.write_text('user')
+            self.files.append((note, 'user'))
+            for name in names:
+                paths.append(parent / name)
+                paths[-1].write_text(name)
+        return paths
+
+    def test_clean_bcs_requires_an_explicit_local_target_and_closed_database(self):
+        paths = self.local_database()
+        self.invoke('main', 'clean', legacy=True, ok=False)
+        self.invoke('main', '--bcs-env', 'dev', 'clean', 'bcs', legacy=True, ok=False)
+        self.invoke('main', 'clean', 'bcs', legacy=True, running=True, ok=False)
+        with paths[0].open():
+            self.invoke('main', 'clean', 'bcs', legacy=True, ok=False)
+        self.assertTrue(all(p.exists() for p in paths))
+        self.invoke('main', 'clean', 'bcs', legacy=True)
+        self.assertFalse(any(p.exists() for p in paths))
+        self.invoke('main', 'clean', 'bcs', legacy=True)
+
+    def test_database_reset_requires_matching_group_and_preserves_workspaces(self):
+        paths = self.local_database()
         self.add_bot('keep', RESIDENT)
-        data = self.root / 'standalone' / 'bcs_data'
-        data.mkdir(parents=True)
-        for name in ('bcs.db', 'bcs.db-wal', 'bcs.db-shm'):
-            (data / name).write_text(name)
-            self.files.append((data / name, name))
-        self.invoke('bcs_bots_clean')
+        for target in ('bcs', 'bcs_frontend', 'bcs_bots', 'bbs_demo', 'all'):
+            self.invoke('main', 'clean', target, legacy=True, ok=False)
+        self.invoke('main', 'clean', 'bots')
+        self.invoke('main', 'clean', 'bcs_bots', running=True, ok=False)
+        self.invoke('main', 'clean', 'bcs_bots', env={'FORCE_RM_FAILURE': 'true'}, ok=False)
+        self.assertTrue(all(p.exists() for p in paths))
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/', removed=('keep',))
+        self.assertFalse(any(p.exists() for p in paths))
+        self.assertEqual(self.calls, [])
+
+    def test_group_reset_refuses_pending_foreign_or_unsafe_state(self):
+        paths = self.local_database()
+        self.add_bot('keep', RESIDENT)
+        session, original = next(iter(self.sessions.items()))
+        for marker in (session.with_name('purge-pending.json'), self.runtime / 'profiles/.singlebox-bootstrap-other.json'):
+            marker.write_text('{}')
+            self.invoke('main', 'clean', 'bcs_bots', ok=False)
+            self.assertEqual(marker.read_text(), '{}')
+            marker.unlink()
+        original['api_base_url'] = 'http://other.invalid'
+        session.write_text(json.dumps(original))
+        self.invoke('main', 'clean', 'bcs_bots', ok=False)
+        original['api_base_url'] = self.url
+        session.write_text(json.dumps(original))
+        linked = paths[0].parent.with_name('original')
+        paths[0].parent.rename(linked)
+        paths[0].parent.symlink_to(linked)
+        self.invoke('main', 'clean', 'bcs_bots', ok=False)
+        self.assertTrue(all(p.exists() for p in paths))
+        self.assertEqual(self.calls, [])
+
+    def test_matching_first_start_checkpoint_is_reset_only_with_group(self):
+        paths = self.local_database()
+        self.add_bot('keep', RESIDENT)
+        self.bots.append(dict(self.bots[0], name='second', profile='new'))
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        self.invoke('main', 'clean', 'bots')
+        self.assertTrue(progress.exists())
+        self.invoke('main', 'clean', 'bcs', legacy=True, ok=False)
+        self.invoke('main', 'clean', 'bcs_bots', removed=('keep',))
+        self.assertFalse(progress.exists())
+        self.assertFalse(any(p.exists() for p in paths))
+
+    def test_unverified_live_pids_block_reset_without_losing_evidence(self):
+        paths = self.local_database()
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.make_rule()
+        fuse_pid = self.root / 'standalone/bcsfuse/pids/open_core.pid'
+        fuse_pid.parent.mkdir(parents=True)
+        with subprocess.Popen(['sleep', '60'], cwd=self.root) as other:
+            try:
+                fuse_pid.write_text(str(other.pid))
+                self.invoke('main', 'clean', 'bcsfuse', legacy=True, ok=False)
+                self.assertTrue(fuse_pid.exists())
+                self.invoke('write_pid', str(other.pid))
+                pid, = (self.root / 'singlebox/.dependencies').glob('bots_*_rule.pid')
+                self.invoke('main', 'clean', 'bcs_bots', ok=False)
+                self.assertTrue(pid.exists())
+                self.assertIsNone(other.poll())
+                self.assertTrue(all(p.exists() for p in paths))
+            finally:
+                other.terminate()
+
+    def test_clean_all_scopes_bcsfuse_and_database_to_standalone(self):
+        self.explicit_openclaw('协作助手')
+        paths = self.local_database()
+        fuse = self.root / 'standalone/bcsfuse/data/index.db'
+        shared = self.root / 'apps/bcsfuse/data/index.db'
+        for path in (fuse, shared):
+            path.parent.mkdir(parents=True)
+            path.write_text('data')
+        self.invoke('main', 'clean', 'all', removed=('helper',))
+        self.assertFalse(any(p.exists() for p in paths + [fuse]))
+        self.assertTrue((self.runtime / 'profiles/helper/openclaw.json').is_file())
+        self.assertEqual(shared.read_text(), 'data')
         self.assertEqual(self.calls, [])
 
     def test_default_purge_skips_explicit_and_implicit_residents(self):

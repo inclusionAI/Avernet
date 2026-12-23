@@ -236,16 +236,27 @@ Restart:
 ./singlebox/singlebox.sh restart
 ```
 
-Clean intermediate BCS state:
+### Reset local BCS data (destructive)
 
-```bash
-./singlebox/singlebox.sh clean bcs
-```
+Normal `start`, `stop`, `restart` and E2E runs do **not** reset SQLite. To
+retry a failed first start, use `clean bots` if needed: it stops the bots
+and clears runtime logs, keeping sessions, first-start progress and workspaces.
 
-`clean bcs` stops only BCS and removes the generated runtime configuration. It
-preserves the SQLite database and does not stop bots or remove their identities, workspaces, or
-plugin links. Stop bots separately first if needed. Normal `start` / `restart`
-preserves `bcs.db*` and bot workspaces.
+Choose an explicit target only if you want to discard **all local BCS data**,
+including resident registrations, groups and messages:
+
+- `./singlebox/singlebox.sh clean bcs` stops local BCS and deletes its SQLite
+  database, sidecars and generated configuration. It refuses to leave Bot
+  sessions behind, even if the bots have already stopped.
+- `./singlebox/singlebox.sh clean bcs_bots` stops the bots and BCS, resets the
+  same database and removes matching sessions and first-start progress. Use
+  the original `--profile-dir DIR` for a dynamic group. `clean all` includes
+  this reset and cleans other services, including local BCSFuse runtime data.
+
+Use the same isolated runtime root, OpenClaw root and port as at startup.
+Unselected sessions or an unresolved purge block the reset. Workspaces and
+plugin links are preserved. Bots register again on the next start; do not rely
+on their previous IDs. To remove one identity instead, see [Bot lifecycle](../singlebox/agents/README.md).
 
 ## Troubleshooting
 

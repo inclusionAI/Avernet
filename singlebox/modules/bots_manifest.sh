@@ -118,7 +118,7 @@ bots_dynamic_rule_process_matches() {
     [ -f "$pid_file" ] || return 1
     pid="$(cat "$pid_file" 2>/dev/null || true)"
     case "$pid" in
-        ''|*[!0-9]*) return 1 ;;
+        ''|0*|*[!0-9]*) return 1 ;;
     esac
     kill -0 "$pid" 2>/dev/null || return 1
 
@@ -241,9 +241,14 @@ bots_dynamic_stop_rule_host() {
     pid_file="$(bots_dynamic_rule_pid_file)"
     if ! bots_dynamic_rule_process_matches; then
         if [ -f "$pid_file" ]; then
+            pid="$(cat "$pid_file")" || return 1
+            if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]] || kill -0 "$pid" 2>/dev/null; then
+                log_error "Cannot verify rule bot PID ownership: ${pid_file}"
+                return 1
+            fi
             log_warn "Removing stale rule bot PID file: ${pid_file}"
         fi
-        rm -f "$pid_file" "$(bots_dynamic_rule_status_file)"
+        rm -f "$pid_file" "$(bots_dynamic_rule_status_file)" || return 1
         return 0
     fi
 
@@ -256,7 +261,12 @@ bots_dynamic_stop_rule_host() {
     done
     if kill -0 "$pid" 2>/dev/null && bots_dynamic_rule_process_matches; then
         log_warn "Rule bot host did not stop gracefully; terminating PID ${pid}"
-        kill -9 "$pid" 2>/dev/null || true
+        kill -9 "$pid" 2>/dev/null || return 1
+        sleep 1
+    fi
+    if kill -0 "$pid" 2>/dev/null; then
+        log_error "Rule bot host still running (PID: ${pid})"
+        return 1
     fi
     rm -f "$pid_file" "$(bots_dynamic_rule_status_file)"
 }
