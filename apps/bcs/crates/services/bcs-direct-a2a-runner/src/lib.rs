@@ -176,7 +176,9 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                                 _ => continue,
                             };
                             if state.awaiting.is_some() && next != TaskStatus::Working { continue; }
-                            if snapshot && value["observationOnly"] == true { continue; }
+                            // A tool record leaves ordinary progress intact. A Working
+                            // snapshot still closes a prior input or authorization wait.
+                            if snapshot && value["observationOnly"] == true && state.awaiting.is_none() { continue; }
                             let mut detail = detail_of(status);
                             if snapshot {
                                 detail.task_metadata = value["task"].get("metadata").cloned().map(Payload::Inline);
