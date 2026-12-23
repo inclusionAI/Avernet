@@ -78,9 +78,16 @@ export class PlanNotificationObserver {
       for (const row of rows) {
         signal.throwIfAborted();
         if (result.some(issue => issue.issueId === row.issue_id)) continue;
-        const { advice } = await this.records.get(JSON.parse(row.artifact_ref)) as { advice: Suggestion };
+        let problem: Problem | undefined;
+        try {
+          const { advice } = await this.records.get(JSON.parse(row.artifact_ref)) as { advice: Suggestion };
+          problem = readProblem(advice?.problem);
+        } catch {
+          signal.throwIfAborted();
+          this.log(task, "candidates_failed", { reason: "unavailable" });
+          continue;
+        }
         signal.throwIfAborted();
-        const problem = readProblem(advice?.problem);
         if (!problem) continue;
         result.push({ issueId: row.issue_id, ...problem, affectedSessions: Number(row.sessions) });
         if (result.length === 8) return result;
@@ -95,6 +102,7 @@ export class PlanNotificationObserver {
     try {
       if (!await this.deps.enabled(task)) return;
       const advice = suggestion(raw);
+      const reason = (operation: string) => advice.error ?? (advice.mergeInto && operation !== "merge" ? "invalid_candidate" : undefined);
       const url = new URL(this.deps.taskPageUrl);
       url.searchParams.set("recoveryTaskId", task.taskId);
       const draft = { title: "会话自愈方案待确认", text: task.plan.summary + "\n\n[查看完整方案、证据及任务时间线](" + url.href + ")" };
@@ -104,7 +112,7 @@ export class PlanNotificationObserver {
       if (mode === "observe") {
         const row = await this.records.record(task, observedAt, advice.mergeInto, ref, this.deps.now(), mode);
         if (row) this.log(task, "observed", { operation: row.operation, requestId: row.issue_id,
-          reason: advice.error ?? (advice.mergeInto && row.operation !== "merge" ? "invalid_candidate" : undefined) });
+          reason: reason(row.operation) });
         return;
       }
       // Midnight may pass while waiting for the lock or preparing the card. Never send under yesterday's key.
@@ -127,9 +135,10 @@ export class PlanNotificationObserver {
           try {
             const result = await deliverPlanCard(this.records, this.deps, task, row, config.template_id, assertHeld);
             rollover = result === "rollover";
-            if (!rollover) this.log(task, result, { operation: row.operation, requestId: row.issue_id, dispatched: result === "delivered" });
+            if (!rollover) this.log(task, result, { operation: row.operation, requestId: row.issue_id,
+              reason: reason(row.operation), dispatched: result === "delivered" });
           } catch {
-            this.log(task, "delivery_unconfirmed", { operation: row.operation, requestId: row.issue_id });
+            this.log(task, "delivery_unconfirmed", { operation: row.operation, requestId: row.issue_id, reason: reason(row.operation) });
           }
         });
       } while (rollover);
