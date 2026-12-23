@@ -82,6 +82,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
         }],
     };
     let content = TaskContent {
+        detail: Default::default(),
         status: TaskStatus::Working,
         interactions: vec![],
         snapshot: Payload::Inline(serde_json::to_value(&display).unwrap()),
@@ -89,7 +90,7 @@ fn candidate_with_text(length: usize) -> Checkpoint {
     };
     let snapshot = TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: TASK_CONTENT_SCHEMA_VERSION,
         scope: spec().scope,
         sid: spec().sid,
         tid: task().tid,

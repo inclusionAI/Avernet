@@ -46,7 +46,7 @@ impl DistConnectorRules {
     /// confirmed → round 2.
     fn round(view: &DispatchView) -> u64 {
         view.execution
-            .confirmed_input_through
+            .settled_input_through()
             .map_or(0, |seq| seq.0)
             .saturating_add(1)
     }
@@ -151,18 +151,19 @@ impl DistConnectorCoreService for DistConnectorRules {
             AgentEventKind::InputRequired { .. } => Some(KeyEvent::InputRequired(Self::round(view))),
             AgentEventKind::AuthRequired { .. } => Some(KeyEvent::AuthRequired(Self::round(view))),
             AgentEventKind::Delta
+            | AgentEventKind::Progress
             | AgentEventKind::Thinking
             | AgentEventKind::Tool
             | AgentEventKind::Snapshot => None,
         };
-        // The agent's own interaction id (if any) is replaced by the derived
-        // one, so every holder names the same question the same way.
+        // Generic reply routing uses the existing Inbox key. Protocol IDs live
+        // inside the unmodified message, including multi-item batches.
         let kind = match (kind, key) {
             (AgentEventKind::InputRequired { .. }, Some(key)) => AgentEventKind::InputRequired {
-                interaction: identity::interaction_id(did, key),
+                interaction: identity::key_input_id(did, key),
             },
             (AgentEventKind::AuthRequired { .. }, Some(key)) => AgentEventKind::AuthRequired {
-                interaction: identity::interaction_id(did, key),
+                interaction: identity::key_input_id(did, key),
             },
             (kind, _) => kind,
         };
@@ -170,12 +171,13 @@ impl DistConnectorCoreService for DistConnectorRules {
             (AgentEventKind::Final, Payload::Ref(_)) if view.execution.direct_message.is_some() => "completed",
             _ => state_of(&payload),
         }.to_owned();
+        let waiting_message = key.and_then(KeyEvent::round).and_then(|_| identity::wait_digest(&payload));
         let digest = key.map(|key| {
             let value = match &kind {
                 AgentEventKind::ContextBound { context_id } => context_id,
                 _ => &state,
             };
-            identity::key_digest(did, key, value)
+            identity::report_digest(did, key, value, waiting_message.as_ref())
         });
         let event = AgentEvent {
             did: did.clone(),
@@ -196,7 +198,7 @@ impl DistConnectorCoreService for DistConnectorRules {
                     business_digest,
                     body: InputBody::Agent { event },
                 },
-                identity: ConnectorEventIdentity { round: key.round(), state },
+                identity: ConnectorEventIdentity { waiting_message, round: key.round(), state },
             }),
             _ => Report::Stream(AppendAgentEvent {
                 hop,

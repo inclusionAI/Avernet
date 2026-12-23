@@ -185,16 +185,31 @@ async fn reply(
     if request.session.as_ref().is_some_and(|given| given.0 != external.as_ref().unwrap_or(&sid.0).as_str()) {
         return Err(invalid("task_not_in_session"));
     }
-    let interaction = match &request.interaction {
-        Some(interaction) => interaction.clone(),
-        None => {
-            let cut = gateway.core.restore_task(scope, tid).await.map_err(core_error)?;
-            let mut open = cut.view.content.interactions.into_iter();
-            match (open.next(), open.next()) {
-                (Some(only), None) => only.id,
-                (None, _) => return Err(invalid("interaction_not_open")),
-                (Some(_), Some(_)) => return Err(invalid("interaction_ambiguous")),
+    let cut = gateway.core.restore_task(scope, tid).await.map_err(core_error)?;
+    let interaction = if let Some(wait) = &cut.view.content.detail.waiting {
+        if request.interaction.as_ref().is_some_and(|i| i.0 != wait.input_id.0) {
+            return Err(GatewayError::Conflict);
+        }
+        validate_reply(wait, &request.content, (gateway.now)().0)?;
+        if wait.mode == WaitingMode::StructuredHitl {
+            let (Some(Payload::Inline(update)), Payload::Inline(reply)) = (&cut.view.content.detail.update, &request.content) else {
+                return Err(invalid("missing_hitl_batch"));
+            };
+            let expected = hitl_batch(&update["message"], "requested").ok_or_else(|| invalid("invalid_hitl_batch"))?;
+            if request.session.is_none() || hitl_batch(reply, "resolve").as_ref() != Some(&expected) {
+                return Err(invalid("wrong_hitl_batch"));
             }
+        }
+        // The generic reply port carries the Inbox key directly for Direct A2A.
+        InteractionId(wait.input_id.0.clone())
+    } else if let Some(interaction) = &request.interaction {
+        interaction.clone()
+    } else {
+        let mut open = cut.view.content.interactions.into_iter();
+        match (open.next(), open.next()) {
+            (Some(only), None) => only.id,
+            (None, _) => return Err(invalid("interaction_not_open")),
+            (Some(_), Some(_)) => return Err(invalid("interaction_ambiguous")),
         }
     };
     Ok(AdmitTaskCommand {
@@ -220,4 +235,12 @@ async fn reply(
         create_session: None,
         start_task: false,
     })
+}
+
+fn validate_reply(wait: &WaitingState, content: &Payload, now: i64) -> Result<(), GatewayError> {
+    let structured = matches!(content, Payload::Inline(v) if v["extensions"].as_array().is_some_and(|a| a.iter().any(|e| e == HITL_V1)));
+    if structured != (wait.mode == WaitingMode::StructuredHitl) || wait.expires_at_ms.is_some_and(|t| now >= t) {
+        return Err(invalid("invalid_waiting_mode_or_expired"));
+    }
+    Ok(())
 }

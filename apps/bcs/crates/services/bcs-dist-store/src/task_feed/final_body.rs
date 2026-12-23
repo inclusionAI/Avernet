@@ -81,6 +81,11 @@ impl FinalBodyReceipt {
 
 impl StoreTaskFeed {
     pub(super) fn single_text_output(events: &[OutputEvent]) -> bool {
+        if let [OutputEvent { body: OutputBody::Artifact { class: OutputClass::Output,
+            update: ArtifactUpdate::Document { content: Payload::Inline(value), .. }, .. }, .. }] = events {
+            return matches!(value["artifact"]["parts"].as_array().map(Vec::as_slice),
+                Some([part]) if part["text"].is_string() && part.as_object().is_some_and(|p| p.len() == 1));
+        }
         matches!(events, [OutputEvent { body: OutputBody::Artifact { class: OutputClass::Output,
             update: ArtifactUpdate::AppendText { .. }
                 | ArtifactUpdate::Upsert { content: Payload::Inline(serde_json::Value::String(_)) }, .. }, .. }])

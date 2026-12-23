@@ -327,7 +327,7 @@ pub(super) fn bounded_bytes(value: &impl Serialize, maximum: usize) -> Result<Ve
 pub(super) fn display_event(event: &OutputEvent) -> bool {
     !matches!(
         event.body,
-        OutputBody::Artifact {
+        OutputBody::Observation { .. } | OutputBody::Artifact {
             class: OutputClass::Thinking,
             ..
         }

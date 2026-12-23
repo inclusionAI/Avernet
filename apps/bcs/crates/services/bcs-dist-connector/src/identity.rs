@@ -6,8 +6,7 @@
 //!
 //! - request ids sent to the agent as the message id: `<did>:start` for the
 //!   call's first message, `<did>:in:<seq>` for human reply `seq`;
-//! - key-event input ids `ae:<hash>` ("agent event") and interaction ids
-//!   `ia:<hash>` (same hash), derived from the dispatch id, the key event kind
+//! - key-event input ids `ae:<hash>` (also used to route replies), derived from the dispatch id, the key event kind
 //!   and, for questions, the round, never from the holder epoch (B8);
 //! - the question round of `KeyEvent::InputRequired(n)` /
 //!   `KeyEvent::AuthRequired(n)` (1-based), and the business digest of a key

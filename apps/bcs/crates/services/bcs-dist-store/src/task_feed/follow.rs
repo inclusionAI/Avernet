@@ -164,7 +164,7 @@ impl StoreTaskFeed {
         match &mut event.body {
             OutputBody::Artifact { update, .. } => {
                 let payload = match update {
-                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
+                    ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
                     ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
                 };
                 let value = self
@@ -172,7 +172,11 @@ impl StoreTaskFeed {
                     .await?;
                 *payload = Payload::Inline(value);
             }
-            OutputBody::Terminal { status, result_ref } => {
+            OutputBody::Observation { content } => {
+                *content = Payload::Inline(self.payload(content).await?);
+            }
+            OutputBody::Update { .. } => {}
+            OutputBody::Terminal { status, result_ref, .. } => {
                 self.final_record(task, result_ref, *status).await?;
             }
             OutputBody::Status { .. } => {}

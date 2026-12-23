@@ -222,7 +222,7 @@ pub fn claim_write(
 /// watermark are hidden (removing them from the document is the Worker's job).
 /// The holder sends the reply with `seq = confirmed + 1` next (spec rule B12).
 pub fn holder_view(mut view: DispatchView) -> DispatchView {
-    if let Some(confirmed) = view.execution.confirmed_input_through {
+    if let Some(confirmed) = view.execution.settled_input_through() {
         view.control.pending_input.retain(|input| input.seq > confirmed);
     }
     view

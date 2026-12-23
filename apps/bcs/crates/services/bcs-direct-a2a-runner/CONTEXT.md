@@ -8,23 +8,22 @@ downstream context until the Agent assigns one. Subsequent tasks use the
 assignment for that Agent from the [Worker checkpoint](../bcs-dist-worker/src/processor/README.md#downstream-context).
 In `CallerProvided` mode it sends the exact external context from the frozen
 SessionSpec on every task. The Worker owns deadlines, cancellation fencing,
-checkpoint persistence and ephemeral thinking events.
+checkpoint persistence and delivery of committed events.
 
 The Runner projects text chunks, authoritative replacements, tool records and
 snapshots from [A2A client events](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs).
 Each Delta requires boolean `append` and `last_chunk` fields after Connector
 decoding. The Runner maps the second flag to `InProgress` or `Completed`
 independently of the edit operation. A completed ID cannot receive further edits.
-Tool start and result share one ID and respectively open and close the unit.
+Tool start and result retain the downstream tool call ID.
 The Runner checkpoints the tool name and each observed phase as canonical
 digests keyed by the task's tool call ID. Equal records are no-ops across
 subscriptions and holder changes. A changed name or conflicting phase fails
-the task. A result can arrive on its own and closes the unit without a synthetic
-start. A previously unseen start cannot reopen that result.
+the task. A result can arrive without a start. A previously unseen start cannot reopen that result.
 Each matching user reply continues the original remote task with the next
 input sequence number. Waiting for input or authorization preserves open units.
 
-The checkpoint records each output slot's origin alongside its parts format.
+The checkpoint records each output slot’s origin.
 A working Snapshot can establish a baseline or refresh an open slot. It cannot
 reopen a completed slot or clear the obligation to finish an explicit Delta.
 When the Connector [reattaches](../bcs-dist-connector/src/send.rs), it has no
@@ -43,23 +42,32 @@ empty interactions. This also covers authorization completed outside Gateway.
 Missing/unspecified status is not evidence that a question is closed; repeated
 Working snapshots without an open question emit no redundant status change.
 
-Final status messages only supply an answer when no artifact has been produced;
-they never replace an existing streamed answer. Explicit Final artifacts may
-replace open slots. The [Worker](../bcs-dist-worker/README.md#direct-a2a-terminal-output)
-does not republish an unchanged terminal confirmation as a full artifact. Plain text retains the string/AppendText path;
-multiple text parts, file, data and text with metadata use explicit parts operations. The shared
-projection accumulates parts (including promotion of existing plain text), and
-the output adapter preserves their fields. Contents never enter Runner state.
+## Protocol projection
 
-For each output identity, parts_slots mirrors the committed projection's
-content_format. A parts append promotes plain text and remains in parts mode;
-an authoritative text replacement clears that slot's parts marker. Runner state
-and display are committed together in one checkpoint, including after restore.
-The format-switch regression covers Delta appends and Snapshot replacements.
+The [delivery mapper](../../application/bcs-app-a2a-delivery/src/dist_agent/events.rs)
+identifies a standalone Message explicitly. Only that form supplies an `answer`
+artifact. Progress, waiting and all four terminal states preserve the original
+status message, timestamp and event metadata. An empty update clears the
+previous description. Task metadata follows the lifetime of the task.
 
-The existing phase-one output profile applies: at most 128 display units,
-including tool-call units, and 32 actions per decision. A Final with artifacts
-uses one additional FinishTask action, so 31 artifacts fit and 32 exceed the
-profile. With one answer unit, 127 distinct tools fit and the 128th exceeds it.
-Exceeding a limit fails the task with OutputQuotaExceeded, preserves previously
-committed output and does not silently truncate or roll over display slots.
+`Observe` carries Thinking and tool messages through the committed stream.
+Neither consumes an artifact slot or enters the snapshot or history. A
+`Document` artifact update keeps the downstream ID, description, extensions,
+ordered parts and metadata. Adjacent bare singleton text fragments concatenate.
+Multipart boundaries, file references and structured values survive projection.
+The existing limits allow 128 display units and 32 actions per decision. The
+terminal detail belongs to FinishTask, so a final frame can supply 31 artifacts.
+
+## Waiting and continuation
+
+The [waiting contract](../../contracts/bcs-dist-model/src/task.rs) uses the
+admitted Inbox key. The original message holds all interaction IDs and
+options. Structured replies must match the pending IDs and kinds in full,
+independent of order. The protocol server validates the actual answers and
+expiry. Worker rechecks the key and deadline while committing one reply,
+Working transition and continuation in a single checkpoint. A confirmed
+refusal can re-open the identical batch. A new batch cannot reuse an ID.
+Authorization and approval decisions remain with the existing owners.
+
+See the [runner contract tests](tests/conformance_direct_a2a.rs) and
+[distributed tests](../bcs-dist-worker/tests/direct_a2a_chain/output.rs).

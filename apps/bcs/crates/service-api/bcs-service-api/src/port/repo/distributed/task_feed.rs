@@ -141,6 +141,14 @@ pub trait TaskReaderPort: Send + Sync {
     ) -> Result<Option<RestoredTask>, StoreError> {
         self.restore(scope, tid).await
     }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_at_start(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<RestoredTask>, StoreError> {
+        self.restore(scope, tid).await
+    }
     async fn validate_resume(
         &self,
         scope: &TaskScope,

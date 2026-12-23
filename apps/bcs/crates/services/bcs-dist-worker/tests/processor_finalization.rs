@@ -217,6 +217,7 @@ async fn local_terminal_keeps_sending_or_cancel_unknown_supervised_until_definit
             held.record_acceptance(AcceptanceEvidence {
                 operation,
                 remote: RemoteTaskRef {
+                    hitl: false,
                     task_id: "remote-task".into(),
                     context_id: None,
                 },

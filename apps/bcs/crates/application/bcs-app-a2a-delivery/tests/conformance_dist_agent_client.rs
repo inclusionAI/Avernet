@@ -30,6 +30,7 @@ impl DistAgentResolver for FailsOnce {
             return Err("target_unresolved".into());
         }
         Ok(ResolvedAgent {
+            required_extensions: vec![],
             interface: A2aInterface {
                 url: self.url.clone(),
                 tenant: None,
@@ -79,7 +80,7 @@ async fn conformance_a2a_dist_agent_client() {
         context_id: None,
         payload: Payload::Inline(serde_json::json!({"parts": [{"text": "hi"}]})),
     };
-    let remote = RemoteTaskRef { task_id: "rt-1".into(), context_id: None };
+    let remote = RemoteTaskRef { hitl: false, task_id: "rt-1".into(), context_id: None };
     dist_agent_client_port_contract_tests(
         &client,
         &target,

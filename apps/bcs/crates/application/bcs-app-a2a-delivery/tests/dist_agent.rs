@@ -160,6 +160,7 @@ impl DistAgentResolver for Fixed {
             return Err("target_unresolved".into());
         }
         Ok(ResolvedAgent {
+            required_extensions: vec![],
             interface: A2aInterface {
                 url: self.url.clone(),
                 tenant: None,
@@ -216,7 +217,7 @@ fn request_with_metadata(id: &str, metadata: Value) -> StableSendRequest {
 }
 
 fn remote() -> RemoteTaskRef {
-    RemoteTaskRef { task_id: "rt-1".into(), context_id: Some("ctx-1".into()) }
+    RemoteTaskRef { hitl: false, task_id: "rt-1".into(), context_id: Some("ctx-1".into()) }
 }
 
 fn task(state: &str) -> Value {
@@ -245,6 +246,7 @@ fn kinds(events: &[Result<RemoteEvent, AgentReadError>]) -> Vec<&'static str> {
         .map(|event| match event {
             Ok(event) => match event.kind {
                 AgentEventKind::Delta => "delta",
+                AgentEventKind::Progress => "progress",
                 AgentEventKind::Thinking => "thinking",
                 AgentEventKind::Tool => "tool",
                 AgentEventKind::Snapshot => "snapshot",
@@ -309,14 +311,15 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
     assert_eq!(extensions, None);
 
     let events = collect(events.unwrap()).await;
-    // A working status without content produces nothing.
-    assert_eq!(kinds(&events), vec!["snapshot", "delta", "thinking", "final"]);
+    // An empty progress update clears the preceding description.
+    assert_eq!(kinds(&events), vec!["snapshot", "delta", "progress", "progress", "final"]);
     assert_eq!(payload(&events[0])["task"]["id"], "rt-1");
     assert_eq!(payload(&events[1])["artifact"]["artifactId"], "a-1");
     assert_eq!(payload(&events[1])["append"], true);
     assert_eq!(payload(&events[1])["last_chunk"], false);
     assert_eq!(payload(&events[2])["message"]["parts"][0]["text"], "comparing");
-    assert_eq!(payload(&events[3]), json!({"state": "completed"}));
+    assert_eq!(payload(&events[3]), json!({"state":"working"}));
+    assert_eq!(payload(&events[4]), json!({"state": "completed"}));
     let first = events[0].as_ref().unwrap();
     assert_eq!((first.remote.clone(), &first.event_id, &first.cursor), (remote(), &None, &None));
     assert_eq!(agent.count(), 1, "no retry inside the adapter");
@@ -394,6 +397,7 @@ struct Unary {
 impl DistAgentResolver for Unary {
     async fn resolve(&self, _: &AgentId) -> Result<ResolvedAgent, String> {
         Ok(ResolvedAgent {
+            required_extensions: vec![],
             interface: A2aInterface {
                 url: self.url.clone(),
                 tenant: None,
@@ -464,7 +468,7 @@ async fn an_input_continues_the_remote_task() {
     assert_eq!(message["messageId"], "s0042.d1:in:1");
     assert_eq!(message["taskId"], "rt-1");
     assert_eq!(message["contextId"], "ctx-1");
-    assert_eq!(kinds(&collect(events.unwrap()).await), vec!["final"]);
+    assert_eq!(kinds(&collect(events.unwrap()).await), vec!["progress", "final"]);
 }
 
 #[tokio::test]
@@ -516,8 +520,8 @@ async fn tool_observations_precede_their_task_state_without_becoming_answers() {
         };
         let events = collect(stream).await;
         assert_eq!(kinds(&events), ["tool", "snapshot", "tool", "final"]);
-        assert_eq!(payload(&events[0])["tool"]["phase"], "start");
-        assert_eq!(payload(&events[2])["tool"]["phase"], "result");
+        assert_eq!(payload(&events[0])["message"]["parts"][0]["data"]["phase"], "start");
+        assert_eq!(payload(&events[2])["message"]["parts"][0]["data"]["phase"], "result");
         assert!(payload(&events[3]).get("message").is_none());
         assert_eq!(payload(&events[3])["artifacts"], final_frame["task"]["artifacts"]);
     }
@@ -525,7 +529,7 @@ async fn tool_observations_precede_their_task_state_without_becoming_answers() {
     agent.on("GetTask", Answer::Result(completed.clone()));
     let QueryOutcome::Found { status: TaskStatus::Completed, tool_observations, snapshot: Payload::Inline(snapshot), .. }
         = client.query(&target(), RemoteQuery::ByTask(remote())).await else { panic!("not found") };
-    assert_eq!(tool_observations, [Payload::Inline(json!({"tool":record("result")["parts"][0]["data"]}))]);
+    assert_eq!(tool_observations, [Payload::Inline(json!({"message":record("result")}))]);
     assert_eq!(snapshot, json!({"state":"completed","artifacts":completed["artifacts"]}));
 
     let (client, agent) = fixture().await;
@@ -553,7 +557,7 @@ async fn tool_records_need_the_negotiated_extension() {
     };
     let events = collect(events.unwrap()).await;
     assert_eq!(kinds(&events), vec!["snapshot", "tool"]);
-    assert_eq!(payload(&events[1])["tool"], json!({"phase": "start", "toolCallId": "call-3", "name": "search", "args": {"q": "x"}}));
+    assert_eq!(payload(&events[1])["message"]["parts"][0]["data"], json!({"phase": "start", "toolCallId": "call-3", "name": "search", "args": {"q": "x"}}));
     assert_eq!(agent.calls.lock().unwrap()[0].2.as_deref(), Some(extension));
 
     // The agent repeats the same record (a retransmission): no second tool
@@ -591,7 +595,7 @@ async fn tool_v2_records_need_the_negotiated_extension() {
     };
     let events = collect(events.unwrap()).await;
     assert_eq!(kinds(&events), vec!["snapshot", "tool"]);
-    assert_eq!(payload(&events[1])["tool"], json!({"phase": "start", "toolCallId": "call-v2", "name": "search"}));
+    assert_eq!(payload(&events[1])["message"]["parts"][0]["data"], json!({"phase": "start", "toolCallId": "call-v2", "name": "search"}));
     assert_eq!(agent.calls.lock().unwrap()[0].2.as_deref(), Some(extension));
 
     let (client, agent) = fixture_with(vec![extension.to_owned()]).await;

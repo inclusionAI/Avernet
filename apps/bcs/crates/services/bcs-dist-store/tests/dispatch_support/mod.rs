@@ -231,6 +231,7 @@ pub fn acceptance(operation: SendOperation) -> AcceptanceEvidence {
     AcceptanceEvidence {
         operation,
         remote: RemoteTaskRef {
+            hitl: false,
             task_id: "remote".into(),
             context_id: None,
         },

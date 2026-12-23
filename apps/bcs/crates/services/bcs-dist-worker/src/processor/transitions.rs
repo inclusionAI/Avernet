@@ -57,7 +57,13 @@ pub(super) fn apply_decision(
     let old_status = content.status;
     let old_interactions = content.interactions.clone();
     let mut events = decision.events;
+    let mut detail = decision.detail.unwrap_or_default();
+    detail.inherit(&content.detail);
+    for event in &mut events {
+        if let OutputBody::Update { detail: update, .. } = event { update.inherit(&content.detail); }
+    }
     if let Some((status, interactions)) = decision.status {
+        content.detail = detail.clone();
         content.status = status;
         content.interactions = interactions;
     } else if content.status == TaskStatus::Submitted {
@@ -175,7 +181,8 @@ pub(super) fn apply_decision(
         task.publication.flush_deadline = Some(deadline.clone());
         candidate.deadlines.push(deadline);
     }
-    let publish = content.status != old_status
+    let publish = outputs.iter().any(|e| matches!(e.body, OutputBody::Update { .. }))
+        || content.status != old_status
         || content.interactions != old_interactions
         || task.publication.pending_events >= policy.max_pending_events
         || task.publication.pending_bytes >= policy.max_pending_bytes
@@ -212,7 +219,8 @@ pub(super) fn apply_decision(
     }
     if let Some((status, result)) = decision.finish {
         let record = FinalTaskRecord {
-            schema_version: 1,
+            detail,
+            schema_version: TASK_CONTENT_SCHEMA_VERSION,
             scope: metadata.scope.clone(),
             sid: metadata.sid.clone(),
             tid: task.tid.clone(),
@@ -274,6 +282,7 @@ pub(super) fn flush_snapshot(
         usage: task.output_usage,
         events: vec![],
         effects: vec![],
+        detail: None,
         finish: None,
         deadlines: before
             .deadlines
@@ -333,6 +342,7 @@ pub(super) fn archive_confirmed(
         index: NonZeroU32::MIN,
     };
     let content = TaskContent {
+        detail: finalization.record.detail.clone(),
         status: terminal_status(status),
         interactions: vec![],
         snapshot: finalization.record.snapshot.clone(),
@@ -367,6 +377,7 @@ pub(super) fn archive_confirmed(
                 id: terminal_id,
                 tid: task.tid.clone(),
                 body: OutputBody::Terminal {
+                    detail: finalization.record.detail.clone(),
                     status,
                     result_ref: reference,
                 },

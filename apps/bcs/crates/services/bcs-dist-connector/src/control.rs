@@ -82,6 +82,10 @@ impl Call {
         let Some(payload) = self.load(&input.payload).await? else {
             return self.block_input(UnresolvedKind::NotSent, "input_unavailable").await;
         };
+        let waiting_message = match &payload {
+            Payload::Inline(value) => value["waitingDigest"].as_str().map(|s| Digest(s.to_owned())),
+            Payload::Ref(_) => None,
+        };
         let send = StableSendRequest {
             request_id,
             context_id: remote.context_id.clone(),
@@ -104,6 +108,14 @@ impl Call {
             SendOutcome::Completed { context_id, result } =>
                 self.complete_message(operation, context_id, result).await,
             // The agent definitely did not take it: not confirmed.
+            SendOutcome::Rejected { .. } if waiting_message.is_some() => {
+                let digest = waiting_message.ok_or(Stop::Invalid)?;
+                held_write!(self, "input refusal", self.held.reject_input(input.seq, digest.clone()));
+                self.last_polled = None;
+                self.events = None;
+                self.awaiting_input = true;
+                self.poll_remote().await
+            }
             SendOutcome::Rejected { code } => self.block_input(UnresolvedKind::NotSent, &code).await,
             SendOutcome::NotSent { code } => {
                 self.input_not_sent += 1;
@@ -133,7 +145,7 @@ impl Call {
     /// (`confirmed_input_through = seq`, a gap-free prefix) and resets the
     /// per-input counters and the tick backoff. The entry stays in
     /// `/control/pending_input` until the Worker removes it.
-    async fn confirm(&mut self, seq: InputSeq, operation: SendOperation, remote: RemoteTaskRef) -> Flow {
+    pub(super) async fn confirm(&mut self, seq: InputSeq, operation: SendOperation, remote: RemoteTaskRef) -> Flow {
         let evidence = AcceptanceEvidence { operation, remote };
         held_write!(self, "input confirmation", self.held.confirm_input(seq, evidence.clone()));
         self.awaiting_input = false;
@@ -154,6 +166,10 @@ impl Call {
     /// set.
     async fn block_input(&mut self, kind: UnresolvedKind, code: &str) -> Flow {
         self.input_blocked = true;
+        if kind == UnresolvedKind::Uncertain && self.held.view().execution.remote.as_ref().is_some_and(|r| r.hitl) {
+            self.last_polled = None;
+            self.polling = true;
+        }
         self.log_unresolved(kind, code);
         Ok(())
     }
@@ -302,5 +318,36 @@ impl Call {
                 self.end_with_error("canceled", "agent_canceled", finished, "already_finished").await
             }
         }
+    }
+}
+
+impl Call {
+    /// Never resubmit an uncertain resolution. A new, disjoint batch proves the
+    /// previous wait ended. The identical batch is not an acknowledgement.
+    pub(super) async fn reconcile_input(&mut self, status: TaskStatus, snapshot: &Payload) -> Flow<bool> {
+        let Some(input) = self.ports.rules.next_input(self.held.view()).cloned() else { return Ok(true) };
+        if !self.held.view().execution.remote.as_ref().is_some_and(|r| r.hitl) { return Ok(true); }
+        let Some(Payload::Inline(reply)) = self.load(&input.payload).await? else { return Ok(false) };
+        let Some(previous) = hitl_batch(&reply, "resolve") else { return Ok(true) };
+        if status == TaskStatus::InputRequired {
+            let Payload::Inline(v) = snapshot else { return Ok(false) };
+            let Some(next) = hitl_batch(&v["message"], "requested") else { return Ok(false) };
+            if next.keys().any(|id| previous.contains_key(id)) {
+                if crate::identity::wait_digest(snapshot).as_ref().map(|d| d.0.as_str()) != reply["waitingDigest"].as_str() {
+                    self.conflicted = true;
+                }
+                return Ok(false);
+            }
+        }
+        if !self.input_blocked {
+            // On takeover, begin_send first checks the previous owner's durable intent.
+            return Ok(matches!(status, TaskStatus::Completed | TaskStatus::Failed | TaskStatus::Canceled | TaskStatus::Rejected));
+        }
+        if status == TaskStatus::Submitted { return Ok(false); }
+        let remote = self.held.view().execution.remote.clone().ok_or(Stop::Invalid)?;
+        let operation = SendOperation::Input { seq: input.seq, request_id: self.ports.rules.input_request_id(self.did(), input.seq) };
+        self.confirm(input.seq, operation, remote).await?;
+        self.input_blocked = false;
+        Ok(true)
     }
 }

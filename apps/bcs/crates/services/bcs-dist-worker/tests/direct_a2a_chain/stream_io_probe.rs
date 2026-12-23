@@ -227,7 +227,12 @@ async fn run_probe(count: usize, lose_append: bool) {
             assert!(lost[0].candidate.outbox.as_ref().unwrap().effects.is_empty());
             assert!(lost[0].candidate.tasks.iter().any(|t| t.phase == TaskPhase::Running));
         }
-        assert_eq!(done["artifacts"][0]["parts"][0]["text"], answer());
+        if text == "seed" || count == 0 {
+            assert_eq!(done["status"]["message"]["parts"][0]["text"], answer());
+            assert_eq!(done["artifacts"], json!([]));
+        } else {
+            assert_eq!(done["artifacts"][0]["parts"][0]["text"], answer());
+        }
         if text == "measure" && std::env::var_os("PROBE_TO_RELEASE").is_some() {
             let before = f.sessions.release_calls.load(Ordering::SeqCst);
             tokio::time::timeout(Duration::from_secs(30), async {
@@ -261,19 +266,12 @@ async fn run_probe(count: usize, lose_append: bool) {
                 }
                 if let OutputBody::Artifact { class: OutputClass::Output, update, .. } = event.body {
                     *groups.entry(event.id.commit.0).or_default() += 1;
-                    let payload = match update {
-                        ArtifactUpdate::Upsert { content } => content,
-                        ArtifactUpdate::AppendText { delta } => delta,
-                        _ => panic!("unexpected output encoding"),
-                    };
-                    let Payload::Inline(value) = payload else {
-                        panic!("expected inline text");
-                    };
-                    fragments.push(value.as_str().unwrap().to_owned());
+                    let ArtifactUpdate::Document { content: Payload::Inline(v), .. } = update else { panic!() };
+                    fragments.push(v["artifact"]["parts"][0]["text"].as_str().unwrap().to_owned());
                 }
             }
-            assert_eq!(fragments.concat(), answer());
-            assert_eq!(fragments.len(), count.max(1));
+            if count > 0 { assert_eq!(fragments.concat(), answer()); }
+            assert_eq!(fragments.len(), count);
             let lengths = groups.values().copied().collect::<Vec<_>>();
             println!("BATCHES|{lengths:?}");
             let log = f.model.store_operations.lock().unwrap().clone();
@@ -302,11 +300,11 @@ async fn run_probe(count: usize, lose_append: bool) {
                 if !inject_append {
                     let final_ops: Vec<_> = log.iter().filter(|op| op.starts_with("worker_final|")).collect();
                     let reads: Vec<_> = final_ops.iter().filter(|op| op.contains("|r|")).collect();
-                    assert_eq!(reads.len(), 8, "{final_ops:?}");
-                    assert_eq!(reads.iter().filter(|op| op.contains(":ckpt:")).count(), 4);
+                    assert_eq!(reads.len(), 7, "{final_ops:?}");
+                    assert_eq!(reads.iter().filter(|op| op.contains(":ckpt:")).count(), 3);
                     assert_eq!(reads.iter().filter(|op| op.contains(":inbox:")).count(), 3);
                     assert_eq!(reads.iter().filter(|op| op.contains(":admission:")).count(), 1);
-                    assert_eq!(final_ops.iter().filter(|op| op.contains("|w|")).count(), 7);
+                    assert_eq!(final_ops.iter().filter(|op| op.contains("|w|")).count(), 6);
                     assert!(final_ops.iter().all(|op| !op.contains(":effect-completion:")));
                     assert!(final_ops.iter().all(|op| !op.contains(":task-terminal-publish:")));
                 }

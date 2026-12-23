@@ -202,15 +202,13 @@ pub(super) fn request_digest(
             (AgentEventKind::Error, None) => KeyEvent::Error,
             (AgentEventKind::InputRequired { interaction }, Some(n))
                 if n > 0
-                    && *interaction
-                        == connector::interaction_id(&event.did, KeyEvent::InputRequired(n)) =>
+                    && interaction.0 == connector::key_input_id(&event.did, KeyEvent::InputRequired(n)).0 =>
             {
                 KeyEvent::InputRequired(n)
             }
             (AgentEventKind::AuthRequired { interaction }, Some(n))
                 if n > 0
-                    && *interaction
-                        == connector::interaction_id(&event.did, KeyEvent::AuthRequired(n)) =>
+                    && interaction.0 == connector::key_input_id(&event.did, KeyEvent::AuthRequired(n)).0 =>
             {
                 KeyEvent::AuthRequired(n)
             }
@@ -228,7 +226,11 @@ pub(super) fn request_digest(
             AgentEventKind::ContextBound { context_id } => context_id,
             _ => &id.state,
         };
-        return Ok(connector::key_digest(&event.did, key, value));
+        if matches!(event.payload, Payload::Inline(_))
+            && key.round().and_then(|_| connector::wait_digest(&event.payload)) != id.waiting_message {
+            return Err(invalid("connector_wait_digest"));
+        }
+        return Ok(connector::report_digest(&event.did, key, value, id.waiting_message.as_ref()));
     }
     let mut identity = encode_json(r)?;
     // Derived exclusively from the frozen receipt and immutable Session limits.

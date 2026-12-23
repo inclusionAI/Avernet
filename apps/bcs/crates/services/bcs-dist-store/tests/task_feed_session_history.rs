@@ -138,7 +138,8 @@ impl Session {
         let stored = self.feed.load_snapshot(&scope(), tid).await.unwrap().unwrap();
         let display = hello_snapshot(self.commit, event_id(self.commit, 1)).content.snapshot;
         let record = FinalTaskRecord {
-            schema_version: 1,
+            detail: Default::default(),
+            schema_version: 2,
             scope: scope(),
             sid: Sid(SID.into()),
             tid: tid.clone(),
@@ -158,7 +159,7 @@ impl Session {
             hop: HopMetadata::new(4100, Some("trace-a".into())),
             id: event_id(self.commit, 1),
             tid: tid.clone(),
-            body: OutputBody::Terminal { status: TerminalStatus::Completed, result_ref: reference.clone() },
+            body: OutputBody::Terminal { detail: Default::default(), status: TerminalStatus::Completed, result_ref: reference.clone() },
         };
         let mut snapshot = stored;
         snapshot.source_commit = CommitSeq(self.commit);

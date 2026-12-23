@@ -127,11 +127,17 @@ impl Task {
 }
 
 fn assert_show(action: &ActionIntent, expected: ArtifactUpdate) {
-    assert!(
-        matches!(action, ActionIntent::Show { artifact_id, update, class: OutputClass::Output, .. }
-        if artifact_id.0 == "answer" && update == &expected),
-        "{action:?}"
-    );
+    let ActionIntent::Show { artifact_id, class: OutputClass::Output,
+        update: ArtifactUpdate::Document { content: Payload::Inline(value), append }, .. } = action else { panic!("{action:?}") };
+    assert_eq!(value["artifact"]["artifactId"], artifact_id.0);
+    let (parts, incremental) = match expected {
+        ArtifactUpdate::Upsert { content: Payload::Inline(v) } => (json!([{"text":v}]), false),
+        ArtifactUpdate::AppendText { delta: Payload::Inline(v) } => (json!([{"text":v}]), true),
+        ArtifactUpdate::UpsertParts { content: Payload::Inline(v) } => (v, false),
+        _ => panic!(),
+    };
+    assert_eq!(value["artifact"]["parts"], parts);
+    assert_eq!(*append, incremental);
 }
 
 fn upsert(text: &str) -> ArtifactUpdate {
@@ -223,14 +229,15 @@ async fn status_only_and_message_final_preserve_stream() {
     for (value, output) in [
         (json!({"state":"completed"}), None),
         (json!({"state":"completed", "artifacts":[]}), None),
-        (json!({"state":"completed", "message":{"parts":[{"text":"Done"}]}}), None),
+        (json!({"state":"completed", "message":{"parts":[{"text":"Done"}]}}), Some("Done")),
     ] {
         let mut task = Task::new().await;
         task.start().await;
         task.reduce(chunk("partial", false, true)).await;
         let d = task.reduce(event(AgentEventKind::Final, value)).await;
         if let Some(text) = output {
-            assert_show(&d.actions[0], upsert(text));
+            assert!(matches!(&d.actions[0], ActionIntent::ReportStatus { detail, .. }
+                if matches!(&detail.update, Some(Payload::Inline(v)) if v["message"]["parts"][0]["text"] == text)));
         }
         assert_eq!(d.actions.len(), 1 + usize::from(output.is_some()));
         assert!(matches!(
@@ -279,7 +286,7 @@ async fn message_only_final_supplies_an_answer() {
     let mut task = Task::new().await;
     task.start().await;
     let decision = task.reduce(event(AgentEventKind::Final, json!({
-        "state":"completed", "message":{"parts":[{"text":"answer"}]}
+        "state":"completed", "directMessage":true, "message":{"parts":[{"text":"answer"}]}
     }))).await;
     assert_show(&decision.actions[0], upsert("answer"));
     assert_eq!(decision.actions.len(), 2);
@@ -292,25 +299,18 @@ async fn questions_preserve_prompts_and_forward_only_the_matching_reply() {
     for seq in 1..=2 {
         let id = InteractionId(format!("question-{seq}"));
         let (kind, status) = if seq == 1 {
-            (AgentEventKind::InputRequired { interaction: id.clone() }, TaskStatus::InputRequired)
+            (AgentEventKind::InputRequired { interaction: InputId(id.0.clone()) }, TaskStatus::InputRequired)
         } else {
-            (AgentEventKind::AuthRequired { interaction: id.clone() }, TaskStatus::AuthRequired)
+            (AgentEventKind::AuthRequired { interaction: InputId(id.0.clone()) }, TaskStatus::AuthRequired)
         };
         let d = task
             .reduce(event(kind, json!({"message":{"parts":[{"text":"Please confirm"}]}})))
             .await;
-        let [ActionIntent::SetStatus { status: waiting, interactions, .. }] = d.actions.as_slice()
-        else {
-            panic!()
-        };
+        let [ActionIntent::ReportStatus { status: waiting, detail, .. }] = d.actions.as_slice() else { panic!() };
         assert_eq!(waiting, &status);
-        assert_eq!(interactions[0].id, id);
-        assert_eq!(interactions[0].prompt.as_deref(), Some("Please confirm"));
-        assert_eq!(
-            interactions[0].origin,
-            InteractionOrigin::Dispatch { did: Did("task.agent.1".into()) }
-        );
-        let reply = RunnerInput::HumanReply {
+        assert_eq!(detail.waiting.as_ref().unwrap().input_id.0, id.0);
+        assert!(matches!(&detail.update, Some(Payload::Inline(v)) if v["message"]["parts"][0]["text"] == "Please confirm"));
+        let reply = RunnerInput::HumanReply { input_id: InputId("reply".into()),
             tid: tid(),
             interaction: id,
             responder: PrincipalId("bot:caller".into()),
@@ -319,7 +319,7 @@ async fn questions_preserve_prompts_and_forward_only_the_matching_reply() {
         let d = task.reduce(reply.clone()).await;
         let [
             ActionIntent::ContinueDispatch { did, input },
-            ActionIntent::SetStatus { status: TaskStatus::Working, .. },
+            ActionIntent::ReportStatus { status: TaskStatus::Working, .. },
         ] = d.actions.as_slice()
         else {
             panic!()
@@ -356,18 +356,18 @@ async fn timeout_cancels_once_and_remote_error_finishes_immediately() {
 }
 
 #[tokio::test]
-async fn thinking_is_ephemeral_and_tools_have_their_own_output_class() {
+async fn thinking_and_tools_are_observations() {
     let mut task = Task::new().await;
     task.start().await;
     let d = task
         .reduce(event(AgentEventKind::Thinking, json!({"message":{"parts":[{"text":"thinking"}]}})))
         .await;
-    assert!(d.actions.is_empty());
+    assert!(matches!(d.actions.as_slice(), [ActionIntent::Observe { .. }]));
     let tool = json!({"toolCallId":"id", "phase":"start", "name":"search", "args":{}});
     let d = task.reduce(event(AgentEventKind::Tool, json!({"tool":tool}))).await;
-    assert!(matches!(d.actions.as_slice(), [ActionIntent::Show {
-        class: OutputClass::Tool, update: ArtifactUpdate::Upsert {content: Payload::Inline(v)}, ..
-    }] if v == &tool));
+    assert!(matches!(d.actions.as_slice(), [ActionIntent::Observe {
+        content: Payload::Inline(v), ..
+    }] if v["tool"] == tool));
 }
 
 #[tokio::test]
@@ -421,38 +421,15 @@ async fn tool_replay_evidence_fits_the_checkpoint_at_capacity() {
 }
 
 #[tokio::test]
-async fn tool_units_share_the_artifact_limit_without_silent_truncation() {
-    use bcs_dist_projection::OutputProjectionService;
-    use bcs_service_api::core::dist_projection::*;
+async fn observations_do_not_consume_artifact_slots() {
     let mut task = Task::new().await;
     task.start().await;
-    let limits = PHASE_ONE_OUTPUT_LIMITS;
-    let mut display = DisplaySnapshot { format_version: DISPLAY_FORMAT_VERSION, units: vec![] };
-    let mut usage = OutputUsage::default();
-    // Exercise the real 128-unit boundary in the pure reducer/projection pair.
-    // Worker persistence and final restore need only one tool in direct_a2a_chain.
-    for index in 0..=limits.max_artifacts {
-        let decision = if index == 0 {
-            task.reduce(chunk("keep", false, true)).await
-        } else {
-            task.reduce(event(AgentEventKind::Tool,
-                json!({"tool":{"toolCallId":index.to_string(),"phase":"result"}}))).await
-        };
-        let [ActionIntent::Show { source, artifact_id, class, completion, update, .. }] = decision.actions.as_slice() else { panic!() };
-        let change = ArtifactChange { source: source.clone(), artifact_id: artifact_id.clone(), class: *class, completion: *completion, update: update.clone() };
-        let result = OutputProjectionService.project_candidate(&display, usage, &[change], &limits);
-        if index == limits.max_artifacts {
-            assert_eq!(result, Err(ProjectionError::OutputQuotaExceeded { budget: OutputBudget::Artifacts }));
-        } else {
-            let projected = result.unwrap();
-            display = projected.snapshot;
-            usage = projected.usage;
-        }
+    for index in 0..=PHASE_ONE_OUTPUT_LIMITS.max_artifacts {
+        let decision = task.reduce(event(AgentEventKind::Tool,
+            json!({"tool":{"toolCallId":index.to_string(),"phase":"result"}}))).await;
+        assert!(matches!(decision.actions.as_slice(), [ActionIntent::Observe { .. }]));
     }
-    assert_eq!(display.units.len(), limits.max_artifacts as usize);
-    assert_eq!(display.units[0].content, json!("keep"));
-    assert_eq!(display.units[0].class, OutputClass::Output);
-    assert!(display.units[1..].iter().all(|unit| unit.class == OutputClass::Tool));
+    assert_show(&task.reduce(chunk("keep", false, true)).await.actions[0], upsert("keep"));
 }
 
 #[test]
@@ -513,21 +490,21 @@ async fn a_working_snapshot_closes_an_out_of_band_question() {
         let mut task = Task::new().await;
         task.start().await;
         let id = InteractionId("question".into());
-        let kind = if auth { AgentEventKind::AuthRequired { interaction: id.clone() } }
-            else { AgentEventKind::InputRequired { interaction: id.clone() } };
+        let kind = if auth { AgentEventKind::AuthRequired { interaction: InputId(id.0.clone()) } }
+            else { AgentEventKind::InputRequired { interaction: InputId(id.0.clone()) } };
         task.reduce(event(kind, json!({"message":{"parts":[{"text":"Confirm"}]}}))).await;
         for snapshot in [json!({"task":{"artifacts":[]}}),
             json!({"task":{"status":{"state":"TASK_STATE_UNSPECIFIED"}}})] {
             assert!(task.reduce(event(AgentEventKind::Snapshot, snapshot)).await.actions.is_empty());
-            assert_eq!(serde_json::to_value(&task.state).unwrap()["awaiting"], "question");
+            assert_eq!(serde_json::to_value(&task.state).unwrap()["awaiting"]["input_id"], "question");
         }
         let working = json!({"task":{"status":{"state":"TASK_STATE_WORKING"}}});
         let decision = task.reduce(event(AgentEventKind::Snapshot, working.clone())).await;
         assert!(matches!(decision.actions.as_slice(),
-            [ActionIntent::SetStatus { status: TaskStatus::Working, interactions, .. }] if interactions.is_empty()));
+            [ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }] if detail.waiting.is_none()));
         assert!(serde_json::to_value(&task.state).unwrap()["awaiting"].is_null());
         assert!(task.reduce(event(AgentEventKind::Snapshot, working)).await.actions.is_empty());
-        let stale = RunnerInput::HumanReply { tid: tid(), interaction: id,
+        let stale = RunnerInput::HumanReply { input_id: InputId("reply".into()), tid: tid(), interaction: id,
             responder: PrincipalId("caller".into()), payload: Payload::Inline(json!("late")) };
         assert!(task.reduce(stale).await.actions.is_empty());
     }
@@ -539,7 +516,7 @@ async fn multiple_text_parts_keep_their_boundaries() {
     for (kind, payload) in [
         (AgentEventKind::Delta, json!({"artifact":{"artifactId":"a","parts":parts},"append":false,"last_chunk":true})),
         (AgentEventKind::Snapshot, json!({"task":{"artifacts":[{"artifactId":"a","parts":parts}]}})),
-        (AgentEventKind::Final, json!({"state":"completed","message":{"parts":parts}})),
+        (AgentEventKind::Final, json!({"state":"completed","directMessage":true,"message":{"parts":parts}})),
     ] {
         let mut task = Task::new().await;
         task.start().await;
@@ -573,9 +550,59 @@ async fn format_switches_stay_consistent_with_projection_after_restore() {
             display = OutputProjectionService.fold_committed(&display,
                 &[ArtifactChange { source, artifact_id, class, completion, update }], &PHASE_ONE_OUTPUT_LIMITS).unwrap();
         }
-        let expected = if (3..=4).contains(&index) || index == 0 { DisplayContentFormat::Json }
-            else { DisplayContentFormat::Parts };
-        assert_eq!(display.units[0].content_format, expected);
+        assert_eq!(display.units[0].content_format, DisplayContentFormat::Document);
     }
-    assert_eq!(display.units[0].content, json!([{"data":{"n":1}},{"text":"end"}]));
+    assert_eq!(display.units[0].content["artifact"]["parts"], json!([{"data":{"n":1}},{"text":"end"}]));
+}
+
+#[tokio::test]
+async fn hitl_batch_is_immutable_and_consumed_as_one_reply() {
+    let mut task = Task::new().await;
+    task.start().await;
+    let question = json!({"state":"input_required", "message":{
+        "role":"ROLE_AGENT", "messageId":"original", "extensions":[HITL_V1], "parts":[
+            {"data":{"phase":"requested","kind":"ask_user","interactionId":"question","expiresAtMs":900}},
+            {"data":{"phase":"requested","kind":"exec","interactionId":"approval"}},
+            {"text":"fallback"}
+        ]}});
+    let wait = |key: &str, value| event(AgentEventKind::InputRequired { interaction: InputId(key.into()) }, value);
+    let decision = task.reduce(wait("key", question.clone())).await;
+    let [ActionIntent::ReportStatus { detail, .. }] = decision.actions.as_slice() else { panic!() };
+    assert_eq!(detail.waiting.as_ref().unwrap().expires_at_ms, Some(900));
+    assert!(matches!(&detail.update, Some(Payload::Inline(v)) if v["message"] == question["message"]));
+    let reply = |parts| RunnerInput::HumanReply { tid: tid(), input_id: InputId("reply".into()),
+        responder: PrincipalId("caller".into()), interaction: InteractionId("key".into()),
+        payload: Payload::Inline(json!({"extensions":[HITL_V1],"parts":parts})) };
+    let approval = json!({"data":{"phase":"resolve","interactionId":"approval","kind":"exec","decision":"allow_once"}});
+    let answer = json!({"data":{"phase":"resolve","interactionId":"question","kind":"ask_user","action":"cancel"}});
+    for parts in [json!([approval]), json!([approval,approval]), json!([{"text":"yes"}])] {
+        assert!(DirectA2aRunner.reduce_task(&task.spec, &task.config, &tid(), &Default::default(), &task.state,
+            &[reply(parts)], TimestampMillis(100)).await.is_err());
+    }
+    let parts = json!([approval,answer]);
+    let accepted = task.reduce(reply(parts.clone())).await;
+    assert!(matches!(accepted.actions.as_slice(), [ActionIntent::ContinueDispatch { input, .. },
+        ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }]
+        if detail.reply == Some(InputId("reply".into())) && matches!(&input.payload, Payload::Inline(p) if p["parts"] == parts)));
+    assert!(task.reduce(reply(parts)).await.actions.is_empty());
+    assert!(DirectA2aRunner.reduce_task(&task.spec, &task.config, &tid(), &Default::default(), &task.state,
+        &[wait("second", question.clone())], TimestampMillis(101)).await.is_err());
+    let mut refused = question;
+    refused["retryRefused"] = json!(true);
+    assert_eq!(task.reduce(wait("retry", refused)).await.actions.len(), 1);
+}
+
+#[tokio::test]
+async fn all_terminal_descriptions_remain_status_messages() {
+    for (word, status) in [("completed", TerminalStatus::Completed), ("failed", TerminalStatus::Failed),
+        ("rejected", TerminalStatus::Rejected), ("canceled", TerminalStatus::Canceled)] {
+        let mut task = Task::new().await;
+        task.start().await;
+        let message = json!({"messageId":"m", "role":"ROLE_AGENT", "parts":[{"text":"note"}], "metadata":{"tag":1}});
+        let kind = if word == "completed" { AgentEventKind::Final } else { AgentEventKind::Error };
+        let decision = task.reduce(event(kind, json!({"state":word,"message":message,"timestamp":"2026-12-23T00:00:00Z"}))).await;
+        assert!(matches!(decision.actions.as_slice(), [ActionIntent::ReportStatus { detail, .. },
+            ActionIntent::FinishTask { status: actual, .. }] if actual == &status &&
+            matches!(&detail.update, Some(Payload::Inline(v)) if v["message"] == message && v["timestamp"] == "2026-12-23T00:00:00Z")));
+    }
 }

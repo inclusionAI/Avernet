@@ -558,11 +558,12 @@ pub fn expiring_spec() -> SessionSpec {
 pub fn metadata() -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: spec().scope,
         sid: spec().sid,
         tid: Tid("s0001.session.task".into()),
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
             interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({"format_version":1,"units":[]})),

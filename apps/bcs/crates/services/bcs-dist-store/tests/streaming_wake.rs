@@ -103,6 +103,7 @@ fn terminal(key: KeyEvent) -> ConnectorAdmission {
             },
         },
         identity: ConnectorEventIdentity {
+            waiting_message: None,
             round: None,
             state: String::new(),
         },

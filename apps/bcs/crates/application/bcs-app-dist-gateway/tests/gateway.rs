@@ -541,6 +541,7 @@ async fn wait_returns_the_current_view_at_its_timeout_or_when_coverage_never_com
             id: eid(4, 1),
             tid: tid.clone(),
             body: OutputBody::Terminal {
+                detail: Default::default(),
                 status: TerminalStatus::Completed,
                 result_ref: BlobRef { key: "res/final".into(), digest: Digest("sha256:r".into()) },
             },
@@ -585,6 +586,7 @@ async fn a_reply_is_admitted_and_its_wait_ignores_the_question_it_answers() {
                     id: eid(9, 1),
                     tid: tid.clone(),
                     body: OutputBody::Terminal {
+                        detail: Default::default(),
                         status: TerminalStatus::Completed,
                         result_ref: BlobRef { key: "res/final".into(), digest: Digest("sha256:r".into()) },
                     },

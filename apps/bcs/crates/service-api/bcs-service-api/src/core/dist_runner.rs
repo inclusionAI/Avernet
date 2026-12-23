@@ -24,6 +24,7 @@ pub enum RunnerInput {
     },
     HumanReply {
         tid: Tid,
+        input_id: InputId,
         interaction: InteractionId,
         responder: PrincipalId,
         payload: Payload,
@@ -40,6 +41,8 @@ pub enum RunnerInput {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ActionIntent {
+    ReportStatus { tid: Tid, status: TaskStatus, detail: StatusDetail },
+    Observe { tid: Tid, content: Payload },
     Show {
         tid: Tid,
         source: CorrelationKey,

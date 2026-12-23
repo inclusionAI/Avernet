@@ -25,9 +25,9 @@ fn is_final(status: TaskStatus) -> bool {
 fn event_matches(event: &FormattedOutputEvent, until: WaitUntil) -> bool {
     match (&event.body, until) {
         (FormattedOutputBody::Terminal { .. }, _) => true,
-        (FormattedOutputBody::Status { status, .. }, WaitUntil::Final) => is_final(*status),
-        (FormattedOutputBody::Status { .. }, WaitUntil::InputOrFinal) => ends_stream(event),
-        (FormattedOutputBody::Artifact { .. }, _) => false,
+        (FormattedOutputBody::Status { status, .. } | FormattedOutputBody::Update { status, .. }, WaitUntil::Final) => is_final(*status),
+        (FormattedOutputBody::Status { .. } | FormattedOutputBody::Update { .. }, WaitUntil::InputOrFinal) => ends_stream(event),
+        (FormattedOutputBody::Observation { .. } | FormattedOutputBody::Artifact { .. }, _) => false,
     }
 }
 

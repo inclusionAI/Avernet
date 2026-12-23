@@ -22,7 +22,7 @@ impl StoreTaskFeed {
                     return Err(invalid("artifact_identity"));
                 }
                 let (payload, text) = match update {
-                    ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => (content, false),
+                    ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => (content, false),
                     ArtifactUpdate::AppendText { delta } => (delta, true),
                     ArtifactUpdate::AppendParts { delta } => (delta, false),
                 };
@@ -40,6 +40,11 @@ impl StoreTaskFeed {
                     bounded_bytes(&value, task.output_limits.inline_threshold_bytes as usize)?;
                 }
             }
+            OutputBody::Observation { content } => { self.payload(content).await?; }
+            OutputBody::Update { status, detail } => {
+                if terminal_status(*status).is_some() { return Err(invalid("terminal_requires_archive")); }
+                for value in detail.update.iter().chain(&detail.task_metadata) { self.payload(value).await?; }
+            }
             OutputBody::Status {
                 status,
                 interactions,
@@ -51,8 +56,10 @@ impl StoreTaskFeed {
                     return Err(invalid("interaction_bound"));
                 }
             }
-            OutputBody::Terminal { status, result_ref } => {
-                self.final_record(task, result_ref, *status).await?;
+            OutputBody::Terminal { status, result_ref, detail } => {
+                if self.final_record(task, result_ref, *status).await?.detail != *detail {
+                    return Err(invalid("terminal_status_content"));
+                }
             }
         }
         Ok(())
@@ -155,7 +162,7 @@ impl StoreTaskFeed {
             let archived = self
                 .display(&record.snapshot, &snapshot.output_limits)
                 .await?;
-            if archived != resolved || !snapshot.content.interactions.is_empty() {
+            if record.detail != snapshot.content.detail || archived != resolved || !snapshot.content.interactions.is_empty() {
                 return Err(invalid("terminal_snapshot_content"));
             }
         } else if snapshot.content.result_ref.is_some() {

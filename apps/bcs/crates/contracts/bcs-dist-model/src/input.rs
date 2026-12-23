@@ -5,13 +5,14 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AgentEventKind {
     Delta,
+    Progress,
     Thinking,
     Tool,
     Snapshot,
     /// Reliable control input, admitted after the dispatch has durable context evidence.
     ContextBound { context_id: String },
-    InputRequired { interaction: InteractionId },
-    AuthRequired { interaction: InteractionId },
+    InputRequired { interaction: InputId },
+    AuthRequired { interaction: InputId },
     Final,
     Error,
 }

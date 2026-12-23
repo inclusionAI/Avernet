@@ -44,6 +44,9 @@ impl HeldDispatchPort for Held {
     ) -> Result<IdempotentWrite, HolderError> {
         self.script.call("confirm_input", (seq, evidence))
     }
+    async fn reject_input(&mut self, seq: InputSeq, message: Digest) -> Result<IdempotentWrite, HolderError> {
+        self.script.call("reject_input", (seq, message))
+    }
     async fn record_cancel_response(
         &mut self,
         observation: CancelObservation,

@@ -400,7 +400,8 @@ async fn archive_success_alone_does_not_expose_a_terminal_task() {
     use bcs_service_api::port::repo::distributed::result::ResultStorePort;
     let f = Fixture::new().await;
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
@@ -570,7 +571,8 @@ async fn terminal_visibility_follows_archival_and_second_commit_output() {
     let mut follow = reader.follow(scope(), blocking::start(&f).await);
     assert!(futures::poll!(follow.next()).is_pending());
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
@@ -601,6 +603,7 @@ async fn terminal_visibility_follows_archival_and_second_commit_output() {
         id: event_id(2, 1),
         tid: Tid(TID.into()),
         body: OutputBody::Terminal {
+            detail: Default::default(),
             status: TerminalStatus::Completed,
             result_ref: reference.clone(),
         },

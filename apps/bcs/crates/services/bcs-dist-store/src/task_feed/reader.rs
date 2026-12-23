@@ -23,7 +23,7 @@ impl StoreTaskFeed {
             sid: sid.clone(),
             tid: tid.clone(),
             token: ReplayToken {
-                backend: BackendId("bcs-task-feed-v1".into()),
+                backend: BackendId("bcs-task-feed-v2".into()),
                 generation: LogGeneration(
                     hex_of(&digest_fields(&[self
                         .layout
@@ -114,6 +114,9 @@ impl StoreTaskFeed {
                     return Ok(());
                 }
                 let update = match update {
+                    ArtifactUpdate::Document { content, append } => ArtifactUpdate::Document {
+                        content: Payload::Inline(self.payload(&content).await?), append,
+                    },
                     ArtifactUpdate::Upsert { content } => ArtifactUpdate::Upsert {
                         content: Payload::Inline(
                             self.payload(&content)
@@ -154,6 +157,14 @@ impl StoreTaskFeed {
                     )
                     .map_err(|_| invalid("output_projection"))?;
             }
+            OutputBody::Observation { .. } => {}
+            OutputBody::Update { status, mut detail } => {
+                if terminal_status(status).is_some() { return Err(invalid("unarchived_terminal_event")); }
+                detail.inherit(&content.detail);
+                content.detail = detail;
+                content.status = status;
+                content.interactions.clear();
+            }
             OutputBody::Status {
                 status,
                 interactions,
@@ -164,7 +175,8 @@ impl StoreTaskFeed {
                 content.status = status;
                 content.interactions = interactions;
             }
-            OutputBody::Terminal { status, result_ref } => {
+            OutputBody::Terminal { status, result_ref, detail } => {
+                content.detail = detail;
                 content.status = task_status(status);
                 content.result_ref = Some(result_ref);
                 content.interactions.clear();
@@ -179,6 +191,7 @@ enum RestoreMode {
     PointLookup,
     Snapshot,
     AtStreamTail,
+    AtStart,
 }
 
 impl StoreTaskFeed {
@@ -192,9 +205,23 @@ impl StoreTaskFeed {
             return Ok(None);
         };
         let task = stored.value;
+        if task.schema_version != TASK_CONTENT_SCHEMA_VERSION {
+            return Err(StoreError::UnsupportedFormat { format: task.schema_version });
+        }
         self.projection
             .validate_limits(&task.output_limits)
             .map_err(|_| invalid("task_limits"))?;
+        if mode == RestoreMode::AtStart {
+            // Admission records the last session event preceding this task.
+            // A fast producer may have published even its terminal before the
+            // sender acquired this cursor. Follow from admission in that case too.
+            let content = TaskContent {
+                status: TaskStatus::Submitted, interactions: vec![], detail: Default::default(), result_ref: None,
+                snapshot: Payload::Inline(encode_json(&DisplaySnapshot { format_version: DISPLAY_FORMAT_VERSION, units: vec![] })?),
+            };
+            let view = TaskView { scope: scope.clone(), sid: task.sid.clone(), tid: tid.clone(), content, covered_through: None };
+            return Ok(Some(RestoredTask::Live { view, cursor: self.cursor(&task.sid, tid, baseline, None)? }));
+        }
         let mut display = self.display(&task.content.snapshot, &task.output_limits).await?;
         let mut content = task.content.clone();
         if mode == RestoreMode::PointLookup && content.status == TaskStatus::Submitted
@@ -255,7 +282,7 @@ impl StoreTaskFeed {
         if let Some(status) = terminal_status(view.content.status) {
             let reference = view.content.result_ref.as_ref().ok_or_else(|| invalid("terminal_result_ref"))?;
             let record = self.final_record(&task, reference, status).await?;
-            if self.display(&record.snapshot, &task.output_limits).await? != display {
+            if record.detail != view.content.detail || self.display(&record.snapshot, &task.output_limits).await? != display {
                 return Err(invalid("terminal_output_incomplete"));
             }
             return Ok(Some(RestoredTask::Final(view)));
@@ -331,6 +358,16 @@ impl TaskReaderPort for StoreTaskFeed {
         tid: &Tid,
     ) -> Result<Option<RestoredTask>, StoreError> {
         tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, RestoreMode::AtStreamTail))
+            .await
+            .map_err(|_| unavailable("restore_budget"))?
+    }
+    /// Restore the admission cut for a streaming send, including a fast producer.
+    async fn restore_at_start(
+        &self,
+        scope: &TaskScope,
+        tid: &Tid,
+    ) -> Result<Option<RestoredTask>, StoreError> {
+        tokio::time::timeout(self.config.scan_duration, self.restore_task(scope, tid, RestoreMode::AtStart))
             .await
             .map_err(|_| unavailable("restore_budget"))?
     }

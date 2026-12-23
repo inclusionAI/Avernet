@@ -458,11 +458,12 @@ pub fn spec(group: &str) -> SessionSpec {
 pub fn task() -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(TID.into()),
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
             interactions: vec![],
             snapshot: Payload::Inline(

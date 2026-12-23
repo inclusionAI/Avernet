@@ -76,6 +76,12 @@ can report each `Tool` before admitting the terminal event. A marked tool
 message never supplies answer text or a second output artifact. Ordinary
 status messages and authoritative task artifacts retain their existing roles.
 
+The [Direct A2A runner](../../services/bcs-direct-a2a-runner/CONTEXT.md#protocol-projection)
+receives the original parts, status metadata and artifact identity. A frozen
+HITL request policy accompanies remote task references. Custom clients are
+cached for up to 128 distinct route, credential and extension combinations.
+Hosts confirm extensions on every RPC and validate structured replies.
+
 ## Delivery guarantees
 
 Each first response has a 15-second budget within the Run deadline. Negotiated

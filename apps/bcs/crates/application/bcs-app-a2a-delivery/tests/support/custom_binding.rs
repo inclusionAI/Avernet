@@ -60,7 +60,7 @@ struct Resolver(A2aInterface);
 #[async_trait]
 impl DistAgentResolver for Resolver {
     async fn resolve(&self, _: &AgentId) -> Result<ResolvedAgent, String> {
-        Ok(ResolvedAgent { interface: self.0.clone(), bearer: Some("test-a2a-bearer".into()), extensions: vec![] })
+        Ok(ResolvedAgent { required_extensions: vec![], interface: self.0.clone(), bearer: Some("test-a2a-bearer".into()), extensions: vec![] })
     }
 }
 

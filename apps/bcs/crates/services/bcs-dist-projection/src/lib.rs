@@ -115,6 +115,9 @@ fn validate_snapshot(
         if !identities.insert((&unit.source.0, &unit.artifact_id.0, class)) {
             return Err(invalid_snapshot("duplicate_artifact_identity"));
         }
+        if unit.content_format == DisplayContentFormat::Document && !is_parts(&unit.content["artifact"]["parts"]) {
+            return Err(invalid_snapshot("document_parts"));
+        }
         if unit.content_format == DisplayContentFormat::Parts && !is_parts(&unit.content) {
             return Err(invalid_snapshot("parts_require_objects"));
         }
@@ -142,12 +145,16 @@ fn project(
     for change in changes {
         identity(&change.source, &change.artifact_id, limits)?;
         let payload = match &change.update {
-            ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
+            ArtifactUpdate::Document { content, .. } | ArtifactUpdate::Upsert { content } | ArtifactUpdate::UpsertParts { content } => content,
             ArtifactUpdate::AppendText { delta } | ArtifactUpdate::AppendParts { delta } => delta,
         };
         let Payload::Inline(value) = payload else {
             return Err(ProjectionError::UnresolvedReference);
         };
+        if matches!(change.update, ArtifactUpdate::Document { .. })
+            && (!is_parts(&value["artifact"]["parts"]) || value["artifact"]["artifactId"].as_str() != Some(change.artifact_id.0.as_str())) {
+            return Err(invalid_artifact("document_identity_or_parts"));
+        }
         if matches!(change.update, ArtifactUpdate::AppendText { .. }) && !value.is_string() {
             return Err(invalid_artifact("append_requires_text"));
         }
@@ -177,6 +184,7 @@ fn apply(
     limits: &OutputLimits,
 ) -> Result<(), ProjectionError> {
     let format = match change.update {
+        ArtifactUpdate::Document { .. } => DisplayContentFormat::Document,
         ArtifactUpdate::UpsertParts { .. } | ArtifactUpdate::AppendParts { .. } => DisplayContentFormat::Parts,
         _ => DisplayContentFormat::Json,
     };
@@ -189,8 +197,11 @@ fn apply(
         let unit = &mut snapshot.units[index];
         if unit.completion == ArtifactCompletion::Completed {
             if change.completion == ArtifactCompletion::Completed
-                && matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
-                && unit.content_format == format && &unit.content == value
+                && unit.content_format == format && match change.update {
+                    ArtifactUpdate::Document { append: false, .. } => unit.content["artifact"] == value["artifact"],
+                    ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. } => &unit.content == value,
+                    _ => false,
+                }
             {
                 return Ok(());
             }
@@ -208,6 +219,21 @@ fn apply(
             return Err(invalid_artifact("append_content_format"));
         }
         match (&change.update, &mut unit.content, value) {
+            (ArtifactUpdate::Document { append: false, .. }, current, next) => *current = next.clone(),
+            (ArtifactUpdate::Document { append: true, .. }, current, next) if unit.content_format == format => {
+                let parts = current["artifact"]["parts"].as_array_mut().ok_or_else(|| invalid_snapshot("document_parts"))?;
+                let delta = next["artifact"]["parts"].as_array().ok_or_else(|| invalid_artifact("document_parts"))?;
+                // Only concatenate bare singleton text fragments. Explicit part
+                // boundaries and part-level metadata carry business meaning.
+                if let ([first], [tail]) = (parts.as_mut_slice(), delta.as_slice())
+                    && first.as_object().is_some_and(|p| p.len() == 1)
+                    && tail.as_object().is_some_and(|p| p.len() == 1)
+                    && let (Some(Value::String(text)), Some(fragment)) = (first.get_mut("text"), tail["text"].as_str()) {
+                    text.push_str(fragment);
+                } else {
+                    parts.extend(delta.iter().cloned());
+                }
+            }
             (ArtifactUpdate::AppendText { .. }, Value::String(current), Value::String(delta)) => {
                 current.push_str(delta)
             }

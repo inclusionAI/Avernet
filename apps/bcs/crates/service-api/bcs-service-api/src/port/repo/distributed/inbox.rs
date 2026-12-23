@@ -16,6 +16,7 @@ pub struct AdmitRequest {
 /// Identifies one semantic report across Connector holders. Captured before payload offload.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ConnectorEventIdentity {
+    pub waiting_message: Option<Digest>,
     pub round: Option<u64>,
     pub state: String,
 }

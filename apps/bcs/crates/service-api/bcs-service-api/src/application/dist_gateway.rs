@@ -35,6 +35,10 @@ pub struct CancelTask {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SubscribeMode {
+    /// Initial delivery from the task admission boundary.
+    Initial,
+    /// Current visible snapshot followed by new events only.
+    StreamTail,
     Snapshot,
     Resume(TaskCursor),
 }

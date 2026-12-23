@@ -1,4 +1,5 @@
-use super::{SCHEMA_VERSION, invalid, supported};
+use super::invalid;
+const OUTPUT_VERSION: u32 = 2;
 use bcs_dist_model::{CommitSeq, EventId, OutputBody, OutputEvent, Tid};
 use bcs_service_api::port::repo::distributed::common::StoreError;
 use bcs_store_api::stream::{StreamEntry, StreamId};
@@ -30,7 +31,7 @@ pub fn event_id(id: StreamId) -> Option<EventId> {
 pub fn encode_ev_entry(event: &OutputEvent) -> Result<(StreamId, Fields), StoreError> {
     let body = serde_json::to_vec(&event.body).map_err(|_| invalid("ev_body_encode"))?;
     let mut fields = Fields::new();
-    fields.insert("v".into(), SCHEMA_VERSION.to_string().into_bytes());
+    fields.insert("v".into(), OUTPUT_VERSION.to_string().into_bytes());
     fields.insert("tid".into(), event.tid.0.clone().into_bytes());
     fields.insert("kind".into(), kind_of(&event.body).as_bytes().to_vec());
     fields.insert("hop".into(), super::encode_hop(&event.hop)?);
@@ -53,7 +54,7 @@ pub fn decode_ev_entry(entry: &StreamEntry) -> Result<OutputEvent, StoreError> {
         String::from_utf8(bytes.clone()).map_err(|_| invalid("ev_field_utf8"))
     };
     let version = text("v")?.parse::<u32>().map_err(|_| invalid("ev_version"))?;
-    supported(version)?;
+    if version != OUTPUT_VERSION { return Err(StoreError::UnsupportedFormat { format: version }); }
     let id = event_id(entry.id).ok_or_else(|| invalid("ev_entry_id"))?;
     let body_bytes = entry.fields.get("body").ok_or_else(|| invalid("ev_field_missing"))?;
     let body: OutputBody =
@@ -68,7 +69,8 @@ pub fn decode_ev_entry(entry: &StreamEntry) -> Result<OutputEvent, StoreError> {
 
 fn kind_of(body: &OutputBody) -> &'static str {
     match body {
-        OutputBody::Status { .. } => "status",
+        OutputBody::Observation { .. } => "observation",
+        OutputBody::Update { .. } | OutputBody::Status { .. } => "status",
         OutputBody::Artifact { .. } => "artifact",
         OutputBody::Terminal { .. } => "terminal",
     }

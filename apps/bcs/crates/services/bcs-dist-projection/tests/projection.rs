@@ -309,7 +309,7 @@ fn malformed_existing_state_and_invalid_profiles_are_not_quota_failures() {
 fn task_frozen_limits_are_checked_independently_of_current_host_configuration() {
     let mut task = TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: TaskScope {
             tenant: TenantId("tenant".into()),
             principal: PrincipalId("owner".into()),
@@ -317,6 +317,7 @@ fn task_frozen_limits_are_checked_independently_of_current_host_configuration() 
         sid: Sid("s".into()),
         tid: Tid("t".into()),
         content: TaskContent {
+            detail: Default::default(),
             status: TaskStatus::Submitted,
             interactions: vec![],
             snapshot: Payload::Inline(json!(empty())),

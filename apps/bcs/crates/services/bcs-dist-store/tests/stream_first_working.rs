@@ -204,7 +204,8 @@ async fn terminal_requests(
     use bcs_service_api::port::repo::distributed::result::{ResultStorePort, SavedResult};
     let mut snapshot = r.snapshot.clone();
     let record = FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: snapshot.scope.clone(),
         sid: snapshot.sid.clone(),
         tid: snapshot.tid.clone(),
@@ -231,6 +232,7 @@ async fn terminal_requests(
         id: event_id(5, 2),
         tid: snapshot.tid.clone(),
         body: OutputBody::Terminal {
+            detail: Default::default(),
             status: TerminalStatus::Completed,
             result_ref: reference.clone(),
         },

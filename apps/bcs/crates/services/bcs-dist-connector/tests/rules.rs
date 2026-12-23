@@ -123,7 +123,7 @@ fn question_round_follows_the_confirmed_watermark() {
     let rules = DistConnectorRules;
     let mut view = in_phase(DispatchPhase::Accepted);
     let placeholder = || AgentEventKind::InputRequired {
-        interaction: InteractionId("from-adapter".into()),
+        interaction: InputId("from-adapter".into()),
     };
     let (first, event) = key(rules.report(&view, &mut cursor(1), placeholder(), None, state("input_required")));
     let (again, _) = key(rules.report(&view, &mut cursor(2), placeholder(), None, state("input_required")));
@@ -131,8 +131,7 @@ fn question_round_follows_the_confirmed_watermark() {
     let AgentEventKind::InputRequired { interaction } = event.kind else {
         panic!("kind changed");
     };
-    assert!(interaction.0.starts_with("ia:"));
-    assert_eq!(interaction.0[3..], first.input_id.0[3..]);
+    assert_eq!(interaction.0, first.input_id.0);
     assert_eq!(first.input_id, identity::key_input_id(&view.spec.did, KeyEvent::InputRequired(1)));
 
     view.execution.confirmed_input_through = Some(InputSeq(1));
@@ -141,7 +140,7 @@ fn question_round_follows_the_confirmed_watermark() {
     assert_eq!(second.input_id, identity::key_input_id(&view.spec.did, KeyEvent::InputRequired(2)));
 
     let auth = AgentEventKind::AuthRequired {
-        interaction: InteractionId("x".into()),
+        interaction: InputId("x".into()),
     };
     let (auth, _) = key(rules.report(&view, &mut cursor(2), auth, None, state("auth_required")));
     assert_ne!(auth.input_id, second.input_id);
@@ -241,7 +240,7 @@ fn end_of_maps_terminal_events_only() {
     let by_ref = Payload::Ref(BlobRef { key: "k".into(), digest: Digest("d".into()) });
     assert_eq!(rules.end_of(&AgentEventKind::Error, &by_ref), Some(FinalDispatchOutcome::Failed));
     assert_eq!(rules.end_of(&AgentEventKind::Delta, &state("completed")), None);
-    let waiting = AgentEventKind::InputRequired { interaction: InteractionId("i".into()) };
+    let waiting = AgentEventKind::InputRequired { interaction: InputId("i".into()) };
     assert_eq!(rules.end_of(&waiting, &state("input_required")), None);
 }
 
@@ -260,4 +259,22 @@ fn next_input_is_the_one_right_above_the_watermark() {
     view.execution.confirmed_input_through = None;
     view.control.pending_input = vec![pending(2)];
     assert!(rules.next_input(&view).is_none());
+}
+
+#[test]
+fn same_round_compares_the_original_question_across_stream_and_query() {
+    let view = in_phase(DispatchPhase::Accepted);
+    let admit = |epoch, message: &str| {
+        let mut value = serde_json::json!({"state":"input_required","message":{"messageId":"original","parts":[{"text":message}]}});
+        if epoch > 1 { value["artifacts"] = serde_json::json!([]); }
+        key(DistConnectorRules.report(&view, &mut cursor(epoch),
+            AgentEventKind::InputRequired { interaction: InputId(String::new()) }, None, Payload::Inline(value))).0
+    };
+    let original = admit(1, "first");
+    let replay = admit(2, "first");
+    let conflict = admit(2, "changed");
+    assert_eq!(original.input_id, replay.input_id);
+    assert_eq!(original.input_id, conflict.input_id);
+    assert_eq!(original.business_digest, replay.business_digest);
+    assert_ne!(original.business_digest, conflict.business_digest);
 }

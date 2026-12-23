@@ -32,7 +32,7 @@ pub(super) fn record(
             };
             if !allowed || change.class != OutputClass::Output
                 || change.completion != ArtifactCompletion::Completed
-                || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. })
+                || !matches!(change.update, ArtifactUpdate::Upsert { .. } | ArtifactUpdate::UpsertParts { .. } | ArtifactUpdate::Document { append: false, .. })
             {
                 return Err(DecisionFailure::Invalid("artifact_already_completed"));
             }
@@ -41,6 +41,7 @@ pub(super) fn record(
         }
         None => {
             change.update = match change.update {
+                ArtifactUpdate::Document { content, .. } => ArtifactUpdate::Document { content, append: false },
                 ArtifactUpdate::AppendText { delta: Payload::Inline(value) } if !value.is_string() => {
                     return Err(DecisionFailure::Invalid("append_requires_text"));
                 }
@@ -90,6 +91,7 @@ pub(super) fn complete(
     }).ok_or(DecisionFailure::Invalid("artifact_baseline_missing"))?;
     let content = Payload::Inline(unit.content.clone());
     let update = match unit.content_format {
+        DisplayContentFormat::Document => ArtifactUpdate::Document { content, append: false },
         DisplayContentFormat::Json => ArtifactUpdate::Upsert { content },
         DisplayContentFormat::Parts => ArtifactUpdate::UpsertParts { content },
     };

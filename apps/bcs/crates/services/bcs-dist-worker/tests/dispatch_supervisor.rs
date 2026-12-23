@@ -382,6 +382,7 @@ async fn accepted_dispatch_with_unknown_cancel_keeps_remote_supervision() {
     held.record_acceptance(AcceptanceEvidence {
         operation,
         remote: RemoteTaskRef {
+            hitl: false,
             task_id: "remote-task".into(),
             context_id: None,
         },

@@ -48,7 +48,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 /// Extensions this client can take part in; a card may declare more.
-const SUPPORTED_EXTENSIONS: &[&str] = &[bcs_a2a_binding_api::delivery::DEDUP_EXTENSION, crate::tools::EXTENSION, crate::tools::EXTENSION_V2];
+const SUPPORTED_EXTENSIONS: &[&str] = &[bcs_a2a_binding_api::delivery::DEDUP_EXTENSION, crate::tools::EXTENSION, crate::tools::EXTENSION_V2, bcs_dist_model::THINKING_V1, bcs_dist_model::HITL_V1];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -183,6 +183,9 @@ fn resolved(
         _ => A2aBinding::HttpJson,
     };
     let streaming = selected.raw.pointer("/capabilities/streaming").and_then(Value::as_bool) == Some(true);
+    let required_extensions = selected.raw.pointer("/capabilities/extensions").and_then(Value::as_array)
+        .into_iter().flatten().filter(|e| e["required"] == true)
+        .filter_map(|e| e["uri"].as_str().map(str::to_owned)).collect();
     let extensions = selected
         .raw
         .pointer("/capabilities/extensions")
@@ -190,10 +193,12 @@ fn resolved(
         .into_iter()
         .flatten()
         .filter_map(|extension| extension.get("uri").and_then(Value::as_str))
-        .filter(|uri| *uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION || (streaming && crate::tools::is_extension(uri)))
+        .filter(|uri| *uri == bcs_a2a_binding_api::delivery::DEDUP_EXTENSION || *uri == bcs_dist_model::HITL_V1
+            || (streaming && (crate::tools::is_extension(uri) || *uri == bcs_dist_model::THINKING_V1)))
         .map(str::to_owned)
         .collect();
     Ok(ResolvedAgent {
+        required_extensions,
         interface: A2aInterface {
             url: selected.interface.url,
             tenant: selected.interface.tenant,

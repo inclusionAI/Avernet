@@ -55,11 +55,12 @@ pub fn eid(commit: u64, index: u32) -> EventId {
 pub fn snapshot(tid: &str, status: TaskStatus, covered: Option<EventId>, created_at: i64) -> TaskSnapshot {
     TaskSnapshot {
         deadline: None,
-        schema_version: 1,
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),
         content: TaskContent {
+            detail: Default::default(),
             status,
             interactions: vec![],
             snapshot: Payload::Inline(serde_json::json!({ "format_version": 1, "units": [] })),
@@ -261,7 +262,8 @@ impl MemoryResults {
 
 pub fn final_record(tid: &str) -> FinalTaskRecord {
     FinalTaskRecord {
-        schema_version: 1,
+        detail: Default::default(),
+        schema_version: 2,
         scope: scope(),
         sid: Sid(SID.into()),
         tid: Tid(tid.into()),

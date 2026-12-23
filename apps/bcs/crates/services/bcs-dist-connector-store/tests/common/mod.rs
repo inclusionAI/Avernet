@@ -406,6 +406,7 @@ pub fn dispatch_spec(did: &Did) -> DispatchSpec {
 
 pub fn remote() -> RemoteTaskRef {
     RemoteTaskRef {
+        hitl: false,
         task_id: "rt-77c2".into(),
         context_id: Some("ctx-91".into()),
     }
@@ -597,6 +598,7 @@ impl WorkerFixture {
                 phase: DispatchPhase::Created,
                 remote: None,
                 direct_message: None,
+                rejected_input: None,
                 confirmed_input_through: None,
                 cancellation: CancelObservation::NotSent,
                 outcome: None,

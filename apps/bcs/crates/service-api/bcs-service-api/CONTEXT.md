@@ -1,5 +1,15 @@
 # bcs-service-api Context
 
+## Version 20.0.0 — Direct A2A delivery
+
+The [runner](../../services/bcs-direct-a2a-runner/CONTEXT.md) can report a
+complete status or emit an observation separately from artifacts. Update
+all output matches, reply producers, dispatch holders and task readers.
+`Initial` follows the admission cut. `StreamTail` follows the live snapshot.
+The consumer checks the actual committed reply identity before continuing.
+See the [feed](../../services/bcs-dist-store/src/task_feed/README.md) for
+storage and rollout requirements.
+
 ## Version 19.0.0 — append-only Session output
 
 The [TaskFeed contract](src/port/repo/distributed/README.md#snapshot-follow-and-retention)

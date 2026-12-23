@@ -70,3 +70,14 @@ Callback timing includes the binding while the chunk counter covers remote
 content only.
 See [recovery and validation tests](tests/context.rs) and the
 [held dispatch tests](../bcs-dist-connector-store/tests/conformance_dispatch_board.rs).
+
+## Reply recovery
+
+The existing Inbox key identifies a wait. Its business digest includes the
+original message, so a repeated key with different options is a conflict.
+`confirmed_input_through` tracks accepted inputs. A separate durable refusal
+records the retired sequence and waiting message digest. Both survive claim
+changes. Re-query the bound task before re-opening a refused HITL wait.
+Never replay a resolution whose outcome is uncertain without explicit remote
+idempotency. Repeated reads of the same batch cannot acknowledge a send.
+See [control](src/control.rs) and [runner](../bcs-direct-a2a-runner/CONTEXT.md#waiting-and-continuation).

@@ -160,7 +160,7 @@ impl StoreTaskFeed {
             self.verify_marker(&row.value).await?;
             row.value.terminal_for(&snapshot.sid, &snapshot.tid)?.clone()
         };
-        if !matches!(&event.body, OutputBody::Terminal { status: recorded, result_ref }
+        if !matches!(&event.body, OutputBody::Terminal { status: recorded, result_ref, .. }
             if *recorded == status && Some(result_ref) == snapshot.content.result_ref.as_ref())
             || cut < event.id || cut.commit > snapshot.source_commit
         {
@@ -245,13 +245,14 @@ impl StoreTaskFeed {
             return Err(invalid("terminal_event_coverage"));
         }
         let OutputBody::Terminal {
+            detail,
             status: event_status,
             result_ref,
         } = &event.body
         else {
             return Err(invalid("terminal_event_kind"));
         };
-        if *event_status != status
+        if *event_status != status || detail != &task.content.detail
             || task.content.result_ref.as_ref() != Some(result_ref)
             || !task.content.interactions.is_empty()
         {
@@ -261,7 +262,7 @@ impl StoreTaskFeed {
         let display = self
             .display(&task.content.snapshot, &task.output_limits)
             .await?;
-        if self.display(&record.snapshot, &task.output_limits).await? != display {
+        if record.detail != *detail || self.display(&record.snapshot, &task.output_limits).await? != display {
             return Err(invalid("terminal_archive_display"));
         }
         let mut evidence = serde_json::json!({"append":append,"publication":publication,"task":task});
