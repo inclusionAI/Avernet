@@ -301,6 +301,7 @@ async fn a_start_is_sent_once_with_a_stable_message_id_and_mapped_to_events() {
     assert_eq!(accepted, remote());
     let sent = agent.call(0);
     assert_eq!(sent["method"], "SendStreamingMessage");
+    assert!(sent["params"]["configuration"].get("acceptedOutputModes").is_none());
     assert_eq!(sent["params"]["message"]["messageId"], "s0042.d1:start");
     assert_eq!(sent["params"]["message"]["role"], "ROLE_USER");
     assert_eq!(sent["params"]["message"]["contextId"], "s0042.7f3a9c:0");
@@ -434,6 +435,7 @@ async fn a_non_streaming_interface_is_sent_to_with_the_unary_operation() {
     assert!(sent["params"]["message"].get("contextId").is_none());
     assert_eq!(sent["params"]["message"]["messageId"], "s0042.d1:start");
     assert_eq!(sent["params"]["configuration"]["returnImmediately"], true);
+    assert!(sent["params"]["configuration"].get("acceptedOutputModes").is_none());
     assert_eq!(agent.calls.lock().unwrap()[0].1.as_deref(), Some("Bearer test-original"));
     // The answer's task is the only event; the caller follows the task.
     assert_eq!(kinds(&collect(events.unwrap()).await), vec!["snapshot"]);

@@ -31,6 +31,7 @@ impl Client for LocalClient {
         poll_delivery::send(&self.agent, &headers, r)
     }
     async fn send_streaming_message(&self,r:&a2a::SendMessageRequest)->Result<Events,a2a::A2AError>{
+        assert!(serde_json::to_value(r).unwrap()["configuration"].get("acceptedOutputModes").is_none());
         self.agent.handle_stream(self.bearer.as_deref(), &self.extensions, r)
     }
     async fn get_task(&self,r:&a2a::GetTaskRequest)->Result<a2a::Task,a2a::A2AError>{

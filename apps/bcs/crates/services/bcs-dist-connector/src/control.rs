@@ -322,8 +322,8 @@ impl Call {
 }
 
 impl Call {
-    /// Never resubmit an uncertain resolution. A new, disjoint batch proves the
-    /// previous wait ended. The identical batch is not an acknowledgement.
+    /// A new disjoint batch or a distinct plain question proves that the
+    /// previous wait ended. A downgraded copy of that wait proves nothing.
     pub(super) async fn reconcile_input(&mut self, status: TaskStatus, snapshot: &Payload) -> Flow<bool> {
         let Some(input) = self.ports.rules.next_input(self.held.view()).cloned() else { return Ok(true) };
         if !self.held.view().execution.remote.as_ref().is_some_and(|r| r.hitl) { return Ok(true); }
@@ -331,12 +331,25 @@ impl Call {
         let Some(previous) = hitl_batch(&reply, "resolve") else { return Ok(true) };
         if status == TaskStatus::InputRequired {
             let Payload::Inline(v) = snapshot else { return Ok(false) };
-            let Some(next) = hitl_batch(&v["message"], "requested") else { return Ok(false) };
-            if next.keys().any(|id| previous.contains_key(id)) {
-                if crate::identity::wait_digest(snapshot).as_ref().map(|d| d.0.as_str()) != reply["waitingDigest"].as_str() {
-                    self.conflicted = true;
+            let message = &v["message"];
+            if let Some(next) = hitl_batch(message, "requested") {
+                if next.keys().any(|id| previous.contains_key(id)) {
+                    if crate::identity::wait_digest(snapshot).as_ref().map(|d| d.0.as_str()) != reply["waitingDigest"].as_str() {
+                        self.conflicted = true;
+                    }
+                    return Ok(false);
                 }
-                return Ok(false);
+            } else {
+                // A peer may project the same HITL question to plain text if
+                // the recovery RPC did not negotiate HITL. Its ID is stable.
+                let distinct = matches!((message["messageId"].as_str(), reply["waitingMessageId"].as_str()),
+                    (Some(next), Some(old)) if !next.trim().is_empty() && next != old);
+                if !distinct || message["role"] != "ROLE_AGENT"
+                    || message["extensions"].as_array().is_some_and(|uris| uris.iter().any(|u| u == HITL_V1))
+                    || !message["parts"].as_array().is_some_and(|parts| !parts.is_empty() && parts.iter().all(|p| p["text"].is_string()))
+                {
+                    return Ok(false);
+                }
             }
         }
         if !self.input_blocked {

@@ -584,3 +584,40 @@ async fn explicit_refusal_reopens_the_same_wait_without_accepting_or_replaying_t
     until("next attempt", || async { rig.doc().await["execution"]["confirmed_input_through"] == 2 }).await;
     assert_eq!(rig.agent.count("input"), 2);
 }
+
+#[tokio::test]
+async fn uncertain_hitl_delivery_advances_to_a_distinct_plain_question_without_resending() {
+    let rig = Rig::new().await;
+    rig.agent.change_capabilities(|caps| caps.subscribe = false);
+    rig.agent.on_start(Reply::WithTask(RemoteTaskRef { hitl: true, ..remote() }));
+    let message = json!({"messageId":"structured", "role":"ROLE_AGENT", "extensions":[HITL_V1],
+        "parts":[{"data":{"phase":"requested","interactionId":"q","kind":"ask_user"}}]});
+    let waiting = |msg| found(TaskStatus::InputRequired, json!({"state":"input_required","message":msg}));
+    rig.agent.on_task(waiting(message.clone()));
+    rig.worker.create().await;
+    rig.worker.notify().await;
+    let (mut input, running) = (pending(1), rig.start());
+    until("structured question", || async { rig.kinds().await.len() == 1 }).await;
+    input.payload = Payload::Inline(json!({"extensions":[HITL_V1], "waitingDigest":bcs_dist_encoding::digest_json(&message),
+        "waitingMessageId":"structured", "parts":[{"data":{"phase":"resolve","interactionId":"q","kind":"ask_user","action":"cancel"}}]}));
+    rig.agent.on_input(Reply::Unknown);
+    rig.worker.push(input).await;
+    until("uncertain delivery", || async { running.pending_effects().await == 1 }).await;
+    let plain = |id| json!({"messageId":id,"role":"ROLE_AGENT","parts":[{"text":"synthetic"}]});
+    rig.agent.on_task(waiting(plain("structured")));
+    settle().await;
+    assert_eq!(rig.kinds().await.len(), 1);
+    assert!(rig.doc().await["execution"]["confirmed_input_through"].is_null());
+    rig.agent.on_task(waiting(plain("new")));
+    until("plain question", || async { rig.kinds().await.len() == 2 }).await;
+    let reports = rig.inbox_events().await;
+    assert_ne!(reports[0].0.input_id, reports[1].0.input_id);
+    let Payload::Inline(restored) = &reports[1].1.payload else { panic!() };
+    assert_eq!(restored["message"], plain("new"));
+    assert_eq!(rig.doc().await["execution"]["confirmed_input_through"], 1);
+    assert_eq!(rig.agent.count("input"), 1);
+    rig.agent.on_input(Reply::WithTask(RemoteTaskRef { hitl: true, ..remote() }));
+    rig.worker.push(pending(2)).await;
+    until("follow-up", || async { rig.doc().await["execution"]["confirmed_input_through"] == 2 }).await;
+    assert_eq!(rig.agent.count("input"), 2);
+}

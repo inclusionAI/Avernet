@@ -71,6 +71,9 @@ independent of order. The protocol server validates the actual answers and
 expiry. Worker rechecks the key and deadline while committing one reply,
 Working transition and continuation in a single checkpoint. A confirmed
 refusal can re-open the identical batch. A new batch cannot reuse an ID.
+After an uncertain structured send, recovery can advance to a plain question
+with a different Agent message ID. A plain rendering of the original message
+does not confirm delivery.
 Authorization and approval decisions remain with the existing owners.
 
 See the [runner contract tests](tests/conformance_direct_a2a.rs) and

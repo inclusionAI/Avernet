@@ -583,7 +583,7 @@ async fn hitl_batch_is_immutable_and_consumed_as_one_reply() {
     let accepted = task.reduce(reply(parts.clone())).await;
     assert!(matches!(accepted.actions.as_slice(), [ActionIntent::ContinueDispatch { input, .. },
         ActionIntent::ReportStatus { status: TaskStatus::Working, detail, .. }]
-        if detail.reply == Some(InputId("reply".into())) && matches!(&input.payload, Payload::Inline(p) if p["parts"] == parts)));
+        if detail.reply == Some(InputId("reply".into())) && matches!(&input.payload, Payload::Inline(p) if p["parts"] == parts && p["waitingMessageId"] == "original")));
     assert!(task.reduce(reply(parts)).await.actions.is_empty());
     assert!(DirectA2aRunner.reduce_task(&task.spec, &task.config, &tid(), &Default::default(), &task.state,
         &[wait("second", question.clone())], TimestampMillis(101)).await.is_err());

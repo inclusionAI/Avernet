@@ -30,7 +30,9 @@ an HTTP peer and optional gRPC routes. Custom interfaces use the installed
 binding registry. [DirectA2aStores](../../bootstrap/bcs/src/dist_direct_a2a.rs)
 requires the host to supply the client port.
 
-The Connector omits incoming message metadata by default.
+Distributed sends omit `acceptedOutputModes` so agents can return files,
+structured values and mixed parts. The chat delivery driver retains its
+existing text mode. The Connector omits incoming message metadata by default.
 Hosts can opt in with `with_message_tag_forwarding()` to forward only `message.metadata.tags`
 on starts and replies. A nonempty array of nonblank strings keeps its order and duplicates.
 Missing or invalid tags leave the message metadata absent. The [wire tests](tests/dist_agent.rs)
