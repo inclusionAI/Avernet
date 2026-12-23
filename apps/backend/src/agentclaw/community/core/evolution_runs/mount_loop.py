@@ -15,13 +15,6 @@ from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from avernet_evolution.core.evolution_strategy.models import RepoPatch
-from avernet_evolution.core.evolution_verify.rsi_gate import (
-    BenchmarkMode,
-    PromotionAction,
-    PromotionCeiling,
-)
-
 from agentclaw.community.core.evolution_runs.experience_exporter import (
     BotExperienceSnapshotSpec,
 )
@@ -38,6 +31,12 @@ from agentclaw.community.core.evolution_runs.protocols import (
     RunConflict,
     RunJournal,
     key,
+)
+from avernet_evolution.core.evolution_strategy.models import RepoPatch
+from avernet_evolution.core.evolution_verify.rsi_gate import (
+    BenchmarkMode,
+    PromotionAction,
+    PromotionCeiling,
 )
 
 _MAX_REPORT_BYTES = 64 * 1024
@@ -141,8 +140,14 @@ def _spec_from_payload(
         plugin_sha256=spec_data.get("plugin_sha256"),
         repo_allowlist=tuple(spec_data.get("repo_allowlist") or ()),
         repo_pins=tuple(spec_data.get("repo_pins") or ()),
+        pinned_snapshot=bool(spec_data.get("api") and spec_data.get("repo_pins")),
+        baseline=(spec_data.get("api") or {}).get("baseline"),
         params=dict(spec_data.get("params") or {}),
-        requested_mode=BenchmarkMode(
+        # Independent scores bypass the comparison planner. Only the API
+        # driver dispatches them, after candidate verification.
+        requested_mode=None
+        if (spec_data.get("api") or {}).get("scoring")
+        else BenchmarkMode(
             str(spec_data.get("requested_mode") or BenchmarkMode.AFTER_ONLY.value)
         ),
         conditions_sha256=str(spec_data.get("conditions_sha256") or ""),
@@ -373,6 +378,14 @@ class MountRunLoopService:
         for row in rows:
             payload = row.get("payload") or {}
             if row.get("state") == "running" and payload.get("io_mode") == "mount_v1":
+                if payload.get("phase") in ("snapshot_pending", "snapshot_ready"):
+                    return self._start_claimed(
+                        row,
+                        driver=driver,
+                        outbound_rule_builder=outbound_rule_builder,
+                        prior_evaluation=None,
+                        now=ts,
+                    )
                 return self._advance_running(row, driver=driver, store=store, now=ts)
 
         # 2. Otherwise claim the oldest queued run (if it is mount_v1).
@@ -454,7 +467,15 @@ class MountRunLoopService:
             state = driver.start_strategy(
                 spec, now=now, prior_evaluation=prior_evaluation
             )
+            if state.phase == "snapshot_pending" and payload["phase"] == state.phase:
+                return row
+            if state.phase == "snapshot_ready":
+                spec_data["repo_pins"] = [
+                    name + "=" + item["sha"]
+                    for name, item in sorted(state.frozen_repos.items())
+                ]
             next_payload = payload | {
+                "spec": spec_data,
                 "phase": state.phase,
                 "mount_state": state.to_dict(),
             }
@@ -521,6 +542,9 @@ class MountRunLoopService:
                     "evaluation_kind": eval_settlement.kind,
                     "mount_state": next_state.to_dict(),
                 }
+                if eval_settlement.scores is not None:
+                    updated.update(scores=eval_settlement.scores, phase="completed")
+                    return self._journal.move(row, "completed", updated)
                 if eval_settlement.baseline is not None:
                     updated["baseline"] = asdict(eval_settlement.baseline)
                 if eval_settlement.gate is not None:

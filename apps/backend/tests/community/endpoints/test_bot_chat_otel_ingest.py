@@ -94,8 +94,10 @@ def _assert_persisted(response, world) -> None:
     input=CaseInput(json_body=_HAPPY_BODY),
     expect=ExpectSuccess(
         status=200,
-        json_contains={
+        json_equals={
             "success": True,
+            "message": "ok",
+            "error_code": 200,
             "data": {
                 "trace_count": 1,
                 "observation_count": 2,
@@ -120,3 +122,159 @@ def bot_chat_otel_ingest_happy():
 )
 def bot_chat_otel_ingest_no_spans():
     """Declarative case; the framework owns invocation."""
+
+
+def _assert_conforms_to_production_ingest_schema(response, world) -> None:
+    """Failure-path envelopes must stay inside the production response schema."""
+    from agentclaw.community.adapters.http.bot_chat.otel_router import OtlpIngestResult
+
+    OtlpIngestResult(**response.json()["data"])
+
+
+def _assert_only_chat_persisted(response, world) -> None:
+    """Partial failure persists exactly the writes that did not fail."""
+    from agentclaw.community.core.bot_chat.models import AcOtelLogObservation
+    from agentclaw.community.plugin_api.database import DatabasePlugin
+
+    db = world.get(DatabasePlugin)
+    with db.orm_session() as session:
+        ids = sorted(
+            row.observation_id
+            for row in session.query(AcOtelLogObservation).filter(
+                AcOtelLogObservation.trace_id == "trace-endpoint-otel"
+            )
+        )
+    assert ids == ["chat-endpoint"]
+
+
+def seed_llm_persist_failure(world) -> None:
+    """Make the repository reject exactly the llm-endpoint span, DB-path real.
+
+    The rejection error is the sqlalchemy-wrapped DBAPI 1064 family observed in
+    production (`sqlalchemy.exc.ProgrammingError`), delivered through the DI
+    seam so the handler stays production code.
+    """
+    from sqlalchemy.exc import ProgrammingError
+
+    from agentclaw.community.core.repository.protocols.chat import (
+        BotChatDbRepositoryProtocol,
+    )
+    from tests.community.framework import bind_overrides
+
+    wired = world.get(BotChatDbRepositoryProtocol)
+    original = wired.upsert_ocb_observation
+
+    def selective(self, observation):
+        if observation.get("observation_id") == "llm-endpoint":
+            raise ProgrammingError(
+                "INSERT INTO ac_otel_log_observation ...", {}, RuntimeError("1064")
+            )
+        return original(observation)
+
+    bind_overrides(
+        world, BotChatDbRepositoryProtocol, {"upsert_ocb_observation": selective}
+    )
+
+
+@endpoint_test(
+    method="POST",
+    path=_PATH,
+    scenario="partial_write_rejected",
+    input=CaseInput(json_body=_HAPPY_BODY),
+    seed=seed_llm_persist_failure,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "success": False,
+            "error_code": 5999,
+            "data": {
+                "trace_count": 1,
+                "observation_count": 1,
+            },
+        },
+    ),
+    extra_assertions=(_assert_only_chat_persisted, _assert_conforms_to_production_ingest_schema),
+)
+def bot_chat_otel_ingest_partial_write_rejected():
+    """One span's persistence failure is isolated; the rest of the batch persists."""
+
+
+def seed_all_persist_failure(world) -> None:
+    from sqlalchemy.exc import ProgrammingError
+
+    from agentclaw.community.core.repository.protocols.chat import (
+        BotChatDbRepositoryProtocol,
+    )
+    from tests.community.framework import bind_overrides
+
+    def always_fails(self, *args, **kwargs):
+        raise ProgrammingError(
+            "INSERT INTO ac_otel_log_observation ...", {}, RuntimeError("1064")
+        )
+
+    bind_overrides(
+        world,
+        BotChatDbRepositoryProtocol,
+        {"upsert_ocb_observation": always_fails, "upsert_ocb_trace": always_fails},
+    )
+
+
+@endpoint_test(
+    method="POST",
+    path=_PATH,
+    scenario="write_failed",
+    input=CaseInput(json_body=_HAPPY_BODY),
+    seed=seed_all_persist_failure,
+    expect=ExpectError(
+        status=500,
+        json_contains={
+            "success": False,
+            "error_code": 5999,
+            "data": {
+                "trace_count": 0,
+                "observation_count": 0,
+            },
+        },
+    ),
+    extra_assertions=(_assert_conforms_to_production_ingest_schema,),
+)
+def bot_chat_otel_ingest_write_failed():
+    """Nothing persisted: the explicit 500 failure envelope, no unhandled bubble."""
+
+
+def seed_trace_persist_failure(world) -> None:
+    from sqlalchemy.exc import ProgrammingError
+
+    from agentclaw.community.core.repository.protocols.chat import (
+        BotChatDbRepositoryProtocol,
+    )
+    from tests.community.framework import bind_overrides
+
+    def always_fails(self, trace, source):
+        raise ProgrammingError(
+            "INSERT INTO ac_otel_log_trace ...", {}, RuntimeError("1064")
+        )
+
+    bind_overrides(world, BotChatDbRepositoryProtocol, {"upsert_ocb_trace": always_fails})
+
+
+@endpoint_test(
+    method="POST",
+    path=_PATH,
+    scenario="root_write_rejected",
+    input=CaseInput(json_body=_HAPPY_BODY),
+    seed=seed_trace_persist_failure,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "success": False,
+            "data": {
+                "trace_count": 0,
+                "observation_count": 2,
+            },
+        },
+    ),
+    extra_assertions=(_assert_conforms_to_production_ingest_schema,),
+)
+def bot_chat_otel_ingest_root_write_rejected():
+    """A failed root-trace write is isolated while both observations persist."""

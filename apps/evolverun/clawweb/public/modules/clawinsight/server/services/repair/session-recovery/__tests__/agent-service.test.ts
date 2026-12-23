@@ -1,3 +1,4 @@
+import { TeclawModel } from "../../common/agent-tools/teclaw-model.js";
 import Database from "better-sqlite3";
 import { enableRecoveryFixture } from "./bot-config-fixture.js";
 import { BotDiagnosisRecoveryConfigRepository } from "../../../../repositories/bot-diagnosis-recovery-config-repository.js";
@@ -402,6 +403,53 @@ it("records unknown guidance delivery with its transport code without exposing m
   expect(logs).toHaveBeenCalledWith("session-recovery", "session_recovery_message", "send_failed", expect.objectContaining({
     taskId: task.taskId, deliveryKey: task.request.delivery_key, dispatched: true, status: "unknown", transportCode: "ECONNRESET" }));
   expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE_");
+});
+
+it("backs up and changes only the approved TE output limit on one pinned device", async () => {
+  target = { ...target, activeEngine: "teclaw", provider: "teclaw" };
+  const deviceUuid = "DEVICE-" + "a".repeat(32);
+  (agent as any).deps.teclawModel = new TeclawModel(runtime,
+    { resolve: async () => target, resolveTeclawDevice: async current => ({ ...current, deviceUuid }) },
+    tasks.backupTeclawConfig.bind(tasks));
+  const ack = await service.create({ ...request, target: { ...request.target, engine: "TE" }, execution_level: "approval" }, actor);
+  const load = async () => (await tasks.find(ack.task_id))!;
+  await vi.waitFor(async () => expect((await load()).execution?.jobId).toBe("job-1"));
+  const original = await load();
+  const allowed = async () => (await agent.bootstrap(await load()) as { planProtocol: { allowedOperations: readonly string[] } }).planProtocol.allowedOperations;
+  await tasks.update(ack.task_id, original.version, current => ({ ...current, version: current.version + 1,
+    phase: "plan" }));
+  expect(await allowed()).toContain("model.output_limit");
+  const config = { selected_model: "sample", model_config: { max_input_bytes: 30000 }, plugins: ["unchanged"] };
+  const updated = { ...config, model_config: { ...config.model_config, max_output_tokens: 16384 } };
+  const send = vi.mocked(runtime.request);
+  send.mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) });
+  const read = await agent.inspect(await load(), { clientRequestId: "limits", purpose: "检查上限", operation: "teclaw_model" });
+  expect(read.result).toMatchObject({ outputLimit: 8192, defaulted: true });
+  const scope = { operation: "model.output_limit", target: (read.result as {configRevision: string}).configRevision, from: 8192, to: 16384 };
+  const plan = { summary: "提高输出上限", basis: "输出耗尽", verification: "新轨迹", scope: "当前 Bot",
+    actions: [{ actionId: "raise", operationScope: scope, summary: "8192 → 16384", risk: "增加耗时", rollback: "删除新增字段", verification: "回读配置" }],
+    owner_cooperation: [] };
+  await agent.report(await load(), { kind: "plan", phase: "plan", plan });
+  const planned = await load();
+  expect(planned.status).toBe("waiting_owner");
+  const apply = { clientRequestId: "increase", purpose: "调整上限", actionId: "raise" };
+  await expect(agent.apply(planned, apply)).rejects.toMatchObject({ status: 403 });
+  await service.decide(planned.taskId, planned.plan!.digest, true, actor);
+  await expect(agent.apply(await load(), { ...apply, command: "true" })).rejects.toMatchObject({ status: 403 });
+  send.mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) }).mockResolvedValueOnce({ status: 200, body: JSON.stringify(config, null, 2) })
+    .mockResolvedValueOnce({ status: 200, body: { success: true } })
+    .mockResolvedValueOnce({ status: 200, body: JSON.stringify(updated) });
+  const applied = await agent.apply(await load(), apply);
+  expect(applied).toMatchObject({ status: "succeeded", result: { outputLimit: 16384, previousDefault: true } });
+  expect((await agent.apply(await load(), apply)).toolCallId).toBe(applied.toolCallId);
+  expect(send).toHaveBeenCalledTimes(5);
+  expect(send.mock.calls[3][0]).toMatchObject({ target: { botId: "default", deviceUuid }, path: "/api/v1/file/upload",
+    upload: { targetPath: "/config/teclaw.json", content: JSON.stringify(updated) } });
+  const { backupSha256 } = applied.result as { backupSha256: string };
+  const backup = await artifacts.getObject(`evolution/session-recovery/${ack.task_id}/${backupSha256.replaceAll("-", "")}.json`);
+  expect(JSON.parse(backup.content.toString())).toBe(JSON.stringify(config, null, 2));
+  expect(JSON.stringify(read.result)).not.toContain("plugins");
+  expect(JSON.stringify(await agent.toolGet(await load(), applied.toolCallId))).not.toContain("plugins");
 });
 
 async function liveWorker() {

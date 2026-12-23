@@ -18,6 +18,7 @@ type Launch = { scope: Scope; launchHash: string; requestHash: string };
 type Evidence = Scope & Omit<BoundWorkflowRelease, 'specJson'> & {
   permissionId: string; generation: string; bindingRevision: string; specHash: string;
   serving?: { deviceId: string; botPublicationId: string; baasOnlinePublishId: string };
+  boundSide?: { side: 'primary' | 'previous'; primary: string | null; previous: string | null };
   follow?: { bindingEnabled: number | null; activeId: string; activeAction: string;
     activeDeployNumber: number; fromDeployNumber: number | null };
 };
@@ -31,14 +32,18 @@ const denied = () => new WorkflowLaunchError(403, 'LAUNCH_NOT_AUTHORIZED');
 const conflict = () => new WorkflowLaunchError(409, 'LAUNCH_BIND_CONFLICT');
 const unavailable = () => new WorkflowLaunchError(503, 'LAUNCH_UNAVAILABLE');
 
-function launchFor(host: WorkflowLaunchHost, { workflowId, launchKey, requestHash }: LaunchInput): Launch {
-  if (!host || typeof host.authorizeReceipt !== 'function') throw denied();
+export function workflowLaunchIdentityHash(host: WorkflowLaunchHost, { workflowId, launchKey }: LaunchInput): string {
+  if (!host) throw denied();
   const { tenantId, env, botId, ownerId } = host;
   if (![tenantId, env, botId, ownerId].every(identifier)) throw denied();
-  const scope = { tenantId, env, botId, ownerId, workflowId };
   // A retry survives replacement of the serving process or physical permission.
-  const launchHash = sha256(JSON.stringify(['workflow-launch-v1', tenantId, env, botId, ownerId, workflowId, launchKey]));
-  return { scope, launchHash, requestHash };
+  return sha256(JSON.stringify(['workflow-launch-v1', tenantId, env, botId, ownerId, workflowId, launchKey]));
+}
+
+function launchFor(host: WorkflowLaunchHost, input: LaunchInput): Launch {
+  const launchHash = workflowLaunchIdentityHash(host, input);
+  const { tenantId, env, botId, ownerId } = host;
+  return { scope: { tenantId, env, botId, ownerId, workflowId: input.workflowId }, launchHash, requestHash: input.requestHash };
 }
 
 function fingerprint(launch: Launch, e: Evidence): string {
@@ -48,7 +53,8 @@ function fingerprint(launch: Launch, e: Evidence): string {
     e.permissionId, e.generation, e.bindingRevision, e.releaseId, e.packId, e.deployNumber, e.version,
     e.tagName, e.specHash, e.commit, ...(e.serving ? [e.serving.deviceId, e.serving.botPublicationId, e.serving.baasOnlinePublishId] : []),
     ...(e.follow ? ['follow', e.follow.bindingEnabled, e.follow.activeId, e.follow.activeAction,
-      e.follow.activeDeployNumber, e.follow.fromDeployNumber] : [])]));
+      e.follow.activeDeployNumber, e.follow.fromDeployNumber] : []),
+    ...(e.boundSide ? ['bound-run', e.boundSide.side, e.boundSide.primary, e.boundSide.previous] : [])]));
 }
 
 function followSource(grant: Grant): LaunchFollow['source'] | undefined {
@@ -67,10 +73,11 @@ function validStoredBinding(d: Descriptor): boolean {
   return (d.follow.bindingEnabled === 0 || d.follow.bindingEnabled === 1) && isRolloutDecimalId(d.bindingRevision);
 }
 
-async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Launch, write: boolean) {
+async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Launch, write: boolean, boundRun = false) {
   const { scope } = launch;
   const { workflowId } = scope;
-  const authority = await host.authorizeNew(tx, workflowId);
+  if (boundRun && typeof host.authorizeBoundRun !== 'function') throw unavailable();
+  const authority = boundRun ? await host.authorizeBoundRun!(tx, workflowId) : await host.authorizeNew(tx, workflowId);
   if (!authority || !isRolloutDecimalId(authority.permissionId) || !identifier(authority.generation)) throw denied();
   const { permissionId, generation } = authority;
   const grant = await readLaunchGrant(tx, permissionId, write);
@@ -82,14 +89,29 @@ async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Lau
   if (grant.binding_enabled === 0) {
     throw new WorkflowLaunchError(409, write ? 'LAUNCH_CANDIDATE_CHANGED' : 'STABLE_BINDING_REQUIRED');
   }
-  const side = await selectLaunchSide(tx, { permissionId, botId: scope.botId, ownerId: scope.ownerId, workflowId, env: scope.env },
-    scope.tenantId, grant, generation, authority.process, write, host.admitFollow === true);
+  let boundSide: Evidence['boundSide'];
+  let side: string | null;
+  if (boundRun) {
+    if (!('side' in authority) || (authority.side !== 'primary' && authority.side !== 'previous')) throw denied();
+    const process = authority.process;
+    if (process !== undefined && (!process || process.generation !== generation || process.stage !== 'online' || process.eligibility !== 'admitted'
+      || ![process.deviceId, process.botPublicationId, process.baasOnlinePublishId].every(identifier))) throw denied();
+    const primary = grant.primary_release_id, previous = grant.previous_release_id;
+    if (previous !== null && (!isRolloutDecimalId(previous) || !isRolloutDecimalId(primary) || previous === primary)) throw conflict();
+    if (authority.side === 'previous' && previous === null) throw conflict();
+    // The host owns process/side eligibility. This path never opens the legacy rollout table.
+    boundSide = { side: authority.side, primary, previous };
+    side = authority.side === 'primary' ? primary : previous;
+  } else {
+    side = await selectLaunchSide(tx, { permissionId, botId: scope.botId, ownerId: scope.ownerId, workflowId, env: scope.env },
+      scope.tenantId, grant, generation, authority.process, write, host.admitFollow === true);
+  }
   // Only a confirmed *executable* grant can mean follow. Never reinterpret a
   // partially corrupted lock, missing authorization, or failed query as a default.
   const source = side === null ? followSource(grant) : undefined;
   // A revoked or foreign-environment grant may have missed first-publication
   // pinning. Do not let a restored service follower float to a later release.
-  if (source === 'configured' && (authority.process || host.canFollowPublished)
+  if (source === 'configured' && (boundRun || authority.process || host.canFollowPublished)
     && await host.canFollowPublished?.(tx) !== true) {
     throw new WorkflowLaunchError(409, write ? 'LAUNCH_CANDIDATE_CHANGED' : 'STABLE_BINDING_REQUIRED');
   }
@@ -97,7 +119,7 @@ async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Lau
   let published: BoundWorkflowRelease;
   let bindingRevision: string;
   let follow: Evidence['follow'];
-  if (source && host.admitFollow === true) {
+  if (source && (boundRun || host.admitFollow === true)) {
     const selection = await readActiveLaunchRelease(tx, workflowId, write, resolveCommit);
     published = selection.published;
     bindingRevision = grant.binding_revision ?? 'unconfigured';
@@ -114,7 +136,7 @@ async function candidateFor(tx: IDatabase, host: WorkflowLaunchHost, launch: Lau
 
   const { releaseId, packId, deployNumber, version, tagName, specJson, commit } = published;
   const evidence: Evidence = { ...scope, permissionId, generation, bindingRevision, releaseId, packId,
-    deployNumber, version, tagName, specHash: sha256(specJson), commit, follow,
+    deployNumber, version, tagName, specHash: sha256(specJson), commit, follow, boundSide,
     ...(authority.process ? { serving: { deviceId: authority.process.deviceId, botPublicationId: authority.process.botPublicationId,
       baasOnlinePublishId: authority.process.baasOnlinePublishId } } : {}) };
   const candidate: LaunchCandidate = { kind: 'candidate', candidateHash: fingerprint(launch, evidence),
@@ -146,7 +168,7 @@ async function replayWinner(tx: IDatabase, launch: Launch, failure: WorkflowLaun
 
 // ClawMind packs/digest.ts: sort each object without reordering arrays, then
 // let JSON.stringify enumerate integer keys and include the final LF in the hash.
-function workflowSnapshotDigest(snapshot: unknown): string {
+export function workflowSnapshotDigest(snapshot: unknown): string {
   const json = JSON.stringify(snapshot, (_key, value: unknown) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
     const record = value as Record<string, unknown>;
@@ -183,6 +205,7 @@ export class WorkflowLaunchService {
 
   private async authorized<T>(host: WorkflowLaunchHost, input: LaunchInput,
     operation: (tx: IDatabase, launch: Launch) => Promise<T>): Promise<T> {
+    if (!host || typeof host.authorizeReceipt !== 'function') throw denied();
     const launch = launchFor(host, input);
     try {
       return await this.db.transaction(async tx => {
@@ -193,6 +216,22 @@ export class WorkflowLaunchService {
       if (error instanceof WorkflowLaunchError) throw error;
       throw unavailable(); // Do not expose SQL, host diagnostics or snapshot contents.
     }
+  }
+
+  /** A fresh immutable release selection, never a receipt lookup or execution grant. */
+  resolve(host: WorkflowLaunchHost, input: LaunchInput): Promise<LaunchCandidate> {
+    return this.db.transaction(tx => this.resolveInTransaction(tx, host, input)).catch(error => {
+      if (error instanceof WorkflowLaunchError) throw error;
+      throw unavailable();
+    });
+  }
+
+  /** The registration caller owns tx and must retain it through the Run INSERT.
+   * Current reads also fence the selected grant and release on MySQL. */
+  async resolveInTransaction(tx: IDatabase, host: WorkflowLaunchHost, input: LaunchInput): Promise<LaunchCandidate> {
+    const result = await candidateFor(tx, host, launchFor(host, input), true, true);
+    if (!result.candidate) throw unavailable();
+    return result.candidate;
   }
 
   prepare(host: WorkflowLaunchHost, input: LaunchInput): Promise<LaunchCandidate | LaunchReceipt | LaunchFollow> {

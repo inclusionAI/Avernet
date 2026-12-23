@@ -16,6 +16,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 
 from .objects import digest, encode, now, require, segment
 from .protocols import Failure, Rejected
+from .repositories import verified_patches
 from .review import review_evidence
 from .submissions import candidate_id
 
@@ -81,13 +82,11 @@ def deliver(ctx, row, op):
         }
     else:
         require(ctx.cfg.pr_delivery, "pr_worker_unavailable", Failure.UNAVAILABLE)
-        (patch,) = p["repo_patches"]
-        require(
-            patch["repo"] == ctx.cfg.repository
-            and patch["bundle_sha256"]
-            == "sha256:" + digest(patch["unified_diff"].encode()),
-            "candidate_changed",
-            Failure.CONFLICT,
+        patches = verified_patches(p["repo_patches"], p["mount_state"]["frozen_repos"])
+        payload = (
+            {"patch": patches[0]}
+            if len(patches) == 1 and patches[0]["repo"] == ctx.cfg.repository
+            else {"repo_patches": patches}
         )
         # A dedicated worker with project-scoped Git credentials performs the
         # compare-and-create. The sandbox and the Bot never get a push key.
@@ -97,7 +96,7 @@ def deliver(ctx, row, op):
                 {
                     "id": auth_id,
                     "run_id": row["id"],
-                    "patch": patch,
+                    **payload,
                     "review": review,
                     "branch": "codex/rsi-" + auth_id,
                 }

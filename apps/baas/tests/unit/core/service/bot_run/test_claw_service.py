@@ -25,6 +25,7 @@ from secbaas.community.api.bot_runtime import (
 from secbaas.community.core.service.bot_run import (
     BotEngineAdapterRegistry,
     BotServiceConfig,
+    ChatResult,
     ClawBotService,
 )
 from secbaas.community.core.service.bot_run._async_chat_client import (
@@ -321,7 +322,7 @@ class TestSendMessage:
     @pytest.mark.asyncio
     async def test_send_message_success(self, service, arca_binding, mock_pool):
         mock_client = AsyncMock()
-        mock_client.send_message.return_value = ("response text", [])
+        mock_client.send_message.return_value = ChatResult(content="response text")
         mock_pool.get.return_value = mock_client
 
         with patch.object(
@@ -354,7 +355,7 @@ class TestSendMessage:
         self, service, arca_binding, mock_pool
     ):
         mock_client = AsyncMock()
-        mock_client.send_message.return_value = ("resp with auth", [])
+        mock_client.send_message.return_value = ChatResult(content="resp with auth")
         mock_pool.get.return_value = mock_client
 
         from secbaas.community.api.bot_runtime import BotChatContext
@@ -393,7 +394,7 @@ class TestSendMessage:
         self, service, arca_binding, mock_pool
     ):
         mock_client = AsyncMock()
-        mock_client.send_message.return_value = ("fast resp", [])
+        mock_client.send_message.return_value = ChatResult(content="fast resp")
         mock_pool.get.return_value = mock_client
 
         with patch.object(
@@ -726,7 +727,7 @@ class TestSessionPendingMaterialization:
     ):
         mat = AsyncMock()
         client = AsyncMock()
-        client.send_message = AsyncMock(return_value=("hi", []))
+        client.send_message = AsyncMock(return_value=ChatResult(content="hi"))
         service._client_pool.get = AsyncMock(return_value=client)
         with patch.object(service, "_materialize_session", mat):
             resp = await service.send_message(
@@ -886,7 +887,7 @@ class TestTokenMinterForSandbox:
 
         stub_pool = mock_pool
         fake_client = MagicMock()
-        fake_client.send_message = _AM(return_value=("ok", []))
+        fake_client.send_message = _AM(return_value=ChatResult(content="ok"))
         stub_pool.get = _AM(return_value=fake_client)
         svc = ClawBotService(
             config=_make_config(),

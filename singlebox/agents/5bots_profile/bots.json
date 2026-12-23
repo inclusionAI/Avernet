@@ -6,6 +6,7 @@
   "scopes": "production",
   "bots": [
     {
+      "lifecycle": "resident",
       "source": "ceo",
       "profile": "ceo",
       "name": "CEO",
@@ -14,6 +15,7 @@
       "skills": "goal-framing,first-principles-analysis,task-decomposition,priority-ranking,agent-routing,resource-allocation,risk-framing,tradeoff-analysis,decision-escalation,execution-followup"
     },
     {
+      "lifecycle": "resident",
       "source": "product-manager",
       "profile": "product-manager",
       "name": "产品经理",
@@ -22,6 +24,7 @@
       "skills": "product-judgment,user-scenario-framing,requirement-clarification,scope-pruning,mvp-definition,ux-review,copy-review,acceptance-criteria-design,non-goal-definition,product-risk-review"
     },
     {
+      "lifecycle": "resident",
       "source": "engineering",
       "profile": "engineering",
       "name": "研发",
@@ -30,6 +33,7 @@
       "skills": "implementation-planning,architecture-review,code-review,technical-risk-analysis,complexity-control,dependency-analysis,contract-impact-review,testability-review,debugging-plan,maintainability-assessment"
     },
     {
+      "lifecycle": "resident",
       "source": "verification",
       "profile": "verification",
       "name": "验证",
@@ -38,6 +42,7 @@
       "skills": "test-design,edge-case-analysis,counterexample-search,evidence-review,quality-gate,regression-risk-review,acceptance-validation,log-evidence-analysis,coverage-gap-analysis,release-readiness-check"
     },
     {
+      "lifecycle": "resident",
       "source": "customer-service",
       "profile": "customer-service",
       "name": "客服",

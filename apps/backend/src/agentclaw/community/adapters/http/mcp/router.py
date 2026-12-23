@@ -30,6 +30,8 @@ from agentclaw.community.api.mcp_market_service import MCPMarketServiceProtocol
 from agentclaw.community.api.mcp_sync_service import MCPSyncServiceProtocol
 from agentclaw.community.api.mcp_scoped_config_service import MCPScopedConfigServiceProtocol
 from agentclaw.community.core.mcp.config_flow import (
+    list_marketplace_servers,
+    list_marketplace_tenants,
     read_unified_config,
     write_unified_config,
 )
@@ -119,24 +121,29 @@ async def list_mcp_servers(
     else:
         effective_network_types = allowed_network_types
 
-    result = market_service.get_mcp_list(
-        page_num=page_num,
-        page_size=page_size,
-        search_key=search_key,
-        server_codes=server_codes,
-        platform_server_codes=platform_server_codes,
-        run_modes=run_modes,
-        statuses=statuses,
-        transport_protocols=transport_protocols,
-        host_platforms=host_platforms,
-        owners=owners,
-        network_types=effective_network_types,
-        categories=categories,
-        tenants=tenants,
-        tags=tags,
-    )
-    if not result.get("success"):
-        raise HTTPException(status_code=500, detail=result.get("message", "Failed to fetch MCP list"))
+    try:
+        result = list_marketplace_servers(
+            page=page_num,
+            page_size=page_size,
+            keyword=search_key,
+            network_types=tuple(effective_network_types),
+            market_service=market_service,
+            server_codes=server_codes,
+            platform_server_codes=platform_server_codes,
+            run_modes=run_modes,
+            statuses=statuses,
+            transport_protocols=transport_protocols,
+            host_platforms=host_platforms,
+            owners=owners,
+            categories=categories,
+            tenants=tenants,
+            tags=tags,
+        )
+    except McpMarketUnavailableError as exc:
+        # Fixed message: the marketplace's upstream failure text is diagnostics
+        # for the server log, not a response body — same rule as the scoped
+        # config route below and the openapi_v1 fixed-message mapping.
+        raise HTTPException(status_code=502, detail="MCP Center unavailable") from exc
     return MCPListResponse(**strip_ext_info_from_list(result))
 
 
@@ -245,12 +252,15 @@ async def list_tenants(
     market_service: MCPMarketServiceProtocol = Injected(MCPMarketServiceProtocol),
 ) -> TenantListResponse:
     """获取租户列表。"""
-    result = market_service.get_tenant_list(
-        tenant_code=tenant_code,
-        arch_domain_code=arch_domain_code,
-    )
-    if not result.get("success"):
-        raise HTTPException(status_code=500, detail=result.get("message", "Failed to fetch tenant list"))
+    try:
+        result = list_marketplace_tenants(
+            market_service=market_service,
+            tenant_code=tenant_code,
+            arch_domain_code=arch_domain_code,
+        )
+    except McpMarketUnavailableError as exc:
+        # Same fixed-message rule as GET /market/list above.
+        raise HTTPException(status_code=502, detail="MCP Center unavailable") from exc
     return TenantListResponse(success=True, data=result.get("data", []))
 
 

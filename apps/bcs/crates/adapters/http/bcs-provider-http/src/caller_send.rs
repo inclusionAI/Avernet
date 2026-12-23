@@ -85,8 +85,8 @@ impl bcs_service_api::port::CallerExecutionSendPort for HttpProviderTransport {
         // The actor is the ORIGINAL message's trusted ordinary sender
         // (facts committed by the caller admission seam) — never the
         // protected caller subject, which stays confined to the
-        // `caller_context` extension zone; and identity_forwarding stays
-        // off so the sender is never prepended into the message body.
+        // `caller_context` extension zone. Opt-in message attribution is
+        // rendered separately so the envelope sender retains these facts.
         let channel = serde_json::to_value(ChannelInfo {
             source: ChannelSource::Api,
             user_id: None,
@@ -100,12 +100,18 @@ impl bcs_service_api::port::CallerExecutionSendPort for HttpProviderTransport {
         // `DownlinkMessage` contract (role + content blocks, string text
         // alone is a required-field 400) — the same shape the ordinary
         // chat.send frame serializes.
-        let message = serde_json::to_value(bcs_protocol::MessageContent {
+        let mut message = serde_json::to_value(bcs_protocol::MessageContent {
             role: "user".to_string(),
             content: vec![bcs_protocol::ContentBlock::text(command.text.clone())],
             timestamp: wall_now.max(0) as u64,
         })
         .map_err(|_| Error::NotSent)?;
+        if let Some(identity) = command.channel_sender_identity.as_ref()
+            && let Some(sender) =
+                super::wire::format_provider_sender(&identity.user_id, &identity.display_name)
+        {
+            super::wire::prepend_provider_sender(&mut message, &sender);
+        }
         // The wire `timeout_ms` is the Provider-side EXECUTION budget (its run
         // guardian cancels the run at `gmt_create + timeout_ms`): it carries
         // the dispatch's committed window (`not_after_ms` minus wire time),

@@ -52,3 +52,43 @@ pub enum FuseClientError {
     #[error("Invalid response: {0}")]
     InvalidResponse(String),
 }
+
+impl FuseClientError {
+    /// Whether an identical retry of the same request cannot succeed.
+    ///
+    /// Only a status-bearing 4xx verdict (except 408/429, which are retryable
+    /// by design) is deterministic; 5xx statuses, timeouts, connect and decode
+    /// failures stay retryable. Variants without a structured status —
+    /// notably `HttpError`, which carries 5xx text from worker operations —
+    /// are deliberately kept retryable.
+    ///
+    /// Operation-aware callers combine this with [`Self::is_auth_class_rejection`]:
+    /// a rejected delete whose failure would leave uncorrected remote residue
+    /// keeps a bounded retry window for auth-class verdicts.
+    pub fn is_permanent_rejection(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => match error.status() {
+                Some(status) => {
+                    status.is_client_error() && status.as_u16() != 408 && status.as_u16() != 429
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// Whether the verdict is an auth-class rejection (HTTP 401/403).
+    ///
+    /// Content-class 4xx rejections are deterministic, but 401/403 can be
+    /// transient on the server side, for example while Fuse switches its
+    /// authentication configuration.
+    pub fn is_auth_class_rejection(&self) -> bool {
+        match self {
+            Self::HttpRequest(error) => matches!(
+                error.status().map(|status| status.as_u16()),
+                Some(401 | 403)
+            ),
+            _ => false,
+        }
+    }
+}

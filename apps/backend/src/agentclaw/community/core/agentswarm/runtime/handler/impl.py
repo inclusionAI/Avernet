@@ -9,10 +9,13 @@ from agentclaw.community.core.agentswarm.config.settings import AgentSwarmConfig
 from agentclaw.community.core.agentswarm.domain.models import (
     Agent, AgentId, AgentKind, AgentStatus, IdempotencyKey, Run, RunId,
     RunStatus, TenantId, TerminationReason, WaitMode,
+    AGENT_FAILURE_CONTINUE, normalize_agent_failure_policy,
 )
 from agentclaw.community.core.agentswarm.orchestration.orchestrator import Orchestrator
 from agentclaw.community.core.agentswarm.orchestration.guards import GuardService
-from agentclaw.community.core.agentswarm.orchestration.state import RunState
+from agentclaw.community.core.agentswarm.orchestration.state import (
+    RunState, normalize_objective,
+)
 from agentclaw.community.core.agentswarm.orchestration.termination import (
     TerminationEvaluator,
 )
@@ -77,6 +80,9 @@ class SwarmRunHandler:
         self._active_run_id: RunId | None = None
         self._active_tenant: TenantId | None = None
         self._finalized = False
+        # Resolved per slice from the run's own options, falling back to the
+        # deployment policy. Read on the slice path only, never across runs.
+        self._continues_on_agent_failure = False
         self.store = SliceStore(
             config, agent_repo, message_repo, result_repo, round_repo,
             lost_probe=lambda: self._slice_lost.is_set(),
@@ -128,6 +134,31 @@ class SwarmRunHandler:
         if run is None or run.status is RunStatus.RUNNING:
             return False
         self._destroy_run_bot_personas(run_id, tenant)
+        return True
+
+    def reconcile_live_run_cleanup(self, run_id: RunId, tenant: TenantId) -> bool:
+        """Destroy spent personas of a still-RUNNING run.
+
+        The complement of ``ensure_run_cleanup``: there the run is over and
+        every persona goes; here the run is live, so only attempts that
+        already recorded an outcome are destroyed and in-flight or parked
+        ones are left to their slice (``destroy_settled_run_bots`` owns that
+        filter). Safe from any pod, any number of times — the destroy path
+        converges per ledger row. Returns True when it ran the sweep, False
+        for a run that is gone or already terminal (the terminal pass owns
+        that run).
+        """
+        run = self._run_repo.get(run_id, tenant)
+        if run is None or run.status is not RunStatus.RUNNING:
+            return False
+        try:
+            self._runtime.dispose_settled_run_agents_bots(run)
+        except Exception:
+            logger.exception(
+                "[agentswarm][swarm] in-run spent-persona cleanup failed "
+                "for run=%s", run_id,
+            )
+            return False
         return True
 
     def force_stuck(self, run_id: RunId, tenant: TenantId, claim_epoch: int,
@@ -296,20 +327,30 @@ class SwarmRunHandler:
             )
             return "complete"
 
+        self._continues_on_agent_failure = self._resolve_agent_failure_policy(run)
+
         state, done_pairs, interrupted = await self.store.rehydrate(
             run, claim_epoch,
         )
         # D34 crash/lost-claim survival: if a crash parked this
         # slice mid-wait on a ref whose agent is now FAILED, the wait is
         # unsatisfiable — fail fast through the same fenced path instead
-        # of respawning the doomed wait.
+        # of respawning the doomed wait. A run that chose to continue past
+        # failures takes the next turn instead: the orchestrator sees the
+        # dead agent in failed_agents and re-plans from the results it has.
         if state.pending_wait_refs:
             failed_ref = await self.store.first_failed_wait_ref(
                 run_id, tenant, state.pending_wait_refs,
             )
             if failed_ref is not None:
-                return await self._abort_failed_blocking_ref(
-                    run_id, tenant, failed_ref, claim_epoch,
+                if not self._continues_on_agent_failure:
+                    return await self._abort_failed_blocking_ref(
+                        run_id, tenant, failed_ref, claim_epoch,
+                    )
+                logger.warning(
+                    "[agentswarm][swarm] continuing past failed wait ref "
+                    "run=%s name=%s attempts=%s policy=continue",
+                    run_id, failed_ref.get("name"), failed_ref.get("attempts"),
                 )
         await run_blocking(
             self._run_repo.update_status,
@@ -372,8 +413,24 @@ class SwarmRunHandler:
                     return await self._finalize(run_id, tenant, term, outcome, claim_epoch)
 
                 if outcome.get("wait_refs") is not None:
+                    wait_refs = outcome["wait_refs"]
+                    if not wait_refs:
+                        # Empty refs mean "everything still running" — the
+                        # reply a wave-based body earns right after its
+                        # cohort returned. Resolve it against the live
+                        # cohort rather than waiting on nothing (a hot
+                        # re-decide loop) or failing the turn (the old
+                        # parser behaviour that killed whole runs).
+                        wait_refs = await self.store.in_flight_agent_names(
+                            run_id, tenant)
+                        if not wait_refs:
+                            # Nothing is in flight, so there is nothing to
+                            # wait for: yield the turn and let the next
+                            # decision spawn or finish. no_progress bounds a
+                            # run that keeps saying this.
+                            continue
                     failed_ref = await self._await_refs(
-                        run_id, tenant, outcome["wait_refs"],
+                        run_id, tenant, wait_refs,
                         outcome.get("wait_mode") or WaitMode.ALL, deadline, state,
                     )
                     if (isinstance(failed_ref, dict)
@@ -439,6 +496,22 @@ class SwarmRunHandler:
             self._config.orchestration.slice_interval, None, claim_epoch,
         )
         return "reschedule"
+
+    def _resolve_agent_failure_policy(self, run) -> bool:
+        """Whether this run tolerates a subagent's failure and keeps going.
+
+        A run with no options takes the deployment value; a run that named an
+        unrecognised one resolves to ``fail_run``. Read defensively: tests
+        build the handler with a partial config, and older runs carry no
+        options.
+        """
+        executor = getattr(self._config, "executor", None)
+        config_value = getattr(executor, "agent_failure_policy", None)
+        options = getattr(run, "run_options", None)
+        if options is None:
+            return (normalize_agent_failure_policy(config_value)
+                    == AGENT_FAILURE_CONTINUE)
+        return options.continues_on_agent_failure(config_value)
 
     def _deadline(self, run) -> float:
         opts = getattr(run, "run_options", None)
@@ -616,8 +689,14 @@ class SwarmRunHandler:
                               envelopes: list[Any], done_pairs: set[tuple[str, str]]) -> None:
         cohort: list[AgentId] = []
         for envelope in envelopes:
-            if (envelope.name, envelope.objective) in done_pairs:
+            if ((envelope.name, envelope.objective) in done_pairs
+                    and normalize_objective(envelope.objective)
+                    not in state.dead_objectives):
                 # D24: this objective already delivered a persisted result.
+                # The dead_objectives exemption is what lets a run re-dispatch
+                # work whose agent failed: that pair is in done_pairs only
+                # because it was dispatched in this slice, not because it
+                # delivered anything.
                 logger.info(
                     "[agentswarm][swarm] skipping completed spawn name=%s", envelope.name,
                 )
@@ -641,6 +720,11 @@ class SwarmRunHandler:
                 output={},
             ))
             done_pairs.add((envelope.name, envelope.objective))
+            # The retry is now in flight, so the objective is no longer
+            # retired work: drop the dead mark. A duplicate dispatch of it is
+            # a duplicate again, and a second failure re-marks it.
+            state.dead_objectives.discard(
+                normalize_objective(envelope.objective))
             cohort.append(agent_id)
         if cohort:
             await self.store.create_round(run, state.round_index, cohort)
@@ -709,6 +793,18 @@ class SwarmRunHandler:
                 run_id, tenant, unsatisfied,
             )
             if failed is not None:
+                if self._continues_on_agent_failure:
+                    # The run's policy is to keep what it has: give the
+                    # orchestrator the next turn instead of killing every
+                    # result its siblings already produced. The dead agent is
+                    # in state.failed_agents, so the prompt names it.
+                    logger.warning(
+                        "[agentswarm][swarm] continue past failed wait ref "
+                        "run=%s name=%s attempts=%s error=%r",
+                        run_id, failed.get("name"), failed.get("attempts"),
+                        failed.get("error"),
+                    )
+                    return None
                 return failed
             # A resultless FAILED slice_lost agent is revivable by the next
             # claim's rehydrate prologue, but NOT by this slice: its respawn

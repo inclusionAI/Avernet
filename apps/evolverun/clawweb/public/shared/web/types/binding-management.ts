@@ -9,6 +9,8 @@ export type BotPermissionWithVersionConfig = BotPermission & {
   versionMode: WorkflowPermissionVersionMode | null
   /** workflow_deploy_history.id, transmitted as a decimal string. */
   primaryReleaseId: string | null
+  /** Next service-Bot publication target; live release is still primaryReleaseId. */
+  pendingReleaseId?: string | null
   /** The saved lock no longer belongs to this workflow and cannot be retained. */
   lockUnavailable?: true
   bindingRevision: string | null

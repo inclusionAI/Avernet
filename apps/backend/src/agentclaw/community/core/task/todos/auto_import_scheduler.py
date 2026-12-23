@@ -25,6 +25,42 @@ from agentclaw.community.plugin_api.cache import CachePlugin
 _LOCK_KEY = "todo:auto-import:scheduler"
 
 
+def _dispatch_exc_detail(exc: BaseException) -> str:
+    """Format ``exc`` with its full cause chain and any request URL.
+
+    The deployed OpenAPI httpx client runs under a send-hook wrapper that
+    re-raises transport failures as a wrapper type with a bare message (see
+    docs/diagnostics/httpx-send-hook-wrapper.md); the real failure class and
+    the request URL survive on the cause chain. Surface every level here —
+    a bare ``%s`` of the top exception hides the underlying transport class
+    and makes dispatched-rule failures impossible to root-cause from logs.
+    """
+    parts: list[str] = [f"{type(exc).__name__}: {exc}"]
+    seen: set[int] = {id(exc)}
+    request_url: str | None = None
+    entry: BaseException = exc
+    while True:
+        # ``httpx`` errors raise ``RuntimeError`` from ``.request`` when no
+        # request was attached (e.g. a connect timeout before any request
+        # object exists), so reading the URL is best-effort only.
+        try:
+            request = getattr(entry, "request", None)
+            url = getattr(request, "url", None)
+        except (AttributeError, RuntimeError):
+            url = None
+        if url is not None and request_url is None:
+            request_url = str(url)
+        nxt: BaseException | None = entry.__cause__ or entry.__context__
+        if nxt is None or id(nxt) in seen:
+            break
+        seen.add(id(nxt))
+        parts.append(f"caused by {type(nxt).__name__}: {nxt}")
+        entry = nxt
+    if request_url is not None:
+        parts.append(f"request={request_url}")
+    return " | ".join(parts)
+
+
 class TodoAutoImportScheduler(LifecycleBase):
     """Trigger due rules while only one process owns the backend lease."""
 
@@ -114,7 +150,7 @@ class TodoAutoImportScheduler(LifecycleBase):
                     self._logger.error(
                         "[todo][auto-import] rule=%s dispatch failed: %s",
                         rule.rule_id,
-                        exc,
+                        _dispatch_exc_detail(exc),
                     )
                 await asyncio.to_thread(
                     self._repository.mark_trigger_result,

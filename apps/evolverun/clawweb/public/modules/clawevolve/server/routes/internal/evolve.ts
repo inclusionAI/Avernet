@@ -85,6 +85,7 @@ export type InternalEvolveWorkflowRuntime = {
 
 export interface InternalEvolveRepos {
   db: IDatabase;
+  getLogDb?: () => Pick<IDatabase, "query">;
   evolveRepo: EvolveRepository | null;
   workflowRuntime?: InternalEvolveWorkflowRuntime | null;
 }
@@ -451,11 +452,11 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
     }
   });
 
-  async function queryLangfuseTraces(sessionKeys: string[]): Promise<Row[]> {
+  async function queryLangfuseTraces(reader: Pick<IDatabase, "query">, sessionKeys: string[]): Promise<Row[]> {
     if (sessionKeys.length === 0) return [];
     const placeholders = sessionKeys.map(() => "?").join(",");
     try {
-      return await db.query<Row>(
+      return await reader.query<Row>(
         `SELECT trace_id, name, session_id, real_session_id, gmt_trace,
                 input, output, metadata, latency, total_cost, user_id
          FROM aw_langfuse_traces
@@ -468,11 +469,11 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
     }
   }
 
-  async function queryLangfuseObservations(traceIds: string[]): Promise<Row[]> {
+  async function queryLangfuseObservations(reader: Pick<IDatabase, "query">, traceIds: string[]): Promise<Row[]> {
     if (traceIds.length === 0) return [];
     const placeholders = traceIds.map(() => "?").join(",");
     try {
-      return await db.query<Row>(
+      return await reader.query<Row>(
         `SELECT observation_id, trace_id, parent_observation_id, type, name,
                 start_time, end_time, input, output, model, status_message,
                 usage_input_tokens, usage_output_tokens, usage_total_tokens, latency
@@ -559,9 +560,17 @@ export function createInternalEvolveRouter(repos: InternalEvolveRepos): Router {
       const sessionKeys = (nodes as Array<Record<string, unknown>>)
         .map((node) => typeof node.embedded_session_key === "string" ? node.embedded_session_key : null)
         .filter((key): key is string => Boolean(key));
-      const langfuseTraces = await queryLangfuseTraces(sessionKeys);
+      let reader: Pick<IDatabase, "query"> | undefined;
+      if (sessionKeys.length) {
+        try {
+          reader = repos.getLogDb?.() ?? db;
+        } catch {
+          console.warn("[internal/evolve] Log reader unavailable, omitting Langfuse data");
+        }
+      }
+      const langfuseTraces = reader ? await queryLangfuseTraces(reader, sessionKeys) : [];
       const traceIds = langfuseTraces.map((t) => t.trace_id as string).filter(Boolean);
-      const langfuseObservations = await queryLangfuseObservations(traceIds);
+      const langfuseObservations = reader ? await queryLangfuseObservations(reader, traceIds) : [];
 
       res.json({
         ok: true,

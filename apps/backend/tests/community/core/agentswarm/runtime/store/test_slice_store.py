@@ -189,6 +189,10 @@ class TestRecordAgentBindingJournal:
         # The legacy pair carries the LATEST persona: same write, bot kind.
         assert stored.bot_id == dm.BotId("ac_personaid")
         assert stored.bot_state is dm.BotState.READY
+        # A bound executor means the agent is working, not queued: the row is
+        # created QUEUED and this is the only write that promotes it.
+        assert stored.status is dm.AgentStatus.RUNNING
+        assert stored.started_at is not None
 
     def test_stale_epoch_journal_is_inert_and_unwinds(self, db):
         run = _mk_run(goal="journal-fenced")
@@ -230,6 +234,9 @@ class TestRecordAgentBindingJournal:
         assert row["executor_kind"] == dm.AgentKind.LLM.value
         stored = AgentRepository(db).get(run.run_id, agent.agent_id, TENANT)
         assert stored.bot_id is None and stored.bot_state is None
+        # Status and start time are not bot-only: an llm agent is running too.
+        assert stored.status is dm.AgentStatus.RUNNING
+        assert stored.started_at is not None
 
     def test_replayed_journal_write_converges(self, db):
         run = _mk_run(goal="journal-replay")
@@ -251,6 +258,56 @@ class TestRecordAgentBindingJournal:
 
         assert len(AgentAttemptRepository(db).list_agent_bindings(
             run.run_id, TENANT)) == 1
+
+    def test_a_retry_keeps_the_first_start_time(self, db):
+        run = _mk_run(goal="journal-retry")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "llm-agent")
+        AgentRepository(db).create(agent)
+        epoch = self._claim(db, run)
+        store = self._store(db)
+
+        asyncio.run(store.record_agent_binding(
+            run, agent.agent_id, epoch, attempt=1,
+            executor_kind=dm.AgentKind.LLM.value,
+            executor_id="0123456789abcdef", executor_name="clerk-01234567",
+        ))
+        first = AgentRepository(db).get(run.run_id, agent.agent_id, TENANT).started_at
+        time.sleep(0.02)
+        asyncio.run(store.record_agent_binding(
+            run, agent.agent_id, epoch, attempt=2,
+            executor_kind=dm.AgentKind.LLM.value,
+            executor_id="0123456789abcdef", executor_name="clerk-01234567",
+        ))
+
+        stored = AgentRepository(db).get(run.run_id, agent.agent_id, TENANT)
+        assert stored.started_at == first
+        assert len(AgentAttemptRepository(db).list_agent_bindings(
+            run.run_id, TENANT)) == 2
+
+    def test_gate_state_write_does_not_regress_a_running_agent(self, db):
+        """The bot-state mirror speaks about the gate, not about the attempt."""
+        run = _mk_run(goal="gate-after-binding")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "bot-agent")
+        agent.kind = dm.AgentKind.BOT
+        AgentRepository(db).create(agent)
+        epoch = self._claim(db, run)
+        store = self._store(db)
+
+        asyncio.run(store.record_agent_binding(
+            run, agent.agent_id, epoch, attempt=1,
+            executor_kind=dm.AgentKind.BOT.value,
+            executor_id="ac_personaid", executor_name="scout-ab12cd34",
+        ))
+        asyncio.run(store.record_agent_bot_state(
+            run, agent.agent_id, epoch, "ac_personaid",
+            dm.BotState.AUTHORIZATION_REJECTED.value,
+        ))
+
+        stored = AgentRepository(db).get(run.run_id, agent.agent_id, TENANT)
+        assert stored.status is dm.AgentStatus.RUNNING
+        assert stored.bot_state is dm.BotState.AUTHORIZATION_REJECTED
 
     def test_missing_agent_row_does_not_fail_the_journal(self, db):
         # The pool worker can run setup and journal before the handler's
@@ -859,3 +916,92 @@ class TestNextAttemptOrdinal:
         agent = _mk_agent(run, "a1")
         store = self._ordinal_store(db, None)
         assert asyncio.run(store.next_attempt_ordinal(run, agent.agent_id)) == 1
+
+
+class _BrokenAttemptRepo:
+    """Ledger double whose count read fails (a transient DB error)."""
+
+    def count_agent_provisionings(self, run_id, tenant, agent_id):
+        raise RuntimeError("db hiccup")
+
+
+class TestBurnedAttempts:
+    """The pool's lifetime budget read: how many personas an agent spent.
+
+    ``max_attempts`` is per agent per run, and the ledger is the durable
+    retry history: a slice that died mid-flight still left its row, so the
+    resumed claim must see it. A parked row is the authorization wait, not a
+    spent try.
+    """
+
+    @pytest.fixture()
+    def db(self):
+        engine = create_engine(
+            "sqlite:///:memory:",
+            poolclass=StaticPool,
+            connect_args={"check_same_thread": False},
+        )
+        Base.metadata.create_all(engine, tables=[m.__table__ for m in om.ALL_MODELS])
+        yield _TestDB(engine)
+        engine.dispose()
+
+    @staticmethod
+    def _store(db, attempt_repo):
+        return SliceStore(
+            AgentSwarmConfig(),
+            AgentRepository(db), MessageRepository(db),
+            AgentResultRepository(db), RoundRepository(db),
+            lost_probe=lambda: False,
+            attempt_repo=attempt_repo,
+        )
+
+    def _claim(self, db, run) -> int:
+        dispatch_repo = RunDispatchRepository(db)
+        dispatch_repo.enqueue(run_id=run.run_id, tenant=TENANT, deadline_seconds=3600)
+        return dispatch_repo.claim_batch(FENCE_WORKER, [TENANT], 1, 0)[0][
+            "claim_epoch"]
+
+    def test_rows_from_earlier_slices_count_against_the_budget(self, db):
+        run = _mk_run(goal="burned-earlier-slices")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "a1")
+        AgentRepository(db).create(agent)
+        epoch = self._claim(db, run)
+        attempt_repo = AgentAttemptRepository(db)
+        # A slice that died mid-flight (no ending) and one that recorded a
+        # failure: both spent a persona, and the parked one is the wait.
+        for index, status in ((1, None), (2, "FAILED"), (3, "PARKED_AWAITING_AUTHORIZATION")):
+            assert attempt_repo.record_agent_attempt_intent(
+                run.run_id, TENANT, agent.agent_id, epoch, index,
+                dm.AgentKind.BOT.value, f"agent_swarm_{index}", "a1",
+            )
+            if status is not None:
+                attempt_repo.record_attempt_result(
+                    run.run_id, TENANT, agent.agent_id, epoch, index,
+                    status, None,
+                )
+
+        store = self._store(db, attempt_repo)
+        assert asyncio.run(
+            store.burned_attempts(run, agent.agent_id)) == 2
+
+    def test_fresh_agent_has_spent_nothing(self, db):
+        run = _mk_run(goal="burned-fresh")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "a1")
+        store = self._store(db, AgentAttemptRepository(db))
+        assert asyncio.run(store.burned_attempts(run, agent.agent_id)) == 0
+
+    def test_missing_ledger_reads_as_unspent(self, db):
+        run = _mk_run(goal="burned-norepo")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "a1")
+        store = self._store(db, None)
+        assert asyncio.run(store.burned_attempts(run, agent.agent_id)) == 0
+
+    def test_unreadable_ledger_does_not_block_provisioning(self, db):
+        run = _mk_run(goal="burned-error")
+        RunRepository(db).create(run)
+        agent = _mk_agent(run, "a1")
+        store = self._store(db, _BrokenAttemptRepo())
+        assert asyncio.run(store.burned_attempts(run, agent.agent_id)) == 0

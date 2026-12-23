@@ -223,7 +223,7 @@ export function ResourcePanelRow({
           ariaLabel={`复制路径${item.name}`}
           icon={<Copy className="size-4" />}
           size="sm"
-          onClick={() => void onCopyPath(item.path)}
+          onClick={() => void onCopyPath(item.absolutePath ?? item.path)}
           className="text-zinc-500"
         />
         <IconButton

@@ -136,16 +136,18 @@ pub(super) fn provider_sender_json(params: &Value) -> Option<String> {
     if channel.get("identity_forwarding").and_then(Value::as_bool) != Some(true) {
         return None;
     }
-    let id = channel
-        .get("user_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())?;
-    let name = channel
-        .get("actor_name")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())?;
+    format_provider_sender(
+        channel.get("user_id")?.as_str()?,
+        channel.get("actor_name")?.as_str()?,
+    )
+}
+
+pub(super) fn format_provider_sender(id: &str, name: &str) -> Option<String> {
+    let id = id.trim();
+    let name = name.trim();
+    if id.is_empty() || name.is_empty() {
+        return None;
+    }
     // COSEC: serialize untrusted identity fields as JSON rather than interpolating
     // them into a JSON-shaped string.
     Some(serde_json::json!({ "sender": { "id": id, "name": name } }).to_string())

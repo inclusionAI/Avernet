@@ -333,6 +333,122 @@ async def test_http_invoke_generic_exception_500(mock_dispatcher):
 
 
 # ============================================================================
+# DeviceCreationError offline mapping — structured non-500 offline responses
+# ============================================================================
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_code", "expected_status"),
+    [
+        ("MACHINE_OFFLINE", 502),
+        ("MACHINE_NOT_CONNECTED", 502),
+        ("MACHINE_NOT_FOUND", 404),
+        ("INSTANCE_NOT_ASSIGNED", 409),
+    ],
+)
+async def test_http_invoke_device_offline_returns_structured_non_500(
+    mock_dispatcher, error_code, expected_status
+):
+    """Offline machine codes keep their table-mapped status, never a 500."""
+    from secbaas.community.api.device_manage import DeviceCreationError
+
+    mock_dispatcher.dispatch_bot_http_invoke.side_effect = DeviceCreationError(
+        error_code=error_code,
+        message="Machine is registered but not connected",
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
+        )
+
+    assert resp.status_code == expected_status
+    detail = resp.json()["detail"]
+    assert detail["error"] == error_code
+    assert detail["bot_uuid"] == "bot-uuid-001"
+    assert "not connected" in detail["message"]
+
+
+@pytest.mark.asyncio
+async def test_http_invoke_device_creation_non_offline_keeps_500(mock_dispatcher):
+    """Genuine non-offline DeviceCreationError stays an internal 500."""
+    from secbaas.community.api.device_manage import DeviceCreationError
+
+    mock_dispatcher.dispatch_bot_http_invoke.side_effect = DeviceCreationError(
+        error_code="BAD_GATEWAY",
+        message="Engine returned an invalid response",
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
+        )
+
+    assert resp.status_code == 500
+    detail = resp.json()["detail"]
+    assert detail["error"] == "BAD_GATEWAY"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "code",
+    [
+        ErrorCode.DEVICE_NOT_ACTIVE,
+        ErrorCode.DEVICE_UNAVAILABLE,
+        ErrorCode.DEVICE_CONNECTION_FAILED,
+    ],
+)
+async def test_http_invoke_facade_offline_returns_503(mock_dispatcher, code):
+    """Facade errors proving the device is offline answer 503 DEVICE_OFFLINE."""
+    mock_dispatcher.dispatch_bot_http_invoke.side_effect = DeviceFacadeException(
+        operation="invoke_http_in_device",
+        platform_type="LOCAL",
+        template_id=42,
+        paas_device_id="container--machine--user",
+        original_error=PaasError(code, "Device is not reachable"),
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
+        )
+
+    assert resp.status_code == 503
+    detail = resp.json()["detail"]
+    assert detail["error"] == "DEVICE_OFFLINE"
+    assert detail["context"]["operation"] == "invoke_http_in_device"
+
+
+@pytest.mark.asyncio
+async def test_http_invoke_facade_platform_error_keeps_500(mock_dispatcher):
+    """Facade errors unrelated to device availability stay a 500."""
+    mock_dispatcher.dispatch_bot_http_invoke.side_effect = DeviceFacadeException(
+        operation="invoke_http_in_device",
+        platform_type="ARCA",
+        template_id=42,
+        paas_device_id="sandbox-42",
+        original_error=PaasError(
+            ErrorCode.PLATFORM_ERROR,
+            "Platform does not support HTTP invocation",
+        ),
+    )
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get(
+            "/api/v1/bots/test_tenant/bot-uuid-001/invoke-http/8080/api/test",
+        )
+
+    assert resp.status_code == 500
+    detail = resp.json()["detail"]
+    assert detail["error"] == "PLATFORM_ERROR"
+
+
+# ============================================================================
 # DeviceFacadeException without original_error — uses fallback error code
 # ============================================================================
 

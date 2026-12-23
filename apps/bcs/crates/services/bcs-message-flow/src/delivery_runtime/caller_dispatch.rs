@@ -288,6 +288,7 @@ impl DeliveryRuntime {
             caller_task,
             channel_actor_id,
             channel_actor_name,
+            channel_sender_identity: context.channel_sender_identity,
             control_revision,
             // L225 shared-stream classification: the admitted row's flow
             // kind decides the fan-out eligibility surface. Group chat rows

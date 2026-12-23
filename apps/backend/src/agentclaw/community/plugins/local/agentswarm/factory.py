@@ -6,7 +6,8 @@ from agentclaw.community.core.agentswarm.config.settings import (
     AgentSwarmOrchestrationConfig,
 )
 from agentclaw.community.core.agentswarm.domain.models import (
-    AgentId, AgentKind, AgentSpec, BotState, Run, spawn_digest,
+    AgentId, AgentKind, AgentSpec, BotState, PARKED_ATTEMPT_RESULT_STATUS, Run,
+    spawn_digest,
 )
 from agentclaw.community.core.agentswarm.repository.agent_attempt import (
     AgentAttemptRepository,
@@ -31,6 +32,19 @@ _DEFAULT_SETUP_TIMEOUT_SECONDS = AgentSwarmOrchestrationConfig().setup_timeout
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _attempt_settled(row: dict) -> bool:
+    """True once an attempt's persona can never be needed again.
+
+    A recorded ``result_status`` means the attempt ended, and the next attempt
+    mints its own persona (D-J), so only a settled row may be destroyed while
+    its run is still live. The parked spelling is the one recorded status that
+    is not an ending: its authorization window is the wait, and the persona
+    must survive it.
+    """
+    status = str(row.get("result_status") or "").strip()
+    return bool(status) and status != PARKED_ATTEMPT_RESULT_STATUS
 
 
 class DefaultSubagentFactory:
@@ -123,20 +137,53 @@ class DefaultSubagentFactory:
             )
         return destroyed
 
-    def _sweep_ledger_bots(self, run: Run) -> list[str]:
+    def destroy_settled_run_bots(self, run: Run) -> list[str]:
+        """In-run reconciliation: destroy the personas of spent attempts.
+
+        A persona is per attempt (D-J) and spent the moment that attempt
+        records an outcome, so waiting for the run's terminal pass keeps a
+        dead bot (its device and quota) alive for the rest of the run — tens
+        of minutes on a real deployment. The attempt's own ``finally``
+        normally tears it down, but a failed delete or a pod restart between
+        the result write and that ``finally`` leaves the persona to nobody.
+
+        Same ledger-first destroy as the terminal pass, filtered to settled
+        rows: an in-flight attempt has no recorded outcome yet and a parked
+        one must keep its authorization window, so neither is touched. The
+        legacy belt is deliberately not used here — an agent row's recorded
+        bot id belongs to a live agent, not to a spent attempt.
+        """
+        if self._platform is None or self._attempt_repo is None:
+            return []
+        destroyed = self._sweep_ledger_bots(run, settled_only=True)
+        if destroyed:
+            logger.info(
+                "[agentswarm][factory] destroyed %d spent bot(s) for live "
+                "run=%s: %s", len(destroyed), run.run_id, destroyed,
+            )
+        return destroyed
+
+    def _sweep_ledger_bots(self, run: Run,
+                           settled_only: bool = False) -> list[str]:
         destroyed: list[str] = []
         seen_ids: set[str] = set()
         for row in self._attempt_repo.list_agent_bindings(
                 run.run_id, run.tenant):
+            if settled_only and not _attempt_settled(row):
+                # A live run's in-flight attempt still owns its persona, and
+                # a parked one owns the pending authorization. Only a
+                # recorded outcome proves the persona spent.
+                continue
             if row["executor_kind"] != AgentKind.BOT.value:
                 # llm-kind rows carry bare digests with no platform
-                # binding: the sweep never deletes for them, but this
-                # only ever runs for a TERMINAL run (the slice's own
-                # finalize paths and the reaper's terminal pass), so
-                # the row must still settle here — nothing platform
-                # -backed exists that ever will, and an unsettled row
-                # keeps the run in list_runs_with_undestroyed_bindings,
-                # re-visiting it every reaper cycle forever.
+                # binding: the sweep never deletes for them, but every
+                # caller (the slice's own finalize paths, the reaper's
+                # terminal pass, the reaper's in-run settled pass)
+                # reaches here only once that row's work is over, so
+                # the row must still settle — nothing platform-backed
+                # exists that ever will, and an unsettled row keeps
+                # the run in the reaper's ledger queries, re-visiting
+                # it every cycle forever.
                 # mark_binding_destroyed covers every live row of that
                 # executor id (the destroy path's own id-coverage); a
                 # blank llm intent row is instead addressed by its

@@ -201,3 +201,69 @@ class HttpPublishIgnoreRuntime:
                 },
             )
         return result
+
+    async def symlinks(self, binding, target, query, operator_id, engine, paths, cli_paths):
+        endpoint = "/api/bot/publish-symlinks"
+        result = {"target_id": target, "binding_id": binding.id, "provider": binding.device_provider}
+        payload = {
+            "expected_target": {k: getattr(query, k) for k in ("bot_id", "entity_id", "stage")},
+            "engine": engine, "paths": paths, "cli_paths": cli_paths, "request_id": query.request_id,
+        }
+        try:
+            response = await self._post_scan(binding, target, query, operator_id, endpoint, payload)
+            conflicts = response["data"]["conflicts"]
+            # The installer also checks Skill roots and their parents for absent slices.
+            allowed = set(paths) | {"workspace", "workspace/skills", "workspace/skills-pool"}
+            if engine == "claude_code":
+                allowed.add("claude/skills")
+            if cli_paths:
+                allowed.update(cli_paths, {".local", ".local/bin"})
+            if not isinstance(conflicts, list) or any(item not in allowed for item in conflicts):
+                raise PublishIgnoreError("invalid_engine_response")
+            result.update(status="success", conflicts=conflicts)
+            logger.info("publish_symlinks.engine_checked request_id=%s target=%s count=%d",
+                        query.request_id, target, len(conflicts))
+        except Exception as exc:
+            logger.warning("publish_symlinks.engine_failed request_id=%s target=%s error_type=%s",
+                           query.request_id, target, type(exc).__name__)
+            result.update(status="failed", error_code="engine_check_failed")
+        return result
+
+    async def _post_scan(self, binding, target, query, operator_id, endpoint, payload):
+        ctx = await asyncio.to_thread(
+            self.resolver.resolve_for_binding_invoke,
+            binding.id, operator_id, bot_id=query.bot_id,
+            device_uuid=target if binding.device_provider == "baas" else None,
+        )
+        if binding.device_provider == "baas":
+            response = await self.transport.invoke(ctx.conn_info, "POST", endpoint, body=payload, timeout=30)
+        else:
+            raw = await asyncio.to_thread(
+                self.http.post, ctx.conn_info["url"].rstrip("/") + endpoint,
+                json=payload, headers=ctx.conn_info.get("headers", {}), timeout=30,
+            )
+            raw.raise_for_status()
+            response = raw.json()
+        if response.get("success") is not True:
+            raise PublishIgnoreError("engine_rejected")
+        return response
+
+    async def draft_paths(self, binding, target, query, operator_id, policy):
+        response = await self._post_scan(binding, target, query, operator_id, "/api/bot/publish-draft-paths", {
+            "expected_target": {k: getattr(query, k) for k in ("bot_id", "entity_id", "stage")},
+            "engine": policy.engine, "request_id": query.request_id,
+            "ignored": list(policy.paths), "excludes": list(policy.excludes),
+            "include_runtime_artifacts": policy.include_runtime_artifacts,
+        })
+        data = response["data"]
+        for key in ("paths", "cli_paths"):
+            entries = data[key]
+            if not isinstance(entries, list) or len(entries) > 50000 or any(
+                not isinstance(path, str) or len(path) > 4096 or any(part in ("", ".", "..") for part in path.split("/"))
+                or (key == "cli_paths" and not path.startswith(".local/bin/"))
+                for path in entries
+            ):
+                raise PublishIgnoreError("invalid_engine_response")
+        logger.info("publish_symlinks.draft request_id=%s revision=%d paths=%d",
+                    query.request_id, policy.ignore_revision, len(data["paths"]))
+        return data

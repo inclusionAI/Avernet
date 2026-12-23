@@ -189,16 +189,15 @@ async def test_heartbeat_disconnect_keeps_session_until_abort(repo):
     assert await asyncio.wait_for(anext(heartbeat), 2) == "data"
     closing = asyncio.create_task(heartbeat.aclose())
     await asyncio.wait_for(entered.wait(), 2)
-    assert "shared" in client._active_sessions
-    waiter = asyncio.create_task(anext(_stream(repo, service, "waiting")))
-    await asyncio.sleep(0)
-    waiter.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await waiter
-    assert repo.get_by_run_id("waiting").status == "ABORTED"
+    assert "shared" in client._sessions
+    rejected_chunks = [chunk async for chunk in _stream(repo, service, "rejected")]
+    assert len(rejected_chunks) == 1
+    assert rejected_chunks[0].type == "error"
+    assert "Concurrent request on session shared" in rejected_chunks[0].content
+    assert repo.get_by_run_id("rejected").status == "FAILED"
     release.set()
     await asyncio.wait_for(closing, 2)
-    assert "shared" not in client._active_sessions
+    assert "shared" not in client._sessions
     transport.abort.assert_awaited_once_with(session_key="shared", run_id=None)
     assert repo.get_by_run_id("run").status == "ABORTED"
     transport.send.assert_awaited_once()
@@ -300,7 +299,7 @@ async def test_cancel_after_send_before_first_frame(repo, caplog):
             await reading
     service.abort.assert_awaited_once()
     assert repo.get_by_run_id("run").status == "ABORTED"
-    assert "shared" not in client._active_sessions
+    assert "shared" not in client._sessions
     infos = [
         record.getMessage()
         for record in caplog.records

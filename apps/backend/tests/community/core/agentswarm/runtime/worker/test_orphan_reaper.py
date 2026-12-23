@@ -519,6 +519,135 @@ class TestTerminalCleanupReconciliation:
         )
 
 
+class _SettledDisposeFactory(_DisposeFactory):
+    """Records the in-run (settled-attempt) leg separately from the
+    terminal one, so a test can prove which pass acted."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.settled: list[str] = []
+
+    def destroy_settled_run_bots(self, run) -> list[str]:
+        self.settled.append(str(run.run_id))
+        return [str(run.run_id)]
+
+
+class _RecordingDeletePlatform:
+    """BotPlatform double: records the destructive calls only."""
+
+    def __init__(self) -> None:
+        self.deleted: list[str] = []
+
+    def create_bot(self, *, spec, idempotency_key, owner_id=""):
+        return "bot-42"
+
+    def bot_status(self, bot_id, owner_id=""):
+        return dm.BotState.READY.value
+
+    def chat(self, bot_id, message, owner_id="", session_key=None,
+             cancel_event=None):
+        return "{}"
+
+    def delete_bot(self, bot_id, owner_id=""):
+        self.deleted.append(str(bot_id))
+        return True
+
+
+def _seed_settled_ledger_row(db, run, *, executor_id="ac_spent",
+                             result_status="COMPLETED") -> None:
+    """A settled ledger row written directly: the outcome is what makes the
+    persona spent, and the fixture's dispatch claim is not needed for it."""
+    with db.orm_session() as session:
+        session.add(om.AcAgentSwarmAgentAttemptModel(
+            tenant=run.tenant, run_id=run.run_id, agent_id="agent-s",
+            claim_epoch=1, slice_retry_index=1, executor_kind="bot",
+            executor_id=executor_id, executor_name="s",
+            binding_state="BOUND", result_status=result_status,
+        ))
+
+
+class TestLiveRunSettledCleanup:
+    """The in-run leg: a RUNNING run whose attempt already settled loses that
+    persona now, not at run end, and its in-flight and parked personas stay.
+
+    This is the gap the terminal pass cannot cover: the only other destroyer
+    is the attempt's own ``finally``, so a failed delete (or a pod gone
+    between the result journal and that ``finally``) held a dead bot — device
+    and quota included — for the rest of the run.
+    """
+
+    def _live_env(self, db, factory):
+        env = _build_env(db, [_finish_decision("x")], factory,
+                         config=_reaper_config())
+        run = _mk_run()
+        env.run_repo.create(run)
+        env.dispatch_repo.enqueue(run_id=run.run_id, tenant=run.tenant,
+                                  deadline_seconds=3600)
+        claim = env.dispatch_repo.claim_batch("owner", [TENANT], 1, 60)[0]
+        return env, run, claim["claim_epoch"]
+
+    def test_live_run_with_settled_row_is_swept_in_run_not_at_run_end(self, db):
+        factory = _SettledDisposeFactory()
+        env, run, _epoch = self._live_env(db, factory)
+        _seed_settled_ledger_row(db, run)
+
+        acted = asyncio.run(_mk_worker(env)._sweep_once())
+
+        assert acted == 1
+        assert factory.settled == [str(run.run_id)]
+        # The terminal pass never sees a RUNNING run.
+        assert factory.disposals == []
+
+    def test_settled_persona_destroyed_and_live_and_parked_kept(self, db):
+        from agentclaw.community.core.agentswarm.repository.agent_attempt import (
+            AgentAttemptRepository,
+        )
+        from agentclaw.community.plugins.local.agentswarm.factory import (
+            DefaultSubagentFactory,
+        )
+
+        platform = _RecordingDeletePlatform()
+        factory = DefaultSubagentFactory(
+            llm=None, platform=platform,
+            attempt_repo=AgentAttemptRepository(db),
+        )
+        env, run, epoch = self._live_env(db, factory)
+        for agent_id, executor_id, status in (
+            ("agent-spent", "ac_spent", "COMPLETED"),
+            ("agent-live", "ac_live", None),
+            ("agent-parked", "ac_parked", dm.PARKED_ATTEMPT_RESULT_STATUS),
+        ):
+            assert env.attempt_repo.record_agent_binding(
+                run.run_id, run.tenant, dm.AgentId(agent_id), epoch, 1,
+                dm.AgentKind.BOT.value, executor_id, "worker") is True
+            if status is not None:
+                assert env.attempt_repo.record_attempt_result(
+                    run.run_id, run.tenant, dm.AgentId(agent_id), epoch, 1,
+                    status, None) == 1
+
+        acted = asyncio.run(_mk_worker(env)._sweep_once())
+
+        assert acted == 1
+        assert platform.deleted == ["ac_spent"]
+        rows = {r["executor_id"]: r for r in env.attempt_repo
+                .list_agent_bindings(run.run_id, run.tenant)}
+        assert rows["ac_spent"]["binding_state"] == "DESTROYED"
+        assert rows["ac_live"]["binding_state"] == "SPAWNED"
+        assert rows["ac_parked"]["binding_state"] == "SPAWNED"
+        # Converged: nothing left actionable, so the next sweep does nothing.
+        assert asyncio.run(_mk_worker(env)._sweep_once()) == 0
+        assert platform.deleted == ["ac_spent"]
+
+    def test_parked_only_run_is_never_swept_in_run(self, db):
+        factory = _SettledDisposeFactory()
+        env, run, _epoch = self._live_env(db, factory)
+        _seed_settled_ledger_row(
+            db, run, result_status=dm.PARKED_ATTEMPT_RESULT_STATUS)
+
+        assert asyncio.run(_mk_worker(env)._sweep_once()) == 0
+        assert factory.settled == []
+
+
 def _seed_ledger_row(db, run) -> None:
     """A live ledger row written directly: the intent path is fenced by a
     dispatch claim this fixture's second run never took."""

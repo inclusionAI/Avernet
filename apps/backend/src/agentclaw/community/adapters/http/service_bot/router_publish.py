@@ -117,6 +117,33 @@ async def change_build_ignore(
     return await _build_ignore_response(command, user, service, change=True)
 
 
+@router.get("/ops/publish-symlinks", response_model=ApiResponse)
+async def query_publish_symlinks(
+    bot_id: str = Query(..., min_length=1, max_length=255),
+    entity_id: str = Query(..., min_length=1, max_length=255),
+    stage: Literal["verify", "online"] = Query(...),
+    version: int = Query(..., ge=1),
+    user: AuthenticatedUser = Depends(get_current_user),
+    service: PublishIgnoreServiceProtocol = Injected(PublishIgnoreServiceProtocol),
+) -> ApiResponse:
+    """Check a built version against existing instances before deploying it.
+
+    Success means every replica was checked. Conflicts are artifact-relative
+    paths per target_id. A failed check must not be interpreted as clean.
+    """
+    query = PublishIgnoreQuery(bot_id, entity_id, stage, str(uuid4()))
+    try:
+        data = await service.symlinks(query, version, user.staffId, is_admin=user.staffId in super_admin())
+        return ApiResponse(success=data["success"], data=data)
+    except PublishIgnoreError as exc:
+        logger.warning("publish_symlinks.rejected request_id=%s code=%s", query.request_id, exc.code)
+        return ApiResponse(success=False, message=exc.code,
+                           error_code=403 if exc.code == "permission_denied" else 409)
+    except Exception as exc:
+        logger.warning("publish_symlinks.failed request_id=%s error_type=%s", query.request_id, type(exc).__name__)
+        return ApiResponse(success=False, message="preflight_failed", error_code=500)
+
+
 @router.get("/ops/publish-ignore", response_model=ApiResponse)
 async def query_publish_ignore(
     bot_id: str = Query(..., min_length=1, max_length=255),
@@ -301,6 +328,16 @@ async def get_bot_stage_binding_info(
 
     except BotNotFoundError as e:
         logger.warning(f"[get_bot_stage_binding_info] Bot not found: {e}")
+        return ApiResponse(success=False, message=str(e), error_code=404, data=None)
+
+    except PublishNotFoundError as e:
+        # 仅“按全阶段探测”语义（stage=all）的缺失属于预期内试探，
+        # 可降级为 WARNING；调用方明确指定的具体 stage（online/verify 等）
+        # 缺失是真实错误，必须打 ERROR，避免被日志告警忽略。
+        if stage == "all":
+            logger.warning(f"[get_bot_stage_binding_info] Publish not found: {e}")
+        else:
+            logger.error(f"[get_bot_stage_binding_info] Publish not found for stage={stage}: {e}")
         return ApiResponse(success=False, message=str(e), error_code=404, data=None)
 
     except BotPublishServiceError as e:

@@ -34,61 +34,37 @@ from injector import inject
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.bot_config_surface.coords import BotConfigCoords
 from agentclaw.community.core.ports.resource_file_port import ListingFailed, ResourceFilePort, WorkspaceEntry
-from agentclaw.community.core.bot_management.services.engine_resolver import (
-    resolve_runtime_engine_for_bot,
-)
+from agentclaw.community.core.bot_management.services.engine_resolver import resolve_runtime_engine_for_bot
 from agentclaw.community.core.config_compose.teclaw_paths import WORKSPACE_NS
 from agentclaw.community.core.service_bot.baas_service_errors import BaasNoDevicesFoundError
-from agentclaw.community.core.resources.service import InvalidResourcePathError
 from agentclaw.community.core.devices.services.device_context import (
-    ConnInfoBuildError,
-    DeviceContext,
-    DeviceOfflineError,
-    DeviceConnectionUnavailableError,
-    DeviceNotBoundError,
-    UnknownProviderError,
+    ConnInfoBuildError, DeviceConnectionUnavailableError, DeviceContext,
+    DeviceNotBoundError, DeviceOfflineError, UnknownProviderError,
 )
-from agentclaw.community.core.devices.services.device_context_resolver import (
-    DeviceContextResolver,
-)
+from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.devices.services.device_filesystem import (
-    DeviceFileSystem,
-    checked_read_file,
-    FileTooLargeError as DeviceFileTooLargeError,
+    DeviceFileSystem, FileTooLargeError as DeviceFileTooLargeError, checked_read_file,
 )
 from agentclaw.community.core.resources.service import (
-    DirectoryDeleteFailed,
-    DirectoryTooLargeError,
-    ResourceNotFoundError,
+    DirectoryDeleteFailed, DirectoryTooLargeError, InvalidResourcePathError, ResourceNotFoundError,
 )
-from agentclaw.community.core.resources.services.file_service import (
-    FileNode,
-    admission_refusal,
-)
+from agentclaw.community.core.resources.search_policy import SEARCH_MAX_ENTRIES, search_should_descend
+from agentclaw.community.core.resources.services.file_service import FileNode, admission_refusal
 from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
-from agentclaw.community.core.workspace.protected_entries import (
-    PROTECTED_ROOT_DIRS,
-    PROTECTED_ROOT_FILES,
-)
+from agentclaw.community.core.workspace.protected_entries import PROTECTED_ROOT_DIRS, PROTECTED_ROOT_FILES
 from agentclaw.community.di.modules.skill_center_module import DeviceFilesystemDispatcher
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
 
-
-# -- Search/archive and write-policy rules -----------------------------------
-
-# Search and archive operations retain their curated view of local skill files.
-# Directory listings themselves expose the provider's real workspace hierarchy.
+# Search/archive retain their curated view of local skills; listings expose real workspace hierarchy.
 _SKILLS_LOCAL_RELPATH = "skills/skills-local"
 _POOL_SKILLS_LOCAL_RELPATH = "skills-pool/skills-local"
-
-# System files excluded from search/archive and protected from deletion, and
-# system directories excluded from search/archive: the one list lives in
-# ``core/workspace/protected_entries.py`` (the apply engine's clear skips the
-# same entries); these names are kept for the routers that import them.
+# Single source of truth in core/workspace/protected_entries.py; kept for router imports.
 _HIDDEN_BASENAMES = PROTECTED_ROOT_FILES
 _HIDDEN_DIRNAMES = PROTECTED_ROOT_DIRS
+# Archive/download only: skip regenerable __pycache__ (device returns HTTP 403 reading *.pyc).
+PYCACHE_DIRNAME = "__pycache__"
 
 
 def is_readonly(path: str) -> bool:
@@ -456,6 +432,64 @@ class ResourceFileService(ResourceFilePort):
         )
         return items
 
+    async def search_files(
+        self,
+        *,
+        entity_type: str = "staff",
+        entity_id: str,
+        bot_id: str,
+        engine_type: str,
+        keyword: str,
+        path: str = "",
+        limit: int = 500,
+        publish_id: str | None = None,
+        device_uuid: str | None = None,
+        runtime_context: DeviceContext | None = None,
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """Recursively find regular files whose names contain ``keyword``."""
+        ctx = runtime_context or self._resolve_ctx(
+            bot_id=bot_id, entity_id=entity_id, publish_id=publish_id, device_uuid=device_uuid,
+        )
+        device_fs = self._device_fs(
+            ctx, entity_type=entity_type, entity_id=entity_id, bot_id=bot_id, engine_type=engine_type,
+        )
+        needle = keyword.casefold()
+        queue = [path]
+        visited: set[str] = set()
+        matches: list[dict[str, Any]] = []
+        scanned_entries = 0
+        while queue:
+            current = queue.pop(0)
+            if current in visited:
+                continue
+            visited.add(current)
+            entries = await device_fs.list_dir(self._logical(current)) or []
+            for entry in sorted(entries, key=lambda item: str(item.get("name", ""))):
+                rel = self._rel_path(current, entry)
+                name = str(entry.get("name", ""))
+                if not rel or not name or name.startswith("."):
+                    continue
+                scanned_entries += 1
+                if bool(entry.get("is_dir", False)):
+                    if search_should_descend(rel):
+                        queue.append(rel)
+                elif needle in name.casefold():
+                    if len(matches) >= limit:
+                        return matches, True
+                    matches.append({
+                        "name": name,
+                        "path": rel,
+                        "absolute_path": entry.get("absolute_path") or entry.get("path") or self._logical(rel),
+                        "is_dir": False,
+                        "readonly": is_readonly(rel),
+                        "size": entry.get("size"),
+                        "size_human": entry.get("size_human"),
+                        "modified_at": entry.get("modified_at"),
+                    })
+                if scanned_entries >= SEARCH_MAX_ENTRIES:
+                    return matches, True
+        return matches, False
+
     async def read_file(
         self,
         *,
@@ -513,8 +547,14 @@ class ResourceFileService(ResourceFilePort):
         anywhere in the repo.
 
         Directory downloads intentionally retain their curated archive policy:
-        dotfiles are skipped at every level and system names at the workspace
-        root. Interactive listings are independent and expose the real entries.
+        dotfiles are skipped at every level, system names at the workspace
+        root, and the regenerable ``__pycache__`` bytecode-cache directory
+        (``PYCACHE_DIRNAME``) at any depth — the device lists its ``*.pyc``
+        entries but refuses to serve their bytes, which would otherwise abort
+        the whole download per the error rule below. Pruning assumes the
+        provider reports the cache as a directory entry (``is_dir``), as every
+        provider does for real CPython caches. Interactive listings are
+        independent and expose the real entries.
 
         Caps are enforced twice — from the listing's sizes before any byte is
         read, then against the bytes actually streamed — and both raise
@@ -559,6 +599,12 @@ class ResourceFileService(ResourceFilePort):
                         continue
                 rel = self._rel_path(current, entry)
                 if is_dir:
+                    if name == PYCACHE_DIRNAME:
+                        # The device lists the bytecode cache but refuses to
+                        # read it back — descending hits that read and the
+                        # error rule aborts the whole archive (see
+                        # ``PYCACHE_DIRNAME``).
+                        continue
                     sub = await device_fs.list_dir(self._logical(rel))
                     if sub is None:
                         continue  # vanished mid-walk — the race rule

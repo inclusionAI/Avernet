@@ -69,6 +69,7 @@ impl bcs_service_api::ManagedDeliveryPreparationService for RecordingIo {
         }
         Some(bcs_service_api::CallerDispatchContext {
             native_credential: None,
+            channel_sender_identity: None,
             target: BotDeliveryTarget::HttpProvider {
                 bot_id: row.target_bot_id.clone(),
                 provider_id: "provider-runtime".into(),

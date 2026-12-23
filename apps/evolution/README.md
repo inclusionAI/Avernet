@@ -42,6 +42,29 @@ reply = await ctx.subagents.run(
 ```
 
 - [运行存储](src/avernet_evolution/core/evolution_strategy/storage.py)只接受本次运行的逻辑键。`input/x` 对应只读的 `run_input_dir/storage/x`，`output/x` 对应可读写的 `output_dir/storage/x`。用 `await ctx.storage.read(key, offset=0, limit=4096)` 按字节读取。写入的对象纳入结果摘要。跨轮增量仍用 `ctx.state`，提交候选仍用 `ctx.candidates`。
+
+### 分片交付工作区快照
+
+可用 `avernet_evolution.workspace.workspace_usage(archives)` 预检压缩后的总字节数、分片数、限额与余量。余量为负时，SDK 在写入任何分片前拒绝整个批次。选择哪些数据由策略决定。
+
+支持 `workspace_v1` 的挂载宿主允许 prompt 策略携带二进制资料。策略需要
+`agents.isolated@1` 和 `storage@1`。只在拥有读取授权的运行中导出已冻结的仓库。
+[工作区协议](src/avernet_evolution/workspace.py)使用 6 MiB 分片，每次最多 32 个 ZIP，
+合计最多 512 MiB。已有文本附件独立计量。宿主只按运行、调用序号和分片下标读取，
+校验长度和摘要后交付清单。清单中的分片路径相对于临时工作区，顺序拼接后按整包摘要校验。
+将归档作为数据读取，不能执行其中的脚本或跟随符号链接。临时副本可写，候选仍须对照冻结版本校验。
+
+```python
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from avernet_evolution.workspace import repository_archives
+
+with TemporaryDirectory() as scratch:
+    snapshots = await repository_archives(ctx.repos, ["project"], Path(scratch))
+    snapshots["evidence.zip"] = authorized_archive
+    reply = await ctx.subagents.run(prompt=prompt, workspace=snapshots)
+```
+
 - [执行器](src/avernet_evolution/plugins/mount_subagents.py)支持独立 prompt 或插件内 Skill。策略通过 `files` 指定附件名与存储键的映射，远端只接收选定的文件，无沙箱工作目录、存储凭据或仓库写权限。普通本地角色沿用原执行器。宿主与插件均检查调用上限，默认 32 次，可设 1 至 64 次。请求正文和回复内容各限 96,000 字节，运行总时限仍生效。
 - [附件准备](src/avernet_evolution/plugins/mount_attachments.py)接受最多 1,024 份 UTF-8 文件。5 份以内逐个发送，超过时按大小降序保留前 4 份，其他原文合并到保留文件名 `evidence-index.txt`，索引提供起始行、字节数和逻辑名。含索引总计超过 96 MiB 会拒绝本次调用。
 - 挂载协议沿用 `output/agent/N.request.json` 和 `N.response.json`，序号从 0 开始。先写入 `N.files/0` 等附件对象，再发布请求。请求字段为 `role`、`skill`、`input` 和可选的 `attachments` 列表，每项只含 `file_name`、`size`、`sha256`。宿主按调用序号和附件下标生成临时下载链接，使用消息附件传输。回复需要原请求字节的 SHA-256 十六进制 `digest` 以及 `content` 或脱敏错误码 `error`。宿主独立限制工具和记忆权限。

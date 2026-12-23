@@ -219,6 +219,8 @@ export interface PublishProgress {
 
 export interface BotEditorResource {
   path: string;
+  /** 引擎侧完整路径，仅用于展示与复制；资源操作继续使用 path。 */
+  absolutePath?: string;
   /** 请求该条目时使用的目录；空字符串表示根目录响应。 */
   parentPath: string;
   name: string;

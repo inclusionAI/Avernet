@@ -17,6 +17,8 @@ import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
 import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import { registerRunRequest } from '../services/run-request-registration.js';
+import { registerBoundWorkflowRun } from '../services/bound-run-registration.js';
+import type { AdmitInput, WorkflowLaunchHost } from '../contracts/workflow-launch.js';
 import { productionRunSql, trialRunSql, productionRunsSql, isTrialRun, type RunPurpose } from "@avernet/clawweb-shared/server/services/run-purpose";
 /**
  * FlowRunRepository — reads and writes flow_runs table via raw SQL.
@@ -216,6 +218,12 @@ export class FlowRunRepository {
     return registerParentRelatedRun(this.db, body, run, relation);
   }
 
+  registerBoundRun(host: WorkflowLaunchHost, input: AdmitInput, run: FlowRunInsert, body: Record<string, unknown>, relation?: ParentRelation) {
+    return registerBoundWorkflowRun(this.db, host, input, run, body,
+      (tx, row) => new FlowRunRepository(tx, this.config).insert(row, { engineLaunch: true }),
+      (tx, flowId) => new FlowRunRepository(tx, this.config).findFullByFlowId(flowId, true), relation);
+  }
+
   insertForRequest(body: Record<string, unknown>, run: FlowRunInsert): Promise<'created' | 'existing' | null> {
     return registerRunRequest(this.db, body, async tx => {
       if (!await new FlowRunRepository(tx).insert(run)) throw new Error('Run persistence failed');
@@ -299,9 +307,9 @@ export class FlowRunRepository {
    * Find a flow run by flow_id, including large TEXT columns (params_json, input_json,
    * result_json, credentials_json). Use only when you need the full row data.
    */
-  async findFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
+  async findFullByFlowId(flowId: string, forUpdate = false): Promise<FlowRunRow | null> {
     try {
-      const row = await this.readFullByFlowId(flowId);
+      const row = await this.readFullByFlowId(flowId, forUpdate);
       if (!row) return null;
       const { launch_origin_json: _launchOrigin, ...run } = row;
       return run;
@@ -326,9 +334,9 @@ export class FlowRunRepository {
     return run;
   }
 
-  private async readFullByFlowId(flowId: string): Promise<FlowRunRow | null> {
+  private async readFullByFlowId(flowId: string, forUpdate = false): Promise<FlowRunRow | null> {
     const rows = await this.db.query<FlowRunRow>(
-      "SELECT * FROM flow_runs WHERE flow_id = ?",
+      `SELECT * FROM flow_runs WHERE flow_id = ?${forUpdate && this.db.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`,
       [flowId],
     );
     if (!rows[0]) return null;
@@ -788,6 +796,18 @@ export class FlowRunRepository {
       sets.push("gmt_modified = ?");
       const where = this.flowIdPredicate(flowId, expectedScope);
       return await withLegacyFlowWrite(this.db, flowId, false, async tx => {
+        // A registered bound attempt is indexed by its server-verified origin.
+        // Session IDs may change; moving the origin would erase its duplicate fence.
+        if (patch.originBotId !== undefined) {
+          const [stored] = await tx.query<{ origin_bot_id: string | null; state_json: string | null }>(`SELECT origin_bot_id, state_json FROM flow_runs
+            WHERE ${where.sql}${tx.dialect.driver === 'mysql2' ? ' FOR UPDATE' : ''}`, where.params);
+          if (stored?.state_json && stored.origin_bot_id !== patch.originBotId) {
+            // Malformed historical state never carried a valid registration envelope.
+            let state: unknown;
+            try { state = JSON.parse(stored.state_json); } catch { state = null; }
+            if (state && typeof state === 'object' && Object.hasOwn(state, 'workflowLaunch')) return false;
+          }
+        }
         // The parent is locked. Only a real owner change on a live run affects delivery.
         const [active] = patch.originBotId !== undefined && patch.originBotId !== expectedScope?.originBotId
           ? await tx.query<{ flow_id: string; origin_bot_id: string | null }>(`SELECT flow_id, origin_bot_id FROM flow_runs

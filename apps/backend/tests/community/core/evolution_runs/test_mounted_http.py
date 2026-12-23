@@ -196,6 +196,7 @@ def api():
             request=request,
             storage=storage,
             journal=journal,
+            profiles=cfg.profiles,
             caller=caller,
             app=app,
             client=client,
@@ -465,6 +466,33 @@ def test_catalog_lifecycle_and_run_operations(api):
     assert call("GET", "/runs?limit=1")["next_cursor"] == "1"
 
 
+def test_run_timeouts_are_frozen_and_can_be_overridden_on_clone(api):
+    call = api.request
+    call("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    rid = call("POST", "/runs", 202, json=RUN)["run_id"]
+    run = "/runs/" + rid
+    assert call("GET", run)["timeouts"] == {"strategy_s": 3600, "evaluation_s": 0}
+    for seconds in (179, 10801, True, 3600.0, "7200", None):
+        call("POST", "/runs", 422, json=RUN | {"budget": {"strategy_timeout_s": seconds}})
+    call("POST", "/runs", 422, json=RUN | {"budget": None})
+    body = {
+        "budget": {"strategy_timeout_s": 10800},
+        "execution_mode": "strategy_and_eval",
+        "evaluation": {"profile_ref": "full", "timeout_s": 43200},
+    }
+    clone = call("POST", run + ":clone", 202, json=body)["run_id"]
+    spec = api.journal[clone]["payload"]["spec"]
+    assert (spec["max_wall_clock_s"], spec["eval_timeout_s"]) == (10800, 43200)
+    assert call("GET", "/runs/" + clone)["timeouts"] == {
+        "strategy_s": 10800,
+        "evaluation_s": 43200,
+    }
+    call("POST", "/runs/" + clone + ":cancel", 202)
+    retry = call("POST", "/runs/" + clone + ":retry", 202)["run_id"]
+    assert call("GET", "/runs/" + retry)["timeouts"] == call("GET", "/runs/" + clone)["timeouts"]
+    assert call("GET", run)["timeouts"]["strategy_s"] == 3600
+
+
 def test_one_run_two_evaluations_and_late_progress(api):
     from agentclaw.community.core.evolution_runs.control.objects import event
 
@@ -702,3 +730,127 @@ def test_real_principal_dependency_for_http_submission(api):
         assert call("GET", "/runs/" + rid, headers=headers)["status"] == "cancelled"
     finally:
         reset_principal_verifier_config_cache()
+
+
+def test_score_only_run_and_fork(api, monkeypatch):
+    from agentclaw.community.core.evolution_runs.mount_driver import (
+        MountRunDriver,
+        MountRunState,
+    )
+    from agentclaw.community.core.evolution_runs.mount_loop import MountRunLoopService
+    from agentclaw.community.core.evolution_runs.control.objects import encode
+
+    api.profiles["scores"] = api.profiles["smoke"] | {
+        "mode": "candidate_only",
+        "limits": {"max_workers": {"min": 1, "max": 4, "default": 2}},
+    }
+    call = api.request
+    assert call("GET", "/evaluation-profiles")["items"][-1]["mode"] == "candidate_only"
+    call("POST", "/strategies", 201, json=PUBLISH | {"input_schema": {}})
+    cfg = {"profile_ref": "scores", "mode": "candidate_only"}
+    run = RUN | {"execution_mode": "strategy_and_eval"}
+    for bad in (
+        {"max_workers": True},
+        {"max_workers": 5},
+        {"mode": "paired"},
+        {"baseline_id": "old"},
+        {"profile_ref": "full"},
+    ):
+        call("POST", "/runs", 422, json=run | {"evaluation": cfg | bad})
+    rid = call("POST", "/runs", 202, json=run | {"evaluation": cfg})["run_id"]
+    row = api.journal[rid]
+    row["state"] = "running"
+    p = row["payload"]
+    spec = _spec_from_payload(rid, p["spec"])
+    driver = ApiMountDriver(
+        journal=api.journal,
+        coordinator=Mock(),
+        sandbox=Mock(),
+        store=NS(read_bytes=api.storage.get, write_bytes=api.storage.__setitem__),
+    )
+    driver._job_key = lambda key: f"jobs/{key}"
+    patch = dict(
+        repo="demo",
+        base_sha="a" * 40,
+        unified_diff="diff",
+        bundle_sha256="sha256:" + digest(b"diff"),
+        changed_paths=["docs/a.md"],
+        rationale="r",
+        evidence=[],
+    )
+    state = MountRunState(
+        run_id=rid,
+        phase="completed",
+        deadline_ts=100,
+        frozen_repos={"demo": {"sha": "a" * 40}},
+    )
+    settlement = NS(repo_patches=[NS(to_json=lambda: patch)])
+    monkeypatch.setattr(
+        MountRunDriver,
+        "poll_strategy",
+        lambda self, state, spec, now: (state, settlement),
+    )
+    state, _ = driver.poll_strategy(state, spec, now=time.time())
+    assert state.benchmark_mode == "candidate_only"
+    p.update(phase="eval_queued", mount_state=state.to_dict(), repo_patches=[patch])
+    root = f"rsi/runs/{rid}/eval/"
+    raw = api.storage[root + "request.json"]
+    assert json.loads(raw)["execution"] == {"max_workers": 2}
+    assert driver.poll_evaluation(state, spec, [])[1] is None
+    assert (
+        driver.poll_evaluation(state, spec, [], now=state.eval_deadline_ts)[0].phase
+        == "failed"
+    )
+    case = dict(
+        case_id="case-1",
+        status="completed",
+        candidate=False,
+        attempt=1,
+        error_code=None,
+    )
+    out = dict(
+        ref=spec.evaluator_ref,
+        run_id=rid,
+        request_sha256=digest(raw),
+        evaluation_kind="candidate_only",
+        conditions_sha256=spec.conditions_sha256,
+        status="completed",
+        cases=[case],
+    )
+    path = root + "output/result.json"
+    for invalid in (
+        {"request_sha256": "bad"},
+        {"cases": []},
+        {"cases": [case | {"candidate": 1}]},
+    ):
+        api.storage[path] = encode(out | invalid)
+        with pytest.raises(Rejected):
+            driver.poll_evaluation(state, spec, [])
+    api.storage[path] = encode(out | {"status": "failed"})
+    assert driver.poll_evaluation(state, spec, [])[0].phase == "failed"
+    api.storage[path] = encode(out)
+    row = MountRunLoopService(api.journal).step_scope(
+        "sample-repo", driver=driver, now=time.time()
+    )
+    assert row["state"] == "completed", row["payload"].get("error")
+    url = "/evaluations/" + rid
+    res = call("GET", url)
+    assert (
+        res["raw"] == {"candidate": {"passed": 0, "scored": 1}} and "paired" not in res
+    )
+    assert call("GET", url + "/cases")["items"] == [case]
+    call("GET", url + "/comparison", 404)
+    root = "/runs/" + rid
+    cid = call("GET", root)["candidate_id"]
+    eid = call(
+        "POST",
+        root + "/evaluations",
+        202,
+        json=cfg | {"candidate_id": cid, "max_workers": 3},
+    )["evaluation_id"]
+    assert (
+        api.journal[eid]["payload"]["spec"]["api"]["scoring"]["execution"][
+            "max_workers"
+        ]
+        == 3
+    )

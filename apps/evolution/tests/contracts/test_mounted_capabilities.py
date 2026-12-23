@@ -198,3 +198,78 @@ def test_more_than_five_inputs_are_indexed_without_losing_content(monkeypatch):
             await transport.prepare_files(store, files)
 
     asyncio.run(check())
+
+
+def test_workspace_parts_are_binary_slot_local_and_bounded(tmp_path: Path) -> None:
+    import hashlib
+    import json
+    import time
+
+    from avernet_evolution.workspace import PART_BYTES, validate_workspace
+
+    async def check():
+        runner = MountedSubagents(
+            None, output=tmp_path, plugin=tmp_path, storage=RunStorage(), deadline=time.monotonic() + 15
+        )
+        archive = tmp_path / "repo.zip"
+        content = b"\xff" * (PART_BYTES + 1)
+        archive.write_bytes(content)
+        request = tmp_path / "agent/0.request.json"
+        for name in ("../a.zip", "/repo.zip", "repo.sh", "a/b.zip"):
+            with pytest.raises(ValueError):
+                await runner.run(prompt="inspect", workspace={name: archive})
+            assert not request.exists()
+        task = asyncio.create_task(runner.run(prompt="inspect", workspace={"repo.zip": archive}))
+        while not request.exists() and not task.done():
+            await asyncio.sleep(0.01)
+        if task.done():
+            await task
+        raw = request.read_bytes()
+        data = json.loads(raw)
+        assert "attachments" not in data and str(archive) not in raw.decode()
+        plan = data["workspace_v1"]
+        validate_workspace(plan)
+        item = plan[0]
+        assert len(item["parts"]) == 2 and item["sha256"] == hashlib.sha256(content).hexdigest()
+        assert b"".join((tmp_path / f"agent/0.workspace/0/{i}").read_bytes() for i in (0, 1)) == content
+        for invalid in (
+            [],
+            plan * 2,
+            [item | {"url": "external"}],
+            [item | {"size": True}],
+            [item | {"parts": []}],
+        ):
+            with pytest.raises(ValueError):
+                validate_workspace(invalid)
+        request.with_name("0.response.json").write_text(
+            json.dumps({"digest": hashlib.sha256(raw).hexdigest(), "content": "done"})
+        )
+        assert (await task).text == "done"
+
+    asyncio.run(check())
+
+
+def test_workspace_usage_rejects_whole_batch_before_writing(tmp_path: Path, monkeypatch):
+    from avernet_evolution import workspace
+
+    monkeypatch.setattr(workspace, "MAX_BYTES", 10)
+    monkeypatch.setattr(workspace, "PART_BYTES", 4)
+    first, second = tmp_path / "a", tmp_path / "b"
+    first.write_bytes(b"12345")
+    second.write_bytes(b"abcdef")
+    sources = {"first.zip": first, "second.zip": second}
+    target = tmp_path / "slot"
+    assert workspace.workspace_usage(sources) == {
+        "bytes": 11,
+        "limit_bytes": 10,
+        "parts": 4,
+        "remaining_bytes": -1,
+    }
+    with pytest.raises(ValueError, match="exceeds budget"):
+        workspace.stage_workspace(target, sources)
+    with pytest.raises(ValueError, match="invalid workspace source"):
+        workspace.stage_workspace(target, {"first.zip": first, "FIRST.zip": second})
+    assert not target.exists()
+    second.write_bytes(b"abcde")
+    assert workspace.workspace_usage(sources)["remaining_bytes"] == 0
+    assert [entry["size"] for entry in workspace.stage_workspace(target, sources)] == [5, 5]

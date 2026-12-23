@@ -597,6 +597,112 @@ def _mk_run_with(options) -> Run:
     )
 
 
+class TestAnEmptyAnswerSkipsTheJudge:
+    """Nothing came back, so there is nothing to grade — retry it directly.
+
+    Measured: a worker ended FAILED `EvalExhausted` whose reason was a
+    judge-worded "the answer is empty" — one model call spent to establish
+    that no work had been done.
+    """
+
+    def _scripted(self, replies, *, verdicts=('{"usable": true}',), retries=5):
+        class _Sequence(FakePlatform):
+            def chat(self, *args, **kwargs):
+                super().chat(*args, **kwargs)
+                return (self.replies.pop(0) if len(self.replies) > 1
+                        else self.replies[0])
+
+        gw = _Sequence(chat_reply=replies[0])
+        gw.replies = list(replies)
+        judge = FakeLlm(*verdicts)
+        opts = dm.RunOptions(answer_judge_max_retries=retries)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw, _AGENT_ID,
+                              llm=judge)
+        return gw, judge, sub
+
+    def test_an_empty_answer_is_re_prompted_without_a_verdict(self):
+        async def main():
+            gw, judge, sub = self._scripted(["", '{"result": "answered"}'])
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "answered"}
+            assert len(gw.chats) == 2
+            # The empty answer cost no model call to reject: exactly one
+            # verdict, and it graded the retry.
+            assert len(judge.requests) == 1
+            assert '{"result": "answered"}' in judge.requests[0].user_prompt
+            # ...and the retry opens a fresh conversation rather than continuing
+            # the one that returned nothing: on the simulator every
+            # continuation leg after an empty final came back empty (8 of 8),
+            # while a fresh conversation answered the same item in 36 s.
+            assert gw.continues == [False, False]
+            assert gw.session_keys[0] == gw.session_keys[1]
+            assert "empty" in gw.chats[1][1]
+
+        asyncio.run(main())
+
+    def test_whitespace_only_counts_as_empty(self):
+        async def main():
+            gw, judge, sub = self._scripted(["  \n\t ", '{"result": "ok"}'])
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"result": "ok"}
+            assert len(judge.requests) == 1
+
+        asyncio.run(main())
+
+    def test_every_empty_retry_resets_but_a_rejected_answer_continues(self):
+        async def main():
+            gw, _, sub = self._scripted(
+                ["", "", '{"result": "nearly"}'],
+                verdicts=('{"usable": false, "reason": "no program"}',
+                          '{"usable": true}'))
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            # Two empty legs each open a fresh conversation; the third leg
+            # comes back with something to grade, and its retry continues.
+            assert gw.continues == [False, False, False, True]
+            assert result.output == {"result": "nearly"}
+
+        asyncio.run(main())
+
+    def test_the_retry_cap_still_bounds_it(self):
+        async def main():
+            gw, judge, sub = self._scripted([""], retries=1)
+            await sub.setup()
+            with pytest.raises(EvalExhausted) as exc:
+                await sub.run_task(_mk_envelope())
+
+            # One retry, then the terminal failure — and no judge call.
+            assert len(gw.chats) == 2
+            assert judge.requests == []
+            assert "empty" in str(exc.value)
+
+        asyncio.run(main())
+
+    def test_a_judge_disabled_run_still_accepts_the_first_answer(self):
+        # The documented no-gate contract: one leg, whatever came back. An
+        # empty answer is not retried here because the operator asked for no
+        # gate at all, not because emptiness passed a check.
+        async def main():
+            gw = FakePlatform(chat_reply="")
+            judge = FakeLlm('{"usable": false, "reason": "empty"}')
+            opts = dm.RunOptions(answer_judge_enabled=False)
+            sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), gw,
+                                  _AGENT_ID, llm=judge)
+            await sub.setup()
+            result = await sub.run_task(_mk_envelope())
+
+            assert result.output == {"text": ""}
+            assert len(gw.chats) == 1
+            assert judge.requests == []
+
+        asyncio.run(main())
+
+
 class TestRetryLoop:
     """An unusable answer is re-prompted to the same Bot, bounded."""
 
@@ -920,6 +1026,32 @@ class TestJudgeFailuresAreFailOpen:
                               _AGENT_ID)
         assert sub._resolved_answer_judge_retry_timeout() == 600.0
         assert sub._resolved_answer_judge_max_retries() == 5
+
+    def test_a_narrowed_chat_deadline_narrows_the_retry_deadline(self):
+        # The worker leg and the revision leg are the SAME attempt, so a run
+        # that asks for a 300 s chat deadline must not get a 600 s revision
+        # leg behind it. Measured: worker_03 ended FAILED after 767 s on
+        # "did not finish within 600s" while the body set 300.
+        opts = dm.RunOptions(bot_chat_timeout_seconds=300)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_chat_timeout() == 300.0
+        assert sub._resolved_answer_judge_retry_timeout() == 300.0
+
+    def test_an_explicit_smaller_retry_deadline_is_kept(self):
+        opts = dm.RunOptions(
+            bot_chat_timeout_seconds=300,
+            answer_judge_retry_timeout_seconds=120,
+        )
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_answer_judge_retry_timeout() == 120.0
+
+    def test_a_wider_chat_deadline_does_not_widen_the_retry_deadline(self):
+        opts = dm.RunOptions(bot_chat_timeout_seconds=1800)
+        sub = AvernetSubagent(_mk_spec(), _mk_run_with(opts), FakePlatform(),
+                              _AGENT_ID)
+        assert sub._resolved_answer_judge_retry_timeout() == 600.0
 
 
 class TestTheJudgeIsOptional:

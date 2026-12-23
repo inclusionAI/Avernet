@@ -55,6 +55,45 @@ logger = get_logger()
 # ``enforce_download_limit=True``).
 _TECLAW_DOWNLOAD_SIZE_LIMIT = 100 * 1024 * 1024  # 100 MB
 
+# ``/api/v1/file/remove`` is idempotent, and a transport-level failure (a read
+# timeout, a reset connection) says nothing about whether the engine landed the
+# request: a live incident showed one remove waiting out its full 30s timeout and
+# the same remove answering in ~8s when retried a fraction of a second later.
+# Exactly one bounded retry covers that transient class instead of failing a
+# user-visible delete; a genuinely unreachable device still fails after two
+# attempts. The engine's own status answers are never replayed — see
+# ``TeclawDeviceFileSystem._remove_idempotent``.
+_REMOVE_MAX_ATTEMPTS = 2
+_REMOVE_RETRY_BACKOFF_SECONDS = 1.0
+
+# FastAPI's default body for an unrouted 404 — ``{"detail": "Not Found"}`` —
+# is NOT the engine file router's not-found verdict (an ``HTTPException`` whose
+# detail is the ``FileNotFoundError`` text naming the path). Only the latter
+# proves a delete's goal met on a retry; the generic text is route-level
+# ambiguity and fails closed. The proxy gateway never injects a 404 of its
+# own (it answers 400/401/502 and forwards the engine's status unchanged).
+_ROUTE_MISS_404_DETAIL = "Not Found"
+
+
+def _engine_names_the_missing_path(response: httpx.Response) -> bool:
+    """Whether a 404 body is the engine's not-found verdict, not a route miss.
+
+    The engine file router maps a missing target to
+    ``HTTPException(404, detail=str(FileNotFoundError))`` — an error text that
+    names the path — while an unrouted path answers FastAPI's default
+    ``{"detail": "Not Found"}``. Anything unparseable, empty, or the generic
+    route-miss text is ambiguity and must not be read as "already deleted".
+    """
+    try:
+        detail = response.json().get("detail")
+    except Exception:
+        return False
+    return (
+        isinstance(detail, str)
+        and bool(detail.strip())
+        and detail != _ROUTE_MISS_404_DETAIL
+    )
+
 
 class TeclawDeviceFileSystem(DeviceFileSystem):
     """Forward teclaw file reads/writes per-file to the engine (no OSS/redeliver)."""
@@ -110,40 +149,109 @@ class TeclawDeviceFileSystem(DeviceFileSystem):
         response.raise_for_status()
 
     async def delete_file(self, file_path: str) -> bool:
-        """Forward a single-file delete to the engine (``/api/v1/file/remove``)."""
+        """Forward a single-file delete to the engine (``/api/v1/file/remove``).
+
+        A delete is idempotent, so one transport-level failure gets a single
+        bounded retry (:meth:`_remove_idempotent`); every other failure keeps
+        the historical single-shot ``False``.
+        """
         engine_path = self._path_mapper(file_path)
-        try:
-            response = await asyncio.to_thread(
-                self._transport.post, "/api/v1/file/remove",
-                json={"target_path": engine_path},
-            )
-            response.raise_for_status()
-            logger.info("[TeclawDeviceFileSystem.delete_file] removed %s", engine_path)
-            return True
-        except Exception as e:
-            logger.error("[TeclawDeviceFileSystem.delete_file] error: %s: %s", engine_path, e)
-            return False
+        return await self._remove_idempotent(
+            engine_path,
+            op="delete_file",
+            removed_log="[TeclawDeviceFileSystem.delete_file] removed %s",
+        )
 
     async def delete_tree(self, dir_path: str) -> bool:
         """Ask teclaw to remove the complete directory tree in one operation.
 
-        Teclaw's 404 cannot distinguish an absent target from an unavailable
-        route, so only a 2xx response is accepted and no fallback is attempted.
+        On the first attempt only a 2xx response counts as success — the
+        engine's own status answers are never replayed. A transport-level
+        failure is different: it says nothing about whether the engine landed
+        the request, so it gets exactly one bounded retry; when the retry
+        answers the engine's not-found 404 (proven by body, not by status
+        alone — see :meth:`_remove_idempotent`), the first attempt is taken
+        to have landed and the tree is gone.
         """
         engine_dir = self._path_mapper(dir_path)
-        try:
-            response = await asyncio.to_thread(
-                self._transport.post, "/api/v1/file/remove",
-                json={"target_path": engine_dir},
-            )
-            response.raise_for_status()
-            logger.info("[TeclawDeviceFileSystem.delete_tree] removed tree %s", engine_dir)
-            return True
-        except Exception as e:
-            logger.error(
-                "[TeclawDeviceFileSystem.delete_tree] error: %s: %s", engine_dir, e
-            )
-            return False
+        return await self._remove_idempotent(
+            engine_dir,
+            op="delete_tree",
+            removed_log="[TeclawDeviceFileSystem.delete_tree] removed tree %s",
+        )
+
+    async def _remove_idempotent(
+        self, engine_path: str, *, op: str, removed_log: str
+    ) -> bool:
+        """One engine remove for ``engine_path``, with a single bounded retry.
+
+        ``delete_file`` and ``delete_tree`` land here: both go through the same
+        recursive-capable ``/api/v1/file/remove``, and both surface a failed
+        delete to the caller as ``False`` (the HTTP adapters turn that into
+        their failure status).
+
+        A transport-level failure (:class:`httpx.RequestError` — timeout,
+        connection reset, unreachable) is retried exactly once after a short
+        backoff, because the fate of the first request is unknown and the live
+        incident class recovers on a retry. Retrying stops there: a device that
+        cannot answer twice in a row is surfaced as ``False`` like before, and
+        the retry re-resolves ``http_info`` naturally (its 30s TTL has expired
+        by the time a 30s timeout fires).
+
+        The engine's own answers are final on the attempt that produced them:
+        a status verdict (2xx success; 401/403 authorization, 400 validation,
+        404, 5xx) is never replayed — replaying would either re-run a mutating
+        call against the engine's refusal or mask its verdict. The one nuance
+        is the retry's 404: the engine file router answers a missing target
+        with ``HTTPException(404, detail=str(FileNotFoundError))`` while an
+        unrouted path answers FastAPI's ``{"detail": "Not Found"}``, and the
+        proxy never injects a 404 of its own — so a retry-404 whose body
+        detail is a non-empty string other than the generic route-miss text
+        proves the first attempt landed (the target is gone: the delete's goal
+        is met). Any other 404 body is ambiguity and stays ``False``.
+        """
+        for attempt in range(_REMOVE_MAX_ATTEMPTS):
+            try:
+                response = await asyncio.to_thread(
+                    self._transport.post, "/api/v1/file/remove",
+                    json={"target_path": engine_path},
+                )
+                response.raise_for_status()
+                logger.info(removed_log, engine_path)
+                return True
+            except httpx.HTTPStatusError as e:
+                if (
+                    attempt > 0
+                    and e.response.status_code == 404
+                    and _engine_names_the_missing_path(e.response)
+                ):
+                    logger.info(
+                        "[TeclawDeviceFileSystem.%s] %s already removed on retry",
+                        op, engine_path,
+                    )
+                    return True
+                logger.error(
+                    "[TeclawDeviceFileSystem.%s] error: %s: %s", op, engine_path, e
+                )
+                return False
+            except httpx.RequestError as e:
+                if attempt + 1 >= _REMOVE_MAX_ATTEMPTS:
+                    logger.error(
+                        "[TeclawDeviceFileSystem.%s] error: %s: %s", op, engine_path, e
+                    )
+                    return False
+                logger.warning(
+                    "[TeclawDeviceFileSystem.%s] transport failure on attempt "
+                    "%d/%d, retrying once: %s: %s",
+                    op, attempt + 1, _REMOVE_MAX_ATTEMPTS, engine_path, e,
+                )
+                await asyncio.sleep(_REMOVE_RETRY_BACKOFF_SECONDS)
+            except Exception as e:
+                logger.error(
+                    "[TeclawDeviceFileSystem.%s] error: %s: %s", op, engine_path, e
+                )
+                return False
+        return False
 
     async def read_file_checked(self, file_path: str, *, enforce_download_limit: bool = False) -> bytes | None:
         try:

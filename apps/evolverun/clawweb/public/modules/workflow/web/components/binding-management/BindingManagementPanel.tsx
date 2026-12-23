@@ -145,7 +145,10 @@ export default function BindingManagementPanel({ workflowId, onBack }: { workflo
       return activeRelease ? `${releaseLabel(activeRelease)}（默认）` : loadingReleases ? '加载中…' : releaseError ? '版本加载失败' : '暂无默认版本'
     }
     const release = releases.find(item => item.releaseId === permission.primaryReleaseId)
-    return release ? releaseLabel(release) : `发布 ${permission.primaryReleaseId ?? '未知'}`
+    const live = release ? releaseLabel(release) : `发布 ${permission.primaryReleaseId ?? '未知'}`
+    if (!permission.pendingReleaseId) return live
+    const pending = releases.find(item => item.releaseId === permission.pendingReleaseId)
+    return `${live} → ${pending ? releaseLabel(pending) : `发布 ${permission.pendingReleaseId}`}（待 BOT 发布）`
   }
 
   const back = <button type="button" disabled={busy || !!selectedPermission || (hasPermissionList && showAdd)} onClick={onBack}

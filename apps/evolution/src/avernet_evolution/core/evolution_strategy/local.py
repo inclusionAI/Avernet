@@ -392,6 +392,10 @@ class _UnavailableExperience(_Unavailable):
     async def read_file(self, task_key: str, rel_path: str) -> bytes:
         self._refuse_tasks()
 
+    def task_tree(self) -> Path:
+        self._refuse_tasks()
+        raise AssertionError("unreachable")
+
     def task_dir(self, task_key: str) -> Path:
         self._refuse_tasks()
         raise AssertionError("unreachable")

@@ -343,26 +343,7 @@ class BaasBotService(BotService):
         """Send a message and get response via ChatClient.
 
         Gets the shared connection for the sandbox from the pool and sends
-        the message. The connection remains in the pool for reuse by other
-        requests (AsyncChatClient multiplexes via sessionKey).
-        Same sessionKey concurrent requests will raise an error.
-
-        Args:
-            session_id: The session identifier.
-            message: The message content to send.
-            binding_info: Binding info for WS connection (contains baas_session_id).
-            wait_result: Whether to wait for result.
-            context: Optional request context.
-            timeout: Optional timeout in seconds. None means no limit.
-            chat_metadata: Optional chat metadata.
-            attachments: Optional attachments.
-            session_pending: session_id 为提前构造的计划值，发送前需先物化。
-
-        Returns:
-            BotResponse: The bot's response.
-
-        Raises:
-            BotServiceError: If request fails.
+        the message (multiplexed via sessionKey).
         """
         if session_pending:
             await self._materialize_session(
@@ -428,7 +409,7 @@ class BaasBotService(BotService):
                     else max(deadline - asyncio.get_running_loop().time(), 0.1)
                 )
                 try:
-                    content, agent_events = await client.send_message(
+                    result = await client.send_message(
                         message=message,
                         session_key=session_id,
                         wait_result=wait_result,
@@ -457,8 +438,16 @@ class BaasBotService(BotService):
                             binding_info, session_id, context
                         ),
                     )
-            self._mark_session_completed(baas_session_id, result={"content": content})
-            return BotResponse(content=content)
+            resp = chat_errors.unwrap_chat_result(
+                result,
+                session_id=session_id,
+                baas_session_id=baas_session_id,
+                mark_failed=self._mark_session_failed,
+            )
+            self._mark_session_completed(
+                baas_session_id, result={"content": resp.content}
+            )
+            return resp
         except (BotServiceError, TimeoutError):
             raise
         except Exception as e:
@@ -588,19 +577,7 @@ class BaasBotService(BotService):
         attachments: list[Any] | None = None,
         session_pending: bool = False,
     ) -> None:
-        """注入消息到已有会话
-
-        与 send_message 不同，inject_message 不返回响应结果（返回 None），
-        适用于注入系统指令、上下文补充等不需要等待响应的场景。
-
-        Args:
-            session_id: 会话 ID
-            message: 注入的消息内容
-            binding_info: Binding info for WS connection (contains baas_session_id).
-            context: 可选的请求上下文（身份认证、调用者信息等）
-            attachments: 附件
-            session_pending: session_id 为提前构造的计划值，注入前需先物化。
-        """
+        """注入消息到已有会话（不等待响应，返回 None）。"""
         if session_pending:
             await self._materialize_session(
                 session_id=session_id,
@@ -646,10 +623,11 @@ class BaasBotService(BotService):
         except BotServiceError:
             raise
         except Exception as e:
-            logger.warning("Failed to inject message: %s", e)
-            self._mark_session_failed(baas_session_id, err_msg=safe_client_msg(e))
-            raise BotServiceError(
-                f"Failed to inject message: {safe_client_msg(e)}"
+            raise chat_errors.translate_inject_error(
+                e,
+                baas_session_id=baas_session_id,
+                mark_failed=self._mark_session_failed,
+                safe_msg=safe_client_msg,
             ) from e
 
     async def get_messages(

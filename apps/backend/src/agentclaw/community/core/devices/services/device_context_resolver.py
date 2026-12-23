@@ -170,6 +170,24 @@ class DeviceContextResolver:
             bot_type=bot_type,
         )
 
+    def binding_status(self, binding_id: int) -> str | None:
+        """Read one binding's persisted status without resolving a connection.
+
+        An ``OFFLINE`` binding is a persisted reconciliation state (written by
+        the desktop bot health-check scan), not a transient failure. Callers
+        that only need a pre-flight "is a provider round trip worth it"
+        answer read it here instead of dialing the provider first.
+
+        Returns:
+            The binding row's ``status`` string, or ``None`` when the binding
+            row does not exist (the caller's own resolution raises
+            ``DeviceNotBoundError`` for that case).
+        """
+        binding = self._binding_repository.get_by_id(binding_id)
+        if binding is None:
+            return None
+        return binding.status
+
     def resolve_for_binding_invoke(
         self,
         binding_id: int,

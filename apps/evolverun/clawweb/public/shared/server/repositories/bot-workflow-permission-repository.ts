@@ -37,6 +37,8 @@ export type BotWorkflowPermissionVersionRow = BotWorkflowPermissionRow & {
   version_mode: "follow" | "lock" | null;
   primary_release_id: string | null;
   binding_revision: string | null;
+  /** A future service-Bot publication target; never an execution selector. */
+  pending_release_id?: string | null;
 };
 
 export type BotWorkflowPermissionVersionInput = {
@@ -57,11 +59,21 @@ type BotIdentity = { botId: string; ownerId: string };
 type BindingPrincipal = BotIdentity & { actorId: string; env: string };
 type BindingRole = { botType: 'personal' | 'service'; canManage: boolean };
 
+export type WorkflowBindingTarget = Readonly<{
+  permissionId: string; workflowId: string; expectedRevision: string;
+  primaryReleaseId: string; targetReleaseId: string;
+}>;
+
 /** Supplied by the host that owns the Bot catalog. Never infer a role or type from a client claim. */
 export interface WorkflowBindingTargets {
   environment: string;
   resolveTarget(input: BindingPrincipal, tx?: IDatabase): Promise<BindingRole | null>;
   canFollowPublished?(target: BotIdentity): Promise<boolean>;
+  /** Store only a future selection in the existing Bot draft metadata. The transaction
+   * already holds the exact grant and rechecked Bot management permission. Equal
+   * primary/target IDs cancel that permission's pending selection. */
+  stageFixedRelease?(tx: IDatabase, target: BindingPrincipal, selection: WorkflowBindingTarget): Promise<boolean>;
+  readFixedReleaseTarget?(target: BindingPrincipal, permissionId: string): Promise<WorkflowBindingTarget | null>;
   serviceBots(tx: IDatabase, targets: ReadonlyArray<BotIdentity>): Promise<ReadonlyArray<BotIdentity>>;
 }
 
@@ -206,7 +218,14 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     const identity = { actorId, env, botId: row.bot_id, ownerId: row.bot_owner_id };
     const role = await authority.resolveTarget(identity);
     if (!role || (role.botType !== 'service' && role.botType !== 'personal') || typeof role.canManage !== 'boolean') return null;
-    return { ...identity, ...role, grant: normalizeVersionConfiguration(row) };
+    const grant = normalizeVersionConfiguration(row);
+    if (role.botType === 'service' && authority.readFixedReleaseTarget) {
+      const pending = await authority.readFixedReleaseTarget(identity, String(grant.id));
+      grant.pending_release_id = pending && pending.permissionId === String(grant.id) && pending.workflowId === workflowId
+        && pending.expectedRevision === grant.binding_revision && pending.primaryReleaseId === grant.primary_release_id
+        && pending.targetReleaseId !== grant.primary_release_id ? pending.targetReleaseId : null;
+    }
+    return { ...identity, ...role, grant };
   }
 
   /** Management sees one grant per exact identity across envs. Never upsert here:
@@ -291,6 +310,15 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
           AND (action = 'deploy' OR is_active = 1) LIMIT 1${lock}`, [workflowId]);
         if (prior.length) throw new InvalidWorkflowVersionConfiguration('服务 Bot 必须锁定已发布版本');
       }
+      // Use the same order as the publication-backed gate: lock the Bot first,
+      // then its exact permission. A concurrent publish cannot deadlock with a
+      // version draft edit merely because each holds the other's first lock.
+      const liveTarget = this.bindingTargets && access ? await this.bindingTargets.resolveTarget({
+        actorId: access.actorId, botId: access.botId, ownerId: access.ownerId, env: access.env,
+      }, tx) : undefined;
+      if (this.bindingTargets && access && (liveTarget?.canManage !== true || liveTarget.botType !== access.botType)) {
+        throw new WorkflowBindingAccessDenied();
+      }
       // The v171 management API must also work before v173 is installed. Read
       // the locked row privately without naming the optional column in SQL.
       // Never expose the extra columns or compare a BIGINT via a JS number.
@@ -303,10 +331,7 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
         if (row.bot_id !== access.botId || row.bot_owner_id !== access.ownerId || row.env !== access.env || row.can_execute !== 1) {
           throw new WorkflowBindingAccessDenied();
         }
-        const current = await this.bindingTargets.resolveTarget({ actorId: access.actorId, botId: access.botId,
-          ownerId: access.ownerId, env: access.env }, tx);
-        if (current?.canManage !== true || current.botType !== access.botType) throw new WorkflowBindingAccessDenied();
-        if (current.botType === 'service' && input.version_mode === 'follow' && row.version_mode === 'lock') {
+        if (liveTarget?.botType === 'service' && input.version_mode === 'follow' && row.version_mode === 'lock') {
           throw new InvalidWorkflowVersionConfiguration('服务 Bot 不能将锁定版本改为跟随');
         }
       }
@@ -316,15 +341,40 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
       if (!isExactBotPermission(row)) {
         throw new InvalidWorkflowVersionConfiguration("Version configuration requires an exact Bot and owner");
       }
-      if (Object.hasOwn(row, 'previous_release_id')) {
-        const phase = await linkedPhase(tx, String(permissionId));
-        if (phase && !['closed', 'restored'].includes(phase)) throw new WorkflowVersionConfigurationConflict();
-        if (phase && row.binding_enabled === input.binding_enabled && row.version_mode === input.version_mode
-          && row.exact_release === input.primary_release_id) {
-          const [unchanged] = await tx.query<BotWorkflowPermissionVersionRow>(
-            `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?`, [permissionId]);
-          return unchanged;
+      const phase = Object.hasOwn(row, 'previous_release_id') ? await linkedPhase(tx, String(permissionId)) : undefined;
+      if (phase && !['closed', 'restored'].includes(phase)) throw new WorkflowVersionConfigurationConflict();
+      const unchangedConfig = row.binding_enabled === input.binding_enabled && row.version_mode === input.version_mode
+        && row.exact_release === input.primary_release_id;
+      const serviceSameRelease = access?.botType === 'service' && row.version_mode === 'lock' && input.version_mode === 'lock'
+        && row.exact_release !== null && row.exact_release === input.primary_release_id;
+      if (serviceSameRelease && row.exact_revision && this.bindingTargets?.stageFixedRelease) {
+        // Selecting the already-live release cancels a pending future target.
+        // Do not bump the binding revision for a pure draft cancellation.
+        const cancellation = { permissionId: String(permissionId), workflowId, expectedRevision: row.exact_revision,
+          primaryReleaseId: row.exact_release!, targetReleaseId: row.exact_release! };
+        if (!await this.bindingTargets.stageFixedRelease(tx, access!, cancellation)) throw new WorkflowVersionConfigurationConflict();
+      }
+      if ((phase || serviceSameRelease) && unchangedConfig) {
+        const [unchanged] = await tx.query<BotWorkflowPermissionVersionRow>(
+          `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?`, [permissionId]);
+        return serviceSameRelease ? { ...unchanged, pending_release_id: null } : unchanged;
+      }
+      // A service Bot that already has a fixed release must not switch it in
+      // place. Stage a target for the next Bot publication (or fail closed if
+      // the host has not wired draft persistence). The online binding/revision
+      // remain unchanged until the authoritative rollout transaction.
+      if (access?.botType === 'service' && row.version_mode === 'lock' && input.version_mode === 'lock'
+        && row.exact_release !== null && row.exact_release !== input.primary_release_id) {
+        if (row.binding_enabled !== 1 || input.binding_enabled !== 1 || !row.exact_revision || !input.primary_release_id
+          || !this.bindingTargets?.stageFixedRelease) {
+          throw new InvalidWorkflowVersionConfiguration('服务 Bot 固定版本需要通过 BOT 发布切换；请先启用现有绑定');
         }
+        const selection: WorkflowBindingTarget = { permissionId: String(permissionId), workflowId,
+          expectedRevision: row.exact_revision, primaryReleaseId: row.exact_release, targetReleaseId: input.primary_release_id };
+        if (!await this.bindingTargets.stageFixedRelease(tx, access, selection)) throw new WorkflowVersionConfigurationConflict();
+        const [unchanged] = await tx.query<BotWorkflowPermissionVersionRow>(
+          `SELECT ${VERSION_CONFIG_COLUMNS} FROM bot_workflow_permissions WHERE id = ?`, [permissionId]);
+        return { ...unchanged, pending_release_id: selection.targetReleaseId };
       }
       const now = tx.dialect.now();
       const result = await tx.exec(
@@ -483,8 +533,8 @@ export class BotWorkflowPermissionRepository implements RunViewPermissions {
     );
   }
 
-  async checkExecutePermission(botId: string, botOwnerId: string, workflowId: string): Promise<BotExecuteDecision> {
-    return checkBotWorkflowExecutePermission(this.db, botId, botOwnerId, workflowId, this.bindingTargets);
+  async checkExecutePermission(botId: string, botOwnerId: string, workflowId: string, includeLaunchPolicy = false): Promise<BotExecuteDecision> {
+    return checkBotWorkflowExecutePermission(this.db, botId, botOwnerId, workflowId, this.bindingTargets, includeLaunchPolicy);
   }
 
   async checkPermission(

@@ -89,6 +89,13 @@ class DecisionKind(StrEnum):
 INVALID_DECISION_KIND = "invalid_decision"
 
 
+# Ledger spelling of the parked wait-state's diagnostic write. Unlike every
+# other recorded attempt result, it does NOT settle the attempt: the persona
+# is still needed, because its authorization window IS the wait. Reconcilers
+# that destroy "finished" attempts must therefore read this one as live.
+PARKED_ATTEMPT_RESULT_STATUS = "PARKED_AWAITING_AUTHORIZATION"
+
+
 class WaitMode(StrEnum):
     ALL = "all"
     ANY = "any"
@@ -176,6 +183,45 @@ SPAWN_NAME_SUFFIX_CHARS = 13
 MAX_CATALOG_NAME_CHARS = SPAWN_NAME_MAX_CHARS - SPAWN_NAME_SUFFIX_CHARS
 
 
+#: What one subagent's terminal failure does to the run that spawned it.
+#:
+#: ``continue`` — the dead ref is dropped from the wait, the failure is
+#: surfaced to the orchestrator, and the run proceeds with the results it has.
+#: The default: one lost item must not discard the others, and the
+#: orchestrator can re-spawn the objective whose dedup entry was retired.
+#: ``fail_run`` — an awaited ref whose agent can never produce a result fails
+#: the whole run, which is what a caller wants when the output is meaningless
+#: unless every part of it is present.
+AGENT_FAILURE_FAIL_RUN = "fail_run"
+AGENT_FAILURE_CONTINUE = "continue"
+AGENT_FAILURE_POLICIES = (AGENT_FAILURE_FAIL_RUN, AGENT_FAILURE_CONTINUE)
+
+
+def normalize_agent_failure_policy(value: object) -> str | None:
+    """Canonical policy name, or None when ``value`` names no policy.
+
+    Shared by the metadata reader, the deployment-config reader and submit
+    validation so one spelling is accepted everywhere and a typo can never
+    change a run's tolerance silently.
+    """
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    return text if text in AGENT_FAILURE_POLICIES else None
+
+
+def _raw_text(value: object) -> str | None:
+    """Text as stored, blank becoming None; no canonicalisation.
+
+    Keeps "absent" and "unrecognised" distinguishable — they resolve to
+    opposite policies.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
 def _as_bool(value: object) -> bool | None:
     """Read a boolean from run metadata, which stores everything as text.
 
@@ -215,6 +261,7 @@ class RunOptions:
     max_total_agents: int | None = None
     max_width: int | None = None
     max_attempts: int | None = None
+    agent_failure_policy: str | None = None
 
     @classmethod
     def from_dto(cls, dto) -> "RunOptions":
@@ -234,6 +281,7 @@ class RunOptions:
             max_total_agents=dto.max_total_agents,
             max_width=dto.max_width,
             max_attempts=getattr(dto, "max_attempts", None),
+            agent_failure_policy=getattr(dto, "agent_failure_policy", None),
         )
 
     @classmethod
@@ -266,6 +314,11 @@ class RunOptions:
             max_total_agents=val("max_total_agents", int),
             max_width=val("max_width", int),
             max_attempts=val("max_attempts", int),
+            # Raw, not normalised: an unrecognised stored value must stay
+            # visible so the resolver can reject it instead of reading it as
+            # "no policy named".
+            agent_failure_policy=_raw_text(
+                ext.get(f"{prefix}.agent_failure_policy")),
         )
 
     def to_metadata(self, md) -> None:
@@ -282,6 +335,7 @@ class RunOptions:
             "max_total_agents": self.max_total_agents,
             "max_width": self.max_width,
             "max_attempts": self.max_attempts,
+            "agent_failure_policy": self.agent_failure_policy,
         }.items():
             if v is not None:
                 md.extend[f"agentswarm.options.{key}"] = str(v)
@@ -384,3 +438,21 @@ class RunOptions:
             return int(config_value)
         return max(0, min(int(self.answer_judge_max_retries),
                           WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP))
+
+    def resolved_agent_failure_policy(self, config_value: str) -> str:
+        """What a subagent's terminal failure does to this run.
+
+        No request value falls to the deployment's. A request value this build
+        does not recognise gets ``fail_run``, never the deployment default:
+        a typo must not buy tolerance.
+        """
+        if self.agent_failure_policy is not None:
+            policy = normalize_agent_failure_policy(self.agent_failure_policy)
+            return policy if policy is not None else AGENT_FAILURE_FAIL_RUN
+        return (normalize_agent_failure_policy(config_value)
+                or AGENT_FAILURE_FAIL_RUN)
+
+    def continues_on_agent_failure(self, config_value: str) -> bool:
+        """Predicate form of :meth:`resolved_agent_failure_policy`."""
+        return (self.resolved_agent_failure_policy(config_value)
+                == AGENT_FAILURE_CONTINUE)

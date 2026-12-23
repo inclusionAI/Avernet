@@ -2,6 +2,7 @@ import { Badge, Button, IconButton, Skeleton } from '@/components/ui';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { getBotEngineLabel, supportsBotSessionFavorites } from '@/domain/botEngine';
 import { getBotTypeLabel } from '@/domain/botType';
+import { resolveBotUnavailable } from '@/domain/conversation/botAvailability';
 import type { BotChatSessionView, ChatBotView } from '@/services/workspace/botSessionService';
 import { cn } from '@/utils/cn';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
@@ -70,15 +71,22 @@ export const BotItem = React.memo(function BotItem({
     favoritePrefetchRef.current = true;
     void onLoadFavorites(bot.botId);
   }, [bot.botId, bot.chatable, canFavoriteSessions, expanded, favoriteSessionMeta, onLoadFavorites]);
+  /* 统一不可用判定(2026-12-21):好友服务 Bot 无 online 发布/详情解析失败/生命周期异常时
+     整行禁用,悬停提示具体原因;分区由 isFriendBot 标记推导,与对话页目录共用词表。 */
+  const { reason: unavailableReason, unavailable: botUnavailable } = resolveBotUnavailable(
+    bot,
+    bot.isFriendBot ? 'friend' : 'managed',
+  );
+  const isUnavailable = !bot.chatable || botUnavailable;
+  const unavailableLabel = unavailableReason ?? '该 Bot 状态异常';
   const toggle = () => {
-    if (!bot.chatable) return;
+    if (!bot.chatable || botUnavailable) return;
     if (bot.isAgentCodingBot) {
       onSelectBot(bot);
       return;
     }
     onToggleBotExpanded(bot.botId);
   };
-  const isUnavailable = !bot.chatable;
   const botEngineLabel = getBotEngineLabel(bot.engine);
   const botTypeLabel = getBotTypeLabel(bot.botType);
   const isCurrent = [sessions, favoriteSessions]
@@ -103,7 +111,7 @@ export const BotItem = React.memo(function BotItem({
         )}
         <Button
           variant="ghost"
-          aria-label={bot.chatable ? bot.displayName : '不可用 Bot'}
+          aria-label={isUnavailable ? '不可用 Bot' : bot.displayName}
           aria-expanded={expanded}
           aria-current={isCurrent ? 'page' : undefined}
           aria-disabled={isUnavailable}
@@ -126,7 +134,7 @@ export const BotItem = React.memo(function BotItem({
                 <TooltipTrigger asChild>
                   <span className="block truncate text-sm font-medium text-foreground">{bot.displayName}</span>
                 </TooltipTrigger>
-                <TooltipContent>{bot.chatable ? bot.displayName : '该 Bot 状态异常'}</TooltipContent>
+                <TooltipContent>{bot.chatable && !botUnavailable ? bot.displayName : unavailableLabel}</TooltipContent>
               </Tooltip>
             </TooltipProvider>
             <div className="mt-1 flex min-w-0 items-center gap-1 truncate text-xs leading-4 text-muted-foreground group-hover:pr-20">

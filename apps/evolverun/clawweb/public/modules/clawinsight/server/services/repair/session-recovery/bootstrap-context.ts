@@ -1,3 +1,4 @@
+import { outputLimitOperation } from "../common/agent-tools/teclaw-model.js";
 import type { BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import type { AgentExecutionService } from "../common/agent-execution.js";
 import { bootstrapTimeline, bootstrapTools, planProtocol, redactLead } from "../common/bootstrap-context.js";
@@ -48,7 +49,11 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
       ? { assessmentReviewProgress: true, noRecoveryReasons: RECOVERY_NO_RECOVERY_REASONS, selfRecoveryTimings: RECOVERY_SELF_RECOVERY_TIMINGS } : {}),
     assessmentReviewProtocol: ASSESSMENT_REVIEW_PROTOCOL, assessmentReviewCorrections: ASSESSMENT_REVIEW_CORRECTIONS,
     assessmentReviews: currentAssessmentReviews(task),
-    timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"], planProtocol,
+    timings: { heartbeatSeconds: 20, decisionPollSeconds: 20 }, blockedReasons: ["insufficient_evidence"], ownerCooperationProtocol: "session-recovery-owner/v1", ownerHandoffProtocol: "session-recovery-handoff/v1", ownerHandoffReasons: ["owner_material_needed"],
+    planProtocol: task.request.target.engine === "TE" && !task.simulation && !recheck ? {
+      ...planProtocol, allowedOperations: [...planProtocol.allowedOperations, outputLimitOperation],
+      outputLimit: "用 runtime_inspect 的 teclaw_model 读取模型。model.output_limit 的 target 为 configRevision，from 为 outputLimit，to 为调高后的值。apply_action 仅按 actionId 执行。",
+    } : planProtocol,
     tools: bootstrapTools(task, deps, { hasSession: true, readOnly: !!recheck, canWrite: !recheck && !task.simulation,
       canReadTrajectory: !!deps.trajectory && (!task.simulation || deps.trajectory.supportsHistoricalBoundary === true) }) };
 }

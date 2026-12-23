@@ -175,6 +175,7 @@ class RestartMixin:
         publish_id: int,
         operator: str = "system",
         in_place: bool = False,
+        trigger_source: str | None = None,
     ) -> dict:
         """Submit a Bot restart (durable, crash-safe).
 
@@ -221,6 +222,7 @@ class RestartMixin:
             stage=stage.value,
             operator=operator,
             in_place=in_place, operation_id=admission.operation_id,
+            trigger_source=trigger_source,
         )
 
         logger.info(
@@ -349,6 +351,7 @@ class RestartMixin:
         operator: str,
         in_place: bool = False,
         operation_id: str | None = None,
+        trigger_source: str | None = None,
     ) -> dict:
         """Durable Bot restart work (#197): re-deploy the existing bot via the
         upgrade interface, through the operation runner so a crash-resume adopts
@@ -516,6 +519,7 @@ class RestartMixin:
                         docker_image=image_pin.docker_image,
                         operator=operator,
                         in_place=in_place,
+                        trigger_source=trigger_source,
                     )
 
             async def _issue():
@@ -534,8 +538,10 @@ class RestartMixin:
                     version=version,
                     delivery=delivery,
                     ext_info={
-                        "skills_manifest": publish_record.ext["skills_manifest"]
-                    } if publish_record.ext.get("skills_manifest") is not None else None,
+                        **({"skills_manifest": publish_record.ext["skills_manifest"]}
+                           if publish_record.ext.get("skills_manifest") is not None else {}),
+                        **({"trigger_source": trigger_source} if trigger_source else {}),
+                    } or None,
                     extra_envs=skills_env,
                     docker_image=image_pin.docker_image,
                     template_config=service_publish_template_config(bot),
@@ -604,6 +610,7 @@ class RestartMixin:
                     docker_image=image_pin.docker_image,
                     operator=operator,
                     in_place=in_place,
+                    trigger_source=trigger_source,
                 )
             restart_publish_id = op.baas_publish_id
 
@@ -722,6 +729,7 @@ class RestartMixin:
         docker_image: str | None,
         operator: str,
         in_place: bool = False,
+        trigger_source: str | None = None,
     ) -> dict:
         """Recreate a restart's gone target bot — crash-safe (closes the former
         known limitation).
@@ -762,8 +770,10 @@ class RestartMixin:
                 version=version,
                 delivery=delivery,
                 ext_info={
-                    "skills_manifest": publish_record.ext["skills_manifest"]
-                } if publish_record.ext.get("skills_manifest") is not None else None,
+                    **({"skills_manifest": publish_record.ext["skills_manifest"]}
+                       if publish_record.ext.get("skills_manifest") is not None else {}),
+                    **({"trigger_source": trigger_source} if trigger_source else {}),
+                } or None,
                 extra_envs=skills_env,
                 docker_image=docker_image,
                 template_config=service_publish_template_config(bot),

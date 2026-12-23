@@ -120,6 +120,19 @@ def test_profile_budget_is_enforced_before_submission(profile, limit):
     assert exc.value.code == "invalid_timeout"
 
 
+def test_evaluation_profile_can_set_a_default_below_its_maximum():
+    cfg = policy()
+    cfg.profiles[SMOKE]["max_timeout_s"] = 10800
+    request = {"profile_ref": SMOKE}
+    assert evaluation(request, "repo", cfg)["eval_timeout_s"] == 7200
+    for seconds in (60, 10800):
+        configured = request | {"timeout_s": seconds}
+        assert evaluation(configured, "repo", cfg)["eval_timeout_s"] == seconds
+    for seconds in (59, 10801, True, "7200", 7200.0):
+        with pytest.raises(Rejected, match="invalid_timeout"):
+            evaluation(request | {"timeout_s": seconds}, "repo", cfg)
+
+
 def test_release_and_frozen_candidate_on_filesystem(control, tmp_path):
     """A mounted client can submit and fork locally without a platform client."""
     from agentclaw.community.core.evolution_runs.control.registry import MountedRegistry
@@ -269,3 +282,29 @@ def test_bot_lease_survives_a_failed_delete(tmp_path):
     assert not storage.list_objects("rsi/strategy-bots/")
     assert platform.delete_bot.call_count == 2
     platform.delete_bot.assert_called_with("child", owner_id="owner")
+
+
+def test_snapshot_recovery_never_rebinds_a_published_request():
+    import json
+    from types import SimpleNamespace
+
+    from agentclaw.community.core.evolution_runs.control.snapshots import resolve_job
+
+    blobs = {}
+    store = SimpleNamespace(read_bytes=blobs.get, write_bytes=blobs.__setitem__)
+    spec = SimpleNamespace(run_id="run")
+    source = {"repository": "demo", "repositories": ["demo"], "ref": "main"}
+    api = {"environment": "test", "snapshot_request": source}
+    assert resolve_job(store, spec, api, 100, 1) == (None, 100)
+    assert resolve_job(store, spec, api, 120, 50) == (None, 100)
+    with pytest.raises(Rejected, match="snapshot_timeout"):
+        resolve_job(store, spec, api, 120, 101)
+    with pytest.raises(Rejected, match="snapshot_request_mismatch"):
+        resolve_job(
+            store, spec, api | {"snapshot_request": source | {"ref": "other"}}, 120, 50
+        )
+    key, raw = next(iter(blobs.items()))
+    blobs[key.replace("/requests/", "/results/")] = json.dumps(
+        {"request": json.loads(raw), "status": "ready", "pins": {"demo": "a" * 40}}
+    ).encode()
+    assert resolve_job(store, spec, api, 120, 50) == (["demo=" + "a" * 40], 100)

@@ -9,11 +9,15 @@
         },
         "bot_type": {
           "type": "string"
+        },
+        "stage": {
+          "type": "string"
         }
       },
       "required": [
         "bot_id",
-        "bot_type"
+        "bot_type",
+        "stage"
       ],
       "additionalProperties": false
     },

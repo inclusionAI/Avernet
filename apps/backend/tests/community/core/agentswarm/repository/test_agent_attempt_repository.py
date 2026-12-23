@@ -627,3 +627,132 @@ class TestRunsWithUndestroyedBindings:
 
         assert [ref.run_id for ref in first + rest] == [r.run_id for r in records]
         assert len(first) == 2 and len(rest) == 1
+
+
+def _settled_actionable(db, after_id=0, limit=100) -> list[str]:
+    refs = AgentAttemptRepository(db).list_runs_with_settled_undestroyed_bindings(
+        after_id, limit,
+    )
+    return [str(ref.run_id) for ref in refs]
+
+
+class TestRunsWithSettledUndestroyedBindings:
+    """The reaper's in-run query: live runs still holding a spent persona.
+
+    A persona is per attempt, so a recorded outcome that is not the parked
+    wait-state means the persona is spent — it can be destroyed while the
+    run is still working on its other agents.
+    """
+
+    def test_running_run_with_a_settled_live_row_is_listed(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, record, BINDING_STATE_BOUND, result_status="COMPLETED")
+
+        assert _settled_actionable(db) == [str(record.run_id)]
+
+    def test_in_flight_and_parked_rows_are_not_settled(self, db):
+        running = _run_with_status(db, dm.RunStatus.RUNNING)
+        # An in-flight attempt owns its persona: nothing recorded yet.
+        _ledger_row(db, running, BINDING_STATE_BOUND)
+        # A parked attempt's persona must survive its authorization window,
+        # which is why its ledger spelling is not an ending.
+        _ledger_row(db, running, BINDING_STATE_BOUND,
+                    result_status=dm.PARKED_ATTEMPT_RESULT_STATUS)
+
+        assert _settled_actionable(db) == []
+
+    def test_settled_row_already_destroyed_is_not_listed(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, record, BINDING_STATE_DESTROYED,
+                    result_status="COMPLETED")
+
+        assert _settled_actionable(db) == []
+
+    def test_terminal_runs_belong_to_the_terminal_query(self, db):
+        record = _run_with_status(db, dm.RunStatus.COMPLETED)
+        _ledger_row(db, record, BINDING_STATE_BOUND, result_status="COMPLETED")
+
+        assert _settled_actionable(db) == []
+
+    def test_run_of_another_env_or_soft_deleted_is_not_listed(self, db):
+        other_env = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, other_env, BINDING_STATE_BOUND,
+                    result_status="COMPLETED", env="another-env")
+        _set_run_columns(db, other_env, env="another-env")
+        deleted_run = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, deleted_run, BINDING_STATE_BOUND,
+                    result_status="COMPLETED")
+        _set_run_columns(db, deleted_run, is_deleted=True)
+        deleted_row = _run_with_status(db, dm.RunStatus.RUNNING)
+        _ledger_row(db, deleted_row, BINDING_STATE_BOUND,
+                    result_status="COMPLETED", is_deleted=True)
+
+        assert _settled_actionable(db) == []
+
+    def test_pages_by_row_id_ascending(self, db):
+        records = [_run_with_status(db, dm.RunStatus.RUNNING) for _ in range(3)]
+        for record in records:
+            _ledger_row(db, record, BINDING_STATE_BOUND,
+                        result_status="COMPLETED")
+
+        first = _settled_actionable(db, 0, 2)
+        repo = AgentAttemptRepository(db)
+        first_refs = repo.list_runs_with_settled_undestroyed_bindings(0, 2)
+        rest = repo.list_runs_with_settled_undestroyed_bindings(
+            first_refs[-1].id, 2)
+
+        assert first == [str(r.run_id) for r in records[:2]]
+        assert [str(ref.run_id) for ref in rest] == [str(records[2].run_id)]
+
+
+def _provisioned(db, record: dm.Run, agent_id: str, index: int, *,
+                 result_status=None, is_deleted=False) -> None:
+    with db.orm_session() as session:
+        session.add(om.AcAgentSwarmAgentAttemptModel(
+            tenant=TENANT, run_id=record.run_id, agent_id=agent_id,
+            claim_epoch=1, slice_retry_index=index,
+            executor_kind=dm.AgentKind.BOT.value,
+            executor_id=f"ac_{uuid.uuid4().hex[:8]}", executor_name="ac-x",
+            binding_state=BINDING_STATE_BOUND,
+            result_status=result_status, is_deleted=is_deleted,
+        ))
+
+
+class TestCountAgentProvisionings:
+    """The pool's lifetime attempt budget: personas this agent spent.
+
+    Every row is a provisioning start, including one with no ending at all —
+    that is exactly what a slice dying mid-flight leaves behind, and it is
+    the failure the budget has to bound (a resumed claim must not mint the
+    next persona on top of a spent budget).
+    """
+
+    def test_unsettled_and_failed_rows_are_spent_attempts(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1)                     # slice died
+        _provisioned(db, record, agent_id, 2, result_status="FAILED")
+        _provisioned(db, record, agent_id, 3, result_status="TIMEOUT")
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 3
+
+    def test_parked_row_is_the_wait_not_a_spent_try(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1, result_status="FAILED")
+        _provisioned(db, record, agent_id, 2,
+                     result_status=dm.PARKED_ATTEMPT_RESULT_STATUS)
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 1
+
+    def test_soft_deleted_rows_and_other_agents_are_excluded(self, db):
+        record = _run_with_status(db, dm.RunStatus.RUNNING)
+        agent_id = uuid.uuid4().hex
+        _provisioned(db, record, agent_id, 1)
+        _provisioned(db, record, agent_id, 2, is_deleted=True)
+        _provisioned(db, record, uuid.uuid4().hex, 1)
+
+        assert AgentAttemptRepository(db).count_agent_provisionings(
+            record.run_id, TENANT, dm.AgentId(agent_id)) == 1

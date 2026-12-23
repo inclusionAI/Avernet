@@ -99,12 +99,12 @@ default `downstream_assigned` mode, an absent mapping omits `contextId`;
 concurrent initial sends can reach the gateway before either response arrives
 and create separate remote contexts, where the first committed mapping wins and
 a conflicting response fails to bind without overwriting the stored mapping.
-Under `context_mode = "caller_provided"`, an absent mapping validates and sends
-the local `session_id` with `metadata.contextMode = "caller_provided"` on every
-new task, persists `(env, session_id, bot_uuid) -> session_id` once on first
-confirmation, rejects any differing remote `contextId`, and keeps pre-existing
-mappings whose stored `dist_session_id` differs from `session_id` on
-`downstream_assigned`.
+Under `context_mode = "caller_provided"`, the core validates the local
+`session_id` when no mapping exists. The [delivery driver](../../application/bcs-app-a2a-delivery/CONTEXT.md)
+sends that ID as `message.contextId` on every new task and omits
+`metadata.contextMode`. The first confirmation stores
+`(env, session_id, bot_uuid) -> session_id`. The core rejects a different
+response context and keeps any previously assigned `dist_session_id`.
 
 The first Task binds its context and Task ID in one transaction. Later inline
 sends can overlap and update only their own Task ID. Managed sends retain

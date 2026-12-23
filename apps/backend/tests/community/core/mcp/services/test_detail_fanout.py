@@ -6,6 +6,7 @@ batch to one device through this helper, so the bound, the per-entry exception
 handling and the success/failure partition live here.
 """
 import asyncio
+import logging
 
 import pytest
 
@@ -116,6 +117,105 @@ class TestFanOutMcpDetails:
         ) == ([], [])
 
 
+class TestFanOutDeviceOfflineCircuitBreak:
+    """``DeviceOfflineError`` aborts the batch for that bot without ERROR noise.
+
+    A device that one delivery proved offline cannot accept the remaining
+    MCP items either: queued entries skip their device write entirely, the
+    typed error propagates so the projection degrades to PENDING, and the
+    steady state never lands in the ERROR channel.
+    """
+
+    @pytest.mark.asyncio
+    async def test_offline_aborts_remaining_items_single_flight(self, caplog):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        pushed = []
+
+        async def push(mcp):
+            pushed.append(mcp["server_code"])
+            raise DeviceOfflineError("Device is offline")
+
+        with caplog.at_level("INFO"):
+            with pytest.raises(DeviceOfflineError):
+                await fan_out_mcp_details(
+                    mcps=_mcps(20), push_one=push, concurrency=1, bot_id="bot1",
+                )
+
+        assert pushed == ["mcp.s0"], "once the device is proven offline, skip the rest"
+        assert not [
+            r for r in caplog.records if r.levelno >= logging.ERROR
+        ], "offline is a steady state: the fan-out must not log at ERROR level"
+
+    @pytest.mark.asyncio
+    async def test_offline_after_success_still_aborts_the_rest(self, caplog):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        pushed = []
+
+        async def push(mcp):
+            pushed.append(mcp["server_code"])
+            if len(pushed) > 1:
+                raise DeviceOfflineError("Device is offline")
+            return True
+
+        with caplog.at_level("INFO"):
+            with pytest.raises(DeviceOfflineError):
+                await fan_out_mcp_details(
+                    mcps=_mcps(10), push_one=push, concurrency=1, bot_id="bot1",
+                )
+
+        assert pushed == ["mcp.s0", "mcp.s1"]
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+    @pytest.mark.asyncio
+    async def test_offline_waits_for_inflight_siblings_before_raising(self):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        finished = []
+
+        async def push(mcp):
+            await asyncio.sleep(0.01)
+            if mcp["server_code"] == "mcp.s1":
+                raise DeviceOfflineError("Device is offline")
+            finished.append(mcp["server_code"])
+            return True
+
+        with pytest.raises(DeviceOfflineError):
+            await fan_out_mcp_details(
+                mcps=_mcps(2), push_one=push, concurrency=2, bot_id="bot1",
+            )
+
+        assert "mcp.s0" in finished, "siblings already in flight still settle"
+
+    @pytest.mark.asyncio
+    async def test_logged_offline_digest_uses_class_name_only(self, caplog):
+        from agentclaw.community.core.devices.services.device_context import (
+            DeviceOfflineError,
+        )
+
+        async def push(mcp):
+            raise DeviceOfflineError(
+                "https://user:secret-token-xyz@example.com/v1 should not leak"
+            )
+
+        with caplog.at_level("WARNING"):
+            with pytest.raises(DeviceOfflineError):
+                await fan_out_mcp_details(
+                    mcps=_mcps(1), push_one=push, concurrency=1, bot_id="bot1",
+                )
+
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any("error=DeviceOfflineError" in msg for msg in messages)
+        assert not any("secret-token-xyz" in msg for msg in messages)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("cancel", [False, True])
 async def test_typed_conflict_waits_for_siblings_and_keeps_cancellation_priority(cancel):
@@ -135,3 +235,88 @@ async def test_typed_conflict_waits_for_siblings_and_keeps_cancellation_priority
             push_one=push, concurrency=2, bot_id="bot",
         )
     assert completed == ["sibling"]
+
+
+class TestErrorDigestInLogs:
+    """The aggregation ERROR lines must expose bounded safe reasons without leaking secrets.
+
+    Error aggregation groups incidents by the ``error=...`` tail of these lines:
+    typed ``McpDeliveryReasonError`` failures include their fixed ``safe_reason``
+    code, while all other exceptions log only their class name.
+    """
+
+    @pytest.mark.asyncio
+    async def test_typed_delivery_error_log_includes_safe_reason_code(self, caplog):
+        from agentclaw.community.core.devices.services.mcp_device_payload import (
+            McpDeliveryReasonError,
+        )
+
+        async def push(mcp):
+            raise McpDeliveryReasonError(
+                "HTTP_500",
+                "Create MCP failed after 4 attempts: HTTP_500",
+            )
+
+        with caplog.at_level("ERROR"):
+            successes, failures = await fan_out_mcp_details(
+                mcps=_mcps(1), push_one=push, concurrency=10, bot_id="desktop_bot_x",
+            )
+
+        assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        assert any(
+            "[MCPSyncService] 同步 mcp.s0 异常, bot_id=desktop_bot_x, "
+            "error=McpDeliveryReasonError (HTTP_500)"
+            in rec.getMessage()
+            for rec in caplog.records
+        ), "typed delivery errors must expose their bounded safe_reason code"
+
+    @pytest.mark.asyncio
+    async def test_untyped_delivery_error_redacts_sensitive_url_and_token(self, caplog):
+        async def push(mcp):
+            raise RuntimeError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            )
+
+        with caplog.at_level("ERROR"):
+            successes, failures = await fan_out_mcp_details(
+                mcps=_mcps(1), push_one=push, concurrency=10, bot_id="desktop_bot_x",
+            )
+
+        assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[MCPSyncService] 同步 mcp.s0 异常, bot_id=desktop_bot_x, error=RuntimeError"
+            in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined
+
+    @pytest.mark.asyncio
+    async def test_dispatch_failure_log_redacts_raw_message(self, caplog):
+        from agentclaw.community.core.mcp.services.detail_delivery import (
+            McpDetailNotDispatchedError,
+        )
+
+        async def push(mcp):
+            raise McpDetailNotDispatchedError(
+                "https://user:secret-token-xyz@example.com/v1?api_key=sk-test-999"
+            )
+
+        with caplog.at_level("ERROR"):
+            successes, failures = await fan_out_mcp_details(
+                mcps=_mcps(1), push_one=push, concurrency=10, bot_id="desktop_bot_x",
+            )
+
+        assert not successes and [m["server_code"] for m in failures] == ["mcp.s0"]
+        messages = [rec.getMessage() for rec in caplog.records]
+        assert any(
+            "[MCPSyncService] 任务异常 mcp.s0, bot_id=desktop_bot_x, "
+            "error=McpDetailNotDispatchedError"
+            in msg
+            for msg in messages
+        )
+        joined = "\n".join(messages)
+        for forbidden in ("secret-token-xyz", "sk-test-999", "example.com"):
+            assert forbidden not in joined

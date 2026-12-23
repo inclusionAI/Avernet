@@ -237,46 +237,51 @@ async function validateAuthority(tx: IDatabase, relation: ParentRelation, run: F
     parentAttempt: relation.parent_attempt, childWorkflowId: run.workflowId }, validated: relation, groupState: fanout.groupState };
 }
 
-export async function registerParentRelatedRun(db: IDatabase, body: Record<string, unknown>, run: FlowRunInsert,
+/** Caller owns the transaction (and, for a bound launch, the host/grant fence).
+ * Never retry a partial write inside that transaction. */
+export async function registerParentRelatedRunInTransaction(tx: IDatabase, body: Record<string, unknown>, run: FlowRunInsert,
   relation: ParentRelation): Promise<{ created: boolean; relation: ValidatedParentRelation }> {
   if (hasTrialFields(body)) throw conflict('Trial registration cannot carry a parent relation');
-  const perform = () => db.transaction(async tx => {
-    const authority = await validateAuthority(tx, relation, run);
-    const links = new FlowRunLinkRepository(tx);
-    const preexistingLink = await links.findByChild(run.flowId);
-    if (preexistingLink && !same(preexistingLink, authority.link)) throw conflict('Flow run link conflicts');
-    const existingRows = await tx.query<ChildRun>(`SELECT flow_id,workflow_id,status,state_json,origin_bot_id,user_id,origin_session_key,origin_session_id,
-      workflow_version,workflow_deploy_number,workflow_title,params_json,input_json,node_count,triggered_by,identity_key,current_phase,credentials_json,plugin_version,engine
-      FROM flow_runs WHERE flow_id = ?${locked(tx)}`, [run.flowId]);
-    const existing = existingRows[0];
-    if (existing) {
-      if (!await runLineageMatches(tx, run.flowId, body)) throw conflict('Flow run lineage conflicts');
-      if (!immutableRegistrationMatches(existing, run)) throw conflict('Flow run registration metadata conflicts');
-      if (!preexistingLink || !same(preexistingLink, authority.link)) throw conflict('Flow run link conflicts');
-      return { created: false, relation: authority.validated };
-    }
-    await insertRun(tx, run);
-    if (!preexistingLink) await links.insert(authority.link);
-    if (authority.groupState && relation.fanout && authority.groupState.children instanceof Array) {
-      const nextGroup = structuredClone(authority.groupState);
-      const item = (nextGroup.children as unknown[]).find((value: unknown) => isObject(value) && value.itemId === relation.fanout!.item_id) as Record<string, unknown> | undefined;
-      if (!item) throw conflict('Fanout dispatch claim disappeared');
-      if (item.nativeFlowId !== undefined && item.nativeFlowId !== null && item.nativeFlowId !== run.flowId) throw conflict('Fanout dispatch claim is already bound');
-      item.nativeFlowId = run.flowId;
-      const parentState = parseJsonObject(authority.parent.state_json, 'Parent durable state is unavailable');
-      const groups = isObject(parentState.subworkflowFanouts) ? parentState.subworkflowFanouts : {};
-      const currentGroup = groups[relation.parent_node_id];
-      if (!isObject(currentGroup) || !same(currentGroup, authority.groupState)) throw conflict('Fanout group changed during registration');
-      groups[relation.parent_node_id] = nextGroup;
-      parentState.subworkflowFanouts = groups;
-      const nextStateJson = JSON.stringify(parentState);
-      const statePredicate = tx.dbType === 'mysql' || tx.dbType === 'zdas' ? 'BINARY state_json = BINARY ?' : 'state_json = ?';
-      const updated = await tx.exec(`UPDATE flow_runs SET state_json = ? WHERE flow_id = ? AND status = 'running' AND ${statePredicate}`,
-        [nextStateJson, authority.parent.flow_id, authority.parent.state_json]);
-      if (updated.affectedRows !== 1) throw unavailable('Parent fanout binding persistence failed');
-    }
-    return { created: true, relation: authority.validated };
-  });
+  const authority = await validateAuthority(tx, relation, run);
+  const links = new FlowRunLinkRepository(tx);
+  const preexistingLink = await links.findByChild(run.flowId);
+  if (preexistingLink && !same(preexistingLink, authority.link)) throw conflict('Flow run link conflicts');
+  const existingRows = await tx.query<ChildRun>(`SELECT flow_id,workflow_id,status,state_json,origin_bot_id,user_id,origin_session_key,origin_session_id,
+    workflow_version,workflow_deploy_number,workflow_title,params_json,input_json,node_count,triggered_by,identity_key,current_phase,credentials_json,plugin_version,engine
+    FROM flow_runs WHERE flow_id = ?${locked(tx)}`, [run.flowId]);
+  const existing = existingRows[0];
+  if (existing) {
+    if (!await runLineageMatches(tx, run.flowId, body)) throw conflict('Flow run lineage conflicts');
+    if (!immutableRegistrationMatches(existing, run)) throw conflict('Flow run registration metadata conflicts');
+    if (!preexistingLink || !same(preexistingLink, authority.link)) throw conflict('Flow run link conflicts');
+    return { created: false, relation: authority.validated };
+  }
+  await insertRun(tx, run);
+  if (!preexistingLink) await links.insert(authority.link);
+  if (authority.groupState && relation.fanout && authority.groupState.children instanceof Array) {
+    const nextGroup = structuredClone(authority.groupState);
+    const item = (nextGroup.children as unknown[]).find((value: unknown) => isObject(value) && value.itemId === relation.fanout!.item_id) as Record<string, unknown> | undefined;
+    if (!item) throw conflict('Fanout dispatch claim disappeared');
+    if (item.nativeFlowId !== undefined && item.nativeFlowId !== null && item.nativeFlowId !== run.flowId) throw conflict('Fanout dispatch claim is already bound');
+    item.nativeFlowId = run.flowId;
+    const parentState = parseJsonObject(authority.parent.state_json, 'Parent durable state is unavailable');
+    const groups = isObject(parentState.subworkflowFanouts) ? parentState.subworkflowFanouts : {};
+    const currentGroup = groups[relation.parent_node_id];
+    if (!isObject(currentGroup) || !same(currentGroup, authority.groupState)) throw conflict('Fanout group changed during registration');
+    groups[relation.parent_node_id] = nextGroup;
+    parentState.subworkflowFanouts = groups;
+    const nextStateJson = JSON.stringify(parentState);
+    const statePredicate = tx.dbType === 'mysql' || tx.dbType === 'zdas' ? 'BINARY state_json = BINARY ?' : 'state_json = ?';
+    const updated = await tx.exec(`UPDATE flow_runs SET state_json = ? WHERE flow_id = ? AND status = 'running' AND ${statePredicate}`,
+      [nextStateJson, authority.parent.flow_id, authority.parent.state_json]);
+    if (updated.affectedRows !== 1) throw unavailable('Parent fanout binding persistence failed');
+  }
+  return { created: true, relation: authority.validated };
+}
+
+export async function registerParentRelatedRun(db: IDatabase, body: Record<string, unknown>, run: FlowRunInsert,
+  relation: ParentRelation): Promise<{ created: boolean; relation: ValidatedParentRelation }> {
+  const perform = () => db.transaction(tx => registerParentRelatedRunInTransaction(tx, body, run, relation));
   try { return await perform(); }
   catch (error) {
     const code = (error as { code?: unknown } | null)?.code;

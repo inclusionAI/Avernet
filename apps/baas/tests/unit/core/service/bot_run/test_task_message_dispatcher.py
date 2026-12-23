@@ -11,9 +11,12 @@ from secbaas.community.api.bcn import Attachment
 from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotChatContext,
+    BotChatExecutionError,
     BotServiceError,
 )
-from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
+from secbaas.community.core.service.bot_run._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+)
 from secbaas.community.core.service.bot_run._task_concurrency_pool import (
     TaskConcurrencyPool,
 )
@@ -26,14 +29,12 @@ ENTITY_ID = "test-entity-001"
 
 
 def _caller_abort_error() -> BotServiceError:
-    """构造 translate_send_error 的对外形态：``raise ... from`` 使
-    ``BotServiceError.__cause__`` 指向带 ``ws_error_code="BOT_RUN_ABORTED"``
-    的 ``BotSessionError``（引擎 aborted 终态）。"""
-    inner = BotSessionError("aborted", ws_error_code="BOT_RUN_ABORTED")
-    try:
-        raise BotServiceError("Failed to send message: aborted") from inner
-    except BotServiceError as exc:
-        return exc
+    """构造领域边界的引擎 aborted 终态异常。"""
+    return BotChatExecutionError(
+        "Failed to send message: aborted",
+        chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+        aborted=True,
+    )
 
 
 @pytest.fixture

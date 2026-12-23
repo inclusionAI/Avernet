@@ -394,6 +394,7 @@ async def execute_command(
         HTTPException: On execution failure with appropriate status code:
             - 404: DEVICE_NOT_FOUND
             - 500: COMMAND_EXECUTION_FAILED
+            - 501: Platform does not support command execution (e.g. TeClaw)
             - 502: DEVICE_UNAVAILABLE
             - 504: COMMAND_TIMEOUT
     """
@@ -416,6 +417,23 @@ async def execute_command(
             result.exit_code,
         )
         return ApiResponse(data=result)
+
+    except NotImplementedError as e:
+        # Permanently-unsupported platform (e.g. TeClaw raises at the
+        # PaasService layer by design): deterministic capability signal,
+        # mapped to 501 with a warning instead of a 500 internal error.
+        logger.warning(
+            "Command execution not supported for platform: device=%s, error=%s",
+            paas_device_id,
+            e,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail={
+                "error": "NOT_IMPLEMENTED",
+                "message": str(e),
+            },
+        )
 
     except DeviceFacadeException as e:
         logger.error("Command execution failed: %s", e.message)

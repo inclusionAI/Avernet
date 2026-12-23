@@ -203,6 +203,7 @@ internal_dependencies:
   - agentclaw.community.core.resources.link_workflow
   - agentclaw.community.core.service_bot.file_count_service_protocol
   - agentclaw.community.kernel.build_ignore
+  - agentclaw.community.kernel.file_count
   - agentclaw.community.kernel.publish_ignore
   - agentclaw.community.kernel.bot_manager_sync  # submit-only DTOs (SyncReason / SubmissionResult / SpaceChange) — typed in bot_manager_sync.py
   - agentclaw.community.core.digital_employee.contracts

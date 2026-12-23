@@ -31,6 +31,9 @@ from tests.community.core.agentswarm.runtime.handler.test_swarm_slice import (
     _enqueue_and_claim, _mk_run, _spawn_decision, _wait_decision,
     _finish_decision, _dispatch_row,
 )
+from agentclaw.community.plugins.local.agentswarm.llm_stub import (
+    StubLLMProvider,
+)
 from tests.community.core.agentswarm.test_coverage_gaps import _mk_agent
 
 
@@ -51,6 +54,38 @@ def _wait_any_decision(*refs) -> str:
     return json.dumps({"kind": "wait", "refs": list(refs), "mode": "any"})
 
 
+class _DeadSubagent:
+    """A subagent that dies at work: its attempts cannot produce a result.
+
+    ``terminal`` mirrors the real non-retryable marker (an exhausted answer
+    eval): the pool fails the agent on its first attempt instead of burning
+    the retry budget. Not terminal by default, because the fail-fast tests
+    pin ``attempts=3``.
+    """
+
+    def __init__(self, name: str, terminal: bool = False) -> None:
+        self.name = name
+        self.executor_id = ""
+        self.executor_name = name
+        self.terminal = terminal
+
+    async def setup(self) -> None:
+        pass
+
+    async def run_task(self, envelope):
+        error = RuntimeError("boom forever")
+        if self.terminal:
+            # The pool's duck-typed "a new attempt would fail the same way".
+            error.terminal = True
+        raise error
+
+    async def teardown(self) -> None:
+        pass
+
+    async def halt(self) -> None:
+        pass
+
+
 class _AlwaysFailsFactory(FakeFactory):
     """FakeFactory whose run_task always raises (a per-script dead agent)."""
 
@@ -62,25 +97,27 @@ class _AlwaysFailsFactory(FakeFactory):
         if spec.name in self.fail_names:
             seen = self.creates.get(spec.name, 0)
             self.creates[spec.name] = seen + 1
+            return _DeadSubagent(spec.name)
+        return super().create(spec, run, agent_id=agent_id, attempt=attempt)
 
-            class _Dead:
-                def __init__(self_inner) -> None:
-                    self_inner.name = spec.name
-                    self_inner.executor_id = ""
-                    self_inner.executor_name = spec.name
 
-                async def setup(self_inner) -> None:
-                    pass
+class _FailsOnceFactory(FakeFactory):
+    """The first attempt for a name dies; later attempts behave normally.
 
-                async def run_task(self_inner, envelope):
-                    raise RuntimeError("boom forever")
+    The retry path needs both halves: a dead row (which retires its
+    objective) and a replacement that actually delivers a result.
+    """
 
-                async def teardown(self_inner) -> None:
-                    pass
+    def __init__(self, fail_once: set[str]) -> None:
+        super().__init__()
+        self.fail_once = fail_once
+        self.attempts: dict[str, int] = {}
 
-                async def halt(self_inner) -> None:
-                    pass
-            return _Dead()
+    def create(self, spec, run, agent_id=None, attempt=1):
+        count = self.attempts.get(spec.name, 0) + 1
+        self.attempts[spec.name] = count
+        if spec.name in self.fail_once and count == 1:
+            return _DeadSubagent(spec.name, terminal=True)
         return super().create(spec, run, agent_id=agent_id, attempt=attempt)
 
 
@@ -95,7 +132,7 @@ class TestFailFastOnFailedBlockingRef:
         ]
         factory = _AlwaysFailsFactory({"a1"})
         env = _build_env(db, script, factory)
-        run = _mk_run(goal="failfast")
+        run = _with_policy(_mk_run(goal="failfast"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -172,7 +209,7 @@ class TestRehydrateFailFast:
     def test_prologue_aborts_before_running_an_orchestrator_turn(self, db):
         env = _build_env(db, [], FakeFactory(),
                          llm=RepeatingLLMProvider(_finish_decision("late")))
-        run = _mk_run(goal="rehydrate failfast")
+        run = _with_policy(_mk_run(goal="rehydrate failfast"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         agent = _mk_agent(run, "a1")
@@ -398,7 +435,7 @@ class TestSliceLostResultlessReschedule:
         ]
         factory = _AlwaysFailsFactory({"a1"})
         env = _build_env(db, script, factory)
-        run = _mk_run(goal="genuine fail pin")
+        run = _with_policy(_mk_run(goal="genuine fail pin"), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -438,3 +475,256 @@ class TestAwaitRefsCancelAbort:
 
         assert result is None
         assert elapsed < 5.0
+
+
+class _PromptRecordingLLM(StubLLMProvider):
+    """StubLLMProvider that keeps every user prompt it was handed."""
+
+    def __init__(self, script: list[str]) -> None:
+        super().__init__(script=script)
+        self.prompts: list[str] = []
+
+    async def complete(self, request):
+        self.prompts.append(request.user_prompt)
+        return await super().complete(request)
+
+
+def _with_policy(run: dm.Run, policy: str) -> dm.Run:
+    """Attach a run-level failure policy the way the submit service does.
+
+    The slice reads the policy off the rehydrated run row, which carries it in
+    request_metadata — so a test that only sets the attribute on the in-memory
+    object would pass for the wrong reason.
+    """
+    run.run_options = dm.RunOptions(agent_failure_policy=policy)
+    run.run_options.to_metadata(run.request_metadata)
+    return run
+
+
+class TestContinuePolicy:
+    """``agent_failure_policy=continue``: a dead agent must not kill the run.
+
+    The same failure that ``fail_run`` (default) turns into a run-level
+    FAILED ends these runs COMPLETED, with the failed agent's objective
+    reported to the orchestrator so it can re-plan.
+    """
+
+    def test_dead_waited_agent_does_not_fail_the_run(self, db):
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _finish_decision("finished with what survived"),
+        ]
+        llm = _PromptRecordingLLM(script)
+        factory = _AlwaysFailsFactory({"a1"})
+        env = _build_env(db, script, factory, llm=llm)
+        run = _with_policy(_mk_run(goal="continue past failure"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "finished with what survived"
+        assert stored.error is None
+        (agent,) = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert agent.status is dm.AgentStatus.FAILED
+
+        # The turn after the failure is told what died, and that the dead
+        # agent owes nothing: in_flight must be 0, not 1.
+        after = [p for p in llm.prompts if "failed_agents=[agent=" in p]
+        assert after, "the failure never reached the orchestrator prompt"
+        assert "in_flight_agents=0" in after[0]
+        assert "objective='objective-a1'" in after[0]
+        assert "boom forever" in after[0]
+
+    def test_empty_refs_wait_survives_a_dead_cohort_member(self, db):
+        """An empty-ref wait resolves to the live cohort; one of them dying
+        mid-wait must yield the turn, not fail the run — otherwise the
+        wave-shaped body that needs this decision would always die at its
+        first agent failure."""
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision(),
+            _finish_decision("finished with what survived"),
+        ]
+        llm = _PromptRecordingLLM(script)
+        factory = _AlwaysFailsFactory({"a1"})
+        env = _build_env(db, script, factory, llm=llm)
+        run = _with_policy(_mk_run(goal="continue past a dead cohort"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "finished with what survived"
+        assert stored.error is None
+
+    def test_failed_objective_can_be_respawned(self, db):
+        """The dedup guard must not refuse a retry of work that never landed."""
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            # Same name, same objective: only the retired dedup entry makes
+            # this a legal retry instead of a duplicate dispatch.
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _finish_decision("after one retry"),
+        ]
+        factory = _AlwaysFailsFactory({"a1"})
+        env = _build_env(db, script, factory)
+        run = _with_policy(_mk_run(goal="retry the dead objective"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        # Two rows: the failed attempt and its replacement, both FAILED
+        # because this fake never succeeds.
+        assert len(agents) == 2
+        assert all(a.status is dm.AgentStatus.FAILED for a in agents)
+        assert env.run_repo.get(run.run_id, TENANT).status is dm.RunStatus.COMPLETED
+
+    def test_no_duplicate_dispatch_while_a_replacement_is_live(self, db):
+        """A ref covered by a live agent is not unsatisfiable.
+
+        Spawn names are per-attempt composites, so one bare ref can name a
+        dead row AND the replacement running behind it. Without this the
+        policy would report the ref as dead and hand the orchestrator a turn
+        while its replacement was still working.
+        """
+        env = _build_env(db, [], FakeFactory())
+        run = _with_policy(_mk_run(goal="live replacement"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        dead = _mk_agent(run, "a1")
+        dead.name = "a1_dead00000000"
+        env.agent_repo.create(dead)
+        env.agent_repo.update_status(
+            run.run_id, dead.agent_id, TENANT, dm.AgentStatus.FAILED.value,
+            attempts=1, error="boom forever", claim_epoch=claim["claim_epoch"],
+        )
+        live = _mk_agent(run, "a1")
+        live.name = "a1_live00000000"
+        env.agent_repo.create(live)
+
+        resolved = asyncio.run(env.handler.store.first_failed_wait_ref(
+            run.run_id, TENANT, ("a1",),
+        ))
+        assert resolved is None
+
+        # Once the replacement is gone too, the ref really is unsatisfiable.
+        env.agent_repo.update_status(
+            run.run_id, live.agent_id, TENANT, dm.AgentStatus.KILLED.value,
+            claim_epoch=claim["claim_epoch"],
+        )
+        resolved = asyncio.run(env.handler.store.first_failed_wait_ref(
+            run.run_id, TENANT, ("a1",),
+        ))
+        assert resolved is not None
+        assert resolved["name"] == "a1_dead00000000"
+
+
+class TestContinuePolicyOnResume:
+    """The rehydrate prologue honours the policy for a crashed slice."""
+
+    def test_prologue_takes_a_turn_instead_of_aborting(self, db):
+        env = _build_env(db, [], FakeFactory(),
+                         llm=RepeatingLLMProvider(_finish_decision("resumed")))
+        run = _with_policy(_mk_run(goal="resume with a dead ref"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        agent = _mk_agent(run, "a1")
+        env.agent_repo.create(agent)
+        env.agent_repo.update_status(
+            run.run_id, agent.agent_id, TENANT, dm.AgentStatus.FAILED.value,
+            attempts=3, error="boom forever", claim_epoch=claim["claim_epoch"],
+        )
+        env.message_repo.create(dm.Message(
+            id=dm.MessageId("m-wait-continue"), run_id=run.run_id, tenant=TENANT,
+            agent_id=dm.AgentId(run.run_id),
+            seq=int(time.time() * 1000) + 1,
+            role=dm.MessageRole.DECISION,
+            content={"kind": "wait", "refs": ["a1"], "mode": "all"},
+        ))
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        # fail_run would have returned here with zero LLM calls.
+        assert outcome == "complete"
+        assert env.llm.calls > 0
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "resumed"
+
+    def test_each_failure_may_be_retried(self, db):
+        """Repeated failures never wedge: every dead attempt retires its own
+        dedup entry, so the next re-spawn is a legal retry."""
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _finish_decision("gave up after three dead attempts"),
+        ]
+        env = _build_env(db, script, _AlwaysFailsFactory({"a1"}))
+        run = _with_policy(_mk_run(goal="retry until the budget runs out"),
+                           "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert len(agents) == 3
+        assert all(a.status is dm.AgentStatus.FAILED for a in agents)
+        assert env.run_repo.get(run.run_id, TENANT).final_answer == (
+            "gave up after three dead attempts")
+
+    def test_a_delivered_retry_is_a_duplicate_again(self, db):
+        """The retry exemption is spent by the retry.
+
+        Retiring the dead objective is what lets the orchestrator re-dispatch
+        it; once the replacement delivers a result the objective is finished
+        work again, and a third spawn must be refused by the guard rather than
+        quietly creating another agent.
+        """
+        script = [
+            _spawn_decision("a1", "objective-a1"),
+            _wait_decision("a1"),
+            _spawn_decision("a1", "objective-a1"),   # the retry: allowed
+            _wait_decision("a1"),
+            _spawn_decision("a1", "objective-a1"),   # delivered: rejected
+            _finish_decision("done after one retry"),
+        ]
+        env = _build_env(db, script, _FailsOnceFactory({"a1"}))
+        run = _with_policy(_mk_run(goal="one retry, then dedup"), "continue")
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert len(agents) == 2
+        assert {a.status for a in agents} == {
+            dm.AgentStatus.FAILED, dm.AgentStatus.COMPLETED}
+        kinds = [g.kind for g in env.guard_repo.list_by_run(run.run_id, TENANT)]
+        assert dm.GuardKind.DEDUPE_REJECT in kinds

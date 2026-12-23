@@ -29,8 +29,10 @@ _NO_USER_DIMENSION = {
     ("post", f"{PUBLIC_API_PREFIX}/experts/{{expert_id}}/config-manifest/export"),
     # The Bot overview carries only non-user data, identical for every caller.
     ("get", f"{PUBLIC_API_PREFIX}/bots/{{bot_id}}/overview"),
-    # The minimal classification is tenant-wide, not owner-scoped.
+    # The minimal classification is tenant-wide, not owner-scoped; the
+    # bounded batch mirrors that rule per requested identifier.
     ("get", f"{PUBLIC_API_PREFIX}/bots/{{bot_id}}/classification"),
+    ("post", f"{PUBLIC_API_PREFIX}/bots/classifications/queries"),
     # Name uniqueness is checked across the tenant, not within one user's bots.
     ("get", f"{PUBLIC_API_PREFIX}/bots/check-name"),
     # Source credentials (W3, #1471): tenant-level named objects on an
@@ -477,8 +479,12 @@ _LOGS_PREFIX = f"{PUBLIC_API_PREFIX}/bots/logs"
 # Build-ignore adds one Bot-addressed operation: path 266 -> 267.
 # Service-Bot lifecycle scale adds one Bot-addressed operation: path 267 -> 268.
 # The legacy CLI availability probe stays mounted but is deprecated: none 206 -> 205.
+# Publish precheck addresses the Bot by path: 268 -> 269.
 # Todo user-action metrics adds one account-level operation without a Bot: 205 -> 206.
-_BOT_ID_PLACEMENT = {"path": 268, "query": 2, "none": 206}
+# The bounded classification batch names its Bots per body item, like the
+# Space-scoped aggregates that accept a Bot in the body: none 206 -> 207.
+# Resource file-name search adds one Bot-addressed operation: path 269 -> 270.
+_BOT_ID_PLACEMENT = {"path": 270, "query": 2, "none": 207}
 
 
 def _schema() -> dict:

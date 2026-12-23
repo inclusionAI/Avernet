@@ -28,7 +28,11 @@ export interface BotSessionTrajectoryReader {
     /** Inclusive historical upper bound. Unknown or unlocatable nodes must not fall back to latest. */
     until?: { atMs: number; traceId?: string; observationId?: string; sessionId?: string } }): Promise<Record<string, unknown>>;
 }
-export interface BotTargetResolver { resolve(target: BotTarget): Promise<ResolvedBotTarget> }
+export interface BotTargetResolver {
+  resolve(target: BotTarget): Promise<ResolvedBotTarget>;
+  /** Pin TE model configuration operations to an active device of the resolved Bot. */
+  resolveTeclawDevice?(target: ResolvedBotTarget): Promise<ResolvedBotTarget>;
+}
 /** Trusted callers can supply their already validated/frozen target. */
 export type RuntimeTarget = BotTarget | ResolvedBotTarget;
 export type ShellInput = { target: RuntimeTarget; command: string; timeoutMs?: number; deviceAffinity?: string };
@@ -37,6 +41,8 @@ export type ShellResult = {
   stdout: string; stderr: string; durationMs: number | null; error?: string;
 };
 export type HttpInput = {
+  /** Read a BaaS file as UTF-8 without coercing its JSON numbers. */
+  responseType?: "text";
   target: RuntimeTarget; method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string; port?: number; body?: unknown; upload?: { targetPath: string; content: string; filename?: string; encoding?: "utf8" | "base64"; fields?: Record<string, string> }; timeoutMs?: number;
 };

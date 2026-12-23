@@ -190,6 +190,7 @@ from agentclaw.community.core.devices.services.device_context import (
     DeviceOfflineError,
     UnknownProviderError,
 )
+from agentclaw.community.core.devices.services.device_filesystem import DevicePathIsNotDirectoryError
 from agentclaw.community.core.cron.errors import (
     CronApiTimeoutError,
     CronRelayError,
@@ -899,6 +900,7 @@ ENVELOPE_ERRORS: dict[type[Exception], tuple[int, str]] = {
     ContextCollabVersionConflict: (409, "Context version conflict"),
     ContextCollabValidationError: (422, "Invalid context collab request"),
     ContextCollabParentEventError: (422, "Parent event not found"),
+    DevicePathIsNotDirectoryError: (400, "Path is not a directory"),
     # A raw ``httpx.HTTPStatusError`` is an upstream HTTP call that failed with
     # a non-2xx status no service translated — the identity/resources routes
     # leak exactly this, surfacing upstream outages as 500 [Unhandled

@@ -3,11 +3,15 @@ import { Button } from '@/components/ui';
 import { ChatMessageSkeleton } from '@/components/Workspace/ChatPanel/ChatMessageSkeleton';
 import { UserMessageText } from '@/components/Workspace/ChatPanel/UserMessageText';
 import { codeBlockPlugin } from '@/components/Workspace/CodeBlock';
+import { ThinkingRow, ToolStepsBlock, toolStepsPlugin } from '@/components/Workspace/ToolSteps';
 import {
   MessageCopyAction,
   MessageInteractionToolbar,
   MessageSelectionToolbar,
+  type MessageFeedbackSlotProps,
 } from '@/components/Workspace/MessageInteractionToolbar';
+import type { ChatMessageFeedbackContext } from '@/components/Workspace/ChatPanel/chatPanelContracts';
+import { getPrevUserMessageIndex } from '@/utils/messageFeedbackContent';
 import { CHAT_MESSAGE_MAX_WIDTH, getMessageSpacingClass } from '@/components/Workspace/messagePresentation';
 import { MessageSenderLayout, MessageSenderMeta } from '@/components/Workspace/MessageSenderMeta';
 import { workflowRunAixUiPlugin } from '@/components/Workspace/WorkflowRunCard/markdownPlugin';
@@ -18,7 +22,7 @@ import {
 } from '@/domain/workflowRunCard';
 import { useHistoryPrependAnchor } from '@/pages/Workspace/hooks/useHistoryPrependAnchor';
 import type { MessageInteractions } from '@/pages/Workspace/hooks/useMessageInteractions';
-import { getLatestUserMessageId, getMessageText } from '@/pages/Workspace/hooks/useMessageInteractions';
+import { getLatestUserMessageId, getMessageText, readSelectionTextOrNotify } from '@/pages/Workspace/hooks/useMessageInteractions';
 import { useStickToBottom } from '@/pages/Workspace/hooks/useStickToBottom';
 import type { Block, ChatMessage } from '@tc-chat/core';
 import { Bubble } from '@tc-chat/ui/es/Bubble';
@@ -29,10 +33,15 @@ import { ArrowDown } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject, type ReactNode } from 'react';
 import { ChatRunIndicator } from './ChatRunIndicator';
 
+// Workflow cards stay as before; thinking and tool steps are shown as folded one-line rows.
+const chatRenderers = { ...workflowRunRenderers, thinking: ThinkingRow, tool_execution: ToolStepsBlock };
+
 interface ChatMessageListProps {
   messages: ChatMessage[];
   authenticatedUserId?: string | null;
   conversationKey?: string;
+  /** Bot 单聊反馈上下文（点赞/点踩）：缺省不渲染反馈按钮（只读视图/群聊/客服）。 */
+  feedbackContext?: ChatMessageFeedbackContext | null;
   onOpenWorkflowRun?: (reference: WorkflowRunReference) => void;
   isRequesting: boolean;
   isLoadingMessages: boolean;
@@ -58,6 +67,7 @@ export function ChatMessageList({
   messages,
   authenticatedUserId,
   conversationKey = '',
+  feedbackContext,
   onOpenWorkflowRun,
   isRequesting,
   isLoadingMessages,
@@ -160,6 +170,27 @@ export function ChatMessageList({
                         />
                       )
                     : undefined;
+                // 点赞/点踩反馈槽位（wire-bot-message-feedback）：仅 Bot 单聊且非只读时装配；
+                // 落位气泡下方常显操作行（MessageCopyAction 行）而非 Bubble actions 悬浮槽
+                // ——悬浮槽 hover 消失、且与常显行重叠（实测修正）。
+                // 配对取该 assistant 消息之前最近一条 user 消息作为被评价的提问上下文，
+                // 找不到（Bot 主动开场等）由后端必填契约空串兜底。
+                let feedbackSlot: MessageFeedbackSlotProps | undefined;
+                if (feedbackContext && !readOnly && message.role === 'assistant') {
+                  const prevUserIndex = getPrevUserMessageIndex(messages, index);
+                  const prevUser = prevUserIndex >= 0 ? messages[prevUserIndex] : undefined;
+                  feedbackSlot = {
+                    messageId: message.id,
+                    messageContent: messageText,
+                    blocks: message.blocks,
+                    userMessageId: prevUser?.id,
+                    userMessageContent: prevUser ? getMessageText(prevUser) : undefined,
+                    sessionKey: feedbackContext.sessionKey,
+                    botId: feedbackContext.botId,
+                    ownerId: feedbackContext.ownerId,
+                    disabled: isLastMessage && isRequesting,
+                  };
+                }
                 return (
                   // 分组间距(mb-4/mb-6)落在消息项外壳：操作行随内容列渲染在气泡紧下方，
                   // 不再隔着 mb 间距悬浮（dmore 实测：操作图标 x=36 与正文左对齐、距正文 ~8px）。
@@ -193,11 +224,10 @@ export function ChatMessageList({
                         }}
                         timestamp={undefined}
                         blocks={blocks}
-                        renderers={workflowRunRenderers}
+                        renderers={chatRenderers}
                         preset="openclaw"
                         renderText={userText}
-                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin] }}
-                        tool={{ defaultCollapsed: !(isLastMessage && isRequesting) }}
+                        markdown={{ preset: 'full', extensions: [workflowRunAixUiPlugin, fileRefPlugin, codeBlockPlugin, toolStepsPlugin] }}
                         isStreaming={isLastMessage && isRequesting && message.role === 'assistant'}
                         actions={
                           message.role === 'assistant' ? (
@@ -216,7 +246,16 @@ export function ChatMessageList({
                         testId={`message-copy-action-${message.id}`}
                         align={message.role === 'user' ? 'right' : 'left'}
                         withinContentColumn
+                        feedback={feedbackSlot}
                         onCopy={() => interactions.copyText(getCurrentMessageText(message.id, messageText))}
+                        onQuote={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '引用');
+                          if (text) onQuoteSelected(text);
+                        }}
+                        onExplain={readOnly ? undefined : () => {
+                          const text = readSelectionTextOrNotify(interactions.selection, '解释');
+                          if (text) onExplainSelected(text);
+                        }}
                         onEdit={readOnly ? undefined : () => onEditMessage(message)}
                         isEditable={
                           !readOnly &&

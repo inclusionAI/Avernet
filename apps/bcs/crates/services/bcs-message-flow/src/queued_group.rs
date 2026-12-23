@@ -309,12 +309,29 @@ impl ManagedDeliveryPreparationService for QueuedGroupPreparation {
         if let (Some(run_id), Some(message_id)) = (delivery.run_id.as_deref(), source_im_message_id) {
             flow.message_tracker.cache_channel_source_message_id(run_id, message_id).await;
         }
+        // The original channel service only stores attribution for an opted-in
+        // Bot binding. Reuse that snapshot when rebuilding a protected send.
+        let channel_sender_identity = if native_credential.is_some()
+            && delivery.flow_kind == DeliveryFlowKind::Group
+            && source.sender_type == bcs_domain::SenderType::Human
+        {
+            source.content.get("channel_sender_identity")
+                .and_then(|value| bcs_service_api::ChannelSenderIdentity::deserialize(value).ok())
+                .filter(|identity| {
+                    identity.channel_type == "dingtalk"
+                        && identity.actor_id == source.sender_id
+                        && identity.actor_id == channel_actor_id
+                })
+        } else {
+            None
+        };
         Some(bcs_service_api::CallerDispatchContext {
             service_credential: bcs_to_provider_token.clone(),
             provider_id: provider_id.clone(),
             provider_bot_ref: provider_bot_ref.clone(),
             target,
             native_credential,
+            channel_sender_identity,
         })
     }
 

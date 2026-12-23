@@ -70,6 +70,7 @@ _No dependents in the boundary-significant set._
 ## `agentclaw.community.core.bot_chat`
 
 - `agentclaw.community.api`
+- `agentclaw.community.core.evolution_runs`
 - `agentclaw.community.core.repository`
 
 ## `agentclaw.community.core.bot_collaborator.manager_sync`

@@ -49,6 +49,11 @@ module_config:
         password: ""
         host: "127.0.0.1" # 访问地址,Mesh模式用 127.0.0.1,集群模式用 zdas-pool.{domainname}
         port: "11306" # ZDAS 服务器端口号
+      - database: "agentclawdb_log_ds"
+        user: "xx:agentclaw:xx"
+        password: ""
+        host: "127.0.0.1"
+        port: "11306"
   zcache:
     enabled: true
     caches:

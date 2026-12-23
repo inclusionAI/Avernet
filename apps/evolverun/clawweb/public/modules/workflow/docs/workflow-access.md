@@ -236,6 +236,48 @@ decision from this handler returns a denial with `hasRecords: true` and
 fall back on a transport outage before a reply reaches them. View and edit
 checks are separate; a disabled binding does not revoke those permissions.
 
+ClawMind can opt in to read the launch-routing policy in the same ACL snapshot
+by adding the literal Boolean `includeLaunchPolicy: true` to an execute check.
+A successful decision also contains `launchPolicy: "legacy" | "managed"`:
+
+- `legacy`: no exact grant for the Bot, owner, workflow and server environment,
+  a pre-v171 grant, or a grant with all four binding columns NULL.
+- `managed`: a valid configured follow/lock grant (enabled or disabled), or
+  an explicitly inactive grant created by binding management. An inactive or
+  disabled grant still vetoes new execution (`allowed: false`). Other ACL grants
+  and environment rows cannot change this classification.
+
+Duplicate exact rows, incomplete or contradictory binding configurations,
+partial schemas on an exact grant, and storage failures return the existing
+`{allowed: false, hasRecords: true, code: "EXECUTE_PERMISSION_UNAVAILABLE"}`
+without a launch policy. No binding details or release IDs are returned.
+Requests without the opt-in and view/edit checks retain their existing shapes
+and behavior. Deploy this reader before relying on the field; absence of the
+field from an older server is not an affirmative `legacy` decision.
+
+**Upgrade precondition:** An older opted-in launch host (`admitFollow: true`)
+may already have admitted invocations for an all-NULL grant. Before enabling
+DB-based routing or removing that host's old routing scope, stop new admissions
+in the affected scopes, identify every such exact grant and migrate it through
+authorized binding management to explicit follow (enabled, positive binding
+revision, no primary release). Preserve the existing admission journal,
+authenticated scope and original launch keys; check receipt replay before cutover
+and never create a duplicate admission or legacy Run for the same invocation.
+If migration or receipt routing cannot be verified, retain the old routing scope
+and defer cutover. The DB policy classifies any remaining all-NULL grant as
+`legacy`, regardless of its history; the policy check does not search historical
+admissions or automatically migrate grants.
+
+The hint is read-only: it does not authorize a launch, select a release, or
+replace the trusted launch service's checks. Managed callers must use the
+[launch contract](internal-version-contract.md#bot-workflow-launch-v1-opt-in),
+including its independent receipt authorization for retry/recovery of an
+already admitted invocation after disablement. The optional `launchProtocol`
+on managed responses is trusted server wire readiness (`admission` or
+`registration`), including denied decisions; no client flag selects it. Omission
+retains historical admission. An ACL denial does not permit a new admission or
+a fallback to the legacy execution path.
+
 ## Per-Bot workflow version configuration (phase 1)
 
 ### Compatibility boundary
@@ -310,8 +352,20 @@ to the first deployment ID and advances their revisions. Subsequent releases
 never replace an existing lock. An explicit service follow skipped during
 activation (for example, another environment or a revoked grant) is not a
 license to execute a later default: a Bot manager must first lock a release.
-This does not publish a Bot, advance its
-runtime stage, or turn on the optional launch protocol.
+For an existing fixed service Bot, a fixed-to-fixed edit stages a target in
+`ac_bots.ext.workflowBindingTargets`. Before target enrollment and cutover,
+the trusted deployment coordinator must ask the ClawWeb host to freeze the exact
+validated selection against the publication record in `ac_bot_publish.ext`.
+The publication snapshot must be immutable and must not be inferred from a later
+draft at admission time. The ordinary Backend build and publication flow is
+unchanged. Editing or preparing does not mutate the live primary release or
+binding revision. Only confirmed online cutover changes the live binding.
+Existing approval and version-management UI show live versus pending selections
+on scoped reads. This does not by itself publish a Bot, advance its runtime
+stage, or turn on the optional launch protocol. OCB must advertise historical
+admission until coordinated preparation, authoritative BaaS process provisioning
+and retirement are attached and publication writers are verified to preserve the
+host-managed metadata.
 
 **Default rule:** An executable workflow without a version policy follows the
 latest effective workflow YAML, exactly like `follow`. Read the active release
@@ -349,6 +403,13 @@ This is separate from phase 1. The same Bot may serve requests through two Bot
 publication versions during a BaaS online rollout. The release selected for a
 **new** workflow run depends on the process that actually serves it, not on when
 the request arrived. Existing runs keep their admitted release and snapshot.
+
+For opted-in hosts with an authoritative BaaS serving/revocation fence, the
+[zero-table bound Run contract](internal-version-contract.md#bot-bound-run-launch-zero-rolloutadmission-tables-opt-in)
+uses current grants and immutable publication history at resolve and Run
+registration. It needs the v171/v173 grant columns, not the v174/v175 tables.
+The historical journal protocol below and its schema remain available for
+legacy callers; public ClawWeb does not itself implement BaaS authority.
 
 - SQLite migration v173 adds nullable `bot_workflow_permissions.previous_release_id`.
   For MySQL/ZDAS, [v173](../../../../scripts/sql/workflow-bindings-v173.mysql.sql)

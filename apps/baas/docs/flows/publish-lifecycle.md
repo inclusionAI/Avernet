@@ -11,6 +11,35 @@ BaaS owns the publish state machine and per-device execution; the selected sandb
 3. Confirm terminal status and per-device results before concluding the operation succeeded. Failed or rejected transitions have their own semantics; compare the relevant enum and service before retrying.
 4. A publish can finish `SUCCESS` with fewer working devices than requested. `SUCCESS` means the publish finished, not that `replica_desired` was reached; read `skipped_devices` and `replica_shortfall` together with the per-device rows (ADR-0019).
 
+## Concurrent publishes
+
+One non-terminal publish per Bot is the rule for mutation types: a second
+CREATE/UPDATE/SCALE/RESTART while one is running is refused with `409
+PUBLISH_CONFLICT` and the caller must retry or wait.
+
+A DESTROY is the exception. A delete never conflicts, because refusing it
+leaves the Bot — and whatever the running publish is about to start — with no
+owner. The delete is accepted immediately, `PENDING`, with
+`extra_config["wait_for_publish_id"]` naming the running publish; its batches
+and records are planned from the device set as known at that moment, and it
+does not dispatch until the blocker reaches a terminal status. `auto_approve`
+decides the release: an auto-approved queued delete starts by itself, any other
+queued delete waits for a real approval. `POST
+/api/v1/publishes/{publish_id}/approve` on a still-queued publish is a no-op
+that returns the unchanged `PENDING` response, not an error.
+
+The running publish's terminal write dispatches the waiters in-process; a
+deterministic sweep re-derives the same set from the database on every
+`PublishRetrySweep` tick, so a restart between the terminal write and the
+wake-up delays the delete by one tick rather than losing it, and a blocker that
+outlived the publish-level timeout is force-`FAILED` instead of pinning the
+queue. The Bot keeps its current status while the delete is queued and only
+becomes `DESTROYING` when the queue releases.
+
+Device-level idempotence is what makes this safe for the planner: a device the
+blocker already released (or never created) is a no-op for
+`destroy_device_by_uuid`. See [ADR-0022](../adr/0022-queued-destroy-behind-in-flight-publish.md).
+
 ## Retry and recovery paths
 
 The four recovery paths are distinct and are not interchangeable:
@@ -30,7 +59,7 @@ A record flipped to `FAILED` only because its stage had already failed is a clea
 
 Online `CREATE`, `UPDATE` and `RESTART` publishes can be reported to ChangeFlow through the `secbaas.community.spi.changeflow.ChangeFlowObserver` seam. It is observe-only: no hook changes the publish state machine, and any failure (unreachable, 4xx/5xx, risk verdict) is logged while the publish proceeds unchanged.
 
-Registration is gated by the publish row's `extra_config["publish_stage"] == "online"`. The caller forwards `publish_stage` on `BotConfig` for CREATE/UPDATE and on `RestartBotRequest` for RESTART; verify/draft publishes carry no stage and are not observed.
+Registration is gated by the publish row's `extra_config["publish_stage"] == "online"`. The caller forwards `publish_stage` on `BotConfig` for CREATE/UPDATE and on `RestartBotRequest` for RESTART; verify/draft publishes carry no stage and are not observed. A caller may set the optional `trigger_source` to `bot_self_heal` for a recovery publish. CREATE and UPDATE forward it to that publish record only, not to stored Bot configuration. Such publishes skip ChangeFlow registration (log `changeflow_skipped`); the regular publish pipeline and state updates remain unchanged. An omitted or other source retains the normal registration rules.
 
 The public service passes raw BaaS facts on the contexts: `PublishCtx.batches` is `[{batch_index (0-based), stage (raw PublishStage key), targets}]`, `BatchCtx` carries the raw `BatchStatus` and per-device `PublishRecordResult`, and `TerminalCtx` carries the raw `PublishStatus`. The selected observer owns any wire-protocol mapping (stage names, 1-based indexes, environment and outcome enums, version identifiers); the community no-op ignores the contexts.
 
@@ -43,8 +72,8 @@ Community defaults to the no-op observer; the enterprise overlay selects the rea
 
 ## Evidence and boundaries
 
-- [Publish pipeline ADR](../adr/0005-gated-publish-pipeline.md), [lifecycle ADR](../adr/0004-lifecycle-state-machines.md), [provider abstraction ADR](../adr/0006-paas-provider-abstraction.md), and [accepted device failure ADR](../adr/0019-accepted-device-failure-skip.md).
+- [Publish pipeline ADR](../adr/0005-gated-publish-pipeline.md), [lifecycle ADR](../adr/0004-lifecycle-state-machines.md), [provider abstraction ADR](../adr/0006-paas-provider-abstraction.md), [accepted device failure ADR](../adr/0019-accepted-device-failure-skip.md), and [queued DESTROY ADR](../adr/0022-queued-destroy-behind-in-flight-publish.md).
 - [Publish enums](../../src/secbaas/community/api/publish_manage/_enums.py) and [publish service](../../src/secbaas/community/core/service/publish_manage/_publish_service.py) (`retry_publish`, `retry_device`, `retry_failed_devices`, `skip_device`, `skip_failed_devices`, `_resume_after_skip`).
 - [Retry orchestrator](../../src/secbaas/community/core/service/publish_manage/_publish_retry_orchestrator.py), [publish-record protocol](../../src/secbaas/community/core/repository/publish_record/_protocol.py), and the [publish router](../../src/secbaas/community/adapters/web/routers/bot_service/publish_router.py).
 - ChangeFlow seam: [SPI protocols](../../src/secbaas/community/spi/changeflow/_protocols.py), [no-op observer](../../src/secbaas/community/plugins/changeflow/noop/_noop_observer.py), [config schema](../../src/secbaas/community/bootstrap/_configs.py), and the publish-service hooks.
-- [Tests](../../tests/README.md); the retry paths are covered by `tests/unit/core/service/publish_manage/test_manual_device_retry.py`, `test_retry_failed_devices.py`, `test_retry_device_preconditions.py`, and `tests/unit/adapters/web/test_publish_retry_*_router.py`. Skip and resume are covered by `test_skip_failed_device.py` and `test_publish_skip_device_router.py`; ChangeFlow hooks and the online/CREATE/UPDATE/RESTART trigger by `test_changeflow_hooks.py`, with `publish_stage` merge/forwarding in `test_bot_management_service.py` and `test_bot_management_router.py`. Deployment-specific provider configuration and runtime observations must be checked separately; this source-level path does not prove a historical publish completed.
+- [Tests](../../tests/README.md); the retry paths are covered by `tests/unit/core/service/publish_manage/test_manual_device_retry.py`, `test_retry_failed_devices.py`, `test_retry_device_preconditions.py`, and `tests/unit/adapters/web/test_publish_retry_*_router.py`. Skip and resume are covered by `test_skip_failed_device.py` and `test_publish_skip_device_router.py`; ChangeFlow hooks and the online/CREATE/UPDATE/RESTART trigger by `test_changeflow_hooks.py`, with `publish_stage` merge/forwarding in `test_bot_management_service.py` and `test_bot_management_router.py`. The publish queue is covered by `tests/unit/core/service/publish_manage/test_publish_service_queue.py` and, over the ASGI surface, by `tests/e2e/asgi/baseline/test_publish_queue_destroy.py`. Deployment-specific provider configuration and runtime observations must be checked separately; this source-level path does not prove a historical publish completed.

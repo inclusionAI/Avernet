@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from .objects import digest, page, require, segment
 from .protocols import Failure
+from .repositories import patch_view
 from .submissions import candidate_id
 
 
@@ -42,6 +43,23 @@ def public(value):
     return value
 
 
+def _failure_code(payload, state):
+    # Free-form exceptions can contain storage keys or execution details.
+    code = str(payload.get("error", "")).split(": ")[-1]
+    if code in {
+        "snapshot_timeout",
+        "snapshot_unavailable",
+        "snapshot_resolution_failed",
+        "snapshot_request_mismatch",
+        "target_changed",
+        "baseline_snapshot_mismatch",
+        "baseline_identity_mismatch",
+        "baseline_proof_missing",
+    }:
+        return code
+    return "execution_" + state
+
+
 def summary(row):
     p = row["payload"]
     api = p["spec"]["api"]
@@ -57,11 +75,15 @@ def summary(row):
         "round": p.get("round_index", 1),
         "created_at": iso(row["created"]),
         "deadline": iso(row["deadline"]),
+        "timeouts": {
+            "strategy_s": p["spec"].get("max_wall_clock_s"),
+            "evaluation_s": p["spec"].get("eval_timeout_s"),
+        },
         "stage_deadline": iso(
             mount.get("eval_deadline_ts") or mount.get("deadline_ts")
         ),
         "candidate_id": api.get("candidate_id") or candidate_id(row),
-        "gate": p.get("gate") or {"verdict": "pending"},
+        "gate": None if api.get("scoring") else p.get("gate") or {"verdict": "pending"},
         "recommendation": p.get("recommendation"),
         "outcome": (
             "technical_failure"
@@ -83,7 +105,7 @@ def summary(row):
         "delivery_status": (p.get("delivery") or {}).get("status", "not_started"),
         "error": {
             "stage": p.get("phase"),
-            "code": "execution_" + row["state"],
+            "code": _failure_code(p, row["state"]),
             "retryable": row["state"] == "expired",
         }
         if row["state"] in ("expired", "failed")
@@ -203,7 +225,11 @@ def progress(ctx, row):
     profile = ctx.cfg.profiles[config["profile_ref"]]
     total = profile["total"] or len(config["cases"])
     pair = p.get("bot_eval_pair") or {}
-    receipt = read(ctx, row, "eval/progress.json") if profile["kind"] == "repo" else {}
+    receipt = (
+        read(ctx, row, "eval/progress.json")
+        if profile["kind"] == "repo" and "scores" not in p
+        else {}
+    )
     if profile["kind"] == "repo" and row["state"] in ("expired", "cancelled", "failed"):
         # Late worker output is diagnostic only and cannot turn a terminal
         # failure into a scored result.
@@ -213,7 +239,9 @@ def progress(ctx, row):
         for k in ("parent", "candidate")
     }
     cases = []
-    raw = receipt.get("cases", [])
+    raw = p["scores"] if "scores" in p else receipt.get("cases", [])
+    if "scores" in p:
+        receipt = {"status": "completed"}
     if pair:
         raw = [
             {
@@ -289,7 +317,16 @@ def progress(ctx, row):
         "raw": side_totals,
         "paired": paired,
         "conditions_sha256": p["spec"]["conditions_sha256"],
+        "baseline_id": config.get("baseline_id"),
     }
+    if api.get("scoring"):
+        result.pop("paired")
+        result.pop("baseline_id")
+        result.update(mode="candidate_only", execution=api["scoring"]["execution"])
+        result["raw"].pop("baseline")
+        for case in cases:
+            case.pop("baseline")
+            case.pop("change")
     return result, cases
 
 
@@ -374,6 +411,12 @@ def query_run(ctx, op, ids, q, row):
     )
     if op in ("evaluation", "cases", "case", "comparison"):
         result, cases = progress(ctx, row)
+        if api.get("scoring"):
+            require(
+                op != "comparison" and "change" not in q,
+                "resource_not_found",
+                Failure.MISSING,
+            )
         if op == "evaluation":
             return result
         if op == "case":
@@ -400,6 +443,7 @@ def query_run(ctx, op, ids, q, row):
             "plugin_sha256": spec["plugin_sha256"],
             "runtime_sha256": spec["runtime_overlay_sha256"],
             "repo_pins": spec["repo_pins"],
+            "snapshot_request": api.get("snapshot_request"),
             "parent_revision": (spec.get("bot_experience") or {}).get("revision_ref"),
         }
     if op == "strategy_output":
@@ -417,9 +461,7 @@ def query_run(ctx, op, ids, q, row):
         if op == "candidate":
             return candidate(row)
         if p.get("repo_patches"):
-            return {
-                "diff": "\n".join(patch["unified_diff"] for patch in p["repo_patches"])
-            }
+            return patch_view(p["repo_patches"])
         patch = read(ctx, row, "output/candidate/genome_patch.json")
         require(patch, "resource_not_found", Failure.MISSING)
         return {"genome_patch": patch}

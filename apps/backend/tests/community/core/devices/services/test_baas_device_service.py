@@ -27,6 +27,7 @@ from agentclaw.community.core.devices.services.baas_template_resolver import (
     BaasTemplateResolution,
 )
 from agentclaw.community.core.devices.services.device_service import BAAS_DEVICE_PROVIDER
+from agentclaw.community.core.service_bot.baas_service_errors import BaasBotNotFoundError
 from agentclaw.community.core.service_bot.services.baas_service import BaasServiceError
 from agentclaw.community.core.service_bot.services.deploy.provider_resolver import (
     TECLAW_DEVICE_PROVIDER,
@@ -357,6 +358,26 @@ class TestUpdateDeviceHeaders:
 
         assert svc.update_device_headers(device=device, active_only=True) == []
         baas.update_device_outbound_rule.assert_not_called()
+
+    def test_baas_bot_not_found_error_passes_through_unwrapped(self):
+        """BaasBotNotFoundError raised by the header updater must pass
+        through update_device_headers as-is — not wrapped into the generic
+        BaasDeviceServiceError — so token hot-update callers can treat the
+        deleted-bot 404 as a non-retryable skip."""
+        error = BaasBotNotFoundError("BaaS bot not found: BOT-xyz")
+        svc = _make_service()
+        svc._header_updater.update = MagicMock(side_effect=error)
+        device = AllocatedDevice(
+            device_id="BOT-caller",
+            device_provider=BAAS_DEVICE_PROVIDER,
+            device_props={"bolt_id": "bot-1", "entity_id": "owner-1"},
+        )
+
+        with pytest.raises(BaasBotNotFoundError) as raised:
+            svc.update_device_headers(device=device, agent_pass_token="t")
+
+        assert raised.value is error
+        assert not isinstance(raised.value, BaasDeviceServiceError)
 
 
 class TestGetDeviceConnection:

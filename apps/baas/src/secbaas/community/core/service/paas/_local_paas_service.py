@@ -661,6 +661,19 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
             request_id=request_id,
         )
 
+    async def _route_command_or_machine_offline(
+        self,
+        machine_id: str,
+        command: dict[str, Any],
+        target_instance: str,
+        record: LocalUserMachineRecord,
+    ) -> Any:
+        """Route a command; an unreachable mng daemon raises MACHINE_OFFLINE."""
+        try:
+            return await self._route_command(machine_id, command, target_instance)
+        except ConnectionError as e:
+            self._raise_machine_offline_error(machine_id, record, e)
+
     async def resolve_ws_conn_info(
         self,
         paas_device_id: str,
@@ -1266,8 +1279,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
             The response body is base64-encoded for WebSocket transport.
 
         Raises:
-            DeviceCreationError: If machine not found (MACHINE_NOT_FOUND) or
-                mng daemon returns an error (BAD_GATEWAY for pre-invoke errors).
+            DeviceCreationError: If machine not found (MACHINE_NOT_FOUND), mng
+                daemon unreachable (MACHINE_OFFLINE) or pre-invoke BAD_GATEWAY.
             ValueError: If paas_device_id format is invalid.
         """
         # 1. Parse paas_device_id
@@ -1304,8 +1317,8 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
         }
 
         # 4. Route command via helper method (same or cross-instance)
-        result = await self._route_command(
-            device_id.machine_id, command, target_instance
+        result = await self._route_command_or_machine_offline(
+            device_id.machine_id, command, target_instance, record
         )
 
         # 5. Handle error response
@@ -1375,13 +1388,9 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
         }
 
         # 4. Route command via helper method (same or cross-instance)
-        #    Wrap in try-except to catch ConnectionError and provide diagnostic context
-        try:
-            result = await self._route_command(
-                device_id.machine_id, command, target_instance
-            )
-        except ConnectionError as e:
-            self._raise_machine_offline_error(device_id.machine_id, record, e)
+        result = await self._route_command_or_machine_offline(
+            device_id.machine_id, command, target_instance, record
+        )
 
         # 5. Handle error response
         if result.get("status") == "error":
@@ -1451,12 +1460,9 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
         }
 
         # 4. Route command via helper method (same or cross-instance)
-        try:
-            result = await self._route_command(
-                device_id.machine_id, command, target_instance
-            )
-        except ConnectionError as e:
-            self._raise_machine_offline_error(device_id.machine_id, record, e)
+        result = await self._route_command_or_machine_offline(
+            device_id.machine_id, command, target_instance, record
+        )
 
         # 5. Handle error response
         if result.get("status") == "error":
@@ -1534,10 +1540,9 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
         command = {"action": "get_machine_info", "params": {"machine_id": machine_id}}
 
         # 3. Route command via helper method (same or cross-instance)
-        try:
-            result = await self._route_command(machine_id, command, target_instance)
-        except ConnectionError as e:
-            self._raise_machine_offline_error(machine_id, record, e)
+        result = await self._route_command_or_machine_offline(
+            machine_id, command, target_instance, record
+        )
 
         # 4. Handle error response
         if result.get("status") == "error":
@@ -1718,10 +1723,9 @@ class LocalPaasService(PaasService, LocalPaasServiceProtocol):
         }
 
         # 4. Route command via helper method
-        try:
-            result = await self._route_command(machine_id, command, target_instance)
-        except ConnectionError as e:
-            self._raise_machine_offline_error(machine_id, record, e)
+        result = await self._route_command_or_machine_offline(
+            machine_id, command, target_instance, record
+        )
 
         # 5. Handle error response from mng
         if result.get("status") == "error":

@@ -36,6 +36,14 @@ export class SessionRecoveryTaskRepository extends TaskArtifactStore<RecoverySto
     this.admission = new SessionRecoveryAdmissionRepository(db);
   }
 
+  async backupTeclawConfig(taskId: string, config: string): Promise<string> {
+    // Reuse the private, content-addressed task store and its credential and size checks.
+    if (containsSecret(config)) throw new Error("Cannot back up credentials");
+    const ref = await this.put(taskId, config);
+    if (await this.get(ref) !== config) throw new Error("Teclaw backup mismatch");
+    return ref.sha256;
+  }
+
   async create(value: RecoveryStoredTask, stepId: string): Promise<void> {
     await this.createPrepared(value, stepId, async () => {});
   }

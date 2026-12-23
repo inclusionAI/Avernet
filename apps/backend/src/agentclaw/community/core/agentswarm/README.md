@@ -137,12 +137,38 @@ engine leg with the pre-seam behavior.
    creates `agent` rows + one `round` row per cohort → completions persist
    agent status + `result_shard` (payload XOR artifact_key, D31) + messages
    (exactly-once D24).
-4. **Converge** — waiting blocks on shard visibility (`all`/`any` refs);
+4. **Converge** — waiting blocks on shard visibility (`all`/`any` refs;
+   an empty ref list means every agent still in flight, which is what a
+   wave-based body answers once its cohort has returned);
    slice budget exhaustion reschedules the job (D34 resumable slices).
 5. **Terminal** — status + termination reason published through the fenced
    write, per-agent message retention applied (D13), job SUCCEEDED. Guard
    events persist every rejected decision; no-results runs poison-breach
    the reclaim counter into terminal STUCK (D40).
+
+### Failed agents, and what `COMPLETED` means
+
+`executor.agent_failure_policy` decides what one subagent's terminal failure
+does to the run; a run may override it per submit
+(`options.agent_failure_policy`), and an unrecognised value at either layer
+resolves to `fail_run` rather than to the default, so a typo never buys
+tolerance.
+
+- `continue` (default) — the dead ref leaves the wait, the failure reaches the
+  orchestrator's next prompt as `failed_agents` (objective + error), and the
+  run finishes with the results it has. Re-spawning that objective is allowed:
+  the dedup entry is retired with the agent.
+- `fail_run` — an awaited ref that can never deliver ends the run as
+  `FAILED`/`error`, naming the agent, its attempt count and its error.
+
+Because the default tolerates failure, a terminal run separates "ended" from
+"every dispatch produced a result": run detail carries `failed_agents` (one
+entry per FAILED or KILLED dispatch, with objective and error, derived at read
+time from the agent rows — no new column). It stops there deliberately: a
+re-spawned objective is reworded (measured similarity 0.49–0.59), so "was this
+failure replaced?" is not answerable from the rows — a guessed verdict was
+tried and falsified by a simulator run it labelled incomplete after every item
+had been answered.
 
 ### Worker recovery model
 
@@ -234,7 +260,7 @@ multi-pod deployments).
 | --- | --- | --- |
 | `orchestration.max_turns` | 50 | termination budget |
 | `orchestration.max_total_agents` / `max_width` / `max_depth` | 100/8/5 | guards |
-| `orchestration.subagent_max_attempts` | 3 | fresh-context retries |
+| `orchestration.subagent_max_attempts` | 3 | fresh-context retries, per agent per run (a parked wait spends none) |
 | `orchestration.slice_max_seconds` / `slice_interval` | 300/1 | slice budget/pause |
 | `orchestration.reclaim_max` | 5 | D40 circuit breaker |
 | `orchestration.lease_seconds` / `poll_interval` / `batch_size` | 60/2/10 | worker |
@@ -245,6 +271,7 @@ multi-pod deployments).
 | `maintenance.enabled` | true | reaper loop switch (single-knob disable) |
 | `maintenance.reaper_interval_seconds` | 300 | reaper sweep cadence, jittered |
 | `executor.max_platform_workers` | 4 | platform-bridge thread pool size per pod |
+| `executor.agent_failure_policy` | `continue` | a failed agent is reported and the run keeps the results it has, or `fail_run` fails the run; an unrecognised value resolves to `fail_run` |
 | `enabled` | true | worker startup switch |
 
 ## Operations runbook
@@ -274,10 +301,18 @@ multi-pod deployments).
   for runs past their wall-clock deadline. Every sweep action emits
   `guard_event(kind=stuck, details="orphan")`. Multi-pod sweeps converge:
   re-enqueue is guarded by `uk_job_run`, terminal writes are
-  `claim_epoch`-fenced (D28). The same sweep then destroys personas of
-  terminal runs whose attempt ledger still holds a non-DESTROYED row, found
-  by one ledger query (`list_runs_with_undestroyed_bindings`, keyset-paged)
-  rather than a probe per terminal run. Each worker hosts the loop, so a
+  `claim_epoch`-fenced (D28). The same sweep destroys personas in two
+  passes, each one keyset-paged ledger query rather than a probe per run.
+  First, terminal runs whose attempt ledger still holds a non-DESTROYED row
+  (`list_runs_with_undestroyed_bindings`). Second, RUNNING runs still holding
+  a *settled* attempt — a recorded result that is not the parked wait-state
+  (`list_runs_with_settled_undestroyed_bindings`): a persona lives one attempt
+  (D-J) and is spent the moment that attempt ends, so the in-run pass reclaims
+  one whose own `teardown` lost (a failed platform delete, or a pod gone
+  between the result journal and the `finally`) instead of holding its bot,
+  device and quota until the run ends. That pass returns nothing in the steady
+  state, and it never touches an in-flight attempt (no result yet) or a parked
+  one (its authorization window is the wait). Each worker hosts the loop, so a
   sweep takes the `agentswarm:reaper:{env}` cache lock first: a busy lock
   skips the tick, and a cache outage sweeps unlocked, as every step is
   idempotent. Disable with `maintenance.enabled=false`.
@@ -403,6 +438,16 @@ counter restarts at 1 on every claim, and a re-derived id would collide on the
 platform's `uk_bot_id_entity_id_env` (deletion there is a soft update, so the
 failed row keeps the tuple). The pool therefore starts each slice after the
 ledger's highest ordinal, and a retry always derives a new id.
+
+That same ledger is the attempt budget: `subagent_max_attempts` bounds one
+agent across the whole run, not one slice. Before provisioning, the pool
+counts the rows this agent already spent (a row left parked at the human gate
+is the wait, not a try) and caps this slice's retries to the remainder. When
+nothing is left it fails the agent with `attempts_exhausted` — a dead branch
+the run's wait treats like any other agent failure, so a poisoned agent costs
+the configured number of personas instead of one per slice. Without a
+ledger-backed binding store the read is skipped and the counter stays
+per-slice (the pre-change behaviour).
 
 A derived id that already exists is never inserted again:
 

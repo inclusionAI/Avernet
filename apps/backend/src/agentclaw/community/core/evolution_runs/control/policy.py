@@ -26,3 +26,7 @@ class MountedPolicy:
     mount_id: str
     temporary_bots: bool
     pr_delivery: bool
+    snapshot_ref: str = ""
+    snapshot_repositories: tuple[str, ...] = ()
+    strategy_timeout_s: int = 3600
+    max_strategy_timeout_s: int = 10800

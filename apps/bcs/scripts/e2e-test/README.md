@@ -5,6 +5,27 @@
 processes. All producers finish before `../e2e_coverage.sh` aggregates their
 runtime profiles. Unit-test profiles are outside this E2E report.
 
+## Bot identity and cleanup
+
+The default run includes `stories`, `edge_permission` and `register`; use
+`bash e2e.sh -t register` to isolate registration. All three require the five
+resident Bots to be onboarded first. The CLI collaboration trial uses resident
+PM/ENG even though its run is one-shot.
+
+If the deployment already has an extra resident Bot (EXT), set
+`BCS_E2E_EXT_BOT_UUID` to its `bot_<8 lowercase hex digits>` UUID before
+starting `e2e.sh`. This extends both fixture mutation protection and the CLI
+trial's before/after identity checks. It does not onboard another Bot or
+require EXT in the default five-Bot deployment.
+
+For temporary registration, call `bot_fixture_create` **directly in the case
+shell**, not in a pipeline or command substitution. Use `BOT_FIXTURE_UUID` and
+a function-local `BOT_FIXTURE_TOKEN`; never log a credential or full response.
+The runner drains owned UUIDs after every case and on EXIT, including INT/TERM.
+Cleanup requires DELETE and a confirming GET 404. A failed cleanup fails the
+suite even if a later retry succeeds. After an untrappable interruption, use the
+case and UUID in the registration log to investigate, not a Bot name prefix.
+
 ## Deployment-specific E2E expectations
 
 Singlebox defaults require a missing local secret (404, `not_found`), an
@@ -34,7 +55,7 @@ python3 -m unittest discover -s apps/bcs/scripts/ci/tests -p 'test_e2e_deploymen
 ```
 
 These tests exercise the harness with a temporary loopback HTTP server,
-mocked Agent responses and `e2e.sh --list`. They check the advertised peer
+mocked Agent responses, fixture signal/retry checks and offline suite selection. They check the advertised peer
 address, reject unsafe listeners, verify exact rejection codes and catch
 invalid options before setup. They require Python 3, Bash and a free local
 port. No running BCS or Singlebox stack is needed.

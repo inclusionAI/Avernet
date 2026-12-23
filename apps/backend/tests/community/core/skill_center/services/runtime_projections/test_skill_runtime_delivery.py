@@ -601,6 +601,99 @@ async def test_legacy_verify_contract_unsupported_is_non_retryable() -> None:
     assert [name for name, _ in pool.calls] == ["apply", "publish", "verify"]
 
 
+class _NonDesktopDeviceContexts:
+    """Resolve a runtime whose content delivery needs no package download."""
+
+    def resolve_for_bot(self, bot_id: str, owner_id: str) -> DeviceContext:
+        return DeviceContext(
+            provider="baas",
+            conn_info={"binding_id": 19},
+            binding_id=19,
+            bot_id=bot_id,
+            user_id=owner_id,
+            bot_type="arca",
+        )
+
+
+@pytest.mark.asyncio
+async def test_runtime_without_declared_contract_v3_is_non_retryable() -> None:
+    service = _LegacyRuntimeService()
+    pool = _RecordingPoolRuntime(fallback=True)
+    asset = RegisteredSkillAsset(
+        skill_id=9,
+        name="writer",
+        git_path="center://external-code",
+        skill_uuid="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        sc_version_number="17",
+    )
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=pool,
+        pool_layouts=_MissingLayoutRepository(),
+        device_contexts=_NonDesktopDeviceContexts(),
+        center_content=_CenterContent(),
+    )
+
+    result = await delivery.deliver(
+        plan=_plan(asset), service_factory=_Factory(service)
+    )
+
+    assert result.status is RuntimeProjectionStatus.DEGRADED
+    assert result.issues[0].code == "ENGINE_SKILL_MAPPING_UNSUPPORTED"
+    assert result.issues[0].retryable is False
+    assert [name for name, _ in pool.calls] == ["apply", "probe"]
+
+
+@pytest.mark.asyncio
+async def test_runtime_with_declared_contract_v3_keeps_mapping_delivery() -> None:
+    service = _LegacyRuntimeService()
+    pool = _RecordingPoolRuntime(fallback=True)
+
+    async def supporting_probe(**kwargs):
+        pool.calls.append(("probe", kwargs))
+        return type(
+            "Probe",
+            (),
+            {
+                "evidence": {
+                    "supported_mapping_contract_versions": [
+                        "skills-pool-mapping-v3"
+                    ]
+                }
+            },
+        )()
+
+    pool.probe = supporting_probe
+    asset = RegisteredSkillAsset(
+        skill_id=9,
+        name="writer",
+        git_path="center://external-code",
+        skill_uuid="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        sc_version_number="17",
+    )
+    delivery = SkillRuntimeDelivery(
+        pool_runtime=pool,
+        pool_layouts=_MissingLayoutRepository(),
+        device_contexts=_NonDesktopDeviceContexts(),
+        center_content=_CenterContent(),
+    )
+
+    result = await delivery.deliver(
+        plan=_plan(asset), service_factory=_Factory(service)
+    )
+
+    assert result.status is RuntimeProjectionStatus.CONVERGED
+    publish = next(
+        kwargs for name, kwargs in pool.calls if name == "publish"
+    )
+    assert publish["mapping_contract_version"] == "skills-pool-mapping-v3"
+    assert [name for name, _ in pool.calls] == [
+        "apply",
+        "probe",
+        "publish",
+        "verify",
+    ]
+
+
 @pytest.mark.asyncio
 async def test_logical_issue_preserves_requested_action_and_skill_identity() -> None:
     service = _LegacyRuntimeService()

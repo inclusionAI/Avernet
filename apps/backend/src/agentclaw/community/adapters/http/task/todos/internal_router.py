@@ -394,6 +394,7 @@ router = APIRouter(
 )
 
 for _public_router in (
+    public_user_action_event_router,
     public_template_capability_router,
     public_template_router,
     public_bot_team_router,

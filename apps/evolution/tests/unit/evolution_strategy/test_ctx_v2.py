@@ -212,6 +212,23 @@ def test_local_subagent_runner_charges_budget() -> None:
         asyncio.run(runner.run(role="judge", prompt="p2", read_only=True))
 
 
+def test_mounted_tree_includes_unindexed_files_without_falling_back_to_parent(tmp_path: Path) -> None:
+    archive = LocalTaskArchive(tmp_path)
+    with pytest.raises(ValueError, match="unsafe task tree"):
+        archive.task_tree()
+    outside = tmp_path / "other"
+    outside.mkdir()
+    root = tmp_path / "tasks"
+    root.symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ValueError, match="unsafe task tree"):
+        archive.task_tree()
+    root.unlink()
+    root.mkdir()
+    (root / "README.md").write_text("context")
+    assert asyncio.run(archive.list_tasks()) == []
+    assert (archive.task_tree() / "README.md").read_text() == "context"
+
+
 def test_local_task_archive_lazy_reads_and_fingerprint_stability(tmp_path: Path) -> None:
     task_dir = tmp_path / "tasks/agentclaw/W1/D1"
     task_dir.mkdir(parents=True)

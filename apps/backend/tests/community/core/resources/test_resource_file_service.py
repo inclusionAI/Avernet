@@ -81,6 +81,29 @@ async def test_list_addresses_workspace_namespace_and_builds_rel_path():
 
 
 @pytest.mark.asyncio
+async def test_search_files_walks_directories_and_returns_full_relative_paths():
+    device_fs = MagicMock()
+    tree = {
+        "workspace": [
+            {"name": "docs", "is_dir": True},
+            {"name": "README.md", "is_dir": False, "size": 2},
+        ],
+        "workspace/docs": [
+            {"name": "readme-guide.md", "is_dir": False, "size": 3},
+            {"name": "other.txt", "is_dir": False, "size": 4},
+        ],
+    }
+    device_fs.list_dir = AsyncMock(side_effect=lambda logical: tree.get(logical, []))
+    svc, _ = _svc(provider="baas", device_fs=device_fs)
+
+    items, truncated = await svc.search_files(**_COORDS, keyword="README")
+
+    assert [item["path"] for item in items] == ["README.md", "docs/readme-guide.md"]
+    assert truncated is False
+    assert device_fs.list_dir.await_count == 2
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["arca", "local", "baas", "teclaw"])
 @pytest.mark.parametrize("request_path", ["", "sub"])
 async def test_absolute_path_prefers_explicit_provider_path(provider, request_path):
@@ -859,6 +882,132 @@ async def test_walk_aborts_on_a_read_error():
 
     with pytest.raises(RuntimeError):
         await _collect(svc, "")
+
+
+# ── iter_directory_files: the __pycache__ prune (list-visible, read-refused) ─
+#
+# The production scenario: a device lists the CPython bytecode-cache directory
+# and its ``*.pyc`` entries, but answers a read of any of them with an HTTP 403
+# (every non-cache file in the same tree reads 200). Before the prune, the
+# walk descended into the cache, attempted that read, and aborted the *whole*
+# download. The fixture makes the refused read *raise* — mapping ``.pyc`` to
+# ``None`` instead would skip it even on the unfixed walk and prove nothing.
+
+
+def _pycache_tree():
+    tree = {
+        "workspace": [
+            {"name": "SKILL.md", "is_dir": False, "size": 6},
+            {"name": "scripts", "is_dir": True},
+            {"name": resource_file_service.PYCACHE_DIRNAME, "is_dir": False,
+             "size": 2},
+        ],
+        "workspace/scripts": [
+            {"name": "dima_pr_index.py", "is_dir": False, "size": 6},
+            {"name": resource_file_service.PYCACHE_DIRNAME, "is_dir": True},
+        ],
+        f"workspace/scripts/{resource_file_service.PYCACHE_DIRNAME}": [
+            {"name": "dima_pr_index.cpython-312.pyc", "is_dir": False,
+             "size": 8224},
+        ],
+    }
+    files = {
+        "workspace/SKILL.md": b"SKILL!\n",
+        "workspace/scripts/dima_pr_index.py": b"SOURCE\n",
+        f"workspace/{resource_file_service.PYCACHE_DIRNAME}": b"c\n",
+    }
+    return tree, files
+
+
+def _pycache_fs(tree, files):
+    """Like ``_tree_fs`` but a read of a ``.pyc`` raises — the refused-read
+    behaviour the online device shows for bytecode caches."""
+    device_fs = MagicMock()
+
+    async def _list(logical: str):
+        return tree.get(logical)
+
+    async def _read(logical: str, *, enforce_download_limit: bool = False):
+        if ".pyc" in logical.rsplit("/", 1)[-1]:
+            raise RuntimeError(f"refused read (mock 403): {logical}")
+        return files.get(logical)
+
+    device_fs.list_dir = AsyncMock(side_effect=_list)
+    device_fs.read_file = AsyncMock(side_effect=_read)
+    return device_fs
+
+
+def _await_args_logicals(mock):
+    return [call.args[0] for call in mock.await_args_list]
+
+
+@pytest.mark.asyncio
+async def test_walk_never_lists_into_pycache_so_download_survives():
+    """A ``__pycache__`` directory is never descended into or read: its
+    ``.pyc`` entries are regenerable bytecode the device refuses to serve, and
+    one refused read aborts the whole archive."""
+    tree, files = _pycache_tree()
+    device_fs = _pycache_fs(tree, files)
+    svc, _ = _svc(provider="baas", device_fs=device_fs)
+
+    got = await _collect(svc, "")
+
+    assert got == [
+        ("SKILL.md", b"SKILL!\n"),
+        # the plain FILE named like the cache dir is ordinary content
+        (resource_file_service.PYCACHE_DIRNAME, b"c\n"),
+        ("scripts/dima_pr_index.py", b"SOURCE\n"),
+    ]
+    # The cache directory was never listed into, and no ``.pyc`` was read.
+    assert (
+        f"workspace/scripts/{resource_file_service.PYCACHE_DIRNAME}"
+        not in _await_args_logicals(device_fs.list_dir)
+    )
+    assert not any(
+        ".pyc" in logical for logical in _await_args_logicals(device_fs.read_file)
+    )
+
+
+@pytest.mark.asyncio
+async def test_walk_prunes_pycache_also_when_nested_deeper():
+    tree = {
+        "workspace": [
+            {"name": "pkg", "is_dir": True},
+        ],
+        "workspace/pkg": [
+            {"name": "run.py", "is_dir": False, "size": 2},
+            {"name": "sub", "is_dir": True},
+        ],
+        "workspace/pkg/sub": [
+            {"name": resource_file_service.PYCACHE_DIRNAME, "is_dir": True},
+            {"name": "keep.txt", "is_dir": False, "size": 4},
+        ],
+        f"workspace/pkg/sub/{resource_file_service.PYCACHE_DIRNAME}": [
+            {"name": "run.cpython-312.pyc", "is_dir": False, "size": 64},
+        ],
+    }
+    files = {
+        "workspace/pkg/run.py": b"BP",
+        "workspace/pkg/sub/keep.txt": b"KEEP",
+    }
+    device_fs = _pycache_fs(tree, files)
+    svc, _ = _svc(provider="baas", device_fs=device_fs)
+
+    got = await _collect(svc, "pkg")
+
+    assert [name for name, _ in got] == ["run.py", "sub/keep.txt"]
+
+
+@pytest.mark.asyncio
+async def test_walk_keeps_plain_file_whose_name_is_pycache():
+    """Only the cache *directory* is pruned: a plain file named exactly
+    ``__pycache__`` is ordinary (readable) content and must be downloaded."""
+    tree, files = _pycache_tree()
+    svc, _ = _svc(provider="baas", device_fs=_pycache_fs(tree, files))
+
+    got = await _collect(svc, "")
+
+    assert (resource_file_service.PYCACHE_DIRNAME, b"c\n") in got
 
 
 # ── the apply engine's listing and directory delete ─────────────────────────

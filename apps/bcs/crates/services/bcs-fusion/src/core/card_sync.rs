@@ -177,40 +177,78 @@ impl FuseCardSyncLifecycle {
     }
 }
 
+/// A publish failure split by whether an identical retry can succeed.
+enum PublishError {
+    /// The same request would fail again: stop instead of burning the retry budget.
+    Permanent(String),
+    /// A transient infrastructure failure: backoff retry may still succeed.
+    Retryable(String),
+}
+
+impl PublishError {
+    fn retryable(error: impl std::fmt::Display) -> Self {
+        PublishError::Retryable(error.to_string())
+    }
+
+    fn permanent(error: impl std::fmt::Display) -> Self {
+        PublishError::Permanent(error.to_string())
+    }
+}
+
 async fn publish(
     client: &FuseClient, bots: &dyn BotControlPlaneRepoPort,
     cards: Option<&dyn A2aCatalogRepoPort>, groups: &dyn GroupCoreService,
     env: &str, resource: &Resource,
-) -> Result<(), String> {
+) -> Result<(), PublishError> {
     let (id, card) = match resource {
         Resource::Agent(id) => {
-            let bot = bots.get_control_plane(id, env).await.map_err(|e| e.to_string())?;
+            let bot = bots.get_control_plane(id, env).await.map_err(PublishError::retryable)?;
             // Human and absent (including soft-deleted) Bots must be removed
             // without reading stale or malformed Card/label columns.
             let published = match bot.as_ref() {
                 None | Some(BotControlPlaneRecord { kind: ActorKind::Human, .. }) => None,
                 Some(bot) => {
                     let snapshot = match cards {
-                        Some(cards) => cards.catalog_snapshot(id).await.map_err(|e| e.to_string())?,
+                        Some(cards) => cards.catalog_snapshot(id).await.map_err(PublishError::retryable)?,
                         None => None,
                     };
                     match (cards, snapshot.as_ref()) {
                         // A control-plane read can race a soft delete. A missing
                         // live Card row then means DELETE, not an unlabelled PUT.
                         (Some(_), None) => None,
-                        _ => agent_catalog_card(bot, snapshot.as_ref())?,
+                        // Stored Card/label data is malformed; until it changes,
+                        // an identical publish would fail the same way.
+                        _ => agent_catalog_card(bot, snapshot.as_ref())
+                            .map_err(PublishError::permanent)?,
                     }
                 }
             };
             (id, published)
         }
-        Resource::Group(id) => (id, groups.read_card_snapshot(id).await.map_err(|e| e.to_string())?
-            .map(group_card).transpose()?.flatten()),
+        Resource::Group(id) => (
+            id,
+            groups.read_card_snapshot(id).await.map_err(PublishError::retryable)?
+                .map(group_card).transpose()
+                .map_err(|error| PublishError::Permanent(error))?.flatten(),
+        ),
     };
+    // A rejected publish self-heals: the next change to the resource rebuilds
+    // the request. A rejected delete does not: once the resource is gone from
+    // BCS no later change republishes it, and by contract there is no startup
+    // or master-switch scan to clean the stale Fuse Card. So an auth-class
+    // verdict (401/403) on a delete — which can be a transient server-side
+    // auth configuration switch — stays retryable and keeps the bounded
+    // backoff window instead of abandoning the residue.
+    let delete = card.is_none();
     match card {
         Some(card) => client.put_card(id, &card).await.map(|_| ()),
         None => client.delete_card(id).await,
-    }.map_err(|e| e.to_string())
+    }.map_err(|error| if error.is_permanent_rejection()
+        && !(delete && error.is_auth_class_rejection()) {
+        PublishError::Permanent(error.to_string())
+    } else {
+        PublishError::Retryable(error.to_string())
+    })
 }
 
 #[async_trait]
@@ -232,13 +270,23 @@ impl ServiceLifecycle for FuseCardSyncLifecycle {
                 let mut backoff: Option<Duration> = None;
                 for (resource, attempt) in batch {
                     if let Err(error) = publish(client.as_ref(), bots.as_ref(), cards.as_deref(), groups.as_ref(), &env, &resource).await {
-                        if attempt + 1 < MAX_SYNC_RETRIES {
-                            tracing::warn!(?resource, attempt = attempt + 1, %error, "Card sync failed; queued for retry");
-                            queue.retry(resource, attempt + 1);
-                            let delay = retry_delay.saturating_mul(2u32.pow(attempt.min(5))).min(MAX_SYNC_BACKOFF);
-                            backoff = Some(backoff.unwrap_or_default().max(delay));
-                        } else {
-                            tracing::error!(?resource, attempts = MAX_SYNC_RETRIES, %error, "Card sync exhausted retries; waiting for the next change");
+                        match error {
+                            PublishError::Permanent(error) => {
+                                // A deterministic rejection (for example HTTP 400)
+                                // cannot be fixed by an identical retry; wait for
+                                // the next change instead of burning the budget.
+                                tracing::error!(?resource, %error,
+                                    "Card sync rejected; not retrying; waiting for the next change");
+                            }
+                            PublishError::Retryable(error) if attempt + 1 < MAX_SYNC_RETRIES => {
+                                tracing::warn!(?resource, attempt = attempt + 1, %error, "Card sync failed; queued for retry");
+                                queue.retry(resource, attempt + 1);
+                                let delay = retry_delay.saturating_mul(2u32.pow(attempt.min(5))).min(MAX_SYNC_BACKOFF);
+                                backoff = Some(backoff.unwrap_or_default().max(delay));
+                            }
+                            PublishError::Retryable(error) => {
+                                tracing::error!(?resource, attempts = MAX_SYNC_RETRIES, %error, "Card sync exhausted retries; waiting for the next change");
+                            }
                         }
                     }
                 }

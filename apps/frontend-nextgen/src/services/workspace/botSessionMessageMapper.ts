@@ -171,6 +171,9 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
 
   const result: ChatMessage[] = [];
   const toolOwnerByCallId = new Map<string, { message: ChatMessage; roundId: string | null }>();
+  // History rows carry no per-step timing; the tool_result row's timestamp minus the tool_use row's
+  // gives an approximate duration in milliseconds (second granularity).
+  const startedAtByCallId = new Map<string, number>();
   let activeAssistant: ChatMessage | null = null;
   let activeRoundId: string | null = null;
 
@@ -181,6 +184,16 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
     if (isToolMessage) {
       const step = getToolStep(message, index);
       if (!step) continue;
+
+      const at = parseTimestamp(message.gmt_create);
+      if (Number.isFinite(at)) {
+        if (message.role === 'tool_use') {
+          if (!startedAtByCallId.has(step.id)) startedAtByCallId.set(step.id, at);
+        } else {
+          const startedAt = startedAtByCallId.get(step.id);
+          if (startedAt !== undefined && at >= startedAt) step.duration = at - startedAt;
+        }
+      }
 
       const existingOwner = toolOwnerByCallId.get(step.id);
       const belongsToExistingOwner =
@@ -214,6 +227,7 @@ export function mapBotSessionMessages(items: BotMessageDto[]): ChatMessage[] {
       activeAssistant = null;
       activeRoundId = null;
       toolOwnerByCallId.clear();
+      startedAtByCallId.clear();
       if (!content) continue;
       const createdAt = message.gmt_create ? Date.parse(message.gmt_create) : undefined;
       result.push({

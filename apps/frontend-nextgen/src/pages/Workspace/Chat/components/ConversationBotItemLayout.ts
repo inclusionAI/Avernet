@@ -1,7 +1,11 @@
 /** ConversationBotItemLayout —— Bot 行显隐与让位布局的纯计算（自 ConversationBotItem
  * 拆出：TC-G005 行数门禁）。2026-11-04 显隐重构：操作组仅 hover/键盘/菜单打开/触屏
  * 显示（触屏常显→让位同步常显），展开态不再整组钉住；激活标记（🔍 检索/实例、归属/
- * 范围筛选非默认项）常显并按数量预留静态让位。 */
+ * 范围筛选非默认项）常显并按数量预留静态让位。
+ * 2026-12-21 操作组钉住（产品反转 #3614 的展开态不钉住）：选中行 + 展开行常驻
+ * （「点开即操作」）+ 同宽静态让位，解决过滤/检索/跳转入口无 hover 不可发现的盲区；
+ * 展开位互斥（至多一行展开），空位/徽章代价收敛到选中+展开至多两行；
+ * 未展开未选中的行维持 hover 显隐不变。 */
 import type { ConversationOrigin, ConversationSessionScope } from '@/domain/conversation/types';
 
 export interface BotRowLayoutInputs {
@@ -39,6 +43,8 @@ export interface BotRowLayout {
   stripVisible: boolean;
   /** 操作组 hover 让位的三档右侧预留（86/112/138px）。 */
   hoverActionsPadding: string;
+  /** 选中行操作组常驻时的同宽静态让位（与 hover 三档一致,非 hover 态也保留）。 */
+  pinnedActionsPadding: string;
   pinnedMarkCount: number;
   pinnedMarked: boolean;
   pinnedMarkPadding: string;
@@ -92,6 +98,10 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
       : actionButtonCount >= 4
         ? 'group-hover:pr-[112px] group-focus-within:pr-[112px] group-has-[[data-state=open]]:pr-[112px] [@media(hover:none)]:pr-[112px]'
         : 'group-hover:pr-[86px] group-focus-within:pr-[86px] [@media(hover:none)]:pr-[86px]';
+  // 选中行常驻让位(2026-12-21):与 hover 三档同宽的静态 pr——非 hover 态也保留,
+  // 否则常显操作组与名称/常显标记重叠。仅选中行使用,空位代价收敛到唯一一行。
+  const pinnedActionsPadding =
+    actionButtonCount >= 5 ? 'pr-[138px]' : actionButtonCount >= 4 ? 'pr-[112px]' : 'pr-[86px]';
   // 常显 icon 让位只保留真正常驻的激活标记(🔍 检索/实例、归属/范围筛选非默认项)。
   // 2026-11-05 回归修正:展开态收起按钮是 hover 操作,不再计入静态让位;若仍常驻会让
   // Bot 行静默态保留一块右侧空位,并连带隐藏徽章。
@@ -107,6 +117,7 @@ export function resolveBotRowLayout(inputs: BotRowLayoutInputs): BotRowLayout {
     showRemoveFriend,
     stripVisible,
     hoverActionsPadding,
+    pinnedActionsPadding,
     pinnedMarkCount,
     pinnedMarked,
     pinnedMarkPadding,

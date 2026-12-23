@@ -716,6 +716,7 @@ class AgentSwarmWorker(LifecycleBase):
             page += 1
         if self._attempt_repo is not None:
             acted += await self._reconcile_terminal_cleanup()
+            acted += await self._reconcile_live_run_cleanup()
         return acted
 
     async def _reconcile_terminal_cleanup(self) -> int:
@@ -744,6 +745,42 @@ class AgentSwarmWorker(LifecycleBase):
             for run in runs:
                 await run_blocking(
                     self._handler.ensure_run_cleanup, run.run_id, run.tenant,
+                )
+                acted += 1
+            if len(runs) < _SWEEP_PAGE_SIZE:
+                return acted
+            after_id = runs[-1].id
+
+    async def _reconcile_live_run_cleanup(self) -> int:
+        """Destroy spent personas of RUNNING runs the slice paths left behind.
+
+        A run stays live for its whole wall clock, but each agent's persona
+        lives one attempt (D-J). The attempt's own ``finally`` destroys it;
+        when that fails — a platform delete error, or a pod gone between the
+        result journal and the teardown — nothing else did, because the only
+        other destroyer was the terminal pass. The persona then held its
+        device and quota for the rest of the run.
+
+        This pass closes that gap for live runs: the ledger query names runs
+        with a settled, non-DESTROYED row (in-flight attempts have no result
+        yet, parked ones are excluded by their own ledger spelling), and
+        ``reconcile_live_run_cleanup`` destroys only those personas. It
+        converges like the terminal pass — once every settled row is
+        DESTROYED the run drops out — and the steady state is one indexed
+        query per page whose per-run EXISTS probe never leaves the database,
+        never a client-side probe per live run.
+        """
+        acted = 0
+        after_id = 0
+        while True:
+            runs = await run_blocking(
+                self._attempt_repo.list_runs_with_settled_undestroyed_bindings,
+                after_id, _SWEEP_PAGE_SIZE,
+            )
+            for run in runs:
+                await run_blocking(
+                    self._handler.reconcile_live_run_cleanup,
+                    run.run_id, run.tenant,
                 )
                 acted += 1
             if len(runs) < _SWEEP_PAGE_SIZE:

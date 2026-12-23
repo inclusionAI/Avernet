@@ -1,7 +1,5 @@
 """Freeze server-owned execution inputs once. A new evaluation never re-runs the agent."""
 
-import json
-import re
 from copy import deepcopy
 
 from avernet_evolution.core.evolution_strategy.params_schema import validate
@@ -11,32 +9,46 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 
 from ..mount_loop import enqueue_mounted
+from . import scoring, snapshots
 from .cases import conditions, parse_cases
 from .catalog import resolve
 from .objects import digest, encode, require
 from .policy import MountedPolicy
 from .protocols import Failure
 from .releases import identity_owner
+from .repositories import resolve_targets
 
 
 def evaluation(config, kind, cfg: MountedPolicy):
     require(
-        set(config) <= {"profile_ref", "mode", "timeout_s", "cases"}
-        and config.get("mode", "paired") == "paired",
+        isinstance(config, dict) and isinstance(config.get("profile_ref"), str),
         "incompatible_profile",
     )
     profile = cfg.profiles.get(config.get("profile_ref"))
+    if profile and profile.get("mode") == scoring.MODE:
+        require(kind == profile["kind"] == "repo", "incompatible_profile")
+        options = scoring.settings(config, profile)
+    else:
+        options = None
+        require(
+            set(config) <= {"profile_ref", "mode", "timeout_s", "cases", "baseline_id"}
+            and config.get("mode", "paired") == "paired",
+            "incompatible_profile",
+        )
     require(profile and profile["kind"] == kind, "incompatible_profile")
     timeout = config.get("timeout_s", profile["timeout_s"])
+    maximum = profile.get("max_timeout_s", profile["timeout_s"])
     require(
-        type(timeout) is int and 60 <= timeout <= profile["timeout_s"],
+        type(timeout) is int and 60 <= timeout <= maximum,
         "invalid_timeout",
     )
     require(kind == "bot" or "cases" not in config, "incompatible_profile")
+    require(kind == "repo" or "baseline_id" not in config, "incompatible_profile")
     cases = parse_cases(config["cases"]) if kind == "bot" else ()
     return {
+        **({"scoring": options} if options else {}),
         "evaluator_ref": profile["evaluator_ref"],
-        "requested_mode": "paired",
+        "requested_mode": scoring.MODE if options else "paired",
         "eval_timeout_s": timeout,
         "conditions_sha256": conditions(cases)
         if cases
@@ -101,12 +113,13 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         info.get("resources"),
     )
     budget = request.get("budget", {})
-    timeout = budget.get("strategy_timeout_s", 3600)
+    require(isinstance(budget, dict), "invalid_budget")
+    timeout = budget.get("strategy_timeout_s", cfg.strategy_timeout_s)
     require(
         set(budget) <= {"strategy_timeout_s", "max_rounds"}
         and budget.get("max_rounds", 1) == 1
         and type(timeout) is int
-        and 180 <= timeout <= 3600,
+        and 180 <= timeout <= cfg.max_strategy_timeout_s,
         "invalid_budget",
     )
     owner = ctx.actor.owner
@@ -120,31 +133,12 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
     scope = cfg.scopes.get(kind)
     require(scope, "executor_unavailable", Failure.UNAVAILABLE)
     kwargs = {}
+    snapshot_request = None
     if is_repo:
-        require(set(target) == {"kind", "repos"} and len(target["repos"]) == 1)
-        repo = target["repos"][0]
-        require(
-            set(repo) == {"name", "ref", "allowlist"}
-            and repo["name"] == cfg.repository
-            and isinstance(repo["allowlist"], list)
-        )
-        rules = [cfg.repository + ":" + p for p in repo["allowlist"]]
-        cfg.validate_scope(rules)
-        latest = json.loads(ctx.registry.read("rsi/shared/repos/latest.json") or b"{}")
-        require(
-            cfg.repository in latest
-            and all(re.fullmatch("[a-f0-9]{40}", e["sha"]) for e in latest.values()),
-            "snapshot_unavailable",
-            Failure.UNAVAILABLE,
-        )
-        require(
-            repo["ref"] in cfg.allowed_refs
-            or repo["ref"] == latest[cfg.repository]["sha"],
-            "target_changed",
-            Failure.CONFLICT,
-        )
+        source_ref, rules = resolve_targets(cfg, target)
+        pins, snapshot_request = snapshots.resolve_source(ctx, source_ref)
         kwargs.update(
-            repo_pins=tuple(k + "=" + v["sha"] for k, v in sorted(latest.items())),
+            repo_pins=tuple(pins),
             repo_allowlist=tuple(rules),
         )
         if info.get("template") == "repo-prompt-v1":
@@ -200,6 +194,8 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
             "requested_mode": "paired",
         }
     )
+    options = ev.pop("scoring", None)
+    baseline = snapshots.bind_baseline(ctx, config, kwargs.get("repo_pins"))
     spec = ctx.runtime.payload(
         strategy_identity=cfg.strategy_identity,
         release_protocol=protocol if ctx.registry.resolve(ref) else "",
@@ -229,12 +225,26 @@ def submit(ctx, request, files, seed, fingerprint, origin=None):
         "origin": origin,
         "mode": mode,
     }
+    if options:
+        spec["api"]["scoring"] = options
+    if snapshot_request:
+        spec["api"]["snapshot_request"] = snapshot_request
+    if baseline:
+        spec["api"]["baseline"] = baseline
     return enqueue(ctx, spec, seed, fingerprint)
 
 
 def enqueue(ctx, spec, seed, fingerprint, extra=None):
     rid = enqueue_mounted(
-        ctx.journal, spec, seed, fingerprint, seed, extra=extra, grace_seconds=900
+        ctx.journal,
+        spec,
+        seed,
+        fingerprint,
+        seed,
+        extra=extra,
+        grace_seconds=1800
+        if spec["api"].get("snapshot_request") and not spec["repo_pins"]
+        else 900,
     )
     return {"run_id": rid, "status": "queued"}
 
@@ -253,7 +263,22 @@ def append(ctx, source, body, seed, fingerprint):
     api = spec["api"]
     require(not api.get("parent_run_id"))
     config = {k: v for k, v in body.items() if k != "candidate_id"}
-    spec.update(evaluation(config, api["request"]["target"]["kind"], ctx.cfg))
+    ev = evaluation(config, api["request"]["target"]["kind"], ctx.cfg)
+    options = ev.pop("scoring", None)
+    spec.update(ev)
+    api.pop("baseline", None)
+    api.pop("scoring", None)
+    if options:
+        api["scoring"] = options
+    baseline = snapshots.bind_baseline(ctx, config, spec.get("repo_pins"))
+    if baseline:
+        require(
+            {k: v["sha"] for k, v in p["mount_state"]["frozen_repos"].items()}
+            == baseline["pins"],
+            "baseline_snapshot_mismatch",
+            Failure.CONFLICT,
+        )
+        api["baseline"] = baseline
     api.update(parent_run_id=source["id"], mode="evaluation", candidate_id=cid)
     api["request"]["evaluation"] = config
     data = enqueue(

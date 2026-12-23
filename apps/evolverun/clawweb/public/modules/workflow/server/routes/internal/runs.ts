@@ -1,3 +1,6 @@
+import { WorkflowLaunchError } from '../../contracts/workflow-launch.js';
+import { requiresBoundRunEnvelope } from '../../services/bound-run-registration.js';
+import { validateLaunchInput, type ResolveWorkflowLaunchHost } from './workflow-launch.js';
 import { RetryCheckpointInvalid } from '../../repositories/flow-run-retry-checkpoint.js';
 import { FlowRunLineageError, normalizeFlowRunLineage } from '../../services/flow-run-lineage.js';
 import { redactLogText } from "@avernet/clawweb-shared/server/logging/redact-log-text";
@@ -9,7 +12,7 @@ import { parseParentRelation, ParentRelationError } from '../../services/parent-
 /**
  * Internal API routes for flow_runs — write and read operations for ClawMind.
  */
-import { Router, type Request, type Response } from "express";
+import { Router, type Request, type Response, type RequestHandler } from "express";
 import { FlowRunRepository } from "../../repositories/flow-run-repository.js";
 import { FanoutStorageError, type FanoutAdmissionConfig } from "../../repositories/fanout-state-repository.js";
 import { createInternalRecoveryRetryRouter } from "./recovery-retry.js";
@@ -56,6 +59,12 @@ function scheduleTerminalObserver(
   });
 }
 
+/** Optional only for legacy hosts. The signature middleware must not allow dev bypass. */
+export type BoundRunRegistrationHost = {
+  resolveHost: ResolveWorkflowLaunchHost;
+  requireSignature: RequestHandler;
+};
+
 export function createInternalRunsRouter(
   flowRunRepo: FlowRunRepository | null,
   nodeExecRepo?: NodeExecutionRepository | null,
@@ -66,6 +75,7 @@ export function createInternalRunsRouter(
   retryAudit?: RetryAuditDelivery,
   retryNodes?: AuditedRetryNodeDelivery,
   retryCloseout?: AuditedRetryCloseoutDelivery,
+  workflowLaunch?: BoundRunRegistrationHost,
 ): Router {
   const router = Router();
   router.use(createInternalRecoveryRetryRouter(flowRunRepo));
@@ -109,6 +119,10 @@ export function createInternalRunsRouter(
       && typeof envelope.run === "object" && !Array.isArray(envelope.run) ? envelope.run : null;
     const hasOrdinaryFields = (body: Record<string, unknown>) => Object.hasOwn(body, "ordinary_request_key")
       || Object.hasOwn(body, "ordinary_parent_flow_id") || body.type === "ordinary-run-request.register.v1";
+    const bound = !!envelope && typeof envelope === 'object' && Object.hasOwn(envelope, 'workflowLaunch');
+    if (nestedRun && Object.hasOwn(nestedRun, 'workflowLaunch') || bound && ordinary) {
+      res.status(409).json({ success: false, error: 'LAUNCH_RUN_CONFLICT' }); return;
+    }
     const ordinaryFields = !!envelope && typeof envelope === "object" && (hasOrdinaryFields(envelope)
       || !!nestedRun && hasOrdinaryFields(nestedRun));
     if (ordinary || ordinaryFields) {
@@ -200,6 +214,9 @@ export function createInternalRunsRouter(
         try {
           const state = JSON.parse(state_json);
           if (state === null || typeof state !== "object" || Array.isArray(state)) throw new Error("not an object");
+          if (!bound && requiresBoundRunEnvelope(state)) {
+            res.status(409).json({ success: false, error: 'LAUNCH_REGISTRATION_REQUIRED' }); return;
+          }
           if (hasInitialDispatchClaim(state)) {
             res.status(400).json({ success: false, error: "Bad Request", message: "Initial fanout children cannot contain dispatch claims" });
             return;
@@ -262,6 +279,22 @@ export function createInternalRunsRouter(
         res.status(400).json({ success: false, error: 'Bad Request', message: 'parent_relation requests do not accept query parameters' });
         return;
       }
+      if (bound) {
+        if (!workflowLaunch || typeof workflowLaunch.resolveHost !== 'function') throw new WorkflowLaunchError(503, 'LAUNCH_HOST_UNAVAILABLE');
+        if (ordinaryFields || hasTrialFields(requestBody) || Object.keys(req.query).length !== 0) {
+          throw new WorkflowLaunchError(409, 'LAUNCH_RUN_CONFLICT');
+        }
+        const input = validateLaunchInput(requestBody.workflowLaunch, 'admit');
+        const host = await workflowLaunch.resolveHost(req);
+        if (!host) throw new WorkflowLaunchError(403, 'LAUNCH_NOT_AUTHORIZED');
+        const registered = await flowRunRepo.registerBoundRun(host, { ...input, candidateHash: input.candidateHash,
+          packDigest: input.packDigest, workflowDigest: input.workflowDigest }, run, requestBody, relation);
+        // Explicit gated acknowledgment: an older Run endpoint that ignored the
+        // envelope cannot accidentally grant dispatch merely by returning 2xx.
+        res.status(registered.created ? 201 : 200).json({ success: true, data: { ...registered.row,
+          workflowLaunch: input, ...(registered.relation ? { parent_relation: registered.relation } : {}) } });
+        return;
+      }
       if (ordinary) {
         const data = await flowRunRepo.ordinaryRequests.create(normalizedBody, run, principal!, ordinaryAuth!);
         res.status(data.created ? 201 : 200).json({ success: true, data });
@@ -297,6 +330,11 @@ export function createInternalRunsRouter(
       apiLog("WRITE", "/runs", { status: 201, flow_id, workflow_id, status_field: status });
       res.status(registered === 'existing' ? 200 : 201).json({ success: true, data: row });
     } catch (error) {
+      if (bound) {
+        const failure = error instanceof WorkflowLaunchError ? error : error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError
+          ? new WorkflowLaunchError(400, 'INVALID_LAUNCH_INPUT') : new WorkflowLaunchError(503, 'LAUNCH_UNAVAILABLE');
+        res.status(failure.status).json({ success: false, error: failure.code }); return;
+      }
       if (error instanceof FlowRunMarkerError || error instanceof FlowRunLineageError) {
         res.status(400).json({ success: false, error: 'Bad Request', message: error.message }); return;
       }
@@ -314,7 +352,14 @@ export function createInternalRunsRouter(
     }
   });
   router.post("/request-association/register", postRun(true));
-  router.post("/", postRun(false));
+  router.post("/", (req, res, next) => {
+    if (!req.body || typeof req.body !== 'object' || !Object.hasOwn(req.body, 'workflowLaunch')) { next(); return; }
+    res.set('Cache-Control', 'private, no-store');
+    if (!workflowLaunch || typeof workflowLaunch.requireSignature !== 'function' || typeof workflowLaunch.resolveHost !== 'function') {
+      res.status(503).json({ success: false, error: 'LAUNCH_HOST_UNAVAILABLE' }); return;
+    }
+    workflowLaunch.requireSignature(req, res, next);
+  }, postRun(false));
 
   /** PUT /:flowId/completion — update completion fields */
   router.put("/:flowId/completion", asyncHandler(async (req: Request, res: Response) => {

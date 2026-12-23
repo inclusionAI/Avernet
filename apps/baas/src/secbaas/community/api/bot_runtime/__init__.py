@@ -1,5 +1,6 @@
 from ._exceptions import (
     BotBindingNotFoundError,
+    BotChatExecutionError,
     BotNotAvailableError,
     BotNotFoundError,
     BotRateLimitError,
@@ -57,6 +58,7 @@ from ._ws_connection_info import WsConnectionInfo
 __all__ = [
     # Exceptions
     "BotBindingNotFoundError",
+    "BotChatExecutionError",
     "BotNotAvailableError",
     "BotNotFoundError",
     "BotRateLimitError",

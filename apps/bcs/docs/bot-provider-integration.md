@@ -314,6 +314,9 @@ not emitted for Group bindings, Channel commands such as `/new`, HumanInput
 replies, or non-Channel entry points. It is model attribution and observability
 data only, never authentication or authorization input. Sender values are JSON
 serialized, and retries rebuild the request from the unchanged BCS frame.
+Protected Caller delivery for a DingTalk Bot binding honors the same opt-in
+and renders the prefix from the original channel sender. See
+[the protected downlink contract](provider-downlink-protocol.md).
 
 ## Protocol 2.0 `chat.send` transport negotiation
 

@@ -49,11 +49,12 @@ class StrategySettlement:
 
 @dataclass(frozen=True)
 class EvaluationSettlement:
-    kind: str  # "baseline" | "comparison"
+    kind: str  # "baseline" | "comparison" | "candidate_only"
     baseline: BaselineRecord | None = None
     gate: GateDecision | None = None
     promotion: PromotionPlan | None = None
     comparison: ComparisonReport | None = None
+    scores: list[dict] | None = None
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -109,7 +110,7 @@ class MountRunCoordinator:
         expected_ref: str,
         frozen_repo_shas: dict[str, str],
         repo_scope: RepoMutationScope,
-        requested_mode: BenchmarkMode,
+        requested_mode: BenchmarkMode | None,
         current_conditions_sha256: str,
         artifact_prefix: str = "",
         auto_bootstrap: bool = True,
@@ -133,7 +134,11 @@ class MountRunCoordinator:
             )
         repo_patches = tuple(verified["repo_patches"])
         next_mode: ModeDecision | None = None
-        if repo_patches or requested_mode is BenchmarkMode.BASELINE_BOOTSTRAP:
+        # Strategy-only submissions must settle independently of any external
+        # evaluator or active reference. A later fork selects its own profile.
+        if requested_mode is not None and (
+            repo_patches or requested_mode is BenchmarkMode.BASELINE_BOOTSTRAP
+        ):
             active = _to_baseline_summary(self._baselines.get_active(scope))
             next_mode = decide_benchmark_mode(
                 requested_mode,

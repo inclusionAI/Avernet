@@ -25,8 +25,16 @@ def build_chat_transport(
             WebSocketChatTransport,
         )
 
+        # The pool's per-call token minter must survive the off-mode selection:
+        # dropping it here made every v3-ws main reconnect replay its
+        # construction-time proxypass token (rejected as expired after the
+        # proxy began enforcing WS handshake JWTs).
         return WebSocketChatTransport(
-            uri, headers=headers, client_id=client_id, client_version=client_version
+            uri,
+            headers=headers,
+            client_id=client_id,
+            client_version=client_version,
+            proxypass_token_minter=proxypass_token_minter,
         )
 
     from ..core.service.bot_run._async_chat_client_a2a import (

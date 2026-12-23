@@ -8,7 +8,7 @@ from typing import Any, Optional
 from agentclaw.community.core.bot_management.addressing import BotAddressResolver, ResolvedBotContext
 from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.devices.services.device_sync import DeviceSync
-from agentclaw.community.core.devices.services.device_context import DeviceContext, DeviceNotBoundError
+from agentclaw.community.core.devices.services.device_context import DeviceContext, DeviceNotBoundError, DeviceOfflineError
 from agentclaw.community.core.devices.services.device_context_resolver import DeviceContextResolver
 from agentclaw.community.core.mcp.mcp_config_service_protocol import MCPConfigServiceProtocol
 from agentclaw.community.core.mcp.url_resolution import effective_mcp_url_override
@@ -28,15 +28,58 @@ def resolve_detail_bot(
 
 
 def resolve_detail_device(resolver: DeviceContextResolver, resource: ResolvedBotContext, operator_id: str) -> DeviceContext:
-    """Use the already resolved Bot binding while retaining the delivery actor."""
+    """Use the already resolved Bot binding while retaining the delivery actor.
+
+    A persisted ``OFFLINE`` Bot or binding is a steady state, not a transient
+    failure: short-circuit it here — before any provider HTTP round trip in
+    ``resolve_for_binding`` — so the projection degrades to ``PENDING``
+    instead of fanning out doomed device writes (each with its own retry
+    window) against a device that cannot answer.
+    """
+    bot_id = resource.bot_id
+    if str(resource.bot.get("status") or "").upper() == "OFFLINE":
+        logger.info(
+            "[MCPSyncService] 跳过离线 Bot 的设备解析: bot_id=%s, db_status=%s",
+            bot_id, resource.bot.get("status"),
+        )
+        raise DeviceOfflineError(f"Bot {bot_id} is offline")
     binding_id = resource.bot.get("binding_id")
     if binding_id is None:
-        raise DeviceNotBoundError(f"DeviceContextResolver: no active binding for bot={resource.bot_id}")
-    return resolver.resolve_for_binding(int(binding_id), operator_id, bot_id=resource.bot_id)
+        raise DeviceNotBoundError(f"DeviceContextResolver: no active binding for bot={bot_id}")
+    if str(resolver.binding_status(int(binding_id)) or "").upper() == "OFFLINE":
+        logger.info(
+            "[MCPSyncService] 跳过离线绑定的设备解析: bot_id=%s, binding_id=%s",
+            bot_id, binding_id,
+        )
+        raise DeviceOfflineError(f"Bot {bot_id} device binding is offline")
+    return resolver.resolve_for_binding(int(binding_id), operator_id, bot_id=bot_id)
 
 
 class McpDetailNotDispatchedError(RuntimeError):
     """The detail could not be prepared before entering the device plugin."""
+
+
+def offline_sync_error(bot_id: str) -> str:
+    """Quiet-failure message for a persisted-OFFLINE bot or device binding.
+
+    Logs at WARNING (设备离线 is a steady state waiting for the device to
+    reconnect — the projection degrades to PENDING) so the offline path never
+    lands in the ERROR alert channel.
+    """
+    error = f"bot={bot_id} 设备离线，无法推送 MCP 配置"
+    logger.warning("[MCPSyncService] %s", error)
+    return error
+
+
+def offline_bot_sync_result(bot_id: str, exc: DeviceOfflineError) -> dict[str, Any]:
+    """Per-bot quiet-failure item for multi-bot MCP fan-out when offline."""
+    logger.warning("[MCPSyncService] 跳过 bot=%s: 设备离线", bot_id)
+    return {
+        "bot_id": bot_id,
+        "synced": False,
+        "reason": "设备离线",
+        "error": str(exc),
+    }
 
 
 async def deliver_mcp_detail(

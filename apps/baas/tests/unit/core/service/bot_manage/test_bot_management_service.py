@@ -20,6 +20,7 @@ from secbaas.community.api.device_manage import DeployConfig, DeviceStatus
 from secbaas.community.api.device_manage._models import ResourceSpecification
 from secbaas.community.api.publish_manage import (
     DEFAULT_CALLBACK_TIMEOUT_SECONDS,
+    PublishConfig,
     PublishStatus,
     PublishType,
     RestartScope,
@@ -64,7 +65,8 @@ class TestCreateBot:
     """Tests for BotManagementService.create_bot"""
 
     @pytest.mark.asyncio
-    async def test_create_bot_success(self):
+    @pytest.mark.parametrize("trigger_source", [None, "bot_self_heal"])
+    async def test_create_bot_success(self, trigger_source):
         """Test successful bot creation through publish workflow"""
         mock_bot = MagicMock()
         mock_bot.id = 1
@@ -126,6 +128,7 @@ class TestCreateBot:
             name="Test Bot",
             template_uuid="TPL-12345678",
             device_count=2,
+            config=BotConfig(trigger_source=trigger_source),
             operator="user1",
             request_id="test-request-id-12345678901234567890",
         )
@@ -133,6 +136,10 @@ class TestCreateBot:
         assert result is not None
         assert result.bot_uuid == "BOT-20241201-12345678"
         assert result.publish_id == 123
+        publish_config = mock_publish_service.create_publish.call_args.kwargs["config"]
+        assert publish_config.trigger_source == trigger_source
+        bot_data = mock_bot_service.create_bot.call_args.kwargs["data"]
+        assert "trigger_source" not in bot_data.config.model_dump()
 
     @pytest.mark.asyncio
     async def test_create_bot_with_description(self):
@@ -1875,6 +1882,77 @@ class TestDestroyBotDestroyingStatus:
             assert call_args.kwargs["status"] == BotStatus.DESTROYING.value
 
     @pytest.mark.asyncio
+    async def test_destroy_bot_leaves_status_when_queued_behind_a_publish(self):
+        """A queued DESTROY must not stamp DESTROYING.
+
+        The blocker publish is still running, so the Bot is still being
+        started/updated: stamping DESTROYING now would misreport it and race
+        the blocker's own status write. The queue release stamps DESTROYING
+        right before the teardown begins.
+        """
+        mock_bot_response = MagicMock()
+        mock_bot_response.id = 1
+        mock_bot_response.bot_uuid = "BOT-002"
+        mock_bot_response.status = BotStatus.PENDING.value
+        mock_bot_response.model_dump = MagicMock(
+            return_value={
+                "id": 1,
+                "bot_uuid": "BOT-002",
+                "tenant": "test_tenant",
+                "env": "dev",
+                "domain": "default",
+                "is_deleted": 0,
+                "creator": "user1",
+                "modifier": "user1",
+                "status": BotStatus.PENDING.value,
+                "name": "Test Bot",
+                "description": None,
+                "template_uuid": None,
+                "replica_desired": 1,
+                "replica_minimum": 1,
+                "replica_maximum": 10,
+                "auto_scaling_enabled": 0,
+                "sla_grade": "standard",
+                "gmt_create": "2024-01-01T00:00:00",
+                "gmt_modified": "2024-01-01T00:00:00",
+                "config": None,
+            }
+        )
+
+        mock_publish = MagicMock()
+        mock_publish.id = 457
+        # Persisted by PublishService when the DESTROY had to wait.
+        mock_publish.extra_config = PublishConfig(wait_for_publish_id=456)
+
+        mock_bot_repo = MagicMock()
+        mock_bot_service = MagicMock()
+        mock_bot_service.get_bot = AsyncMock(return_value=mock_bot_response)
+        mock_publish_service = MagicMock()
+        mock_publish_service.create_publish = AsyncMock(return_value=mock_publish)
+        service = _make_service(
+            bot_repo=mock_bot_repo,
+            bot_service=mock_bot_service,
+            publish_service=mock_publish_service,
+        )
+
+        with patch.object(
+            service,
+            "get_bot",
+            new_callable=AsyncMock,
+            return_value=mock_bot_response,
+        ):
+            result = await service.destroy_bot(
+                tenant="test_tenant",
+                bot_uuid="BOT-002",
+                operator="user1",
+                request_id="test-request-id-12345678901234567890",
+            )
+
+        assert result is not None
+        assert result.publish_id == 457
+        mock_bot_repo.update_status.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_destroy_bot_rejects_already_destroying_bot(self):
         """Test destroy_bot raises ValueError when bot is already DESTROYING"""
         mock_bot_response = MagicMock()
@@ -3554,6 +3632,7 @@ class TestUpdateBotConfigUpdate:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = {"key": "value"}
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -3890,6 +3969,7 @@ class TestUpdateBotConfigUpdate:
         ):
             # New config only changes entity_id, existing share_policy should be preserved
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = "new-entity"
@@ -4066,6 +4146,7 @@ class TestUpdateBotConfigUpdate:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = "entity-123"
@@ -4147,6 +4228,7 @@ class TestUpdateBotConfigUpdate:
         ):
             # Config with all None defaults - still triggers publish
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -4599,6 +4681,7 @@ class TestUpdateBotConfigMerges:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = {"image": "v2"}
             bot_config.entity_id = ""
@@ -4676,6 +4759,7 @@ class TestUpdateBotConfigMerges:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -4753,6 +4837,7 @@ class TestUpdateBotConfigMerges:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -4774,13 +4859,14 @@ class TestUpdateBotConfigMerges:
             assert result.publish_id == 890
 
     @pytest.mark.asyncio
-    async def test_update_bot_merges_publish_stage(self):
+    @pytest.mark.parametrize("trigger_source", [None, "bot_self_heal"])
+    async def test_update_bot_merges_publish_stage(self, trigger_source):
         """update_bot forwards incoming publish_stage into the UPDATE publish."""
         mock_record = MagicMock()
         mock_record.id = 1
         mock_record.bot_uuid = "BOT-001"
         mock_record.status = "ACTIVE"
-        mock_record.extra_config = {}
+        mock_record.extra_config = {"trigger_source": "bot_self_heal"}
         mock_record.name = "Test Bot"
 
         mock_publish = MagicMock()
@@ -4839,6 +4925,7 @@ class TestUpdateBotConfigMerges:
             bot_config.auto_approve_publish = False
             bot_config.publish_max_retry_times = None
             bot_config.publish_stage = "online"
+            bot_config.trigger_source = trigger_source
 
             await service.update_bot(
                 tenant="test_tenant",
@@ -4852,6 +4939,7 @@ class TestUpdateBotConfigMerges:
                 "config"
             ]
             assert publish_config.publish_stage == "online"
+            assert publish_config.trigger_source == trigger_source
 
     @pytest.mark.asyncio
     async def test_update_bot_merges_callback_timeout_seconds(self):
@@ -4910,6 +4998,7 @@ class TestUpdateBotConfigMerges:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -4987,6 +5076,7 @@ class TestUpdateBotConfigMerges:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -5331,6 +5421,7 @@ class TestAutoApprovePublish:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -5417,6 +5508,7 @@ class TestAutoApprovePublish:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""
@@ -5502,6 +5594,7 @@ class TestAutoApprovePublish:
             return_value=mock_record,
         ):
             bot_config = MagicMock(spec=BotConfig)
+            bot_config.trigger_source = None
             bot_config.share_policy = None
             bot_config.deploy_config = None
             bot_config.entity_id = ""

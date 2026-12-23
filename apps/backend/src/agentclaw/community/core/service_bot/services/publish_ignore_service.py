@@ -1,7 +1,10 @@
 """Authorization and current-stage runtime selection for publish-ignore."""
 
 import asyncio
-from dataclasses import asdict
+import os
+from contextlib import ExitStack
+from pathlib import Path
+from dataclasses import asdict, replace
 from time import monotonic
 from typing import Any
 
@@ -26,6 +29,10 @@ from agentclaw.community.core.runtime_binding.models import (
 from agentclaw.community.core.runtime_binding.errors import RuntimeBindingResolutionError
 from agentclaw.community.core.engine_runtime.errors import EngineStageNotLiveError
 from agentclaw.community.plugin_api.publish_ignore_runtime import PublishIgnoreRuntime
+from agentclaw.community.core.workspace.path_factory import get_bot_dir
+from agentclaw.community.core.repository.protocols.identity import UserListRepositoryProtocol
+from agentclaw.community.core.service_bot.services.runtime_artifact_policy import resolve_runtime_artifacts
+from agentclaw.community.core.repository.protocols.publishing import BotPublishRepositoryProtocol
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
@@ -40,7 +47,11 @@ class PublishIgnoreService:
         permissions: CollaboratorServiceProtocol,
         runtime: PublishIgnoreRuntime,
         env: str,
+        publishes: BotPublishRepositoryProtocol | None = None,
+        users: UserListRepositoryProtocol | None = None,
     ):
+        self.publishes = publishes
+        self.users = users
         self.bots, self.runtime_bindings, self.bindings = bots, runtime_bindings, bindings
         self.permissions, self.runtime, self.env = permissions, runtime, env
 
@@ -80,7 +91,7 @@ class PublishIgnoreService:
             raise
 
     async def _change(self, command, operator_id, is_admin):
-        runtime_binding, targets = await self._resolve_targets(command, operator_id, is_admin)
+        runtime_binding, targets, _ = await self._resolve_targets(command, operator_id, is_admin)
         results = []
         for target in targets:
             results.append(
@@ -104,7 +115,7 @@ class PublishIgnoreService:
         }
         logger.info("backend.publish_ignore.query_request %s", fields)
         try:
-            binding, targets = await self._resolve_targets(query, operator_id, is_admin)
+            binding, targets, _ = await self._resolve_targets(query, operator_id, is_admin)
             results = [
                 await self.runtime.query(binding, target, query, operator_id)
                 for target in targets
@@ -177,4 +188,120 @@ class PublishIgnoreService:
         targets = await self.runtime.targets(runtime_binding)
         if not targets:
             raise PublishIgnoreError("no_current_instances")
-        return runtime_binding, targets
+        return runtime_binding, targets, bot
+
+    async def draft_symlinks(self, query, policy, operator_id, *, progress):
+        binding, targets, _ = await self._resolve_targets(query, operator_id, False)
+        if policy.engine not in {"openclaw", "claude_code"}:
+            raise PublishIgnoreError("unsupported_engine")
+        draft = replace(query, stage="draft")
+        try:
+            source, replicas, bot = await self._resolve_targets(draft, operator_id, False)
+        except PublishIgnoreError as exc:
+            if exc.code in {"stage_not_bound", "no_current_instances"}:
+                raise PublishIgnoreError("draft_unavailable") from exc
+            raise
+        # Match the build's server-owned owner/environment allowlist, never the caller.
+        enabled = self.users is not None and await asyncio.to_thread(
+            resolve_runtime_artifacts, self.users, bot_id=query.bot_id,
+            entity_id=bot.get("entity_id", ""), env=self.env,
+        )
+        policy = replace(policy, include_runtime_artifacts=enabled)
+        paths, cli_paths = set(), set()
+        for replica in replicas:
+            manifest = await self.runtime.draft_paths(source, replica, draft, operator_id, policy)
+            paths.update(manifest["paths"])
+            if enabled:
+                cli_paths.update(manifest["cli_paths"])
+            if len(paths) + len(cli_paths) > 50000:
+                raise PublishIgnoreError("artifact_too_large")
+        progress.extend({"status": "pending"} for _ in targets)
+        return await self._scan(binding, targets, query, operator_id, policy.engine,
+                                sorted(paths), sorted(cli_paths), progress, None)
+
+    async def symlinks(self, query, version, operator_id, *, is_admin, progress=None):
+        binding, targets, bot = await self._resolve_targets(query, operator_id, is_admin)
+        # A precheck can time out before gather returns. Keep its completed
+        # slots visible to the caller without intercepting cancellation.
+        if progress is not None:
+            progress.extend({"status": "pending"} for _ in targets)
+        if not self.publishes:
+            raise PublishIgnoreError("artifact_unavailable")
+        publication = await asyncio.to_thread(
+            self.publishes.get_by_source_bot_and_version, bot["id"], version, self.env
+        )
+        ext = publication.ext if publication else None
+        if not ext or not ext.get("migration_path") or not ext.get("build_target_path"):
+            raise PublishIgnoreError("artifact_unavailable")
+        engine = Path(ext["build_target_path"]).name
+        if engine not in {"openclaw", "claude_code"}:
+            raise PublishIgnoreError("unsupported_engine")
+        root = get_bot_dir(bot["entity_id"], bot["bot_id"], bot.get("entity_type", "staff"))
+        # COSEC: do not accept a directory supplied by the caller or follow a stored pointer.
+        if root / str(version) / engine != Path(ext["build_target_path"]):
+            raise PublishIgnoreError("artifact_mismatch")
+        paths, cli_paths = await asyncio.to_thread(_artifact_paths, root, version, engine)
+        return await self._scan(binding, targets, query, operator_id, engine, paths, cli_paths, progress, version)
+
+    async def _scan(self, binding, targets, query, operator_id, engine, paths, cli_paths, progress, version):
+        slots = asyncio.Semaphore(2)
+
+        async def scan(index, target):
+            async with slots:
+                row = await self.runtime.symlinks(binding, target, query, operator_id, engine, paths, cli_paths)
+                if progress is not None:
+                    progress[index] = row
+                return row
+
+        results = await asyncio.gather(*(scan(i, target) for i, target in enumerate(targets)))
+        success = all(result["status"] == "success" for result in results)
+        logger.info("publish_symlinks.checked request_id=%s version=%s targets=%d paths=%d success=%s",
+                    query.request_id, version, len(targets), len(paths), success)
+        return {"success": success, "version": version, "request_id": query.request_id, "results": results}
+
+
+def _artifact_paths(root: Path, version: int, engine: str) -> tuple[list[str], list[str]]:
+    """Read the frozen build (including build ignores), never the mutable draft."""
+    paths = []
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    replaced = {"workspace/skills", "workspace/skills-pool"}
+    if engine == "claude_code":
+        replaced.add("claude/skills")
+
+    def collect(fd, prefix):
+        with os.scandir(fd) as entries:
+            for entry in entries:
+                path = prefix + entry.name
+                # The runtime manages this link. Keep checking its parent directories.
+                if path == "workspace/config/mcporter.json":
+                    logger.debug("publish_symlinks.skip_managed_mcporter version=%s", version)
+                    continue
+                if len(paths) >= 50000:
+                    raise PublishIgnoreError("artifact_too_large")
+                paths.append(path)
+                # The installer replaces managed Skill children before merging.
+                if path not in replaced and entry.is_dir(follow_symlinks=False):
+                    child = os.open(entry.name, flags, dir_fd=fd)
+                    try:
+                        collect(child, path + "/")
+                    finally:
+                        os.close(child)
+
+    with ExitStack() as stack:
+        def directory(name, parent=None):
+            fd = os.open(name, flags, dir_fd=parent)
+            stack.callback(os.close, fd)
+            return fd
+
+        version_fd = directory(str(version), directory(root))
+        collect(directory(engine, version_fd), "")
+        if not paths:
+            raise PublishIgnoreError("empty_artifact")
+        main_count = len(paths)
+        try:
+            cli = directory("bin", directory(".local", version_fd))
+        except FileNotFoundError:
+            pass
+        else:
+            collect(cli, ".local/bin/")
+    return paths[:main_count], paths[main_count:]

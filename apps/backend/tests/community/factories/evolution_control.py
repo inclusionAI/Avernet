@@ -76,7 +76,7 @@ def delegated_policy(callback_key):
     from agentclaw.community.core.evolution_bindings.delegation import Delegation
 
     return Delegation(
-        strategy="clawevolve/bot-evolution@2.1.1",
+        strategy="clawevolve/bot-evolution",
         evaluator="clawevolve/native-bench@1.0.0",
         profile="clawevolve-delegate@1",
         engine="openclaw",

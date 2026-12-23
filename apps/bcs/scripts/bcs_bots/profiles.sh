@@ -66,10 +66,12 @@ copy_bot_profile_files() {
     done
 
     for file in "${BOT_PROFILE_FILES[@]}"; do
+        # Templates bootstrap a workspace; in particular, MEMORY.md can change at runtime.
+        if [ -e "$workspace_dir/$file" ] || [ -L "$workspace_dir/$file" ]; then continue; fi
         cp "$source_dir/$file" "$workspace_dir/$file"
     done
 
-    pass "Copied 5bot profile: $profile_source -> $workspace_dir"
+    pass "Initialized 5bot profile: $profile_source -> $workspace_dir"
 }
 
 setup_bcs_coordination_skill() {
@@ -82,9 +84,15 @@ setup_bcs_coordination_skill() {
         return 1
     fi
 
-    mkdir -p "$skills_dir"
-    rm -rf "${skills_dir}/bcs-coordination"
-    cp -R "$skill_source_dir" "$skills_dir/" || return 1
+    local dest="$skills_dir/bcs-coordination" entry
+    [ ! -L "$dest" ] || return 0
+    mkdir -p "$dest" || return 1
+    # Bootstrap missing assets without replacing resident files or directories.
+    for entry in "$skill_source_dir"/*; do
+        [ -e "$entry" ] || continue
+        if [ -e "$dest/${entry##*/}" ] || [ -L "$dest/${entry##*/}" ]; then continue; fi
+        cp -R "$entry" "$dest/" || return 1
+    done
 }
 
 # ============================================================================
@@ -117,7 +125,7 @@ setup_profile_dir() {
     setup_bcs_coordination_skill "$workspace_dir" || return 1
 
     local config_file="$profile_dir/openclaw.json"
-    if [ "$BCS_BOTS_PRESERVE_FILES" = "1" ] && [ -f "$config_file" ]; then
+    if [ -f "$config_file" ]; then
         if config_has_bcs_core_tools "$config_file" && bot_config_matches_local "$bot_id" "$profile" "$port" "$profile_source" && config_model_matches_local "$config_file"; then
             info "Preserving existing profile directory: $profile ($bot_id)"
             return 0

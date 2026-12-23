@@ -2,6 +2,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from agentclaw.community.core.agentswarm.domain.models.enums import (
+    AGENT_FAILURE_CONTINUE,
+    AGENT_FAILURE_FAIL_RUN,
+    normalize_agent_failure_policy,
+)
+
 
 # ── yaml-block parsing (the `agentswarm` user_config block) ─────────────
 #
@@ -54,6 +60,18 @@ def _as_bool(block: dict, key: str, default: bool) -> bool:
 def _as_str(block: dict, key: str, default: str = "") -> str:
     value = block.get(key, default)
     return value if isinstance(value, str) else default
+
+
+def _as_policy(block: dict, key: str, default: str) -> str:
+    """Read a closed-set policy name.
+
+    Absent keeps ``default``. Present but unrecognised falls to ``fail_run``,
+    not to the default: a typo must never be what widens tolerance.
+    """
+    raw = block.get(key)
+    if raw is None:
+        return default
+    return normalize_agent_failure_policy(raw) or AGENT_FAILURE_FAIL_RUN
 
 
 def _as_path(block: dict, key: str, default: str) -> str:
@@ -364,6 +382,21 @@ class AgentSwarmExecutorConfig:
     # an expectation — at the default attempt budget the deadline usually binds
     # first; it protects deployments that widen the budget.
     answer_judge_max_retries: int = 5
+    # What one subagent's terminal failure does to the run it belongs to.
+    #
+    # ``continue`` (default): drop the dead ref from the wait, surface the
+    # failure to the orchestrator, finish with the results already collected,
+    # and let it re-spawn the objective if it wants to. Measured on the
+    # simulator: with one item that cannot be answered inside the chat cap,
+    # ``fail_run`` ended a run already holding two correct answers; ``continue``
+    # finished the same body with every item answered.
+    # ``fail_run``: an awaited agent that can never deliver fails the run —
+    # what a caller wants when a partial answer is worthless.
+    #
+    # A typo is neither: both layers fall back to ``fail_run`` for an
+    # unrecognised value (see ``_as_policy`` and
+    # ``RunOptions.resolved_agent_failure_policy``).
+    agent_failure_policy: str = AGENT_FAILURE_CONTINUE
 
     @classmethod
     def from_block(cls, block: dict) -> "AgentSwarmExecutorConfig":
@@ -386,6 +419,8 @@ class AgentSwarmExecutorConfig:
                 d.answer_judge_retry_timeout_seconds),
             answer_judge_max_retries=_as_int(
                 block, "answer_judge_max_retries", d.answer_judge_max_retries, minimum=0),
+            agent_failure_policy=_as_policy(
+                block, "agent_failure_policy", d.agent_failure_policy),
         )
 
 

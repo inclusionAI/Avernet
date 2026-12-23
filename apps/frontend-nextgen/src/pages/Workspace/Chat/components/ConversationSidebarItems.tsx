@@ -112,6 +112,7 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
             }
       }
       expanded={store.expandedBotIds[botId] === true}
+      expandedElsewhere={!store.expandedBotIds[botId] && Object.keys(store.expandedBotIds).length > 0}
       selectedSessionId={selectedBot ? store.selectedSessionId : null}
       botSelected={selectedBot}
       origin={origin}
@@ -189,6 +190,7 @@ export function FriendItem({
         features: codingBotSessionFeatures(view.bot),
       }}
       expanded={store.expandedBotIds[botId] === true}
+      expandedElsewhere={!store.expandedBotIds[botId] && Object.keys(store.expandedBotIds).length > 0}
       selectedSessionId={selectedBot ? store.selectedSessionId : null}
       botSelected={selectedBot}
       origin="mine"

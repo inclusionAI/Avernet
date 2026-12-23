@@ -125,8 +125,12 @@ def verify_mounted_strategy_output(
         ).get("patches", [])
         if not isinstance(raw_patches, list) or not raw_patches:
             raise ValueError("candidate/repo_patches.json contains no patches")
+        seen_repos = set()
         for item in raw_patches:
             repo = str(item["repo"])
+            if repo in seen_repos:
+                raise ValueError("duplicate repository patch")
+            seen_repos.add(repo)
             if repo not in frozen_repo_shas:
                 raise ValueError(f"patch targets unfrozen repository {repo!r}")
             if item["base_sha"] != frozen_repo_shas[repo]:
@@ -137,6 +141,9 @@ def verify_mounted_strategy_output(
                     f"patch diff file {diff_rel!r} missing from verified file map"
                 )
             diff_text = (root / diff_rel).read_text(encoding="utf-8")
+            actual_digest = "sha256:" + hashlib.sha256(diff_text.encode()).hexdigest()
+            if item.get("bundle_sha256") not in (None, actual_digest):
+                raise ValueError("incorrect patch digest")
             patch = RepoPatch(
                 repo=repo,
                 base_sha=str(item["base_sha"]),
@@ -144,7 +151,7 @@ def verify_mounted_strategy_output(
                 changed_paths=tuple(str(p) for p in item["changed_paths"]),
                 rationale=str(item["rationale"]),
                 evidence=tuple(str(e) for e in item["evidence"]),
-                bundle_sha256=item.get("bundle_sha256"),
+                bundle_sha256=actual_digest,
             )
             for changed in patch.changed_paths:
                 if not repo_scope.permits(patch.repo, changed):

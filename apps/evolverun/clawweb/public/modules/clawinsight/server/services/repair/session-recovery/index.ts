@@ -10,6 +10,7 @@ import type { EvolveRepository } from "@avernet/clawevolve/server/repositories/e
 import type { AisExecutor } from "@avernet/clawevolve/server/contracts/ais-executor";
 import { SessionRecoveryTaskRepository, type RecoveryArtifactStore } from "../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../repositories/repair/agent-tool-call-repository.js";
+import { TeclawModel } from "../common/agent-tools/teclaw-model.js";
 import type { BotRuntime, BotTargetResolver, BotSessionTrajectoryReader } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskService } from "./task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "./agent-service.js";
@@ -30,6 +31,7 @@ export function createSessionRecoveryRuntime(options: {
   publicBaseUrl: string; snapshotId: number; artifactStore: RecoveryArtifactStore;
   notificationSender?: RecoveryNotificationSender | null; logs?: AgentLogTool; runtimeTool?: AgentRuntimeTool;
   bcsSessionLookup?: import("../common/bcs-session.js").BcsSessionLookup;
+  groupTaskPageUrl?: string;
   resolveSessionUrl?: ConstructorParameters<typeof SessionRecoveryNotifier>[5];
   trajectory?: BotSessionTrajectoryReader; nasRoots: string[];
   observationMs?: number; leaseSeconds?: number; launchGraceSeconds?: number;
@@ -53,12 +55,14 @@ export function createSessionRecoveryRuntime(options: {
   const notificationConfig = new AppConfigRepository(options.db);
   const botConfigurations = new BotDiagnosisRecoveryConfigRepository(options.db);
   const actionNotifier = new SessionRecoveryGroupNotifier({ controlPlaneEnvironment, tasks: store,
-    config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(), publicBaseUrl: options.publicBaseUrl });
+    config: notificationConfig, botConfigurations, sender: new DingTalkWebhookSender(),
+    taskPageUrl: options.groupTaskPageUrl ?? new URL("/insight?module=monitoring", options.publicBaseUrl).href });
   const reporter = new HttpRecoveryResultReporter({ baseUrl: options.publicBaseUrl });
   let tasks: SessionRecoveryTaskService;
   const notifier = new SessionRecoveryNotifier(options.notificationSender, options.publicBaseUrl, notificationConfig, controlPlaneEnvironment, botConfigurations, options.resolveSessionUrl);
   const agent = new SessionRecoveryAgentService({ controlPlaneEnvironment, tasks: store, repo: options.repo,
     audit: new AgentToolCallRepository(options.db, "session_recovery", guardTicketWrite), ais: options.ais, runtime: options.runtime,
+    teclawModel: new TeclawModel(options.runtime, options.targets, store.backupTeclawConfig.bind(store)),
     targets: options.targets, trajectory: options.trajectory, logs: options.logs, runtimeTool: options.runtimeTool,
     bcsSessionLookup: options.bcsSessionLookup, business: () => tasks, publicBaseUrl: options.publicBaseUrl,
     snapshotId: options.snapshotId, nasRoots: options.nasRoots, leaseSeconds: options.leaseSeconds ?? 120,

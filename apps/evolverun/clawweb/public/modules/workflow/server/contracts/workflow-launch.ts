@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { IDatabase } from '@avernet/clawweb-shared/server/db';
 
 /** Internal fixed-version launch v1. SQL BIGINT values never pass through Number. */
@@ -28,6 +29,17 @@ export type LaunchProcess = Readonly<{
 /** Supplied by the trusted host, never decoded from the launch payload. The
  * host isolates tenant data and checks enrollment and a stable, online process
  * against its authority in the same transaction as a new admission. */
+export type BoundRunAuthority = { permissionId: string; generation: string; side: 'primary' | 'previous'; process?: LaunchProcess };
+
+/** Checkpoint updates cannot create, discard or change the registered attempt. */
+export function unchangedWorkflowLaunch(before: Record<string, unknown>, after: Record<string, unknown>): boolean {
+  return Object.hasOwn(before, 'workflowLaunch') === Object.hasOwn(after, 'workflowLaunch')
+    && isDeepStrictEqual(before.workflowLaunch, after.workflowLaunch);
+}
+
+/** Server composition readiness; never selected from user or engine payloads. */
+export type WorkflowLaunchProtocol = 'admission' | 'registration';
+
 export type WorkflowLaunchHost = {
   /** Enrolled hosts require the same durable receipt for active-YAML launches. */
   admitFollow?: boolean;
@@ -36,6 +48,10 @@ export type WorkflowLaunchHost = {
   botId: string; ownerId: string; env: string; tenantId: string;
   authorizeReceipt(tx: IDatabase, workflowId: string): Promise<boolean>;
   authorizeNew(tx: IDatabase, workflowId: string): Promise<{ permissionId: string; generation: string; process?: LaunchProcess } | null>;
+  /** Zero-table launch only. The host must establish its authoritative BaaS serving/revocation
+   * fence on tx, select the admissible side, and return null for stopped/unknown processes.
+   * Never implement this as an alias to authorizeNew. */
+  authorizeBoundRun?(tx: IDatabase, workflowId: string): Promise<BoundRunAuthority | null>;
   /** Read immutable deployment provenance, never the current target of a mutable tag. */
   resolveCommit(tx: IDatabase, release: Omit<BoundWorkflowRelease, 'commit'>): Promise<string | null>;
 };
