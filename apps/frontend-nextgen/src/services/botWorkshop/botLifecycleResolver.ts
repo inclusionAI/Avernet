@@ -72,9 +72,11 @@ function serviceLifecycle(dto: BackendUnknownRecord, warnings: string[]): BotLif
   if (publishStatus && RUNNING_PUBLISH_STATUSES.has(publishStatus)) return 'running';
   if (publishStatus && OFFLINE_PUBLISH_STATUSES.has(publishStatus)) return 'offline';
   // 纯草稿（从未发布过的初始草稿，或失败发布【退回草稿】得到的草稿——reset 只翻
-  // publish record、不清理源实例）主状态恒为草稿：源实例残留的 FAILED/PENDING 属于
-  // 实例子状态（BotStatusCell 提示 + RESTART 恢复），不得抢占主状态，否则列表
+  // publish record、不清理源实例）失败时保留可编辑的草稿阶段：源实例残留 FAILED 属于
+  // 实例子状态（BotStatusCell 提示 + RESTART 恢复）。当前启动过渡态优先显示，避免
+  // 未就绪时被误认为可调试；失败仍保留可编辑的草稿阶段，否则列表
   // 「部署失败」与发布链路的【提交试运行】互相矛盾。
+  if (publishStatus === 'DRAFT' && status && DEPLOYING_BOT_STATUSES.has(status)) return 'deploying';
   if (publishStatus === 'DRAFT' && liveVersionOf(dto) === null) return 'draft';
   // 升级草稿（原线上版本仍在）继续消费源实例状态，不回归 #3631。
   if (status && DEPLOYING_BOT_STATUSES.has(status)) return 'deploying';

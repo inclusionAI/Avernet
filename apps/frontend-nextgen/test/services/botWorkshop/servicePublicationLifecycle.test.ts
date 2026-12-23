@@ -69,7 +69,7 @@ describe('服务 Bot 发布记录与草稿实例状态隔离', () => {
   test('纯草稿服务 Bot 的源实例残留状态不抢占草稿主状态', () => {
     expect(resolveBotLifecycle({ ...resetDraft, status: 'FAILED' }, true, [])).toBe('draft');
     expect(resolveBotLifecycle({ ...resetDraft, status: 'ERROR' }, true, [])).toBe('draft');
-    expect(resolveBotLifecycle({ ...resetDraft, status: 'PENDING' }, true, [])).toBe('draft');
+    expect(resolveBotLifecycle({ ...resetDraft, status: 'PENDING' }, true, [])).toBe('deploying');
   });
 
   test('纯草稿解析为 draft 后，草稿证据与详情入口口径成立', () => {

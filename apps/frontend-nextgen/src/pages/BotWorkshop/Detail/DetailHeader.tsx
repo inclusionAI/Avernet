@@ -1,3 +1,4 @@
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import { botLifecycleLabel } from '@/components/BotWorkshop/BotCard/config';
 import BotAvatar from '@/components/BotWorkshop/BotAvatar';
 import { BotBasicInfoDialog } from '@/components/BotWorkshop/BotBasicInfoDialog';
@@ -51,10 +52,15 @@ export function DetailHeader({
   const canEditBasic = editable && isOwner;
   const avatarUrl = bot.avatarUrl || generateBotAvatar(bot.id || bot.name);
   const displayedRuntimeStage = bot.serviceMode === 'service' ? runtimeStage : undefined;
-  const statusTone = displayedRuntimeStage
+  const runtimeState = draftRuntimeState(bot);
+  const statusTone = displayedRuntimeStage === 'draft' && runtimeState
+    ? lifecycleBadgeTone[runtimeState]
+    : displayedRuntimeStage
     ? runtimeStageBadgeTone[displayedRuntimeStage]
     : lifecycleBadgeTone[bot.lifecycle];
-  const statusLabel = displayedRuntimeStage
+  const statusLabel = displayedRuntimeStage === 'draft' && runtimeState
+    ? runtimeState === 'deploying' ? '草稿容器部署中' : '草稿容器部署失败'
+    : displayedRuntimeStage
     ? serviceBotStageLabel[displayedRuntimeStage]
     : botLifecycleLabel(bot);
   return (

@@ -1,3 +1,4 @@
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import { Button } from '@/components/ui/Button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/Tooltip';
 import { BOT_COPY_FEATURE_ENABLED } from '@/hooks/useBotWorkshopCopyHost';
@@ -101,7 +102,7 @@ const BotStatusCell: React.FC<BotStatusCellProps> = ({
       ]
     : undefined;
   const statusLabel =
-    recoveryLabel ??
+    (draftRuntimeState(bot) === 'failed' ? '草稿容器部署失败' : undefined) ?? recoveryLabel ??
     (personalCloud && bot.rawDisplayState === 'dormant'
       ? '已回收'
       : bot.serviceMode === 'service' && bot.lifecycle === 'failed'
