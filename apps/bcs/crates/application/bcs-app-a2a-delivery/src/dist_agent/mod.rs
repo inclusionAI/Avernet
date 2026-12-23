@@ -94,8 +94,16 @@ pub struct A2aDistAgentClient {
     observer: Option<OutboundObserver>,
     forward_message_tags: bool,
     disabled: Vec<&'static str>,
+    thinking_budget: usize,
     custom: std::sync::Mutex<std::collections::VecDeque<([u8; 32], Arc<dyn bcs_a2a_binding_api::Client>)>>,
     http: Arc<dyn HttpDeliveryPeer>,
+}
+
+#[derive(Clone, Copy)]
+struct StreamPolicy {
+    v1: bool,
+    v2: bool,
+    thinking: usize,
 }
 
 /// The agent's responses as the bindings return them.
@@ -196,7 +204,14 @@ impl A2aDistAgentClient {
         resolver: Arc<dyn DistAgentResolver>,
         http: Arc<dyn HttpDeliveryPeer>,
     ) -> Self {
-        Self { resolver, observer: None, forward_message_tags: false, disabled: Vec::new(), custom: Default::default(), http }
+        Self { resolver, observer: None, forward_message_tags: false, thinking_budget: 4 << 20, disabled: Vec::new(), custom: Default::default(), http }
+    }
+
+    /// Bound temporary content before writing Inbox and TaskFeed. The server
+    /// applies its own encoded wire budget independently for each subscriber.
+    pub fn with_thinking_budget_bytes(mut self, bytes: usize) -> Self {
+        self.thinking_budget = bytes;
+        self
     }
 
     pub fn with_extensions(mut self, thinking: bool, tools: bool, hitl: bool) -> Self {
@@ -227,8 +242,7 @@ impl A2aDistAgentClient {
     }
 
     /// Builds the binding client of a target. An error means nothing was sent.
-    /// The `(bool, bool)` says whether tools v1 / v2 were negotiated, i.e.
-    /// whether tool records in the agent's messages are decoded (`events`).
+    /// StreamPolicy selects tool versions and a per-stream Thinking budget.
     /// Resolves the target, then builds the client of its binding; the error
     /// is a machine code (`custom_client_unavailable`, `grpc_not_configured`,
     /// `grpc_route_unavailable`, `credential_invalid`, `extensions_invalid`,
@@ -239,16 +253,17 @@ impl A2aDistAgentClient {
         &self,
         target: &AgentId,
         hitl: bool,
-    ) -> Result<(BindingClient, (bool, bool), A2aUpdateMode, Route, Vec<String>), String> {
+    ) -> Result<(BindingClient, StreamPolicy, A2aUpdateMode, Route, Vec<String>), String> {
         let mut agent = self.resolver.resolve(target).await?;
         agent.extensions.retain(|uri| (hitl || uri != HITL_V1) && !self.disabled.contains(&uri.as_str()));
         if agent.required_extensions.iter().any(|uri| !agent.extensions.contains(uri)) {
             return Err("EXTENSION_SUPPORT_REQUIRED".into());
         }
-        let tools = (
-            agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION),
-            agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION_V2),
-        );
+        let tools = StreamPolicy {
+            v1: agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION),
+            v2: agent.extensions.iter().any(|uri| uri == crate::tools::EXTENSION_V2),
+            thinking: if agent.extensions.iter().any(|uri| uri == THINKING_V1) { self.thinking_budget } else { 0 },
+        };
         let extensions = agent.extensions.join(",");
         let interface = &agent.interface;
         let route = route_of(interface);
@@ -388,7 +403,7 @@ async fn exchange(
     client: &BindingClient,
     message: &a2a::SendMessageRequest,
     unary: bool,
-    tools: (bool, bool),
+    tools: StreamPolicy,
 ) -> (SendOutcome, First, Option<String>) {
     let failed = |error: &A2AError| match classify(error) {
         SendFailure::NotSent(code) => SendOutcome::NotSent { code },
@@ -545,13 +560,14 @@ fn build_message(
 /// Maps a response stream into remote events; a read failure carries a code only.
 /// `tools`: whether the tools extension was negotiated. One `Mapper` per
 /// stream, so repeated tool records are recognised within this stream only.
-fn remote_events(responses: Responses, tools: (bool, bool), context_id: Option<String>) -> RemoteEventStream {
-    let mut mapper = Mapper::new(tools.0, tools.1);
+fn remote_events(responses: Responses, tools: StreamPolicy, context_id: Option<String>) -> RemoteEventStream {
+    let mut mapper = Mapper::new(tools.v1, tools.v2);
     mapper.context_id = context_id;
+    let mut budget = events::ThinkingBudget::new(tools.thinking);
     responses
         .flat_map(move |response| {
             let events: Vec<Result<RemoteEvent, AgentReadError>> = match response {
-                Ok(response) => mapper.map(response).into_iter().map(Ok).collect(),
+                Ok(response) => mapper.map(response).into_iter().filter_map(|event| budget.admit(event)).map(Ok).collect(),
                 Err(error) => vec![Err(read_error(&error))],
             };
             futures::stream::iter(events)
@@ -631,7 +647,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
         match context.scope(self.task(&client, &remote.task_id)).await {
             Ok(mut task) => {
                 let had_message = task.status.message.is_some();
-                let tool_observations = Mapper::new(tools.0, tools.1).take_tools(&mut task.status.message);
+                let tool_observations = Mapper::new(tools.v1, tools.v2).take_tools(&mut task.status.message);
                 let (kind, mut snapshot) = events::task_event(&task);
                 if had_message && task.status.message.is_none() && kind == AgentEventKind::Snapshot {
                     snapshot["observationOnly"] = json!(true);
