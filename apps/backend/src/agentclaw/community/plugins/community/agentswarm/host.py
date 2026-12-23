@@ -625,14 +625,15 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
             # while the job may still be live: it polls the same status on
             # a slower cadence, so without the reason here the verdict
             # reads as a failure of a creation that was still progressing.
+            # The startup message stays on the record: it is free-form text
+            # from the device and is not repeated into this log.
             ext = bot.get("ext")
             ext = ext if isinstance(ext, dict) else {}
             logger.warning(
-                "[agentswarm][host-platform] bot %s is %s (start_status=%s "
-                "start_message=%s) while its creation job is %s; no "
-                "container is coming",
+                "[agentswarm][host-platform] bot %s is %s (start_status=%s) "
+                "while its creation job is %s; no container is coming",
                 bot_id, bot_status_, ext.get("start_status"),
-                ext.get("start_message"), getattr(job.status, "value", job.status),
+                getattr(job.status, "value", job.status),
             )
             return BotState.CREATE_FAILED.value
         report = self._apply_service.last_apply(entity_id=owner, bot_id=bot_id)

@@ -131,8 +131,8 @@ def test_a_dead_bot_under_a_live_job_is_reported_with_its_reason(job_status, cap
     """The one terminal answer given while the creation job may still be live.
 
     The job polls the same bot status on a slower cadence, so this verdict can
-    arrive first — and without the status and startup message beside it, it
-    reads as a failure of a creation that was still progressing.
+    arrive first — and without the bot and startup status beside it, it reads
+    as a failure of a creation that was still progressing.
     """
     import logging
 
@@ -152,5 +152,6 @@ def test_a_dead_bot_under_a_live_job_is_reported_with_its_reason(job_status, cap
     assert state == BotState.CREATE_FAILED.value
     said = [r.getMessage() for r in caplog.records if "bot-1 is FAILED" in r.getMessage()]
     assert len(said) == 1
-    assert "start_message=startup exited 1" in said[0]
+    assert "start_status=FAILED" in said[0]
+    assert "startup exited 1" not in said[0], "free-form device text stays on the record"
     assert f"creation job is {job_status.value}" in said[0]
