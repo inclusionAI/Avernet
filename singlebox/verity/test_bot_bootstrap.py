@@ -65,6 +65,75 @@ bootstrap_attempt() {
 '''.replace('DUMMY', lifecycle.SESSION_MARKER)
 
 
+OPENCLAW_STUBS = r'''
+openclaw_attempt() {
+    local attempt="$1"
+    local root="$(dirname "$BOTS_PROFILE_DIR")"
+    local running="$root/running"
+    local session_first="$(bcs_bot_profile_dir first)/.bcs/session.json"
+    local session_second="$(bcs_bot_profile_dir second)/.bcs/session.json"
+    : > "$root/events"
+    : > "$root/errors"
+    mkdir -p "$running"
+    log_error() { echo "$*" >> "$root/errors"; }
+    log_info() { :; }
+    log_warn() { :; }
+    BCS_LOCAL_BOTS_READY_TIMEOUT=1
+    sleep() { :; }
+    resolve_bcs_server_env() { :; }
+    bcs_health_ready() { :; }
+    ensure_local_no_proxy() { :; }
+    setup_bcn_plugin() { :; }
+    bots_dynamic_setup_profile() {
+        local name="$1" profile="$2" port="$3" source="$4"
+        mkdir -p "$(bcs_bot_profile_dir "$profile")"
+        jq -n --arg id "$name" --arg url "ws://127.0.0.1:${BCS_PORT}/ws/bot" \
+            --arg ws "$(bots_dynamic_workspace_dir "$name" "$profile" "$source")" --argjson port "$port" '
+            {channels:{bcs:{enabled:true,bcsUrl:$url,botId:$id}},
+             agents:{defaults:{workspace:$ws}},
+             gateway:{port:$port,mode:"local"}}' > "$(bcs_bot_profile_dir "$profile")/openclaw.json"
+    }
+    bots_dynamic_onboard() {
+        echo "onboard ${1:-all}${2:+ $2}" >> "$root/events"
+        return 0
+    }
+    register() (
+        set +x
+        umask 077
+        local path="$(bcs_bot_profile_dir "$1")/.bcs/session.json"
+        [ ! -e "$path" ] || return 0
+        echo "register $1" >> "$root/events"
+        jq -n --arg id "$2" --arg token "DUMMY-$1" --arg url "$BCS_API_BASE_URL" \
+            '{bot_uuid:$id,token:$token,api_base_url:$url}' > "$path"
+    )
+    port_is_listening() { [ -f "$running/$1" ]; }
+    bots_dynamic_runtime_matches() { [ -f "$running/$3" ]; }
+    stop_port_processes_if_owned() {
+        echo "stop $1" >> "$root/events"
+        rm -f "$running/$1"
+    }
+    bots_dynamic_start_openclaw() {
+        local name="$1" profile="$2" port="$3"
+        echo "start $profile" >> "$root/events"
+        : > "$running/$port"
+        if [ "$profile" = first ]; then
+            register first bot_23456789 || return 1
+        elif [ "$profile" = second ] && [ "$attempt" = retry ]; then
+            register second bot_12345678 || return 1
+        fi
+    }
+    if [ "$attempt" = reconnect ]; then
+        # A late reconnect may write a session only while its gateway is alive.
+        if [ -f "$running/31002" ]; then
+            register second bot_12345678 || return 1
+        fi
+        return 0
+    fi
+    bots_start
+}
+'''.replace('DUMMY', lifecycle.SESSION_MARKER)
+
+
 class BotBootstrapTests(unittest.TestCase):
     def setUp(self):
         self.fixture = lifecycle.BotLifecycleTests()
@@ -145,6 +214,32 @@ class BotBootstrapTests(unittest.TestCase):
         self.fixture.bots[1]['name'] = 'name-second'
         record.write_text('{')
         self.attempt('recover', [], error='Invalid first-start progress')
+
+    def test_openclaw_timeout_rollback_stops_gateways_before_retry(self):
+        with patch.object(lifecycle, 'SHELL', OPENCLAW_STUBS + lifecycle.SHELL):
+            self.fixture.invoke('openclaw_attempt', 'first', ok=False, removed=('second',))
+            events = (self.fixture.root / 'events').read_text().splitlines()
+            self.assertEqual(events, ['start first', 'register first', 'start second',
+                                      'stop 31001', 'stop 31002'])
+            record, = self.profiles.glob('.singlebox-bootstrap-*.json')
+            state = json.loads(record.read_text())
+            self.assertEqual(state['bots']['first']['uuid'], lifecycle.RESIDENT)
+            self.assertIsNone(state['bots']['second']['uuid'])
+            self.assertFalse(self.second.exists())
+
+            self.fixture.invoke('openclaw_attempt', 'reconnect', ok=True, removed=('second',))
+            self.assertEqual((self.fixture.root / 'events').read_text().splitlines(), [])
+            self.assertFalse(self.second.exists())
+
+            self.fixture.invoke('openclaw_attempt', 'retry', ok=True)
+            events = (self.fixture.root / 'events').read_text().splitlines()
+            self.assertEqual(events.count('register first'), 0)
+            self.assertEqual(events.count('register second'), 1)
+            self.assertNotIn('stop 31001', events)
+            self.assertNotIn('stop 31002', events)
+            self.assertEqual(json.loads(self.first.read_text())['bot_uuid'], lifecycle.RESIDENT)
+            self.assertEqual(json.loads(self.second.read_text())['bot_uuid'], lifecycle.TEMP)
+            self.assertEqual(list(self.profiles.glob('.singlebox-bootstrap-*.json')), [])
 
     def test_checkpoint_write_failure_is_visible_and_not_permission_to_retry(self):
         self.attempt('write_error', ['start', 'register first', 'stop'], error='Failed to save first-start progress')

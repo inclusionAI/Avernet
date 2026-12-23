@@ -105,7 +105,10 @@ bbs_demo_restart() {
 bbs_demo_clean() {
     local svc
     for svc in "${BBS_DEMO_STOP_ORDER[@]}"; do
-        if type -t "${svc}_clean" &>/dev/null; then
+        if [ "$svc" = bcs ]; then
+            log_info ">>> Cleaning ${svc}..."
+            bcs_clean_config || return 1
+        elif type -t "${svc}_clean" &>/dev/null; then
             log_info ">>> Cleaning ${svc}..."
             "${svc}_clean" || return 1
         else

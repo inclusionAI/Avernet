@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -27,7 +28,7 @@ apply_singlebox_mode_defaults
 port_is_listening() { [ "$TEST_RUNNING" = true ]; }
 bots_dynamic_runtime_matches() { port_is_listening "$3"; }
 stop_port_processes_if_owned() { echo "$1" >> stopped; }
-bcs_stop() { :; }
+bcs_stop() { echo "$BCS_PORT" >> bcs-stopped; }
 write_progress() { bots_bootstrap_state > "$(bots_bootstrap_file)"; }
 write_pid() { echo "$1" > "$(bots_dynamic_rule_pid_file)"; }
 command -v jq >/dev/null && declare -F "$1" >/dev/null || exit 127
@@ -155,6 +156,7 @@ class BotLifecycleTests(unittest.TestCase):
                 self.assertTrue(all(actual.get(k) == v for k, v in expected.items()), session)
         for note, value in self.files:
             self.assertTrue(note.read_text() == value, note)
+        return output
 
     def test_rule_host_guards_equivalent_manifest_paths_including_old_pid_keys(self):
         self.add_bot('temp', TEMP, 'ephemeral')
@@ -301,6 +303,115 @@ class BotLifecycleTests(unittest.TestCase):
                 paths[-1].write_text(name)
         return paths
 
+    def test_composite_clean_preserves_database_messages(self):
+        data = self.root / 'standalone/bcs_data'
+        config = self.root / 'standalone/bcs-config'
+        data.mkdir(parents=True)
+        config.mkdir(parents=True)
+        db = data / 'bcs.db'
+        connection = sqlite3.connect(db)
+        connection.execute('create table messages (body text not null)')
+        connection.execute('insert into messages values (?)', ('kept history',))
+        connection.commit()
+        connection.close()
+        generated = [config / name for name in ('bcs-config.toml', 'bcs-config-local.toml',
+                                                'catalog-labels.toml')]
+        for target in ('bcs_frontend', 'bbs_demo'):
+            with self.subTest(target=target):
+                for path in generated:
+                    path.write_text('generated')
+                self.invoke('main', 'clean', target, legacy=True)
+                self.assertTrue(all(not path.exists() for path in generated))
+                self.assertTrue(db.exists())
+                connection = sqlite3.connect(db)
+                try:
+                    rows = connection.execute('select body from messages').fetchall()
+                finally:
+                    connection.close()
+                self.assertEqual(rows, [('kept history',)])
+
+    def test_clean_bcs_refuses_baas_managed_session_before_stopping_bcs(self):
+        paths = self.local_database()
+        session = self.root / 'test-bots/staff_mock-user/default/openclaw/.bcs/session.json'
+        session.parent.mkdir(parents=True)
+        data = dict(bot_uuid=TEMP, token=SESSION_MARKER + '-baas', api_base_url=self.url)
+        session.write_text(json.dumps(data))
+        self.sessions[session] = data
+        self.invoke('main', 'clean', 'bcs', legacy=True, ok=False)
+        self.assertTrue(all(path.exists() for path in paths))
+        self.assertTrue(session.exists())
+        self.assertFalse((self.root / 'bcs-stopped').exists())
+        self.assertEqual(self.calls, [])
+
+    def test_group_reset_rejects_gateway_port_mismatch_before_stopping(self):
+        paths = self.local_database()
+        self.explicit_openclaw(TEMP)
+        config = self.runtime / 'profiles/helper/openclaw.json'
+        saved = json.loads(config.read_text())
+        saved['gateway']['port'] = 31005
+        config.write_text(json.dumps(saved))
+        output = self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', str(self.manifest),
+                             running=True, ok=False)
+        self.assertIn('31005', output)
+        self.assertIn('port', output)
+        self.assertTrue(all(path.exists() for path in paths))
+        self.assertTrue(all(path.exists() for path in self.sessions))
+        self.assertFalse((self.root / 'bcs-stopped').exists())
+        self.assertEqual(self.calls, [])
+        saved['gateway']['port'] = 31001
+        config.write_text(json.dumps(saved))
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', str(self.manifest),
+                    removed=('helper',))
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_purge_syncs_matching_first_start_progress(self):
+        paths = self.local_database()
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        keep_session = next(path for path in self.sessions if path.parent.parent.name == 'keep')
+        self.sessions.pop(keep_session)
+        keep_session.unlink()
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        state = json.loads(progress.read_text())
+        self.assertEqual(state['bots']['temp']['uuid'], TEMP)
+        self.assertIsNone(state['bots']['keep']['uuid'])
+        temp_session = next(path for path in self.sessions if path.parent.parent.name == 'temp')
+        self.invoke('bots_purge', '', 'false', statuses=(200, 404), removed=('temp',))
+        self.assertFalse(progress.exists())
+        self.assertFalse(temp_session.exists())
+        self.sessions.pop(temp_session)
+        self.invoke('bots_dynamic_preflight_existing_sessions', ok=True)
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/')
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_purge_keeps_updated_progress_while_another_identity_remains(self):
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        self.add_bot('pending', 'bot_34567890', 'resident')
+        pending_session = next(path for path in self.sessions if path.parent.parent.name == 'pending')
+        self.sessions.pop(pending_session)
+        pending_session.unlink()
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        self.invoke('bots_purge', '', 'false', statuses=(200, 404), removed=('temp',))
+        self.assertTrue(progress.exists())
+        state = json.loads(progress.read_text())
+        self.assertIsNone(state['bots']['temp']['uuid'])
+        self.assertEqual(state['bots']['keep']['uuid'], RESIDENT)
+        self.assertIsNone(state['bots']['pending']['uuid'])
+
+    def test_purge_refuses_progress_with_different_uuid_before_deletion(self):
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        state = json.loads(progress.read_text())
+        state['bots']['temp']['uuid'] = 'bot_deadbeef'
+        progress.write_text(json.dumps(state))
+        self.invoke('bots_purge', '', 'false', ok=False)
+        self.assertEqual(self.calls, [])
+        self.assertTrue(all(path.exists() for path in self.sessions))
+
     def test_clean_bcs_requires_an_explicit_local_target_and_closed_database(self):
         paths = self.local_database()
         self.invoke('main', 'clean', legacy=True, ok=False)
@@ -316,7 +427,7 @@ class BotLifecycleTests(unittest.TestCase):
     def test_database_reset_requires_matching_group_and_preserves_workspaces(self):
         paths = self.local_database()
         self.add_bot('keep', RESIDENT)
-        for target in ('bcs', 'bcs_frontend', 'bcs_bots', 'bbs_demo', 'all'):
+        for target in ('bcs', 'bcs_bots', 'all'):
             self.invoke('main', 'clean', target, legacy=True, ok=False)
         self.invoke('main', 'clean', 'bots')
         self.invoke('main', 'clean', 'bcs_bots', running=True, ok=False)

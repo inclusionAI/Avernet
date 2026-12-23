@@ -28,7 +28,7 @@ bots_legacy_lifecycle_specs() {
 }
 
 bots_purge() {
-    local target="${1:-}" allow="${2:-false}" specs plan="" matched=false
+    local target="${1:-}" allow="${2:-false}" specs plan="" matched=false manifest_dir="" checkpoint=""
     local name profile port source summary domains skills scopes runtime lifecycle
     if [ "$allow" = true ] && [ -z "$target" ]; then
         log_error "--allow-resident requires a single --bot-profile NAME"
@@ -85,7 +85,11 @@ bots_purge() {
         log_info "No ephemeral bots selected; preserving all resident identities"
         return 0
     fi
+    if bots_dynamic_enabled; then
+        manifest_dir="$(bots_dynamic_profile_dir)" || return 1
+        checkpoint="$(bots_bootstrap_file)" || return 1
+    fi
     printf '%s' "$plan" | python3 -B "$(dirname "${BASH_SOURCE[0]}")/bots_purge.py" \
         "${OPENCLAW_PROFILE_ROOT:-$HOME}" "${OPENCLAW_PROFILE_PREFIX-.openclaw-}" \
-        "$BCS_PORT" "$target" "$allow" "${BCS_MOCK_USER_ID:-001}"
+        "$BCS_PORT" "$target" "$allow" "${BCS_MOCK_USER_ID:-001}" "$manifest_dir" "$checkpoint"
 }

@@ -107,10 +107,28 @@ bots_bootstrap_save() {
     log_info "Saved partial first-start progress; retry start with the same bot profile directory."
 }
 
+bots_dynamic_stop_started_openclaw() {
+    local name profile port source summary domains skills scopes runtime lifecycle failed=false
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+        [ "$runtime" = openclaw ] || continue
+        if bots_dynamic_runtime_matches "$name" "$profile" "$port" "$source"; then
+            stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" || failed=true
+        elif port_is_listening "$port"; then
+            log_error "Cannot confirm ${name} OpenClaw bot stopped on port ${port}"
+            failed=true
+        fi
+    done < <(bots_dynamic_specs)
+    [ "$failed" = false ]
+}
+
 bots_dynamic_rollback_start() {
     local snapshot="$1" rule_host_started="$2" before="$3"
     if [ "$rule_host_started" = true ] && ! bots_dynamic_stop_rule_host; then
         log_error "Failed to stop the rule host during startup rollback"
+    fi
+    if ! bots_dynamic_stop_started_openclaw; then
+        log_error "Failed to stop OpenClaw gateways during startup rollback"
+        return 1
     fi
     if ! bots_restore_session_snapshot "$snapshot"; then
         log_error "Failed to restore bot sessions; backup retained at $(bots_session_snapshot_dir "$snapshot")"

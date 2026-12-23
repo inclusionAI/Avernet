@@ -91,7 +91,63 @@ def remove(session, uuid, owner, lifecycle, port, headers, explicit_id):
     print(f'Purged {lifecycle} {owner} {uuid}: DELETE {deleted}, GET 404')
 
 
-def main(root, prefix, port, target, allow, user):
+def load_progress(checkpoint, root, manifest_dir, port, prefix):
+    if not checkpoint:
+        return None
+    path = Path(checkpoint)
+    if path.parent != root:
+        raise Refused('unsafe first-start progress path')
+    if not path.exists() and not path.is_symlink():
+        return None
+    if path.is_symlink() or not path.is_file():
+        raise Refused('unsafe first-start progress')
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise Refused('invalid first-start progress')
+    if (not isinstance(state, dict) or state.get('dir') != manifest_dir
+            or str(state.get('port')) != str(port) or state.get('prefix') != prefix
+            or not isinstance(state.get('bots'), dict)):
+        raise Refused('first-start progress does not match this group')
+    return path, state
+
+
+def check_progress_identity(state, profile, lifecycle, runtime, name, uuid):
+    entry = state['bots'].get(profile)
+    if (not isinstance(entry, dict) or entry.get('name') != name
+            or entry.get('runtime') != runtime or entry.get('lifecycle') != lifecycle):
+        raise Refused('first-start progress does not match this identity')
+    recorded = entry.get('uuid')
+    if recorded is not None and recorded != uuid:
+        raise Refused('first-start progress records another Bot UUID')
+
+
+def sync_progress(path, state, profile, uuid):
+    entry = state['bots'][profile]
+    if entry.get('uuid') is None:
+        return
+    if entry.get('uuid') != uuid:
+        raise Refused('first-start progress records another Bot UUID')
+    entry['uuid'] = None
+    if not any(isinstance(bot, dict) and bot.get('uuid') for bot in state['bots'].values()):
+        path.unlink()
+        return
+    temp = path.with_name(f'.{path.name}.tmp.{os.getpid()}')
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            json.dump(state, stream)
+            stream.write('\n')
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def main(root, prefix, port, target, allow, user, manifest_dir='', checkpoint=''):
     if not root.is_absolute() or root == Path('/') or root.is_symlink() or '/' in prefix:
         raise Refused('unsafe profile root or prefix')
     if not 0 < port <= 65535:
@@ -102,11 +158,12 @@ def main(root, prefix, port, target, allow, user):
     profiles = {}
     for line in sys.stdin:
         profile, lifecycle, runtime, name = line.rstrip('\n').split('\t')
-        profiles[profile] = (lifecycle, name if runtime == 'openclaw' else None)
+        profiles[profile] = (lifecycle, name if runtime == 'openclaw' else None, runtime, name)
     seen = set()
     pending = []
     for profile in sorted(set(profiles) | LEGACY):
-        lifecycle, explicit_id = profiles.get(profile, ('resident', None))
+        lifecycle, explicit_id, runtime, name = profiles.get(
+            profile, ('resident', None, 'legacy', profile))
         if not re.fullmatch('[A-Za-z0-9_-]+', profile) or lifecycle not in ('resident', 'ephemeral'):
             raise Refused('invalid purge plan')
         selected = (profile == target if target else lifecycle == 'ephemeral') and profile in profiles
@@ -123,11 +180,20 @@ def main(root, prefix, port, target, allow, user):
             raise Refused(f'ambiguous Bot identity {uuid} across profiles')
         seen.add(uuid)
         if selected:
-            pending.append((session, uuid, profile, lifecycle, explicit_id))
+            pending.append((session, uuid, profile, lifecycle, explicit_id, runtime, name))
+    progress = None
+    if pending:
+        progress = load_progress(checkpoint, root, manifest_dir, port, prefix)
+        if progress:
+            _, state = progress
+            for _, uuid, profile, lifecycle, _, runtime, name in pending:
+                check_progress_identity(state, profile, lifecycle, runtime, name, uuid)
     failed = False
-    for session, uuid, profile, lifecycle, explicit_id in pending:
+    for session, uuid, profile, lifecycle, explicit_id, runtime, name in pending:
         try:
             remove(session, uuid, profile, lifecycle, port, headers, explicit_id)
+            if progress:
+                sync_progress(progress[0], progress[1], profile, uuid)
         except (Refused, OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
             reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
             print(f'Purge failed: {lifecycle} {profile} {uuid}: {reason}', file=sys.stderr)

@@ -830,6 +830,23 @@ remove_owned_bcn_plugin_symlink() {
 
 source "$(dirname "${BASH_SOURCE[0]}")/bcs_reset.sh" || return $?
 
+# Composite cleanup (bcs_frontend, bbs_demo) preserves the historical
+# config-only behavior: stop BCS and remove generated config, never the
+# SQLite database or bot identities. Database deletion is an explicit reset.
+bcs_clean_config() {
+    log_info "Cleaning BCS generated runtime configuration..."
+
+    bcs_stop || return $?
+
+    local dir="${BCS_RUNTIME_CONFIG_DIR:-}"
+    if [ -z "$dir" ] || [ "$dir" = / ] || [ -L "$dir" ]; then
+        log_error "Refusing to clean unsafe BCS runtime config directory"
+        return 1
+    fi
+    rm -f -- "$dir/bcs-config.toml" "$dir/bcs-config-local.toml" "$dir/catalog-labels.toml" || return $?
+    log_info "BCS generated config cleaned; database and bot identities preserved"
+}
+
 bcs_clean() {
     bcs_reset bcs
 }

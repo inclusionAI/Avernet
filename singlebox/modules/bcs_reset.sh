@@ -4,7 +4,28 @@
 # after shutdown. Do not send DELETE or clean a shared BCS deployment.
 bcs_reset_files() {
     printf '%s' "$plan" | python3 -B "$(dirname "${BASH_SOURCE[0]}")/bcs_reset.py" \
-        "$1" "$STANDALONE_RUNTIME_DIR" "$STANDALONE_OPENCLAW_ROOT" "$BCS_PORT" "$checkpoint"
+        "$1" "$STANDALONE_RUNTIME_DIR" "$STANDALONE_OPENCLAW_ROOT" "$BCS_PORT" "$checkpoint" \
+        "${LOCAL_BOTS_DIR}"
+}
+
+bcs_reset_validate_openclaw_configs() {
+    local name profile port source summary domains skills scopes runtime lifecycle
+    local profile_dir config saved_port
+    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
+        [ "$runtime" = openclaw ] || continue
+        profile_dir="$(bcs_bot_profile_dir "$profile")"
+        config="${profile_dir}/openclaw.json"
+        [ -e "$config" ] || [ -L "$config" ] || continue
+        if [ -L "$config" ] || [ ! -f "$config" ]; then
+            log_error "Refusing BCS reset: unsafe OpenClaw configuration: ${config}"
+            return 1
+        fi
+        if ! bots_dynamic_config_base_matches "$name" "$profile" "$port" "$source"; then
+            saved_port="$(jq -r '.gateway.port // "unknown"' "$config" 2>/dev/null || echo unknown)"
+            log_error "Refusing BCS reset: ${name} gateway port/config mismatch (manifest port ${port}, saved port ${saved_port}): ${config}"
+            return 1
+        fi
+    done < <(bots_dynamic_specs)
 }
 
 bcs_reset() {
@@ -34,6 +55,9 @@ bcs_reset() {
             plan+="${profile}"$'\t'"${runtime}"$'\t'"${name}"$'\n'
         done <<< "$specs"
     fi
+    if [ "$scope" = bcs_bots ] && bots_dynamic_enabled; then
+        bcs_reset_validate_openclaw_configs || return 1
+    fi
     bcs_reset_files check || return 1
     if [ "$scope" = bcs_bots ]; then
         bots_clean || return 1
@@ -43,12 +67,18 @@ bcs_reset() {
                 return 1
             fi
         done <<< "$specs"
+        if bots_dynamic_enabled; then
+            bcs_reset_validate_openclaw_configs || return 1
+        fi
     fi
     bots_rule_host_stopped all || { log_error 'Stop remaining rule hosts before resetting BCS'; return 1; }
     bcs_stop || return 1
     if port_is_listening "$BCS_PORT"; then
         log_error "Cannot confirm BCS stopped on port ${BCS_PORT}"
         return 1
+    fi
+    if [ "$scope" = bcs_bots ] && bots_dynamic_enabled; then
+        bcs_reset_validate_openclaw_configs || return 1
     fi
     bcs_reset_files apply || return 1
     log_info 'Local BCS SQLite database, generated configuration and selected sessions reset'
