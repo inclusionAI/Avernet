@@ -15,8 +15,12 @@
 
 use std::sync::Arc;
 
-use bcs_app_bot::{BotServiceConfig, BotServiceImpl};
+use bcs_app_bot::{BotPolicyServiceImpl, BotServiceConfig, BotServiceImpl};
 use bcs_bot::{BotControlPlaneCore, BotCore};
+use bcs_edge_permission::BotPolicyCore;
+use bcs_service_api::application::v1::bot_policy::{
+    BotPolicyService, GetBotPolicy, PatchBotPolicy,
+};
 use bcs_bot_store::memory_authority::MemoryAuthorityEdgeKind;
 use bcs_bot_store::{MemoryBotRepo, MemoryProviderStore};
 use bcs_service_api::application::v1::{
@@ -507,6 +511,50 @@ async fn human_rows_patch_only_their_own_actor_row() {
         .await
         .expect_err("descriptor is still rejected");
     assert_eq!(invalid.code(), "invalid_bot_kind");
+}
+
+// ── The policy surface follows the CURRENT OWNER role ──
+
+#[tokio::test]
+async fn bot_policy_follows_the_current_owner_not_the_manager_or_creator() {
+    let fx = Fixture::new().await;
+    fx.add_bot("bot-a", "alice", ActorStatus::Online).await;
+    grant_owner_edge(&fx.repo, "bot-a", "alice").await;
+    grant_manager_edge(&fx.repo, "bot-a", "mallory").await;
+
+    let policy = BotPolicyServiceImpl::new(
+        fx.registry.clone(),
+        authority_hook_for(fx.repo.clone()),
+        Arc::new(BotPolicyCore::new(fx.repo.clone())),
+    );
+    let query = |caller| GetBotPolicy {
+        caller,
+        bot_id: "bot-a".into(),
+    };
+    let patch = |caller, value| PatchBotPolicy {
+        caller,
+        bot_id: "bot-a".into(),
+        allow_public_workflow_usage: value,
+    };
+
+    // The current owner manages the policy explicitly.
+    assert!(policy.patch_policy(patch(human_caller("alice"), true)).await.unwrap().allow_public_workflow_usage);
+    assert!(policy.get_policy(query(human_caller("alice"))).await.unwrap().allow_public_workflow_usage);
+
+    // The manager and an unrelated Human are denied on BOTH operations,
+    // even though the manager may use the Bot's candidate perspective.
+    assert_eq!(
+        policy.get_policy(query(human_caller("mallory"))).await.unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(
+        policy.patch_policy(patch(human_caller("mallory"), false)).await.unwrap_err().code(),
+        "forbidden"
+    );
+    assert_eq!(
+        policy.get_policy(query(human_caller("stranger"))).await.unwrap_err().code(),
+        "forbidden"
+    );
 }
 
 async fn self_register_human(fx: &Fixture, staff: &str) {

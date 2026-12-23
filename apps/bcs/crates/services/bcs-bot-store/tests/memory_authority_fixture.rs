@@ -436,8 +436,8 @@ async fn memory_registration_profile_or_audit_failure_is_atomic() {
     let profiles_read = repo.profile_state().read().await;
     assert_eq!(
         profiles_read.records_for_bot(&env, "bot_mem_fail"),
-        1,
-        "exactly one default profile"
+        2,
+        "exactly one default profile and one reserved bot_policy profile"
     );
     drop(profiles_read);
     // upsert_revision keeps the id.
@@ -639,7 +639,11 @@ async fn memory_provider_registration_failure_leaves_authority_unharmed() {
         .expect("role");
     assert!(matches!(relation, Some(RoleRelation::Owner)));
     let profiles = repo.profile_state().read().await;
-    assert_eq!(profiles.records_for_bot(&target_env().await, "bot_mem_provider"), 1);
+    assert_eq!(
+        profiles.records_for_bot(&target_env().await, "bot_mem_provider"),
+        2,
+        "one default profile plus the reserved policy, no duplicate registration"
+    );
     let audits = repo.authority_state().read().await;
     let initialize_rows = audits
         .audit

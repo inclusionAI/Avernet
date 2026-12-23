@@ -492,3 +492,197 @@ async fn two_approval_edges_require_a_second_request() {
     assert_eq!(store.get("f", ENV).await.unwrap().status, RequestStatus::Pending);
     assert!(!edges.has_friend_edge("a", "b", ENV).await.unwrap());
 }
+
+// ---- bot_policy is not a runtime template (Task 3) --------------------
+
+fn policy_profile(bot: &str, id: u64) -> PermissionProfile {
+    PermissionProfile {
+        permission_profile_id: id,
+        bot_id: bot.to_string(),
+        env: ENV.to_string(),
+        name: "bot_policy".to_string(),
+        description: None,
+        rules_template: serde_json::json!({}),
+        revision: 1,
+        digest: "policy-digest".to_string(),
+        is_default: false,
+        status: ProfileStatus::Active,
+        created_by: "alice".to_string(),
+        updated_by: None,
+    }
+}
+
+#[tokio::test]
+async fn memory_grants_never_surface_the_reserved_policy() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let default = profiles.ensure_default_profile("bot", ENV).await.unwrap();
+    let policy = profiles
+        .insert_profile_for_test(policy_profile("bot", 0))
+        .await;
+    let store = MemoryEdgeGrantStore::new(profiles.clone());
+
+    // The write path rejects a policy reference outright.
+    assert!(store
+        .insert_grant(grant("h", "bot", GrantKind::PermissionProfile, policy))
+        .await
+        .is_err());
+    assert!(store
+        .list_active_grants("h", "bot", ENV)
+        .await
+        .is_empty());
+
+    // The read path filters a pre-existing/corrupt row even when it shares a
+    // batch with a legitimate default edge and a Rules edge using the same
+    // numeric reference.
+    {
+        let mut grants = store.grants.write().await;
+        grants.push(EdgeGrant {
+            edge_id: 1,
+            ..grant("h", "bot", GrantKind::PermissionProfile, policy)
+        });
+        grants.push(EdgeGrant {
+            edge_id: 2,
+            ..grant("h", "bot", GrantKind::PermissionProfile, default)
+        });
+        grants.push(EdgeGrant {
+            edge_id: 3,
+            ..grant("h", "bot", GrantKind::Rules, policy)
+        });
+    }
+    let listed = store.list_active_grants("h", "bot", ENV).await;
+    assert_eq!(listed.len(), 2, "legitimate profile + rules survive");
+    assert!(listed.iter().all(|g| g.edge_id != 1));
+    assert!(store.is_authorized("h", "bot", ENV).await);
+}
+
+struct UnclassifiableProfiles;
+
+#[async_trait::async_trait]
+impl PermissionProfileRepoPort for UnclassifiableProfiles {
+    async fn ensure_default_profile(&self, _bot_id: &str, _env: &str) -> ServiceResult<u64> {
+        Err(ServiceError::InternalError("unavailable".into()))
+    }
+
+    async fn get_active_default(
+        &self,
+        _bot_id: &str,
+        _env: &str,
+    ) -> Option<PermissionProfile> {
+        None
+    }
+
+    async fn upsert_revision(&self, _profile: PermissionProfile) -> ServiceResult<()> {
+        Err(ServiceError::InternalError("unavailable".into()))
+    }
+
+    async fn policy_profile_ids(
+        &self,
+        _ids: &[u64],
+    ) -> ServiceResult<HashSet<u64>> {
+        Err(ServiceError::InternalError(
+            "classification unavailable".into(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn memory_classification_failure_hides_profile_refs_but_keeps_rules() {
+    let store = MemoryEdgeGrantStore::new(Arc::new(UnclassifiableProfiles));
+    {
+        let mut grants = store.grants.write().await;
+        grants.push(EdgeGrant {
+            edge_id: 1,
+            ..grant("h", "bot", GrantKind::PermissionProfile, 7)
+        });
+        grants.push(EdgeGrant {
+            edge_id: 2,
+            ..grant("h", "bot", GrantKind::Rules, 8)
+        });
+    }
+    let listed = store.list_active_grants("h", "bot", ENV).await;
+    assert_eq!(listed.len(), 1, "undecidable profile refs fail closed");
+    assert_eq!(listed[0].grant_kind, GrantKind::Rules);
+    assert!(store.is_authorized("h", "bot", ENV).await);
+
+    // A write that cannot be classified is rejected, not assumed ordinary.
+    assert!(store
+        .insert_grant(grant("h", "bot", GrantKind::PermissionProfile, 7))
+        .await
+        .is_err());
+    assert!(store
+        .insert_grant(grant("h", "bot", GrantKind::Rules, 7))
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn memory_profile_request_targeting_the_policy_is_rejected() {
+    let profiles = Arc::new(MemoryPermissionProfileStore::new());
+    let policy = profiles
+        .insert_profile_for_test(policy_profile("bot", 0))
+        .await;
+    let default = profiles.ensure_default_profile("bot", ENV).await.unwrap();
+    let edges = Arc::new(MemoryEdgeGrantStore::new(profiles.clone()));
+    let store = MemoryPermissionRequestStore::for_connect(edges.clone());
+
+    let profile_request = |id: &str, ref_id: u64| {
+        let mut req = request(id, "h", "bot");
+        req.request_kind = RequestKind::PermissionProfile;
+        req.requested_ref_id = Some(ref_id);
+        req
+    };
+    assert!(store.insert(profile_request("policy", policy)).await.is_err());
+    assert!(store.get("policy", ENV).await.is_none(), "no request row is written");
+    store.insert(profile_request("ordinary", default)).await.unwrap();
+
+    // A store without a profile handle cannot discriminate and must refuse.
+    let unbound = MemoryPermissionRequestStore::new();
+    assert!(unbound.insert(profile_request("unbound", policy)).await.is_err());
+    // Pure Connect requests need no lookup.
+    unbound.insert(request("connect", "h", "bot")).await.unwrap();
+
+    // Both atomic Connect paths reject the whole batch before the first edge.
+    let mut create_edges = vec![
+        grant("h", "bot", GrantKind::PermissionProfile, default),
+        grant("h", "bot", GrantKind::PermissionProfile, policy),
+    ];
+    create_edges[1].from_id = "h2".into();
+    let created = store
+        .create_connect_requests(
+            vec![request("c1", "h", "bot"), request("c2", "h2", "bot")],
+            create_edges,
+        )
+        .await;
+    assert!(created.is_err());
+    assert!(store.get("c1", ENV).await.is_none());
+    assert!(!edges
+        .is_authorized("h", "bot", ENV)
+        .await,
+        "the first edge must not be written");
+
+    store.insert(request("f", "h", "bot")).await.unwrap();
+    let mut mirror = request("r", "bot", "h");
+    mirror.created_by = "h".into();
+    store.insert(mirror).await.unwrap();
+    let decided = store
+        .decide_connect(ConnectDecisionCommand {
+            request_id: "f".into(),
+            env: ENV.into(),
+            decided_by: "owner".into(),
+            decision_reason: None,
+            status: RequestStatus::Approved,
+            reverse_request_id: Some("r".into()),
+            approval_edges: vec![
+                grant("h", "bot", GrantKind::PermissionProfile, default),
+                grant("bot", "h", GrantKind::PermissionProfile, policy),
+            ],
+        })
+        .await;
+    assert!(decided.is_err());
+    assert_eq!(
+        store.get("f", ENV).await.unwrap().status,
+        RequestStatus::Pending,
+        "a rejected approval leaves the request pending"
+    );
+    assert!(!edges.is_authorized("h", "bot", ENV).await);
+}

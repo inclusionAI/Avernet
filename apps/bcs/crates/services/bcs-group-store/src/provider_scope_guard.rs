@@ -118,7 +118,10 @@ impl MySqlGroupStore {
 pub(crate) fn public_scope_denied(error: &DbError, guard_step: Option<usize>) -> bool {
     match (error, guard_step) {
         (DbError::InvalidInput(message), Some(step)) => {
-            message.contains(&format!("references missing row 0 from step {step}"))
+            // Exact suffix: `row 1 from step 10` must never satisfy `row 0 from
+            // step 1`, and a policy recheck's missing row must not be read as a
+            // Provider denial.
+            message.ends_with(&format!("references missing row 0 from step {step}"))
         }
         _ => false,
     }

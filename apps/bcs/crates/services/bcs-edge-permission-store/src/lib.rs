@@ -7,7 +7,10 @@
 //!
 //! Implements [`EdgeGrantRepoPort`] (installment 1) for [`DbEdgeGrantStore`]
 //! and [`PermissionProfileRepoPort`] (T8) for [`DbPermissionProfileStore`].
-//! `PermissionRequestRepoPort` (T9) will be added to this same crate later.
+//! [`DbBotPolicyStore`] implements the dedicated `bot_policy`
+//! `BotPolicyRepoPort` plus the maintenance backfill ([`BackfillPage`]); pure
+//! statement builders live in [`bot_policy_sql`]. `PermissionRequestRepoPort`
+//! (T9) will be added to this same crate later.
 //!
 //! The bot-authority store ([`DbBotAuthorityStore`]) lives in the
 //! `authority` module; it implements `BotAuthorityRepoPort` over
@@ -72,3 +75,11 @@ mod tests;
 
 mod directed;
 pub use directed::DbDirectedEdgeStore;
+
+mod bot_policy;
+pub use bot_policy::DbBotPolicyStore;
+/// Pure SQL builders for the dedicated `bot_policy` profile; also consumed by
+/// the Group store's admission composition.
+pub mod bot_policy_sql;
+mod bot_policy_backfill;
+pub use bot_policy_backfill::BackfillPage;

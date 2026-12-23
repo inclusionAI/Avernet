@@ -595,6 +595,10 @@ fn internal_attributes_error(error: ApplicationError) -> ProviderRouteError {
             status: StatusCode::SERVICE_UNAVAILABLE,
             message,
         },
+        ApplicationError::NonPublicParticipants { .. } => ProviderRouteError {
+            status: StatusCode::CONFLICT,
+            message: "Bot is not eligible for this public group".to_string(),
+        },
         ApplicationError::Internal(message) => ProviderRouteError {
             status: StatusCode::INTERNAL_SERVER_ERROR,
             message,

@@ -315,10 +315,16 @@ async fn registration_missing_avatar_target_returns_bot_not_found_without_resurr
         assert_eq!(rows.len(),1);assert_eq!(rows[0].get_i64("is_deleted").unwrap(),Some(1));
         assert_eq!(stored_avatar(&chain,"avatar-missing").await,None);
         // Authority reads hide tombstoned Bots; inspect retained transaction rows.
-        for sql in ["SELECT COUNT(*) AS n FROM edge_grants WHERE to_id='avatar-missing' AND from_id='human_delegated-owner' AND grant_kind='owner'",
-            "SELECT COUNT(*) AS n FROM permission_profiles WHERE bot_id='avatar-missing'"] {
+        // Two profiles: the runtime default plus the registration's own
+        // dedicated non-default bot_policy.
+        for (sql, expected) in [
+            ("SELECT COUNT(*) AS n FROM edge_grants WHERE to_id='avatar-missing' AND from_id='human_delegated-owner' AND grant_kind='owner'", 1),
+            ("SELECT COUNT(*) AS n FROM permission_profiles WHERE bot_id='avatar-missing'", 2),
+            ("SELECT COUNT(*) AS n FROM permission_profiles WHERE bot_id='avatar-missing' AND is_default=1", 1),
+            ("SELECT COUNT(*) AS n FROM permission_profiles WHERE bot_id='avatar-missing' AND name='bot_policy' AND is_default=0", 1),
+        ] {
             let rows=chain.db.query(DbStatement::new(sql)).await.unwrap();
-            assert_eq!(rows[0].get_i64("n").unwrap(),Some(1));
+            assert_eq!(rows[0].get_i64("n").unwrap(),Some(expected), "{sql}");
         }
     }
 }

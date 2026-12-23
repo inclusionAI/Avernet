@@ -9,6 +9,7 @@ use bcs_bot_store::MemoryBotRepo;
 use bcs_bot_store::memory_authority::{MemoryAuthorityEdgeKind, MemoryAuthorityEdgeStatus};
 use bcs_service_api::BotCapabilities;
 use bcs_service_api::port::repo::{BotAuthorityRepoPort, BotRepoPort};
+use bcs_service_api::core::provider::{ProviderRetire, ProviderRetireBranch};
 use bcs_service_api::types::bot_authority::{
     AuthorityActor, AuthorityMutation, ManagerSync, human_actor_id,
 };
@@ -281,6 +282,141 @@ async fn memory_retirement_of_version0_runtime_keeps_working() {
     assert_eq!(audits, 1, "exactly one retire audit row");
 }
 
+/// Memory parity for the policy lifecycle: retirement makes the policy
+/// inert (and strips it from the durable registration), same-ID reactivation
+/// starts from the NEW visibility, and the two toggle cycles never inherit
+/// the previous value.
+#[tokio::test]
+async fn memory_retirement_and_reactivation_reset_the_policy() {
+    use bcs_bot_store::MemoryProviderStore;
+    use bcs_bot_store::provider::MemoryBotProviderStore;
+    use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
+    use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
+    use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+    use bcs_service_api::types::bot_policy::BotPolicyFact;
+
+    let dir = tempfile::tempdir().unwrap();
+    let bots = Arc::new(MemoryBotRepo::with_base_dir(dir.path().into()));
+    let store = MemoryBotProviderStore::new(
+        bots.clone(),
+        Arc::new(MemoryProviderStore::new()),
+    );
+    let record = || BotProviderRecord {
+        bot_uuid: "policy-toggle".into(),
+        provider_id: "provider-a".into(),
+        provider_bot_ref: "toggle-ref".into(),
+        connection_mode: BotConnectionMode::Plugin,
+        webhook_url: None,
+        is_deleted: false,
+    };
+    let init = |id: &str| {
+        bcs_service_api::types::bot_authority::OwnershipInitialization {
+            owner_user_id: "toggle-owner".into(),
+            initial_manager_user_ids: Vec::new(),
+            mutation: mutation(
+                id,
+                AuthorityActor::Provider {
+                    provider_id: "provider-a".into(),
+                },
+            ),
+        }
+    };
+    let caps = |visibility: &str| BotCapabilities {
+        name: Some(format!("Toggle {visibility}")),
+        visibility: visibility.into(),
+        ..Default::default()
+    };
+    let retire = |id: &str| ProviderRetire {
+        provider_id: "provider-a".into(),
+        bot_id: "policy-toggle".into(),
+        provider_bot_ref: "toggle-ref".into(),
+        mutation: mutation(
+            id,
+            AuthorityActor::Provider {
+                provider_id: "provider-a".into(),
+            },
+        ),
+        expected_branch: ProviderRetireBranch::Metadata,
+    };
+
+    store
+        .create_provider_admin_bot_with_ownership(
+            record(),
+            caps("public"),
+            "toggle-owner",
+            "toggle-token-1",
+            init("toggle-init-1"),
+        )
+        .await
+        .expect("initial memory registration");
+    assert_eq!(
+        bots.facts(&["policy-toggle".into()]).await.unwrap(),
+        vec![BotPolicyFact {
+            id: "policy-toggle".into(),
+            granted: true,
+        }],
+    );
+
+    // true -> false.
+    store
+        .retire_with_authority(retire("toggle-retire-1"))
+        .await
+        .expect("retire cycle 1");
+    assert!(
+        bots.facts(&["policy-toggle".into()]).await.unwrap().is_empty(),
+        "a retired Bot contributes no policy fact",
+    );
+    let retired_file: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(dir.path().join("policy-toggle/bot.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        retired_file.get("bot_policy").is_none(),
+        "retirement strips the policy from the durable registration",
+    );
+    store
+        .restore_provider_bot_with_ownership(
+            record(),
+            caps("protected"),
+            "toggle-owner",
+            "toggle-token-2",
+            init("toggle-init-2"),
+        )
+        .await
+        .expect("reactivate cycle 1");
+    assert_eq!(
+        bots.facts(&["policy-toggle".into()]).await.unwrap(),
+        vec![BotPolicyFact {
+            id: "policy-toggle".into(),
+            granted: false,
+        }],
+        "reactivation seeds from the NEW protected registration",
+    );
+
+    // false -> true.
+    store
+        .retire_with_authority(retire("toggle-retire-2"))
+        .await
+        .expect("retire cycle 2");
+    store
+        .restore_provider_bot_with_ownership(
+            record(),
+            caps("public"),
+            "toggle-owner",
+            "toggle-token-3",
+            init("toggle-init-3"),
+        )
+        .await
+        .expect("reactivate cycle 2");
+    assert_eq!(
+        bots.facts(&["policy-toggle".into()]).await.unwrap(),
+        vec![BotPolicyFact {
+            id: "policy-toggle".into(),
+            granted: true,
+        }],
+    );
+}
+
 #[tokio::test]
 async fn only_authorized_retirement_revokes_the_offline_registration() {
     let dir = tempfile::tempdir().unwrap();
@@ -293,4 +429,75 @@ async fn only_authorized_retirement_revokes_the_offline_registration() {
     assert!(cold.try_get_for_delivery(id).await.unwrap().is_some());
     assert!(repo.retire_with_authority(id, mutation("retire", human_operator("owner"))).await.unwrap());
     assert!(cold.try_get_for_delivery(id).await.unwrap().is_none());
+}
+
+/// Bot-policy lifecycle (public-group plan AC-17): an ordinary retirement
+/// leaves exactly one retained policy tombstone, and an ordinary same-ID
+/// re-registration reactivates THAT row from the new registration's
+/// visibility — never a second policy record, never the old value.
+#[tokio::test]
+async fn ordinary_reregistration_reuses_the_retained_policy_tombstone() {
+    use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+    use bcs_service_api::types::bot_policy::{BotPolicyFact, PolicyWrite};
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+    let env = bcs_config::resolve_env_str();
+    repo.register_with_owner_and_token(
+        "bot-x".into(),
+        BotCapabilities {
+            visibility: "public".into(),
+            ..Default::default()
+        },
+        "owner",
+        "tok",
+    )
+    .await
+    .expect("first registration");
+    assert_eq!(repo.ensure("bot-x").await.unwrap(), PolicyWrite::Saved(true));
+    let allocated = repo.profile_state().read().await.next_id_for_check();
+
+    assert!(repo.unregister("bot-x").await, "ordinary retirement");
+    repo.register_with_owner_and_token(
+        "bot-x".into(),
+        BotCapabilities {
+            visibility: "protected".into(),
+            ..Default::default()
+        },
+        "owner",
+        "tok2",
+    )
+    .await
+    .expect("ordinary same-ID re-registration");
+
+    {
+        let profiles = repo.profile_state().read().await;
+        assert_eq!(
+            profiles.records_for_bot(&env, "bot-x"),
+            1,
+            "the retained tombstone is reactivated, never duplicated"
+        );
+        assert_eq!(
+            profiles.next_id_for_check(),
+            allocated,
+            "reactivation reuses the tombstone's row id"
+        );
+    }
+    // The value comes from the NEW registration's visibility; the old grant
+    // and the old keys never return.
+    assert_eq!(repo.ensure("bot-x").await.unwrap(), PolicyWrite::Saved(false));
+    assert_eq!(
+        repo.facts(&["bot-x".into()]).await.unwrap(),
+        vec![BotPolicyFact {
+            id: "bot-x".into(),
+            granted: false,
+        }]
+    );
+    let record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("bot-x/bot.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        record["bot_policy"]["rules_template"]["allow_public_workflow_usage"],
+        serde_json::json!(false)
+    );
 }

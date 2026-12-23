@@ -176,6 +176,10 @@ const SQLITE_VERSIONED_MIGRATIONS: &[SqliteMigration] = &[
         name: "collaboration_checkpoint_progress_version",
     },
     SqliteMigration { version: 50, name: "chat_dist_sessions" },
+    SqliteMigration {
+        version: 51,
+        name: "bot_policy_profile",
+    },
 ];
 
 pub fn sqlite_target_version() -> i64 {
@@ -645,6 +649,25 @@ async fn apply_sqlite_migration_body(
             db.transaction(steps).await?;
             Ok(())
         }
+        // Refuse a reserved-name collision before DDL. Creating the new
+        // name-based key also fails atomically on duplicate legacy names.
+        51 => {
+            let mut steps = vec![DbTransactionStep::Query(
+                DbStatement::new(
+                    "SELECT CASE WHEN EXISTS (SELECT 1 FROM permission_profiles WHERE name='bot_policy') THEN NULL ELSE 1 END AS ok",
+                )
+                .with_transaction_u64_columns(["ok"]),
+            )];
+            steps.extend(
+                bcs_db_api::split_sql_statements(include_str!(
+                    "../../../../migrations/sqlite/051_bot_policy_profile.sql"
+                ))
+                .into_iter()
+                .map(|sql| DbTransactionStep::Execute(DbStatement::new(sql))),
+            );
+            db.transaction(steps).await?;
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -763,6 +786,9 @@ fn sqlite_migration_checksum(migration: &SqliteMigration) -> String {
     if migration.version == 50 {
         hasher.update(include_bytes!("../../../../migrations/sqlite/050_chat_dist_sessions.sql"));
     }
+    if migration.version == 51 {
+        hasher.update(include_bytes!("../../../../migrations/sqlite/051_bot_policy_profile.sql"));
+    }
     hex::encode(hasher.finalize())
 }
 
@@ -816,3 +842,7 @@ mod dist_archive_tests;
 #[cfg(test)]
 #[path = "migrations/collaboration_checkpoint_tests.rs"]
 mod collaboration_checkpoint_tests;
+
+#[cfg(test)]
+#[path = "migrations/bot_policy_tests.rs"]
+mod bot_policy_tests;

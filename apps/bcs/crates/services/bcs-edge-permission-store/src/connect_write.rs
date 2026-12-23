@@ -154,7 +154,8 @@ impl DbPermissionRequestStore {
         };
         steps.push(Step::Query(DbStatement::with_params(format!(
             "SELECT (SELECT g.id FROM edge_grants g JOIN permission_profiles p ON p.id = g.grant_ref_id \
-             AND p.bot_id = g.to_id AND p.env = g.env AND p.is_default = 1 AND p.status = 'active' \
+             AND p.bot_id = g.to_id AND p.env = g.env \
+             AND p.name = 'default' AND p.is_default = 1 AND p.status = 'active' \
              WHERE g.from_id = ? AND g.to_id = ? AND g.env = ? AND g.grant_ref_id = ? \
              AND g.grant_kind = 'permission_profile' AND g.status = 'approved'{exact} LIMIT 1{lock}) AS id"
         ), params).with_transaction_u64_columns(["id"])));

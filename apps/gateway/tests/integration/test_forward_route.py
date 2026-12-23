@@ -9,7 +9,9 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, cast
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -30,7 +32,8 @@ from gateway.community.config import ConfigLoader, CorsConfig, UserConfig
 from gateway.community.core.forwarding import DomainMap
 from gateway.community.plugins.forwarder.httpx import HttpxForwarder
 from gateway.community.plugins.secret_resolver.community import CommunitySecretResolver
-from gateway.community.spi.auth import AuthError
+from gateway.community.spi.auth import AuthenticatedUser, AuthError
+from gateway.community.spi.authn import PrincipalType, UserPrincipal
 from gateway.community.spi.forwarder import ForwardRequest
 
 Scope = dict[str, Any]
@@ -151,12 +154,13 @@ class _FakeAuth:
     def __init__(self) -> None:
         self.calls: list[tuple[str, str]] = []
         self.fail = False
+        self.principals: dict = {}
 
     async def authenticate(self, method: str, path: str, bundle: object) -> dict:
         self.calls.append((method, path))
         if self.fail:
             raise AuthError("unauthorized")
-        return {}
+        return dict(self.principals)
 
 
 class _FailingRequestStream:
@@ -221,6 +225,9 @@ class _EntryFailureForwarder:
 
 def _build(
     upstream_app: Callable[[Scope, Receive, Send], Awaitable[None]] = _stub_upstream,
+    *,
+    upstreams: dict | None = None,
+    variables: dict | None = None,
 ) -> tuple[FastAPI, _FakeAuth]:
     client = httpx.AsyncClient(transport=httpx.ASGITransport(app=upstream_app))  # type: ignore[arg-type]
 
@@ -230,8 +237,8 @@ def _build(
         await client.aclose()
 
     app = FastAPI(lifespan=lifespan)
-    app.state.domain_map = DomainMap.from_config(
-        {
+    if upstreams is None:
+        upstreams = {
             "domains": {
                 "bots": {"server": "up"},
                 "collaboration": {"server": "bcs"},
@@ -240,15 +247,153 @@ def _build(
                 "up": {"base_url": "http://upstream"},
                 "bcs": {"base_url": "http://upstream"},
             },
-        },
-        variables={},
-    )
+        }
+    app.state.domain_map = DomainMap.from_config(upstreams, variables=variables or {})
     app.state.forwarder = HttpxForwarder(client=client)
     auth = _FakeAuth()
     app.state.authenticator = auth
     app.state.principal_signer = _build_signer()
     app.add_api_route("/{full_path:path}", forward_request, methods=_ALL_METHODS)
     return app, auth
+
+
+def _owner_principals() -> dict:
+    return {
+        PrincipalType.USER: UserPrincipal(
+            subject=AuthenticatedUser(id="owner-1", username="owner")
+        )
+    }
+
+
+def _assert_signed_owner(headers: list[bytes], *, audience: str) -> None:
+    import jwt
+
+    assert len(headers) == 1
+    assert headers[0] != b"forged-by-caller"
+    decoded = jwt.decode(
+        headers[0], _TEST_KEY, algorithms=["HS256"], audience=audience, issuer="gateway"
+    )
+    assert decoded["principals"][0]["subject"]["id"] == "owner-1"
+
+
+def test_public_group_conflict_body_is_preserved():
+    body = b'{"code":40900,"data":{"error_code":"non_public_participant","details":{"blocking_bot_ids":["d"]}}}'
+
+    async def upstream(scope: Scope, receive: Receive, send: Send) -> None:
+        assert scope["method"] == "PATCH"
+        assert scope["path"] == "/openapi/v1/collaboration/groups/g"
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 409,
+                "headers": [(b"content-type", b"application/json")],
+            }
+        )
+        await send({"type": "http.response.body", "body": body})
+
+    app, _ = _build(upstream)
+    with TestClient(app) as c:
+        r = c.patch("/openapi/v1/collaboration/groups/g", json={"visibility": "public"})
+    assert r.status_code == 409 and r.content == body
+
+
+def test_policy_get_and_patch_forward_a_signed_identity_and_verbatim_request() -> None:
+    """The independent /policy routes go to BCS, signed, with one request each."""
+    requests: list[dict] = []
+
+    async def upstream(scope: Scope, receive: Receive, send: Send) -> None:
+        body = b""
+        message = await receive()
+        while True:
+            body += message.get("body", b"")
+            if not message.get("more_body", False):
+                break
+            message = await receive()
+        requests.append(
+            {
+                "method": scope["method"],
+                "path": scope["path"],
+                "body": body,
+                "principal_headers": [
+                    value
+                    for key, value in scope["headers"]
+                    if key.lower() == b"x-avernet-principal"
+                ],
+            }
+        )
+        headers = [(b"content-type", b"application/json")]
+        if scope["method"] == "GET":
+            headers.append((b"cache-control", b"no-store"))
+        await send({"type": "http.response.start", "status": 200, "headers": headers})
+        await send({"type": "http.response.body", "body": b'{"code":20000}'})
+
+    app, auth = _build(upstream)
+    auth.principals = _owner_principals()
+    path = "/openapi/v1/collaboration/bots/bot-1/policy"
+    payload = b'{"allow_public_workflow_usage":true}'
+
+    with TestClient(app) as client:
+        get_response = client.get(path, headers={_PRINCIPAL_HEADER: "forged-by-caller"})
+        patch_response = client.patch(
+            path,
+            content=payload,
+            headers={_PRINCIPAL_HEADER: "forged-by-caller"},
+        )
+
+    assert get_response.status_code == 200
+    assert get_response.headers["cache-control"] == "no-store"
+    assert patch_response.status_code == 200
+    assert len(requests) == 2
+    get_request, patch_request = requests
+    assert (get_request["method"], get_request["path"]) == ("GET", path)
+    assert get_request["body"] == b""
+    assert (patch_request["method"], patch_request["path"]) == ("PATCH", path)
+    assert patch_request["body"] == payload
+    assert [request["method"] for request in requests].count("GET") == 1
+    assert [request["method"] for request in requests].count("PATCH") == 1
+    for request in requests:
+        _assert_signed_owner(request["principal_headers"], audience="bcs")
+
+
+def test_public_publish_route_stays_on_the_backend_with_real_config() -> None:
+    """The pre-existing /public leaf is still the backend's, not BCS's.
+
+    Asserted against the shipped ``configs/application.yaml``: the simplified
+    domain table in ``_build`` has no ``collaboration-publish`` carve-out, so it
+    could not tell whether the real config still routes this path to the
+    backend.
+    """
+    import jwt
+    import yaml
+
+    root = Path(__file__).resolve().parents[2] / "configs"
+    config = yaml.safe_load((root / "application.yaml").read_text())
+    app, auth = _build(
+        upstreams=config["user_config"]["upstreams"],
+        variables=config["user_config"]["upstream_vars"],
+    )
+    forwarder = _CapturingForwarder()
+    app.state.forwarder = forwarder
+    auth.principals = _owner_principals()
+    path = "/openapi/v1/collaboration/bots/bot-1/public"
+
+    with TestClient(app) as client:
+        response = client.post(path, headers={_PRINCIPAL_HEADER: "forged-by-caller"})
+
+    assert response.status_code == 200
+    captured = forwarder.captured
+    assert captured is not None
+    assert captured.method == "POST"
+    url = urlsplit(captured.url)
+    assert url.path == path
+    # backend listens on 127.0.0.1:8888 in the single-box values; BCS on 21000.
+    assert (url.hostname, url.port) == ("127.0.0.1", 8888)
+    token = captured.headers[_PRINCIPAL_HEADER]
+    assert token != "forged-by-caller"
+    decoded = jwt.decode(
+        token, _TEST_KEY, algorithms=["HS256"], audience="backend", issuer="gateway"
+    )
+    assert decoded["principals"][0]["subject"]["id"] == "owner-1"
 
 
 def test_unknown_domain_returns_404_without_auth() -> None:

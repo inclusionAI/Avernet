@@ -63,6 +63,22 @@ impl BcsServer {
         })?;
         let db_kind = infrastructure_plugins.db_kind();
         let db_flavor = db_sql_flavor(&db_kind);
+        // Dedicated public-group policy storage: constructed once, after the
+        // SQLite schema is current and before any consumer that reads or
+        // rechecks it. SQLite boot performs the startup backfill; MySQL boots
+        // never run maintenance commands automatically.
+        let bot_policy_repo = Arc::new(bcs_edge_permission_store::DbBotPolicyStore::new(
+            db_plugin.clone(),
+            db_flavor,
+            crate::env::resolve_env(),
+        ));
+        if db_kind == DbPluginKind::LocalSqlite {
+            bot_policy_repo.initialize_missing().await.map_err(|e| {
+                crate::BcsError::StorageInitError(format!("bot policy: {e}"))
+            })?;
+        }
+        let bot_policy: Arc<dyn BotPolicyCoreService> =
+            Arc::new(bcs_edge_permission::BotPolicyCore::new(bot_policy_repo));
         let event_repo = crate::eventing_wiring::db_event_repo(db_plugin.clone(), db_flavor);
         let provider_repos = db_provider_repos(db_plugin.clone(), &db_kind, config.provider_http.downlink_detection_source);
         let cache_plugin = infrastructure_plugins
@@ -105,9 +121,9 @@ impl BcsServer {
             info!(env = %env, db_plugin = %db_kind, "DB-backed group storage initialized");
             let repo = match db_kind {
                 DbPluginKind::LocalSqlite => {
-                    Arc::new(MySqlGroupStore::sqlite(db_plugin.clone(), env).with_provider_scope_guard())
+                    Arc::new(MySqlGroupStore::sqlite(db_plugin.clone(), env).with_public_group_admission())
                 }
-                DbPluginKind::Mysql => Arc::new(MySqlGroupStore::new(db_plugin.clone(), env).with_provider_scope_guard()),
+                DbPluginKind::Mysql => Arc::new(MySqlGroupStore::new(db_plugin.clone(), env).with_public_group_admission()),
                 DbPluginKind::External(provider) => {
                     panic!(
                         "external database plugin '{}' has no group store wiring",
@@ -576,6 +592,7 @@ impl BcsServer {
             connect_service.clone(),
             bot_authority.hook.clone(),
             session_authorization_core.clone(),
+            bot_policy.clone(),
         )?;
         let message_flow_builder = message_flow_builder.with_system_message(use_cases.system_message.clone()).with_direct_chat(a2a_chat_impl);
         let channel_slot = message_flow_builder.channel_slot();
@@ -763,6 +780,7 @@ impl BcsServer {
             bot_authority.hook.clone(),
             bot_authority.core.clone(),
             edge_grant_store.clone(),
+            bot_policy,
         );
 
         let directed_repo = Arc::new(bcs_edge_permission_store::DbDirectedEdgeStore::new(

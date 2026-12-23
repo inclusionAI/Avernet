@@ -5,6 +5,7 @@ use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
 use bcs_service_api::core::provider::{ProviderRetire, ProviderRetireBranch, ProviderRetirement};
 use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
 
+use bcs_edge_permission_store::bot_policy_sql::seed_statement;
 use bcs_edge_permission_store::lifecycle;
 
 use crate::retirement::{retire_failed, retire_uncertain};
@@ -172,6 +173,16 @@ impl DbProviderStore {
                     record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into(), mode.into(), record.webhook_url.clone().into(),
                     env.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()]);
         steps.push(DbTransactionStep::ExecuteChecked {statement:insert,expected_affected_rows:1});
+        // The new registration seeds its OWN policy before the transaction
+        // completes; a residual active row blocks instead of being adopted.
+        steps.push(DbTransactionStep::ExecuteChecked {
+            statement: seed_statement(
+                self.flavor,
+                &env,
+                &[record.bot_uuid.clone()],
+            ),
+            expected_affected_rows: 1,
+        });
         if record.connection_mode == BotConnectionMode::Gateway {
             steps.push(DbTransactionStep::Execute(DbStatement::with_params(
                 Self::insert_binding_sql(), vec![record.bot_uuid.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into(),
@@ -348,6 +359,16 @@ impl DbProviderStore {
                     expected_affected_rows: 1,
                 });
             }
+
+            // 2a: invalidate the dedicated policy in the SAME transaction.
+            // The row ID survives (status 'deleted'), so stray historical
+            // references stay inert and same-ID reactivation can reuse it.
+            // Idempotent retirement retries simply change nothing.
+            steps.push(DbTransactionStep::Execute(
+                lifecycle::retire_bot_policy_statement(
+                    self.flavor, &env, bot_id,
+                ),
+            ));
 
             // 3: the necessary binding disable (a gateway
             // projection of THIS provider/ref, or the
@@ -629,6 +650,16 @@ impl BotProviderRepoPort for DbProviderStore {
                     env.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into()]),
             expected_affected_rows: 1,
         }];
+        // The ordinary Provider registration seeds its policy in the same
+        // transaction from the visibility it writes.
+        steps.push(DbTransactionStep::ExecuteChecked {
+            statement: seed_statement(
+                self.flavor,
+                &env,
+                &[record.bot_uuid.clone()],
+            ),
+            expected_affected_rows: 1,
+        });
         if record.connection_mode == BotConnectionMode::Gateway {
             steps.push(DbTransactionStep::Execute(DbStatement::with_params(
                 Self::insert_binding_sql(), vec![record.bot_uuid.as_str().into(), record.provider_id.as_str().into(), record.provider_bot_ref.as_str().into(),
@@ -751,6 +782,11 @@ impl BotProviderRepoPort for DbProviderStore {
         steps.push(DbTransactionStep::ExecuteChecked { statement: DbStatement::with_params(
             "UPDATE bcs_bots SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? AND provider_id = ? AND provider_bot_ref = ? AND connection_mode = ? AND is_deleted = 0",
             vec![bot_uuid.into(), env.as_str().into(), provider_id.into(), record.provider_bot_ref.as_str().into(), record.connection_mode.as_str().into()]), expected_affected_rows: 1 });
+        // Only a successful tombstone may release the runtime mapping: the
+        // policy invalidation rides the SAME transaction.
+        steps.push(DbTransactionStep::Execute(
+            lifecycle::retire_bot_policy_statement(self.flavor, &env, bot_uuid),
+        ));
         if record.connection_mode == BotConnectionMode::Gateway {
             steps.push(DbTransactionStep::Execute(DbStatement::with_transaction_params(
                 format!("UPDATE bcs_provider_bot_bindings SET disabled = 1, {} WHERE bot_uuid = ? AND env = ?", self.now_modified_clause()),

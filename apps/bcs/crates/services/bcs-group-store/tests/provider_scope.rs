@@ -121,6 +121,18 @@ async fn public_upserts_and_legacy_writes_are_guarded_without_partial_changes() 
     repo.update_visibility("allowed", "private").await.unwrap();
 }
 #[tokio::test]
+async fn bot_policy_blocks_legacy_publish_after_revocation() {
+    let db = fixture().await;
+    db.execute(DbStatement::new("UPDATE bcs_bots SET visibility='public' WHERE bot_uuid='local-bot'")).await.unwrap();
+    db.execute(DbStatement::new(r#"INSERT INTO permission_profiles(bot_id,env,name,is_default,status,rules_template,revision,digest,created_by) VALUES('local-bot','scope-contract','bot_policy',0,'active','{"allow_public_workflow_usage":false}',1,'fixture','system')"#)).await.unwrap();
+    let repo = store(&db).with_public_group_admission();
+    repo.upsert(group("p","private","local-bot")).await.unwrap();
+    assert!(matches!(repo.update_visibility("p","public").await,
+        Err(ServiceError::ExistNonPublicBots { .. })));
+    assert_eq!(store(&db).try_get("p").await.unwrap().unwrap().visibility,"private");
+}
+
+#[tokio::test]
 async fn public_transaction_keeps_version_check_and_environment_isolation() {
     let db = fixture().await;
     let repo = store(&db);

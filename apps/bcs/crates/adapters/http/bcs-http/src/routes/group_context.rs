@@ -489,6 +489,11 @@ impl GroupContextHttpError {
                 GroupContextStatus::PayloadTooLarge,
                 message,
             ),
+            ApplicationError::NonPublicParticipants { .. } => (
+                StatusCode::CONFLICT,
+                GroupContextStatus::Conflict,
+                "Bot is not eligible for this public group".to_string(),
+            ),
             ApplicationError::Internal(detail) => {
                 tracing::error!(error = %detail, "Group Context request failed");
                 (

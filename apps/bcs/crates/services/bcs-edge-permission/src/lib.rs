@@ -41,3 +41,6 @@ pub(crate) use connect::{
 
 mod directed;
 pub use directed::DirectedEdgeCore;
+
+mod bot_policy;
+pub use bot_policy::BotPolicyCore;

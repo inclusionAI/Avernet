@@ -1,5 +1,30 @@
 //! Permission profile SQL persistence.
 use super::*;
+use bcs_service_api::types::bot_policy::{POLICY_BATCH, POLICY_NAME};
+
+/// In-transaction guard that locks the referenced profile row (when present)
+/// and aborts the transaction when its stored name is the reserved
+/// `bot_policy` name. A missing row leaves the guard successful: edges may
+/// reference profile ids that do not exist (the contract's wrong-ref case)
+/// and only an existing reserved row is rejected.
+pub(super) fn policy_target_guard(
+    flavor: EdgeGrantSqlFlavor,
+    profile_id: u64,
+) -> DbStatement {
+    let sql = match flavor {
+        EdgeGrantSqlFlavor::Mysql => {
+            "SELECT CASE WHEN CAST(name AS BINARY) = CAST('bot_policy' AS BINARY) \
+                    THEN NULL ELSE 1 END AS ok \
+             FROM permission_profiles WHERE id = ? FOR UPDATE"
+        }
+        EdgeGrantSqlFlavor::Sqlite => {
+            "SELECT CASE WHEN name = 'bot_policy' THEN NULL ELSE 1 END AS ok \
+             FROM permission_profiles WHERE id = ?"
+        }
+    };
+    DbStatement::with_params(sql, vec![DbValue::from(profile_id)])
+        .with_transaction_u64_columns(["ok"])
+}
 
 /// DB-backed `PermissionProfileRepoPort` implementation (T8).
 ///
@@ -27,17 +52,6 @@ impl DbPermissionProfileStore {
 
     pub fn flavor(&self) -> EdgeGrantSqlFlavor {
         self.flavor
-    }
-
-    async fn execute(&self, operation: &'static str, statement: DbStatement) -> ServiceResult<()> {
-        self.db
-            .execute(statement)
-            .await
-            .map(|_| ())
-            .map_err(|err| {
-                warn!(operation, error = %err, "db_permission_profile: execute failed");
-                service_db_error(operation, err)
-            })
     }
 
     async fn execute_result(
@@ -87,7 +101,7 @@ impl DbPermissionProfileStore {
         "SELECT id, bot_id, env, name, description, rules_template, \
                 revision, digest, is_default, status, created_by, updated_by \
          FROM permission_profiles \
-         WHERE bot_id = ? AND env = ? AND is_default = 1 AND status = 'active' LIMIT 1";
+         WHERE bot_id = ? AND env = ? AND name = 'default' AND is_default = 1 AND status = 'active' LIMIT 1";
 }
 
 #[async_trait]
@@ -156,22 +170,61 @@ impl PermissionProfileRepoPort for DbPermissionProfileStore {
         // D12 rule 2: profile_id is UNCHANGED. Only rules_template / revision /
         // digest / updated_by move (gmt_modified auto-advances);
         // is_default/status/bot_id/env/name/created_by are left as-is.
+        //
+        // The guard reads the STORED row's name (never the caller-supplied
+        // `profile.name`) under the same transaction as the update. A reserved
+        // policy row therefore rejects a forged "default" payload instead of
+        // silently treating the write as successful. An unknown id keeps the
+        // previous no-op success (the update affects zero rows).
         let rules_val = json_to_db_value(&Some(profile.rules_template));
-        self.execute(
-            "upsert_revision",
-            DbStatement::with_params(
-                "UPDATE permission_profiles SET rules_template = ?, revision = ?, \
-                     digest = ?, updated_by = ?, gmt_modified = CURRENT_TIMESTAMP \
-                 WHERE id = ?",
-                vec![
-                    rules_val,
-                    DbValue::from(profile.revision as i64),
-                    DbValue::from(profile.digest),
-                    DbValue::from(profile.updated_by),
-                    DbValue::from(profile.permission_profile_id),
-                ],
-            ),
-        )
-        .await
+        let update = DbStatement::with_params(
+            "UPDATE permission_profiles SET rules_template = ?, revision = ?, \
+                 digest = ?, updated_by = ?, gmt_modified = CURRENT_TIMESTAMP \
+             WHERE id = ?",
+            vec![
+                rules_val,
+                DbValue::from(profile.revision as i64),
+                DbValue::from(profile.digest),
+                DbValue::from(profile.updated_by),
+                DbValue::from(profile.permission_profile_id),
+            ],
+        );
+        let steps = vec![
+            bcs_db_api::DbTransactionStep::Query(policy_target_guard(
+                self.flavor,
+                profile.permission_profile_id,
+            )),
+            bcs_db_api::DbTransactionStep::Execute(update),
+        ];
+        self.db.transaction(steps).await.map(|_| ()).map_err(|err| {
+            warn!(operation = "upsert_revision", error = %err, "db_permission_profile: execute failed");
+            service_db_error("upsert_revision", err)
+        })
+    }
+
+    async fn policy_profile_ids(&self, ids: &[u64]) -> ServiceResult<HashSet<u64>> {
+        let mut unique: Vec<u64> = ids.iter().copied().collect::<HashSet<_>>().into_iter().collect();
+        unique.sort_unstable();
+        let mut policy = HashSet::new();
+        for batch in unique.chunks(POLICY_BATCH) {
+            let placeholders = vec!["?"; batch.len()].join(", ");
+            let name_predicate = match self.flavor {
+                EdgeGrantSqlFlavor::Mysql => {
+                    "CAST(name AS BINARY) = CAST(? AS BINARY)"
+                }
+                EdgeGrantSqlFlavor::Sqlite => "name = ?",
+            };
+            let sql = format!(
+                "SELECT id FROM permission_profiles \
+                 WHERE id IN ({placeholders}) AND {name_predicate}"
+            );
+            let mut params: Vec<DbValue> =
+                batch.iter().map(|id| DbValue::from(*id)).collect();
+            params.push(DbValue::from(POLICY_NAME));
+            for row in self.query("policy_profile_ids", DbStatement::with_params(sql, params)).await? {
+                policy.insert(required_u64(&row, "id")?);
+            }
+        }
+        Ok(policy)
     }
 }

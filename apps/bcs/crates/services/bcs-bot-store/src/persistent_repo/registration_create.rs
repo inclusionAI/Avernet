@@ -1,7 +1,11 @@
 //! Strict Bot creation, separate from the legacy registration/upsert path.
 
 use bcs_config::resolve_env_str as resolve_env;
-use bcs_db_api::{DbError, DbSqlFlavor, DbValue as Value, db_get_column};
+use bcs_db_api::{
+    DbError, DbSqlFlavor, DbStatement, DbTransactionStep, DbValue as Value,
+    db_get_column,
+};
+use bcs_edge_permission_store::bot_policy_sql::seed_statement;
 use bcs_service_api::bot_provider::BotConnectionMode;
 use bcs_service_api::{BotCapabilities, ServiceError, ServiceResult};
 use super::PersistentBotRepo;
@@ -52,21 +56,40 @@ impl PersistentBotRepo {
         } else {
             capabilities.visibility.as_str()
         };
-        let result = self.db_execute_affected(
-            "INSERT INTO bcs_bots (bot_uuid, name, bot_info, session_token, created_by, \
-             visibility, status, actor_kind, agent_code, is_deleted, env, registered_at, updated_at, connection_mode) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)",
-            vec![Value::from(bot_id.as_str()),
-                Value::from(capabilities.name.as_deref().unwrap_or(&bot_id)), Value::from(info),
-                Value::from(token), Value::from(created_by), Value::from(visibility),
-                Value::from("online"), Value::from("bot"), Value::from(capabilities.agent_code),
-                Value::from(0_i64), Value::from(env.as_str()), Value::from(BotConnectionMode::Plugin.as_str())],
-        ).await;
+        // The physical Bot row and its dedicated policy initialize in ONE
+        // transaction: the policy exists before any first group-eligibility
+        // read, and a failing seed (including a residual active policy row)
+        // rolls the Bot row back. Plain updates/reconnects never take this
+        // path.
+        let steps = vec![
+            DbTransactionStep::ExecuteChecked {
+                statement: DbStatement::with_params(
+                    "INSERT INTO bcs_bots (bot_uuid, name, bot_info, session_token, created_by, \
+                     visibility, status, actor_kind, agent_code, is_deleted, env, registered_at, updated_at, connection_mode) \
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)",
+                    vec![Value::from(bot_id.as_str()),
+                        Value::from(capabilities.name.as_deref().unwrap_or(&bot_id)), Value::from(info),
+                        Value::from(token), Value::from(created_by), Value::from(visibility),
+                        Value::from("online"), Value::from("bot"), Value::from(capabilities.agent_code),
+                        Value::from(0_i64), Value::from(env.as_str()), Value::from(BotConnectionMode::Plugin.as_str())],
+                ),
+                expected_affected_rows: 1,
+            },
+            DbTransactionStep::ExecuteChecked {
+                statement: seed_statement(
+                    self.flavor,
+                    &env,
+                    &[bot_id.to_string()],
+                ),
+                expected_affected_rows: 1,
+            },
+        ];
+        let result = self.db.transaction(steps).await;
         match result {
             // Do not hydrate caches from the proposed record. A delayed INSERT
             // acknowledgement may follow a token rotation, rename or deletion.
             // Existing read/token paths obtain the current authoritative row.
-            Ok(1) => Ok(true),
+            Ok(_) => Ok(true),
             Err(error) if identity_duplicate(&error, self.flavor) => {
                 let rows = self
                     .db_query(

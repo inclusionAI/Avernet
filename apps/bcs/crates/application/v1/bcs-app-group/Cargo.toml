@@ -26,6 +26,7 @@ bcs-db-api = { workspace = true }
 bcs-group = { workspace = true }
 bcs-db-local = { workspace = true }
 bcs-domain = { workspace = true }
+bcs-edge-permission = { workspace = true }
 bcs-edge-permission-store = { workspace = true }
 bcs-group-store = { workspace = true }
 bcs-relation = { workspace = true }

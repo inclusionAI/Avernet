@@ -837,6 +837,491 @@ pub async fn trusted_v2_owner_write_failure_rolls_back_everything(fixture: &Fixt
 }
 
 // ---------------------------------------------------------------------------
+// New-registration policy initialization (plan 6.2).
+// ---------------------------------------------------------------------------
+
+fn policy_store(
+    fixture: &Fixture,
+) -> bcs_edge_permission_store::DbBotPolicyStore {
+    bcs_edge_permission_store::DbBotPolicyStore::new(
+        fixture.db.clone(),
+        fixture.flavor,
+        resolve_env(),
+    )
+}
+
+async fn policy_profile_rows(
+    fixture: &Fixture,
+    bot_id: &str,
+) -> Vec<DbRow> {
+    fixture
+        .db
+        .query(DbStatement::with_params(
+            "SELECT id, is_default, status, revision, rules_template \
+             FROM permission_profiles \
+             WHERE env = ? AND bot_id = ? AND name = 'bot_policy'",
+            vec![resolve_env().into(), bot_id.into()],
+        ))
+        .await
+        .expect("policy rows")
+}
+
+/// Seed-failure post-state: nothing about the failed identity was written.
+async fn assert_no_partial_registration(
+    fixture: &Fixture,
+    bot_id: &str,
+    owner: &str,
+) {
+    for (table, column) in [
+        ("bcs_bots", "bot_uuid"),
+        ("permission_profiles", "bot_id"),
+        ("edge_grants", "to_id"),
+        ("bot_authority_changes", "bot_id"),
+        ("bcs_provider_bot_bindings", "bot_uuid"),
+    ] {
+        let rows = fixture
+            .db
+            .query(DbStatement::with_params(
+                &format!(
+                    "SELECT COUNT(*) AS c FROM {table} WHERE {column} = ?"
+                ),
+                vec![bot_id.into()],
+            ))
+            .await
+            .expect("partial registration probe");
+        let count: i64 =
+            bcs_db_api::db_get_column(&rows[0], "c").unwrap();
+        assert_eq!(count, 0, "no half-written rows in {table}");
+    }
+    let rows = fixture
+        .db
+        .query(DbStatement::with_params(
+            "SELECT COUNT(*) AS c FROM bcs_bots \
+             WHERE bot_uuid = ? AND actor_kind = 'human'",
+            vec![format!("human_{owner}").into()],
+        ))
+        .await
+        .expect("human actor probe");
+    let count: i64 = bcs_db_api::db_get_column(&rows[0], "c").unwrap();
+    assert_eq!(count, 0, "no half-created Human actor row");
+}
+
+/// The first group-eligibility read must already see the policy; exactly one
+/// non-default policy row exists and the default template stays separate.
+/// Only ownership-initialized registrations also write the default runtime
+/// template; the strict/legacy first-INSERT paths do not.
+async fn assert_seeded_policy(
+    fixture: &Fixture,
+    bot_id: &str,
+    granted: bool,
+    has_default: bool,
+) {
+    use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+    use bcs_service_api::types::bot_policy::BotPolicyFact;
+    let facts = policy_store(fixture)
+        .facts(&[bot_id.to_string()])
+        .await
+        .expect("first policy read");
+    assert_eq!(
+        facts,
+        vec![BotPolicyFact {
+            id: bot_id.to_string(),
+            granted,
+        }],
+        "the first eligibility read must observe the registration's policy",
+    );
+    let rows = policy_profile_rows(fixture, bot_id).await;
+    assert_eq!(rows.len(), 1, "exactly one policy row");
+    assert_eq!(rows[0].get_i64("is_default").unwrap(), Some(0));
+    assert_eq!(
+        rows[0].get_string("status").unwrap().as_deref(),
+        Some("active"),
+    );
+    assert_eq!(rows[0].get_i64("revision").unwrap(), Some(1));
+    if granted {
+        assert_eq!(
+            rows[0].get_string("rules_template").unwrap().as_deref(),
+            Some(r#"{"allow_public_workflow_usage":true}"#),
+        );
+    } else {
+        assert_eq!(
+            rows[0].get_string("rules_template").unwrap().as_deref(),
+            Some(r#"{"allow_public_workflow_usage":false}"#),
+        );
+    }
+    // The default template is exactly one row and is NOT the policy.
+    let defaults = fixture
+        .db
+        .query(DbStatement::with_params(
+            "SELECT COUNT(*) AS c FROM permission_profiles \
+             WHERE env = ? AND bot_id = ? AND is_default = 1 \
+               AND status = 'active'",
+            vec![resolve_env().into(), bot_id.into()],
+        ))
+        .await
+        .expect("default count");
+    let count: i64 =
+        bcs_db_api::db_get_column(&defaults[0], "c").unwrap();
+    assert_eq!(
+        count,
+        i64::from(has_default),
+        "the policy is never counted as the default runtime template",
+    );
+}
+
+fn a2a_card(
+    bot_id: &str,
+    provider_id: &str,
+) -> bcs_service_api::port::repo::a2a_bot::A2aBotRecord {
+    use bcs_service_api::types::a2a_bot::A2aRegistrationVisibility;
+    bcs_service_api::port::repo::a2a_bot::A2aBotRecord {
+        catalog_labels: Default::default(),
+        bot_uuid: bot_id.to_string(),
+        provider_id: provider_id.to_string(),
+        provider_bot_ref: bot_id.to_string(),
+        agent_card_url: None,
+        agent_card: serde_json::json!({ "name": bot_id }),
+        visibility: A2aRegistrationVisibility::Protected,
+        status: bcs_service_api::ActorStatus::Online,
+        user_visibility: bcs_service_api::UserVisibility::Protected,
+        agent_id: None,
+        revision: 1,
+    }
+}
+
+fn provider_owner_init(
+    owner: &str,
+    id: &str,
+) -> OwnershipInitialization {
+    OwnershipInitialization {
+        owner_user_id: owner.to_string(),
+        initial_manager_user_ids: Vec::new(),
+        mutation: AuthorityMutation {
+            mutation_id: id.to_string(),
+            actor: AuthorityActor::Provider {
+                provider_id: "provider-a".into(),
+            },
+        },
+    }
+}
+
+pub async fn register_public_has_policy_before_owner_get(fixture: &Fixture) {
+    // (1) Strict registration.
+    for (id, visibility, granted) in [
+        ("reg-strict-public", "public", true),
+        ("reg-strict-protected", "protected", false),
+    ] {
+        let created = fixture
+            .bot_repo
+            .create_registration_if_absent(
+                id.to_string(),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                "strict-owner",
+                "strict-token",
+            )
+            .await
+            .expect("strict registration");
+        assert!(created);
+        assert_seeded_policy(fixture, id, granted, false).await;
+    }
+
+    // (2) Registration with an Owner.
+    for (id, visibility, granted) in [
+        ("reg-owner-public", "public", true),
+        ("reg-owner-protected", "protected", false),
+    ] {
+        let owner = format!("owner-{id}");
+        let created = fixture
+            .bot_repo
+            .create_registration_if_absent_with_ownership(
+                id.to_string(),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                &owner,
+                "owner-token",
+                mutation(&owner),
+            )
+            .await
+            .expect("owned registration");
+        assert!(created);
+        assert_seeded_policy(fixture, id, granted, true).await;
+    }
+
+    // (3) Legacy registration first INSERT.
+    for (id, visibility, granted) in [
+        ("reg-legacy-public", "public", true),
+        ("reg-legacy-protected", "protected", false),
+    ] {
+        fixture
+            .bot_repo
+            .register_with_owner_and_token(
+                id.to_string(),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                "legacy-owner",
+                "legacy-token",
+            )
+            .await
+            .expect("legacy registration");
+        assert_seeded_policy(fixture, id, granted, false).await;
+    }
+
+    // (4) Ordinary Provider creation.
+    for (id, visibility, granted) in [
+        ("reg-provider-public", "public", true),
+        ("reg-provider-protected", "protected", false),
+    ] {
+        fixture
+            .provider_repo
+            .create_provider_bot(
+                provider_record_ref(
+                    id,
+                    BotConnectionMode::Plugin,
+                    id,
+                ),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                "provider-owner",
+                "provider-token",
+            )
+            .await
+            .expect("ordinary provider registration");
+        assert_seeded_policy(fixture, id, granted, false).await;
+    }
+
+    // (5) Provider admin creation.
+    for (id, visibility, granted) in [
+        ("reg-admin-public", "public", true),
+        ("reg-admin-protected", "protected", false),
+    ] {
+        let owner = format!("admin-{id}");
+        fixture
+            .provider_repo
+            .create_provider_admin_bot_with_ownership(
+                provider_record_ref(
+                    id,
+                    BotConnectionMode::Gateway,
+                    id,
+                ),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                &owner,
+                "admin-token",
+                provider_owner_init(&owner, &format!("init-{id}")),
+            )
+            .await
+            .expect("provider admin registration");
+        assert_seeded_policy(fixture, id, granted, true).await;
+    }
+
+    // (6) Provider A2A creation.
+    for (id, visibility, granted) in [
+        ("reg-a2a-public", "public", true),
+        ("reg-a2a-protected", "protected", false),
+    ] {
+        let owner = format!("a2a-{id}");
+        fixture
+            .provider_repo
+            .create_a2a_provider_bot_with_ownership(
+                provider_record_ref(
+                    id,
+                    BotConnectionMode::Gateway,
+                    id,
+                ),
+                BotCapabilities {
+                    name: Some(id.to_string()),
+                    visibility: visibility.to_string(),
+                    ..Default::default()
+                },
+                &owner,
+                "a2a-token",
+                // The A2A admission carries the HUMAN-token authority.
+                mutation(&owner),
+                a2a_card(id, "provider-a"),
+            )
+            .await
+            .expect("provider A2A registration");
+        assert_seeded_policy(fixture, id, granted, true).await;
+    }
+
+    // Ordinary UPDATEs and governance backfill never initialize.
+    fixture
+        .bot_repo
+        .update_visibility("reg-strict-public", "private")
+        .await
+        .expect("visibility update");
+    fixture
+        .bot_repo
+        .update_capabilities(
+            "reg-strict-public",
+            BotCapabilities {
+                name: Some("renamed".into()),
+                visibility: "private".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("capabilities update");
+    fixture
+        .bot_repo
+        .save_to_storage(
+            "reg-strict-public",
+            &BotCapabilities {
+                name: Some("saved".into()),
+                visibility: "private".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("plain save");
+    assert_seeded_policy(fixture, "reg-strict-public", true, false).await;
+
+    // A raw runtime row (no registration composite) is only
+    // ownership-initialized: no policy is created.
+    fixture
+        .db
+        .execute(DbStatement::with_params(
+            "INSERT INTO bcs_bots \
+             (bot_uuid, env, name, visibility, created_by, actor_kind, \
+              is_deleted, status) \
+             VALUES ('reg-backfill', ?, 'backfill', 'public', \
+                     'backfill-owner', 'bot', 0, 'online')",
+            vec![resolve_env().into()],
+        ))
+        .await
+        .expect("raw runtime row");
+    fixture
+        .bot_repo
+        .initialize_ownership(
+            "reg-backfill",
+            "backfill-owner",
+            mutation("backfill-owner").mutation,
+        )
+        .await
+        .expect("ownership backfill");
+    assert!(
+        policy_profile_rows(fixture, "reg-backfill").await.is_empty(),
+        "ownership backfill never seeds a policy",
+    );
+
+    // A residual ACTIVE policy blocks a new registration instead of being
+    // adopted.
+    fixture
+        .db
+        .execute(DbStatement::with_params(
+            "INSERT INTO permission_profiles \
+             (bot_id, env, name, is_default, status, rules_template, \
+              revision, digest, created_by, updated_by) \
+             VALUES ('reg-residual', ?, 'bot_policy', 0, 'active', \
+                     '{\"allow_public_workflow_usage\":true}', 1, 'd', \
+                     'system', 'system')",
+            vec![resolve_env().into()],
+        ))
+        .await
+        .expect("residual policy");
+    let blocked = fixture
+        .bot_repo
+        .create_registration_if_absent(
+            "reg-residual".to_string(),
+            BotCapabilities {
+                name: Some("residual".into()),
+                visibility: "public".into(),
+                ..Default::default()
+            },
+            "residual-owner",
+            "residual-token",
+        )
+        .await;
+    assert!(
+        blocked.is_err(),
+        "a residual active policy must block the registration, not be adopted",
+    );
+    let rows = fixture
+        .db
+        .query(DbStatement::with_params(
+            "SELECT COUNT(*) AS c FROM bcs_bots WHERE bot_uuid = 'reg-residual'",
+            vec![],
+        ))
+        .await
+        .expect("residual bot count");
+    assert_eq!(
+        bcs_db_api::db_get_column::<i64>(&rows[0], "c").unwrap(),
+        0,
+        "the blocked registration wrote no Bot row",
+    );
+
+    // Failure injection: a failing seed write rolls the WHOLE registration
+    // (Bot, binding, owner, policy, audit) back.
+    fixture
+        .db
+        .arm("SELECT b.bot_uuid,b.env,'bot_policy'");
+    let owner = "seed-fail-owner";
+    let error = fixture
+        .bot_repo
+        .create_registration_if_absent_with_ownership(
+            "reg-seed-fail-owner".to_string(),
+            capabilities(),
+            owner,
+            "seed-fail-token",
+            mutation(owner),
+        )
+        .await
+        .expect_err("seed failure surfaces");
+    assert!(
+        error.to_string().contains("trusted bot registration failed"),
+        "no SQL text leaks: {error}",
+    );
+    assert_no_partial_registration(
+        fixture,
+        "reg-seed-fail-owner",
+        owner,
+    )
+    .await;
+    let error = fixture
+        .provider_repo
+        .create_provider_admin_bot_with_ownership(
+            provider_record_ref(
+                "reg-seed-fail-provider",
+                BotConnectionMode::Gateway,
+                "reg-seed-fail-provider",
+            ),
+            capabilities(),
+            owner,
+            "seed-fail-provider-token",
+            provider_owner_init(owner, "init-seed-fail-provider"),
+        )
+        .await
+        .expect_err("provider seed failure surfaces");
+    assert!(
+        matches!(error, bcs_service_api::ServiceError::InternalError(_)),
+        "persistence failures stay internal: {error}",
+    );
+    assert_no_partial_registration(
+        fixture,
+        "reg-seed-fail-provider",
+        owner,
+    )
+    .await;
+    fixture.db.armed.lock().unwrap().clear();
+}
+
+// ---------------------------------------------------------------------------
 // Runtime propagation: no runtime activation from store writes.
 // ---------------------------------------------------------------------------
 

@@ -14,6 +14,8 @@ BOT_OPERATIONS = {
     ("post", "/openapi/v1/collaboration/bots/query"),
     ("get", "/openapi/v1/collaboration/bots/{bot_id}"),
     ("patch", "/openapi/v1/collaboration/bots/{bot_id}"),
+    ("get", "/openapi/v1/collaboration/bots/{bot_id}/policy"),
+    ("patch", "/openapi/v1/collaboration/bots/{bot_id}/policy"),
     ("get", "/openapi/v1/collaboration/bots/mine"),
 }
 
@@ -490,3 +492,17 @@ def test_mine_filters_both_kinds_without_an_all_enum_value() -> None:
 
     data = _success_data(operation)
     assert data["properties"]["items"]["items"]["discriminator"]["propertyName"] == "kind"
+
+
+def test_policy_is_separate_from_bot_and_mine():
+    bot = "/openapi/v1/collaboration/bots/{bot_id}"
+    key = "allow_public_workflow_usage"
+    for method in ("get", "patch"):
+        op = _operation(method, bot + "/policy")
+        data = _success_data(op)
+        assert set(data["required"]) == set(data["properties"]) == {"bot_id",key}
+        assert data["properties"][key]["type"] == "boolean"
+    body = _operation("patch", bot + "/policy")["requestBody"]["content"]["application/json"]["schema"]
+    assert body["required"] == [key] and body["additionalProperties"] is False
+    assert key not in _operation("patch", bot)["requestBody"]["content"]["application/json"]["schema"]["properties"]
+    assert key not in _contract()["components"]["schemas"]["PhysicalBot"]["properties"]

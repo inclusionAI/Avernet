@@ -20,36 +20,44 @@ use super::{PersistedCapabilities, RegisteredBotInner, resolve_env, unix_millis}
 impl MemoryBotRepo {
     pub(super) async fn register_impl(&self, bot_id: String, capabilities: BotCapabilities) -> ServiceResult<()> {
         let _write_guard = self.record_write_lock.lock().await;
-        self.deleted_bot_ids.write().await.remove(&bot_id);
-
-        // Update binding channel index
-        self.sync_binding_channel_index(&bot_id, &capabilities)
-            .await;
-
-        // Pre-read created_by from disk before acquiring lock
-        let persisted = {
-            let path = self.bot_info_path(&bot_id);
-            if let Ok(content) = fs::read_to_string(&path).await {
-                serde_json::from_str::<PersistedCapabilities>(&content).ok()
-            } else {
-                None
-            }
-        };
-        let persisted_created_by = persisted.as_ref().and_then(|value| value.created_by.clone());
+        let env = resolve_env();
+        let stored = self.read_stored_profile(&bot_id).await?;
+        let persisted = stored.as_ref().map(|profile| &profile.record);
+        let persisted_created_by = persisted.and_then(|value| value.created_by.clone());
         let persisted_user_visibility = persisted
-            .as_ref()
             .map(|value| value.user_visibility)
             .unwrap_or_default();
         let persisted_friend_ext = persisted
-            .as_ref()
             .map(|value| value.friend_ext.clone())
             .unwrap_or_default();
         let persisted_friend_check_in_strategy = persisted
-            .as_ref()
             .map(|value| value.friend_check_in_strategy)
             .unwrap_or_default();
 
+        // Plain registration precedes onboarding: creating bot.json here would
+        // incorrectly mark a connected Bot as already onboarded. Publish its
+        // initial policy together with the live row, then carry it into the
+        // first durable save. A reconnect must never recompute an old value.
+        let mut profiles = self.profiles.write().await;
         let mut bots = self.bots.write().await;
+        let mut deleted = self.deleted_bot_ids.write().await;
+        let mut bindings = self.binding_channel_index.write().await;
+        let mut audit = self.control_plane_audit.write().await;
+        if !bots.contains_key(&bot_id) && profiles.policy_record(&env, &bot_id)?.is_none() {
+            match stored.as_ref().filter(|p| p.record.registration_env.as_deref() == Some(env.as_str())) {
+                Some(profile) => {
+                    if let Some(policy) = &profile.bot_policy {
+                        profiles.stage_policy_load(&env, &bot_id, policy.clone())?;
+                    }
+                }
+                None => {
+                    profiles.stage_policy_reactivate(&env, &bot_id,
+                        bcs_service_api::types::bot_policy::initial_usage(&capabilities.visibility), "system")?;
+                }
+            }
+        }
+        deleted.remove(&bot_id);
+        Self::replace_channel_bindings(&mut bindings, &bot_id, &capabilities);
 
         if let Some(existing) = bots.get_mut(&bot_id) {
             // Update existing registration
@@ -99,7 +107,7 @@ impl MemoryBotRepo {
                     capabilities,
                     ws_connection: None,
                     session_token: None,
-                    env: Some(resolve_env()),
+                    env: Some(env),
                     status: bcs_service_api::ActorStatus::Online,
                     actor_kind: bcs_service_api::ActorKind::Bot,
                     created_by: persisted_created_by,
@@ -113,7 +121,6 @@ impl MemoryBotRepo {
         }
 
         let now = unix_millis();
-        let mut audit = self.control_plane_audit.write().await;
         let entry = audit.entry(bot_id).or_insert((now, now));
         entry.1 = now;
 
@@ -128,18 +135,63 @@ impl MemoryBotRepo {
         token: &str,
     ) -> ServiceResult<()> {
         let _write_guard = self.record_write_lock.lock().await;
+        let env = resolve_env();
+        // Lock order: record write -> profiles -> bots. The profile guard is
+        // held from the policy decision through durable publication.
+        let mut profiles = self.profiles.write().await;
         self.deleted_bot_ids.write().await.remove(&bot_id);
 
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0);
-        let persisted_created_by = {
+        let (persisted_created_by, live_visibility) = {
             let bots = self.bots.read().await;
-            bots.get(&bot_id)
-                .and_then(|bot| bot.created_by.clone())
-                .unwrap_or_else(|| created_by.to_string())
+            match bots.get(&bot_id) {
+                Some(bot) => (
+                    bot.created_by.clone().unwrap_or_else(|| created_by.to_string()),
+                    Some(bot.capabilities.visibility.clone()),
+                ),
+                None => (created_by.to_string(), None),
+            }
         };
+        let previous_profile = self.read_stored_profile(&bot_id).await?;
+        let mut staged_profiles = profiles.clone();
+        let existing_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned()
+            .or_else(|| previous_profile.as_ref().and_then(|stored| stored.bot_policy.clone()));
+        match existing_policy {
+            // Re-registration and repeated onboarding keep the saved value.
+            Some(policy) => {
+                staged_profiles.stage_policy_load(&env, &bot_id, policy)?;
+            }
+            None => {
+                // A first registration (or a legacy record without one) is
+                // seeded once from the visibility this registration carries,
+                // falling back to the stored/current registration visibility.
+                let visibility = if capabilities.visibility.is_empty() {
+                    previous_profile
+                        .as_ref()
+                        .and_then(|stored| stored.record.visibility.clone())
+                        .or(live_visibility)
+                        .unwrap_or_default()
+                } else {
+                    capabilities.visibility.clone()
+                };
+                // Ordinary same-ID re-registration after retirement must reuse
+                // the SAME retained-tombstone reactivation/reset path as the
+                // Provider restoration: the row ID is reused, revision moves
+                // and the JSON/digest are rebuilt from the NEW registration's
+                // visibility. Seeding a fresh record here would leave an
+                // active row next to the tombstone — an integrity error.
+                staged_profiles.stage_policy_reactivate(
+                    &env,
+                    &bot_id,
+                    bcs_service_api::types::bot_policy::initial_usage(&visibility),
+                    "system",
+                )?;
+            }
+        }
+        let bot_policy = staged_profiles.policy_record(&env, &bot_id)?.cloned();
         let persisted_attributes = {
             let path = self.bot_info_path(&bot_id);
             if let Ok(content) = fs::read_to_string(&path).await {
@@ -161,7 +213,7 @@ impl MemoryBotRepo {
         };
 
         let persisted = PersistedCapabilities {
-            registration_env: Some(resolve_env()),
+            registration_env: Some(env.clone()),
             bot_id: bot_id.clone(),
             name: capabilities.name.clone(),
             summary: capabilities.summary.clone(),
@@ -185,16 +237,18 @@ impl MemoryBotRepo {
             friend_check_in_strategy: persisted_attributes.2,
         };
         // 普通存储写入保留头像字段 (bot-avatar Task 3): the registration rewrite
-        // carries the record's stored avatar through unchanged.
-        let previous_profile = self.read_stored_profile(&bot_id).await?;
+        // carries the record's stored avatar and policy through unchanged.
         let stored = super::profile::StoredBotProfile {
             record: persisted,
             avatar_url: persisted_attributes.3,
             agent_card: previous_profile.as_ref().and_then(|stored| stored.agent_card.clone()),
             agent_card_revision: previous_profile.as_ref().map_or(0, |stored| stored.agent_card_revision),
+            bot_policy,
         };
 
         self.write_stored_profile(&bot_id, &stored).await?;
+        // Publish the policy state only after the durable registration record.
+        *profiles = staged_profiles;
 
         self.sync_binding_channel_index(&bot_id, &capabilities)
             .await;
@@ -278,63 +332,15 @@ impl MemoryBotRepo {
         // Read the persisted file directly, update token, and save back
         // (through the profile record so the avatar sibling field is kept —
         // bot-avatar Task 3).
-        let path = self.bot_info_path(bot_id);
 
-        // Try to load existing persisted data
-        let mut stored = if path.exists() {
-            match fs::read_to_string(&path).await {
-                Ok(content) => {
-                    serde_json::from_str::<super::profile::StoredBotProfile>(&content)
-                        .unwrap_or_else(|_| super::profile::StoredBotProfile {
-                            record: PersistedCapabilities {
-                                registration_env: None,
-                                bot_id: bot_id.to_string(),
-                                name: None,
-                                summary: None,
-                                domains: vec![],
-                                skills: vec![],
-                                scopes: vec![],
-                                binding_channels: None,
-                                token: Some(token.to_string()),
-                                registered_at: 0,
-                                hidden: false,
-                                created_by: None,
-                                visibility: None,
-                                agent_code: None,
-                                agent_token: None,
-                                user_visibility: UserVisibility::default(),
-                                friend_ext: serde_json::Map::new(),
-                                friend_check_in_strategy: FriendCheckInStrategy::default(),
-                            },
-                            avatar_url: None, agent_card: None, agent_card_revision: 0,
-                        })
-                }
-                Err(_) => super::profile::StoredBotProfile {
-                    record: PersistedCapabilities {
-                        registration_env: None,
-                        bot_id: bot_id.to_string(),
-                        name: None,
-                        summary: None,
-                        domains: vec![],
-                        skills: vec![],
-                        scopes: vec![],
-                        binding_channels: None,
-                        token: Some(token.to_string()),
-                        registered_at: 0,
-                        hidden: false,
-                        created_by: None,
-                        visibility: None,
-                        agent_code: None,
-                        agent_token: None,
-                        user_visibility: UserVisibility::default(),
-                        friend_ext: serde_json::Map::new(),
-                        friend_check_in_strategy: FriendCheckInStrategy::default(),
-                    },
-                    avatar_url: None, agent_card: None, agent_card_revision: 0,
-                },
-            }
-        } else {
-            super::profile::StoredBotProfile {
+        // An existing durable record that fails to read or parse is a
+        // data-integrity error, never a hint to rebuild: substituting a
+        // defaults-only record would let this single credential write erase
+        // name, visibility, ownership, capabilities, AgentCard and the
+        // policy. Only a genuinely absent file starts from defaults.
+        let mut stored = match self.read_stored_profile(bot_id).await? {
+            Some(stored) => stored,
+            None => super::profile::StoredBotProfile {
                 record: PersistedCapabilities {
                     registration_env: None,
                     bot_id: bot_id.to_string(),
@@ -355,8 +361,8 @@ impl MemoryBotRepo {
                     friend_ext: serde_json::Map::new(),
                     friend_check_in_strategy: FriendCheckInStrategy::default(),
                 },
-                avatar_url: None, agent_card: None, agent_card_revision: 0,
-            }
+                avatar_url: None, agent_card: None, agent_card_revision: 0, bot_policy: None,
+            },
         };
 
         // A token-only file is not a registration. Certify this rewrite only
@@ -370,7 +376,7 @@ impl MemoryBotRepo {
         // Update token
         stored.record.token = Some(token.to_string());
 
-        self.write_stored_profile(bot_id, &stored).await?;
+        self.write_profile_preserving_policy(bot_id, stored).await?;
 
         let previous_token = {
             let mut bots = self.bots.write().await;
@@ -434,5 +440,59 @@ impl MemoryBotRepo {
         }
 
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bcs_service_api::{BotRepoPort, ServiceError};
+
+    fn public_bot() -> BotCapabilities {
+        BotCapabilities {
+            visibility: "public".into(),
+            ..Default::default()
+        }
+    }
+
+    /// A malformed durable registration (here: duplicate reserved usage keys
+    /// inside `bot_policy`) must refuse the token write with an error — never
+    /// be replaced by a defaults-only record that erases name, visibility,
+    /// ownership, capabilities, AgentCard and the policy.
+    #[tokio::test]
+    async fn save_token_refuses_to_overwrite_a_corrupt_policy_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = MemoryBotRepo::with_base_dir(dir.path().into());
+        repo.register_with_owner_and_token("bot".into(), public_bot(), "owner", "tok")
+            .await
+            .unwrap();
+        let path = dir.path().join("bot/bot.json");
+        let original = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+        let corrupted = original.replacen(
+            "\"allow_public_workflow_usage\": true",
+            "\"allow_public_workflow_usage\": false, \"allow_public_workflow_usage\": true",
+            1,
+        );
+        assert_ne!(corrupted, original, "fixture must corrupt the stored policy");
+        std::fs::write(&path, &corrupted).unwrap();
+
+        let error = repo
+            .save_token("bot", "tok-rotated")
+            .await
+            .expect_err("a corrupt persisted policy must refuse the token write");
+        assert!(
+            matches!(error, ServiceError::InternalError(_)),
+            "{error:?}"
+        );
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            corrupted.as_bytes(),
+            "the durable registration profile is never replaced by defaults"
+        );
+        assert!(
+            repo.find_bot_by_token("tok-rotated").await.is_none(),
+            "a failed write never publishes the new token"
+        );
+        assert_eq!(repo.find_bot_by_token("tok").await.as_deref(), Some("bot"));
     }
 }
