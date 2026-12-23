@@ -523,6 +523,7 @@ bots_dynamic_start_openclaw() {
     OPENCLAW_WORKSPACE_DIR="$workspace_dir" \
     start_in_detached_session openclaw --profile "$profile" gateway run --port "$port" > "$log_file" 2>&1 < /dev/null &
     pid="$!"
+    BOTS_DYNAMIC_STARTED_PIDS+=("$pid")
     cd "$old_pwd" || return 1
 
     while [ "$waited" -lt 30 ]; do

@@ -5,7 +5,7 @@
 bcs_reset_files() {
     printf '%s' "$plan" | python3 -B "$(dirname "${BASH_SOURCE[0]}")/bcs_reset.py" \
         "$1" "$STANDALONE_RUNTIME_DIR" "$STANDALONE_OPENCLAW_ROOT" "$BCS_PORT" "$checkpoint" \
-        "${LOCAL_BOTS_DIR}"
+        "${LOCAL_BOTS_DIR}" "${RUNTIME_DATA_DIR}/.baas-bcs-sessions"
 }
 
 bcs_reset_validate_openclaw_configs() {

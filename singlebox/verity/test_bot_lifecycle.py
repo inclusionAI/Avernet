@@ -9,7 +9,7 @@ import sys
 import tempfile
 import threading
 import unittest
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -64,6 +64,7 @@ class BotLifecycleTests(unittest.TestCase):
         self.files = []
         self.calls = []
         self.early_removal = []
+        self.barrier = None
         case = self
 
         class FakeBCS(BaseHTTPRequestHandler):
@@ -74,17 +75,25 @@ class BotLifecycleTests(unittest.TestCase):
                 path = self.path.replace(SESSION_MARKER, '<redacted>')
                 case.calls.append((self.command, path))
                 # Observe local state *before* replying, including to the GET.
-                for session, data in case.sessions.items():
+                for session, data in list(case.sessions.items()):
                     if unquote(path) == '/bots/' + data['bot_uuid'] and not session.is_file():
                         case.early_removal.append(path)
-                status = next(case.statuses, 500)
+                if case.barrier is not None and self.command == 'DELETE':
+                    try:
+                        case.barrier.wait(timeout=10)
+                    except threading.BrokenBarrierError:
+                        pass
+                if callable(case.statuses):
+                    status = case.statuses(self.command, path)
+                else:
+                    status = next(case.statuses, 500)
                 self.send_response(status)
                 self.send_header('Content-Length', '0')
                 self.end_headers()
 
             do_DELETE = do_GET = do_POST = do_PUT = do_PATCH = respond
 
-        server = HTTPServer(('127.0.0.1', 0), FakeBCS)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), FakeBCS)
         self.addCleanup(server.server_close)
         worker = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         worker.start()
@@ -116,23 +125,30 @@ class BotLifecycleTests(unittest.TestCase):
             note.write_text(profile)
             self.files.append((note, profile))
 
-    def invoke(self, command, *args, ok=True, running=False, legacy=False,
-               statuses=(), removed=(), env=None):
+    def write_manifest(self):
         version = 2 if any('runtime' in bot for bot in self.bots) else 1
         manifest = dict(version=version, name='fixture', port_start=31001, port_step=1, bots=self.bots)
         (self.manifest / 'bots.json').write_text(json.dumps(manifest))
+
+    def command_env(self, legacy=False, running=False, env=None):
+        return {
+            'PATH': os.environ['PATH'], 'HOME': str(self.root), 'TMPDIR': str(self.root),
+            'STANDALONE_OPENCLAW_ROOT': str(self.runtime),
+            'STANDALONE_RUNTIME_DIR': str(self.root / 'standalone'),
+            'BOTS_PROFILE_DIR': '' if legacy else str(self.manifest),
+            'BCS_PORT': self.port, 'BCS_API_BASE_URL': self.url,
+            'TEST_RUNNING': 'true' if running else 'false', **(env or {}),
+        }
+
+    def invoke(self, command, *args, ok=True, running=False, legacy=False,
+               statuses=(), removed=(), env=None):
+        self.write_manifest()
         self.calls.clear()
         self.statuses = iter(statuses)
+        self.barrier = None
         result = subprocess.run(
             ['bash', '-c', SHELL, '_', command, *args], cwd=self.root,
-            env={
-                'PATH': os.environ['PATH'], 'HOME': str(self.root), 'TMPDIR': str(self.root),
-                'STANDALONE_OPENCLAW_ROOT': str(self.runtime),
-                'STANDALONE_RUNTIME_DIR': str(self.root / 'standalone'),
-                'BOTS_PROFILE_DIR': '' if legacy else str(self.manifest),
-                'BCS_PORT': self.port, 'BCS_API_BASE_URL': self.url,
-                'TEST_RUNNING': 'true' if running else 'false', **(env or {}),
-            },
+            env=self.command_env(legacy=legacy, running=running, env=env),
             capture_output=True, text=True, timeout=20, check=False,
         )
         output = result.stdout + result.stderr
@@ -343,6 +359,44 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertFalse((self.root / 'bcs-stopped').exists())
         self.assertEqual(self.calls, [])
 
+    def test_clean_bcs_refuses_stale_baas_session_backup_before_stopping_bcs(self):
+        paths = self.local_database()
+        session = (self.root / 'singlebox/.dependencies/data/.baas-bcs-sessions/'
+                   'staff_mock-user/default/openclaw/.bcs/session.json')
+        session.parent.mkdir(parents=True)
+        data = dict(bot_uuid=TEMP, token=SESSION_MARKER + '-baas-backup', api_base_url=self.url)
+        session.write_text(json.dumps(data))
+        self.sessions[session] = data
+        self.invoke('main', 'clean', 'bcs', legacy=True, ok=False)
+        self.assertTrue(all(path.exists() for path in paths))
+        self.assertTrue(session.exists())
+        self.assertFalse((self.root / 'bcs-stopped').exists())
+        self.assertEqual(self.calls, [])
+
+    def test_clean_bcs_refuses_unreadable_baas_session_directories(self):
+        paths = self.local_database()
+        for index, relative in enumerate((
+                'test-bots/staff_mock-user/default/openclaw/.bcs/session.json',
+                'singlebox/.dependencies/data/.baas-bcs-sessions/staff_mock-user/default/openclaw/.bcs/session.json')):
+            with self.subTest(relative=relative):
+                session = self.root / relative
+                session.parent.mkdir(parents=True, exist_ok=True)
+                data = dict(bot_uuid=f'bot_{12345678 + index}',
+                            token=SESSION_MARKER + f'-unreadable-{index}', api_base_url=self.url)
+                session.write_text(json.dumps(data))
+                self.sessions[session] = data
+                session.parent.chmod(0o111)
+                try:
+                    self.invoke('main', 'clean', 'bcs', legacy=True, ok=False)
+                finally:
+                    session.parent.chmod(0o755)
+                self.assertTrue(all(path.exists() for path in paths))
+                self.assertTrue(session.exists())
+                self.assertFalse((self.root / 'bcs-stopped').exists())
+                self.assertEqual(self.calls, [])
+                session.unlink()
+                self.sessions.pop(session)
+
     def test_group_reset_rejects_gateway_port_mismatch_before_stopping(self):
         paths = self.local_database()
         self.explicit_openclaw(TEMP)
@@ -411,6 +465,78 @@ class BotLifecycleTests(unittest.TestCase):
         self.invoke('bots_purge', '', 'false', ok=False)
         self.assertEqual(self.calls, [])
         self.assertTrue(all(path.exists() for path in self.sessions))
+
+    def test_purge_persists_progress_before_removing_session_and_retry_marker(self):
+        paths = self.local_database()
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        keep_session = next(path for path in self.sessions if path.parent.parent.name == 'keep')
+        self.sessions.pop(keep_session)
+        keep_session.unlink()
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        temp_session = next(path for path in self.sessions if path.parent.parent.name == 'temp')
+        marker = temp_session.with_name('purge-pending.json')
+        profiles = self.runtime / 'profiles'
+        profiles.chmod(0o555)
+        try:
+            self.invoke('bots_purge', '', 'false', ok=False, statuses=(200, 404))
+        finally:
+            profiles.chmod(0o755)
+        self.assertEqual(self.calls, deletion(TEMP))
+        self.assertTrue(temp_session.exists())
+        self.assertTrue(marker.exists())
+        self.assertEqual(json.loads(progress.read_text())['bots']['temp']['uuid'], TEMP)
+        self.invoke('bots_purge', '', 'false', statuses=(404, 404), removed=('temp',))
+        self.assertFalse(progress.exists())
+        self.assertFalse(temp_session.exists())
+        self.assertFalse(marker.exists())
+        self.sessions.pop(temp_session)
+        self.invoke('bots_dynamic_preflight_existing_sessions', ok=True)
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/')
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_concurrent_purges_serialize_progress_updates(self):
+        paths = self.local_database()
+        self.add_bot('a', TEMP, 'ephemeral')
+        self.add_bot('b', 'bot_34567890', 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        keep_session = next(path for path in self.sessions if path.parent.parent.name == 'keep')
+        self.sessions.pop(keep_session)
+        keep_session.unlink()
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        self.write_manifest()
+        self.calls.clear()
+        self.early_removal.clear()
+        self.statuses = lambda method, path: 200 if method == 'DELETE' else 404
+        self.barrier = threading.Barrier(2)
+        env = self.command_env()
+        procs = [subprocess.Popen(
+            ['bash', '-c', SHELL, '_', 'bots_purge', profile, 'false'],
+            cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for profile in ('a', 'b')]
+        outputs = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=20)
+            outputs.append((proc.returncode, out + err))
+        self.barrier = None
+        for code, output in outputs:
+            self.assertGreaterEqual(code, 0, output)
+            self.assertNotIn(code, (126, 127), output)
+            self.assertEqual(code, 0, output)
+            self.assertNotIn(SESSION_MARKER, output)
+        self.assertEqual(self.early_removal, [])
+        self.assertCountEqual(self.calls, deletion(TEMP) + deletion('bot_34567890'))
+        for profile in ('a', 'b'):
+            session = next(path for path in self.sessions if path.parent.parent.name == profile)
+            self.assertFalse(session.exists())
+            self.assertFalse(session.with_name('purge-pending.json').exists())
+            self.sessions.pop(session)
+        self.assertFalse(progress.exists())
+        self.invoke('bots_dynamic_preflight_existing_sessions', ok=True)
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/')
+        self.assertFalse(any(path.exists() for path in paths))
 
     def test_clean_bcs_requires_an_explicit_local_target_and_closed_database(self):
         paths = self.local_database()

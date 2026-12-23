@@ -300,6 +300,7 @@ bots_dynamic_start() {
         return 1
     fi
 
+    BOTS_DYNAMIC_STARTED_PIDS=()
     local rule_host_started=false
     if bots_dynamic_has_runtime rule; then
         if ! bots_dynamic_start_rule_host; then

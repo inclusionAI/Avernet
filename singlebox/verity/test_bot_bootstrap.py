@@ -1,7 +1,11 @@
 """Retry a partial first start in fresh shells, with no real rule host or CLI."""
 
 import json
+import os
+import signal
+import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 if __package__:
@@ -134,6 +138,122 @@ openclaw_attempt() {
 '''.replace('DUMMY', lifecycle.SESSION_MARKER)
 
 
+FAKE_GATEWAY = r'''import json
+import os
+import signal
+import sys
+import time
+
+args = sys.argv[1:]
+profile = args[args.index('--profile') + 1]
+port = args[args.index('--port') + 1]
+root = os.environ['FAKE_ROOT']
+with open(os.path.join(root, 'pids', profile), 'w') as stream:
+    stream.write(str(os.getpid()))
+with open(os.path.join(root, 'scenario-' + profile)) as stream:
+    scenario = stream.read().strip()
+if scenario == 'stop_failure':
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+running = os.path.join(root, 'running', port)
+release = os.path.join(root, 'release')
+
+
+def listen():
+    with open(running, 'w') as stream:
+        stream.write(str(os.getpid()))
+
+
+def register():
+    session = os.path.join(os.environ['BOT_DATA_DIR'], '.bcs', 'session.json')
+    if os.path.exists(session):
+        return
+    os.makedirs(os.path.dirname(session), exist_ok=True)
+    with open(os.path.join(root, 'uuids', profile)) as stream:
+        uuid = stream.read().strip()
+    data = dict(bot_uuid=uuid, token=os.environ['FAKE_TOKEN'] + '-' + profile,
+                api_base_url=os.environ['BCS_API_BASE_URL'])
+    with open(session, 'w') as stream:
+        json.dump(data, stream)
+    with open(os.path.join(root, 'registrations-' + profile), 'a') as stream:
+        stream.write(profile + '\n')
+
+
+if scenario in ('ok', 'stop_failure'):
+    listen()
+if scenario in ('delayed', 'stop_failure'):
+    while not os.path.exists(release):
+        time.sleep(0.02)
+if scenario == 'delayed':
+    listen()
+if scenario in ('ok', 'delayed', 'stop_failure'):
+    register()
+while True:
+    time.sleep(0.05)
+'''
+
+GATEWAY_STUBS = r'''
+gateway_attempt() {
+    local attempt="$1"
+    local root="$(dirname "$BOTS_PROFILE_DIR")"
+    local running="$root/running"
+    : > "$root/events"
+    : > "$root/errors"
+    mkdir -p "$running" "$root/pids" "$root/uuids"
+    export FAKE_ROOT="$root"
+    export FAKE_GATEWAY="$root/fake_gateway.py"
+    log_error() { echo "$*" >> "$root/errors"; }
+    log_info() { :; }
+    log_warn() { :; }
+    BCS_LOCAL_BOTS_READY_TIMEOUT=1
+    sleep() { command sleep 0.05; }
+    resolve_bcs_server_env() { :; }
+    bcs_health_ready() { :; }
+    ensure_local_no_proxy() { :; }
+    setup_bcn_plugin() { :; }
+    bots_dynamic_setup_profile() {
+        local name="$1" profile="$2" port="$3" source="$4"
+        mkdir -p "$(bcs_bot_profile_dir "$profile")"
+        jq -n --arg id "$name" --arg url "ws://127.0.0.1:${BCS_PORT}/ws/bot" \
+            --arg ws "$(bots_dynamic_workspace_dir "$name" "$profile" "$source")" --argjson port "$port" '
+            {channels:{bcs:{enabled:true,bcsUrl:$url,botId:$id}},
+             agents:{defaults:{workspace:$ws}},
+             gateway:{port:$port,mode:"local"}}' > "$(bcs_bot_profile_dir "$profile")/openclaw.json"
+    }
+    bots_dynamic_onboard() {
+        echo "onboard ${1:-all}${2:+ $2}" >> "$root/events"
+        return 0
+    }
+    port_is_listening() {
+        local port="$1" pid
+        [ -f "$running/$port" ] || return 1
+        pid="$(cat "$running/$port" 2>/dev/null)" || return 1
+        [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+    }
+    bots_dynamic_runtime_matches() { port_is_listening "$3"; }
+    stop_port_processes_if_owned() {
+        echo "stop $1" >> "$root/events"
+        return 0
+    }
+    start_in_detached_session() { exec python3 "$FAKE_GATEWAY" "$@"; }
+    if [ "$attempt" = retry ]; then
+        echo ok > "$root/scenario-second"
+    fi
+    bots_start
+}
+'''
+
+
+def process_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().split()[2] != 'Z'
+    except OSError:
+        return True
+
+
 class BotBootstrapTests(unittest.TestCase):
     def setUp(self):
         self.fixture = lifecycle.BotLifecycleTests()
@@ -145,6 +265,27 @@ class BotBootstrapTests(unittest.TestCase):
         self.first.unlink()
         self.second.unlink()
         self.profiles = self.fixture.runtime / 'profiles'
+        self.addCleanup(self.kill_gateways)
+
+    def kill_gateways(self):
+        for path in (self.fixture.root / 'pids').glob('*'):
+            try:
+                os.kill(int(path.read_text()), signal.SIGKILL)
+            except (ValueError, OSError):
+                pass
+
+    def gateway_attempt(self, scenario, *, attempt='first', ok=False, removed=('second',)):
+        root = self.fixture.root
+        (root / 'uuids').mkdir(exist_ok=True)
+        (root / 'uuids/first').write_text(lifecycle.RESIDENT + '\n')
+        (root / 'uuids/second').write_text(lifecycle.TEMP + '\n')
+        (root / 'scenario-first').write_text('ok\n')
+        (root / 'scenario-second').write_text(scenario + '\n')
+        (root / 'fake_gateway.py').write_text(FAKE_GATEWAY)
+        with patch.object(lifecycle, 'SHELL', GATEWAY_STUBS + lifecycle.SHELL):
+            self.fixture.invoke('gateway_attempt', attempt, ok=ok, removed=removed,
+                                env={'FAKE_TOKEN': lifecycle.SESSION_MARKER})
+        return root
 
     def attempt(self, scenario, events, *, ok=False, missing=('second',), error=''):
         with patch.object(lifecycle, 'SHELL', STUBS + lifecycle.SHELL):
@@ -244,6 +385,42 @@ class BotBootstrapTests(unittest.TestCase):
     def test_checkpoint_write_failure_is_visible_and_not_permission_to_retry(self):
         self.attempt('write_error', ['start', 'register first', 'stop'], error='Failed to save first-start progress')
         self.attempt('recover', [], error='Invalid first-start progress')
+
+    def test_rollback_kills_delayed_gateway_before_saving_progress(self):
+        root = self.gateway_attempt('delayed')
+        record, = self.profiles.glob('.singlebox-bootstrap-*.json')
+        state = json.loads(record.read_text())
+        self.assertEqual(state['bots']['first']['uuid'], lifecycle.RESIDENT)
+        self.assertIsNone(state['bots']['second']['uuid'])
+        self.assertFalse(self.second.exists())
+        self.assertFalse(process_alive(int((root / 'pids/second').read_text())))
+        (root / 'release').write_text('go')
+        time.sleep(0.2)
+        self.assertFalse(self.second.exists())
+        self.gateway_attempt('ok', attempt='retry', ok=True, removed=())
+        self.assertFalse(record.exists())
+        self.assertEqual(json.loads(self.first.read_text())['bot_uuid'], lifecycle.RESIDENT)
+        self.assertEqual(json.loads(self.second.read_text())['bot_uuid'], lifecycle.TEMP)
+        self.assertEqual((root / 'registrations-first').read_text().splitlines(), ['first'])
+        self.assertEqual((root / 'registrations-second').read_text().splitlines(), ['second'])
+
+    def test_rollback_kills_gateway_that_ignores_stop_before_saving_progress(self):
+        root = self.gateway_attempt('stop_failure')
+        record, = self.profiles.glob('.singlebox-bootstrap-*.json')
+        state = json.loads(record.read_text())
+        self.assertEqual(state['bots']['first']['uuid'], lifecycle.RESIDENT)
+        self.assertIsNone(state['bots']['second']['uuid'])
+        self.assertFalse(self.second.exists())
+        self.assertFalse(process_alive(int((root / 'pids/second').read_text())))
+        (root / 'release').write_text('go')
+        time.sleep(0.2)
+        self.assertFalse(self.second.exists())
+        self.gateway_attempt('ok', attempt='retry', ok=True, removed=())
+        self.assertFalse(record.exists())
+        self.assertEqual(json.loads(self.first.read_text())['bot_uuid'], lifecycle.RESIDENT)
+        self.assertEqual(json.loads(self.second.read_text())['bot_uuid'], lifecycle.TEMP)
+        self.assertEqual((root / 'registrations-first').read_text().splitlines(), ['first'])
+        self.assertEqual((root / 'registrations-second').read_text().splitlines(), ['second'])
 
 
 if __name__ == '__main__':

@@ -64,7 +64,11 @@ def baas_sessions(directory):
     if not present(directory, directory=True):
         return []
     found = []
-    for current, dirs, files in os.walk(directory, followlinks=False):
+
+    def fail(error):
+        raise Refused(f'unsafe or unreadable BaaS session directory: {error.filename or directory}')
+
+    for current, dirs, files in os.walk(directory, followlinks=False, onerror=fail):
         current_path = Path(current)
         for name in dirs:
             if name == '.bcs' and (current_path / name).is_symlink():
@@ -77,7 +81,7 @@ def baas_sessions(directory):
     return found
 
 
-def main(action, runtime, openclaw, port, checkpoint, baas_root):
+def main(action, runtime, openclaw, port, checkpoint, baas_root, baas_backup_root=''):
     runtime = root(runtime)
     profiles = root(openclaw) / 'profiles'
     selected = {}
@@ -86,6 +90,8 @@ def main(action, runtime, openclaw, port, checkpoint, baas_root):
         selected[profile] = name if kind == 'openclaw' else None
     local = sessions(profiles, port, selected, checkpoint)
     baas = baas_sessions(Path(baas_root)) if baas_root else []
+    if baas_backup_root:
+        baas += baas_sessions(Path(baas_backup_root))
     if baas:
         raise Refused(f'BaaS-managed Bot session found: {baas[0]}; resetting BCS would strand it')
     data, config = runtime / 'bcs_data', runtime / 'bcs-config'

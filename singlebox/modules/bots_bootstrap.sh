@@ -3,6 +3,7 @@
 # Bind a one-use retry to this group and its observed identities, not its logs.
 [[ -n "${_BOTS_BOOTSTRAP_SH_LOADED:-}" ]] && return 0
 _BOTS_BOOTSTRAP_SH_LOADED=1
+BOTS_DYNAMIC_STARTED_PIDS=()
 
 bots_bootstrap_file() {
     local group
@@ -107,13 +108,61 @@ bots_bootstrap_save() {
     log_info "Saved partial first-start progress; retry start with the same bot profile directory."
 }
 
+bots_process_running() {
+    local pid="$1" state
+    kill -0 "$pid" 2>/dev/null || return 1
+    state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d '[:space:]')"
+    case "$state" in
+        ""|Z*) return 1 ;;
+    esac
+    return 0
+}
+
+bots_stop_tracked_process() {
+    local pid="$1" label="${2:-process}" waited=0
+    if ! bots_process_running "$pid"; then
+        wait "$pid" 2>/dev/null || true
+        return 0
+    fi
+    kill "$pid" 2>/dev/null || true
+    while [ "$waited" -lt 5 ]; do
+        if ! bots_process_running "$pid"; then
+            wait "$pid" 2>/dev/null || true
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    log_warn "${label} did not exit after SIGTERM; force killing PID ${pid}"
+    kill -9 "$pid" 2>/dev/null || true
+    waited=0
+    while [ "$waited" -lt 5 ]; do
+        if ! bots_process_running "$pid"; then
+            wait "$pid" 2>/dev/null || true
+            return 0
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    log_error "${label} is still running (PID: ${pid})"
+    return 1
+}
+
 bots_dynamic_stop_started_openclaw() {
-    local name profile port source summary domains skills scopes runtime lifecycle failed=false
+    local name profile port source summary domains skills scopes runtime lifecycle failed=false pid
+    if [ "${#BOTS_DYNAMIC_STARTED_PIDS[@]}" -gt 0 ]; then
+        for pid in "${BOTS_DYNAMIC_STARTED_PIDS[@]}"; do
+            if ! bots_stop_tracked_process "$pid" "OpenClaw gateway"; then
+                failed=true
+            fi
+        done
+    fi
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         [ "$runtime" = openclaw ] || continue
         if bots_dynamic_runtime_matches "$name" "$profile" "$port" "$source"; then
             stop_port_processes_if_owned "$port" "${PROJECT_ROOT}" "${name} OpenClaw bot" || failed=true
-        elif port_is_listening "$port"; then
+        fi
+        if port_is_listening "$port"; then
             log_error "Cannot confirm ${name} OpenClaw bot stopped on port ${port}"
             failed=true
         fi
@@ -125,6 +174,7 @@ bots_dynamic_rollback_start() {
     local snapshot="$1" rule_host_started="$2" before="$3"
     if [ "$rule_host_started" = true ] && ! bots_dynamic_stop_rule_host; then
         log_error "Failed to stop the rule host during startup rollback"
+        return 1
     fi
     if ! bots_dynamic_stop_started_openclaw; then
         log_error "Failed to stop OpenClaw gateways during startup rollback"

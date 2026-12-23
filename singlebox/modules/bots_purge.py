@@ -1,10 +1,12 @@
 """Singlebox-only purge: local identity is the last thing to remove."""
 
+import fcntl
 import http.client
 import json
 import os
 from pathlib import Path
 import re
+import stat
 import sys
 import time
 from urllib.parse import quote
@@ -57,7 +59,7 @@ def status(method, path, port, headers):
         connection.close()
 
 
-def remove(session, uuid, owner, lifecycle, port, headers, explicit_id):
+def remove(session, uuid, owner, lifecycle, port, headers, explicit_id, after_delete=None):
     path = '/bots/' + quote(uuid, safe='')
     if identity(session, port, explicit_id) != uuid:
         raise Refused('session changed before DELETE')
@@ -86,9 +88,18 @@ def remove(session, uuid, owner, lifecycle, port, headers, explicit_id):
         raise Refused(f'DELETE {deleted}, GET {verified}')
     if identity(session, port, explicit_id) != uuid:
         raise Refused('session changed during purge')
+    if after_delete is not None:
+        after_delete()
     session.unlink()
     marker.unlink()
     print(f'Purged {lifecycle} {owner} {uuid}: DELETE {deleted}, GET 404')
+
+
+def validate_progress_state(state, manifest_dir, port, prefix):
+    if (not isinstance(state, dict) or state.get('dir') != manifest_dir
+            or str(state.get('port')) != str(port) or state.get('prefix') != prefix
+            or not isinstance(state.get('bots'), dict)):
+        raise Refused('first-start progress does not match this group')
 
 
 def load_progress(checkpoint, root, manifest_dir, port, prefix):
@@ -105,10 +116,7 @@ def load_progress(checkpoint, root, manifest_dir, port, prefix):
         state = json.loads(path.read_text())
     except (OSError, ValueError):
         raise Refused('invalid first-start progress')
-    if (not isinstance(state, dict) or state.get('dir') != manifest_dir
-            or str(state.get('port')) != str(port) or state.get('prefix') != prefix
-            or not isinstance(state.get('bots'), dict)):
-        raise Refused('first-start progress does not match this group')
+    validate_progress_state(state, manifest_dir, port, prefix)
     return path, state
 
 
@@ -122,29 +130,57 @@ def check_progress_identity(state, profile, lifecycle, runtime, name, uuid):
         raise Refused('first-start progress records another Bot UUID')
 
 
-def sync_progress(path, state, profile, uuid):
-    entry = state['bots'][profile]
-    if entry.get('uuid') is None:
-        return
-    if entry.get('uuid') != uuid:
-        raise Refused('first-start progress records another Bot UUID')
-    entry['uuid'] = None
-    if not any(isinstance(bot, dict) and bot.get('uuid') for bot in state['bots'].values()):
-        path.unlink()
-        return
-    temp = path.with_name(f'.{path.name}.tmp.{os.getpid()}')
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+def progress_lock(path):
+    lock = path.with_name(path.name + '.lock')
+    if lock.is_symlink():
+        raise Refused('unsafe first-start progress lock')
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0)
+    fd = os.open(lock, flags, 0o600)
     try:
-        with os.fdopen(fd, 'w') as stream:
-            json.dump(state, stream)
-            stream.write('\n')
-        os.replace(temp, path)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise Refused('unsafe first-start progress lock')
+        fcntl.flock(fd, fcntl.LOCK_EX)
     except BaseException:
-        try:
-            temp.unlink()
-        except OSError:
-            pass
+        os.close(fd)
         raise
+    return fd
+
+
+def sync_progress(path, manifest_dir, port, prefix, profile, lifecycle, runtime, name, uuid):
+    lock_fd = progress_lock(path)
+    try:
+        if not path.exists() and not path.is_symlink():
+            return
+        if path.is_symlink() or not path.is_file():
+            raise Refused('unsafe first-start progress')
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            raise Refused('invalid first-start progress')
+        validate_progress_state(state, manifest_dir, port, prefix)
+        check_progress_identity(state, profile, lifecycle, runtime, name, uuid)
+        entry = state['bots'][profile]
+        if entry.get('uuid') is None:
+            return
+        entry['uuid'] = None
+        if not any(isinstance(bot, dict) and bot.get('uuid') for bot in state['bots'].values()):
+            path.unlink()
+            return
+        temp = path.with_name(f'.{path.name}.tmp.{os.getpid()}')
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, 'w') as stream:
+                json.dump(state, stream)
+                stream.write('\n')
+            os.replace(temp, path)
+        except BaseException:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(lock_fd)
 
 
 def main(root, prefix, port, target, allow, user, manifest_dir='', checkpoint=''):
@@ -191,9 +227,11 @@ def main(root, prefix, port, target, allow, user, manifest_dir='', checkpoint=''
     failed = False
     for session, uuid, profile, lifecycle, explicit_id, runtime, name in pending:
         try:
-            remove(session, uuid, profile, lifecycle, port, headers, explicit_id)
+            after_delete = None
             if progress:
-                sync_progress(progress[0], progress[1], profile, uuid)
+                def after_delete(profile=profile, lifecycle=lifecycle, runtime=runtime, name=name, uuid=uuid):
+                    sync_progress(progress[0], manifest_dir, port, prefix, profile, lifecycle, runtime, name, uuid)
+            remove(session, uuid, profile, lifecycle, port, headers, explicit_id, after_delete)
         except (Refused, OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as exc:
             reason = str(exc) if isinstance(exc, Refused) else type(exc).__name__
             print(f'Purge failed: {lifecycle} {profile} {uuid}: {reason}', file=sys.stderr)
