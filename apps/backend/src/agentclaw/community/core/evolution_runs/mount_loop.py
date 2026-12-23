@@ -509,13 +509,16 @@ class MountRunLoopService:
                     )
                 if settlement is None:
                     return row
-                report_md = _read_optional_report_md(store, spec)
                 updated = payload | {
                     "tasks_merged": settlement.tasks_merged,
                     "summary": settlement.summary,
                     "candidate": settlement.candidate,
                     "repo_patches": [rp.to_json() for rp in settlement.repo_patches],
-                    "report_md": report_md,
+                    **(
+                        {"report_sha256": settlement.report_sha256}
+                        if spec.bot_experience
+                        else {"report_md": _read_optional_report_md(store, spec)}
+                    ),
                     "phase": next_state.phase,
                     "mount_state": next_state.to_dict(),
                 }

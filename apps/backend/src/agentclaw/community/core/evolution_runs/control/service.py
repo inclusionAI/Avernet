@@ -106,6 +106,10 @@ class Context:
         exp = row["payload"]["spec"].get("bot_experience")
         if exp:
             self.resolve_bot(BotExperienceSnapshotSpec(**exp))
+            if exp.get("draft_only"):
+                from .draft_jobs import import_legacy
+
+                row = import_legacy(self, row)
         return row
 
     def row(self, rid):
@@ -232,6 +236,18 @@ class Service:
                         "idempotency_conflict",
                         Failure.CONFLICT,
                     )
+                    if operation == "apply":
+                        run = ctx.row(ids["rid"])["payload"]
+                        if (run["spec"].get("bot_experience") or {}).get("draft_only"):
+                            latest = run.get("delivery")
+                            require(
+                                latest
+                                and latest.get("attempt")
+                                == saved["response"].get("attempt"),
+                                "delivery_attempt_changed",
+                                Failure.CONFLICT,
+                            )
+                            return views.public(latest)
                     return saved["response"]
                 response = None
                 if operation in {
@@ -268,7 +284,10 @@ class Service:
                     "requests/" + seed,
                     {
                         "fingerprint": fingerprint,
-                        "response": response,
+                        # Cache only the attempt identity. Delivery status lives in SQL.
+                        "response": {"attempt": response["attempt"]}
+                        if operation == "apply" and "attempt" in response
+                        else response,
                         "operation": operation,
                         "at": now(),
                     },

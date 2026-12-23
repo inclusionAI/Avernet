@@ -85,13 +85,15 @@ def deliver(ctx, row, op, seed=""):
     is_bot = bool(spec.get("bot_experience"))
     require((op == "apply") == is_bot, "target_mismatch")
     record = "deliveries/" + row["id"]
-    prior = ctx.objects.read(record, True)
-    if prior:
-        if (spec.get("bot_experience") or {}).get("draft_only"):
-            from .draft_jobs import current_receipt
-
-            return current_receipt(ctx, row["id"])
-        return prior
+    draft_only = (spec.get("bot_experience") or {}).get("draft_only")
+    if draft_only:
+        prior = p.get("delivery")
+        if prior and prior["status"] not in ("queued", "failed", "rolled_back"):
+            return prior
+    else:
+        prior = ctx.objects.read(record, True)
+        if prior:
+            return prior
     auth_id = digest(encode([row["id"], review]))[:32]
     if is_bot:
         bot = ctx.resolve_bot(BotExperienceSnapshotSpec(**spec["bot_experience"]))

@@ -357,6 +357,14 @@ async def test_public_runner_records_pair_only_after_both_bindings_retire(regist
     assert pair["candidate"]["cases"][0]["passed"] is True
     assert pair["candidate"]["cases"][0]["turn_count"] == 2
     assert list(objects)[-1] == prefix + "eval/output/result.json"
+    first = pair["parent"]["cases"][0]["case_id"]
+    sha = pair["conversation_sha256"][first]
+    evidence = objects[prefix + "eval/conversations/" + sha + ".json"]
+    assert hashlib.sha256(evidence).hexdigest() == sha
+    dialogue = json.loads(evidence)
+    assert dialogue["baseline"] == [old.decode()] * 2
+    assert dialogue["candidate"] == [new.decode()] * 2
+    assert len(dialogue["prompts"]) == 2
 
     if registered:
         assert len(calls) == 160
