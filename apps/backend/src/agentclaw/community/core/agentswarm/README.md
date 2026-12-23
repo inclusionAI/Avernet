@@ -129,14 +129,17 @@ engine leg with the pre-seam behavior.
    same run. Tenant admission is capped by
    `tenant_limits.max_concurrent_runs` (429); a missing LLM config fails
    clear (400).
-2. **Claim** — a worker claims the job (`claim_epoch` +1 on every
-   claim/reclaim — D28 fencing).
+2. **Claim** — a worker claims jobs (`claim_epoch` +1 on every
+   claim/reclaim — D28 fencing). Each poll claims up to
+   `min(batch_size, worker_concurrency - live)` dispatches and runs them as
+   background tasks, so up to `worker_concurrency` slices overlap per pod.
 3. **Slice** — `SwarmRunHandler.handle_slice` rehydrates `RunState` from
    durable rows, then loops: orchestrator decision
    (spawn/wait/handoff/finish, repair-bounded D20) → `_dispatch_spawn`
    creates `agent` rows + one `round` row per cohort → completions persist
    agent status + `result_shard` (payload XOR artifact_key, D31) + messages
-   (exactly-once D24).
+   (exactly-once D24). Each run gets its own handler/runtime and per-run
+   chat/platform pools for the slice.
 4. **Converge** — waiting blocks on shard visibility (`all`/`any` refs;
    an empty ref list means every agent still in flight, which is what a
    wave-based body answers once its cohort has returned);
@@ -183,6 +186,40 @@ had been answered.
 | D13 retention | terminal applies `message_retention_tail` per agent, keeping shard references readable |
 | D16 identity retry | interrupted agents respawn under their original `agent_id` + idempotency key |
 | D31 shard XOR | exactly one of payload / artifact_key carries a result |
+
+### Concurrency, cleanup and retries
+
+- **Concurrent runs** — one worker runs up to
+  `orchestration.worker_concurrency` (default 8) slices concurrently as
+  background tasks, each with its own handler and runtime (own work queue,
+  upstream breaker and claim epoch). For each slice the worker opens the run's
+  `RunBridgeProtocol` chat/platform pools sized from the run's `max_width`
+  (default 8) and closes them in `finally`; the pod-wide pools remain the
+  fallback for callers without a run context. See
+  [plugin_api/agentswarm/bridges.py](../../plugin_api/agentswarm/bridges.py) and
+  `tests/community/core/agentswarm/runtime/worker/test_run_isolation.py`.
+- **Terminal cleanup** — every terminal path (finish, failure, cancel, stuck,
+  `force_fail`) marks the slice lost before finalizing and calls
+  `kill_unfinished` so QUEUED/RUNNING agents become `KILLED`; sweep errors are
+  logged and swallowed while the reaper's terminal pass reconciles missed
+  teardown.
+- **NO_DECISION retries** — a turn whose repair budget is spent is retried up to
+  `orchestration.no_decision_retry_max` (default 2) times with exponential
+  backoff starting at `no_decision_retry_backoff` (default 5s, capped at 30s and
+  the slice deadline); a decodable later turn resets the counter and continues
+  the run. Invalid-decision replies persist as `kind: invalid_decision` with
+  the error and clipped raw reply text. See
+  `tests/community/core/agentswarm/runtime/handler/test_no_decision_retry.py`.
+- **Upstream breaker** — an OPEN breaker no longer sheds attempts: the execution
+  pool waits in 5s steps (stopping on slice loss) up to 900s, after which the
+  attempt fails with `upstream_breaker_open`; failures are recorded on the
+  run's own runtime breaker (default threshold 20, open window 60s). See
+  `tests/community/core/agentswarm/runtime/pool/test_breaker_waits.py`.
+- **Transaction conflict retry** — MySQL/MariaDB REPEATABLE READ conflicts
+  (errno 1020, 1205, 1213) now surface when runs execute concurrently.
+  `utils/tx_retry.py` wraps every public method of the swarm repositories
+  (`@retry_repository`) in up to 5 attempts (linear jittered delay, base 20ms,
+  cap 250ms), rerunning the whole method under a fresh snapshot.
 
 ## Tables (`ac_agent_swarm_*`, schema in `repository/<table>/model.py`)
 
@@ -243,7 +280,7 @@ All tables carry `id`, `env`, `tenant`, `is_deleted`, `gmt_create`,
 | `NodeStatus` enum | Replaced by swarm `AgentStatus` |
 | `HaltReason` (`done`/`abort`/`drift`) | Replaced by `TerminationReason` |
 | Constructor-only thresholds (`max_extensions`, `replan_max_calls`, ...) | Became swarm config (guards, D20/D21) + persisted guard events |
-| `driver.max_retries`/`max_workers`/replanner retries | Map to `subagent_max_attempts`, `max_width`, `llm_max_retries` (D23) |
+| `driver.max_retries`/`max_workers`/replanner retries | Map to `agent_max_attempts`, `max_width`, `llm_max_retries` (D23) |
 
 ## Configuration
 
@@ -258,21 +295,27 @@ multi-pod deployments).
 
 | Knob | Default | Meaning |
 | --- | --- | --- |
-| `orchestration.max_turns` | 50 | termination budget |
-| `orchestration.max_total_agents` / `max_width` / `max_depth` | 100/8/5 | guards |
-| `orchestration.subagent_max_attempts` | 3 | fresh-context retries, per agent per run (a parked wait spends none) |
-| `orchestration.slice_max_seconds` / `slice_interval` | 300/1 | slice budget/pause |
+| `orchestration.max_turns` | 999 | termination budget |
+| `orchestration.max_total_agents` / `max_width` / `max_depth` | 256/8/5 | guards |
+| `orchestration.agent_max_attempts` | 3 | fresh-context retries, per agent per run (a parked wait spends none; `subagent_max_attempts` is the old name) |
+| `orchestration.slice_max_seconds` / `slice_interval` | 3600/1 | slice budget/pause; must cover `setup_timeout` + `per_attempt_timeout` |
 | `orchestration.reclaim_max` | 5 | D40 circuit breaker |
 | `orchestration.lease_seconds` / `poll_interval` / `batch_size` | 60/2/10 | worker |
-| `tenant_limits.max_concurrent_runs` | 8 | 429 admission cap |
+| `orchestration.worker_concurrency` | 8 | concurrent slices per pod |
+| `orchestration.no_decision_retry_max` / `no_decision_retry_backoff` | 2/5s | NO_DECISION turn retries and backoff |
+| `tenant_limits.max_concurrent_runs` / `max_concurrent_runs_per_user` | 256/16 | tenant/per-caller 429 admission caps |
+| `admission.max_global_concurrent_runs` / `max_pending_dispatches` | 64/500 | global admission ceilings |
+| `drain.grace_seconds` | 30 | shutdown wait before slice-lost cancellation |
+| `upstream_breaker.failure_threshold` / `open_seconds` | 20/60 | breaker trip threshold and open window |
 | `message_retention_tail` | 50 | rows kept per agent at terminal |
 | `artifact_inline_threshold` | 16384 | spill blobs to artifacts above |
 | `retention.artifact_ttl_days` / `sweep_interval_seconds` | 7/3600 | artifact sweeper |
 | `maintenance.enabled` | true | reaper loop switch (single-knob disable) |
 | `maintenance.reaper_interval_seconds` | 300 | reaper sweep cadence, jittered |
-| `executor.max_platform_workers` | 4 | platform-bridge thread pool size per pod |
+| `executor.max_platform_workers` | 128 | pod-wide fallback chat/platform bridge ceiling |
+| `executor.max_platform_leg_workers` | 64 | configured short-leg pool ceiling (see connection-pool sizing) |
 | `executor.agent_failure_policy` | `continue` | a failed agent is reported and the run keeps the results it has, or `fail_run` fails the run; an unrecognised value resolves to `fail_run` |
-| `enabled` | true | worker startup switch |
+| `agentswarm_enabled` | true | worker startup switch |
 
 ## Operations runbook
 
@@ -282,12 +325,21 @@ multi-pod deployments).
   adds a dated sql file, mirrors the columns in the owning
   `repository/<table>/model.py` in the same change, keeps new columns
   nullable/defaulted, never repurposes an old one.
-- **Connection-pool sizing** — the worker is one loop: at most one slice in
-  flight per pod; the D23 queue (`maxsize = max_width`) bounds subagent
-  writes. Steady need ≈ `2 + workers`, overflow 10 fits `max_width=8` and
-  ~50 SSE subscribers/pod; hard ceiling/pod ≈ `2 + workers·max_width + subscribers`.
-  Beyond that, add engine kwargs in `plugins/community/database.py` (there
-  is no yaml pool knob — it is not a config value by design).
+- **Connection-pool sizing** — a pod runs up to
+  `orchestration.worker_concurrency` (8) slices concurrently in background
+  tasks, each with its own per-run chat and platform pools (`max_width` threads
+  each, default 8), so the ceiling for per-run pool threads is
+  `worker_concurrency · max_width · 2` (128 at defaults). The D23 queue
+  (`maxsize = max_width`) bounds each run's subagent writes. Pod-wide fallback
+  pools remain for calls without a run context: chat sized by
+  `executor.max_platform_workers` (128) and short platform legs by
+  `_DEFAULT_PLATFORM_LEG_WORKERS` (32). `executor.max_platform_leg_workers`
+  (default 64) is parsed and tested, but `di/modules/agentswarm` currently
+  passes only `max_platform_workers` to `AvernetBotPlatform`, so the fallback
+  short-leg pool stays at 32 and per-run pools use `max_width`. Size the DB
+  pool and SSE capacity for concurrent slices and subscribers rather than one
+  slice; beyond that add engine kwargs in `plugins/community/database.py`
+  (there is no yaml pool knob — it is not a config value by design).
 - **Artifact TTL sweeper** — `runtime/retention/` over the `RetentionScanner`
   SPI: dry-run listing, `max_batch` bound, per-key log-and-continue, strict
   `{run_id}/{agent_id}/{result}` conformance, path-escape guard; nothing
@@ -339,9 +391,10 @@ multi-pod deployments).
   admission counters. SSE cost/pod = subscribers × 4 indexed queries/s —
   switch to one-poller + broadcast when per-run subscribers routinely
   exceed `page_size` (20).
-- **Drain** — slice-bound writes are short; verify
-  `drain.grace_seconds` (30) ≥ a slice's final write batch before shrinking
-    pool/recycle values.
+- **Drain** — shutdown stops claiming, waits `drain.grace_seconds` (30) for
+  live dispatch tasks, then marks survivors slice-lost and aborts after another
+  bounded join, releasing handlers and closing run pools. Verify the grace
+  covers a slice's final write batch before shrinking pool/recycle values.
 
 ## Rollout
 

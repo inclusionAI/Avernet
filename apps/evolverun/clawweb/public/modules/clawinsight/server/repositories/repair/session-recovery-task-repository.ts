@@ -1,3 +1,4 @@
+import { SessionRecoveryPlanObservations } from "./session-recovery-plan-observation.js";
 import { TaskArtifactStore, type ArtifactRef, type RecoveryArtifactStore } from "./task-artifact-store.js";
 export type {RecoveryArtifactStore} from "./task-artifact-store.js";
 import { openRecoveryMaintenance } from './session-recovery-maintenance-repository.js';
@@ -28,10 +29,12 @@ const businessEvent = (event: RecoveryTimelineEvent) => !event.payload.raw_tool_
 
 /** Same ownership as Repair: Task state, Step reports, object artifacts and tool audit. */
 export class SessionRecoveryTaskRepository extends TaskArtifactStore<RecoveryStoredTask> implements RecoveryTaskStore {
+  readonly planObservations: SessionRecoveryPlanObservations;
   readonly schedule: SessionRecoveryScheduleRepository;
   private readonly admission: SessionRecoveryAdmissionRepository;
   constructor(db: IDatabase, tasks: EvolveRepository, artifacts: RecoveryArtifactStore) {
     super(db, tasks, artifacts,"session_recovery");
+    this.planObservations = new SessionRecoveryPlanObservations(db, this.put.bind(this), this.get.bind(this));
     this.schedule = new SessionRecoveryScheduleRepository(db);
     this.admission = new SessionRecoveryAdmissionRepository(db);
   }

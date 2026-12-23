@@ -186,14 +186,15 @@ describe('ResizableWorkspaceSidebar', () => {
     expect(window.localStorage.getItem(WORKSPACE_SIDEBAR_STORAGE_KEY)).toBe(String(WORKSPACE_SIDEBAR_DEFAULT_WIDTH));
   });
 
-  it('读取浏览器偏好，并按工作区宽度 45% 动态钳制', () => {
+  it('读取浏览器偏好，并按工作区宽度 50% 动态钳制', () => {
     window.localStorage.setItem(WORKSPACE_SIDEBAR_STORAGE_KEY, '460');
     containerWidth = 800;
 
     renderSidebar();
 
-    expect(screen.getByLabelText('测试会话侧栏')).toHaveStyle({ width: '360px' });
-    expect(screen.getByRole('separator', { name: '调整对话协作左栏宽度' })).toHaveAttribute('aria-valuemax', '360');
+    // 800×50% = 400(0.45→0.5:右栏上限提至 800 后需放比例才可及,小屏仍半幅约束)。
+    expect(screen.getByLabelText('测试会话侧栏')).toHaveStyle({ width: '400px' });
+    expect(screen.getByRole('separator', { name: '调整对话协作左栏宽度' })).toHaveAttribute('aria-valuemax', '400');
     expect(window.localStorage.getItem(WORKSPACE_SIDEBAR_STORAGE_KEY)).toBe('460');
   });
 
@@ -218,7 +219,7 @@ describe('ResizableWorkspaceSidebar', () => {
   }
 
   it('side=right：手柄在左缘、宽度阈值可访问、不渲染折叠按钮', () => {
-    // 容器 1400px 时 45% 比例钳制不触及 600 上限，验证独立宽度组生效
+    // 容器 1400px 时 50% 比例钳制不触及 600 上限，验证独立宽度组生效
     containerWidth = 1400;
     renderManagePanelSidebar();
 

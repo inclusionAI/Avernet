@@ -24,6 +24,7 @@ import {
   loadGroupSessionsOrBcs as execLoadGroupSessionsOrBcs,
 } from './groupExecuteService';
 import type { DomainError, DomainResult } from './identityService';
+import { publicGroupError } from './publicGroupError';
 import {
   isHumanMentionNotifyMode,
   mapGroupListItem,
@@ -289,6 +290,8 @@ export const groupService = {
       if (status === 403) {
         return { ok: false, error: toDomainError('GROUP_FORBIDDEN', '无权创建') };
       }
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
         return {
           ok: false,
@@ -323,22 +326,9 @@ export const groupService = {
       return this.loadGroupDetail(groupId);
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
-        // 409 先甄别后端细分 error_code 再落通用冲突:公开群开关被拒(non_public_participant,
-        // 群内 Bot 成员未公开)是业务约束违反而非并发冲突——必须给可操作提示,
-        // 不能吞成「状态已变更,请刷新」误导用户去刷新(刷新解决不了)。
-        const errorCode = (
-          err as { data?: { data?: { error_code?: string } } } | null
-        )?.data?.data?.error_code;
-        if (errorCode === 'non_public_participant') {
-          return {
-            ok: false,
-            error: toDomainError(
-              'GROUP_PARTICIPANT_NOT_PUBLIC',
-              '群内存在未公开的 Bot 成员，需先将其设为公开后才能开启公开群。',
-            ),
-          };
-        }
         return {
           ok: false,
           error: toDomainError('GROUP_CONFLICT', '协作群状态已变更，请刷新后重试。'),
@@ -357,6 +347,8 @@ export const groupService = {
       return { ok: true, data: null };
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
         return {
           ok: false,

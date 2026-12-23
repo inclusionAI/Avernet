@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { BotFriendManageDrawer } from './BotFriendManageDrawer';
 import { botFriendApprovalSection, botVisibilitySection, visibilityAudience } from './botVisibilityCopy';
 import { LabelHelpTooltip } from './HelpTooltip';
+import { PublicGroupUsageRow } from './PublicGroupUsageRow';
 import { RelationCard, type RelationCardProps } from './RelationCard';
 import { RequestList } from './RequestList';
 import { SettingRow } from './SettingRow';
@@ -34,6 +35,11 @@ interface BotVisibilitySettingsProps extends VisibilitySectionCallbacks {
   isExternalBot?: boolean;
   /** 公开风险前置检测在途态（仅影响「对用户」行，bot-public-risk-check）。 */
   userRiskStatus?: RelationCardProps['riskStatus'];
+  /**
+   * Owner 公开群授权行：仅公开设置弹窗在「已解析唯一目标 + 当前 Owner + joinedBcn」时传入。
+   * 其他复用本分区的列表不传，因而绝不会挂载该行或触发 Policy 请求。
+   */
+  publicGroupUsage?: { botId: string; disabled: boolean };
 }
 
 /** Bot 可见性分区：标题 + 双 audience 行（对用户 / 对 Bot 独立配置）。 */
@@ -42,6 +48,7 @@ export function BotVisibilitySettings({
   showUserVisibility = true,
   isExternalBot = false,
   userRiskStatus,
+  publicGroupUsage,
   onEditPublication,
   onViewScope,
 }: BotVisibilitySettingsProps) {
@@ -74,6 +81,9 @@ export function BotVisibilitySettings({
           onEdit={() => onEditPublication(bot, 'bot')}
           onViewScope={() => onViewScope(bot, 'bot')}
         />
+        {publicGroupUsage ? (
+          <PublicGroupUsageRow botId={publicGroupUsage.botId} disabled={publicGroupUsage.disabled} />
+        ) : null}
       </div>
     </>
   );

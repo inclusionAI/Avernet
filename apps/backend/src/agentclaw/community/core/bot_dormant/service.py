@@ -15,6 +15,7 @@ Single-signal design (2026-06-22, limo):
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,7 +25,11 @@ from typing import TYPE_CHECKING
 from injector import inject
 from sqlalchemy import func
 
+from agentclaw.community.core.bot_dormant.alive_probe import (
+    probe_candidates_bounded,
+)
 from agentclaw.community.core.bot_dormant.baas_client import (
+    AliveResult,
     BaasDormantClient,
 )
 from agentclaw.community.core.bot_dormant.datetime_utils import (
@@ -38,11 +43,11 @@ from agentclaw.community.core.bot_dormant.notify_log import (
 )
 from agentclaw.community.core.bot_dormant.recycle_service import RecycleBotService
 from agentclaw.community.core.bot_dormant.scan_lock import (
-    SCAN_LOCK_TTL,
     ScanLeaseLostError,
+    acquire_dormant_scan_lock,
     assert_scan_lease_held,
+    release_dormant_scan_lock,
     run_with_scan_lock_renewal,
-    scan_lock_key,
 )
 from agentclaw.community.core.bot_dormant.scan_policy import (
     DEFAULT_INACTIVE_THRESHOLD_DAYS,
@@ -56,8 +61,10 @@ from agentclaw.community.core.bot_dormant.sqlite_models import (
     DormantNotifyLog,
 )
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.log import get_logger
-from agentclaw.community.plugin_api.cache import CachePlugin
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.env_utils import get_current_env
@@ -131,11 +138,11 @@ class DormantBotService:
         recycle_service: RecycleBotService,
         scan_policy: DormantScanPolicyService,
         common_whitelist_service: CommonWhiteListService,
+        scan_lock_repo: BotRestartLockRepositoryProtocol,
         N: int = DEFAULT_INACTIVE_THRESHOLD_DAYS,
         M: int = DEFAULT_RECYCLE_GRACE_DAYS,
         dry_run: bool | None = None,
         action_link_pattern: str = "",
-        cache: CachePlugin | None = None,
     ) -> None:
         """Construct DormantBotService.
 
@@ -153,8 +160,8 @@ class DormantBotService:
         self._dry_run_override = dry_run
         self._scan_policy = scan_policy
         self._common_whitelist_service = common_whitelist_service
+        self._scan_lock_repo = scan_lock_repo
         self._action_link_pattern = action_link_pattern
-        self._cache = cache
 
     # ------------------------------------------------------------------
     # Environment & distributed lock helpers
@@ -166,48 +173,43 @@ class DormantBotService:
             return self._dry_run_override
         return self._scan_policy.dry_run()
 
-    def acquire_scan_lock(self) -> tuple[str, str] | None:
-        """Acquire the shared scan lock for the current environment.
+    def acquire_scan_lock(
+        self, holder: str = "dormant_scan:manual"
+    ) -> tuple[str, str] | None:
+        """Acquire the shared database-backed scan lock for the current environment.
 
-        Returns ``(lock_key, token)`` on success, or ``None`` if another scan
-        already holds the lock. When no cache is wired (isolated unit tests),
-        returns ``("", "")``.
+        Returns ``(env, lock_token)`` on success, or ``None`` if another scan
+        already holds the lock.
         """
-        if self._cache is None:
-            return ("", "")
-        lock_key = scan_lock_key(get_current_env())
-        token = self._cache.acquire_lock(lock_key, ttl=SCAN_LOCK_TTL)
-        if not token:
+        env = get_current_env()
+        token = acquire_dormant_scan_lock(self._scan_lock_repo, env, holder)
+        if token is None:
             return None
-        return (lock_key, token)
+        return (env, token)
 
-    def release_scan_lock(self, lock_key: str, lock_token: str) -> None:
+    def release_scan_lock(self, env: str, lock_token: str) -> None:
         """Release a previously acquired scan lock."""
-        if self._cache is None or not lock_token:
-            return
         try:
-            self._cache.release_lock(lock_key, lock_token)
+            release_dormant_scan_lock(self._scan_lock_repo, env, lock_token)
         except Exception as exc:
             logger.warning(
-                "[DormantBotService] release_scan_lock failed lock=%s error=%s",
-                lock_key,
+                "[DormantBotService] release_scan_lock failed env=%s error=%s",
+                env,
                 exc,
             )
 
     async def process_run_with_lock(
         self,
         *,
-        lock_key: str,
+        env: str,
         lock_token: str,
         dry_run: bool,
         run_id: str | None = None,
     ) -> RunSummary:
         """Run process_run while renewing and then releasing the scan lock."""
-        if self._cache is None or not lock_token:
-            return await self.process_run(dry_run=dry_run, run_id=run_id)
         return await run_with_scan_lock_renewal(
-            self._cache,
-            lock_key,
+            self._scan_lock_repo,
+            env,
             lock_token,
             lambda: self.process_run(dry_run=dry_run, run_id=run_id),
         )
@@ -559,11 +561,13 @@ class DormantBotService:
         )
 
         logger.info(
-            "[dormant.run=%s] event=run_start dry_run=%s N=%d M=%d gate_effective_from=%s",
+            "[dormant.run=%s] event=run_start dry_run=%s N=%d M=%d "
+            "alive_check_concurrency=%d gate_effective_from=%s",
             run_id,
             dry_run,
             policy.inactive_threshold_days,
             policy.recycle_grace_days,
+            policy.alive_check_concurrency,
             policy.gate_effective_from.isoformat()
             if policy.gate_effective_from is not None
             else None,
@@ -615,58 +619,73 @@ class DormantBotService:
         now = utc_now_naive()
         window_minutes = policy.inactive_threshold_days * 1440
 
-        # Step 2: per-candidate decision via /alive (single signal).
-        for c in candidates:
-            assert_scan_lease_held()
+        # Step 2: per-candidate decision via bounded concurrent /alive probes.
+        # Only check_alive network I/O is concurrent; all session reads/writes
+        # run serially on the event-loop thread via _on_probe_result/_on_probe_error.
+        def _on_probe_result(candidate: Candidate, alive: AliveResult) -> None:
             try:
-                await self._process_one_candidate(
+                self._apply_candidate_decision(
                     session,
-                    c,
+                    candidate,
+                    alive,
                     now,
-                    window_minutes,
                     run_id,
                     dry_run,
                     summary,
                     policy=policy,
-                    env=env,
                 )
             except ScanLeaseLostError:
-                session.rollback()
-                logger.warning(
-                    "[dormant.run=%s] event=run_aborted reason=scan_lease_lost "
-                    "bot_id=%s",
-                    run_id,
-                    c.bot_id,
-                )
                 raise
             except Exception as exc:
-                session.rollback()
-                summary.errors += 1
-                logger.exception(
-                    "[DormantBotService.process_run] candidate failed "
-                    "run_id=%s bot_id=%s — continuing with next",
-                    run_id,
-                    c.bot_id,
+                self._record_candidate_error(
+                    session,
+                    candidate,
+                    exc,
+                    now=now,
+                    run_id=run_id,
+                    dry_run=dry_run,
+                    summary=summary,
                 )
-                try:
-                    self._write_audit(
-                        session,
-                        run_id=run_id,
-                        bot_id=c.bot_id,
-                        owner_id=c.owner_id,
-                        check_result="error",
-                        action_taken="skipped",
-                        dry_run=dry_run,
-                        error_msg=str(exc)[:512],
-                        now=now,
-                    )
-                except Exception:
-                    logger.exception(
-                        "[DormantBotService.process_run] audit write failed "
-                        "run_id=%s bot_id=%s",
-                        run_id,
-                        c.bot_id,
-                    )
+
+        def _on_probe_error(candidate: Candidate, exc: Exception) -> None:
+            self._record_candidate_error(
+                session,
+                candidate,
+                exc,
+                now=now,
+                run_id=run_id,
+                dry_run=dry_run,
+                summary=summary,
+            )
+
+        try:
+            await probe_candidates_bounded(
+                candidates,
+                concurrency=policy.alive_check_concurrency,
+                probe=lambda c: self._baas_client.check_alive(
+                    bot_id=c.bot_id,
+                    entity_id=c.entity_id,
+                    minutes=window_minutes,
+                    env=env,
+                ),
+                on_result=_on_probe_result,
+                on_error=_on_probe_error,
+                assert_lease=assert_scan_lease_held,
+            )
+        except ScanLeaseLostError:
+            session.rollback()
+            logger.warning(
+                "[dormant.run=%s] event=run_aborted reason=scan_lease_lost",
+                run_id,
+            )
+            raise
+        except asyncio.CancelledError:
+            session.rollback()
+            logger.warning(
+                "[dormant.run=%s] event=run_aborted reason=cancelled",
+                run_id,
+            )
+            raise
 
         logger.info(
             "[dormant.run=%s] event=run_end dry_run=%s "
@@ -681,26 +700,64 @@ class DormantBotService:
         )
         return summary
 
-    async def _process_one_candidate(
+    def _record_candidate_error(
         self,
         session,
         c: Candidate,
+        exc: Exception,
+        *,
         now: datetime,
-        window_minutes: int,
+        run_id: str,
+        dry_run: bool,
+        summary: RunSummary,
+    ) -> None:
+        """Roll back the current session, bump errors, and write an error audit row."""
+        session.rollback()
+        summary.errors += 1
+        logger.error(
+            "[DormantBotService.process_run] candidate failed "
+            "run_id=%s bot_id=%s — continuing with next",
+            run_id,
+            c.bot_id,
+            exc_info=(type(exc), exc, exc.__traceback__),
+        )
+        try:
+            self._write_audit(
+                session,
+                run_id=run_id,
+                bot_id=c.bot_id,
+                owner_id=c.owner_id,
+                check_result="error",
+                action_taken="skipped",
+                dry_run=dry_run,
+                error_msg=str(exc)[:512],
+                now=now,
+            )
+        except Exception:
+            try:
+                session.rollback()
+            except Exception:
+                pass
+            logger.exception(
+                "[DormantBotService.process_run] audit write failed "
+                "run_id=%s bot_id=%s",
+                run_id,
+                c.bot_id,
+            )
+
+    def _apply_candidate_decision(
+        self,
+        session,
+        c: Candidate,
+        alive: AliveResult,
+        now: datetime,
         run_id: str,
         dry_run: bool,
         summary: RunSummary,
         *,
         policy: DormantScanPolicy,
-        env: str,
     ) -> None:
-        """Decide and act on a single candidate."""
-        alive = await self._baas_client.check_alive(
-            bot_id=c.bot_id,
-            entity_id=c.entity_id,
-            minutes=window_minutes,
-            env=env,
-        )
+        """Decide and act on a single candidate after /alive probing."""
         logger.info(
             "[dormant.run=%s] event=alive_check bot_id=%s owner_id=%s "
             "alive_result=%s last_session_time=%s",

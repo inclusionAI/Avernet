@@ -980,3 +980,30 @@ Confirmation rechecks current draft status before trial submission or restart.
 Actual failed publications keep their existing retry, progress and reset actions;
 reset drafts remain editable even when the source runtime has failed. Published
 online and trial versions retain their independent lifecycle.
+
+## Public-group Bot usage policy
+
+The Owner-only “允许在公开群中使用” row targets the complete Bot ID and uses the
+dedicated `GET/PATCH /openapi/v1/collaboration/bots/{bot_id}/policy` resource;
+it never reads or derives the value from visibility, organization scope or
+friend approval, and ordinary Bot PATCH and `mine` stay unchanged. The switch
+renders only after the independent GET resolves; a failed read offers a GET-only
+retry instead of a fabricated `false`, and PATCH failures keep the last
+confirmed value. Group conflicts (`409 non_public_participant`) show only the
+Bot names visible in the current group. Unit coverage lives in
+[`botPolicy.test.ts`](test/services/collaborationPrivacy/botPolicy.test.ts),
+[`useBotPolicy.test.tsx`](test/hooks/useBotPolicy.test.tsx) and the workspace
+group tests. Deploy the compatible BCS and Gateway changes from
+[PR #5487](https://github.com/inclusionAI/Avernet/pull/5487) before enabling
+the frontend. See the [BCS verification record](../bcs/specs/2026-12-16-public-group-bot-usage/verification.md)
+for the storage checks and remaining cross-service validation gaps.
+
+## Conversation favorites across instances
+
+Conversation favorite and unfavorite requests use the same selected instance and
+runtime stage as the session list. A response from an earlier instance selection
+does not update the current list, including after switching away and back.
+Without an instance range, requests retain the existing default routing. Coding
+Bot favorites continue through the host action bridge. Regression coverage is in
+[the favorite hook tests](test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx)
+and [session service tests](test/services/workspace/botSessionService.test.ts).

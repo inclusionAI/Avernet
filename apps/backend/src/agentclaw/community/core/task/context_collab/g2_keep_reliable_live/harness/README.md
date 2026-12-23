@@ -112,6 +112,7 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | --- | --- | --- |
 | CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
 | RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >20 minutes since Stage dispatch, and newest history message >10 minutes old | `ProductProfileService.interactive(..., "检测发现任务执行异常，请整体重试RE_DO")` (see below) |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
 | RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
 
@@ -135,13 +136,17 @@ old. This is Stage runtime age, not time since human input: later human input
 does not restart the 10-minute grace period. No startup receipt, engine change,
 BaaS change or additional database table is required.
 
-The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1` and
-the committed dispatch route's session, actual Bot/owner and lifecycle. Any
-returned message counts; the harness does not filter by role or infer work from
-message text. Nonempty history consumes no intervention claim and remains
-eligible for inspection on later ticks. A successful empty response immediately
-qualifies for recovery. A failed query is retried at most **three times after the
-initial attempt** (four attempts total), with a one-second wait between failures.
+The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1000`
+and the committed dispatch route's session, actual Bot/owner and lifecycle.
+BaaS applies a prefix limit to the provider's returned history, so the harness
+requests the supported maximum rather than assuming the first entry is newest.
+This does not expand the provider's own history window or guarantee a full
+session history. Any returned message counts; the harness does not filter by role
+or infer work from message text. Nonempty history consumes no intervention claim
+and remains eligible for inspection on later ticks. A successful empty response
+immediately qualifies for recovery. A failed query is retried at most **three
+times after the initial attempt** (four attempts total), with a one-second wait
+between failures.
 A later successful response wins, whether empty or nonempty. If all attempts
 fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
 Missing delivery configuration or an untrustworthy persisted route fails closed
@@ -175,6 +180,42 @@ Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
 type), in addition to the existing claim/result audit and send/failure logs.
 Neither message bodies nor provider exception text are logged or persisted.
+
+## Stale nonempty-session retry
+
+A missing startup receipt is not the only silent failure. The Stage may have
+produced some work and then gone quiet. For the same latest actually RUNNING
+Stage, once the session history is nonempty the harness also parses the newest
+message timestamp by taking the maximum parsed instant across the returned
+messages, independent of their order. When the Stage has run for **strictly more
+than twenty minutes** since its committed dispatch audit and that newest message is
+**strictly more than ten minutes old**, it reserves a
+`stale_work_intervention` and calls the same Product `interactive` API with this
+fixed template:
+
+```text
+检测发现任务执行异常，请整体重试RE_DO
+```
+
+The two clocks are independent on purpose: the twenty-minute gate is Stage runtime
+(not time since human input), and the ten-minute gate is the age of the newest
+work message. Exactly twenty minutes of Stage runtime or exactly ten minutes of
+message age does not qualify. A session with recent traffic yields no history
+action and keeps the ordinary two-hour/six-hour rules. A message without a
+parseable timestamp counts as present (so it never masquerades as an empty session) but cannot prove
+staleness, so no stale retry is sent. The timestamp is read from the provider
+message (`created_at`, with legacy `gmt_created`/`timestamp` tolerated) and
+normalized to UTC; an offset-less value is treated as UTC rather than guessing a
+host timezone.
+
+The stale claim reuses the same probe-then-reserve fencing as missing work: a
+short SQL transaction re-checks the exact execution and human-activity epoch
+before reserving, and the runner revalidates eligibility immediately before the
+send. The action kind is `stale_work_intervention`; it does not send a worker
+progress question, redispatch, force a failure state or bypass planner/budget/
+CAS/cancellation authority. A given execution/human epoch gets at most one
+reserved stale retry, and it is never automatically resent after a timeout or
+crash.
 
 ## Human activity and trusted identity
 
@@ -268,6 +309,9 @@ Offline consumer/SQL/DI tests:
 `tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
 The missing-work rule's SQL/consumer tests are in
 `tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py`.
+Stale-work checks, including prefix-limited multi-message history and message
+ordering, are covered in
+`tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
 Together they exercise the 12-hour creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,

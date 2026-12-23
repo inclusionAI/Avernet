@@ -3,7 +3,7 @@ import type { DingTalkBindingState, GroupDingTalkConfig } from '@/services/works
 import { channelBindingService } from '@/services/workspace/channelBindingService';
 import { groupMemberService } from '@/services/workspace/groupMemberService';
 import { groupService } from '@/services/workspace/groupService';
-import type { DomainResult } from '@/services/workspace/identityService';
+import type { DomainError, DomainResult } from '@/services/workspace/identityService';
 import { invitationService } from '@/services/workspace/invitationService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
 import { useCallback, useEffect, useState } from 'react';
@@ -26,7 +26,28 @@ export interface UseGroupManagementResult {
   deleteDingTalk: () => Promise<boolean>;
 }
 
-function notifyError(res: { ok: false; error: { friendlyMessage: string } }): void {
+/**
+ * 公开群准入失败只按当前群的可见 Bot 名单解释阻断对象：同 groupId 的 participants 中
+ * 命中 blockingBotIds 的 Bot 才展示名称；缺详情/无名称回退通用文案，不展示其他 ID，
+ * 也不额外发起目录查询。其余错误沿用服务层 friendlyMessage。
+ */
+function notifyError(
+  res: { ok: false; error: DomainError },
+  group?: GroupView | null,
+  groupId?: string | null,
+): void {
+  if (res.error.code === 'NON_PUBLIC_PARTICIPANT') {
+    const names =
+      group && group.groupId === groupId
+        ? group.participants
+            .filter((p) => p.kind === 'bot' && res.error.blockingBotIds?.includes(p.actorId))
+            .map((p) => p.name)
+            .filter(Boolean)
+        : [];
+    const reason = names.length ? `${names.join('、')} 暂不能在公开群中使用` : '有 Bot 暂不能在公开群中使用';
+    toast.error(`${reason}，请联系 Bot Owner 检查公开群授权。`);
+    return;
+  }
   toast.error(res.error.friendlyMessage);
 }
 
@@ -38,6 +59,8 @@ export function useGroupManagement(
   groupId: string | null,
   onMutated: () => Promise<void>,
   loadChannelBindingsEnabled: boolean = true,
+  /** 当前选中群：仅用于把公开群准入拒绝映射为可见 Bot 名称，不发起额外查询。 */
+  group?: GroupView | null,
 ): UseGroupManagementResult {
   const [dingTalkBinding, setDingTalkBinding] = useState<DingTalkBindingState>(null);
   const [dingTalkLoading, setDingTalkLoading] = useState(false);
@@ -64,14 +87,14 @@ export function useGroupManagement(
       if (!groupId) return null;
       const res = await groupService.updateGroup(groupId, patch);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return null;
       }
       await onMutated();
       toast.success('协作群信息已更新');
       return res;
     },
-    [groupId, onMutated],
+    [groupId, onMutated, group],
   );
 
   const addMember = useCallback(
@@ -79,13 +102,13 @@ export function useGroupManagement(
       if (!groupId) return false;
       const res = await groupMemberService.addMember(groupId, actorId);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return false;
       }
       await onMutated();
       return true;
     },
-    [groupId, onMutated],
+    [groupId, onMutated, group],
   );
 
   const removeMember = useCallback(
@@ -93,14 +116,14 @@ export function useGroupManagement(
       if (!groupId) return false;
       const res = await groupMemberService.removeMember(groupId, actorId);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return false;
       }
       await onMutated();
       toast.success('已移除群成员');
       return true;
     },
-    [groupId, onMutated],
+    [groupId, onMutated, group],
   );
 
   const leaveGroup = useCallback(
@@ -108,7 +131,7 @@ export function useGroupManagement(
       if (!groupId) return false;
       const res = await groupMemberService.leaveGroup(groupId, actorId);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return false;
       }
       toast.success('已退出协作群');
@@ -120,7 +143,7 @@ export function useGroupManagement(
       }
       return true;
     },
-    [groupId],
+    [groupId, group],
   );
 
   const createShare = useCallback(
@@ -136,10 +159,10 @@ export function useGroupManagement(
         shareGroupId,
         expiresInSeconds,
       );
-      if (!res.ok) notifyError(res);
+      if (!res.ok) notifyError(res, group, groupId);
       return res;
     },
-    [groupId],
+    [groupId, group],
   );
 
   const saveDingTalk = useCallback(
@@ -155,14 +178,14 @@ export function useGroupManagement(
         ? await channelBindingService.updateGroupDingTalkBindingConfig(existing.bindingId, config)
         : await channelBindingService.createGroupDingTalkBinding(groupId, config);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return false;
       }
       await reloadDingTalk();
       toast.success(existing ? '钉钉机器人配置已更新' : '钉钉机器人绑定成功');
       return true;
     },
-    [groupId, dingTalkBinding, reloadDingTalk],
+    [groupId, dingTalkBinding, reloadDingTalk, group],
   );
 
   const toggleDingTalkActive = useCallback(
@@ -171,14 +194,14 @@ export function useGroupManagement(
       if (!existing || existing === 'conflict') return false;
       const res = await channelBindingService.setGroupDingTalkBindingActive(existing.bindingId, active);
       if (!res.ok) {
-        notifyError(res);
+        notifyError(res, group, groupId);
         return false;
       }
       await reloadDingTalk();
       toast.success(active ? '已启用钉钉机器人' : '已停用钉钉机器人');
       return true;
     },
-    [dingTalkBinding, reloadDingTalk],
+    [dingTalkBinding, reloadDingTalk, group, groupId],
   );
 
   const deleteDingTalk = useCallback(async () => {
@@ -186,13 +209,13 @@ export function useGroupManagement(
     if (!existing || existing === 'conflict') return false;
     const res = await channelBindingService.deleteGroupDingTalkBinding(existing.bindingId);
     if (!res.ok) {
-      notifyError(res);
+      notifyError(res, group, groupId);
       return false;
     }
     await reloadDingTalk();
     toast.success('已解绑钉钉机器人');
     return true;
-  }, [dingTalkBinding, reloadDingTalk]);
+  }, [dingTalkBinding, reloadDingTalk, group, groupId]);
 
   return {
     updateGroup,

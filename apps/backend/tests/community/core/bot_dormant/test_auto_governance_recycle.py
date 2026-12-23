@@ -33,6 +33,9 @@ from agentclaw.community.core.bot_dormant.sqlite_models import (
 )
 from agentclaw.community.core.bot_management.engines.restart_contract import RecycleServices
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.core.repository.implementations.bot.recycle import RecycleRepository
 from agentclaw.community.core.repository.implementations.platform.task_queue import (
     TaskQueueRepository,
@@ -212,6 +215,7 @@ async def test_scan_uses_submit_async_and_defers_recycle_notification_to_finish(
         recycle_service=recycle_svc,
         scan_policy=_make_policy(N=14, M=3),
         common_whitelist_service=wl,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
     summary = await svc.process_run(dry_run=False)
     assert summary.recycled == 1
@@ -307,6 +311,7 @@ async def test_async_submit_returning_failed_phase_records_error_not_recycled():
         recycle_service=recycle_svc,
         scan_policy=_make_policy(N=14, M=3),
         common_whitelist_service=wl,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
     summary = await svc.process_run(dry_run=False)
 
@@ -358,6 +363,7 @@ def test_manual_ops_writes_null_days_inactive():
         recycle_service=MagicMock(spec=RecycleBotService),
         scan_policy=_make_policy(),
         common_whitelist_service=MagicMock(spec=CommonWhiteListService),
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
     recycle_svc = MagicMock(spec=RecycleBotService)
     ops = DormantOpsService(dormant, MagicMock(), recycle_svc)
@@ -380,6 +386,7 @@ def test_ops_recycle_one_writes_error_audit_on_release_failure():
         recycle_service=MagicMock(spec=RecycleBotService),
         scan_policy=_make_policy(),
         common_whitelist_service=MagicMock(spec=CommonWhiteListService),
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
     )
     recycle_svc = MagicMock(spec=RecycleBotService)
     recycle_svc.submit.side_effect = RecycleReleaseFailed(

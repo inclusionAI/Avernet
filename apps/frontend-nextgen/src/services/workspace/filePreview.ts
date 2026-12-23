@@ -1,5 +1,5 @@
 export const SESSION_FILE_TEXT_PREVIEW_MAX_BYTES = 512 * 1024;
-export type SessionFilePreviewKind = 'image' | 'video' | 'pdf' | 'html' | 'text' | 'other';
+export type SessionFilePreviewKind = 'image' | 'video' | 'pdf' | 'html' | 'text' | 'pptx' | 'other';
 
 export const PREVIEW_IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'svg'] as const;
 
@@ -330,6 +330,9 @@ export function getPreviewKind(name: string, mimeType?: string): SessionFilePrev
   if ((PREVIEW_VIDEO_EXT as readonly string[]).includes(ext) || mime.startsWith('video/')) return 'video';
   if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
   if (['html', 'htm', 'xhtml'].includes(ext) || mime === 'text/html' || mime === 'application/xhtml+xml') return 'html';
+  // .pptx 走客户端解析渲染(src/utils/pptxPreview,fetch blob → fflate 解 ZIP → iframe
+  // srcDoc),在已知二进制兜底前放行;.ppt(OLE 二进制)客户端解不了,仍落 'other' 退下载。
+  if (ext === 'pptx') return 'pptx';
   // 已知二进制扩展名不可仅凭误标的 text/* 或 +json/+xml MIME 当作文本。
   if (BINARY_NAME_SUFFIXES.has(ext)) return 'other';
   const structuredTextMime = mime.startsWith('application/') && (mime.endsWith('+json') || mime.endsWith('+xml'));

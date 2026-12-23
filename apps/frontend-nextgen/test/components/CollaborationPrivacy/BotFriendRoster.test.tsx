@@ -21,6 +21,7 @@ import { externalBotToGeneralConfig } from '@/services/botWorkshop/externalBotSe
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
 import { mapBotDto } from '@/services/botWorkshop/botMapper';
 import { collaborationPrivacyService } from '@/services/collaborationPrivacy';
+import * as botPolicy from '@/services/collaborationPrivacy/botPolicy';
 import { useCollaborationPrivacyStore } from '@/stores/collaborationPrivacyStore';
 import { BotGeneralConfigDialog } from '@/components/CollaborationPrivacy/BotGeneralConfigDialog';
 import '@testing-library/jest-dom';
@@ -129,6 +130,8 @@ const rowBot = (overrides: Record<string, unknown> = {}) =>
     engine: 'openclaw',
     status: 'ACTIVE',
     owner_id: '900004',
+    // 完整 BCS Bot ID 的创建锚点（与协作域 `bot-1:900004` 对齐）。
+    entity_id: '900004',
     ...overrides,
   }).item;
 
@@ -191,6 +194,9 @@ beforeEach(() => {
   listFriendConnectionsMock.mockClear();
   deleteFriendConnectionMock.mockClear();
   queryCollaborationBotsMock.mockClear();
+  // Owner 公开群授权行使用独立 Policy 资源；本套件不断言其行为，默认成功即可。
+  jest.spyOn(botPolicy, 'getBotPolicy').mockResolvedValue(false);
+  jest.spyOn(botPolicy, 'patchBotPolicy').mockResolvedValue(false);
   wireRelationMock();
 });
 

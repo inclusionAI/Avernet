@@ -130,6 +130,32 @@ consume the Header; it provides context, not proof of authorization. Existing
 runtime configurations acquire it on their next configuration sync/reprojection;
 no database migration, new setting, or alternate Header name is introduced.
 
+## Offline and transport failures
+
+MCP detail delivery checks persisted state before provider I/O: a Bot whose
+status is `OFFLINE`, or whose current binding `binding_id` resolves to persisted
+status `OFFLINE` via `DeviceContextResolver.binding_status()`, raises
+`DeviceOfflineError` without a provider request. A structured offline response
+(`404 NO_ACTIVE_DEVICES` or a non-2xx envelope carrying a device offline marker)
+also raises `DeviceOfflineError` with zero retries; `503 NO_ACTIVE_DEVICES`
+remains a transient startup response and is retried.
+
+Transport request errors and retryable HTTP statuses `500`, `502`, `503`, `504`
+use delays of 1, 2 and 4 seconds (four attempts total). Exhausted delivery
+records a safe reason — `TIMEOUT`, `NETWORK_ERROR`, `NO_ACTIVE_DEVICES`, or
+`HTTP_nnn` — rather than raw response bodies. During fan-out, the first offline
+device aborts remaining MCPs for that device: siblings log at INFO and the first
+failure logs a safe WARNING digest. Skill-set projection degrades to a `PENDING`
+MCP projection without ERROR logs; other delivery failures retain ERROR and
+uncertain-delivery handling. Failed offline Bot sync returns the existing quiet
+failure (`synced: false`, `reason: 设备离线`) instead of a raw runtime error.
+`filter-servers` treats no-active-device/offline responses as expected steady
+state: WARNING, successful filter (`True`), and no ERROR; other failures remain
+ERROR and `False`. See the
+[transport tests](../../../../../tests/community/core/devices/test_mcp_device_transport.py),
+[delivery tests](../../../../../tests/community/core/mcp/services/test_detail_delivery_offline.py),
+and [projection tests](../../../../../tests/community/core/skill_center/test_per_domain_mcp_offline_projection.py).
+
 ## Bot MCP configuration OpenAPI
 
 Use `GET /openapi/v1/bots/{bot_id}/mcps/{server_code}/config` to read the

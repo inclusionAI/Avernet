@@ -42,7 +42,8 @@ export function recoveryBootstrap(task: RecoveryStoredTask, executions: AgentExe
         ownerRequest: undefined, cronWait: undefined } : {}),
       ...(task.phase === "assess" ? { reviewCoverage: reviewCoverage(task) } : {}),
       sessionReadCoverage: boundedSessionReadCoverage(sessionReadCoverage ?? []),
-      timeline: bootstrapTimeline(business.timeline, event => bootstrapCreatedEvent(event, business.request)),
+      timeline: bootstrapTimeline(business.timeline.filter(event => event.payload.channel !== "plan_card"),
+        event => bootstrapCreatedEvent(event, business.request)),
       evidence: bootstrapEvidence(business.evidence, trajectoryIndexReads, business.timeline),
     }, handbook: savedRecoveryHandbook(task),
     ...(!recheck && !task.simulation && task.level !== "debug" && task.interventionStatus === "none" && !recoveryMessagePending(task)

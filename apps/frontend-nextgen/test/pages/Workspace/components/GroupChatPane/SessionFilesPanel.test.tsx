@@ -121,8 +121,16 @@ describe('SessionFilesPanel（群聊「会话文件」右侧副屏，与单聊�
         ownerName: '风太',
         createdAt: 1789380100,
       },
+      {
+        fileId: 'f3',
+        name: '汇报.pptx',
+        size: 512 * 1024,
+        status: 'ready',
+        ownerName: '风太',
+        createdAt: 1789380200,
+      },
     ];
-    filesMock.total = 2;
+    filesMock.total = 3;
     render(<SessionFilesPanel sessionId="s1" participants={participants} onClose={jest.fn()} />);
 
     // 非图片/PDF/文本白名单类型：预览按钮携带禁用语义与原因提示。
@@ -136,6 +144,10 @@ describe('SessionFilesPanel（群聊「会话文件」右侧副屏，与单聊�
     // 行本体非可预览文件时仍为纯展示容器：点击无动作，无重复入口制造「能预览」假象。
     fireEvent.click(screen.getAllByText('打包资料.zip')[0]);
     expect(screen.queryByTestId('session-files-preview')).not.toBeInTheDocument();
+
+    // .pptx（change add-pptx-session-file-preview）：预览按钮放行，不带禁用原因提示。
+    const pptxBtn = screen.getByRole('button', { name: '预览文件 汇报.pptx' });
+    expect(pptxBtn).not.toHaveAttribute('aria-disabled');
 
     // 可预览类型：按钮名不带禁用提示，行本体点击直接下钻。
     const enabledBtn = screen.getByRole('button', { name: '预览文件 分析报告.pdf' });
