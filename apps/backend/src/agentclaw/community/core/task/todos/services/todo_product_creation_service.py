@@ -140,33 +140,43 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         if mode is TodoMode.PLATFORM_AUTO:
             if executor is not None:
                 raise ValidationError("platform_auto cannot select an executor")
-            return self._todos.create_todo(
-                space_id=space_id,
-                actor_id=actor_id,
-                title=normalized_title,
-                description=normalized_description,
-                bot_id=None,
-                mode=mode,
+            return self._create_with_dima_followers(
+                lambda: self._todos.create_todo(
+                    space_id=space_id,
+                    actor_id=actor_id,
+                    title=normalized_title,
+                    description=normalized_description,
+                    bot_id=None,
+                    mode=mode,
+                    owner=normalized_owner,
+                    source=source,
+                    env=env,
+                ),
                 owner=normalized_owner,
                 source=source,
-                env=env,
+                actor_id=actor_id,
             )
         executor_kind = self._executor_kind(executor)
 
         if executor_kind is TodoExecutorKind.BOT:
             if executor.revision_id is not None:
                 raise ValidationError("revision_id is not allowed for a Bot executor")
-            return self._todos.create_todo(
-                space_id=space_id,
-                actor_id=actor_id,
-                title=normalized_title,
-                description=normalized_description,
-                bot_id=self._required_text(
-                    executor.id, "executor id", MAX_BOT_ID_LENGTH
+            return self._create_with_dima_followers(
+                lambda: self._todos.create_todo(
+                    space_id=space_id,
+                    actor_id=actor_id,
+                    title=normalized_title,
+                    description=normalized_description,
+                    bot_id=self._required_text(
+                        executor.id, "executor id", MAX_BOT_ID_LENGTH
+                    ),
+                    owner=normalized_owner,
+                    source=source,
+                    env=env,
                 ),
                 owner=normalized_owner,
                 source=source,
-                env=env,
+                actor_id=actor_id,
             )
 
         bot_team_id = self._required_text(
@@ -197,22 +207,27 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             raise TodoTemplateValidationError(
                 "revision does not belong to the selected Bot team"
             )
-        return self._template_creation.create_todo_from_template(
-            space_id=space_id,
-            actor_id=actor_id,
-            template_id=bot_team_id,
-            template_version_id=revision_id,
-            title=normalized_title,
-            description=normalized_description,
-            bindings={
-                _OWNER_BINDING_KEY: TodoParticipantBindingInput(
-                    subject_type="human",
-                    subject_id=normalized_owner.user_id,
-                    subject_name=normalized_owner.user_name,
-                )
-            },
+        return self._create_with_dima_followers(
+            lambda: self._template_creation.create_todo_from_template(
+                space_id=space_id,
+                actor_id=actor_id,
+                template_id=bot_team_id,
+                template_version_id=revision_id,
+                title=normalized_title,
+                description=normalized_description,
+                bindings={
+                    _OWNER_BINDING_KEY: TodoParticipantBindingInput(
+                        subject_type="human",
+                        subject_id=normalized_owner.user_id,
+                        subject_name=normalized_owner.user_name,
+                    )
+                },
+                source=source,
+                env=env,
+            ),
+            owner=normalized_owner,
             source=source,
-            env=env,
+            actor_id=actor_id,
         )
 
     async def import_dima_todos(
@@ -265,12 +280,6 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 env=env,
             )
             todo_id = todo.todo_id
-            await self._seed_dima_followers(
-                todo=todo,
-                owner=owner,
-                item=item,
-                actor_id=actor_id,
-            )
         except TodoSourceAlreadyImportedError as exc:
             status = TodoDimaImportStatus.DUPLICATE
             todo_id = exc.existing_todo_id
@@ -300,18 +309,72 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
         )
 
-    async def _seed_dima_followers(
+    def _create_with_dima_followers(
+        self,
+        create,
+        *,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput | None,
+        actor_id: str,
+    ) -> TodoRecord:
+        """Create a Todo and seed Dima followers for both manual and auto imports.
+
+        Duplicate manual/automatic imports retry missing seed rows without
+        reviving relations a user explicitly canceled.
+        """
+
+        try:
+            todo = create()
+        except TodoSourceAlreadyImportedError as exc:
+            self._seed_existing_dima_followers(
+                exc.existing_todo_id,
+                owner=owner,
+                source=source,
+                actor_id=actor_id,
+            )
+            raise
+        self._seed_dima_followers(
+            todo=todo, owner=owner, source=source, actor_id=actor_id
+        )
+        return todo
+
+    def _seed_existing_dima_followers(
+        self,
+        todo_id: str,
+        *,
+        owner: TodoOwnerInput,
+        source: TodoSourceInput | None,
+        actor_id: str,
+    ) -> None:
+        if source is None or source.source_type != "dima":
+            return
+        try:
+            todo = self._repository.get_todo(todo_id=todo_id)
+        except Exception as exc:  # noqa: BLE001 - re-raise the original conflict
+            _LOG.warning(
+                "[todo][dima-import] follower reseed lookup failed todo_id=%s error=%s",
+                todo_id,
+                type(exc).__name__,
+            )
+            return
+        self._seed_dima_followers(
+            todo=todo, owner=owner, source=source, actor_id=actor_id
+        )
+
+    def _seed_dima_followers(
         self,
         *,
         todo: TodoRecord,
         owner: TodoOwnerInput,
-        item: TodoDimaImportItem,
+        source: TodoSourceInput | None,
         actor_id: str,
     ) -> None:
         """Seed creator + participants once, skipping owner and existing rows."""
 
+        if source is None or source.source_type != "dima":
+            return
         owner_user_id = self._owner(owner).user_id
-        metadata = item.source.metadata
+        metadata = source.metadata
         seeds: dict[str, tuple[str, TodoFollowerOrigin]] = {}
 
         creator_id = (metadata.get("creator_id") or "").strip()
@@ -343,21 +406,24 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 continue
             user_name = participant.get("user_name")
             seeds[normalized_user_id] = (
-                (user_name.strip() if isinstance(user_name, str) and user_name.strip() else normalized_user_id),
+                (
+                    user_name.strip()
+                    if isinstance(user_name, str) and user_name.strip()
+                    else normalized_user_id
+                ),
                 TodoFollowerOrigin.DIMA_PARTICIPANT,
             )
 
         for user_id, (user_name, origin) in seeds.items():
             try:
-                await asyncio.to_thread(
-                    self._followers.seed_follower,
+                self._followers.seed_follower(
                     todo_id=todo.todo_id,
                     user_id=user_id,
                     user_name_snapshot=user_name,
                     origin=origin,
                     created_by=actor_id,
                 )
-            except Exception as exc:  # noqa: BLE001 - import must still succeed
+            except Exception as exc:  # noqa: BLE001 - imported Todo stays usable
                 _LOG.warning(
                     "[todo][dima-import] follower seed failed todo_id=%s error=%s",
                     todo.todo_id,

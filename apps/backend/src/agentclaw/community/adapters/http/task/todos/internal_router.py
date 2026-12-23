@@ -207,6 +207,13 @@ async def _list_todos_with_bot_viewer(
     bot_id: str | None = Query(default=None, max_length=MAX_BOT_ID_LENGTH),
     template_id: str | None = Query(default=None, max_length=MAX_BOT_ID_LENGTH),
     owner_user_id: str | None = Query(default=None, max_length=MAX_ACTOR_ID_LENGTH),
+    related_user_id: str | None = Query(
+        default=None,
+        max_length=MAX_ACTOR_ID_LENGTH,
+        description=(
+            "Only return Todos where this Human is the owner OR an active follower."
+        ),
+    ),
     service: TodoServiceProtocol = Injected(TodoServiceProtocol),
     bot_repository: BotRepository = Injected(BotRepository),
     space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
@@ -231,6 +238,7 @@ async def _list_todos_with_bot_viewer(
         bot_id=bot_id,
         template_id=template_id,
         owner_id=owner_user_id,
+        related_user_id=related_user_id,
         page=page_params.page,
         page_size=page_params.page_size,
     )
@@ -258,7 +266,8 @@ async def _get_todo_with_bot_viewer(
     ),
 ) -> Envelope[TodoDetailResponse]:
     """Return one Todo for a Space member or a trusted BOT viewer."""
-    if viewer_author_type is not None or viewer_author_id is not None:
+    is_bot_viewer = viewer_author_type is not None or viewer_author_id is not None
+    if is_bot_viewer:
         normalize_bot_viewer(
             viewer_author_type=viewer_author_type,
             viewer_author_id=viewer_author_id,
@@ -284,13 +293,8 @@ async def _get_todo_with_bot_viewer(
     can_cancel = await run_in_threadpool(
         stage_service.can_cancel, todo_id=todo_id, actor_id=actor_id
     )
-    try:
-        follower_state = await run_in_threadpool(
-            follower_service.get_follower_state,
-            todo_id=todo_id,
-            actor_id=actor_id,
-        )
-    except Exception:  # noqa: BLE001 - trusted Bot viewers have no follow state
+    if is_bot_viewer:
+        # A trusted Bot viewer is not a Human relation; report an empty state.
         follower_state = TodoFollowerState(
             todo_id=todo_id,
             user_id=actor_id,
@@ -298,6 +302,12 @@ async def _get_todo_with_bot_viewer(
             is_owner=False,
             is_related=False,
             follower_count=0,
+        )
+    else:
+        follower_state = await run_in_threadpool(
+            follower_service.get_follower_state,
+            todo_id=todo_id,
+            actor_id=actor_id,
         )
     return envelope(
         TodoDetailResponse.from_record(

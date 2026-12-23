@@ -629,3 +629,30 @@ async def test_dima_import_seeds_creator_and_participants_once() -> None:
     assert seeded["creator_1"]["origin"] is TodoFollowerOrigin.DIMA_CREATOR
     assert seeded["participant_1"]["origin"] is TodoFollowerOrigin.DIMA_PARTICIPANT
     assert seeded["creator_1"]["user_name_snapshot"] == "Creator One"
+
+
+def test_automatic_dima_create_also_seeds_followers() -> None:
+    followers = _Followers()
+    service, _todos, _bot_teams, _templates = _service(followers=followers)
+    source = TodoSourceInput(
+        source_type="dima",
+        container_id="P1",
+        item_id="DIM-AUTO",
+        metadata={
+            "creator_id": "creator_1",
+            "participants_json": '[{"user_id":"participant_1","user_name":"P"}]',
+        },
+    )
+
+    service.create_todo(
+        space_id=7,
+        actor_id="actor_1",
+        title="Auto imported",
+        description="body",
+        executor=TodoExecutorSelection(type=TodoExecutorKind.BOT, id="bot_1"),
+        owner=TodoOwnerInput(user_id="owner_1", user_name="Owner One"),
+        source=source,
+    )
+
+    seeded = {call["user_id"]: call for call in followers.calls}
+    assert set(seeded) == {"creator_1", "participant_1"}

@@ -27,6 +27,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     create_todo,
     create_todo_interaction,
     get_dima_work_item_draft,
+    follow_todo,
     get_todo,
     get_todo_progress,
     import_dima_todos,
@@ -40,6 +41,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.router import (
     read_todo_artifact_content,
     run_todo,
     submit_todo_acceptance,
+    unfollow_todo,
     update_dima_auto_import_rule,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.schemas import (
@@ -183,6 +185,33 @@ class _PageParams:
     def __init__(self, page: int, page_size: int) -> None:
         self.page = page
         self.page_size = page_size
+
+
+class _RecordingFollowerService:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, Any]] = []
+
+    def follow_todo(self, **kwargs: Any) -> TodoFollowerState:
+        self.calls.append({"op": "follow", **kwargs})
+        return TodoFollowerState(
+            todo_id=kwargs["todo_id"],
+            user_id=kwargs["actor_id"],
+            is_following=True,
+            is_owner=False,
+            is_related=True,
+            follower_count=1,
+        )
+
+    def unfollow_todo(self, **kwargs: Any) -> TodoFollowerState:
+        self.calls.append({"op": "unfollow", **kwargs})
+        return TodoFollowerState(
+            todo_id=kwargs["todo_id"],
+            user_id=kwargs["actor_id"],
+            is_following=False,
+            is_owner=False,
+            is_related=False,
+            follower_count=0,
+        )
 
 
 class _RecordedFollowerService:
@@ -1627,3 +1656,28 @@ async def test_todo_progress_route_projects_stable_service_value():
     assert result.data.stages[0].current_step == "需求分析完成"
     assert result.data.stages[0].steps[0].name == "需求分析完成"
     assert "status" not in result.data.stages[0].steps[0].model_dump()
+
+
+@pytest.mark.asyncio
+async def test_follow_and_unfollow_only_target_the_authenticated_caller():
+    service = _RecordingFollowerService()
+
+    followed = await follow_todo(
+        todo_id="todo_1",
+        request=_request("POST", "/openapi/v1/collaboration/tasks/todos/todo_1/follow"),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=service,
+    )
+    unfollowed = await unfollow_todo(
+        todo_id="todo_1",
+        request=_request("DELETE", "/openapi/v1/collaboration/tasks/todos/todo_1/follow"),
+        principal={"user_id": "human_1"},
+        user_id="human_1",
+        service=service,
+    )
+
+    assert followed.data.is_following is True
+    assert unfollowed.data.is_following is False
+    assert [call["op"] for call in service.calls] == ["follow", "unfollow"]
+    assert all(call["actor_id"] == "human_1" for call in service.calls)
