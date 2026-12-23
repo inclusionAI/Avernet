@@ -21,7 +21,16 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deriveEndpointBase, getSendBanRegistry, maybeBuildA2AProvider, takeCachedA2AProvider } from '@/adapters/a2a/bootstrap';
 import { A2A_FILE_REFS_UNSUPPORTED_MESSAGE, scopedSendBanContext } from '@avernet/a2a-chat-client';
+import { A2A_DIALECT_SWITCH_KEY, registerBcnPortFactory, type BcnPortConfig } from '@/adapters/a2a/bcn';
 import { A2A_SWITCH_KEY } from '@/adapters/a2a/switch';
+// bcn port 假实现 + fixture(同方言单测面共享件)
+import {
+  evPair,
+  evStatus,
+  FakeBcnPort,
+  snapshotOf,
+  type FakeStreamScript,
+} from '../../adapters/a2a/bcn/helpers';
 import * as ctrl from '@/services/backendApi/bots/privateBotSessionController';
 import { getBotIamToken } from '@/services/backendApi/privateChat/iamTokenController';
 import { afterAll, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -755,4 +764,63 @@ describe('BotChatProvider A2A 接缝活体集成（B16）', () => {
     }
   });
 
+});
+// ─── BCN 0.2 方言分叉(任务组 6/7.1:宿主缝隙零改动消费新方言班组) ──────────
+// 本组只增不改:上方 legacy 断言逐字未动。钉「宿主不动、方言可换」的核心
+// 承诺——BotChatProvider 缺省工厂经同一缝隙换入 BcnA2AProvider:连接面不走
+// fetchCard(合成卡,零 web 请求),IAM 刷新经既有 updateProviderIamToken
+// duck-write 通道进 bcn 的 headersProvider 闭包,翻译终局经同一 onComplete 面。
+
+/** bcn 流剧本 fixture:WORKING 首帧 + 投影事件 + COMPLETED 终态完成
+ * (镜像 bcn/provider.test.ts 的 workingScript,task id 缀方言避免与本文件
+ * legacy fixture 的 TASK_ID 混读)。 */
+function workingScriptFixture(events: FakeStreamScript['events']): FakeStreamScript {
+  return {
+    firstTask: snapshotOf('task-bcn', 'WORKING'),
+    events,
+    completion: snapshotOf('task-bcn', 'COMPLETED'),
+  };
+}
+
+describe('BotChatProvider × BCN 方言端到端(A2A_DIALECT 子开关分叉)', () => {
+  afterAll(() => {
+    registerBcnPortFactory(null); // 模块级注册缝不得活过文件边界
+  });
+
+  it('方言位 bcn + port 注册 → 同步换入 BcnA2AProvider:零 fetch + headersProvider 取到刷新 IAM + 全链 onComplete', async () => {
+    storage.set(A2A_DIALECT_SWITCH_KEY, 'bcn');
+    const portConfigs: BcnPortConfig[] = [];
+    registerBcnPortFactory((config) => {
+      portConfigs.push(config);
+      return new FakeBcnPort([
+        workingScriptFixture([...evPair('你好'), evStatus('COMPLETED')]),
+      ]);
+    });
+    // 连接响应:BCN 签发 base 挂 a2a socket(不走 ws 推导——bcn 只认签发面)
+    mockedGetConnection.mockResolvedValue({
+      data: {
+        sockets: [
+          { kind: 'chat', url: WS_URL },
+          { kind: 'a2a', url: 'https://bcn.example.com' },
+        ],
+        transport_mode: 'remote',
+      },
+    });
+
+    const { provider, statuses, onComplete } = buildProvider({});
+    await provider.connect();
+    expect(provider.isConnected).toBe(true);
+    expect(statuses).toContain('connected');
+    // 方言面是合成卡:连接全程零 web 请求(不带 card 探测/不带 legacy RPC)
+    expect(calls).toHaveLength(0);
+    expect(portConfigs).toHaveLength(1);
+
+    // 发送前 IAM 刷新 → 既有 duck-write 通道(config.xIAMToken)进闭包
+    mockedGetIamToken.mockResolvedValue('iam-refreshed');
+    await provider.request({ content: '你好', sessionId: 'sess-1' } satisfies BotChatRequest);
+    expect(await portConfigs[0].headersProvider()).toEqual({ 'x-iam-token': 'iam-refreshed' });
+    // 翻译终局经同一 onComplete 播报面(bcN 事件 → v3 帧全链)
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete.mock.calls[0][0][0].content).toBe('你好');
+  });
 });
