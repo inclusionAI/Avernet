@@ -11,6 +11,11 @@ from .contracts import HarnessActionKind
 
 COLLET_MAX_AGE = timedelta(hours=12)
 WORK_MESSAGES_GRACE = timedelta(minutes=10)
+# A nonempty session that has itself gone quiet: the Stage must have been
+# RUNNING for over twenty minutes and its newest message must be over ten
+# minutes old before the stale-work retry rule applies.
+STALE_WORK_RUN_AGE = timedelta(minutes=20)
+STALE_WORK_MESSAGE_AGE = timedelta(minutes=10)
 
 
 def creation_window(now: datetime) -> tuple[datetime, datetime]:
@@ -27,19 +32,41 @@ def due_action(
     state_entered_at: datetime,
     last_human_at: datetime | None,
     history_check: bool = False,
+    has_messages: bool | None = None,
+    last_message_at: datetime | None = None,
 ) -> HarnessActionKind | None:
     """Strict thresholds; missing work uses dispatch age, not human idle time.
 
     The caller supplies authoritative product facts, not ORM rows. The SQL
     adapter reuses this same policy under the Collet lock before reserving an
     action, so a slow history query cannot authorize work for an old execution.
+
+    ``history_check`` selects the session-history branch. ``has_messages`` is
+    None for the cheap pre-read probe (only the >10-minute dispatch gate), then
+    True/False after the remote read. A nonempty-but-stale session is the new
+    stale-work retry; recent messages yield no history action, and only an
+    empty/unavailable session keeps the missing-work recovery.
     """
     if history_check:
+        if status is not StatusEnum.RUNNING:
+            return None
+        if has_messages is None:
+            # Probe before the remote read: is the Stage old enough to inspect?
+            if now - state_entered_at > WORK_MESSAGES_GRACE:
+                return HarnessActionKind.MISSING_WORK_INTERVENTION
+            return None
+        if not has_messages:
+            if now - state_entered_at > WORK_MESSAGES_GRACE:
+                return HarnessActionKind.MISSING_WORK_INTERVENTION
+            return None
+        # Nonempty history only qualifies when the whole Stage has run for over
+        # twenty minutes and the newest work message is itself over ten minutes old.
         if (
-            status is StatusEnum.RUNNING
-            and now - state_entered_at > WORK_MESSAGES_GRACE
+            last_message_at is not None
+            and now - state_entered_at > STALE_WORK_RUN_AGE
+            and now - last_message_at > STALE_WORK_MESSAGE_AGE
         ):
-            return HarnessActionKind.MISSING_WORK_INTERVENTION
+            return HarnessActionKind.STALE_WORK_INTERVENTION
         return None
     since = (
         max(state_entered_at, last_human_at)
