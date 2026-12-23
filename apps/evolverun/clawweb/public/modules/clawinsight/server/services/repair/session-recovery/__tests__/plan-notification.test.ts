@@ -18,8 +18,10 @@ const enabled = vi.fn(async (_task: RecoveryStoredTask) => true);
 const sender = { sendNotification: vi.fn(), sendCard: vi.fn(), updateCard: vi.fn() };
 let mode: { enabled: number; config_json: string } | null;
 const send = { enabled: 1, config_json: JSON.stringify({ pre: { mode: "send" }, prod: { mode: "observe" } }) };
+const defaultCards = { enabled: 1, config_json: '{"pre":{"template_id":"owner-template"}}' };
+let cards = defaultCards;
 const config = { findByKey: vi.fn(async (key: string) => key === PLAN_NOTIFICATIONS_KEY ? mode :
-  key === "session_recovery_cards" ? { enabled: 1, config_json: '{"pre":{"template_id":"owner-template"}}' } : null) };
+  key === "session_recovery_cards" ? cards : null) };
 const history = new Map<string, RecoveryStoredTask>();
 const appendNotification = vi.fn(async (id: string, event: RecoveryStoredTask["timeline"][number]) => {
   history.get(id)!.timeline.push(event);
@@ -31,6 +33,7 @@ beforeEach(async () => {
   enabled.mockReset().mockResolvedValue(true);
   objects.clear();
   history.clear();
+  cards = defaultCards;
   mode = null;
   now = Date.parse("2026-12-23T15:59:59Z");
   db = new SqliteDatabase(new Database(":memory:"));
@@ -544,4 +547,24 @@ it.each([false, true])("rebuilds issue counts and links after approval during to
     expect(content).toContain("alpha · 1 个会话");
     expect(content).toContain("recoveryTaskId=first");
   } else expect(content).not.toContain("alpha");
+});
+
+it.each([
+  ["create", "disabled"], ["create", "replaced"], ["update", "disabled"], ["update", "replaced"],
+])("cancels %s when the card template is %s while fetching the token", async (operation, change) => {
+  mode = send;
+  if (operation === "update") await observer.observe(await waiting("creator"), independent);
+  const sent = nativeSender(async () => {
+    cards = change === "disabled" ? { ...defaultCards, enabled: 0 }
+      : { enabled: 1, config_json: '{"pre":{"template_id":"another-template"}}' };
+  });
+  const a = await waiting("canceled");
+  await observer.observe(a, independent);
+  expect(sent).toEqual([]);
+  expect(a.timeline).toEqual([]);
+  expect(await record(a)).toBeUndefined();
+  cards = defaultCards;
+  await observer.observe(await waiting("next"), independent);
+  expect(sent.map(item => item.method)).toEqual([operation === "create" ? "POST" : "PUT"]);
+  expect(sent[0].instructions).not.toContain("recoveryTaskId=canceled");
 });

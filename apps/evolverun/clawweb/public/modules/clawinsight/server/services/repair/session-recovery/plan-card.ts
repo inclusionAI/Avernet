@@ -2,6 +2,7 @@ import { DingTalkCardNotDispatchedError } from "../../notifications/dingtalk-sen
 import { planCardDay, type PlanNotificationMode, type PlanRecord, type SessionRecoveryPlanObservations } from "../../../repositories/repair/session-recovery-plan-observation.js";
 import { cardText, ownerCardText } from "../common/card-text.js";
 import type { AgentControlPlaneEnvironment } from "../common/task-control-plane.js";
+import { recoveryCardConfiguration } from "./bot-configuration.js";
 import type { RecoveryAppConfigStore } from "./configuration-contracts.js";
 import type { RecoveryNotificationSender } from "./notification.js";
 import type { RecoveryStoredTask, RecoveryTaskStore } from "./task-contracts.js";
@@ -130,6 +131,8 @@ export async function deliverPlanCard(records: SessionRecoveryPlanObservations, 
         if (previous && !await deps.enabled(previous)) disabled.add(key);
       }
       if (!await deps.enabled(task) || await planNotificationMode(deps) !== "send") throw new Error("Plan card disabled");
+      const cards = await recoveryCardConfiguration(deps.config, environment);
+      if (!cards || cards.template_id !== templateId) throw new Error("Plan card template no longer available");
       const latest = await records.cardMembers(record, deps.now());
       const pending = new Set(latest.filter(item => item.pending).map(item => item.task_id));
       if (!pending.has(task.taskId)) throw new Error("Plan no longer pending");
