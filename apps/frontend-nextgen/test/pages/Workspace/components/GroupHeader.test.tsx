@@ -231,7 +231,7 @@ it('会话摘要驱动头像和人数，不替代完整成员信息的加入状�
   expect(screen.getByRole('status')).toHaveTextContent('未加入当前会话');
 });
 
-it('右侧图标将共享信息放在历史消息和会话文件之间', () => {
+it('右侧图标将群上下文放在历史消息和会话文件之间', () => {
   const onTogglePanel = jest.fn();
   render(<GroupHeader {...buildProps({ onTogglePanel })} />);
 
