@@ -13,7 +13,7 @@ from agentclaw.community.core.evolution_runs.experience_exporter import (
 )
 from agentclaw.community.core.evolution_runs.protocols import RunConflict
 
-from . import catalog, submissions, views
+from . import bot_catalog, catalog, submissions, views
 from .delivery import deliver
 from .objects import Objects, digest, encode, now, page, require, segment, unpack
 from .policy import MountedPolicy
@@ -21,7 +21,7 @@ from .protocols import Actor, Failure, MountRuntime, Rejected, ReleaseStore
 from .releases import Release
 from .review import review
 
-WRITES = {
+WRITES = bot_catalog.WRITES | {
     "upload",
     "archive",
     "publish",
@@ -55,6 +55,7 @@ class Context:
     journal: Any
     bots: Any
     promotion: Any = None
+    draft_queue: Any = None
 
     @property
     def registry(self) -> ReleaseStore:
@@ -154,7 +155,9 @@ class Service:
         journal,
         bots,
         promotion=None,
+        draft_queue=None,
     ):
+        self.draft_queue = draft_queue
         self.promotion = promotion
         self.cfg, self.environment, self.tenant = cfg, environment, tenant
         self.runtime, self.cache, self.journal, self.bots = (
@@ -164,9 +167,7 @@ class Service:
             bots,
         )
 
-    def execute_mounted_request(
-        self, actor, operation, ids, query, body, files, key, etag
-    ):
+    def context(self, actor):
         cfg = self.cfg
         require(
             cfg.enabled
@@ -175,9 +176,7 @@ class Service:
             "access_denied",
             Failure.DENIED,
         )
-        if operation in {"publish", "version_create", "rollback", "enable", "disable"}:
-            require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
-        ctx = Context(
+        return Context(
             actor,
             self.environment,
             cfg,
@@ -185,7 +184,22 @@ class Service:
             self.journal(),
             self.bots,
             self.promotion,
+            self.draft_queue,
         )
+
+    def execute_mounted_request(
+        self, actor, operation, ids, query, body, files, key, etag
+    ):
+        cfg = self.cfg
+        if operation in bot_catalog.WRITES or operation in {
+            "publish",
+            "version_create",
+            "rollback",
+            "enable",
+            "disable",
+        }:
+            require(actor.owner in cfg.publishers, "access_denied", Failure.DENIED)
+        ctx = self.context(actor)
         for value in ids.values():
             segment(value)
         try:
@@ -278,6 +292,8 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
         or op in ("upload", "publish", "version_create", "run_create", "clone"),
         "unexpected_upload",
     )
+    if op in bot_catalog.READS | bot_catalog.WRITES:
+        return bot_catalog.dispatch(ctx, op, ids, q, body, etag, seed)
     if op == "upload":
         require(set(body) == {"name"} and set(files) == {"file"})
         return brief(
@@ -441,7 +457,7 @@ def dispatch(ctx, op, ids, q, body, files, etag, seed, fingerprint):
     if op == "review":
         return review(ctx, row, body)
     if op in ("create_pr", "apply"):
-        return deliver(ctx, row, op)
+        return deliver(ctx, row, op, seed)
     return views.query_run(ctx, op, ids, q, row)
 
 

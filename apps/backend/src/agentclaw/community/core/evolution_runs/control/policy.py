@@ -30,3 +30,5 @@ class MountedPolicy:
     snapshot_repositories: tuple[str, ...] = ()
     strategy_timeout_s: int = 3600
     max_strategy_timeout_s: int = 10800
+    bot_judge_models: frozenset[str] = frozenset()
+    bot_review_conditions: frozenset[str] = frozenset()

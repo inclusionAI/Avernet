@@ -8,6 +8,7 @@ database credentials or querying live production stores.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from collections.abc import Callable
@@ -15,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Protocol, runtime_checkable
 
-from avernet_genome.gene_paths import persona_path
+from avernet_genome.gene_paths import persona_path, resource_path, skill_path
 
 from agentclaw.community.core.bot_chat.log_database import log_operation
 from agentclaw.community.core.bot_genome.genome_registry_protocol import (
@@ -49,6 +50,10 @@ class BotExperienceSnapshotSpec:
     entity_type: str = "staff"
     actor_id: str = ""
     persona_only: str = ""
+    allowed_genes: tuple[str, ...] = ()
+    draft_only: bool = False
+    draft_base: str | None = None
+    active_base: str | None = None
 
 
 @runtime_checkable
@@ -87,6 +92,57 @@ def _write_jsonl(path: Path, records: list[dict[str, Any]]) -> None:
         for rec in records
     ]
     path.write_text(("\n".join(lines) + "\n") if lines else "", encoding="utf-8")
+
+
+def genome_text_files(spec, read):
+    """Canonical text view. Never export engine config, credentials or shared skills."""
+    files = {}
+    total = 0
+
+    def blob(digest):
+        data = read(digest)
+        if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError("invalid Genome content digest")
+        return data
+
+    def members(digest):
+        entries = decode_tree_bytes(blob(digest))
+        if entries is None:
+            raise ValueError("invalid Genome tree")
+        return entries
+
+    def add(path, data):
+        nonlocal total
+        if path in files or _safe_rel_posix(path) != path:
+            raise ValueError("ambiguous Genome member")
+        try:
+            data.decode("utf-8")
+        except UnicodeDecodeError:
+            return
+        if b"\x00" in data:
+            return
+        total += len(data)
+        if (
+            len(data) > _MAX_GENOME_FILE_BYTES
+            or total > 128 * 1024 * 1024
+            or len(files) >= 10000
+        ):
+            raise ValueError("Genome text snapshot exceeds budget")
+        files[path] = data
+
+    for item in spec.persona:
+        add(persona_path(item.type), blob(item.digest))
+    for item in spec.skills:
+        if item.origin == "local":
+            for member, data in members(item.digest):
+                add(skill_path(item.name, member), data)
+    for item in spec.resources:
+        if item.path.endswith("/"):
+            for member, value in members(item.digest):
+                add(resource_path(item.path, member), value)
+        else:
+            add(resource_path(item.path), blob(item.digest))
+    return files
 
 
 class DefaultBotExperienceExporter:
@@ -178,6 +234,27 @@ class DefaultBotExperienceExporter:
         genome_dir = input_dir / "parent_genome"
         files_dir = genome_dir / "files"
         files_dir.mkdir(parents=True, exist_ok=True)
+
+        if spec.allowed_genes:
+            files = genome_text_files(
+                rev.spec, lambda digest: self._genome_registry.read_content(bot, digest)
+            )
+            for path, data in files.items():
+                target = files_dir / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+            manifest = {
+                "id": str(rev.revision.id),
+                "seq": str(rev.revision.seq),
+                "text_files": {
+                    path: hashlib.sha256(data).hexdigest()
+                    for path, data in files.items()
+                },
+            }
+            (genome_dir / "manifest.json").write_text(
+                json.dumps(manifest, sort_keys=True), encoding="utf-8"
+            )
+            return len(files)
 
         written = 0
         for persona in getattr(rev.spec, "persona", ()) or ():
