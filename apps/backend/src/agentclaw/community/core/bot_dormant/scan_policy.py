@@ -25,6 +25,9 @@ BUSINESS_CODE = "bot_dormant"
 PARAM_CODE = "scan_policy"
 DEFAULT_INACTIVE_THRESHOLD_DAYS = 7
 DEFAULT_RECYCLE_GRACE_DAYS = 3
+DEFAULT_ALIVE_CHECK_CONCURRENCY = 8
+MIN_ALIVE_CHECK_CONCURRENCY = 1
+MAX_ALIVE_CHECK_CONCURRENCY = 32
 PUSH_SCOPE_ALLOWLIST = "allowlist"
 PUSH_SCOPE_ALL = "all"
 
@@ -46,6 +49,71 @@ def positive_int_or_default(value: Any, default: int) -> int:
     return parsed
 
 
+def parse_alive_check_concurrency(value: Any, *, env: str = "") -> int:
+    """Parse bounded ``alive_check_concurrency`` (default 8, range 1..32).
+
+    Missing/``None`` returns the default silently. Booleans, non-integers, and
+    values ``< 1`` log a warning and fall back to the default. Values ``> 32``
+    log a warning and clamp to 32.
+    """
+    if value is None:
+        return DEFAULT_ALIVE_CHECK_CONCURRENCY
+    if isinstance(value, bool):
+        logger.warning(
+            "[dormant.scan_policy] invalid alive_check_concurrency env=%s value=%r; "
+            "using default=%d",
+            env,
+            value,
+            DEFAULT_ALIVE_CHECK_CONCURRENCY,
+        )
+        return DEFAULT_ALIVE_CHECK_CONCURRENCY
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, str):
+        try:
+            parsed = int(value.strip())
+        except ValueError:
+            logger.warning(
+                "[dormant.scan_policy] invalid alive_check_concurrency env=%s value=%r; "
+                "using default=%d",
+                env,
+                value,
+                DEFAULT_ALIVE_CHECK_CONCURRENCY,
+            )
+            return DEFAULT_ALIVE_CHECK_CONCURRENCY
+    else:
+        logger.warning(
+            "[dormant.scan_policy] invalid alive_check_concurrency env=%s value=%r; "
+            "using default=%d",
+            env,
+            value,
+            DEFAULT_ALIVE_CHECK_CONCURRENCY,
+        )
+        return DEFAULT_ALIVE_CHECK_CONCURRENCY
+
+    if parsed < MIN_ALIVE_CHECK_CONCURRENCY:
+        logger.warning(
+            "[dormant.scan_policy] alive_check_concurrency below min (%d) env=%s value=%r; "
+            "using default=%d",
+            MIN_ALIVE_CHECK_CONCURRENCY,
+            env,
+            value,
+            DEFAULT_ALIVE_CHECK_CONCURRENCY,
+        )
+        return DEFAULT_ALIVE_CHECK_CONCURRENCY
+    if parsed > MAX_ALIVE_CHECK_CONCURRENCY:
+        logger.warning(
+            "[dormant.scan_policy] alive_check_concurrency above max (%d) env=%s value=%r; "
+            "clamping to %d",
+            MAX_ALIVE_CHECK_CONCURRENCY,
+            env,
+            value,
+            MAX_ALIVE_CHECK_CONCURRENCY,
+        )
+        return MAX_ALIVE_CHECK_CONCURRENCY
+    return parsed
+
+
 @dataclass(frozen=True)
 class DormantScanPolicy:
     """Effective runtime policy snapshot for a dormant scan or push check."""
@@ -59,6 +127,7 @@ class DormantScanPolicy:
     gate_effective_from: datetime | None = None
     push_scope: str = PUSH_SCOPE_ALLOWLIST
     push_allowlist_owners: frozenset[str] = frozenset()
+    alive_check_concurrency: int = DEFAULT_ALIVE_CHECK_CONCURRENCY
 
 
 class DormantScanPolicyService:
@@ -275,6 +344,10 @@ class DormantScanPolicyService:
                 raw_value.get("push_allowlist_owners"),
                 env=env,
             ),
+            alive_check_concurrency=parse_alive_check_concurrency(
+                raw_value.get("alive_check_concurrency"),
+                env=env,
+            ),
         )
 
     def scheduled_scan_enabled(self) -> bool:
@@ -331,6 +404,10 @@ def resolve_scan_policy(
     )
     gate_raw = getattr(policy, "gate_effective_from", None)
     gate_dt = gate_raw if isinstance(gate_raw, datetime) else None
+    concurrency = parse_alive_check_concurrency(
+        getattr(policy, "alive_check_concurrency", None),
+        env=env,
+    )
     return DormantScanPolicy(
         scheduled_scan_enabled=bool(getattr(policy, "scheduled_scan_enabled", False)),
         dry_run=bool(getattr(policy, "dry_run", True)),
@@ -343,6 +420,7 @@ def resolve_scan_policy(
         push_allowlist_owners=frozenset(
             getattr(policy, "push_allowlist_owners", frozenset()) or ()
         ),
+        alive_check_concurrency=concurrency,
     )
 
 
