@@ -492,3 +492,29 @@ def test_inventory_http_projects_only_expert_name(client, bot_service, stored_ex
     public_root = next(parent for parent in Path(__file__).resolve().parents if (parent / "apps/gateway/configs/schemas/bots.openapi.json").exists())
     published = json.loads((public_root / "apps/gateway/configs/schemas/bots.openapi.json").read_text())
     assert published["components"]["schemas"]["BotInventoryItem"]["properties"]["expert_name"] == schema["properties"]["expert_name"]
+
+
+def test_list_inventory_defaults_call_type_to_owner(client):
+    data = _ok(client.get("/openapi/v1/bots/all"))
+    assert {item["bot_id"] for item in data["items"]} == {"c1", "l1"}
+    assert all(item["call_type"] == "owner" for item in data["items"])
+
+
+def test_list_inventory_carries_call_type_from_record(client, bot_service):
+    bot_service.list_bots_by_conditions.return_value = {
+        "total": 1,
+        "items": [{**CLOUD, "call_type": "caller"}],
+    }
+    data = _ok(client.get("/openapi/v1/bots/all"))
+    by_id = {item["bot_id"]: item["call_type"] for item in data["items"]}
+    assert by_id == {"c1": "caller", "l1": "owner"}
+
+
+def test_list_inventory_normalizes_unknown_call_type_to_owner(client, bot_service):
+    bot_service.list_bots_by_conditions.return_value = {
+        "total": 1,
+        "items": [{**CLOUD, "call_type": "not-a-known-mode"}],
+    }
+    data = _ok(client.get("/openapi/v1/bots/all"))
+    by_id = {item["bot_id"]: item["call_type"] for item in data["items"]}
+    assert by_id == {"c1": "owner", "l1": "owner"}

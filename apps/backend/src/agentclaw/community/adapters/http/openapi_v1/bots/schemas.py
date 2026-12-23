@@ -128,6 +128,13 @@ class Bot(ExtensibleResponse):
         "bots run on the user's own machine; they appear in listings but their "
         "lifecycle is not managed through this API."
     )
+    call_type: Literal["owner", "caller"] = Field(
+        default="owner",
+        description="Caller-mode marker, read from the Bot record (same source as "
+        "/bots/metadata/queries): 'caller' means each user only sees their own "
+        "sessions and the owner cannot see or start other users' sessions; "
+        "'owner' is the default for ordinary bots.",
+    )
     status: str = Field(description=_BOT_STATUS_DESC)
     expert_name: str | None = Field(
         default=None,

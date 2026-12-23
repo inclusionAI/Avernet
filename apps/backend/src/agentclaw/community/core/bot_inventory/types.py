@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 
 class DeployMode(StrEnum):
@@ -129,6 +129,9 @@ class BotInventoryItem:
     publication_id: int | None = None
     publication_version: int | None = None
     live_version: int | None = None
+    # Caller-mode marker from the Bot record; normalized to the two-value
+    # domain so the API projection never sees a stray value.
+    call_type: Literal["owner", "caller"] = "owner"
     internal_status: str | None = None
     edit_lock: ServiceEditLockState | None = None
     # Template identity (engine stays the engine vocabulary; coding identity

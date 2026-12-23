@@ -87,6 +87,7 @@ def _to_bot(
         engine=engine,
         cluster_name=cluster_for_engine(engine),
         bot_type=d.get("bot_type") or "",
+        call_type="caller" if d.get("call_type") == "caller" else "owner",
         status=d.get("status") or "",
         owner_entity_id=d.get("owner_id") or "",
         expert_name=expert_name_from_ext(d.get("ext")),

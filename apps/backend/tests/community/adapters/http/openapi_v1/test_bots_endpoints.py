@@ -2435,3 +2435,29 @@ def test_startup_script_audit_names_the_application_not_the_delegating_user():
     actor = _audit_actor(app, "alice")
     assert actor != "alice", "an app's write must not read as the user's own"
     assert "7" in actor and "alice" in actor, "name the app, keep who it acted for"
+
+
+def test_get_bot_carries_call_type_from_record(svc, client):
+    svc.get_bot.return_value = {**BOT, "call_type": "caller"}
+    data = _ok(client.get("/openapi/v1/bots/b1"))
+    assert data["call_type"] == "caller"
+
+
+def test_get_bot_defaults_call_type_to_owner(svc, client):
+    svc.get_bot.return_value = {k: v for k, v in BOT.items() if k != "call_type"}
+    data = _ok(client.get("/openapi/v1/bots/b1"))
+    assert data["call_type"] == "owner"
+
+
+def test_get_bot_normalizes_unknown_call_type_to_owner(svc, client):
+    svc.get_bot.return_value = {**BOT, "call_type": "not-a-known-mode"}
+    data = _ok(client.get("/openapi/v1/bots/b1"))
+    assert data["call_type"] == "owner"
+
+
+def test_list_bots_carries_call_type_per_item(svc, client):
+    caller = {**BOT, "bot_id": "b2", "call_type": "caller"}
+    svc.list_bots_by_conditions.return_value = {"total": 2, "items": [BOT, caller]}
+    data = _ok(client.get("/openapi/v1/bots"))
+    by_id = {item["bot_id"]: item["call_type"] for item in data["items"]}
+    assert by_id == {"b1": "owner", "b2": "caller"}
