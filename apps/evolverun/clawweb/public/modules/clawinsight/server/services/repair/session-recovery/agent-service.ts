@@ -108,8 +108,9 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
     if (!executionId) recheckError("recheck_conflict");
     return accepted(executionId);
   }
-  async bootstrap(task: RecoveryStoredTask, assessmentHint = false) {
+  async bootstrap(task: RecoveryStoredTask, assessmentHint = false, planCandidates = false) {
     const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.recovery, assessmentHint);
+    if (!planCandidates) return context;
     const planNotificationCandidates = await this.recovery.planObserver?.candidates(task);
     // Keep optional observation data out of the plan protocol retained in compact closeout.
     return planNotificationCandidates ? { ...context, planNotificationCandidates } : context;

@@ -21,14 +21,14 @@ function readProblem(value: unknown): Problem | undefined {
 
 function suggestion(raw: unknown): Suggestion {
   const value = raw as Partial<Suggestion> | null;
-  const problem = readProblem(value?.problem);
-  if (!value || typeof value !== "object" || Array.isArray(value)
-    || typeof value.reason !== "string" || !value.reason.trim()
-    || !(value.mergeInto === null || (typeof value.mergeInto === "string" && /^[a-f0-9-]{36}$/.test(value.mergeInto)))
-    || !problem) {
+  if (value?.mergeInto !== null && typeof value?.mergeInto !== "string") {
     return { mergeInto: null, reason: "", error: raw === undefined ? "missing_suggestion" : "invalid_suggestion" };
   }
-  return { mergeInto: value.mergeInto, reason: redactPersistableText(value.reason, 1024), problem };
+  return {
+    mergeInto: value.mergeInto,
+    reason: typeof value.reason === "string" ? redactPersistableText(value.reason, 1024) : "",
+    problem: readProblem(value.problem),
+  };
 }
 
 export class PlanNotificationObserver {
@@ -74,7 +74,7 @@ export class PlanNotificationObserver {
     // A pending issue can lack a summary. Keep paging only until eight usable issues are found.
     for (;;) {
       signal.throwIfAborted();
-      const rows = await this.records.candidates(task, at, mode, before);
+      const rows = await this.records.candidates(task, at, mode, before, result.map(issue => issue.issueId));
       for (const row of rows) {
         signal.throwIfAborted();
         if (result.some(issue => issue.issueId === row.issue_id)) continue;

@@ -173,7 +173,11 @@ it("keeps recovery routes isolated and passes assessment hints only on bootstrap
     expect(agent.verify).not.toHaveBeenCalled();
     expect((await fetch(base + "/bootstrap?assessment_hint=1", { headers })).status).toBe(200);
     expect(agent.verify).toHaveBeenCalledWith("SR-task", "exec-test", ticket, true, true);
-    expect(agent.bootstrap).toHaveBeenCalledWith(task, true);
+    expect(agent.bootstrap).toHaveBeenLastCalledWith(task, true, false);
+    expect((await fetch(base + "/bootstrap", { headers })).status).toBe(200);
+    expect(agent.bootstrap).toHaveBeenLastCalledWith(task, false, false);
+    expect((await fetch(base + "/bootstrap?assessment_hint=1&plan_candidates=1", { headers })).status).toBe(200);
+    expect(agent.bootstrap).toHaveBeenLastCalledWith(task, true, true);
     expect((await fetch(base + "/report", { method: "POST", headers, body: "{}" })).status).toBe(200);
     expect(agent.verify).toHaveBeenLastCalledWith("SR-task", "exec-test", ticket, false, false);
     expect(agent.report).toHaveBeenCalledWith(task, {});
