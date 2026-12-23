@@ -31,3 +31,7 @@ LLVM_PROFILE_FILE="$cov_runtime/custom-binding-%m-%p.profraw" \
 LLVM_PROFILE_FILE="$cov_runtime/a2a-bcs-interfaces-%m-%p.profraw" \
   python3 "$bcs_dir/scripts/e2e-test/a2a_bcs_interfaces_story.py" \
     --binary "$cov_runtime/debug/bcs-caller-e2e"
+
+LLVM_PROFILE_FILE="$cov_runtime/caller-provider-%m-%p.profraw" \
+  python3 "$bcs_dir/scripts/e2e-test/providers/judge.py" \
+    --binary "$cov_runtime/debug/bcs-caller-e2e"
