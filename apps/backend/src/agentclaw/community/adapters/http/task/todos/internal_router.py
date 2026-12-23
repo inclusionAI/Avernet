@@ -61,6 +61,9 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.template_router imp
 from agentclaw.community.adapters.http.openapi_v1.task.todos.user_action_event_router import (
     router as public_user_action_event_router,
 )
+from agentclaw.community.api.task.todo_follower_service import (
+    TodoFollowerServiceProtocol,
+)
 from agentclaw.community.api.task.todo_service import TodoServiceProtocol
 from agentclaw.community.api.task.todo_stage_service import TodoStageServiceProtocol
 from agentclaw.community.core.repository.protocols.bot import BotRepository
@@ -72,6 +75,7 @@ from agentclaw.community.adapters.http.task.todos.bot_viewer import (
     normalize_bot_viewer,
     resolve_bot_viewer_actor,
 )
+from agentclaw.community.core.task.todos.follower_models import TodoFollowerState
 from agentclaw.community.core.task.todos.models import (
     MAX_ACTOR_ID_LENGTH,
     MAX_BOT_ID_LENGTH,
@@ -82,6 +86,7 @@ from agentclaw.community.adapters.http.openapi_v1.task.todos.detail_schemas impo
     TodoDetailResponse,
 )
 from agentclaw.community.adapters.http.openapi_v1.task.todos.schemas import (
+    TodoFollowerStateResponse,
     TodoResponse,
     TodoStatusSchema,
 )
@@ -248,6 +253,9 @@ async def _get_todo_with_bot_viewer(
     todo_repository: TodoRepositoryProtocol = Injected(TodoRepositoryProtocol),
     bot_repository: BotRepository = Injected(BotRepository),
     space_access: SpaceAccessServiceProtocol = Injected(SpaceAccessServiceProtocol),
+    follower_service: TodoFollowerServiceProtocol = Injected(
+        TodoFollowerServiceProtocol
+    ),
 ) -> Envelope[TodoDetailResponse]:
     """Return one Todo for a Space member or a trusted BOT viewer."""
     if viewer_author_type is not None or viewer_author_id is not None:
@@ -276,8 +284,28 @@ async def _get_todo_with_bot_viewer(
     can_cancel = await run_in_threadpool(
         stage_service.can_cancel, todo_id=todo_id, actor_id=actor_id
     )
+    try:
+        follower_state = await run_in_threadpool(
+            follower_service.get_follower_state,
+            todo_id=todo_id,
+            actor_id=actor_id,
+        )
+    except Exception:  # noqa: BLE001 - trusted Bot viewers have no follow state
+        follower_state = TodoFollowerState(
+            todo_id=todo_id,
+            user_id=actor_id,
+            is_following=False,
+            is_owner=False,
+            is_related=False,
+            follower_count=0,
+        )
     return envelope(
-        TodoDetailResponse.from_record(result, can_cancel=can_cancel), request
+        TodoDetailResponse.from_record(
+            result,
+            can_cancel=can_cancel,
+            follower_state=TodoFollowerStateResponse.from_state(follower_state),
+        ),
+        request,
     )
 
 

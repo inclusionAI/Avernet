@@ -67,13 +67,18 @@ class TodoRepositoryProtocol(Protocol):
         bot_id: str | None,
         template_id: str | None = None,
         owner_id: str | None = None,
+        related_user_id: str | None = None,
+        follower_user_id: str | None = None,
         page: int,
         page_size: int,
     ) -> TodoPage:
         """Return a database-filtered page of persisted product Todos.
 
-        Every list view is ordered by last business update time, newest first,
-        with the database row ID as a stable tie-breaker for pagination.
+        ``owner_id`` keeps its original meaning (owner binding only).
+        ``related_user_id`` matches owner binding OR an active follower row.
+        ``follower_user_id`` matches active follower rows only. Every list view
+        is ordered by last business update time, newest first, with the
+        database row ID as a stable tie-breaker for pagination.
         """
 
         ...

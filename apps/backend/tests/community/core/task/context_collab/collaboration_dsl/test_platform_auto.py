@@ -494,6 +494,7 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
         Mock(spec=TodoTemplateCreationServiceProtocol),
         runtime.facade,
         repository,
+        Mock(),
     )
     try:
         todo = creation.create_todo(
@@ -559,6 +560,8 @@ async def test_todo_creation_scheduler_handoff_progress_and_completion(runtime):
             notifications=notifications,
             bot_teams=bots,
             interactions=Mock(),
+            followers=Mock(list_active_followers=Mock(return_value=())),
+            space_access=hook_access,
         )
         result = await sync.sync_todo(todo=bound, now=datetime.now(timezone.utc))
         assert result.transitioned

@@ -11,6 +11,9 @@ interface TodoDetailHeaderProps {
   canCancel?: boolean;
   cancelling?: boolean;
   onCancel?: (reason?: string) => void | Promise<unknown>;
+  isFollowing?: boolean;
+  followLoading?: boolean;
+  onToggleFollow?: () => void | Promise<unknown>;
 }
 
 /** 待办详情页头：返回入口、标题、状态标识与取消入口。 */
@@ -20,6 +23,9 @@ export function TodoDetailHeader({
   canCancel = false,
   cancelling = false,
   onCancel,
+  isFollowing = false,
+  followLoading = false,
+  onToggleFollow,
 }: TodoDetailHeaderProps) {
   return (
     <header className="border-b border-divider bg-background px-4 pt-6 pb-4 sm:px-6 lg:px-10">
@@ -39,6 +45,19 @@ export function TodoDetailHeader({
         <Badge className={cn("shrink-0 border-0 px-2 py-0.5 text-xs", TODO_STATUS_CLASS[todo.status])}>
           {todoStatusLabel(todo)}
         </Badge>
+        {onToggleFollow ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="ml-auto shrink-0"
+            disabled={followLoading}
+            onClick={() => {
+              void onToggleFollow();
+            }}
+          >
+            {followLoading ? '处理中…' : isFollowing ? '取消关注' : '关注'}
+          </Button>
+        ) : null}
         {canCancel ? (
           <ConfirmDialog
             title="取消待办"

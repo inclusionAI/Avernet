@@ -25,6 +25,7 @@ export {
   reportTodoUserActionEvent,
   createTodoAutoImportRule,
   downloadTodoArtifactContent,
+  followTodo,
   importTodoDimaItems,
   loadBotTeam,
   loadBotTeams,
@@ -43,6 +44,7 @@ export {
   saveBotTeam,
   startTodoRun,
   stopTodoProductInteraction,
+  unfollowTodo,
   updateTodoAutoImportRule,
 } from '@/services/backendApi/todos/todoService';
 export type { BotTeamPage, TodoPage, TodoStatus } from '@/services/backendApi/todos/todoService';

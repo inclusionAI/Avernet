@@ -18,6 +18,7 @@ import type {
   TodoProductInteractionResponseType,
   TodoProgress,
   TodoProgressStageStatus,
+  TodoFollowerState,
   TodoRecord,
   TodoStageProgress,
   TodoStatus,
@@ -31,6 +32,7 @@ import type {
   TodoArtifactDto,
   TodoDto,
   TodoEventDto,
+  TodoFollowerStateDto,
   TodoProductInteractionDto,
   TodoProductInteractionPageDto,
   TodoProductInteractionSessionDto,
@@ -86,6 +88,10 @@ export function mapTodoDto(dto: TodoDto): TodoRecord {
     botName: stringValue(dto.bot_name) || undefined,
     ownerId: stringValue(dto.owner_id) || undefined,
     ownerName: stringValue(dto.owner_name) || undefined,
+    isFollowing: optionalBoolean(dto.follower_state?.is_following ?? dto.is_following),
+    isOwner: optionalBoolean(dto.follower_state?.is_owner ?? dto.is_owner),
+    isRelated: optionalBoolean(dto.follower_state?.is_related ?? dto.is_related),
+    followerCount: optionalNumber(dto.follower_state?.follower_count ?? dto.follower_count),
     canCancel: typeof dto.can_cancel === 'boolean' ? dto.can_cancel : undefined,
     templateId: stringValue(dto.template_id) || undefined,
     templateVersionId: stringValue(dto.template_version_id) || undefined,
@@ -636,5 +642,17 @@ export function mapTodoProductInteractionPageDto(
     artifacts: (Array.isArray(dto.artifacts) ? dto.artifacts : [])
       .map(mapTodoArtifactDto)
       .filter((artifact): artifact is TodoArtifact => artifact !== null),
+  };
+}
+
+
+export function mapTodoFollowerStateDto(dto: TodoFollowerStateDto): TodoFollowerState {
+  return {
+    todoId: stringValue(dto.todo_id),
+    userId: stringValue(dto.user_id),
+    isFollowing: dto.is_following === true,
+    isOwner: dto.is_owner === true,
+    isRelated: dto.is_related === true,
+    followerCount: numberValue(dto.follower_count),
   };
 }

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from dataclasses import replace
 
 from injector import inject
 
 from agentclaw.community.core.errors import ValidationError
+from agentclaw.community.core.repository.protocols.task.todo_followers import (
+    TodoFollowerRepositoryProtocol,
+)
 from agentclaw.community.core.repository.protocols.task.todos import (
     TodoRepositoryProtocol,
 )
@@ -28,6 +33,7 @@ from agentclaw.community.core.task.context_collab.l6_products.product_profile_se
     ProductProfileServiceProtocol,
 )
 from agentclaw.community.core.task.todos.bot_team_models import BotTeamStatus
+from agentclaw.community.core.task.todos.follower_models import TodoFollowerOrigin
 from agentclaw.community.core.task.todos.bot_team_service_protocol import (
     TodoBotTeamServiceProtocol,
 )
@@ -79,6 +85,7 @@ from agentclaw.community.core.task.todos.template_creation_protocol import (
 )
 from agentclaw.community.core.task.todos.todo_content import normalize_todo_description
 
+_LOG = logging.getLogger(__name__)
 _MAX_BOT_TEAM_ID_LENGTH = 64
 _MAX_BOT_TEAM_REVISION_ID_LENGTH = 64
 _OWNER_BINDING_KEY = "todo_owner"
@@ -95,12 +102,14 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
         template_creation: TodoTemplateCreationServiceProtocol,
         product_profiles: ProductProfileServiceProtocol,
         repository: TodoRepositoryProtocol,
+        followers: TodoFollowerRepositoryProtocol,
     ) -> None:
         self._todos = todos
         self._bot_teams = bot_teams
         self._template_creation = template_creation
         self._product_profiles = product_profiles
         self._repository = repository
+        self._followers = followers
 
     def create_todo(
         self,
@@ -256,6 +265,12 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
                 env=env,
             )
             todo_id = todo.todo_id
+            await self._seed_dima_followers(
+                todo=todo,
+                owner=owner,
+                item=item,
+                actor_id=actor_id,
+            )
         except TodoSourceAlreadyImportedError as exc:
             status = TodoDimaImportStatus.DUPLICATE
             todo_id = exc.existing_todo_id
@@ -284,6 +299,70 @@ class TodoProductCreationService(TodoProductCreationServiceProtocol):
             todo_id=todo_id,
             product_runtime_status=TodoProductColletStatus.NOT_APPLICABLE,
         )
+
+    async def _seed_dima_followers(
+        self,
+        *,
+        todo: TodoRecord,
+        owner: TodoOwnerInput,
+        item: TodoDimaImportItem,
+        actor_id: str,
+    ) -> None:
+        """Seed creator + participants once, skipping owner and existing rows."""
+
+        owner_user_id = self._owner(owner).user_id
+        metadata = item.source.metadata
+        seeds: dict[str, tuple[str, TodoFollowerOrigin]] = {}
+
+        creator_id = (metadata.get("creator_id") or "").strip()
+        if creator_id and creator_id != owner_user_id:
+            seeds[creator_id] = (
+                (metadata.get("creator_name") or "").strip() or creator_id,
+                TodoFollowerOrigin.DIMA_CREATOR,
+            )
+
+        raw_participants = metadata.get("participants_json")
+        participants: list[object] = []
+        if raw_participants:
+            try:
+                parsed = json.loads(raw_participants)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                parsed = []
+            if isinstance(parsed, list):
+                participants = parsed
+        for participant in participants:
+            if not isinstance(participant, dict):
+                continue
+            user_id = participant.get("user_id")
+            if not isinstance(user_id, str) or not user_id.strip():
+                continue
+            normalized_user_id = user_id.strip()
+            if not normalized_user_id or normalized_user_id == owner_user_id:
+                continue
+            if normalized_user_id in seeds:
+                continue
+            user_name = participant.get("user_name")
+            seeds[normalized_user_id] = (
+                (user_name.strip() if isinstance(user_name, str) and user_name.strip() else normalized_user_id),
+                TodoFollowerOrigin.DIMA_PARTICIPANT,
+            )
+
+        for user_id, (user_name, origin) in seeds.items():
+            try:
+                await asyncio.to_thread(
+                    self._followers.seed_follower,
+                    todo_id=todo.todo_id,
+                    user_id=user_id,
+                    user_name_snapshot=user_name,
+                    origin=origin,
+                    created_by=actor_id,
+                )
+            except Exception as exc:  # noqa: BLE001 - import must still succeed
+                _LOG.warning(
+                    "[todo][dima-import] follower seed failed todo_id=%s error=%s",
+                    todo.todo_id,
+                    type(exc).__name__,
+                )
 
     @staticmethod
     def _dima_import_items(

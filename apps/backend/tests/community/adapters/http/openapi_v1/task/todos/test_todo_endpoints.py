@@ -68,6 +68,7 @@ from agentclaw.community.core.task.todos.errors import (
     TodoAutoImportCursorConflictError,
     TodoSourceAlreadyImportedError,
 )
+from agentclaw.community.core.task.todos.follower_models import TodoFollowerState
 from agentclaw.community.core.task.todos.models import (
     AcceptanceVerdict,
     TodoEventRecord,
@@ -182,6 +183,18 @@ class _PageParams:
     def __init__(self, page: int, page_size: int) -> None:
         self.page = page
         self.page_size = page_size
+
+
+class _RecordedFollowerService:
+    def get_follower_state(self, **kwargs: Any) -> TodoFollowerState:
+        return TodoFollowerState(
+            todo_id=kwargs["todo_id"],
+            user_id=kwargs["actor_id"],
+            is_following=False,
+            is_owner=kwargs["actor_id"] == "human_1",
+            is_related=kwargs["actor_id"] == "human_1",
+            follower_count=0,
+        )
 
 
 class _RecordedService:
@@ -405,6 +418,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
         bot_id="bot_2",
         template_id="todo_tpl_2",
         owner_user_id="owner_2",
+        related_user_id=None,
         service=service,
     )
 
@@ -430,6 +444,7 @@ async def test_list_todos_maps_product_page_without_internal_fields():
             "bot_id": "bot_2",
             "template_id": "todo_tpl_2",
             "owner_id": "owner_2",
+            "related_user_id": None,
             "page": 2,
             "page_size": 25,
         }
@@ -1053,6 +1068,7 @@ async def test_get_and_run_use_authenticated_actor():
         user_id="human_1",
         service=service,
         stage_service=stage_service,
+        follower_service=_RecordedFollowerService(),
     )
     started = await run_todo(
         todo_id="todo_1",
@@ -1094,6 +1110,7 @@ async def test_get_todo_returns_captured_source_url():
         user_id="human_1",
         service=_SourceUrlService(),
         stage_service=stage_service,
+        follower_service=_RecordedFollowerService(),
     )
 
     assert detail.data.source_type == "dima"

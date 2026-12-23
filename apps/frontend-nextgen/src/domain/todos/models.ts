@@ -26,6 +26,15 @@ export interface TodoOwner {
   userName: string;
 }
 
+export interface TodoFollowerState {
+  todoId: string;
+  userId: string;
+  isFollowing: boolean;
+  isOwner: boolean;
+  isRelated: boolean;
+  followerCount: number;
+}
+
 export interface TodoExecutor {
   type: TodoExecutorType;
   id: string;
@@ -243,6 +252,10 @@ export interface TodoRecord {
   botName?: string;
   ownerId?: string;
   ownerName?: string;
+  isFollowing?: boolean;
+  isOwner?: boolean;
+  isRelated?: boolean;
+  followerCount?: number;
   canCancel?: boolean;
   templateId?: string;
   templateVersionId?: string;
@@ -284,7 +297,7 @@ export interface TodoListQuery {
   status?: TodoStatus;
   botId?: string;
   templateId?: string;
-  ownerId?: string;
+  relatedUserId?: string;
   page: number;
   pageSize: number;
 }
