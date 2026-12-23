@@ -221,6 +221,14 @@ fn apply(
         match (&change.update, &mut unit.content, value) {
             (ArtifactUpdate::Document { append: false, .. }, current, next) => *current = next.clone(),
             (ArtifactUpdate::Document { append: true, .. }, current, next) if unit.content_format == format => {
+                // Artifact fields on a chunk supersede earlier values. Omitted
+                // fields keep their previous value. Update metadata belongs to
+                // the individual event, separate from the artifact itself.
+                for field in ["name", "description", "metadata", "extensions"] {
+                    if let Some(value) = next["artifact"].get(field) {
+                        current["artifact"][field] = value.clone();
+                    }
+                }
                 let parts = current["artifact"]["parts"].as_array_mut().ok_or_else(|| invalid_snapshot("document_parts"))?;
                 let delta = next["artifact"]["parts"].as_array().ok_or_else(|| invalid_artifact("document_parts"))?;
                 // Only concatenate bare singleton text fragments. Explicit part

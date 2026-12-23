@@ -363,3 +363,60 @@ async fn only_answer_survives_final_restore() {
     assert_eq!(result["artifacts"][0]["parts"][0]["text"], "keep");
 
 }
+
+#[tokio::test(start_paused = true)]
+async fn large_hitl_wait_survives_blob_restore_and_competing_replies_consume_it_once() {
+    use bcs_service_api::application::dist_gateway::{DistGatewayService, SubmitInput, SubscribeMode, SubscribeTask};
+    let (f, app, tid) = setup().await;
+    let gw = gateway_service(&f, Arc::new(Directory(AtomicBool::new(true))), 0);
+    let caller = GatewayCaller { tenant: TenantId("t".into()), caller: CallerContext::Bot(BotActor { bot_uuid: "caller".into() }) };
+    let target = SessionTarget::DirectAgent { agent: AgentId("analyst".into()) };
+    let ask = |id: &str| json!({"data":{"phase":"requested","interactionId":id,"kind":"ask_user",
+        "questions":[{"questionId":"one","question":"q".repeat(40000)}]}});
+    let message = json!({"messageId":"wait", "role":"ROLE_AGENT", "extensions":[HITL_V1], "parts":[ask("a"),ask("b")]});
+    report(&f, &tid, 1, AgentEventKind::InputRequired { interaction: InputId(String::new()) },
+        json!({"state":"input_required", "message":message})).await;
+    wait_for(&app, &f, &tid.0, "TASK_STATE_INPUT_REQUIRED").await;
+    let view = gw.get_task(&caller, &target, &tid).await.unwrap();
+    assert!(matches!(&view.content.detail.update, Some(Payload::Inline(v)) if v["message"] == message));
+    let subscribe = || gw.subscribe(&caller, SubscribeTask { mode: SubscribeMode::StreamTail, tid: tid.clone(), target: target.clone() });
+    let first = subscribe().await.unwrap();
+    let second = subscribe().await.unwrap();
+    let answer = |id: &str| json!({"data":{"interactionId":id,"phase":"resolve","kind":"ask_user","action":"cancel"}});
+    let reply = |id: &str, parts| SubmitInput { external_session: None, target: target.clone(), message_id: RequestId(id.into()),
+        session: Some(view.sid.clone()), task: Some(tid.clone()), interaction: None,
+        content: Payload::Inline(json!({"extensions":[HITL_V1],"parts":parts})) };
+    assert!(gw.submit(&caller, reply("partial", json!([answer("a")]))).await.is_err());
+    let parts = json!([answer("b"),answer("a")]);
+    let accepted = gw.submit(&caller, reply("first", parts.clone())).await.unwrap();
+    let duplicate = gw.submit(&caller, reply("first", parts.clone())).await.unwrap();
+    assert_eq!(accepted.input_id, duplicate.input_id);
+    assert!(gw.submit(&caller, reply("first", json!([answer("a"),answer("b")]))).await.is_err());
+    let competing = gw.submit(&caller, reply("second", parts.clone())).await.unwrap();
+    wait_for(&app, &f, &tid.0, "TASK_STATE_WORKING").await;
+    let mut continued = bcs_app_dist_gateway::committed_reply(first, accepted.input_id).await.unwrap();
+    assert!(matches!(continued.next().await, Some(Ok(bcs_service_api::application::dist_gateway::TaskStreamItem::Snapshot { view, .. }))
+        if view.content.status == TaskStatus::Working && view.content.detail.waiting.is_none()));
+    assert!(bcs_app_dist_gateway::committed_reply(second, competing.input_id).await.is_err());
+    for _ in 0..8 { f.step().await.unwrap(); }
+    let dispatch = f.dispatch.get(&Did(format!("{}.agent.1", tid.0))).await.unwrap().unwrap();
+    assert_eq!(dispatch.view.control.pending_input.len(), 1);
+    assert!(matches!(&dispatch.view.control.pending_input[0].payload, Payload::Inline(v) if v["parts"] == parts));
+}
+
+#[tokio::test(start_paused = true)]
+async fn final_chunk_artifact_fields_survive_confirmation_and_terminal_archive() {
+    let (f, app, tid) = setup().await;
+    let first = json!({"artifactId":"report","name":"draft","parts":[{"text":"hello"}],"extensions":["urn:report"]});
+    let mut last = json!({"artifactId":"report","name":"final","description":"ready","parts":[{"text":"!"}],"metadata":{"checksum":"abc"}});
+    report(&f, &tid, 1, AgentEventKind::Delta, json!({"artifact":first,"append":false,"last_chunk":false})).await;
+    report(&f, &tid, 2, AgentEventKind::Delta, json!({"artifact":last,"append":true,"last_chunk":true,"metadata":{"chunk":2}})).await;
+    last["parts"] = json!([{"text":"hello!"}]);
+    last["extensions"] = first["extensions"].clone();
+    let message = json!({"role":"ROLE_AGENT","messageId":"done","parts":[{"text":"complete"}]});
+    report(&f, &tid, 3, AgentEventKind::Final, json!({"state":"completed","artifacts":[last],"message":message})).await;
+    let task = terminal(&f, &app, &tid).await;
+    assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(task["status"]["message"]["messageId"], "done");
+    assert_eq!(task["artifacts"], json!([last]));
+}

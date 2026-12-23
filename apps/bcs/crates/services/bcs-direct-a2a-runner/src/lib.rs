@@ -266,6 +266,9 @@ fn report(actions: &mut Vec<ActionIntent>, tid: &Tid, status: TaskStatus, detail
 
 fn detail_of(value: &Value) -> StatusDetail {
     let mut update = json!({});
+    if value["state"] == "rejected" && value["code"] == "EXTENSION_SUPPORT_REQUIRED" {
+        update["extensionRequired"] = json!(true);
+    }
     for key in ["message", "timestamp", "metadata"] {
         if let Some(v) = value.get(key).filter(|v| !v.is_null()) { update[key] = v.clone(); }
     }
