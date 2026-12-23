@@ -2,7 +2,7 @@
 
 The single place Track C crosses into a bot's device. Every public
 ``/openapi/v1/bots/<component>/{bot_id}/…`` runtime handler goes through here,
-so the four
+so the five
 things that must hold on *every* such request are enforced once:
 
 1. **The scoped Bot address is resolved and the caller authorized before device work.** The
@@ -14,6 +14,11 @@ things that must hold on *every* such request are enforced once:
    ``success: false`` raises rather than reaching a caller as success.
 4. **Transport failures become semantic errors**, so the adapter can map them
    to fixed public messages instead of leaking device detail.
+5. **The resolved binding must be ACTIVE before a dial.** A ``PENDING``
+   binding is a device that has not reported itself alive yet; forwarding to
+   it surfaced an ordinary boot window as an ERROR-level ``[Public 502]``
+   instead of the contract's own retryable answer (see
+   :meth:`EngineRuntimeRelay._require_active_binding`).
 
 Shape follows ``CronRelayService`` (``core/cron/services/cron_relay.py``), which
 has carried ``/api/cron`` over this same path in production since before the
@@ -30,6 +35,7 @@ from agentclaw.community.core.bot_collaborator.protocols import (
     CollaboratorServiceProtocol,
 )
 from agentclaw.community.core.engine_runtime.bot_lookup import RuntimeBotLookup
+from agentclaw.community.core.devices.models import DeviceBindingStatus
 from agentclaw.community.core.devices.services.device_context import (
     ConnInfoBuildError,
     DeviceContext,
@@ -201,15 +207,56 @@ resolve_stage_bind_id`. The draft lookup is the same owner-scoped
             # bot, not an unmapped error from the record scan.
             require_stage_addressable(facts.bot_type, stage)
             if facts.bot_type == _SERVICE_BOT_TYPE and stage != STAGE_DRAFT:
-                return self._resolve_published_device(facts, stage, device_uuid)
-            selection = {"device_uuid": device_uuid} if device_uuid is not None else {}
-            return self._resolver.resolve_for_bot(facts.bot_id, facts.owner_id, **selection)
+                ctx = self._resolve_published_device(facts, stage, device_uuid)
+            else:
+                selection = {"device_uuid": device_uuid} if device_uuid is not None else {}
+                ctx = self._resolver.resolve_for_bot(facts.bot_id, facts.owner_id, **selection)
         except (DeviceNotBoundError, ConnInfoBuildError) as exc:
             raise EngineDeviceNotReadyError(
                 f"device not ready for bot={facts.bot_id}"
             ) from exc
         except (EngineStageNotLiveError, UnknownProviderError):
             raise
+        self._require_active_binding(ctx, facts)
+        return ctx
+
+    def _require_active_binding(self, ctx: DeviceContext, facts: BotFacts) -> None:
+        """Refuse to dial a binding whose stored status is not ``ACTIVE``.
+
+        A binding is created ``PENDING`` and only turns ``ACTIVE`` when its
+        device reports itself alive (``DeviceService.report_device_alive``).
+        Resolution alone does not prove the device can serve: forwarding to a
+        not-yet-alive device surfaced an ordinary, self-healing boot window as
+        an ERROR-level ``[Public 502]`` upstream alert — the defect this gate
+        exists for. The contract already names this state's caller answer:
+        ``EngineDeviceNotReadyError`` (409, "Bot device is not ready",
+        retryable). The check is the same whitelist the retained-verify rule
+        reads (``stage._binding_is_active``): only ``ACTIVE`` may dial, and a
+        missing row, an unreadable one, or any other stored status fails
+        closed to that 409 instead of failing open to a dial.
+        """
+        try:
+            binding = self._binding_repo.get_by_id(ctx.binding_id)
+        except Exception:
+            logger.exception(
+                "[engine_runtime] binding status lookup failed for "
+                "binding_id=%s bot=%s; treating device as not ready",
+                ctx.binding_id,
+                facts.bot_id,
+            )
+            raise EngineDeviceNotReadyError(
+                f"device not ready for bot={facts.bot_id}"
+            ) from None
+        status = str(getattr(binding, "status", "")) if binding is not None else ""
+        if status != DeviceBindingStatus.ACTIVE:
+            logger.info(
+                "[engine_runtime] refusing to dial binding_id=%s bot=%s "
+                "status=%s",
+                ctx.binding_id,
+                facts.bot_id,
+                status or "<missing>",
+            )
+            raise EngineDeviceNotReadyError(f"device not ready for bot={facts.bot_id}")
 
     def _resolve_published_device(
         self, facts: BotFacts, stage: str, device_uuid: str | None = None
