@@ -6,10 +6,8 @@ reset prelude, ``chat.send`` framing, and the receive-loop deadline that a
 per-run ``bot_chat_timeout_seconds`` and the deployment default both resolve
 into.
 
-This module's behaviour is deliberately unchanged from the code it was moved
-from — the extraction behind :class:`~.base.ChatTransport` is what this change
-adds, not a rewrite of the engine leg. ``host_chat`` re-exports these names so
-every existing import path keeps resolving.
+An acknowledged, explicitly addressed continuation can reattach to its
+original run on disconnect. The ticket stays in this worker for this call.
 """
 from __future__ import annotations
 
@@ -21,6 +19,7 @@ import ssl
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit, urlunsplit
 
@@ -61,6 +60,7 @@ _CHAT_TIMEOUT_SECONDS = 1800.0
 # slice, so a chat cancelled from the asyncio side unwinds within one
 # slice of the set() rather than after the full remaining deadline.
 _RECV_SLICE_SECONDS = 1.0
+_RESUME_BACKOFF_SECONDS = 1.0
 
 # Upper bound on one sessions.reset round (send + consuming its res),
 # the fresh-conversation prelude before every chat.send. The reset is
@@ -441,9 +441,15 @@ class ChatLegMixin(ChatTransport):
             if session_mode is not SessionMode.CONTINUE:
                 await self._reset_session(
                     ws, session_key or _DEFAULT_SESSION_KEY, cancel_event)
+
+            async def reconnect() -> Any:
+                # Refresh the handshake credential after a potentially long run.
+                return await self._connect_engine_once(*self._engine_endpoint(bot_id, owner))
+
             return await self._chat_send(
                 ws, message, token, session_key, cancel_event,
-                timeout_seconds=timeout_seconds)
+                timeout_seconds=timeout_seconds,
+                reconnect=reconnect if session_mode is SessionMode.CONTINUE and session_key else None)
         finally:
             await ws.close()
 
@@ -661,6 +667,9 @@ class ChatLegMixin(ChatTransport):
                     f"{resp.get('error', {}).get('message', 'unknown error')}"
                 )
             return ws
+        except asyncio.CancelledError:
+            await ws.close()
+            raise
         except ConnectionError:
             raise
         except Exception as e:
@@ -670,7 +679,8 @@ class ChatLegMixin(ChatTransport):
     async def _chat_send(self, ws, message: str, token: str,
                          session_key: str | None,
                          cancel_event: threading.Event | None,
-                         timeout_seconds: float | None = None) -> str:
+                         timeout_seconds: float | None = None,
+                         reconnect: Callable[[], Awaitable[Any]] | None = None) -> str:
         """One chat.send round: the adapter's zero-check gate requires an
         x-iam-token on every frame. OPEN_API:<kind>:<app> is the form it
         accepts for machine callers (no certified token; the check fails
@@ -704,6 +714,7 @@ class ChatLegMixin(ChatTransport):
         deadline = asyncio.get_event_loop().time() + (
             float(timeout_seconds) if timeout_seconds is not None
             else self._chat_timeout_seconds)
+        recovery: tuple[str, str] | None = None
         accumulated_text = ""
         while True:
             if cancel_event is not None and cancel_event.is_set():
@@ -721,12 +732,17 @@ class ChatLegMixin(ChatTransport):
             except asyncio.TimeoutError:
                 continue
             except Exception as e:
-                raise ChatUnavailableError(f"[host-platform][chat] ws closed: {e}") from e
-
-            try:
-                data = json.loads(raw)
-            except json.JSONDecodeError:
-                continue
+                if not (recovery and reconnect):
+                    raise ChatUnavailableError(f"[host-platform][chat] ws closed: {e}") from e
+                data = await _resume_chat(reconnect, chat_session_key, *recovery,
+                                          deadline, cancel_event)
+                if data is None:
+                    return ""
+            else:
+                try:
+                    data = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
             if data.get("type") == "res" and data.get("id") == request_id:
                 # The res for this very chat.send: a healthy send answers
                 # ok/accepted true (the ack before the events); ok false
@@ -738,11 +754,18 @@ class ChatLegMixin(ChatTransport):
                 if (not data.get("ok", False)
                         or (isinstance(payload, dict)
                             and payload.get("accepted") is False)):
-                    detail = raw if len(raw) <= 300 else raw[:297] + "..."
+                    # Never log a recovery ticket from a rejected ACK.
+                    if isinstance(payload, dict):
+                        payload.pop("resumeTicket", None)
+                    detail = json.dumps(data)[:300]
                     raise ChatRefusedError(
                         f"[host-platform][chat] engine refused chat.send "
                         f"for session {chat_session_key}: {detail}"
                     )
+                if reconnect and isinstance(payload, dict) and payload.get("accepted") is True:
+                    run_id, ticket = payload.get("runId"), payload.get("resumeTicket")
+                    if isinstance(run_id, str) and run_id and isinstance(ticket, str) and ticket:
+                        recovery = run_id, ticket
                 continue
             if data.get("type") != "event" or data.get("event") != "chat":
                 continue
@@ -760,3 +783,92 @@ class ChatLegMixin(ChatTransport):
                 )
             if state == "aborted":
                 raise ChatRefusedError("[host-platform][chat] chat aborted")
+
+
+async def _resume_chat(
+    reconnect: Callable[[], Awaitable[Any]],
+    session: str,
+    run_id: str,
+    ticket: str,
+    deadline: float,
+    cancel: threading.Event | None,
+) -> dict | None:
+    """Reattach without sending another prompt, bounded by the original budget."""
+    from websockets.exceptions import ConnectionClosed
+
+    async def recover() -> dict:
+        delay = _RESUME_BACKOFF_SECONDS
+        while True:
+            try:
+                ws = await reconnect()
+                try:
+                    return await _resume_once(ws, session, run_id, ticket)
+                finally:
+                    await ws.close()
+            except ChatUnavailableError as exc:
+                # Only a failed endpoint lookup with a transient cause can retry.
+                # Definitive rejection or a missing binding must not spin.
+                if not isinstance(exc.__cause__, OSError):
+                    raise
+                logger.warning("[agentswarm][chat] resume endpoint unavailable")
+            except (OSError, ConnectionClosed) as exc:
+                logger.warning("[agentswarm][chat] resume retry type=%s", type(exc).__name__)
+            await asyncio.sleep(delay)
+            delay = min(15.0, 2 * delay)
+
+    if cancel is not None and cancel.is_set():
+        return None
+    logger.info("[agentswarm][chat] resuming acknowledged run")
+    async with asyncio.timeout_at(deadline):
+        task = asyncio.create_task(recover())
+        try:
+            while not task.done():
+                await asyncio.wait({task}, timeout=_RECV_SLICE_SECONDS)
+                if cancel is not None and cancel.is_set():
+                    return None
+            return task.result()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+async def _resume_once(ws, session: str, run_id: str, ticket: str) -> dict:
+    """Only a confirmed attachment and a matching terminal event can settle a leg."""
+    request_id = str(uuid.uuid4())
+    await ws.send(json.dumps({
+        "type": "req", "id": request_id, "method": "chat.resume",
+        "params": {"sessionKey": session, "resumeTicket": ticket},
+    }))
+    attached = False
+    terminal = None
+    # The adapter can start replay before the acknowledgement. Retain at
+    # most one terminal frame, never the full stream of cumulative deltas.
+    async with asyncio.timeout(30) as handshake:
+        while True:
+            try:
+                data = json.loads(await ws.recv())
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(data, dict):
+                continue
+            payload = data.get("payload")
+            if not isinstance(payload, dict):
+                payload = {}
+            if data.get("type") == "res" and data.get("id") == request_id:
+                if (data.get("ok") is not True or payload.get("resumed") is not True
+                        or payload.get("runId") != run_id):
+                    reason = payload.get("reason")
+                    if reason not in ("CACHE_LIMIT", "NO_ACTIVE_RUN", "UNAVAILABLE"):
+                        reason = "unconfirmed attachment"
+                    raise ChatUnavailableError(f"engine could not resume run: {reason}")
+                if payload.get("state") in ("error", "aborted"):
+                    raise ChatRefusedError("engine run ended with " + payload["state"])
+                attached = True
+                handshake.reschedule(None)
+                logger.info("[agentswarm][chat] resumed acknowledged run")
+            elif (data.get("type") == "event" and data.get("event") == "chat"
+                  and payload.get("runId") == run_id and payload.get("sessionKey") == session
+                  and payload.get("state") in ("final", "error", "aborted")):
+                terminal = data
+            if attached and terminal is not None:
+                return terminal
