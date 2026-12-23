@@ -695,8 +695,14 @@ class DeviceServiceRouter(DeviceProviderRouterMixin, DeviceService):
         is_baas_device = device_id.startswith("DEVICE-")
 
         if record is None and not is_baas_device:
-            logger.error(
-                f"[bootstrap_device_auth] Binding missing: device_id={device_id}, owner_id={owner_id}"
+            # Deterministic rejection of an identity that no device allocation ever
+            # registered. Structured WARNING, not ERROR: callers cannot be fixed from
+            # this service (observability matches the sibling alive/status callbacks
+            # and the missing-binding reclassification in bot publish lookups), while
+            # the 40404 DeviceNotFoundError rejection below stays authoritative.
+            logger.warning(
+                "bootstrap_device_auth_binding_missing device_id=%s bot_id=%s owner_id=%s",
+                device_id, bot_id, owner_id,
             )
             raise DeviceNotFoundError(f"device {device_id} not found")
 

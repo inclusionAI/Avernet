@@ -360,6 +360,184 @@ def test_bootstrap_token_failure_is_logged_without_external_error_details() -> N
     assert "passport-token-secret" not in logged
 
 
+def _bootstrap_bot() -> dict:
+    return {
+        "id": 7,
+        "bot_id": "bot-1",
+        "owner_id": "owner-1",
+        "ext": {"passport": {"agent_code": "agent-code-secret"}},
+    }
+
+
+def test_bootstrap_missing_binding_logs_structured_warning_not_error() -> None:
+    """An unregistered non-BaaS identity keeps its 40404 rejection without ERROR noise.
+
+    Regression fixture for monitoring noise: a caller-supplied identity that never
+    had a device binding must keep the deterministic ``DeviceNotFoundError``
+    rejection (API 40404 envelope unchanged) while the branch logs a structured
+    WARNING like the sibling device-callback family, so a stray external identity
+    cannot page error-signature monitoring at ERROR level.
+    """
+    from agentclaw.community.core.devices.errors import DeviceNotFoundError
+    from agentclaw.community.core.devices.services.device_service_router import (
+        DeviceServiceRouter,
+    )
+
+    repository = MagicMock()
+    repository.get_by_device_id.return_value = None
+    bot_query = MagicMock()
+    bot_query.get_by_id_and_owner.return_value = _bootstrap_bot()
+    router = DeviceServiceRouter(
+        repository=repository,
+        bot_query=bot_query,
+        providers={BAAS_DEVICE_PROVIDER: MagicMock()},
+        default_provider_key=BAAS_DEVICE_PROVIDER,
+    )
+
+    with patch(
+        "agentclaw.community.core.devices.services.device_service_router.logger"
+    ) as logger:
+        with pytest.raises(
+            DeviceNotFoundError,
+            match="device 3f0c0d0c-1111-4222-8333-abcdefabcdef not found",
+        ):
+            router.bootstrap_device_auth(
+                device_id="3f0c0d0c-1111-4222-8333-abcdefabcdef",
+                bot_id="bot-1",
+                owner_id="owner-1",
+            )
+
+    warning_messages = [
+        str(call.args[0]) for call in logger.warning.call_args_list if call.args
+    ]
+    assert any(
+        message.startswith("bootstrap_device_auth_binding_missing")
+        for message in warning_messages
+    )
+    logged_errors = " ".join(str(call) for call in logger.error.call_args_list)
+    assert "Binding missing" not in logged_errors
+
+
+def test_bootstrap_baas_device_without_binding_keeps_exemption() -> None:
+    """DEVICE- identities stay exempt from the binding check (negative counterexample).
+
+    Skipping the binding lookup for BaaS identities is the documented exemption in
+    ``bootstrap_device_auth``; the noise reclassification must not tighten it.
+    """
+    from agentclaw.community.core.devices.services.device_service_router import (
+        DeviceServiceRouter,
+    )
+
+    repository = MagicMock()
+    repository.get_by_device_id.return_value = None
+    bot_query = MagicMock()
+    bot_query.get_by_id_and_owner.return_value = _bootstrap_bot()
+    passport = MagicMock()
+    passport.query_token.return_value = "passport-token-secret"
+    provider = MagicMock()
+    provider.update_device_headers.return_value = True
+    router = DeviceServiceRouter(
+        repository=repository,
+        bot_query=bot_query,
+        providers={BAAS_DEVICE_PROVIDER: provider},
+        default_provider_key=BAAS_DEVICE_PROVIDER,
+        passport_plugin=passport,
+    )
+
+    result = router.bootstrap_device_auth(
+        device_id="DEVICE-1", bot_id="bot-1", owner_id="owner-1"
+    )
+
+    assert result["agent_code"] == "agent-code-secret"
+    provider.update_device_headers.assert_called_once()
+
+
+def test_bootstrap_unknown_bot_still_logs_error() -> None:
+    """The unknown-bot rejection on the embedded query path keeps its ERROR level.
+
+    Counterexample pinning the sibling branch: only the binding-missing
+    classification changes; an unresolvable bot identity remains a loud rejection.
+    """
+    from agentclaw.community.core.devices.errors import DeviceNotFoundError
+    from agentclaw.community.core.devices.services.device_service_router import (
+        DeviceServiceRouter,
+    )
+
+    bot_query = MagicMock()
+    bot_query.get_by_id_and_owner.return_value = None
+    router = DeviceServiceRouter(
+        repository=MagicMock(),
+        bot_query=bot_query,
+        providers={BAAS_DEVICE_PROVIDER: MagicMock()},
+        default_provider_key=BAAS_DEVICE_PROVIDER,
+    )
+
+    with patch(
+        "agentclaw.community.core.devices.services.device_service_router.logger"
+    ) as logger:
+        with pytest.raises(DeviceNotFoundError, match="bot bot-1 not found"):
+            router.bootstrap_device_auth(
+                device_id="3f0c0d0c-1111-4222-8333-abcdefabcdef",
+                bot_id="bot-1",
+                owner_id="owner-1",
+            )
+
+    logged_errors = " ".join(str(call) for call in logger.error.call_args_list)
+    assert "[bootstrap_device_auth] Bot not found" in logged_errors
+    warning_messages = [
+        str(call.args[0]) for call in logger.warning.call_args_list if call.args
+    ]
+    assert not [
+        message
+        for message in warning_messages
+        if message.startswith("bootstrap_device_auth_binding_missing")
+    ]
+
+
+def test_bootstrap_registered_device_does_not_log_binding_missing() -> None:
+    """A registered non-BaaS identity proceeds without the binding-missing warning."""
+    from agentclaw.community.core.devices.services.device_service_router import (
+        DeviceServiceRouter,
+    )
+
+    record = _make_record(
+        device_id="staff_u001_default", device_provider=BAAS_DEVICE_PROVIDER
+    )
+    repository = MagicMock()
+    repository.get_by_device_id.return_value = record
+    bot_query = MagicMock()
+    bot_query.get_by_id_and_owner.return_value = _bootstrap_bot()
+    passport = MagicMock()
+    passport.query_token.return_value = "passport-token-secret"
+    provider = MagicMock()
+    provider.update_device_headers.return_value = True
+    router = DeviceServiceRouter(
+        repository=repository,
+        bot_query=bot_query,
+        providers={BAAS_DEVICE_PROVIDER: provider},
+        default_provider_key=BAAS_DEVICE_PROVIDER,
+        passport_plugin=passport,
+    )
+
+    with patch(
+        "agentclaw.community.core.devices.services.device_service_router.logger"
+    ) as logger:
+        result = router.bootstrap_device_auth(
+            device_id="staff_u001_default", bot_id="bot-1", owner_id="owner-1"
+        )
+
+    assert result["agent_code"] == "agent-code-secret"
+    provider.update_device_headers.assert_called_once()
+    warning_messages = [
+        str(call.args[0]) for call in logger.warning.call_args_list if call.args
+    ]
+    assert not [
+        message
+        for message in warning_messages
+        if message.startswith("bootstrap_device_auth_binding_missing")
+    ]
+
+
 # ---------------------------------------------------------------------------
 # apply_device explicit provider observability
 # ---------------------------------------------------------------------------
