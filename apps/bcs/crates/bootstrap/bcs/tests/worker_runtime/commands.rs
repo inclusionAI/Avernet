@@ -24,6 +24,7 @@ fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
 impl Host {
     pub async fn command(&mut self, request: Value) -> anyhow::Result<Value> {
         match field(&request, "op")? {
+            "direct_protocol" => tokio::time::timeout(Duration::from_secs(10), super::direct::protocol(self, &request)).await?,
             "direct_listen" => Ok(json!(super::direct::listen(
                 self, field(&request, "agent_url")?, field(&request, "registry_yaml")?,
             ).await?)),
