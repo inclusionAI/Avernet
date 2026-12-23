@@ -15,7 +15,7 @@ Source paths in the table are relative to
 | `_async_chat_client.py` | Sessions, same-session fail-fast guard, send/stream orchestration, retry/backoff policy | Wire clients, concrete selection, fallback tables or auth policy |
 | `_async_chat_events.py` | Event handling, stream translation, trace restoration, interaction polling/persistence | Concrete transports, fallback release or protocol routing |
 | `_async_chat_client_transport.py` | `ChatTransport`, callbacks, factory signature and mode validation | Implementations, selection or mutable session state |
-| `_async_chat_transport_base.py` | Main connection lifecycle, callback registration, operation forwarding, credential snapshot | Conversation state, retry/backoff or A2A policy |
+| `_async_chat_transport_base.py` | Main connection lifecycle, callback registration, operation forwarding, credential snapshot (re-minted on main reconnect, ADR-0023) | Conversation state, retry/backoff or A2A policy |
 | `_async_chat_client_ws.py` | WS construction and unchanged WS signatures | A2A imports, probing, fallback or HTTP token minting |
 | `_async_chat_client_a2a.py` | A2A probing, grey fallback, secondary WS lifecycle, run ownership, HTTP interaction auth/routing | Facade references or access to its state/helpers |
 | `bootstrap/_chat_transport.py`, `bootstrap/_core_services.py` | Concrete selection, lazy imports and pool factory injection | Conversation policy |
@@ -98,8 +98,13 @@ A2A. `off` must work without importing either A2A module.
   engine termination; fallback ownership survives them. Fallback disconnect
   clears its ownership and reports only those keys as an unknown run outcome.
 - Background A2A interaction dispatch re-mints using its injected token minter;
-  mint failure logs and uses the last-known token. WS main/fallback never mints,
-  refreshes HTTP auth or receives A2A's extra `session_key` resolve argument.
+  mint failure logs and uses the last-known token. Request legs (send, inject,
+  abort and interaction dispatch) on WS main/fallback never mint, refresh HTTP
+  auth or receive A2A's extra `session_key` resolve argument. Main reconnection
+  — WS or A2A — re-mints the credential snapshot through the same injected
+  token minter (mint failure or timeout logs a warning and keeps the
+  last-known token, ADR-0023); the WS fallback leg still never mints and
+  inherits the refreshed snapshot.
 - Dev's SSE keepalive, upstream error and request auth implementations stay in
   `_bot_a2a_client.py`, unchanged by this refactor, as is the WS wire client.
 

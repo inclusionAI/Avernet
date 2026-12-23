@@ -6,17 +6,24 @@ not this class, and never receives a wire client.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Any, Literal, cast
 
 from secbaas.community.api.bot_interaction import InteractionResolution
 from secbaas.community.logger import get_logger
 
-from ._async_chat_client_transport import ChatTransportCallbacks
+from ._async_chat_client_transport import ChatTransportCallbacks, TokenMinter
 from ._chat_errors import ChatRequestError, NotConnectedError
 from ._interaction_protocol import EngineInteractionResolveExchange
 
 logger = get_logger("core-bot-run")
+
+# Upper bound for the on-reconnect mint call: the BaaS resolve chain does
+# real network I/O, so an unbounded wait would stall the reconnect monitor
+# and the pool's service surface for that connection. A timeout is handled
+# on the same path as a mint exception.
+_MINT_TIMEOUT_SECONDS = 10.0
 
 
 class ChatTransportBase:
@@ -27,11 +34,15 @@ class ChatTransportBase:
         headers: dict[str, str] | None = None,
         client_id: str | None = None,
         client_version: str = "1.0.0",
+        proxypass_token_minter: TokenMinter | None = None,
     ) -> None:
         self.uri = uri
         self.headers = dict(headers or {})
         self.client_id = client_id or f"client-{uuid.uuid4().hex[:8]}"
         self.client_version = client_version
+        # On-demand renewal entry for the credential snapshot; with None a
+        # reconnect performs no mint I/O and behaves exactly as before.
+        self._proxypass_token_minter = proxypass_token_minter
         self._client: Any | None = None
         # None is the pre-bind lifecycle state, never an omitted dependency.
         self._callbacks: ChatTransportCallbacks | None = None
@@ -102,7 +113,37 @@ class ChatTransportBase:
         if client is not None:
             await client.close()
 
+    async def _refresh_minted_auth(self) -> None:
+        """Re-mint the credential snapshot before a main reconnect.
+
+        Replaying the construction-time snapshot is rejected by the proxy
+        once the token TTL has lapsed (WS handshakes enforce the JWT), so
+        a reconnect must present an on-demand freshly minted token. Mint
+        exceptions, timeouts and empty results (direct or credential-less
+        targets) keep the last-known token for this attempt; the existing
+        retry budget still surfaces the final failure explicitly and a
+        valid header is never silently cleared.
+        """
+        if self._proxypass_token_minter is None:
+            return
+        try:
+            token = await asyncio.wait_for(
+                self._proxypass_token_minter(),
+                timeout=_MINT_TIMEOUT_SECONDS,
+            )
+        except Exception:
+            logger.warning(
+                "proxypass re-mint on reconnect failed; using last-known token",
+                exc_info=True,
+            )
+            return
+        if token:
+            self.headers["x-proxypass-token"] = token
+
     async def reconnect(self) -> dict[str, Any]:
+        # One independent re-mint per reconnect attempt (the retry loop
+        # calls reconnect once per attempt).
+        await self._refresh_minted_auth()
         try:
             await self._close_main()
         except Exception:

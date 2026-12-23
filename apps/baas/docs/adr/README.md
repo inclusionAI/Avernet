@@ -42,6 +42,7 @@ Scope rules:
 | [0020](0020-a2a-gateway-http-server.md) | A2A gateway transport plugin | accepted | community | Public Plugin API plus stub; internal SDK transport registered only from the enterprise overlay |
 | [0021](0021-a2a-run-identity.md) | A2A task and run identity | accepted | community | One server-assigned ID per task and run; supersedes only the identity decision in ADR-0020 |
 | [0022](0022-queued-destroy-behind-in-flight-publish.md) | Queue a DESTROY behind an in-flight publish | accepted | community | A delete is created `PENDING` with `extra_config["wait_for_publish_id"]` instead of returning `PUBLISH_CONFLICT`; every other type mismatch still conflicts |
+| [0023](0023-reconnect-proxypass-remint.md) | Reconnect re-mints the proxypass credential snapshot | accepted | community | Main reconnect re-mints the snapshot through the injected token minter (bounded, last-known-token fallback); request legs still never mint. App-level numbering here is independent of the root `docs/adr/` set (see scope rules above) |
 
 **Number collision:** two ADR files use number 0016 —
 `0016-chat-transport-state-ownership.md` (accepted, dated 2026-11-03) and
@@ -52,7 +53,7 @@ a maintainer resolves the numbering.
 
 ## Writing the next ADR
 
-1. Next number: **0022**. Create `NNNN-kebab-title.md` here, following the
+1. Next number: **0024**. Create `NNNN-kebab-title.md` here, following the
    scope rules above.
 2. Required sections, in order: `# ADR-NNNN: <Title>`, `## Status`,
    `## Date`, `## Applies to`, `## Context`, `## Decision`,
