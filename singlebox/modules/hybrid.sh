@@ -555,7 +555,7 @@ hybrid_clean_attached_claude_runtime() (
     claude_bots_clean || return 1
     if [ -f "$HYBRID_STATE_FILE" ] && \
        [ "$(jq -r '.mode // empty' "$HYBRID_STATE_FILE" 2>/dev/null || true)" = claude ]; then
-        hybrid_clear_runtime_state
+        hybrid_clear_runtime_state || return 1
     fi
     log_info "Claude runtime data cleaned"
 )

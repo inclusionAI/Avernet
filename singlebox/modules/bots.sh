@@ -346,7 +346,7 @@ bots_dynamic_start() {
 
 bots_dynamic_stop() {
     bots_dynamic_validate_manifest || return 1
-    mkdir -p "${LOG_DIR}"
+    mkdir -p "${LOG_DIR}" || return 1
 
     local name profile port source summary domains skills scopes runtime lifecycle
     log_info "Stopping dynamic bot runtime(s) from ${BOTS_PROFILE_DIR}..."
@@ -797,8 +797,8 @@ bots_clean() {
         return
     fi
 
-    mkdir -p "${LOG_DIR}"
-    bcs_load_bot_ports
+    mkdir -p "${LOG_DIR}" || return 1
+    bcs_load_bot_ports || return 1
 
     log_info "Cleaning 5 local OpenClaw bot runtime data..."
     bots_run_stack_script clean-bots >> "${BCS_BOTS_STACK_LOG}" 2>&1 || return 1
