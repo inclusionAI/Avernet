@@ -275,7 +275,7 @@ it.each([true, false])('uses the signed-in user’s preset permissions in Bot vi
     sessionId: 'session-1',
     authenticatedUserId: 'me',
   })} />);
-  fireEvent.click(screen.getByRole('tab', { name: '群规则' }));
+  fireEvent.click(screen.getByRole('tab', { name: '上下文模板' }));
 
   expect(await screen.findByText('Timeline')).toBeVisible();
   expect(list).toHaveBeenCalledWith(

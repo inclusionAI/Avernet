@@ -22,11 +22,11 @@ function SharedInfoListContent({ view, names }: Omit<SharedInfoListProps, 'viewe
   const [scope, setScope] = useState<(typeof sections)[number][0]>('group');
   const { result, reload } = useSharedInfo(view);
 
-  if (result === undefined) return <p role="status" className="text-sm text-muted-foreground">正在加载共享信息…</p>;
+  if (result === undefined) return <p role="status" className="text-sm text-muted-foreground">正在加载群上下文…</p>;
   if (result === null) {
     return (
       <div role="alert" className="space-y-2 text-sm">
-        <p>共享信息加载失败</p>
+        <p>群上下文加载失败</p>
         <Button variant="outline" size="sm" onClick={reload}>重试</Button>
       </div>
     );
@@ -43,7 +43,7 @@ function SharedInfoListContent({ view, names }: Omit<SharedInfoListProps, 'viewe
   return (
     <div className="space-y-3">
       {sessionId && <ManagePanelTabs value={scope} options={options} onChange={setScope} />}
-      {entries.length === 0 && <p className="text-sm text-muted-foreground">暂无可查看的共享信息</p>}
+      {entries.length === 0 && <p className="text-sm text-muted-foreground">暂无可查看的群上下文</p>}
       {entries.map((item) => (
         <SharedInfoCard
           key={JSON.stringify([item.scope_level, item.scope, item.name])}
