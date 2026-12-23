@@ -275,15 +275,14 @@ impl BcsServer {
         };
         let edge_permission_env = crate::env::resolve_env();
         let bot_authority_env = edge_permission_env.clone();
-        let friend_connect_notification: Arc<dyn bcs_service_api::FriendConnectNotificationPort> =
-            match config.friend_work_order_base_url.as_deref() {
-                Some(base_url) => Arc::new(
-                    HttpFriendConnectNotificationPort::new(base_url)
-                        .expect("friend_work_order_base_url must be a valid HTTP(S) URL"),
-                ),
-                None => Arc::new(bcs_service_api::NoopFriendConnectNotificationPort),
-            };
-        let friend_auth_sync: Arc<dyn bcs_service_api::port::FriendAuthSyncPort> =
+        let bot_authority_repo = crate::bot_authority_wiring::db_authority_repo(
+            db_plugin.clone(), &db_kind, &bot_authority_env,
+            config.bot_authority.legacy_created_by_fallback,
+        );
+        let (friend_connect_notification, friend_auth_sync): (
+            Arc<dyn bcs_service_api::FriendConnectNotificationPort>,
+            Arc<dyn bcs_service_api::port::FriendAuthSyncPort>,
+        ) =
             match config.friend_work_order_base_url.as_deref() {
                 Some(base_url) => {
                     // Each sync call is credentialed: the inbound principal is
@@ -295,22 +294,23 @@ impl BcsServer {
                         group_session_secret_access.clone(),
                     )
                     .await?;
-                    Arc::new(
-                        HttpFriendAuthSyncPort::new(base_url)
+                    (
+                        Arc::new(HttpFriendConnectNotificationPort::new(base_url)
                             .expect("friend_work_order_base_url must be a valid HTTP(S) URL")
-                            .with_principal_resigner(resigner),
+                            .with_legacy_bot_work_order_principal(bot_authority_repo.clone(), resigner.clone())),
+                        Arc::new(
+                            HttpFriendAuthSyncPort::new(base_url)
+                                .expect("friend_work_order_base_url must be a valid HTTP(S) URL")
+                                .with_principal_resigner(resigner),
+                        ),
                     )
                 }
-                None => Arc::new(bcs_service_api::port::NoopFriendAuthSyncPort),
+                None => (
+                    Arc::new(bcs_service_api::NoopFriendConnectNotificationPort),
+                    Arc::new(bcs_service_api::port::NoopFriendAuthSyncPort),
+                ),
             };
-        // The SAME authority repo instance feeds the authority Core build
-        // below and the connect service's current-owner notification reads.
-        let bot_authority_repo = crate::bot_authority_wiring::db_authority_repo(
-            db_plugin.clone(),
-            &db_kind,
-            &bot_authority_env,
-            config.bot_authority.legacy_created_by_fallback,
-        );
+        // All notification reads and the authority Core share this env-bound repo.
         let connect_service: Arc<dyn bcs_service_api::application::ConnectService> = Arc::new(
             bcs_edge_permission::DbConnectService::new(
                 edge_grant_store.clone(),

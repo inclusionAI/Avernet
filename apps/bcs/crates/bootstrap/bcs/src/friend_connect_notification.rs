@@ -11,6 +11,8 @@ use bcs_service_api::{ServiceError, ServiceResult};
 use serde::Serialize;
 use tracing::{debug, info, warn};
 
+mod legacy_bot;
+
 /// Backend internal (non-openapi) endpoint; authenticates BCS via the
 /// forwarded gateway principal (`x-avernet-principal`) and derives the
 /// acting user from it, so no `user_id` query param is sent.
@@ -20,6 +22,7 @@ const WORK_ORDER_PATH: &str = "/api/v1/work-orders/events";
 pub struct HttpFriendConnectNotificationPort {
     client: reqwest::Client,
     base_url: reqwest::Url,
+    legacy_bot_principal: Option<legacy_bot::LegacyBotWorkOrderPrincipal>,
 }
 
 impl HttpFriendConnectNotificationPort {
@@ -41,8 +44,12 @@ impl HttpFriendConnectNotificationPort {
             )));
         }
         Ok(Self {
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|error| ServiceError::InternalError(format!("friend work-order HTTP client: {error}")))?,
             base_url,
+            legacy_bot_principal: None,
         })
     }
 
@@ -79,8 +86,12 @@ impl HttpFriendConnectNotificationPort {
             for (name, value) in &auth.forwarded_headers {
                 let lower = name.to_ascii_lowercase();
                 if lower == "x-avernet-principal" || lower == "x-request-id" || lower == "x-trace-id" {
-                    if let Ok(header_name) = reqwest::header::HeaderName::try_from(name.as_str()) {
-                        request = request.header(header_name, value.as_str());
+                    if let (Ok(header_name), Ok(mut header_value)) = (
+                        reqwest::header::HeaderName::try_from(name.as_str()),
+                        reqwest::header::HeaderValue::from_str(value),
+                    ) {
+                        header_value.set_sensitive(lower == "x-avernet-principal");
+                        request = request.header(header_name, header_value);
                     }
                 }
             }
@@ -283,15 +294,9 @@ impl FriendWorkOrderEventRequest {
                 // applicant id (command value first, then the `human_`
                 // strip mapping).
                 //
-                // Bot applicants: NEVER send an applicant user id. The
-                // Bot's id (and any historical `created_by` residual
-                // the producer may still carry) is not a Human identity;
-                // the work-order intake derives the acting Manager/Owner
-                // Human from the verified principal forwarded with this
-                // request. A missing `applicant_user_id` serializes to a
-                // field ABSENT from the JSON (serde skip), so the
-                // Backend's `(applicant_user_id or actor_id)` fallback
-                // naturally lands on the acting user.
+                // For a Bot the work-order intake derives the user from the
+                // Human principal, including the Legacy Bot notification-only
+                // Owner identity. The Bot actor remains in biz_data.
                 if is_human_actor(&command.applicant_actor_id) {
                     command
                         .applicant_user_id
@@ -333,6 +338,10 @@ impl FriendWorkOrderEventRequest {
 
 #[async_trait]
 impl FriendConnectNotificationPort for HttpFriendConnectNotificationPort {
+    async fn notify_legacy_bot_request(&self, command: FriendConnectNotificationCommand) -> ServiceResult<()> {
+        self.deliver_legacy_bot_request(command).await
+    }
+
     async fn notify(&self, command: FriendConnectNotificationCommand) -> ServiceResult<()> {
         bcs_observability::observe_result("callback.friend_work_order", async {
         if command.recipient_user_ids.is_empty() {

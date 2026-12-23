@@ -39,14 +39,10 @@ pub struct FriendConnectNotificationCommand {
     /// API. Only meaningful for a HUMAN applicant: the adapter maps the
     /// command value first, then strips `human_` to a staff_no.
     ///
-    /// A BOT applicant never carries a Human applicant id — the
-    /// work-order intake derives the acting Human (the owner/manager who
-    /// performed the request) from the verified principal forwarded with
-    /// the notification, not from this field; the Bot's id and its
-    /// historical `created_by` are Bot facts, not the acting user, and
-    /// must not be offered here. Producers leave this `None` for Bot
-    /// applicants; the adapter additionally ignores any residual value
-    /// for them. The Bot applicant always travels separately in
+    /// For Bot applicants the Backend derives the user from the forwarded
+    /// Human principal, or from the notification-only Owner principal for
+    /// an authenticated Legacy Bot request. Neither path uses this field;
+    /// the Bot applicant always travels separately in
     /// `applicant_actor_id` / `biz_data.applicant_actor_id`.
     pub applicant_user_id: Option<String>,
 }
@@ -54,6 +50,17 @@ pub struct FriendConnectNotificationCommand {
 #[async_trait]
 pub trait FriendConnectNotificationPort: Send + Sync {
     async fn notify(&self, command: FriendConnectNotificationCommand) -> ServiceResult<()>;
+
+    /// A newly persisted approval request from a Bot authenticated as itself
+    /// by Legacy ingress. This is trusted service context, not a wire flag.
+    /// A configured work-order adapter may resolve the applicant Bot's
+    /// Owner for this delivery only; other providers keep normal behavior.
+    async fn notify_legacy_bot_request(
+        &self,
+        command: FriendConnectNotificationCommand,
+    ) -> ServiceResult<()> {
+        self.notify(command).await
+    }
 }
 
 /// No-op notification port for local tests and bootstrap wiring until a real
