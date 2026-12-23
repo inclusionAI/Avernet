@@ -7,6 +7,13 @@ from agentclaw.community.core.bot_genome.errors import (
     NotPromotable,
     RefConflict,
 )
+from agentclaw.community.core.bot_genome.models import (
+    Provenance,
+    ProvenanceKind,
+    RefMover,
+    RefUpdate,
+    RevisionStatus,
+)
 from agentclaw.community.core.bot_genome.promotion.promotion_service_protocol import (
     ManualPromotionAuthorization,
 )
@@ -21,7 +28,36 @@ from .review import review_evidence
 from .submissions import candidate_id
 
 
-def deliver(ctx, row, op):
+def save_draft(registry, bot, rev, snapshot, review):
+    """Keep publication separate. A competing edit must never be overwritten."""
+    refs = {ref.name: ref.revision for ref in registry.list_refs(bot)}
+    require(
+        rev.status == RevisionStatus.CANDIDATE
+        and rev.parent == snapshot.revision_ref
+        and refs.get("active") == snapshot.active_base
+        and snapshot.draft_base in (None, rev.parent),
+        "target_changed",
+        Failure.CONFLICT,
+    )
+    if refs.get("draft") != rev.id:
+        require(
+            refs.get("draft") == snapshot.draft_base, "target_changed", Failure.CONFLICT
+        )
+        try:
+            registry.move_ref(
+                bot,
+                RefUpdate(
+                    "draft", rev.id, snapshot.draft_base, reason=review["reason"]
+                ),
+                actor=Provenance(ProvenanceKind.USER, review["operator"]),
+                mover=RefMover.OWNER,
+            )
+        except RefConflict as exc:
+            raise Rejected(Failure.CONFLICT, "target_changed") from exc
+    return {"status": "draft", "revision": rev.id, "parent_revision": rev.parent}
+
+
+def authorized_evaluation(ctx, row):
     p = row["payload"]
     review = p.get("review") or {}
     require(
@@ -32,19 +68,29 @@ def deliver(ctx, row, op):
         Failure.CONFLICT,
     )
     evaluated = ctx.row(review["evaluation_id"])
-    data = evaluated["payload"]
-    spec = data["spec"]
 
     require(
         review_evidence(ctx, row, evaluated) == review.get("evidence_sha256"),
         "approval_stale",
         Failure.CONFLICT,
     )
+    return evaluated, review
+
+
+def deliver(ctx, row, op, seed=""):
+    evaluated, review = authorized_evaluation(ctx, row)
+    p = row["payload"]
+    data = evaluated["payload"]
+    spec = data["spec"]
     is_bot = bool(spec.get("bot_experience"))
     require((op == "apply") == is_bot, "target_mismatch")
     record = "deliveries/" + row["id"]
     prior = ctx.objects.read(record, True)
     if prior:
+        if (spec.get("bot_experience") or {}).get("draft_only"):
+            from .draft_jobs import current_receipt
+
+            return current_receipt(ctx, row["id"])
         return prior
     auth_id = digest(encode([row["id"], review]))[:32]
     if is_bot:
@@ -59,6 +105,10 @@ def deliver(ctx, row, op):
             "target_changed",
             Failure.CONFLICT,
         )
+        if spec["bot_experience"].get("draft_only"):
+            from .draft_jobs import submit_draft
+
+            return submit_draft(ctx, row, review, seed)
         auth = ManualPromotionAuthorization(
             id=auth_id,
             candidate_id=rev.patch_digest,

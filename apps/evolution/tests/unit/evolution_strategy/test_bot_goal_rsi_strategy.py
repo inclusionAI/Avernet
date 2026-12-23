@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import zipfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -146,3 +147,51 @@ def test_bot_goal_rsi_mounted_roundtrip_and_analysis_only(tmp_path: Path) -> Non
     assert (remote / "candidate/genome_patch.json").read_bytes() == (
         out_dir / "candidate/genome_patch.json"
     ).read_bytes()
+
+    (genome_files / "soul").unlink()
+    assets = {
+        "persona/AGENTS.md": "identity",
+        "skills/demo/SKILL.md": "skill",
+        "resources/data/help.md": "resource",
+    }
+    for asset, value in assets.items():
+        file = genome_files.parent / asset
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(value + "\n")
+    multi = tmp_path / "multi"
+    multi_job = remote_job | {
+        "run_id": "multi_goal",
+        "paths": job["paths"] | {"output_dir": str(multi), "work_dir": str(tmp_path / "multi-work")},
+        "params": remote_job["params"] | {"allowed_genes": ["persona", "skills/demo", "resources"]},
+    }
+
+    async def roundtrip():
+        async def reply():
+            request = multi / "agent/0.request.json"
+            while not request.exists():
+                await asyncio.sleep(0.01)
+            raw = request.read_bytes()
+            call = json.loads(raw)
+            assert call["role"] == "agent" and not call["skill"]
+            assert call["workspace_v1"][0]["name"] == "genome.zip"
+            with zipfile.ZipFile(multi / "agent/0.workspace/0/0") as archive:
+                for asset, value in assets.items():
+                    assert archive.read("genome/" + asset).decode() == value + "\n"
+                assert json.loads(archive.read("evidence/feedback.jsonl"))["id"] == "fb-1"
+            decision = {
+                "should_change": True,
+                "rationale": "improve",
+                "evidence": ["feedback:fb-1"],
+                "changes": [{"path": k, "content": v + " improved\n"} for k, v in assets.items()],
+            }
+            request.with_name("0.response.json").write_text(
+                json.dumps({"digest": hashlib.sha256(raw).hexdigest(), "content": json.dumps(decision)})
+            )
+
+        async with asyncio.timeout(8):
+            receipt, _ = await asyncio.gather(execute_mounted(multi_job), reply())
+            assert receipt["status"] == "ok", receipt
+
+    asyncio.run(roundtrip())
+    patch = json.loads((multi / "candidate/genome_patch.json").read_bytes())
+    assert {op["target"] for op in patch["ops"] if op["op"] == "file.edit"} == set(assets)

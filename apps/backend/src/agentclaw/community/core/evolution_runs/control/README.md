@@ -19,6 +19,9 @@ provides:
   - ReleaseStore
   - MountedRegistry
   - StrategyBotLease
+  - MountedBotEvaluation
+  - BotEvalBinding
+  - BotEvalPair
 consumes:
   - RunJournal
   - BotPlatform
@@ -27,9 +30,13 @@ consumes:
 internal_dependencies:
   - agentclaw.community.core.bot_genome
   - agentclaw.community.core.bot_management.manifest_seam
+  - agentclaw.community.core.content_store
   - agentclaw.community.core.evolution_runs
   - agentclaw.community.core.repository
   - agentclaw.community.core.task_queue.types
+  - agentclaw.community.core.workspace
+  - agentclaw.community.kernel.lifecycle
+  - agentclaw.community.utils.avernet_tenant
   - agentclaw.community.log
   - agentclaw.community.plugin_api.agentswarm.bot
   - agentclaw.community.plugin_api.object_storage
@@ -51,6 +58,62 @@ evaluation notification destination and authorized repository scope.
 Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
 when changing persistence, dispatch or recovery.
+
+## Bot runs
+
+The [mounted Bot runner](bot_evaluation.py) selects evidence, validates the
+patch against the frozen Genome, records the candidate and runs both arms.
+It owns session continuity, keyword scoring, diffs and journaled results.
+A deployment resolves authorized targets, validates its storage paths and
+supplies a scoped pair of disposable bindings. It must verify the release
+and reclaim both environments before results are published.
+
+A Bot run without `target.allowlist` keeps the single-file strategy. A list of
+canonical gene prefixes such as `persona/**`, `skills/demo/**` and `resources/**`
+enables the [multi-file strategy](../../../../../../../evolution/examples/image-strategies/bot-goal-rsi).
+The list limits edits. It does not filter readable text files. The strategy
+bundle must support `allowed_genes`. Only existing UTF-8 text members are editable.
+The exporter excludes engine configuration, shared skills and binary members.
+A text member larger than 512 KiB, more than 10,000 files
+or over 128 MiB of text fails the snapshot.
+
+The owner can request `params.include_sessions` and `params.include_feedback`
+separately. Both default to false. The window is 1–90 days (default 14), and
+`limit` is 1–500 per source (default 50). Feedback is scoped to the current
+environment, target Bot and owner. Registered parameter schemas must declare
+the options used by the request.
+
+Each keyword case accepts one `prompt` or a list of 1–16 `turns`. Each side has
+a separate session per case. Keywords are checked against the final answer.
+
+## Deliver a reviewed Service Bot draft
+
+Use the original run ID under `/openapi/v1/rsi`. The owner submits
+`POST /runs/{rid}/review` with the exact candidate and evaluation IDs, a
+decision and reason. After approval, `POST /runs/{rid}:apply` enqueues
+[delivery](draft_jobs.py). Use an idempotency key for each write. If the
+queue acknowledgement is lost, repeat the same request with the same key.
+Poll `GET /runs/{rid}/delivery` even when a repeated POST returns its cached
+response. The queue carries identifiers and a review digest only.
+
+The [editor](draft_editor.py) checks the current owner, edit permission,
+publication, active and draft refs, paired evidence, patch and captured
+workspace. When collaborative locking is enabled the owner must hold the
+edit lock. Only evaluated edits to existing persona Markdown files, local
+Skill members and eligible data resources can be written. A local Skill
+is replaced as a validated package, preserving its other files. A fresh
+capture must match the evaluated revision before moving the Genome draft
+ref by compare-and-swap. The active ref and publication are left alone.
+
+- `queued` and `applying` are in progress. Accept only `draft` with
+  `editor_verified: true` as evidence of delivery. Open the editor to try
+  the draft. The owner publishes separately.
+- `failed` or `rolled_back` allows a new attempt with a fresh key after
+  checking the error and correcting the cause. Re-evaluate changed inputs.
+- Editor writes span multiple services. On failure only changes still
+  matching the attempted writes can be restored. Inspect `recovery_required`
+  manually against the evaluated diff before continuing. A legacy
+  `reference_only` receipt does not attest to editor contents.
 
 ## Run timeouts
 
@@ -121,3 +184,53 @@ requires one distinct outcome per scheduled case. A false score means a failed
 test and a null score with `unscored` means no valid result. The journal stores
 the final rows so later progress updates cannot change the result. Read
 `raw.candidate` and the paginated cases endpoint for outcomes.
+
+
+## Registered Bot evaluations
+
+The [catalog](bot_catalog.py) stores owner-scoped data and declarative rules.
+Use the same authenticated RSI prefix and publisher role as strategy publication.
+For each collection `/bot/benchmarks` and `/bot/evaluators`, GET lists entries
+and POST creates and activates a version. GET `/{name}` returns the current
+`etag` and version digests. GET `/{name}/versions/{version}` reads a definition.
+POST `/{name}:activate` with `{"version":"1"}` switches to an existing version.
+Send a fresh `Idempotency-Key` for each logical write and `If-Match` with the
+current etag for every update. Versions are immutable. Each definition is
+limited to 512 KiB and each name to 100 versions.
+
+Publish a benchmark with 1–80 unique case IDs and 1–16 turns per case.
+References, when supplied, have one answer per turn. Use the
+[MT-Bench converter](../../../../../../../evolution/scripts/README.md#mt-bench)
+for the public set. For a small trial, POST the following to `/bot/benchmarks`.
+
+```json
+{"name":"memory","version":"1","cases":[{"case_id":"a","turns":["Remember 13.","What number?"],"keywords":["13"]}]}
+```
+
+POST an evaluator to `/bot/evaluators`. A rule of `{"kind":"keywords"}`
+uses the last answer and requires keywords for every case. The
+[conversation judge](bot_judge.py) scores the entire conversation once per
+side using the server's approved model. It receives the rubric, turns and
+optional references without the arm name. Each score is an integer from
+1 to 10. Invalid replies or timeouts get one retry, then remain unknown.
+
+```json
+{"name":"quality","version":"1","rule":{"kind":"llm_judge","model":"<admitted-model>","rubric":"Check correctness and use of prior turns.","pass_score":7}}
+```
+
+Use the following `evaluation` value for a Bot run or add `candidate_id`
+when appending an evaluation. A bare name resolves to its active version at
+submission. The journal pins both versions, cases, rule and protocol for
+retries. A registered evaluator cannot upload executable code or select an
+endpoint. Only explicitly trusted condition digests qualify for draft review.
+
+```json
+{"profile_ref":"bot-registered@1.0.0","benchmark_ref":"memory@1","evaluator_ref":"quality@1","mode":"paired","timeout_s":86400}
+```
+
+One pair serves all cases. Each case opens a fresh session on each side.
+Progress includes only finished pairs until both environments retire.
+Read `GET /evaluations/{eid}` for pinned references and paired means,
+and `GET /evaluations/{eid}/cases` for scores and reasons. Unknown pairs
+are excluded from both means and block review. The resulting score uses
+this rubric and the whole dialogue. It is not the official FastChat metric.
