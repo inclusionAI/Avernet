@@ -133,8 +133,10 @@ def check_progress_identity(state, profile, lifecycle, runtime, name, uuid):
 
 def progress_sidecar(path, suffix):
     # Fixed-length sidecar names stay below NAME_MAX even when a long manifest
-    # directory name makes the progress file itself close to the limit.
-    digest = hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
+    # directory name makes the progress file itself close to the limit. Hash
+    # only the basename so aliases of the same directory (for example via a
+    # symlinked parent) share one lock file in that directory.
+    digest = hashlib.sha256(os.fsencode(path.name)).hexdigest()[:32]
     return path.with_name(f'.singlebox-bootstrap-{digest}{suffix}')
 
 

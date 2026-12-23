@@ -552,6 +552,51 @@ class BotLifecycleTests(unittest.TestCase):
         self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/')
         self.assertFalse(any(path.exists() for path in paths))
 
+    def test_concurrent_purges_share_lock_across_symlinked_profile_root(self):
+        paths = self.local_database()
+        self.add_bot('a', TEMP, 'ephemeral')
+        self.add_bot('b', 'bot_34567890', 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        keep_session = next(path for path in self.sessions if path.parent.parent.name == 'keep')
+        self.sessions.pop(keep_session)
+        keep_session.unlink()
+        alias = self.root / 'runtime-alias'
+        alias.symlink_to(self.runtime)
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        self.write_manifest()
+        self.calls.clear()
+        self.early_removal.clear()
+        self.statuses = lambda method, path: 200 if method == 'DELETE' else 404
+        self.barrier = threading.Barrier(2)
+        env_a = self.command_env()
+        env_b = dict(env_a, STANDALONE_OPENCLAW_ROOT=str(alias))
+        procs = [subprocess.Popen(
+            ['bash', '-c', SHELL, '_', 'bots_purge', profile, 'false'],
+            cwd=self.root, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            for profile, env in (('a', env_a), ('b', env_b))]
+        outputs = []
+        for proc in procs:
+            out, err = proc.communicate(timeout=20)
+            outputs.append((proc.returncode, out + err))
+        self.barrier = None
+        for code, output in outputs:
+            self.assertGreaterEqual(code, 0, output)
+            self.assertNotIn(code, (126, 127), output)
+            self.assertEqual(code, 0, output)
+            self.assertNotIn(SESSION_MARKER, output)
+        self.assertEqual(self.early_removal, [])
+        self.assertCountEqual(self.calls, deletion(TEMP) + deletion('bot_34567890'))
+        for profile in ('a', 'b'):
+            session = next(path for path in self.sessions if path.parent.parent.name == profile)
+            self.assertFalse(session.exists())
+            self.assertFalse(session.with_name('purge-pending.json').exists())
+            self.sessions.pop(session)
+        self.assertFalse(progress.exists())
+        self.invoke('bots_dynamic_preflight_existing_sessions', ok=True)
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', './manifest/')
+        self.assertFalse(any(path.exists() for path in paths))
+
     def test_clean_bcs_requires_an_explicit_local_target_and_closed_database(self):
         paths = self.local_database()
         self.invoke('main', 'clean', legacy=True, ok=False)

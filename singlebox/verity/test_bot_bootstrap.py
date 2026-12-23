@@ -470,6 +470,34 @@ class BotBootstrapTests(unittest.TestCase):
         self.assertEqual((root / 'registrations-first').read_text().splitlines(), ['first'])
         self.assertEqual((root / 'registrations-second').read_text().splitlines(), ['second'])
 
+    def test_tracked_targets_treat_zombie_only_group_as_exited(self):
+        stubs = r'''
+group_alive_attempt() {
+    local scenario="$1" args
+    ps() {
+        args="$*"
+        case "$scenario" in
+            zombies)
+                [[ "$args" == *"pgid=,stat="* ]] && { printf ' 4242 Z\n'; return 0; }
+                return 1 ;;
+            running)
+                [[ "$args" == *"pgid=,stat="* ]] && { printf ' 4242 S\n'; return 0; }
+                return 1 ;;
+            psfail) return 1 ;;
+        esac
+    }
+    kill() {
+        [ "$1" = "-0" ] && [ "$2" = "--" ] && [ "$3" = "-4242" ] && return 0
+        return 1
+    }
+    if bots_tracked_targets_alive 4242 4242 ""; then echo alive; else echo gone; fi
+}
+'''
+        for scenario, expected in (('zombies', 'gone'), ('running', 'alive'), ('psfail', 'alive')):
+            with patch.object(lifecycle, 'SHELL', stubs + lifecycle.SHELL):
+                result = self.fixture.invoke('group_alive_attempt', scenario, removed=('first', 'second'))
+            self.assertIn(expected, result.splitlines()[-1])
+
     def test_rollback_stops_gateways_when_ps_status_query_fails(self):
         started = time.monotonic()
         root = self.gateway_attempt('delayed', env={'TEST_PS_FAILURE': '1'})

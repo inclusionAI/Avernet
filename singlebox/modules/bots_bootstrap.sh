@@ -128,6 +128,24 @@ bots_process_running() {
     [ "$(bots_process_status "$1")" = running ]
 }
 
+bots_process_group_alive() {
+    local pgid="$1" listing member state
+    # A process group whose only remaining members are zombies cannot run or
+    # write sessions any more. If ps cannot describe the group, keep treating
+    # it as alive so the caller never saves progress while state is unknown.
+    if ! listing="$(ps -eo pgid=,stat= 2>/dev/null)" || [ -z "$listing" ]; then
+        return 0
+    fi
+    while read -r member state; do
+        [ "${member//[[:space:]]/}" = "$pgid" ] || continue
+        case "${state//[[:space:]]/}" in
+            Z*) continue ;;
+            *) return 0 ;;
+        esac
+    done <<< "$listing"
+    return 1
+}
+
 bots_tracked_process_group() {
     local pid="$1" self_pgid pgid
     self_pgid="$(ps -o pgid= -p "$$" 2>/dev/null)" || self_pgid=""
@@ -171,7 +189,9 @@ bots_process_descendants() {
 bots_tracked_targets_alive() {
     local pid="$1" pgid="$2" descendants="$3" candidate status
     if [ -n "$pgid" ] && kill -0 -- "-$pgid" 2>/dev/null; then
-        return 0
+        if bots_process_group_alive "$pgid"; then
+            return 0
+        fi
     fi
     for candidate in "$pid" $descendants; do
         status="$(bots_process_status "$candidate")"

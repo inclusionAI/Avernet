@@ -158,22 +158,57 @@ def write_dynamic_manifest(directory, profiles, displays, ports):
     return manifest
 
 
-def cleanup_dynamic(manifest_dir, profile_names):
-    singlebox('stop', 'bots', '--profile-dir', str(manifest_dir), check=False)
+def cleanup_dynamic(manifest_dir, profile_names, *, env=None, root=None):
+    """Remove only resources whose purge was confirmed by BCS.
+
+    Any failure is raised after preserving the affected profile directories,
+    manifest and first-start progress, so a later retry can still finish.
+    """
+    errors = []
+    result = singlebox('stop', 'bots', '--profile-dir', str(manifest_dir), env=env, check=False)
+    if result.returncode != 0:
+        errors.append(f'stop bots failed rc={result.returncode}: {(result.stdout or "")[-500:]}')
+    root = Path(root or os.environ['STANDALONE_OPENCLAW_ROOT'])
+    confirmed = []
     for profile in profile_names:
-        singlebox('purge', 'bots', '--profile-dir', str(manifest_dir),
-                  '--bot-profile', profile, '--allow-resident', check=False)
-    root = Path(os.environ['STANDALONE_OPENCLAW_ROOT'])
-    for profile in profile_names:
+        result = singlebox('purge', 'bots', '--profile-dir', str(manifest_dir),
+                           '--bot-profile', profile, '--allow-resident', env=env, check=False)
+        if result.returncode != 0:
+            errors.append(f'purge {profile} failed rc={result.returncode}: {(result.stdout or "")[-500:]}')
+            continue
+        confirmed.append(profile)
+    for profile in confirmed:
         shutil.rmtree(root / 'profiles' / profile, ignore_errors=True)
         shutil.rmtree(root / 'workspaces' / profile, ignore_errors=True)
-    for path in (root / 'profiles').glob('.singlebox-bootstrap-*.json'):
-        try:
-            state = json.loads(path.read_text())
-        except (OSError, ValueError):
+    if not errors:
+        for path in (root / 'profiles').glob('.singlebox-bootstrap-*.json'):
+            try:
+                state = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if state.get('dir') == str(manifest_dir.resolve()):
+                path.unlink()
+    if errors:
+        raise AssertionError('Dynamic cleanup failed: ' + '; '.join(errors))
+
+
+def group_message_ids(port, group_id, session_id=None):
+    session_ids = [session_id] if session_id else []
+    if not session_ids:
+        payload = request(port, 'GET', f'/groups/{group_id}/sessions?limit=50')
+        items = payload.get('items', []) if isinstance(payload, dict) else payload
+        session_ids = [item.get('session_id') or item.get('id') for item in items]
+    ids = set()
+    for sid in session_ids:
+        if not sid:
             continue
-        if state.get('dir') == str(manifest_dir.resolve()):
-            path.unlink()
+        rows = request(port, 'GET', f'/sessions/{sid}/messages?limit=100')
+        if isinstance(rows, dict):
+            rows = rows.get('messages') or rows.get('items') or []
+        for row in rows:
+            if isinstance(row, dict) and row.get('id'):
+                ids.add(row['id'])
+    return ids
 
 
 def check_default_port_mismatch(profiles, port, before, gid):
@@ -211,34 +246,45 @@ def check_dynamic_rule_switch_reset(port):
     profile = f'e2e-dyn-rule-{suffix}'
     display = f'{profile}-bot'
     manifest_dir = Path(tempfile.mkdtemp(prefix='e2e-dyn-f15-'))
+    isolated_root = Path(tempfile.mkdtemp(prefix='e2e-dyn-f15-root-'))
+    env = {'STANDALONE_OPENCLAW_ROOT': str(isolated_root)}
     gw_port = free_ports(1)[0]
     write_dynamic_manifest(manifest_dir, [profile], [display], [gw_port])
     original_manifest = (manifest_dir / 'bots.json').read_text()
-    profile_root = Path(os.environ['STANDALONE_OPENCLAW_ROOT']) / 'profiles'
+    profile_root = isolated_root / 'profiles'
     session = profile_root / profile / '.bcs/session.json'
     database = Path(os.environ['STANDALONE_RUNTIME_DIR']) / 'bcs_data' / 'bcs.db'
     group_id = None
+    session_id = None
     uuid = None
     try:
-        singlebox('start', 'bots', '--profile-dir', str(manifest_dir))
+        singlebox('start', 'bots', '--profile-dir', str(manifest_dir), env=env)
         if not session.is_file():
             raise AssertionError('Dynamic OpenClaw bot did not register a session')
         original_session = session.read_bytes()
         uuid = json.loads(original_session)['bot_uuid']
         if request(port, 'GET', '/bots/' + uuid)['bot_uuid'] != uuid:
             raise AssertionError('Dynamic bot identity is not readable before reset')
-        group_id = request(port, 'POST', '/groups', body=json.dumps({'driver_bot': uuid}))['id']
+        created = request(port, 'POST', '/groups', body=json.dumps({'driver_bot': uuid}))
+        group_id = created['id']
+        session_id = created.get('session_id')
         message = request(port, 'POST', f'/groups/{group_id}/messages', body=json.dumps({
             'sender': uuid, 'content': 'F15 preserved message', 'message_type': 'bot', 'role': 'user'}))
         if not message.get('message_id'):
             raise AssertionError('Dynamic bot group message was not accepted')
+        if message['message_id'] not in group_message_ids(port, group_id, session_id):
+            raise AssertionError('Dynamic bot group message is not readable before reset')
         manifest = json.loads(original_manifest)
         manifest['bots'][0].pop('source', None)
         manifest['bots'][0]['runtime'] = {'type': 'rule', 'behavior': {'type': 'echo', 'repeat': 1}}
         (manifest_dir / 'bots.json').write_text(json.dumps(manifest))
-        result = singlebox('clean', 'bcs_bots', '--profile-dir', str(manifest_dir), check=False)
+        result = singlebox('clean', 'bcs_bots', '--profile-dir', str(manifest_dir),
+                           env=env, check=False)
         if result.returncode == 0:
             raise AssertionError('Joint reset succeeded for rule profile with stale openclaw.json')
+        if 'still has an OpenClaw configuration' not in result.stdout:
+            raise AssertionError(
+                'Dynamic reset was refused for an unrelated reason: ' + result.stdout[-1000:])
         check_gateways([gw_port], True)
         if session.read_bytes() != original_session:
             raise AssertionError('Refused dynamic reset changed the bot session')
@@ -248,8 +294,10 @@ def check_dynamic_rule_switch_reset(port):
             raise AssertionError('Refused dynamic reset made the bot identity unreadable')
         if request(port, 'GET', '/groups/' + group_id)['id'] != group_id:
             raise AssertionError('Refused dynamic reset made the group unreadable')
+        if message['message_id'] not in group_message_ids(port, group_id, session_id):
+            raise AssertionError('Refused dynamic reset lost the original group message')
         print('F15: refused dynamic reset for rule profile with stale OpenClaw config; '
-              'identity, group and DB preserved', flush=True)
+              'identity, group, message and DB preserved', flush=True)
     finally:
         (manifest_dir / 'bots.json').write_text(original_manifest)
         if group_id and uuid:
@@ -257,8 +305,9 @@ def check_dynamic_rule_switch_reset(port):
                 request(port, 'DELETE', f'/groups/{group_id}?bot_id={uuid}')
             except AssertionError:
                 pass
-        cleanup_dynamic(manifest_dir, [profile])
+        cleanup_dynamic(manifest_dir, [profile], env=env, root=isolated_root)
         shutil.rmtree(manifest_dir, ignore_errors=True)
+        shutil.rmtree(isolated_root, ignore_errors=True)
 
 
 def check_dynamic_first_start_rollback(port):
