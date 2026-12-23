@@ -621,6 +621,19 @@ class AvernetBotPlatform(ChatLegMixin, BotPlatform):
         if bot_status_ in _BOT_DEAD:
             # The container failed, was removed, or was deactivated: a
             # provisioning outcome regardless of what the job is doing.
+            # Said out loud because this is the one terminal answer given
+            # while the job may still be live: it polls the same status on
+            # a slower cadence, so without the reason here the verdict
+            # reads as a failure of a creation that was still progressing.
+            ext = bot.get("ext")
+            ext = ext if isinstance(ext, dict) else {}
+            logger.warning(
+                "[agentswarm][host-platform] bot %s is %s (start_status=%s "
+                "start_message=%s) while its creation job is %s; no "
+                "container is coming",
+                bot_id, bot_status_, ext.get("start_status"),
+                ext.get("start_message"), getattr(job.status, "value", job.status),
+            )
             return BotState.CREATE_FAILED.value
         report = self._apply_service.last_apply(entity_id=owner, bot_id=bot_id)
         if report is not None and report.trigger in _CREATION_TRIGGERS:

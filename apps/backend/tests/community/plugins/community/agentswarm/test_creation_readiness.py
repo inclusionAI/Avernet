@@ -124,3 +124,33 @@ def test_on_container_success_still_requires_an_up_container():
     )
 
     assert platform.bot_status("bot-1", owner_id="owner-1") == BotState.PROVISIONING.value
+
+
+@pytest.mark.parametrize("job_status", [TaskStatus.PENDING, TaskStatus.RUNNING])
+def test_a_dead_bot_under_a_live_job_is_reported_with_its_reason(job_status, caplog):
+    """The one terminal answer given while the creation job may still be live.
+
+    The job polls the same bot status on a slower cadence, so this verdict can
+    arrive first — and without the status and startup message beside it, it
+    reads as a failure of a creation that was still progressing.
+    """
+    import logging
+
+    platform = make_platform(
+        trigger=CREATE_PRE_CONTAINER_TRIGGER,
+        apply_status=ApplyStatus.SUCCEEDED,
+        job_status=job_status,
+    )
+    platform._bot_repo.get_by_id_and_entity = lambda *args: {
+        "status": "FAILED",
+        "ext": {"start_status": "FAILED", "start_message": "startup exited 1"},
+    }
+
+    with caplog.at_level(logging.WARNING, logger="agentswarm"):
+        state = platform.bot_status("bot-1", owner_id="owner-1")
+
+    assert state == BotState.CREATE_FAILED.value
+    said = [r.getMessage() for r in caplog.records if "bot-1 is FAILED" in r.getMessage()]
+    assert len(said) == 1
+    assert "start_message=startup exited 1" in said[0]
+    assert f"creation job is {job_status.value}" in said[0]
