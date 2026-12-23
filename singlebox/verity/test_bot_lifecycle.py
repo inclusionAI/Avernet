@@ -29,6 +29,8 @@ bots_dynamic_runtime_matches() { port_is_listening "$3"; }
 stop_port_processes_if_owned() { echo "$1" >> stopped; }
 command -v jq >/dev/null && declare -F "$1" >/dev/null || exit 127
 bcs_stop() { :; }
+bcsfuse_stop() { :; }
+if [ "${FORCE_RM_FAILURE:-}" = true ]; then rm() { return 1; }; fi
 set -x
 "$@"
 '''
@@ -141,6 +143,8 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertNotIn(result.returncode, (126, 127), output)
         self.assertEqual(result.returncode == 0, ok, output)
         self.assertEqual(self.early_removal, [])
+        if not ok:
+            self.assertNotIn('bcsfuse cleaned', output)
         for session, expected in self.sessions.items():
             if session.parent.parent.name in removed:
                 self.assertFalse(session.exists(), session)
@@ -258,6 +262,23 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertEqual(self.calls, deletion(TEMP)[:1])
         self.invoke('main', 'purge', 'bots', '--bot-profile', 'temp', statuses=(200, 404), removed=('temp',))
         self.assertEqual(self.calls, deletion(TEMP))
+
+    def test_clean_bcsfuse_propagates_deletion_failure(self):
+        data = self.root / 'standalone/bcsfuse/data'
+        data.mkdir(parents=True)
+        db = data / 'old.db'
+        db.write_text('original')
+        data.chmod(0o555)
+        try:
+            # Root can still unlink from a 0555 directory; inject the same
+            # rm failure there. Unprivileged runs exercise actual permissions.
+            self.invoke('main', 'clean', 'bcsfuse', ok=False,
+                        env={'FORCE_RM_FAILURE': 'true' if os.access(data, os.W_OK) else 'false'})
+            self.assertEqual(db.read_text(), 'original')
+        finally:
+            data.chmod(0o755)
+        self.invoke('main', 'clean', 'bcsfuse')
+        self.assertFalse(db.exists())
 
     def test_group_clean_preserves_bcs_database(self):
         self.add_bot('keep', RESIDENT)

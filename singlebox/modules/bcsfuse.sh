@@ -378,7 +378,7 @@ bcsfuse_stop() {
                 kill -KILL "$pid" 2>/dev/null || true
             fi
         fi
-        rm -f "${BCSFUSE_PID_FILE}"
+        rm -f "${BCSFUSE_PID_FILE}" || return 1
     fi
 
     # Fallback: kill by port and precise process path
@@ -398,6 +398,21 @@ bcsfuse_restart() {
 
 # ============ Clean ============
 
+# clean_service can be called in an OR-list, where Bash disables errexit.
+# Don't interpret an unreadable directory as empty or follow a directory link.
+bcsfuse_remove_contents() (
+    local dir="${1:?}"
+    [ "$dir" != / ] && [ ! -L "$dir" ] && [ -r "$dir" ] && [ -x "$dir" ] || {
+        log_error "Cannot safely clean bcsfuse directory: ${dir}"
+        return 1
+    }
+    shopt -s dotglob nullglob
+    local entries=("$dir"/*)
+    if [ "${#entries[@]}" -gt 0 ]; then
+        rm -rf -- "${entries[@]}" || return 1
+    fi
+)
+
 bcsfuse_clean() {
     log_info "Cleaning bcsfuse runtime data..."
 
@@ -408,10 +423,8 @@ bcsfuse_clean() {
     fi
 
     # Stop first
-    bcsfuse_stop || true
-
-    # Resolve paths (same as bcsfuse_load_env)
-    BCSFUSE_RUNTIME_DIR="${BCSFUSE_RUNTIME_DIR:-${BCSFUSE_DIR}/.runtime}"
+    bcsfuse_resolve_paths || return 1
+    bcsfuse_stop || return 1
 
     # Safety guard: never clean with an empty BCSFUSE_RUNTIME_DIR
     if [ -z "${BCSFUSE_RUNTIME_DIR:-}" ]; then
@@ -421,28 +434,28 @@ bcsfuse_clean() {
 
     # Clean runtime data (SQLite DBs, Faiss index, Qdrant — all under .runtime/data/)
     local runtime_data_dir="${BCSFUSE_RUNTIME_DIR}/data"
-    if [ -d "$runtime_data_dir" ] && [ "$(ls -A "$runtime_data_dir" 2>/dev/null)" ]; then
+    if [ -d "$runtime_data_dir" ]; then
         log_info "Removing bcsfuse runtime data: ${runtime_data_dir}"
-        rm -rf "${runtime_data_dir:?}"/*
+        bcsfuse_remove_contents "$runtime_data_dir" || return 1
     fi
 
     # Clean legacy data/ directory (pre-unification; new data goes to .runtime/data/)
     local legacy_data_dir="${BCSFUSE_DIR}/data"
-    if [ -d "$legacy_data_dir" ] && [ "$(ls -A "$legacy_data_dir" 2>/dev/null)" ]; then
+    if [ -d "$legacy_data_dir" ]; then
         log_warn "Removing legacy bcsfuse data (old path): ${legacy_data_dir}"
-        rm -rf "${legacy_data_dir:?}"/*
+        bcsfuse_remove_contents "$legacy_data_dir" || return 1
     fi
 
     # Clean logs
     local logs_dir="${BCSFUSE_RUNTIME_DIR}/logs"
     if [ -d "$logs_dir" ]; then
-        rm -rf "${logs_dir:?}"/*
+        bcsfuse_remove_contents "$logs_dir" || return 1
     fi
 
     # Clean PIDs
     local pids_dir="${BCSFUSE_RUNTIME_DIR}/pids"
     if [ -d "$pids_dir" ]; then
-        rm -rf "${pids_dir:?}"/*
+        bcsfuse_remove_contents "$pids_dir" || return 1
     fi
 
     # NOT cleaned by default:

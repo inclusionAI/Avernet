@@ -242,8 +242,8 @@ Clean intermediate BCS state:
 ./singlebox/singlebox.sh clean bcs
 ```
 
-`clean bcs` stops only BCS and removes its SQLite database and generated runtime
-configuration. It does not stop bots or remove their identities, workspaces, or
+`clean bcs` stops only BCS and removes the generated runtime configuration. It
+preserves the SQLite database and does not stop bots or remove their identities, workspaces, or
 plugin links. Stop bots separately first if needed. Normal `start` / `restart`
 preserves `bcs.db*` and bot workspaces.
 

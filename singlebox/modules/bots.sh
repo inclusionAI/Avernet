@@ -15,6 +15,7 @@ bots_stack_script() {
 source "$(dirname "${BASH_SOURCE[0]}")/bots_manifest.sh" || return $?
 source "$(dirname "${BASH_SOURCE[0]}")/bots_openclaw.sh" || return $?
 source "$(dirname "${BASH_SOURCE[0]}")/bots_lifecycle.sh" || return $?
+source "$(dirname "${BASH_SOURCE[0]}")/bots_bootstrap.sh" || return $?
 
 bots_bcn_plugin_load_dir() {
     if [ "$(bcn_plugin_mode)" = "npm" ]; then
@@ -88,8 +89,10 @@ bots_dynamic_onboard() {
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         session_file="${profile_dir}/.bcs/session.json"
-        if [ "${1:-}" = existing ] && [ "$lifecycle" = ephemeral ] && [ ! -e "$session_file" ]; then
-            continue
+        if [ "${1:-}" = existing ] && [ ! -e "$session_file" ] && [ ! -L "$session_file" ]; then
+            if [ "$lifecycle" = ephemeral ] || [[ " ${2:-} " == *" $profile "* ]]; then
+                continue
+            fi
         fi
         token="$(bots_session_token "$session_file")"
         if [ -z "$token" ]; then
@@ -196,45 +199,11 @@ bots_dynamic_capture_session_uuids() {
         else
             token_present=0
         fi
-        printf '%s|%s|%s|%s\n' "$name" "$profile" "$bot_uuid" "$token_present" >> "$snapshot"
+        printf '%s|%s|%s|%s\n' "$name" "$profile" "$bot_uuid" "$token_present" >> "$snapshot" || return 1
         if [ -f "$session_file" ]; then
             cp "$session_file" "${sessions_dir}/${profile}.session.json" || return 1
         fi
     done < <(bots_dynamic_specs)
-}
-
-bots_dynamic_preflight_existing_sessions() {
-    local token_count=0
-    local missing_count=0
-    local name profile port source summary domains skills scopes runtime lifecycle session_file
-
-    while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
-        session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
-        if [ -e "${session_file%/*}/purge-pending.json" ] || [ -L "${session_file%/*}/purge-pending.json" ]; then
-            log_error "${profile} (${lifecycle}): pending purge; retry purge before starting"
-            return 1
-        fi
-        if session_has_token "$session_file"; then
-            token_count=$((token_count + 1))
-        elif [ -e "$session_file" ] || [ -L "$session_file" ]; then
-            log_error "${profile} (${lifecycle}): refusing to replace an unusable session"
-            return 1
-        elif [ "$lifecycle" = resident ]; then
-            missing_count=$((missing_count + 1))
-        fi
-    done < <(bots_dynamic_specs)
-
-    if [ "$token_count" -eq 0 ]; then
-        return 0
-    fi
-    if [ "$missing_count" -ne 0 ]; then
-        log_error "Partial dynamic bot sessions detected: ${token_count} profile(s) have tokens, ${missing_count} do not."
-        log_error "Refusing to start because that would create missing bot identities implicitly."
-        return 1
-    fi
-
-    log_info "Validating existing dynamic bot session tokens before starting gateways..."
-    bots_dynamic_onboard existing
 }
 
 bots_dynamic_validate_session_uuids() {
@@ -245,7 +214,7 @@ bots_dynamic_validate_session_uuids() {
     while IFS='|' read -r name profile before before_token; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         after="$(bots_session_bot_uuid "$session_file")"
-        if [ -n "$before" ] && [ -n "$after" ] && [ "$after" != "$before" ]; then
+        if [ -n "$before" ] && [ "$after" != "$before" ]; then
             log_error "${name} bot_uuid changed during start: ${before} -> ${after}"
             changed=true
         elif [ -z "$before" ] && [ "$before_token" = "1" ] && [ -n "$after" ]; then
@@ -318,21 +287,23 @@ bots_dynamic_start() {
         log_error "BCS is not running on port ${BCS_PORT}. Profiles were prepared; start BCS first: $(singlebox_cmd start bcs)"
         return 1
     fi
-    bots_dynamic_preflight_existing_sessions || return 1
+    local bootstrap_before="" snapshot
+    bots_dynamic_preflight_existing_sessions bootstrap_before || return 1
 
-    local snapshot
     snapshot="$(mktemp -t bcs-dynamic-bots-session.XXXXXX 2>/dev/null || true)"
     if [ -z "$snapshot" ]; then
         log_error "Failed to create temporary session snapshot"
         return 1
     fi
-    bots_dynamic_capture_session_uuids "$snapshot" || return 1
+    if ! bots_dynamic_capture_session_uuids "$snapshot" || ! bots_bootstrap_begin "$bootstrap_before"; then
+        bots_remove_session_snapshot "$snapshot"
+        return 1
+    fi
 
     local rule_host_started=false
     if bots_dynamic_has_runtime rule; then
         if ! bots_dynamic_start_rule_host; then
-            bots_restore_session_snapshot "$snapshot"
-            bots_remove_session_snapshot "$snapshot"
+            bots_dynamic_rollback_start "$snapshot" "$rule_host_started" "$bootstrap_before"
             return 1
         fi
         rule_host_started=true
@@ -342,30 +313,18 @@ bots_dynamic_start() {
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
         [ "$runtime" = "openclaw" ] || continue
         if ! bots_dynamic_start_openclaw "$name" "$profile" "$port" "$(dirname "$(bots_dynamic_log_file)")/${profile}.log" "$source"; then
-            if [ "$rule_host_started" = true ]; then
-                bots_dynamic_stop_rule_host
-            fi
-            bots_restore_session_snapshot "$snapshot"
-            bots_remove_session_snapshot "$snapshot"
+            bots_dynamic_rollback_start "$snapshot" "$rule_host_started" "$bootstrap_before"
             return 1
         fi
     done < <(bots_dynamic_specs)
 
     if ! bots_dynamic_wait_ready "${BCS_LOCAL_BOTS_READY_TIMEOUT:-120}"; then
-        if [ "$rule_host_started" = true ]; then
-            bots_dynamic_stop_rule_host
-        fi
-        bots_restore_session_snapshot "$snapshot"
-        bots_remove_session_snapshot "$snapshot"
         log_error "Dynamic bots did not become ready; check $(bots_dynamic_log_file) and $(bots_dynamic_rule_log_file)"
+        bots_dynamic_rollback_start "$snapshot" "$rule_host_started" "$bootstrap_before"
         return 1
     fi
     if ! bots_dynamic_validate_session_uuids "$snapshot"; then
-        if [ "$rule_host_started" = true ]; then
-            bots_dynamic_stop_rule_host
-        fi
-        bots_restore_session_snapshot "$snapshot"
-        bots_remove_session_snapshot "$snapshot"
+        bots_dynamic_rollback_start "$snapshot" "$rule_host_started" "$bootstrap_before"
         return 1
     fi
     bots_remove_session_snapshot "$snapshot"
@@ -597,15 +556,15 @@ bots_restore_session_snapshot() {
 
     [ -f "$snapshot" ] || return 0
 
-    local name profile before before_token session_file backup_file
+    local name profile before before_token session_file backup_file rc=0
     while IFS='|' read -r name profile before before_token; do
         session_file="$(bcs_bot_profile_dir "$profile")/.bcs/session.json"
         backup_file="${sessions_dir}/${profile}.session.json"
         if [ -f "$backup_file" ]; then
-            mkdir -p "$(dirname "$session_file")"
-            cp "$backup_file" "$session_file"
+            mkdir -p "$(dirname "$session_file")" && cp "$backup_file" "$session_file" || rc=1
         fi  # Keep new sessions: remote registration may already have succeeded.
     done < "$snapshot"
+    return "$rc"
 }
 
 bots_remove_session_snapshot() {

@@ -197,7 +197,7 @@ curl --noproxy '*' -fsS "${BCS_HTTP_URL}/health"
 ./singlebox/singlebox.sh clean bcs
 ```
 
-`clean bcs` 只停止 BCS，并删除其 SQLite 数据库和生成的运行配置；不会停止 Bot，也不会删除 Bot 身份、工作区或插件链接。如需停止 Bot，请先单独执行 `stop bots`。普通 `start` / `restart` 保留 `bcs.db*` 和 Bot 工作区。
+`clean bcs` 只停止 BCS，删除生成的运行配置，保留 SQLite 数据库；不会停止 Bot，也不会删除 Bot 身份、工作区或插件链接。如需停止 Bot，请先单独执行 `stop bots`。普通 `start` / `restart` 保留 `bcs.db*` 和 Bot 工作区。
 
 ## 9. 常见问题
 
