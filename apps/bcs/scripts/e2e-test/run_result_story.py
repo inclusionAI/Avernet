@@ -103,16 +103,16 @@ class RunResultStory(PrivateResultContext, RunResultExpiry, IsolatedBcs):
         return self.story.wait("chat.send to expected Bot", lambda: self.sends(bot),
                                lambda rows: len(rows) > index)[index]
 
-    def events(self):
+    def events(self, run_id=None):
         return self.db.execute(
             "SELECT event_type, data_json, actor_json FROM bcs_events WHERE session_id=? AND run_id=? "
             "AND event_type IN ('state_machine.run.failed', 'state_machine.run.aborted', 'state_machine.run.completed')",
-            (self.sid, self.run_id)).fetchall()
+            (self.sid, run_id or self.run_id)).fetchall()
 
-    def checkpoints(self):
+    def checkpoints(self, run_id=None):
         return self.db.execute(
             "SELECT operation_key, status, payload_json FROM bcs_collaboration_delivery_checkpoints "
-            "WHERE aggregate_id=? AND operation_kind='run_result'", (self.run_id,)).fetchall()
+            "WHERE aggregate_id=? AND operation_kind='run_result'", (run_id or self.run_id,)).fetchall()
 
     def deliveries(self):
         return self.db.execute(
@@ -306,6 +306,55 @@ class RunResultStory(PrivateResultContext, RunResultExpiry, IsolatedBcs):
         self.story.callback(self.first, self.story.observer, "stale-player-output")
         self.check_private_result("aborted", "user_aborted")
         self.assertNotIn("stale-player-output", json.dumps(self.story.request(f"/sessions/{self.sid}/messages")))
+
+    def test_human_rerun_cancel_does_not_notify_original_creator(self):
+        self.begin(bot_only=True)
+        worker = self.story.observer
+        self.fail_task(self.first, worker)
+        self.check_private_result("failed", "node_failed", "speak_1", 0)
+        original_events = self.events()
+
+        # The human reruns the failed workflow in the same Chat. The group driver stays the same.
+        reruns = self.path + "/reruns"
+        created = self.story.request(reruns, method="POST", status=201)
+        self.assertFalse(created["idempotent_replay"])
+        child = created["run"]
+        child_id = child["run_id"]
+        self.assertNotEqual(child_id, self.run_id)
+        self.assertEqual((child["rerun_of"], child["root_run_id"], child["session_id"], child["created_by"]),
+                         (self.run_id, self.run_id, self.sid, "human_001"))
+        task = self.next_send(worker, index=1)
+        self.assertNotEqual(task["body"]["id"], self.first["body"]["id"])
+        self.assertNotIn("[State Machine Run Result]", json.dumps(task["body"]["message"]))
+
+        path = f"/state-machine-runs/{child_id}"
+        cancelled = self.story.post(path + "/cancel", {"reason": "private-cancellation"})
+        self.assertEqual(cancelled["run"]["status"], "aborted")
+        self.story.callback(task, worker, "stale-player-output")
+        replay = self.story.request(reruns, method="POST", status=200)
+        self.assertTrue(replay["idempotent_replay"])
+        self.assertEqual((replay["run"]["run_id"], replay["run"]["status"]), (child_id, "aborted"))
+        self.assertEqual(len(self.sends(worker)), 2)
+        self.assertNotIn("stale-player-output", json.dumps(self.story.request(f"/sessions/{self.sid}/messages")))
+
+        # Only the original Bot-created Run has a private result, even after replay.
+        headers = {"Authorization": "Bearer " + self.story.driver["bot_runtime_token"]}
+        result = self.story.request(self.path + "/result", headers=headers, status=200)
+        self.assertEqual((result["run_id"], result["creator_bot_id"], result["status"]),
+                         (self.run_id, self.manager, "failed"))
+        self.story.request(path + "/result", headers=headers, status=403)
+        self.assertEqual(self.events(), original_events)
+        [(event, data, _)] = self.events(child_id)
+        self.assertEqual(event, "state_machine.run.aborted")
+        public = json.loads(data)
+        self.assertTrue(public.pop("completed_at"))
+        self.assertEqual(public, {"status": "aborted", "reason": "user_aborted"})
+        self.assertFalse(self.checkpoints(child_id))
+        self.assertEqual(self.db.execute(
+            "SELECT run_id FROM bcs_messages WHERE session_id=? AND message_type='run_result'",
+            (self.sid,)).fetchall(), [(self.run_id,)])
+        self.assertEqual(self.deliveries(), [(self.key, "send", "completed")])
+        self.assertEqual(len(self.sends(self.story.driver)), 1)
 
     def test_player_error(self):
         self.begin()
