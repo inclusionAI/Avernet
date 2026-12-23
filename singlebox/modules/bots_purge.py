@@ -1,6 +1,7 @@
 """Singlebox-only purge: local identity is the last thing to remove."""
 
 import fcntl
+import hashlib
 import http.client
 import json
 import os
@@ -130,8 +131,15 @@ def check_progress_identity(state, profile, lifecycle, runtime, name, uuid):
         raise Refused('first-start progress records another Bot UUID')
 
 
+def progress_sidecar(path, suffix):
+    # Fixed-length sidecar names stay below NAME_MAX even when a long manifest
+    # directory name makes the progress file itself close to the limit.
+    digest = hashlib.sha256(os.fsencode(path)).hexdigest()[:32]
+    return path.with_name(f'.singlebox-bootstrap-{digest}{suffix}')
+
+
 def progress_lock(path):
-    lock = path.with_name(path.name + '.lock')
+    lock = progress_sidecar(path, '.lock')
     if lock.is_symlink():
         raise Refused('unsafe first-start progress lock')
     flags = os.O_RDWR | os.O_CREAT | getattr(os, 'O_NOFOLLOW', 0)
@@ -166,7 +174,7 @@ def sync_progress(path, manifest_dir, port, prefix, profile, lifecycle, runtime,
         if not any(isinstance(bot, dict) and bot.get('uuid') for bot in state['bots'].values()):
             path.unlink()
             return
-        temp = path.with_name(f'.{path.name}.tmp.{os.getpid()}')
+        temp = progress_sidecar(path, f'.tmp.{os.getpid()}')
         fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         try:
             with os.fdopen(fd, 'w') as stream:

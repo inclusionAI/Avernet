@@ -187,6 +187,27 @@ if scenario == 'delayed':
     listen()
 if scenario in ('ok', 'delayed', 'stop_failure'):
     register()
+if scenario == 'child_delayed':
+    child = os.fork()
+    if child == 0:
+        with open(os.path.join(root, 'pids', profile + '-child'), 'w') as stream:
+            stream.write(str(os.getpid()))
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        while not os.path.exists(release):
+            time.sleep(0.02)
+        listen()
+        register()
+        while True:
+            time.sleep(0.05)
+
+    def forward(signum, frame):
+        try:
+            os.kill(child, signal.SIGTERM)
+        except OSError:
+            pass
+        os._exit(0)
+
+    signal.signal(signal.SIGTERM, forward)
 while True:
     time.sleep(0.05)
 '''
@@ -234,7 +255,13 @@ gateway_attempt() {
         echo "stop $1" >> "$root/events"
         return 0
     }
-    start_in_detached_session() { exec python3 "$FAKE_GATEWAY" "$@"; }
+    start_in_detached_session() {
+        exec python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
+            python3 "$FAKE_GATEWAY" "$@"
+    }
+    if [ "${TEST_PS_FAILURE:-0}" = 1 ]; then
+        ps() { return 1; }
+    fi
     if [ "$attempt" = retry ]; then
         echo ok > "$root/scenario-second"
     fi
@@ -274,7 +301,7 @@ class BotBootstrapTests(unittest.TestCase):
             except (ValueError, OSError):
                 pass
 
-    def gateway_attempt(self, scenario, *, attempt='first', ok=False, removed=('second',)):
+    def gateway_attempt(self, scenario, *, attempt='first', ok=False, removed=('second',), env=None):
         root = self.fixture.root
         (root / 'uuids').mkdir(exist_ok=True)
         (root / 'uuids/first').write_text(lifecycle.RESIDENT + '\n')
@@ -282,9 +309,10 @@ class BotBootstrapTests(unittest.TestCase):
         (root / 'scenario-first').write_text('ok\n')
         (root / 'scenario-second').write_text(scenario + '\n')
         (root / 'fake_gateway.py').write_text(FAKE_GATEWAY)
+        merged_env = {'FAKE_TOKEN': lifecycle.SESSION_MARKER, **(env or {})}
         with patch.object(lifecycle, 'SHELL', GATEWAY_STUBS + lifecycle.SHELL):
             self.fixture.invoke('gateway_attempt', attempt, ok=ok, removed=removed,
-                                env={'FAKE_TOKEN': lifecycle.SESSION_MARKER})
+                                env=merged_env)
         return root
 
     def attempt(self, scenario, events, *, ok=False, missing=('second',), error=''):
@@ -421,6 +449,38 @@ class BotBootstrapTests(unittest.TestCase):
         self.assertEqual(json.loads(self.second.read_text())['bot_uuid'], lifecycle.TEMP)
         self.assertEqual((root / 'registrations-first').read_text().splitlines(), ['first'])
         self.assertEqual((root / 'registrations-second').read_text().splitlines(), ['second'])
+
+    def test_rollback_reaps_delayed_gateway_child_before_saving_progress(self):
+        root = self.gateway_attempt('child_delayed')
+        record, = self.profiles.glob('.singlebox-bootstrap-*.json')
+        state = json.loads(record.read_text())
+        self.assertEqual(state['bots']['first']['uuid'], lifecycle.RESIDENT)
+        self.assertIsNone(state['bots']['second']['uuid'])
+        self.assertFalse(self.second.exists())
+        self.assertFalse(process_alive(int((root / 'pids/second').read_text())))
+        child_pid = int((root / 'pids/second-child').read_text())
+        self.assertFalse(process_alive(child_pid))
+        (root / 'release').write_text('go')
+        time.sleep(0.2)
+        self.assertFalse(self.second.exists())
+        self.gateway_attempt('ok', attempt='retry', ok=True, removed=())
+        self.assertFalse(record.exists())
+        self.assertEqual(json.loads(self.first.read_text())['bot_uuid'], lifecycle.RESIDENT)
+        self.assertEqual(json.loads(self.second.read_text())['bot_uuid'], lifecycle.TEMP)
+        self.assertEqual((root / 'registrations-first').read_text().splitlines(), ['first'])
+        self.assertEqual((root / 'registrations-second').read_text().splitlines(), ['second'])
+
+    def test_rollback_stops_gateways_when_ps_status_query_fails(self):
+        started = time.monotonic()
+        root = self.gateway_attempt('delayed', env={'TEST_PS_FAILURE': '1'})
+        self.assertLess(time.monotonic() - started, 10)
+        record, = self.profiles.glob('.singlebox-bootstrap-*.json')
+        state = json.loads(record.read_text())
+        self.assertEqual(state['bots']['first']['uuid'], lifecycle.RESIDENT)
+        self.assertIsNone(state['bots']['second']['uuid'])
+        self.assertFalse(self.second.exists())
+        self.assertFalse(process_alive(int((root / 'pids/first').read_text())))
+        self.assertFalse(process_alive(int((root / 'pids/second').read_text())))
 
 
 if __name__ == '__main__':

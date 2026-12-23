@@ -12,9 +12,16 @@ bcs_reset_validate_openclaw_configs() {
     local name profile port source summary domains skills scopes runtime lifecycle
     local profile_dir config saved_port
     while IFS=$'\t' read -r name profile port source summary domains skills scopes runtime lifecycle; do
-        [ "$runtime" = openclaw ] || continue
         profile_dir="$(bcs_bot_profile_dir "$profile")"
         config="${profile_dir}/openclaw.json"
+        if [ "$runtime" = rule ]; then
+            if [ -e "$config" ] || [ -L "$config" ]; then
+                log_error "Refusing BCS reset: rule profile ${profile} still has an OpenClaw configuration: ${config}"
+                return 1
+            fi
+            continue
+        fi
+        [ "$runtime" = openclaw ] || continue
         [ -e "$config" ] || [ -L "$config" ] || continue
         if [ -L "$config" ] || [ ! -f "$config" ]; then
             log_error "Refusing BCS reset: unsafe OpenClaw configuration: ${config}"
@@ -26,6 +33,25 @@ bcs_reset_validate_openclaw_configs() {
             return 1
         fi
     done < <(bots_dynamic_specs)
+}
+
+bcs_reset_validate_legacy_openclaw_configs() {
+    local name profile port profile_dir config saved_port
+    while IFS='|' read -r name profile port; do
+        [ -n "$profile" ] || continue
+        profile_dir="$(bcs_bot_profile_dir "$profile")"
+        config="${profile_dir}/openclaw.json"
+        [ -e "$config" ] || [ -L "$config" ] || continue
+        if [ -L "$config" ] || [ ! -f "$config" ]; then
+            log_error "Refusing BCS reset: unsafe OpenClaw configuration: ${config}"
+            return 1
+        fi
+        saved_port="$(jq -r '.gateway.port // empty' "$config" 2>/dev/null)" || saved_port=""
+        if [ "$saved_port" != "$port" ]; then
+            log_error "Refusing BCS reset: ${name} gateway port mismatch (current port ${port}, saved port ${saved_port:-unknown}): ${config}"
+            return 1
+        fi
+    done < <(bots_specs)
 }
 
 bcs_reset() {
@@ -55,8 +81,12 @@ bcs_reset() {
             plan+="${profile}"$'\t'"${runtime}"$'\t'"${name}"$'\n'
         done <<< "$specs"
     fi
-    if [ "$scope" = bcs_bots ] && bots_dynamic_enabled; then
-        bcs_reset_validate_openclaw_configs || return 1
+    if [ "$scope" = bcs_bots ]; then
+        if bots_dynamic_enabled; then
+            bcs_reset_validate_openclaw_configs || return 1
+        else
+            bcs_reset_validate_legacy_openclaw_configs || return 1
+        fi
     fi
     bcs_reset_files check || return 1
     if [ "$scope" = bcs_bots ]; then
@@ -69,6 +99,8 @@ bcs_reset() {
         done <<< "$specs"
         if bots_dynamic_enabled; then
             bcs_reset_validate_openclaw_configs || return 1
+        else
+            bcs_reset_validate_legacy_openclaw_configs || return 1
         fi
     fi
     bots_rule_host_stopped all || { log_error 'Stop remaining rule hosts before resetting BCS'; return 1; }
@@ -77,8 +109,12 @@ bcs_reset() {
         log_error "Cannot confirm BCS stopped on port ${BCS_PORT}"
         return 1
     fi
-    if [ "$scope" = bcs_bots ] && bots_dynamic_enabled; then
-        bcs_reset_validate_openclaw_configs || return 1
+    if [ "$scope" = bcs_bots ]; then
+        if bots_dynamic_enabled; then
+            bcs_reset_validate_openclaw_configs || return 1
+        else
+            bcs_reset_validate_legacy_openclaw_configs || return 1
+        fi
     fi
     bcs_reset_files apply || return 1
     log_info 'Local BCS SQLite database, generated configuration and selected sessions reset'

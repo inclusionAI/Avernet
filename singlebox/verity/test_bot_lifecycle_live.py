@@ -15,7 +15,12 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import signal
+import socket
 import subprocess
+import tempfile
+import time
 from urllib.parse import urlsplit
 
 
@@ -92,6 +97,266 @@ def check_gateways(ports, running):
             conn.close()
 
 
+def singlebox(*args, env=None, check=True):
+    merged = os.environ.copy()
+    if env:
+        merged.update(env)
+    result = subprocess.run(
+        ['bash', 'singlebox/singlebox.sh', '--standalone', *args], cwd=ROOT, env=merged,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace')
+    if check and result.returncode != 0:
+        raise AssertionError(f'singlebox {args} failed rc={result.returncode}: {result.stdout[-2000:]}')
+    return result
+
+
+def free_ports(count):
+    sockets, ports = [], []
+    try:
+        for _ in range(count):
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.bind(('127.0.0.1', 0))
+            sockets.append(sock)
+            ports.append(sock.getsockname()[1])
+    finally:
+        for sock in sockets:
+            sock.close()
+    ports = sorted(set(ports))
+    if len(ports) != count:
+        raise AssertionError('Could not allocate distinct free loopback ports')
+    return ports
+
+
+def process_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:
+        return Path(f'/proc/{pid}/stat').read_text().split()[2] != 'Z'
+    except OSError:
+        return True
+
+
+def write_dynamic_manifest(directory, profiles, displays, ports):
+    directory.mkdir(parents=True, exist_ok=True)
+    bots = []
+    for profile, display in zip(profiles, displays):
+        source = directory / profile
+        source.mkdir(exist_ok=True)
+        for name in ('AGENTS.md', 'IDENTITY.md', 'KNOWLEDGE.md'):
+            (source / name).write_text(f'# {display}\n')
+        bots.append({
+            'profile': profile, 'name': display, 'summary': f'{display} live e2e',
+            'domains': 'utility', 'skills': 'reply', 'source': profile,
+            'runtime': {'type': 'openclaw'}, 'lifecycle': 'resident',
+        })
+    manifest = {
+        'version': 2, 'name': 'dynamic-live-e2e', 'port_start': ports[0],
+        'port_step': ports[1] - ports[0] if len(ports) > 1 else 1, 'bots': bots,
+    }
+    (directory / 'bots.json').write_text(json.dumps(manifest))
+    return manifest
+
+
+def cleanup_dynamic(manifest_dir, profile_names):
+    singlebox('stop', 'bots', '--profile-dir', str(manifest_dir), check=False)
+    for profile in profile_names:
+        singlebox('purge', 'bots', '--profile-dir', str(manifest_dir),
+                  '--bot-profile', profile, '--allow-resident', check=False)
+    root = Path(os.environ['STANDALONE_OPENCLAW_ROOT'])
+    for profile in profile_names:
+        shutil.rmtree(root / 'profiles' / profile, ignore_errors=True)
+        shutil.rmtree(root / 'workspaces' / profile, ignore_errors=True)
+    for path in (root / 'profiles').glob('.singlebox-bootstrap-*.json'):
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if state.get('dir') == str(manifest_dir.resolve()):
+            path.unlink()
+
+
+def check_default_port_mismatch(profiles, port, before, gid):
+    ports_file = Path(os.environ['STANDALONE_RUNTIME_DIR']) / 'bcs_bot_ports.env'
+    original_ports = ports_file.read_bytes()
+    old_ports = gateways()
+    session_files = [profiles / role / '.bcs/session.json' for role in ROLES]
+    original_sessions = {path: path.read_bytes() for path in session_files}
+    database = Path(os.environ['STANDALONE_RUNTIME_DIR']) / 'bcs_data' / 'bcs.db'
+    try:
+        singlebox('setup', 'bots', env={'BCS_BOT_PORT_AUTO': '1'})
+        new_ports = gateways()
+        if new_ports == old_ports:
+            raise AssertionError('Auto port assignment did not change the default port record')
+        result = singlebox('clean', 'bcs_bots', check=False)
+        if result.returncode == 0:
+            raise AssertionError('Joint reset succeeded while saved default gateway ports differed')
+        if not database.is_file():
+            raise AssertionError('Refused default reset removed the SQLite database')
+        check_gateways(old_ports, True)
+        if {path: path.read_bytes() for path in session_files} != original_sessions:
+            raise AssertionError('Refused default reset changed resident session files')
+        if residents(profiles, port) != before:
+            raise AssertionError('Refused default reset changed resident identities')
+        if request(port, 'GET', '/groups/' + gid)['id'] != gid:
+            raise AssertionError('Refused default reset changed the pre-existing group')
+        print('F14: refused default clean on gateway port mismatch; sessions, DB and BCS preserved', flush=True)
+    finally:
+        ports_file.write_bytes(original_ports)
+        check_gateways(old_ports, True)
+
+
+def check_dynamic_rule_switch_reset(port):
+    suffix = os.urandom(3).hex()
+    profile = f'e2e-dyn-rule-{suffix}'
+    display = f'{profile}-bot'
+    manifest_dir = Path(tempfile.mkdtemp(prefix='e2e-dyn-f15-'))
+    gw_port = free_ports(1)[0]
+    write_dynamic_manifest(manifest_dir, [profile], [display], [gw_port])
+    original_manifest = (manifest_dir / 'bots.json').read_text()
+    profile_root = Path(os.environ['STANDALONE_OPENCLAW_ROOT']) / 'profiles'
+    session = profile_root / profile / '.bcs/session.json'
+    database = Path(os.environ['STANDALONE_RUNTIME_DIR']) / 'bcs_data' / 'bcs.db'
+    group_id = None
+    uuid = None
+    try:
+        singlebox('start', 'bots', '--profile-dir', str(manifest_dir))
+        if not session.is_file():
+            raise AssertionError('Dynamic OpenClaw bot did not register a session')
+        original_session = session.read_bytes()
+        uuid = json.loads(original_session)['bot_uuid']
+        if request(port, 'GET', '/bots/' + uuid)['bot_uuid'] != uuid:
+            raise AssertionError('Dynamic bot identity is not readable before reset')
+        group_id = request(port, 'POST', '/groups', body=json.dumps({'driver_bot': uuid}))['id']
+        message = request(port, 'POST', f'/groups/{group_id}/messages', body=json.dumps({
+            'sender': uuid, 'content': 'F15 preserved message', 'message_type': 'bot', 'role': 'user'}))
+        if not message.get('message_id'):
+            raise AssertionError('Dynamic bot group message was not accepted')
+        manifest = json.loads(original_manifest)
+        manifest['bots'][0].pop('source', None)
+        manifest['bots'][0]['runtime'] = {'type': 'rule', 'behavior': {'type': 'echo', 'repeat': 1}}
+        (manifest_dir / 'bots.json').write_text(json.dumps(manifest))
+        result = singlebox('clean', 'bcs_bots', '--profile-dir', str(manifest_dir), check=False)
+        if result.returncode == 0:
+            raise AssertionError('Joint reset succeeded for rule profile with stale openclaw.json')
+        check_gateways([gw_port], True)
+        if session.read_bytes() != original_session:
+            raise AssertionError('Refused dynamic reset changed the bot session')
+        if not database.is_file():
+            raise AssertionError('Refused dynamic reset removed the SQLite database')
+        if request(port, 'GET', '/bots/' + uuid)['bot_uuid'] != uuid:
+            raise AssertionError('Refused dynamic reset made the bot identity unreadable')
+        if request(port, 'GET', '/groups/' + group_id)['id'] != group_id:
+            raise AssertionError('Refused dynamic reset made the group unreadable')
+        print('F15: refused dynamic reset for rule profile with stale OpenClaw config; '
+              'identity, group and DB preserved', flush=True)
+    finally:
+        (manifest_dir / 'bots.json').write_text(original_manifest)
+        if group_id and uuid:
+            try:
+                request(port, 'DELETE', f'/groups/{group_id}?bot_id={uuid}')
+            except AssertionError:
+                pass
+        cleanup_dynamic(manifest_dir, [profile])
+        shutil.rmtree(manifest_dir, ignore_errors=True)
+
+
+def check_dynamic_first_start_rollback(port):
+    real_openclaw = shutil.which('openclaw')
+    if not real_openclaw:
+        raise AssertionError('openclaw not found on PATH for live dynamic rollback test')
+    suffix = os.urandom(3).hex()
+    first = f'e2e-dyn-first-{suffix}'
+    second = f'e2e-dyn-second-{suffix}'
+    display_first = f'{first}-bot'
+    display_second = f'{second}-bot'
+    manifest_dir = Path(tempfile.mkdtemp(prefix='e2e-dyn-f5-'))
+    ports = free_ports(2)
+    write_dynamic_manifest(manifest_dir, [first, second], [display_first, display_second], ports)
+    wrapper_dir = manifest_dir / 'bin'
+    wrapper_dir.mkdir()
+    wrapper = wrapper_dir / 'openclaw'
+    wrapper.write_text(f'''#!/usr/bin/env bash
+set -e
+if [ "${{E2E_DELAY_MODE:-0}}" = 1 ] && [ "$1" = "--profile" ] && [ "$2" = "${{E2E_DELAY_PROFILE:-}}" ]; then
+    (
+        trap '' TERM
+        echo "$BASHPID" > "$E2E_DELAY_PID_FILE"
+        while [ ! -e "$E2E_RELEASE_FILE" ]; do sleep 0.1; done
+        exec "{real_openclaw}" "$@"
+    ) &
+    child=$!
+    trap 'kill -TERM "$child" 2>/dev/null || true; exit 0' TERM
+    while true; do sleep 0.1; done
+fi
+exec "{real_openclaw}" "$@"
+''')
+    wrapper.chmod(0o755)
+    release = manifest_dir / 'release'
+    pid_file = manifest_dir / 'delayed-child.pid'
+    base_env = {'PATH': f'{wrapper_dir}:{os.environ["PATH"]}'}
+    delay_env = dict(base_env, E2E_DELAY_MODE='1', E2E_DELAY_PROFILE=second,
+                     E2E_RELEASE_FILE=str(release), E2E_DELAY_PID_FILE=str(pid_file))
+    profile_root = Path(os.environ['STANDALONE_OPENCLAW_ROOT']) / 'profiles'
+    session_first = profile_root / first / '.bcs/session.json'
+    session_second = profile_root / second / '.bcs/session.json'
+    progress = None
+    try:
+        result = singlebox('start', 'bots', '--profile-dir', str(manifest_dir), env=delay_env, check=False)
+        if result.returncode == 0:
+            raise AssertionError('Delayed dynamic gateway start unexpectedly succeeded')
+        if not session_first.is_file() or session_second.exists():
+            raise AssertionError('First-start rollback did not leave only the registered first Bot')
+        first_uuid = json.loads(session_first.read_bytes())['bot_uuid']
+        for path in profile_root.glob('.singlebox-bootstrap-*.json'):
+            try:
+                state = json.loads(path.read_text())
+            except (OSError, ValueError):
+                continue
+            if state.get('dir') == str(manifest_dir.resolve()):
+                progress = path
+                break
+        if progress is None:
+            raise AssertionError('First-start progress was not saved after rollback')
+        state = json.loads(progress.read_text())
+        if state['bots'][first]['uuid'] != first_uuid or state['bots'][second]['uuid'] is not None:
+            raise AssertionError('First-start progress does not match observed identities')
+        if not pid_file.is_file():
+            raise AssertionError('Delayed gateway child PID was not recorded')
+        child_pid = int(pid_file.read_text())
+        if process_alive(child_pid):
+            raise AssertionError('Rollback left the delayed gateway child alive')
+        release.write_text('go')
+        time.sleep(0.5)
+        if session_second.exists():
+            raise AssertionError('Released delayed child wrote a late session after rollback')
+        singlebox('start', 'bots', '--profile-dir', str(manifest_dir),
+                  env=dict(base_env, E2E_DELAY_MODE='0'))
+        if progress.exists():
+            raise AssertionError('First-start progress was not cleared after retry')
+        if json.loads(session_first.read_bytes())['bot_uuid'] != first_uuid:
+            raise AssertionError('Retry changed the already registered first Bot UUID')
+        if not session_second.is_file():
+            raise AssertionError('Retry did not register the missing second Bot')
+        second_uuid = json.loads(session_second.read_bytes())['bot_uuid']
+        for name, uuid in ((display_first, first_uuid), (display_second, second_uuid)):
+            bot = request(port, 'GET', '/bots/' + uuid)
+            if bot['bot_uuid'] != uuid or bot['capabilities']['name'] != name:
+                raise AssertionError(f'Retry produced an unexpected identity for {name}')
+        print('F5: dynamic first-start rollback reaped the delayed gateway child; '
+              'retry registered only the missing Bot', flush=True)
+    finally:
+        if not release.exists():
+            release.write_text('go')
+        if pid_file.is_file():
+            try:
+                os.kill(int(pid_file.read_text()), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+        cleanup_dynamic(manifest_dir, [first, second])
+        shutil.rmtree(manifest_dir, ignore_errors=True)
+
+
 def run_suite(port, seen):
     # Only emit case names and validated IDs, never raw story output or sessions.
     created, removed = Counter(), Counter()
@@ -151,6 +416,7 @@ def main():
     if not re.fullmatch(r'[A-Za-z0-9_-]+', gid):
         raise AssertionError('Invalid sentinel group ID')
     try:
+        check_default_port_mismatch(profiles, port, before, gid)
         for number in (1, 2):
             if number == 2:
                 # Keep the BCS process and database alive. Do not clean or reseed.
@@ -171,6 +437,11 @@ def main():
             if request(port, 'GET', '/groups/' + gid)['id'] != gid:
                 raise AssertionError('Pre-existing group changed')
             print(f'Round {number}: pre-existing group preserved', flush=True)
+        check_dynamic_rule_switch_reset(port)
+        check_dynamic_first_start_rollback(port)
+        if residents(profiles, port) != before:
+            raise AssertionError('Dynamic lifecycle checks changed default resident identities')
+        check_gateways(ports, True)
     finally:
         request(port, 'DELETE', f'/groups/{gid}?bot_id={driver}')
         request(port, 'GET', '/groups/' + gid, 404)

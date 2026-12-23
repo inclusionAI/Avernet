@@ -108,43 +108,124 @@ bots_bootstrap_save() {
     log_info "Saved partial first-start progress; retry start with the same bot profile directory."
 }
 
-bots_process_running() {
+bots_process_status() {
     local pid="$1" state
-    kill -0 "$pid" 2>/dev/null || return 1
-    state="$(ps -o stat= -p "$pid" 2>/dev/null | tr -d '[:space:]')"
+    kill -0 "$pid" 2>/dev/null || { printf 'gone\n'; return 0; }
+    # A failed ps query is not proof of exit; keep polling or fail explicitly.
+    if ! state="$(ps -o stat= -p "$pid" 2>/dev/null)"; then
+        printf 'unknown\n'
+        return 0
+    fi
+    state="${state//[[:space:]]/}"
     case "$state" in
-        ""|Z*) return 1 ;;
+        "") printf 'unknown\n' ;;
+        Z*) printf 'zombie\n' ;;
+        *) printf 'running\n' ;;
     esac
-    return 0
+}
+
+bots_process_running() {
+    [ "$(bots_process_status "$1")" = running ]
+}
+
+bots_tracked_process_group() {
+    local pid="$1" self_pgid pgid
+    self_pgid="$(ps -o pgid= -p "$$" 2>/dev/null)" || self_pgid=""
+    self_pgid="${self_pgid//[[:space:]]/}"
+    pgid="$(ps -o pgid= -p "$pid" 2>/dev/null)" || pgid=""
+    pgid="${pgid//[[:space:]]/}"
+    case "$pgid" in
+        ''|*[!0-9]*) pgid="" ;;
+    esac
+    if [ -n "$pgid" ]; then
+        [ "$pgid" != "$self_pgid" ] && printf '%s\n' "$pgid" && return 0
+        return 1
+    fi
+    # start_in_detached_session() creates a new session, so the recorded
+    # launcher PID is also the process group ID after the launcher exits.
+    if [[ "$pid" =~ ^[1-9][0-9]*$ ]] && [ "$pid" != "$self_pgid" ]; then
+        printf '%s\n' "$pid"
+        return 0
+    fi
+    return 1
+}
+
+bots_process_descendants() {
+    local root="$1"
+    ps -eo pid=,ppid= 2>/dev/null | awk -v root="$root" '
+        { children[$2] = children[$2] " " $1 }
+        END {
+            n = 1; queue[1] = root
+            for (i = 1; i <= n; i++) {
+                p = queue[i]
+                split(children[p], arr, " ")
+                for (j in arr) {
+                    if (arr[j] != "") queue[++n] = arr[j]
+                }
+            }
+            for (i = 2; i <= n; i++) print queue[i]
+        }
+    '
+}
+
+bots_tracked_targets_alive() {
+    local pid="$1" pgid="$2" descendants="$3" candidate status
+    if [ -n "$pgid" ] && kill -0 -- "-$pgid" 2>/dev/null; then
+        return 0
+    fi
+    for candidate in "$pid" $descendants; do
+        status="$(bots_process_status "$candidate")"
+        case "$status" in
+            gone|zombie) ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+bots_signal_tracked() {
+    local signal="$1" pid="$2" pgid="$3" descendants="$4" candidate
+    if [ -n "$pgid" ]; then
+        kill "-$signal" -- "-$pgid" 2>/dev/null || true
+    fi
+    for candidate in "$pid" $descendants; do
+        kill "-$signal" "$candidate" 2>/dev/null || true
+    done
 }
 
 bots_stop_tracked_process() {
-    local pid="$1" label="${2:-process}" waited=0
-    if ! bots_process_running "$pid"; then
+    local pid="$1" label="${2:-process}" waited=0 pgid="" descendants=""
+    if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+        log_error "${label}: invalid PID: ${pid}"
+        return 1
+    fi
+    pgid="$(bots_tracked_process_group "$pid")" || pgid=""
+    descendants="$(bots_process_descendants "$pid")" || descendants=""
+    if ! bots_tracked_targets_alive "$pid" "$pgid" "$descendants"; then
         wait "$pid" 2>/dev/null || true
         return 0
     fi
-    kill "$pid" 2>/dev/null || true
+    bots_signal_tracked TERM "$pid" "$pgid" "$descendants"
     while [ "$waited" -lt 5 ]; do
-        if ! bots_process_running "$pid"; then
+        if ! bots_tracked_targets_alive "$pid" "$pgid" "$descendants"; then
             wait "$pid" 2>/dev/null || true
             return 0
         fi
         sleep 1
         waited=$((waited + 1))
     done
-    log_warn "${label} did not exit after SIGTERM; force killing PID ${pid}"
-    kill -9 "$pid" 2>/dev/null || true
+    log_warn "${label} did not exit after SIGTERM; force killing PID ${pid}${pgid:+ (PGID ${pgid})}"
+    bots_signal_tracked KILL "$pid" "$pgid" "$descendants"
     waited=0
     while [ "$waited" -lt 5 ]; do
-        if ! bots_process_running "$pid"; then
+        if ! bots_tracked_targets_alive "$pid" "$pgid" "$descendants"; then
             wait "$pid" 2>/dev/null || true
             return 0
         fi
         sleep 1
         waited=$((waited + 1))
     done
-    log_error "${label} is still running (PID: ${pid})"
+    log_error "${label} is still running (PID: ${pid}${pgid:+, PGID ${pgid}})"
     return 1
 }
 

@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -25,7 +26,20 @@ SESSION_MARKER = 'dummy-singlebox-session-leak-marker'
 SHELL = r'''
 source ./singlebox/singlebox.sh
 apply_singlebox_mode_defaults
-port_is_listening() { [ "$TEST_RUNNING" = true ]; }
+port_is_listening() {
+    if [ "${TEST_REAL_PORTS:-0}" = 1 ]; then
+        [ "$1" = "$BCS_PORT" ] && return 1
+        lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
+        return $?
+    fi
+    if [ -n "${TEST_LISTENING_PORTS+x}" ]; then
+        case ",${TEST_LISTENING_PORTS}," in
+            *",$1,"*) return 0 ;;
+        esac
+        return 1
+    fi
+    [ "$TEST_RUNNING" = true ]
+}
 bots_dynamic_runtime_matches() { port_is_listening "$3"; }
 stop_port_processes_if_owned() { echo "$1" >> stopped; }
 bcs_stop() { echo "$BCS_PORT" >> bcs-stopped; }
@@ -727,6 +741,160 @@ class BotLifecycleTests(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.invoke('main', 'purge', 'bots', '--bot-profile', 'ceo', '--allow-resident', legacy=True, statuses=(200, 404), removed=('ceo',))
         self.assertEqual(self.calls, deletion(TEMP))
+
+    def test_purge_long_profile_dir_completes_with_bounded_sidecar_names(self):
+        paths = self.local_database()
+        self.add_bot('temp', TEMP, 'ephemeral')
+        self.add_bot('keep', RESIDENT, 'resident')
+        keep_session = next(path for path in self.sessions if path.parent.parent.name == 'keep')
+        self.sessions.pop(keep_session)
+        keep_session.unlink()
+        long_manifest = self.root / ('a' * 215)
+        self.manifest.rename(long_manifest)
+        self.manifest = long_manifest
+        self.invoke('write_progress')
+        progress, = (self.runtime / 'profiles').glob('.singlebox-bootstrap-*.json')
+        self.assertEqual(len(progress.name.encode()), 254)
+        temp_session = next(path for path in self.sessions if path.parent.parent.name == 'temp')
+        marker = temp_session.with_name('purge-pending.json')
+        self.invoke('bots_purge', '', 'false', statuses=(200, 404), removed=('temp',))
+        self.assertFalse(progress.exists())
+        self.assertFalse(temp_session.exists())
+        self.assertFalse(marker.exists())
+        self.sessions.pop(temp_session)
+        self.invoke('bots_dynamic_preflight_existing_sessions', ok=True)
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', str(self.manifest))
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_legacy_reset_rejects_gateway_port_mismatch_before_stopping(self):
+        paths = self.local_database()
+        db = self.root / 'standalone/bcs_data/bcs.db'
+        for suffix in ('', '-wal', '-shm', '-journal'):
+            sidecar = Path(str(db) + suffix)
+            if sidecar in paths:
+                paths.remove(sidecar)
+            if sidecar.exists():
+                sidecar.unlink()
+        connection = sqlite3.connect(db)
+        connection.execute('create table messages (body text not null)')
+        connection.execute('insert into messages values (?)', ('kept history',))
+        connection.commit()
+        connection.close()
+        paths.append(db)
+        listeners = []
+        for _ in range(5):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(5)
+            self.addCleanup(listener.close)
+            listeners.append(listener)
+        old_ports = [listener.getsockname()[1] for listener in listeners]
+        new_sockets = []
+        for _ in range(5):
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            listener.bind(('127.0.0.1', 0))
+            new_sockets.append(listener)
+        new_ports = [listener.getsockname()[1] for listener in new_sockets]
+        for listener in new_sockets:
+            listener.close()
+        profiles = ('ceo', 'product-manager', 'engineering', 'verification', 'customer-service')
+        for index, (profile, old_port) in enumerate(zip(profiles, old_ports)):
+            uuid = f'bot_{12345678 + index}'
+            self.add_bot(profile, uuid)
+            config = self.runtime / 'profiles' / profile / 'openclaw.json'
+            config.write_text(json.dumps({
+                'channels': {'bcs': {'enabled': True, 'botId': uuid,
+                                     'bcsUrl': f'ws://127.0.0.1:{self.port}/ws/bot'}},
+                'agents': {'defaults': {'workspace': str(self.runtime / 'workspaces' / profile)}},
+                'gateway': {'port': old_port, 'mode': 'local'},
+            }))
+        ports_file = self.root / 'standalone/bcs_bot_ports.env'
+        ports_file.write_text(''.join(
+            f'BOT{index + 1}_PORT={port}\n' for index, port in enumerate(new_ports)))
+        stack_script = self.root / 'apps/bcs/scripts/start_bcs_bots.sh'
+        stack_script.parent.mkdir(parents=True, exist_ok=True)
+        stack_script.write_text('#!/usr/bin/env bash\nexit 0\n')
+        stack_script.chmod(0o755)
+        output = self.invoke('main', 'clean', 'bcs_bots', legacy=True,
+                             env={'TEST_REAL_PORTS': '1'}, ok=False)
+        self.assertIn('port mismatch', output)
+        self.assertIn(str(old_ports[0]), output)
+        self.assertIn(str(new_ports[0]), output)
+        self.assertTrue(all(path.exists() for path in paths))
+        self.assertTrue(all(path.exists() for path in self.sessions))
+        self.assertFalse((self.root / 'bcs-stopped').exists())
+        self.assertEqual(self.calls, [])
+        connection = sqlite3.connect(db)
+        try:
+            self.assertEqual(connection.execute('select body from messages').fetchall(),
+                             [('kept history',)])
+        finally:
+            connection.close()
+        for port in old_ports:
+            with socket.create_connection(('127.0.0.1', port), timeout=2):
+                pass
+        for profile, port in zip(profiles, new_ports):
+            config = self.runtime / 'profiles' / profile / 'openclaw.json'
+            data = json.loads(config.read_text())
+            data['gateway']['port'] = port
+            config.write_text(json.dumps(data))
+        for listener in listeners:
+            listener.close()
+        self.invoke('main', 'clean', 'bcs_bots', legacy=True,
+                    env={'TEST_REAL_PORTS': '1'}, removed=profiles)
+        self.assertFalse(any(path.exists() for path in paths))
+
+    def test_group_reset_rejects_rule_profile_with_stale_openclaw_config(self):
+        paths = self.local_database()
+        db = self.root / 'standalone/bcs_data/bcs.db'
+        for suffix in ('', '-wal', '-shm', '-journal'):
+            sidecar = Path(str(db) + suffix)
+            if sidecar in paths:
+                paths.remove(sidecar)
+            if sidecar.exists():
+                sidecar.unlink()
+        connection = sqlite3.connect(db)
+        connection.execute('create table messages (body text not null)')
+        connection.execute('insert into messages values (?)', ('kept history',))
+        connection.commit()
+        connection.close()
+        paths.append(db)
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(5)
+        self.addCleanup(listener.close)
+        old_port = listener.getsockname()[1]
+        self.add_bot('keep', RESIDENT, 'resident')
+        self.make_rule()
+        config = self.runtime / 'profiles/keep/openclaw.json'
+        config.write_text(json.dumps({
+            'channels': {'bcs': {'enabled': True, 'botId': RESIDENT,
+                                 'bcsUrl': f'ws://127.0.0.1:{self.port}/ws/bot'}},
+            'agents': {'defaults': {'workspace': str(self.runtime / 'workspaces/keep')}},
+            'gateway': {'port': old_port, 'mode': 'local'},
+        }))
+        output = self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', str(self.manifest),
+                             env={'TEST_REAL_PORTS': '1'}, ok=False)
+        self.assertIn('OpenClaw configuration', output)
+        self.assertTrue(all(path.exists() for path in paths))
+        self.assertTrue(all(path.exists() for path in self.sessions))
+        self.assertFalse((self.root / 'bcs-stopped').exists())
+        self.assertEqual(self.calls, [])
+        connection = sqlite3.connect(db)
+        try:
+            self.assertEqual(connection.execute('select body from messages').fetchall(),
+                             [('kept history',)])
+        finally:
+            connection.close()
+        with socket.create_connection(('127.0.0.1', old_port), timeout=2):
+            pass
+        listener.close()
+        config.unlink()
+        self.invoke('main', 'clean', 'bcs_bots', '--profile-dir', str(self.manifest),
+                    env={'TEST_REAL_PORTS': '1'}, removed=('keep',))
+        self.assertFalse(any(path.exists() for path in paths))
 
 
 if __name__ == '__main__':
