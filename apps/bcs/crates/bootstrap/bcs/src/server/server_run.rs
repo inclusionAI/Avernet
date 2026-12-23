@@ -572,6 +572,16 @@ impl BcsServer {
     pub async fn run_on_random_port(
         self,
     ) -> Result<(std::net::SocketAddr, tokio::task::JoinHandle<Result<()>>)> {
+        let (addr, handle, _) = self.run_on_random_port_with_router().await?;
+        Ok((addr, handle))
+    }
+
+    /// Tests may dispatch sensitive requests in-process while WebSocket peers
+    /// use the listener. Both paths share the initialized router and services.
+    #[cfg(any(test, feature = "test-utils"))]
+    pub async fn run_on_random_port_with_router(
+        self,
+    ) -> Result<(SocketAddr, tokio::task::JoinHandle<Result<()>>, Router)> {
         let addr: SocketAddr = format!("{}:0", self.config.bind)
             .parse()
             .map_err(|e| crate::BcsError::InvalidConfig(format!("Invalid address: {}", e)))?;
@@ -588,6 +598,7 @@ impl BcsServer {
             .map_err(crate::BcsError::IoError)?;
 
         let bound_addr = listener.local_addr().map_err(crate::BcsError::IoError)?;
+        let router = app.clone();
         let lifecycle = self.state.lifecycle.clone();
         let metrics = self.state.metrics.clone();
 
@@ -611,7 +622,7 @@ impl BcsServer {
             result
         });
 
-        Ok((bound_addr, handle))
+        Ok((bound_addr, handle, router))
     }
 
     /// Run the server on a random port and return the shared state for integration tests.

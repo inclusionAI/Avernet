@@ -240,43 +240,45 @@ impl GroupManagement {
         Ok(())
     }
 
-    /// Check that all bot participants in the list have public visibility.
-    /// Personal-account (Human) members are treated as satisfying the
-    /// public-scope requirement by default: they have no friend settings, so
-    /// holding them to the Bot "allow friend add + no confirmation" surface
-    /// would permanently deadlock group publishing. The registry row is the
-    /// actor-kind source of truth — participant rows persisted before
-    /// `actor_kind` existed deserialize as `Bot` (serde default), so the
-    /// participant field alone must not decide this check.
-    /// Returns error listing non-public bots if any exist.
-    pub(crate) async fn ensure_all_bots_public(
+    /// Batched public-Group admission pre-check over the Owner-controlled
+    /// `bot_policy`. Bot visibility is never consulted here: the stored
+    /// policy alone decides eligibility, and a missing policy fact blocks.
+    ///
+    /// An empty check target performs ZERO reads. A required check with no
+    /// wired policy service fails closed instead of degrading to `public`.
+    pub(crate) async fn ensure_bots_allowed_in_public_group(
         &self,
-        participants: &[Participant],
+        bot_ids: &[String],
     ) -> Result<(), GroupUseCaseError> {
-        let mut non_public = Vec::new();
-        for p in participants {
-            if p.actor_kind != ActorKind::Bot {
-                continue;
-            }
-            if let Some(bot) = self.registry.get(&p.bot_uuid).await {
-                if bot.actor_kind != ActorKind::Bot {
-                    continue;
-                }
-                if bot.capabilities.visibility != "public" {
-                    non_public.push((p.bot_uuid.clone(), bot.capabilities.name.clone()));
-                }
-            }
-            // A member with no registry row is never added to the rejection
-            // list (pre-existing behavior, unchanged by the Human exemption):
-            // a personal account whose registry row is not loaded therefore
-            // passes without needing a `human_`-prefix special case.
+        if bot_ids.is_empty() {
+            return Ok(());
         }
-        if non_public.is_empty() {
+        let policy = self.bot_policy.as_ref().ok_or_else(|| {
+            ServiceError::InternalError("public group policy unavailable".into())
+        })?;
+        let denied = policy.blocking(bot_ids).await?;
+        // Old Group rows defaulted to Bot, including personal accounts. Only
+        // look up non-grants, in batches, and preserve the legacy mixed-roster
+        // diagnostic without a second display-name lookup.
+        let mut actors = std::collections::HashMap::new();
+        for batch in denied.chunks(bcs_service_api::types::bot_policy::POLICY_BATCH) {
+            for actor in self.registry.try_get_many(batch).await? {
+                actors.insert(actor.bot_uuid, (actor.actor_kind, actor.capabilities.name));
+            }
+        }
+        let mixed = actors.values().any(|(kind, _)| *kind == ActorKind::Human);
+        let bots: Vec<_> = denied.into_iter().filter_map(|id| match actors.remove(&id) {
+            Some((ActorKind::Human, _)) => None,
+            Some((ActorKind::Bot, name)) => Some((id, if mixed { name } else { None })),
+            // The legacy facade also accepts an unloaded personal account.
+            // The commit guard still requires a live identity.
+            None if id.starts_with("human_") => None,
+            None => Some((id, None)),
+        }).collect();
+        if bots.is_empty() {
             Ok(())
         } else {
-            Err(GroupUseCaseError::Service(
-                ServiceError::ExistNonPublicBots { bots: non_public },
-            ))
+            Err(GroupUseCaseError::Service(ServiceError::ExistNonPublicBots { bots }))
         }
     }
 

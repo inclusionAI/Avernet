@@ -2,7 +2,9 @@ import { PageHeader } from '@/components/Common/PageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Empty } from '@/components/ui/Empty';
+import { Popconfirm } from '@/components/ui/Popconfirm';
 import { Segmented } from '@/components/ui/Segmented';
+import { notifyError, notifySuccess } from '@/components/ui/notify';
 import { formatRunTimeOrDash } from '@/components/agentswarm/formatRunTime';
 import { RunLog } from '@/components/agentswarm/runLogView';
 import {
@@ -14,6 +16,8 @@ import {
 import { ValueBlock } from '@/components/agentswarm/ValueBlock';
 import { useRunDetail } from '@/hooks/useRunDetail';
 import { useRunPolling } from '@/hooks/useRunPolling';
+import { AgentswarmRequestError } from '@/services/agentswarm/http';
+import { cancelRun } from '@/services/agentswarm/service';
 import { resolveAgentswarmTenant } from '@/services/agentswarm/tenant';
 import {
   isTerminalStatus,
@@ -111,6 +115,31 @@ export default function AgentComputeRunPage() {
   const runFinished = isTerminalStatus(status ?? '');
   const goal = detail.detail?.goal ?? summary?.goal_excerpt ?? '';
 
+  const [cancelling, setCancelling] = useState(false);
+
+  // The gateway cancels cooperatively: the call returns the run's CURRENT
+  // status, which may still be RUNNING. So the button reports the request as
+  // accepted rather than as done, and both reads are refreshed — the poller
+  // flips the page to 「已取消」 once the run actually stops.
+  const handleCancel = async () => {
+    if (!tenant) return;
+    setCancelling(true);
+    try {
+      const result = await cancelRun(tenant, runId);
+      notifySuccess(`取消请求已受理，网关状态：${result.status}`);
+      polling.refresh();
+      detail.reload();
+    } catch (reason) {
+      if (reason instanceof AgentswarmRequestError && reason.kind === 'not_found') {
+        notifyError('该运行已不存在，可能已被清理');
+      } else {
+        notifyError(reason instanceof Error ? reason.message : '取消请求失败');
+      }
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   return (
     <div className="flex h-full flex-col bg-background">
       <div className="shrink-0 px-5 pt-6">
@@ -118,10 +147,27 @@ export default function AgentComputeRunPage() {
           title="运行详情"
           onBack={() => history.push(BASE)}
           actions={
-            <Button variant="outline" size="sm" onClick={detail.reload} disabled={detail.phase === 'loading'}>
-              <RotateCw className="mr-1 size-3.5" aria-hidden />
-              刷新
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={detail.reload} disabled={detail.phase === 'loading'}>
+                <RotateCw className="mr-1 size-3.5" aria-hidden />
+                刷新
+              </Button>
+              {/* Only a moving run can be stopped: a terminal one has nothing
+                  left to cancel, and showing the action would offer a button
+                  that is guaranteed to fail. */}
+              {status && !runFinished ? (
+                <Popconfirm
+                  title="取消这次运行？"
+                  description="已完成的 Agent 结果会保留；等待中和执行中的 Agent 会被终止，取消后无法恢复。"
+                  confirmText="确认取消"
+                  onConfirm={handleCancel}
+                >
+                  <Button variant="outline" size="sm" disabled={cancelling}>
+                    {cancelling ? '正在取消…' : '取消运行'}
+                  </Button>
+                </Popconfirm>
+              ) : null}
+            </>
           }
         />
 

@@ -12,7 +12,6 @@ from secbaas.community.spi.bot.engine_adapter import extract_session_key_from_pl
 from ._abort_service import DefaultBotRunAbortService
 from ._async_chat_client import (
     AsyncChatClient,
-    BotSessionError,
     ConcurrentSessionError,
     NotConnectedError,
 )
@@ -37,6 +36,9 @@ from ._bot_run_utils import (
 from ._bot_service_selector import BotServiceSelector
 from ._bot_websocket_client import BotWebSocketClient, ChatRequestError
 from ._caller_service import CallerBotService
+from ._chat_errors import RateLimitChatRequestError
+from ._chat_failure import ChatFailure
+from ._chat_result import ChatResult
 from ._claw_service import BotServiceConfig, ClawBotService
 from ._engine_adapter_registry import BotEngineAdapterRegistry
 from ._executor import BotRunRequestExecutor, ResultGuardExecutor, SerializingExecutor
@@ -49,7 +51,7 @@ from ._internal_protocols import (
 )
 from ._noop_message_dispatcher import NoopMessageDispatcher
 from ._queue_task_message_dispatcher import QueueTaskMessageDispatcher
-from ._run_outcome import record_deliver_failure
+from ._run_outcome import persist_run_failure, record_deliver_failure
 from ._runner import BotBindingNotFoundError, BotRunner
 from ._session_key_matcher import SessionKeyMatcher
 from ._task_concurrency_pool import TaskConcurrencyPool, TaskConcurrencySlot
@@ -68,10 +70,12 @@ __all__ = [
     "DefaultBotRunAbortService",
     "BotServiceConfig",
     "BotWebSocketClient",
+    "ChatFailure",
     "ChatRequestError",
+    "ChatResult",
+    "RateLimitChatRequestError",
     "ClawBotService",
     "CallerBotService",
-    "BotSessionError",
     "ConcurrentSessionError",
     "NotConnectedError",
     "build_caller_identity_metadata",
@@ -83,6 +87,7 @@ __all__ = [
     "MessageDispatcher",
     "NoopMessageDispatcher",
     "QueueTaskMessageDispatcher",
+    "persist_run_failure",
     "record_deliver_failure",
     "TaskConcurrencyPool",
     "TaskConcurrencySlot",

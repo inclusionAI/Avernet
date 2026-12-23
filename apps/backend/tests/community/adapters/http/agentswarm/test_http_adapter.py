@@ -418,6 +418,33 @@ class TestSyncRunRoundTrip:
         assert body["run_id"] == "run-1"
         assert stub.calls == ["submit_async"]
 
+    def test_agent_failure_policy_rides_the_submit_body(self, client, stub):
+        body = _spec_body()
+        body["options"] = {"agent_failure_policy": "continue"}
+        assert client.post("/openapi/v1/agentswarm/runs", json=body).status_code == 200
+        (req,) = stub.submitted
+        assert req.run_options.agent_failure_policy == "continue"
+        # The policy survives the metadata round trip the worker reads.
+        md = dm.RequestMetadata()
+        req.run_options.to_metadata(md)
+        assert dm.RunOptions.from_metadata(
+            {"extend": md.extend}).agent_failure_policy == "continue"
+
+    def test_an_unrecognised_policy_is_refused_at_the_wire(self, client, stub):
+        # The second half of "a typo never widens tolerance": a request that
+        # misspells the policy is rejected, not quietly resolved to a policy.
+        body = _spec_body()
+        body["options"] = {"agent_failure_policy": "continuee"}
+        resp = client.post("/openapi/v1/agentswarm/runs", json=body)
+        assert resp.status_code == 422
+        assert stub.submitted == []
+
+    def test_unknown_agent_failure_policy_is_refused(self, client, stub):
+        body = _spec_body()
+        body["options"] = {"agent_failure_policy": "ignore"}
+        assert client.post("/openapi/v1/agentswarm/runs", json=body).status_code == 422
+        assert stub.submitted == []
+
     def test_wait_true_uses_sync_path_and_returns_summary(self, client, stub):
         resp = client.post(
             "/openapi/v1/agentswarm/runs", params={"wait": "true"}, json=_spec_body()
@@ -924,6 +951,40 @@ class TestRunDetail:
 
         assert body["rounds"][0]["cohort_agent_ids"] == ["agent-1"]
         assert body["guards"][0]["kind"] == "width_exceeded"
+
+    def test_detail_reports_failed_agents(self, client, stub):
+        import dataclasses
+        from agentclaw.community.core.agentswarm.service.protocols import (
+            FailedAgentDetailItem,
+        )
+
+        stub.detail = dataclasses.replace(
+            _mk_detail(),
+            failed_agents=(
+                FailedAgentDetailItem(
+                    agent_id="agent-2", name="r2", objective="second item",
+                    status="FAILED", error="did not finish within 300s",
+                ),
+            ),
+        )
+        resp = client.get(
+            f"/openapi/v1/agentswarm/runs/{stub.run.run_id}/detail",
+            params={"tenant": TENANT},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+
+        # A COMPLETED run can still carry a failed dispatch.
+        assert body["status"] == "COMPLETED"
+        (failed,) = body["failed_agents"]
+        assert failed["agent_id"] == "agent-2"
+        assert failed["name"] == "r2"
+        assert failed["objective"] == "second item"
+        assert failed["status"] == "FAILED"
+        assert failed["error"] == "did not finish within 300s"
+        # No verdict field: whether a later agent covered that objective is
+        # not inferable from the rows.
+        assert "degraded" not in body
 
     def test_unknown_run_detail_is_404(self, client, stub):
         resp = client.get(

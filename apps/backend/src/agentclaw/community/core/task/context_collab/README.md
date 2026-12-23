@@ -360,8 +360,7 @@ products/
   `POST /api/v1/collaboration/task/context_collab/open/opportunities/{opportunity_id}/applications`;
   the previous Collet/MethodBinding-scoped submit route is removed rather than
   ignoring its path scope. HTTP rejects caller-supplied actor/accountability
-  overrides. See [submission regressions](../../../../../../tests/community/core/task/context_collab/test_open_submission.py)
-  and [real HTTP cases](../../../../../../tests/community/endpoints/test_open_submission_cases.py).
+  overrides. See [submission regressions](../../../../../../tests/community/core/task/context_collab/test_open_submission.py).
 - L5 Open review is command-only: `screen(OpenScreenCommand(...))` and
   `admit(OpenAdmitCommand(...))`. Both commands require `application_ref`, trusted
   `context` and `collect_id` (the L4 Collet ID); neither accepts a binding ID.
@@ -382,9 +381,8 @@ products/
   are removed. HTTP derives Collet/application from the route and context from
   authentication, rejecting JSON context/scope overrides rather than ignoring
   them. `OpenDecisionOpCommand` remains unchanged for reject/withdraw/revoke.
-  See [review regressions](../../../../../../tests/community/core/task/context_collab/test_open_review.py),
-  [participation/replay tests](../../../../../../tests/community/core/task/context_collab/test_open_collet_participation.py)
-  and [real HTTP cases](../../../../../../tests/community/endpoints/test_open_review_cases.py).
+  See [review regressions](../../../../../../tests/community/core/task/context_collab/test_open_review.py) and
+  [participation/replay tests](../../../../../../tests/community/core/task/context_collab/test_open_collet_participation.py).
 - All `services/*` modules are import-only compatibility forwards, not
   implementations. Product instantiation, product-aware policy, combined creation
   and Method bootstrap/recovery live in L6. The L6 legacy lifecycle constructor
@@ -601,9 +599,6 @@ Starting does not create an Activity, dispatch an Agent, mark execution complete
 or accept a deliverable. This bounded root operation is not a Task-tree CRUD API.
 ACCS Work also names propose/assign/decompose/complete Task and record Activity;
 that vocabulary is not a claim that all of those APIs are implemented here.
-[Work.start contract tests](../../../../../../tests/community/core/task/context_collab/test_l4_work_start.py)
-exercise both standard Task and explicit Workflow contracts with SQLite,
-including distinct Task/Collet fences and SQL rollback.
 [Root creation tests](../../../../../../tests/community/repository/task/context_collab/test_work_start_creation.py)
 add taskless installation, first-start atomicity, G1/G4 no-write denial,
 missing objective, repeated/stale starts and SQL failure/CAS rollback. The
@@ -854,20 +849,15 @@ not historic control events:
 
 - [Generic G3 acquisition contracts and evidence](g3_observe_evaluate_evolve/README.md): step/metric/result separation, G1 access, immutable definitions, independent SQL, failure handling and compatibility.
 
-- [Collet metadata contracts](../../../../../../tests/community/core/task/context_collab/test_collet_metadata.py): schema/revision separation, UTC precision, description/audit validation, canonical ETag and legacy decoding.
 - [Collet metadata SQL tests](../../../../../../tests/community/repository/task/context_collab/test_collet_metadata.py): authenticated creation audit, separate storage, append/read behavior, CAS/rollback and unknown/corrupt legacy metadata.
 - [Standalone L4 repository tests](../../../../../../tests/community/repository/task/context_collab/test_l4_repository.py): actual lower-only create/read/append SQL, decoder isolation, distinct principals, CAS, read-only queries and rollback.
 - [Real L4 repository wiring](../../../../../../tests/community/repository/task/context_collab/test_l4_repository_wiring.py): exact L4 implementation, singleton sharing with primitive readers and creation without resolving product storage or accessing the catalog.
 - [Pure L4 SQL creation tests](../../../../../../tests/community/repository/task/context_collab/test_collet_creation.py): unassigned creation, rejection of removed executor inputs, later multi-executor binding, authorization, storage compatibility and rollback.
 - [Explicit product installation tests](../../../../../../tests/community/repository/task/context_collab/test_product_instantiation.py): pinned selection, preserved creation evidence, actual initial bindings, revision-fenced installation and surfaced write failures.
 - [Participant eligibility and G1 tests](../../../../../../tests/community/repository/task/context_collab/test_participant_scope.py): OPEN/allowlist contracts, all initial Agents checked before writes, binding rollback, pinned scope and authenticated execution through both entrypoints.
-- [Full L4 DI/contract tests](../../../../../../tests/community/di/test_l4_collab_service.py): direct protocol/implementation binding, complete API conformance, preserved G1 policy and no application-facade resolution.
-- [Lower-only L4 service tests](../../../../../../tests/community/core/task/context_collab/test_l4_collab_operations.py): Work/schema/policy/CAS ordering, authorized queries, visibility/trunk behavior and propagated failures, without L5/L6 read facts.
 - [L4 dependency gate](../../../../../../tests/community/architecture/test_context_collab_l4_dependencies.py): no L5/L6/application imports from L4.
 - [Compatibility-entrypoint gate](../../../../../../tests/community/architecture/test_context_collab_compatibility_imports.py): `services/` and root `service_api.py` contain only imports, never implementations.
-- [L6 placement/compatibility tests](../../../../../../tests/community/core/task/context_collab/test_l6_service_placement.py) and [L6 dependency gate](../../../../../../tests/community/core/task/context_collab/test_l6_layering.py): canonical L6 ownership, legacy identity reexports and no reverse dependency on `services/`, root APIs, concrete products or DI.
 
-- [Task contract tests](../../../../../../tests/community/core/task/context_collab/test_task.py).
 - [SQLite Task authority/cutover tests](../../../../../../tests/community/repository/task/context_collab/test_task_authority.py): distinct IDs/revisions, G4 uses Task despite a corrupt retired snapshot, repeated progress, read-only/trunk-independent queries, Task fences, atomic rollback, invalid storage and legacy import.
 - [L6 composition contract](l6_products/README.md) and [commission product](products/task_commission/README.md) document profile selection and authenticated Bot reporting.
 - [Commission journey](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end.py) runs real local DI/SQLite/signed HTTP with mocked outbound delivery, not a live remote Bot.
@@ -898,8 +888,8 @@ Subsequent Work resolves the exact TaskUpdate subject, fences that Task revision
 and the Collet revision, and never substitutes a child for root Work.
 Worker completion evidence belongs in Task events and Stage output refs; it is
 not a G3 telemetry-only observation. Root acceptance remains separate. The
-[Swarm integration test](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_swarm.py)
-checks child Work SQL reload and five phase artifacts.
+[Open + Swarm journey](../../../../../../tests/community/core/task/context_collab/products/test_task_commission_end_to_end_open_swarm.py)
+checks per-Stage child Tasks and their artifacts through real DI/SQLite/L4/L5/G4.
 
 
 ### Todo consumer compatibility

@@ -18,12 +18,14 @@ from agentclaw.community.core.agentswarm.domain.models.ids import (
 )
 from agentclaw.community.core.agentswarm.domain.models.enums import (
     AgentKind, AgentStatus, BotState, DecisionKind, FinishReason, GuardKind,
-    INVALID_DECISION_KIND,
+    INVALID_DECISION_KIND, PARKED_ATTEMPT_RESULT_STATUS,
     LlmCallKind, MessageRole, ProviderKind, RunOptions, RunStatus, StreamEventKind, DispatchStatus,
     TerminationReason, WaitMode, WorkerOutcomeKind,
     WIRE_ANSWER_JUDGE_MAX_RETRIES_CAP, WIRE_ANSWER_JUDGE_RETRY_TIMEOUT_CAP,
     WIRE_BOT_CHAT_TIMEOUT_CAP, WIRE_MAX_TOTAL_AGENTS_CAP, WIRE_MAX_TURNS_CAP,
     MAX_CATALOG_NAME_CHARS, SPAWN_NAME_MAX_CHARS, SPAWN_NAME_SUFFIX_CHARS,
+    AGENT_FAILURE_FAIL_RUN, AGENT_FAILURE_CONTINUE, AGENT_FAILURE_POLICIES,
+    normalize_agent_failure_policy,
 )
 from agentclaw.community.core.agentswarm.domain.models.errors import (
     NonRetryableProvisioningError,
@@ -51,6 +53,7 @@ __all__ = [
     "StructuredOutput", "FinalAnswer", "MessageContent", "GuardDetails",
     "RunStatus", "AgentStatus", "AgentKind", "BotState", "MessageRole",
     "GuardKind", "TerminationReason", "DecisionKind", "WaitMode",
+    "PARKED_ATTEMPT_RESULT_STATUS",
     "LlmCallKind", "WorkerOutcomeKind", "DispatchStatus", "FinishReason",
     "StreamEventKind",
     "TokenUsage", "AcceptanceGap", "TaskEnvelope", "SubagentResult",

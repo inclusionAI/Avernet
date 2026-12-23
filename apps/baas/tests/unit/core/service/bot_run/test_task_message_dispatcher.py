@@ -11,9 +11,12 @@ from secbaas.community.api.bcn import Attachment
 from secbaas.community.api.bot_runtime import (
     BotBindingInfo,
     BotChatContext,
+    BotChatExecutionError,
     BotServiceError,
 )
-from secbaas.community.core.service.bot_run._chat_errors import BotSessionError
+from secbaas.community.core.service.bot_run._chat_failure import (
+    BOT_RUN_ABORTED_ERROR_CODE,
+)
 from secbaas.community.core.service.bot_run._task_concurrency_pool import (
     TaskConcurrencyPool,
 )
@@ -26,14 +29,12 @@ ENTITY_ID = "test-entity-001"
 
 
 def _caller_abort_error() -> BotServiceError:
-    """构造 translate_send_error 的对外形态：``raise ... from`` 使
-    ``BotServiceError.__cause__`` 指向带 ``ws_error_code="BOT_RUN_ABORTED"``
-    的 ``BotSessionError``（引擎 aborted 终态）。"""
-    inner = BotSessionError("aborted", ws_error_code="BOT_RUN_ABORTED")
-    try:
-        raise BotServiceError("Failed to send message: aborted") from inner
-    except BotServiceError as exc:
-        return exc
+    """构造领域边界的引擎 aborted 终态异常。"""
+    return BotChatExecutionError(
+        "Failed to send message: aborted",
+        chat_error_code=BOT_RUN_ABORTED_ERROR_CODE,
+        aborted=True,
+    )
 
 
 @pytest.fixture
@@ -386,7 +387,7 @@ class TestTaskMessageDispatcherSendStream:
 
     @pytest.mark.asyncio
     async def test_stream_interrupted_aborts_when_not_terminal(
-        self, mock_bot_service, mock_run_repo, arca_binding, context
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
     ):
         from secbaas.community.api.sse import StreamChunk
 
@@ -401,17 +402,18 @@ class TestTaskMessageDispatcherSendStream:
 
         dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
         chunks = []
-        with contextlib.suppress(GeneratorExit):
-            async for c in dispatcher.dispatch_send_stream(
-                bot_service=mock_bot_service,
-                run_id="run-001",
-                session_id="sess-001",
-                message="hello",
-                binding_info=arca_binding,
-                context=context,
-                timeout=30.0,
-            ):
-                chunks.append(c)
+        with caplog.at_level(logging.INFO, logger="core-bot-run"):
+            with contextlib.suppress(GeneratorExit):
+                async for c in dispatcher.dispatch_send_stream(
+                    bot_service=mock_bot_service,
+                    run_id="run-001",
+                    session_id="sess-001",
+                    message="hello",
+                    binding_info=arca_binding,
+                    context=context,
+                    timeout=30.0,
+                ):
+                    chunks.append(c)
 
         mock_bot_service.abort.assert_awaited_once_with(
             session_id="sess-001", binding_info=arca_binding, context=context
@@ -421,6 +423,72 @@ class TestTaskMessageDispatcherSendStream:
         )
         mock_run_repo.mark_abort_dispatched.assert_called_once_with("run-001")
         mock_run_repo.update_error.assert_not_called()
+        infos = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any(
+            "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+            "run_id=run-001 session_id=sess-001 reason=GeneratorExit "
+            "started=True terminal=False handled=False chunks=1" in m
+            for m in infos
+        ), caplog.text
+        assert any(
+            "[stream_disconnect.abort_stream] run_id=run-001 abort_sent=True" in m
+            for m in infos
+        ), caplog.text
+
+    @pytest.mark.asyncio
+    async def test_stream_cancelled_error_logs_reason_and_chunks(
+        self, mock_bot_service, mock_run_repo, arca_binding, context, caplog
+    ):
+        from secbaas.community.api.sse import StreamChunk
+
+        async def _fake_stream(**kwargs):
+            yield StreamChunk(type="delta", content="part-1")
+            yield StreamChunk(type="delta", content="part-2")
+            raise asyncio.CancelledError()
+
+        mock_bot_service.send_message_stream = _fake_stream
+        run = MagicMock()
+        run.status = "RUNNING"
+        mock_run_repo.get_by_run_id.return_value = run
+
+        dispatcher = TaskMessageDispatcher(run_repository=mock_run_repo, task_pool=None)
+        chunks = []
+        with caplog.at_level(logging.INFO, logger="core-bot-run"):
+            with pytest.raises(asyncio.CancelledError):
+                async for c in dispatcher.dispatch_send_stream(
+                    bot_service=mock_bot_service,
+                    run_id="run-002",
+                    session_id="sess-002",
+                    message="hello",
+                    binding_info=arca_binding,
+                    context=context,
+                    timeout=30.0,
+                ):
+                    chunks.append(c)
+
+        assert len(chunks) == 2
+        mock_bot_service.abort.assert_awaited_once_with(
+            session_id="sess-002", binding_info=arca_binding, context=context
+        )
+        infos = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.INFO
+        ]
+        assert any(
+            "[TaskMessageDispatcher.dispatch_send_stream] stream cancelled: "
+            "run_id=run-002 session_id=sess-002 reason=CancelledError "
+            "started=True terminal=False handled=False chunks=2" in m
+            for m in infos
+        ), caplog.text
+        assert any(
+            "[stream_disconnect.abort_stream] run_id=run-002 abort_sent=True" in m
+            for m in infos
+        ), caplog.text
 
     @pytest.mark.asyncio
     async def test_stream_timeout_run_skips_error_mark(

@@ -79,8 +79,6 @@ class TestParamPassthrough:
 
         mock_cls.assert_called_once_with(
             transport=transport,
-            max_concurrent_sessions=5,
-            session_key_timeout=15.0,
             max_retries=3,
             retry_base_backoff=2.0,
             ignore_case=False,

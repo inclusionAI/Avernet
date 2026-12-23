@@ -12,7 +12,9 @@ from agentclaw.community.core.agentswarm.domain.models import (
     AgentResult, Round, RoundId, Run, RunId, ResultId, TenantId, EventId,
     GuardEvent, GuardKind,
 )
-from agentclaw.community.core.agentswarm.orchestration.state import RunState
+from agentclaw.community.core.agentswarm.orchestration.state import (
+    RunState, normalize_objective,
+)
 from agentclaw.community.core.agentswarm.repository.agent import AgentRepository
 from agentclaw.community.core.agentswarm.repository.agent_attempt import (
     AgentAttemptRepository,
@@ -39,6 +41,15 @@ _RAW_REPLY_MAX_CHARS = 4000
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+def _failed_view(agent: Agent) -> dict[str, str]:
+    """Prompt-shaped description of an agent whose result can never arrive."""
+    return {
+        "name": agent.name,
+        "objective": agent.task_spec.objective,
+        "error": agent.error or "",
+    }
 
 
 def _clip_reply(text: Any) -> str:
@@ -156,6 +167,21 @@ class SliceStore:
             await self._record_injection(run_id, tenant, agent_id, payload)
             await self._create_result(run_id, tenant, agent_id, payload,
                                      artifact_key, state)
+        elif status is AgentStatus.FAILED and state is not None:
+            # Charge the failure to the in-slice census immediately: the
+            # rehydrate prologue does this for a resumed slice, and a slice
+            # that just watched an agent die must not keep counting it as
+            # in-flight — the orchestrator would wait out the deadline on a
+            # result that is never coming, and the width guard would defer
+            # every replacement behind a slot nobody occupies.
+            state.terminal_without_result += 1
+            failed = await run_blocking(
+                self._agent_repo.get, run_id, agent_id, tenant,
+            )
+            if failed is not None:
+                state.failed_agents.append(_failed_view(failed))
+                state.dead_objectives.add(
+                    normalize_objective(failed.task_spec.objective))
 
         content: dict[str, Any] = {"status": status.value}
         if payload is not None:
@@ -197,6 +223,27 @@ class SliceStore:
             )
             return 1
         return int(highest or 0) + 1
+
+    async def burned_attempts(self, run: Run, agent_id: AgentId) -> int:
+        """Provisionings this agent already spent in earlier slices.
+
+        Fail-soft 0 (the pre-change per-slice behaviour) when the ledger is
+        absent or unreadable.
+        """
+        if self._attempt_repo is None:
+            return 0
+        try:
+            burned = await run_blocking(
+                self._attempt_repo.count_agent_provisionings,
+                run.run_id, run.tenant, agent_id,
+            )
+        except Exception:
+            logger.warning(
+                "[agentswarm][swarm] burned-attempt read failed agent=%s; "
+                "treating the budget as unspent", agent_id, exc_info=True,
+            )
+            return 0
+        return max(0, int(burned or 0))
 
     async def journal_attempt_intent(self, run: Run, agent_id: AgentId,
                                      claim_epoch: int, attempt: int,
@@ -282,9 +329,13 @@ class SliceStore:
         if self._lost_probe() or self._agent_repo is None:
             return
         try:
+            # status=None: this write speaks about the gate, not about the
+            # attempt. A parked setup is still QUEUED, and a verdict that
+            # lands after the persona is bound must not drag a RUNNING agent
+            # back to queued.
             updated = await run_blocking(
                 self._agent_repo.update_status,
-                run.run_id, agent_id, run.tenant, AgentStatus.QUEUED.value,
+                run.run_id, agent_id, run.tenant, None,
                 bot_id=bot_id, bot_state=bot_state, claim_epoch=claim_epoch,
             )
         except Exception:
@@ -338,12 +389,21 @@ class SliceStore:
                 claim_epoch,
             )
             raise SliceLost()
-        if executor_kind != AgentKind.BOT.value:
-            return
+        # The agent is RUNNING from here, and that is the whole meaning of this
+        # point in the attempt: an executor exists, so it is no longer queued.
+        # Nothing used to promote the row — it was created QUEUED and stayed
+        # QUEUED until its result landed, so the run surface showed "queued"
+        # for the entire attempt, including after the bot reported READY and
+        # the model was already answering. The bot columns stay a bot-only
+        # convenience (an llm agent has no persona), but the status and the
+        # start timestamp belong to every kind.
+        is_bot = executor_kind == AgentKind.BOT.value
         updated = await run_blocking(
             self._agent_repo.update_status,
-            run.run_id, agent_id, run.tenant, AgentStatus.QUEUED.value,
-            bot_id=executor_id, bot_state=BotState.READY.value,
+            run.run_id, agent_id, run.tenant, AgentStatus.RUNNING.value,
+            bot_id=executor_id if is_bot else None,
+            bot_state=BotState.READY.value if is_bot else None,
+            started_at=_now_ms(),
             claim_epoch=claim_epoch,
         )
         if not updated:
@@ -352,7 +412,7 @@ class SliceStore:
             # claim epoch moved on. The ledger row is the authoritative
             # destroy record; the legacy column is a LATEST convenience.
             logger.info(
-                "[agentswarm][swarm] legacy persona columns not updated "
+                "[agentswarm][swarm] agent row not promoted to RUNNING "
                 "agent=%s executor=%s (row absent or fenced)",
                 agent_id, executor_id,
             )
@@ -478,6 +538,23 @@ class SliceStore:
         # name it spawned must still bind to the composite row.
         return name == ref or name.startswith(ref + "_")
 
+    async def in_flight_agent_names(self, run_id: RunId,
+                                    tenant: TenantId) -> tuple[str, ...]:
+        """Names still occupying a width slot (QUEUED or RUNNING).
+
+        This is what an empty-ref WAIT means: "wait for whatever is still
+        running". Terminal agents are excluded on purpose — the width
+        census treats a FAILED/KILLED agent as retired, so naming one in
+        this resolved set would make a dead agent abort a wait it was never
+        meant to block (``first_failed_wait_ref``). A COMPLETED agent that
+        has not routed yet is likewise not in flight: its result is the
+        thing the next turn reads."""
+        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
+        return tuple(
+            a.name for a in agents
+            if a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
+        )
+
     async def unsatisfied_refs(self, run_id: RunId, tenant: TenantId,
                                 refs: tuple[str, ...]) -> tuple[str, ...]:
         result_names = set()
@@ -513,14 +590,31 @@ class SliceStore:
         post-crash wedge die through the same predicate. Returns
         ``{"agent_id", "name", "attempts", "error"}`` of the first
         failed-blocking agent, else None.
+
+        A ref with a QUEUED/RUNNING agent behind it is never reported: the
+        composite spawn names mean "worker" can name both a dead attempt and
+        the replacement dispatched for its objective, and the wait belongs to
+        the replacement.
         """
         if not refs:
             return None
         wanted = set(refs)
-        for agent in await run_blocking(
-                self._agent_repo.list_by_run, run_id, tenant):
+        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
+        # A live agent on the same ref wins: spawn names are per-spawn
+        # composites ("worker" vs "worker_<12hex>"), so one ref can name a dead
+        # row from the first attempt AND a running replacement. The ref is not
+        # unsatisfiable until every agent behind it is.
+        live_refs = {
+            ref for ref in wanted
+            if any(self._ref_matches(ref, a.name)
+                   and a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
+                   for a in agents)
+        }
+        for agent in agents:
             if (not any(self._ref_matches(w, agent.name) for w in wanted)
                     or agent.status is not AgentStatus.FAILED):
+                continue
+            if any(self._ref_matches(ref, agent.name) for ref in live_refs):
                 continue
             if agent.error == _SLICE_LOST_ERROR:
                 # A slice_lost failure is a reclaimed claim, not a dead
@@ -559,11 +653,21 @@ class SliceStore:
         if not refs:
             return None
         wanted = set(refs)
-        for agent in await run_blocking(
-                self._agent_repo.list_by_run, run_id, tenant):
+        agents = await run_blocking(self._agent_repo.list_by_run, run_id, tenant)
+        live_refs = {
+            ref for ref in wanted
+            if any(self._ref_matches(ref, a.name)
+                   and a.status in (AgentStatus.QUEUED, AgentStatus.RUNNING)
+                   for a in agents)
+        }
+        for agent in agents:
             if (not any(self._ref_matches(w, agent.name) for w in wanted)
                     or agent.status is not AgentStatus.FAILED
                     or agent.error != _SLICE_LOST_ERROR):
+                continue
+            if any(self._ref_matches(ref, agent.name) for ref in live_refs):
+                # A live replacement already covers this ref; rescheduling
+                # would hand the wait to a slice that only starts over.
                 continue
             if await run_blocking(
                 self._result_repo.get_by_run_agent,
@@ -628,6 +732,17 @@ class SliceStore:
             1 for a in agents
             if a.status in (AgentStatus.FAILED, AgentStatus.KILLED)
         )
+        # Same census, named: the orchestrator needs to know WHICH subtasks
+        # are dead, not just how many slots freed. slice_lost rows are
+        # excluded — the revival loop below respawns them under their D16
+        # identity, so they are not dead branches.
+        for agent in agents:
+            if agent.status not in (AgentStatus.FAILED, AgentStatus.KILLED):
+                continue
+            if agent.status is AgentStatus.FAILED and agent.error == _SLICE_LOST_ERROR:
+                continue
+            state.failed_agents.append(_failed_view(agent))
+            state.dead_objectives.add(normalize_objective(agent.task_spec.objective))
 
         done_pairs: set[tuple[str, str]] = set()
         interrupted: list[Agent] = []

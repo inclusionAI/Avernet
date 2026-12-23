@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import uuid
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Callable
+
+from agentclaw.community.core.bot_dormant.datetime_utils import parse_dt, utc_now_naive
 
 from agentclaw.community.core.bot_management.engines.restart_contract import (
     BLOCKING,
@@ -32,6 +35,9 @@ from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.utils.avernet_tenant import get_current_avernet_tenant
 from agentclaw.community.utils.env_utils import get_current_env
+
+
+REACTIVATING_CLAIM_LEASE_SECONDS = 15 * 60
 
 
 def _ext(row):
@@ -190,7 +196,10 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             ):
                 raise RecycleTargetChanged("Recycle completion no longer owns target")
             source = record.get("source", "openapi")
-            manual = source == "manual_ops"
+            is_manual = source == "manual_ops"
+            is_dormant_scan = source == "dormant_bot_service"
+            emit_recycle_notify = is_manual or is_dormant_scan
+            now = utc_now_naive()
             if row.binding_id is not None:
                 binding = (
                     session.query(EntityDeviceBinding)
@@ -201,7 +210,9 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                     .one()
                 )
                 binding.status = "RELEASED"
-                binding.release_reason = "dormant_recycle" if manual else "openapi recycle"
+                binding.release_reason = (
+                    "dormant_recycle" if emit_recycle_notify else "openapi recycle"
+                )
                 binding.released_by = row.owner_id
                 binding.released_at = datetime.now()
             # This transaction is the sole async recycle audit writer. A retry
@@ -211,22 +222,49 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
                     run_id=payload["operation_id"],
                     bot_id=row.bot_id,
                     owner_id=row.owner_id,
-                    check_result="inactive" if manual else "manual",
-                    days_inactive=max((datetime.now(UTC).replace(tzinfo=None) - row.gmt_create).days, 0)
-                    if manual and row.gmt_create else None,
+                    check_result="inactive" if emit_recycle_notify else "manual",
+                    days_inactive=(
+                        record.get("days_inactive") if is_dormant_scan else None
+                    ),
                     action_taken="recycled",
                     source=source,
                     dry_run=0,
+                    gmt_create=now,
                 )
             )
-            if manual:
-                # Keep notification insertion in this completion transaction. Existing
-                # dry-run/cancelled daily rows still suppress a new notification.
+            if record.get("passport_warning"):
+                freeze_err = record.get("passport_freeze_error") or "passport freeze failed"
+                session.add(
+                    DormantCheckAudit(
+                        run_id=payload["operation_id"],
+                        bot_id=row.bot_id,
+                        owner_id=row.owner_id,
+                        check_result="error",
+                        days_inactive=None,
+                        action_taken="recycled",
+                        source=source,
+                        error_msg=f"PASSPORT_FREEZE_FAILED: {freeze_err}"[:512],
+                        dry_run=0,
+                        gmt_create=now,
+                    )
+                )
+            if emit_recycle_notify:
+                # Keep notification insertion in this completion transaction.
+                # For manual_ops, existing dry-run/cancelled daily rows suppress
+                # a new notification. For dormant_bot_service real scans, a
+                # same-day dry_run=1 row is upgraded in-place to dry_run=0.
                 session.flush()
-                enqueued = flush_notify_log_idempotent(session, recycle_notification(
-                    bot_id=row.bot_id, owner_id=row.owner_id, bot_name=row.bot_name,
-                    action_link_pattern=self.action_link_pattern,
-                ))
+                enqueued = flush_notify_log_idempotent(
+                    session,
+                    recycle_notification(
+                        bot_id=row.bot_id,
+                        owner_id=row.owner_id,
+                        bot_name=row.bot_name,
+                        action_link_pattern=self.action_link_pattern,
+                        now=now,
+                    ),
+                    upgrade_dry_run=is_dormant_scan,
+                )
                 record["notification_enqueued"] = enqueued
                 if not enqueued:
                     record["notification_suppressed_reason"] = "daily_duplicate"
@@ -234,30 +272,133 @@ class RecycleRepository(BotRecycleRepositoryProtocol):
             record.update(phase="SUCCEEDED", finished_at=datetime.now().isoformat())
             ext = _ext(row)
             ext["recycle"] = record
+            if record.get("passport_warning"):
+                ext["dormant_passport_freeze"] = {
+                    "status": "failed",
+                    "at": now.isoformat(),
+                    "source": source,
+                    "error": record.get("passport_freeze_error") or "PASSPORT_FREEZE_FAILED",
+                }
             row.ext = json.dumps(ext, ensure_ascii=False)
 
-    def claim_activation(self, bot_id, owner_id):
-        """Atomically claim RECYCLED; all activation entrypoints share this claim."""
+    def clear_passport_freeze_marker(self, bot_id: str, owner_id: str) -> None:
+        """Clear any prior dormant_passport_freeze failure marker after unfreeze."""
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
-            self.validate_activation(row.to_dict())
-            if row.status in {"ACTIVE", "REACTIVATING"}:
-                return row.status, False
-            row.status = "REACTIVATING"
-            return "REACTIVATING", True
+            ext = _ext(row)
+            if "dormant_passport_freeze" in ext:
+                ext.pop("dormant_passport_freeze", None)
+                row.ext = json.dumps(ext, ensure_ascii=False)
 
-    @contextmanager
-    def activation_rollback(self, bot_id, owner_id):
-        """Keep a new activation from interleaving with a Passport rollback.
+    def claim_activation(self, bot_id, owner_id):
+        """Atomically claim RECYCLED, or reclaim stale pre-start REACTIVATING.
 
-        Only a pre-allocation REACTIVATING record may be rolled back. Late
-        allocation failures cannot freeze a new/serving binding.
+        Returns ``(status, claimed, claim_id)``. ``claim_id`` is a unique holder
+        token when ``claimed`` is True, and ``None`` otherwise. Once a claim
+        crosses ``begin_activation_start`` (``phase == "STARTED"``) or acquires
+        a ``binding_id``, it is never reclaimed concurrently.
         """
         with self.db.transactional_orm_session() as session:
             row = self._row(session, bot_id, owner_id, lock=True)
-            allowed = row.status == "REACTIVATING" and row.binding_id is None
+            self.validate_activation(row.to_dict())
+            now = utc_now_naive()
+            if row.status == "ACTIVE":
+                return "ACTIVE", False, None
+            if row.status == "REACTIVATING":
+                if row.binding_id is not None:
+                    return "REACTIVATING", False, None
+                ext = _ext(row)
+                state = ext.get("dormant_reactivation") or {}
+                if state.get("phase") == "STARTED":
+                    return "REACTIVATING", False, None
+                claimed_at = parse_dt(state.get("claimed_at"))
+                if (
+                    claimed_at is None
+                    or (now - claimed_at).total_seconds()
+                    < REACTIVATING_CLAIM_LEASE_SECONDS
+                ):
+                    return "REACTIVATING", False, None
+                claim_id = uuid.uuid4().hex
+                ext["dormant_reactivation"] = {
+                    "claimed_at": now.isoformat(),
+                    "claim_id": claim_id,
+                    "phase": "CLAIMED",
+                }
+                row.ext = json.dumps(ext, ensure_ascii=False)
+                return "REACTIVATING", True, claim_id
+            row.status = "REACTIVATING"
+            ext = _ext(row)
+            claim_id = uuid.uuid4().hex
+            ext["dormant_reactivation"] = {
+                "claimed_at": now.isoformat(),
+                "claim_id": claim_id,
+                "phase": "CLAIMED",
+            }
+            row.ext = json.dumps(ext, ensure_ascii=False)
+            return "REACTIVATING", True, claim_id
+
+    @staticmethod
+    def _claim_is_live_pre_start(row, claim_id: str, now) -> bool:
+        if row.status != "REACTIVATING" or row.binding_id is not None:
+            return False
+        state = _ext(row).get("dormant_reactivation") or {}
+        if state.get("claim_id") != claim_id or state.get("phase") == "STARTED":
+            return False
+        claimed_at = parse_dt(state.get("claimed_at"))
+        if claimed_at is None:
+            return False
+        return (now - claimed_at).total_seconds() < REACTIVATING_CLAIM_LEASE_SECONDS
+
+    def verify_activation_claim(self, bot_id, owner_id, claim_id):
+        """Return True iff ``claim_id`` still holds a live pre-start lease."""
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            return self._claim_is_live_pre_start(row, claim_id, utc_now_naive())
+
+    def begin_activation_start(self, bot_id, owner_id, claim_id):
+        """Irreversible fence before calling ``start_bot()``.
+
+        Under the Bot row lock, verifies ``claim_id`` still owns an unexpired
+        pre-start ``REACTIVATING`` claim and marks ``phase = "STARTED"`` so no
+        subsequent reclaim can dispatch a concurrent allocation.
+        """
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            now = utc_now_naive()
+            if not self._claim_is_live_pre_start(row, claim_id, now):
+                return False
+            ext = _ext(row)
+            state = dict(ext.get("dormant_reactivation") or {})
+            state["phase"] = "STARTED"
+            state["started_at"] = now.isoformat()
+            ext["dormant_reactivation"] = state
+            row.ext = json.dumps(ext, ensure_ascii=False)
+            return True
+
+    @contextmanager
+    def activation_rollback(self, bot_id, owner_id, claim_id):
+        """Keep a new activation from interleaving with a Passport rollback.
+
+        Only the current pre-allocation REACTIVATING claim holder (matching
+        ``claim_id``) may roll back. Late failures from an expired worker or
+        after allocation cannot freeze a new/serving binding or steal a newer
+        claim.
+        """
+        with self.db.transactional_orm_session() as session:
+            row = self._row(session, bot_id, owner_id, lock=True)
+            ext = _ext(row)
+            current_claim_id = (ext.get("dormant_reactivation") or {}).get("claim_id")
+            allowed = (
+                row.status == "REACTIVATING"
+                and row.binding_id is None
+                and current_claim_id == claim_id
+            )
             if allowed:
                 self.validate_activation(row.to_dict())
             yield allowed
             if allowed:
                 row.status = "RECYCLED"
+                ext = _ext(row)
+                if "dormant_reactivation" in ext:
+                    ext.pop("dormant_reactivation", None)
+                    row.ext = json.dumps(ext, ensure_ascii=False)

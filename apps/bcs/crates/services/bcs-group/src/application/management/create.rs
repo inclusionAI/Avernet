@@ -271,7 +271,15 @@ impl GroupManagement {
                     "DM groups cannot be set to public".to_string(),
                 ));
             }
-            self.ensure_all_bots_public(&group.participants).await?;
+            // Every fixed Bot — the Driver included — must carry the policy
+            // grant BEFORE the Group and its first Session are created.
+            let bot_ids = group
+                .participants
+                .iter()
+                .filter(|participant| participant.actor_kind == ActorKind::Bot)
+                .map(|participant| participant.bot_uuid.clone())
+                .collect::<Vec<_>>();
+            self.ensure_bots_allowed_in_public_group(&bot_ids).await?;
         }
         group.visibility = visibility;
 

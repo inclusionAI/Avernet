@@ -19,12 +19,14 @@ polling handler:
 
 | Run status | `data.error_code` |
 | --- | --- |
-| `FAILED` with a stored code | The original string, without conversion or trimming (for example, `"007"`). |
-| `FAILED` without a code (including historical runs) | `"DEFAULT"`. |
+| `FAILED` or `RATE_LIMIT` with a stored code | The original string, without conversion or trimming (for example, `"007"`). |
+| `FAILED` or `RATE_LIMIT` without a code (including historical runs) | `"DEFAULT"`. |
 | Any other status, including `TIME_OUT` and `ABORTED` | `null`. |
 
-The existing `status` and `error` fields keep their meanings. The field does
-not change Gateway polling, POST delivery, SSE, or completion callbacks.
+`RATE_LIMIT` is a terminal run status written when upstream admission or an LLM
+call is rate-limited; see the [rate-limit boundary](rate-limit.md). The existing
+`status` and `error` fields keep their meanings. The field does not change
+Gateway polling, POST delivery, SSE, or completion callbacks.
 
 ## BaaS persistence and producer boundary
 
@@ -39,18 +41,26 @@ BaaS consumes the code sent by its existing WebSocket peer; it does not add or
 change an engine producer. The [WS reader](../../src/secbaas/community/core/service/bot_run/_bot_websocket_client.py)
 correlates the response by request ID. The [code parser](../../src/secbaas/community/core/service/bot_run/_ws_failure.py)
 reads `error.code` from a rejected `chat.send` or `chat.inject` response and passes
-it as a string through the existing failure path. An execution error event
-contributes `payload.errorCode` only if the same socket's successful `started` ACK identifies its `runId`
-and the event matches the request session key, the OpenClaw `agent:main:` form,
-or the explicit session key from that ACK. This lookup precedes legacy fuzzy
-routing. Before its ACK, an error follows the legacy route if that route finds
-a session; only its code waits for that session's ACK. An unmatched early error
-is not replayed. An ACK that only says `accepted`, a session-only match, and a
-cached or replayed ACK cannot establish run ownership. Without proof of ownership,
-failures retain their existing status and text without an attached code. BaaS does
-not infer codes from text, A2A mappings, or disconnects. The stored code is
-what the WS peer reported, not a claim that it originated upstream of that
-peer. The WS protocol does not expose that distinction.
+it as a string through the existing failure path. An execution error event contributes `payload.errorCode` only when the same
+socket's successful ACK proves session/run ownership:
+- For an OpenClaw-style `status: "started"` ACK, the ACK must identify a
+  nonblank `runId` matching the event's `runId`, and the event must match the
+  request session key, the OpenClaw `agent:main:` form, or the explicit session
+  key from that ACK.
+- For a TeClaw-style `accepted: true` ACK (without `status`/`runId`), the event
+  must arrive on the same socket, not be an `inject` event, and strictly match
+  the request session key (or its `agent:main:` form / explicit ACK session key);
+  legacy arbitrary substring matching is still rejected.
+
+This lookup precedes legacy fuzzy routing. Before its ACK, an error follows
+the legacy route if that route finds a session; only its code waits for that
+session's ACK. An unmatched early error is not replayed. An empty ACK payload,
+a fuzzy substring session match, and a cached or replayed ACK cannot establish
+run ownership. Without proof of ownership, failures retain their existing status
+and text without an attached code. BaaS does not infer codes from text, A2A
+mappings, or disconnects. The stored code is what the WS peer reported, not a
+claim that it originated upstream of that peer. The WS protocol does not expose
+that distinction.
 
 The [direct dispatcher](../../src/secbaas/community/core/service/bot_run/_task_message_dispatcher.py)
 and [queue executor](../../src/secbaas/community/core/service/bot_run/_executor.py)

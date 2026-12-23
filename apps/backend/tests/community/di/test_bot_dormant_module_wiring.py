@@ -60,3 +60,17 @@ def test_recycle_operation_and_lifecycle_are_bound_to_the_same_service(test_inje
         test_injector.get(BotRecycleRepositoryProtocol), RecycleRepository
     )
     assert test_injector.get(RecycleLifecycle).handler.service is service
+
+
+def test_dormant_scan_services_wire_db_lock_repository(test_injector):
+    from agentclaw.community.core.bot_dormant.lifecycle import DormantBotLifecycle
+    from agentclaw.community.core.bot_dormant.service import DormantBotService
+    from agentclaw.community.core.repository.protocols.bot import (
+        BotRestartLockRepositoryProtocol,
+    )
+
+    locks = test_injector.get(BotRestartLockRepositoryProtocol)
+    service = test_injector.get(DormantBotService)
+    lifecycle = test_injector.get(DormantBotLifecycle)
+    assert service._scan_lock_repo is locks
+    assert lifecycle._scan_lock_repo is locks

@@ -538,8 +538,11 @@ impl BotControlPlaneRepoPort for MemoryBotRepo {
             avatar_url: previous_profile.as_ref().and_then(|stored| stored.avatar_url.clone()),
             agent_card: previous_profile.as_ref().and_then(|stored| stored.agent_card.clone()),
             agent_card_revision: previous_profile.as_ref().map_or(0, |stored| stored.agent_card_revision),
+            // Control-plane attributes never create, clear or recompute the
+            // policy owned by this registration.
+            bot_policy: previous_profile.as_ref().and_then(|stored| stored.bot_policy.clone()),
         };
-        self.write_stored_profile(bot_id, &stored).await?;
+        self.write_profile_preserving_policy(bot_id, stored).await?;
 
         {
             let mut bots = self.bots.write().await;

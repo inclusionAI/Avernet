@@ -143,6 +143,10 @@ def _seed_happy_services(world) -> None:
     async def read_file(_self, **_kwargs):
         return b"hello world"
 
+    async def search_files(_self, **kwargs):
+        assert kwargs["keyword"] == "a.txt"
+        return [_listed_entry()], False
+
     async def iter_directory_files(_self, **_kwargs):
         # The download-dir walk: one file, exactly the service's contract.
         yield ("a.txt", b"hello world")
@@ -172,6 +176,7 @@ def _seed_happy_services(world) -> None:
         ResourceFileService,
         {
             "list_dir": list_dir,
+            "search_files": search_files,
             "read_file": read_file,
             "iter_directory_files": iter_directory_files,
             "exists": exists,
@@ -298,6 +303,49 @@ for _method, _path, _input, _status, _body in _HAPPY_CASES:
         seed=_seed_happy_services,
         expect=ExpectSuccess(status=_status, json_contains=_body or {}),
     )(lambda: None)
+
+
+endpoint_test(
+    method="GET",
+    path=f"{_BASE_PATH}/search",
+    scenario="happy",
+    input=CaseInput(
+        path_params=_PATH_PARAMS,
+        query_params=_query(path="docs", keyword="a.txt"),
+        headers=_HEADERS,
+    ),
+    seed=_seed_happy_services,
+    expect=ExpectSuccess(
+        status=200,
+        json_contains={
+            "data": {
+                "items": [
+                    {
+                        "path": _EXISTING_PATH,
+                        "absolute_path": f"/home/admin/.aicoding/workspace/{_EXISTING_PATH}",
+                        "name": "a.txt",
+                        "type": "file",
+                    }
+                ],
+                "truncated": False,
+            }
+        },
+    ),
+)(lambda: None)
+
+
+endpoint_test(
+    method="GET",
+    path=f"{_BASE_PATH}/search",
+    scenario="forbidden_user_scope",
+    input=CaseInput(
+        path_params=_PATH_PARAMS,
+        query_params=_forbidden_query(path="docs", keyword="a.txt"),
+        headers=_HEADERS,
+    ),
+    seed=_seed_verifier,
+    expect=ExpectError(status=403, json_contains={"data": None}),
+)(lambda: None)
 
 
 endpoint_test(

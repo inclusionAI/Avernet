@@ -123,6 +123,16 @@ impl MySqlGroupStore {
                 request_id: None,
             });
         }
+        // Snapshot the pre-mutation state before the terminal candidate moves.
+        // Only Bots participate in policy admission; the Driver counts when it
+        // is a Bot participant.
+        let was_public = current.visibility == "public";
+        let before_bots = current
+            .participants
+            .iter()
+            .filter(|participant| participant.is_bot())
+            .map(|participant| participant.bot_uuid.clone())
+            .collect::<Vec<_>>();
         let mut terminal = current;
         if let Some(policy) = authoritative_routing_policy {
             terminal.routing_policy = policy;
@@ -157,6 +167,17 @@ impl MySqlGroupStore {
                 inserted.tags.clear();
             }
         }
+        let target_bots = terminal
+            .participants
+            .iter()
+            .filter(|participant| participant.is_bot())
+            .map(|participant| participant.bot_uuid.clone())
+            .collect::<Vec<_>>();
+        let admission_ids = bcs_service_api::types::bot_policy::admission_ids(
+            Some((was_public, &before_bots)),
+            !deleting && terminal.visibility == "public",
+            &target_bots,
+        );
         let mutated_at = db_timestamp_from_millis(persisted_at_ms)?;
         let routing_policy_guard = match self.flavor {
             DbSqlFlavor::Mysql if routing_policy_snapshot.is_some() => {
@@ -261,10 +282,6 @@ impl MySqlGroupStore {
                         params,
                     ),
                 ));
-                if patch.label.is_some() || patch.context.is_some() || patch.catalog_labels.is_some() {
-                    steps.push(self.card_template_upsert_step(&command.group_id)?);
-                }
-                if let Some(labels)=&patch.catalog_labels { steps.push(self.catalog_labels_step(&command.group_id,labels)?); }
             }
             GroupEventfulMutation::UpdateStatus(status) => {
                 steps.push(DbTransactionStep::Execute(
@@ -479,6 +496,25 @@ impl MySqlGroupStore {
             GroupEventfulMutation::Delete => {}
         }
 
+        // Independent must-consume admission checks sit after the Provider/Group
+        // CAS guards and before Events, Cards and other trailing writes. The
+        // indices are the actual positions in this same step vector.
+        let admission_checks = if self.public_group_admission {
+            self.append_admission(&mut steps, &admission_ids).await?
+        } else {
+            Vec::new()
+        };
+        // Card/label projections follow admission; they are not part of the
+        // lock order and roll back with everything else on denial.
+        if let GroupEventfulMutation::PatchMutableFields(patch) = &command.mutation {
+            if patch.label.is_some() || patch.context.is_some() || patch.catalog_labels.is_some() {
+                steps.push(self.card_template_upsert_step(&command.group_id)?);
+            }
+            if let Some(labels) = &patch.catalog_labels {
+                steps.push(self.catalog_labels_step(&command.group_id, labels)?);
+            }
+        }
+
         if let Some(event) = command.event.as_ref() {
             let event_plan = EventAppendTransactionPlan::build(event, self.flavor, steps.len())
                 .map_err(|error| ServiceError::InternalError(error.to_string()))?;
@@ -527,6 +563,12 @@ impl MySqlGroupStore {
         let results = match self.db.plugin().transaction(steps).await {
             Ok(results) => results,
             Err(error) => {
+                // Identify this transaction's policy steps first: a policy
+                // missing-row must never be read as a Provider or CAS denial.
+                if public_group_admission::admission_denied(&error, &admission_checks) {
+                    self.cache.write().await.remove(&command.group_id);
+                    return Err(self.admission_denial_error(&admission_ids).await);
+                }
                 if provider_scope_guard::public_scope_denied(&error, guard_step) {
                     return Err(ServiceError::Forbidden("same_owner groups must remain private".into()));
                 }

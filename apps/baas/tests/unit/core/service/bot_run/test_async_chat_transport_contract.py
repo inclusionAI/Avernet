@@ -1,10 +1,14 @@
 """Shared transport lifecycle contract and WS/A2A isolation regressions."""
 
 import asyncio
+import logging
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from secbaas.community.core.service.bot_run import (
+    _async_chat_transport_base as _transport_base_module,
+)
 from secbaas.community.core.service.bot_run._async_chat_client import SessionState
 from secbaas.community.core.service.bot_run._bot_a2a_client import A2aUnavailableError
 from tests.utils.chat_transport import make_chat_client
@@ -201,3 +205,158 @@ def test_fallback_terminal_prefers_exact_session(event, ignore_case):
     )
     bridge({"sessionKey": "ab", "state": "error" if event == "error" else "final"})
     assert strategy.routed_sessions == {"a": "v3"}
+
+
+# ==================== reconnect credential re-mint (ADR-0023) ====================
+
+
+@pytest.mark.asyncio
+async def test_ws_reconnect_remints_proxypass_token(monkeypatch):
+    """A v3-ws main reconnect must present a freshly minted token.
+
+    Regression: reconnect used to replay the construction-time snapshot,
+    which is always rejected once the proxy token TTL has lapsed.
+    """
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    minter = AsyncMock(return_value="fresh-token")
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        assert (
+            acc._chat_transport._client.headers["x-proxypass-token"]
+            == "old-placeholder"
+        )
+        await acc._chat_transport.reconnect()
+        minter.assert_awaited_once()
+        assert acc._chat_transport._client.headers["x-proxypass-token"] == "fresh-token"
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+async def test_ws_reconnect_mint_failure_keeps_last_known_token(monkeypatch, caplog):
+    """A mint error warns and falls back to the last-known token."""
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    minter = AsyncMock(side_effect=RuntimeError("mint backend down"))
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            await acc._chat_transport.reconnect()
+        minter.assert_awaited_once()
+        assert (
+            acc._chat_transport._client.headers["x-proxypass-token"]
+            == "old-placeholder"
+        )
+        assert "proxypass re-mint on reconnect failed" in caplog.text
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("minted", ["", None])
+async def test_ws_reconnect_empty_mint_keeps_last_known_token(monkeypatch, minted):
+    """Empty/None mint results (direct or credential-less targets) are kept."""
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    minter = AsyncMock(return_value=minted)
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        await acc._chat_transport.reconnect()
+        minter.assert_awaited_once()
+        assert (
+            acc._chat_transport._client.headers["x-proxypass-token"]
+            == "old-placeholder"
+        )
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+async def test_ws_reconnect_mint_timeout_keeps_last_known_token(monkeypatch, caplog):
+    """A hanging mint is bounded; the reconnect still proceeds."""
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    monkeypatch.setattr(_transport_base_module, "_MINT_TIMEOUT_SECONDS", 0.01)
+
+    async def _hang():
+        await asyncio.sleep(60)
+
+    minter = AsyncMock(side_effect=_hang)
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        with caplog.at_level(logging.WARNING, logger="core-bot-run"):
+            await asyncio.wait_for(acc._chat_transport.reconnect(), timeout=5)
+        minter.assert_awaited_once()
+        assert (
+            acc._chat_transport._client.headers["x-proxypass-token"]
+            == "old-placeholder"
+        )
+        assert "proxypass re-mint on reconnect failed" in caplog.text
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+async def test_ws_reconnect_without_minter_is_unchanged(monkeypatch):
+    """Without an injected minter a reconnect adds no mint step."""
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        headers={"x-proxypass-token": "old-placeholder"},
+    )
+    try:
+        await acc.connect()
+        await acc._chat_transport.reconnect()
+        assert acc.transport_name == "v3-ws"
+        assert (
+            acc._chat_transport._client.headers["x-proxypass-token"]
+            == "old-placeholder"
+        )
+        assert acc._chat_transport._proxypass_token_minter is None
+    finally:
+        await acc.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["grey", "on"])
+async def test_a2a_main_reconnect_remints_proxypass_token(monkeypatch, mode):
+    """A2A-mode main reconnects re-mint regardless of the selected leg."""
+    monkeypatch.setattr(f"{_WS_MODULE}.BotWebSocketClient", _HandshakeClient)
+    if mode == "grey":
+        monkeypatch.setattr(
+            f"{_A2A_MODULE}.BotA2aClient",
+            MagicMock(side_effect=A2aUnavailableError("probe unavailable")),
+        )
+    else:
+        monkeypatch.setattr(f"{_A2A_MODULE}.BotA2aClient", _HandshakeClient)
+    minter = AsyncMock(return_value="fresh-token")
+    acc = make_chat_client(
+        uri="ws://host/ws",
+        transport_mode=mode,
+        headers={"x-proxypass-token": "old-placeholder"},
+        proxypass_token_minter=minter,
+    )
+    try:
+        await acc.connect()
+        await acc._chat_transport.reconnect()
+        minter.assert_awaited_once()
+        assert acc._chat_transport._client.headers["x-proxypass-token"] == "fresh-token"
+    finally:
+        await acc.close()

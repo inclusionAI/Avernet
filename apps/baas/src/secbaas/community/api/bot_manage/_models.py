@@ -62,6 +62,12 @@ class BotConfig(BaseModel):
             "verify/draft publishes"
         ),
     )
+    trigger_source: str | None = Field(
+        default=None,
+        max_length=64,
+        exclude=True,
+        description="Trusted caller source for one publish, e.g. bot_self_heal",
+    )
 
 
 class BotClusterCreate(BaseModel):

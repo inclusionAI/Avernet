@@ -83,3 +83,12 @@ def db(engine):
         SqlProductProfileRepository(database), ProfilePublisherAllowlist((publisher,))
     ).import_profiles(INSTALLED_PRODUCT_PROFILES, ActorContext(publisher, "test_seed"))
     return database
+
+
+@pytest.fixture
+def replanning():
+    from tests.community.core.task.context_collab.stage_replanning_support import (
+        make_replanning,
+    )
+
+    return make_replanning()

@@ -86,6 +86,22 @@ ROUTES = {
     "eval_retry": "POST /evaluations/{eid}:retry",
     "eval_cancel": "POST /evaluations/{eid}:cancel",
 }
+CATALOG_PUBLISH = set()
+CATALOG_ACTIVATE = set()
+for kind in ("benchmarks", "evaluators"):
+    base = f"/bot/{kind}"
+    prefix = f"bot_{kind}_"
+    ROUTES.update(
+        {
+            prefix + "list": "GET " + base,
+            prefix + "publish": "POST " + base,
+            prefix + "show": "GET " + base + "/{name}",
+            prefix + "version": "GET " + base + "/{name}/versions/{version}",
+            prefix + "activate": "POST " + base + "/{name}:activate",
+        }
+    )
+    CATALOG_PUBLISH.add(prefix + "publish")
+    CATALOG_ACTIVATE.add(prefix + "activate")
 ASYNC = {
     "run_create",
     "append",
@@ -95,7 +111,7 @@ ASYNC = {
     "eval_retry",
     "eval_cancel",
 }
-CREATED = {"upload", "publish", "version_create"}
+CREATED = CATALOG_PUBLISH | {"upload", "publish", "version_create"}
 
 
 class InvalidRequest(Exception):
@@ -210,18 +226,18 @@ def describe(op, method, path):
                 "schema": {"type": "string", "maxLength": 160},
             }
         )
-    if op in ("version_create", "rollback"):
+    if op in CATALOG_PUBLISH | CATALOG_ACTIVATE or op in ("version_create", "rollback"):
         params.append(
             {
                 "name": "If-Match",
                 "in": "header",
-                "required": op == "rollback",
+                "required": op in CATALOG_ACTIVATE or op == "rollback",
                 "schema": {"type": "string"},
             }
         )
     extra = {"parameters": params}
     content = {}
-    if op in (
+    if op in CATALOG_PUBLISH | CATALOG_ACTIVATE or op in (
         "publish",
         "version_create",
         "run_create",

@@ -58,6 +58,7 @@ jest.mock('@/services/todos/todoService', () => ({
   startTodoRun: jest.fn(),
   loadTodoProgress: jest.fn(),
   completeTodoStageReview: jest.fn(),
+  reportTodoUserActionInBackground: jest.fn(),
 }));
 
 jest.mock('@/domain/botAvatar', () => ({

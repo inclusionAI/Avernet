@@ -549,6 +549,22 @@ class BotRepository(
 
             return attach_stage_metadata(db, bots)
 
+    def list_bots_by_classification_addresses(self, pairs: List[tuple[str, Optional[str]]]) -> List[Dict[str, Any]]:
+        """R9 split: bounded batch read in ``classification_lookup``."""
+        if not pairs:
+            return []
+        from .classification_lookup import classification_address_rows
+        with self._db.orm_session() as db:
+            return classification_address_rows(db, self.Model, self._env(), pairs)
+
+    def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
+        """R9 split: shared stage resolver in ``classification_lookup``."""
+        if not bot_pks:
+            return {}
+        from .classification_lookup import stages_by_pks
+        with self._db.orm_session() as db:
+            return stages_by_pks(db, bot_pks)
+
     def list_by_search(
         self,
         public: Optional[str] = None,

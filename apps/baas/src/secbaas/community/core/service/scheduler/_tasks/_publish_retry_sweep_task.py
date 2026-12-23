@@ -3,6 +3,12 @@
 Detects in-flight device publish records that have outrun their attempt
 window and routes them back through the publish service orchestrator, so
 timeout-driven retries advance without a client polling for progress.
+
+The same tick also releases publishes that are queued behind another publish
+(a DESTROY accepted while a CREATE/UPDATE/SCALE is still running). That wake-up
+is normally in-process, so this pass exists for the restart/exception window:
+without it a queued DESTROY would wait forever and its Bot could never be
+deleted.
 """
 
 from __future__ import annotations
@@ -58,6 +64,34 @@ class PublishRetrySweepTask:
     def interval_seconds(self) -> int:
         return self._config.cron_interval_seconds
 
+    async def _sweep_queued_publishes(self, env: str) -> None:
+        """Release publishes queued behind a now-terminal blocker.
+
+        A DESTROY accepted while another publish of the same Bot was still
+        running is created with ``extra_config["wait_for_publish_id"]`` and must
+        not execute until that blocker is terminal. The terminal write wakes the
+        queue in-process, so this pass covers a restart or failure between that
+        write and the wake-up: without it a queued DESTROY would wait forever
+        and its Bot could never be deleted. It also force-resolves a blocker
+        that outlived the publish-level timeout.
+        """
+        try:
+            queued = await self._publish_service.sweep_waiting_publishes(
+                env=env,
+                limit=self._config.batch_limit,
+            )
+        except Exception:
+            log.exception("[PublishRetrySweep] Queued publish sweep failed")
+            return
+        if queued.get("scanned"):
+            log.info(
+                "[PublishRetrySweep] Queued publishes: scanned=%s "
+                "dispatched=%s resolved_blockers=%s",
+                queued.get("scanned"),
+                queued.get("dispatched"),
+                queued.get("resolved_blockers"),
+            )
+
     async def run(self) -> None:
         start_time = time.monotonic()
 
@@ -86,38 +120,41 @@ class PublishRetrySweepTask:
                 timeout_seconds=self._config.attempt_timeout_seconds,
                 env=env,
             )
-            if not stale:
-                log.info("[PublishRetrySweep] No stale in-flight records")
-                return
-
-            log.warning(
-                "[PublishRetrySweep] Found %s stale in-flight records",
-                len(stale),
-            )
-
             retried = 0
             settled = 0
-            for record in stale[: self._config.batch_limit]:
-                try:
-                    started = await self._publish_service.sweep_record_attempt(
-                        record=record, tenant=record.tenant
-                    )
-                except Exception:
-                    log.exception(
-                        "[PublishRetrySweep] Failed to sweep record=%s",
-                        record.id,
-                    )
-                    continue
-                if started:
-                    retried += 1
-                else:
-                    settled += 1
+            if stale:
+                log.warning(
+                    "[PublishRetrySweep] Found %s stale in-flight records",
+                    len(stale),
+                )
+                for record in stale[: self._config.batch_limit]:
+                    try:
+                        started = await self._publish_service.sweep_record_attempt(
+                            record=record, tenant=record.tenant
+                        )
+                    except Exception:
+                        log.exception(
+                            "[PublishRetrySweep] Failed to sweep record=%s",
+                            record.id,
+                        )
+                        continue
+                    if started:
+                        retried += 1
+                    else:
+                        settled += 1
 
-            log.info(
-                "[PublishRetrySweep] Completed: retried=%s settled=%s "
-                "stale=%s duration=%.2fs",
-                retried,
-                settled,
-                len(stale),
-                time.monotonic() - start_time,
-            )
+                log.info(
+                    "[PublishRetrySweep] Completed: retried=%s settled=%s "
+                    "stale=%s duration=%.2fs",
+                    retried,
+                    settled,
+                    len(stale),
+                    time.monotonic() - start_time,
+                )
+            else:
+                log.info("[PublishRetrySweep] No stale in-flight records")
+
+            # Publishes queued behind another publish are released by an
+            # in-process wake-up when their blocker turns terminal; this pass is
+            # the recovery path when that wake-up was lost.
+            await self._sweep_queued_publishes(env)

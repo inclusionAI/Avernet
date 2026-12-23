@@ -75,6 +75,8 @@ struct FakeGroupService {
     added_participant: Mutex<Option<AddGroupParticipant>>,
     updated_participant: Mutex<Option<UpdateGroupParticipant>>,
     removed_participant: Mutex<Option<DeleteGroupParticipant>>,
+    update_error: Mutex<Option<ApplicationError>>,
+    add_participant_error: Mutex<Option<ApplicationError>>,
 }
 
 #[async_trait]
@@ -171,6 +173,9 @@ impl GroupService for FakeGroupService {
     }
 
     async fn update(&self, command: UpdateGroup) -> Result<GroupDetail, ApplicationError> {
+        if let Some(error) = self.update_error.lock().expect("update error lock").take() {
+            return Err(error);
+        }
         *self.updated.lock().expect("update lock") = Some(command);
         Ok(self
             .detail_override
@@ -189,6 +194,14 @@ impl GroupService for FakeGroupService {
         &self,
         command: AddGroupParticipant,
     ) -> Result<Participant, ApplicationError> {
+        if let Some(error) = self
+            .add_participant_error
+            .lock()
+            .expect("add participant error lock")
+            .take()
+        {
+            return Err(error);
+        }
         *self.added_participant.lock().expect("add participant lock") = Some(command.clone());
         Ok(Participant {
             actor_id: command.actor_id,

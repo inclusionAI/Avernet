@@ -364,6 +364,25 @@ class BotRepository(Protocol):
         ...
 
     @abstractmethod
+    def list_bots_by_classification_addresses(
+        self, pairs: List[tuple[str, Optional[str]]],
+    ) -> List[Dict[str, Any]]:
+        """Live Bots for classification-batch addresses, with a stage each.
+
+        ``(bot_id, entity_id)`` matches one row exactly; ``(bot_id, None)``
+        resolves only a unique live bot id (ambiguous contributes nothing).
+        Items carry the classification allowlist only — ``bot_id``,
+        ``entity_id``, ``bot_type`` and the three-way ``stage``. Misses are
+        silent; order is not guaranteed. This grants no permissions.
+        """
+        ...
+
+    @abstractmethod
+    def resolve_bot_stages_by_pks(self, bot_pks: List[int]) -> Dict[int, str]:
+        """The classification stage per bot primary key (absent → omitted)."""
+        ...
+
+    @abstractmethod
     def list_domain_bots(
         self,
         page: int | None = None,
@@ -702,13 +721,50 @@ class BotRestartLockRepositoryProtocol(Protocol):
 
     @abstractmethod
     def get_if_stale(
-        self, env: str, entity_id: str, bot_id: str, ttl_seconds: int
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
     ) -> Optional[BotRestartLockRecord]:
         """Return the lock row only if it is older than ``ttl_seconds``.
 
-        Staleness is evaluated DB-side (comparing ``gmt_create`` against the
-        database clock) to avoid app/DB clock-skew. Returns ``None`` when no
-        row exists or the existing row is still fresh.
+        Staleness is evaluated DB-side (comparing ``gmt_create`` by default, or
+        ``gmt_modified`` when ``use_modified=True`` for heartbeat-renewed locks,
+        against the database clock) to avoid app/DB clock-skew. Returns ``None``
+        when no row exists or the existing row is still fresh.
+        """
+        ...
+
+    @abstractmethod
+    def renew(self, env: str, entity_id: str, bot_id: str, lock_token: str) -> bool:
+        """Renew the lock heartbeat by updating ``gmt_modified`` on the DB clock.
+
+        Compare-and-update: sets ``gmt_modified`` to DB ``NOW()`` only when
+        ``(env, entity_id, bot_id)`` matches the active ``lock_token``.
+        Returns ``True`` if the row is still owned by ``lock_token`` (including
+        same-second updates where a driver reports 0 changed rows), or ``False``
+        if the lock is absent or owned by a different token.
+        """
+        ...
+
+    @abstractmethod
+    def release_if_stale(
+        self,
+        env: str,
+        entity_id: str,
+        bot_id: str,
+        lock_token: str,
+        ttl_seconds: int,
+        *,
+        use_modified: bool = False,
+    ) -> bool:
+        """Atomically delete the lock only if it still matches ``lock_token`` and is stale.
+
+        Prevents a stale-reaper from deleting a heartbeat-renewed lock that was
+        refreshed concurrently between ``get_if_stale`` and deletion.
         """
         ...
 

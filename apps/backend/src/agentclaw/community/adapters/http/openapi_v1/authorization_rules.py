@@ -39,6 +39,9 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
     ("GET", "/openapi/v1/bots/{bot_id}/classification"): NoCheck(
         "authenticated minimal classification before establishing Bot collaboration"
     ),
+    ("POST", "/openapi/v1/bots/classifications/queries"): NoCheck(
+        "authenticated bounded batch classification on the single endpoint's allowlist"
+    ),
     ("GET", "/openapi/v1/bots/{bot_id}/avatar"): OWNER_SCOPED,
     ("PUT", "/openapi/v1/bots/{bot_id}/avatar"): OWNER_SCOPED,
     ("GET", "/openapi/v1/bots/{bot_id}/links"): OWNER_SCOPED,
@@ -365,6 +368,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/resources"): Check(PermissionLevel.MEMBER),
+    ("GET", "/openapi/v1/bots/{bot_id}/resources/search"): Check(PermissionLevel.MEMBER),
     ("GET", "/openapi/v1/bots/{bot_id}/resources/download"): Check(
         PermissionLevel.MEMBER
     ),
@@ -572,6 +576,7 @@ AUTHORIZATION: dict[tuple[str, str], Authorization] = {
         PermissionLevel.ADMIN, EDIT_LOCK
     ),
     ("GET", "/openapi/v1/bots/{bot_id}/file-count"): Check(PermissionLevel.ADMIN),
+    ("POST", "/openapi/v1/bots/{bot_id}/publish/precheck"): Check(PermissionLevel.ADMIN),
     ("POST", "/openapi/v1/bots/{bot_id}/build-ignore"): Check(PermissionLevel.ADMIN),
     ("GET", "/openapi/v1/bots/{bot_id}/startup-script"): Check(PermissionLevel.MEMBER),
     ("PUT", "/openapi/v1/bots/{bot_id}/startup-script"): Check(

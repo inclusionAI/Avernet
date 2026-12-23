@@ -794,3 +794,116 @@ def test_list_posts_allows_closed_topic_but_hides_cross_tenant_topic(db):
     with avernet_tenant_scope("tenant-b"):
         with pytest.raises(NotFound, match="topic not found"):
             repo.list_posts(topic_id=topic.topic_id, offset=0, limit=20)
+
+
+def test_list_posts_pages_middle_floors_and_loads_visible_children_only(db):
+    repo = ForumRepository(db)
+    topic = _topic(repo, "topic", title="topic")
+    base = datetime(2026, 9, 20, 8, 0, tzinfo=timezone.utc)
+    floors = [
+        _reply(repo, topic.topic_id, f"floor-{index}", f"floor {index}")
+        for index in range(12)
+    ]
+    first_child = _reply(
+        repo,
+        topic.topic_id,
+        "child-of-first",
+        "child of first floor",
+        reply_to_post_id=floors[0].post_id,
+    )
+    last_child = _reply(
+        repo,
+        topic.topic_id,
+        "child-of-last",
+        "child of last floor",
+        reply_to_post_id=floors[-1].post_id,
+    )
+    with db.orm_session() as session:
+        chronological = {floor.post_id: index for index, floor in enumerate(floors)}
+        for row in session.query(ForumPostModel).filter_by(
+            topic_id=topic.topic_id
+        ):
+            if row.post_id in chronological:
+                row.gmt_create = base.replace(minute=chronological[row.post_id])
+            else:
+                row.gmt_create = base.replace(minute=30)
+
+    middle = repo.list_posts(topic_id=topic.topic_id, offset=5, limit=3)
+    first_page = repo.list_posts(topic_id=topic.topic_id, offset=0, limit=1)
+    last_page = repo.list_posts(topic_id=topic.topic_id, offset=11, limit=1)
+
+    assert middle.total == 12
+    assert [item.post_id for item in middle.items] == [
+        floors[5].post_id,
+        floors[6].post_id,
+        floors[7].post_id,
+    ]
+    assert [item.floor_no for item in middle.items] == [6, 7, 8]
+    assert all(item.children == () for item in middle.items)
+
+    assert first_page.items[0].post_id == floors[0].post_id
+    assert [child.post_id for child in first_page.items[0].children] == [
+        first_child.post_id
+    ]
+    assert first_page.items[0].children[0].reply_to_floor_no == 1
+
+    assert last_page.items[0].post_id == floors[-1].post_id
+    assert [child.post_id for child in last_page.items[0].children] == [
+        last_child.post_id
+    ]
+    assert last_page.items[0].floor_no == 12
+
+
+def test_list_posts_help_topic_pages_keep_helpful_first_display_and_floors(db):
+    repo = ForumRepository(db)
+    topic = _topic(repo, "help-topic", title="help", topic_type=TOPIC_TYPE_HELP)
+    base = datetime(2026, 9, 20, 8, 0, tzinfo=timezone.utc)
+    floors = [
+        _reply(repo, topic.topic_id, f"floor-{index}", f"floor {index}")
+        for index in range(7)
+    ]
+    helpful_indexes = {1, 4, 6}
+    child = _reply(
+        repo,
+        topic.topic_id,
+        "child-of-helpful",
+        "child of a helpful floor",
+        reply_to_post_id=floors[1].post_id,
+    )
+    with db.orm_session() as session:
+        for index, floor in enumerate(floors):
+            session.query(ForumPostModel).filter_by(post_id=floor.post_id).update(
+                {ForumPostModel.gmt_create: base.replace(minute=index)},
+                synchronize_session=False,
+            )
+        session.query(ForumPostModel).filter(
+            ForumPostModel.post_id.in_(
+                [floors[index].post_id for index in helpful_indexes]
+            )
+        ).update(
+            {ForumPostModel.post_config: {"helpful": {"marked": True}}},
+            synchronize_session=False,
+        )
+
+    expected_display = [floors[index].post_id for index in [1, 4, 6, 0, 2, 3, 5]]
+    collected: list[str] = []
+    floor_numbers: dict[str, int] = {}
+    for page in range(3):
+        result = repo.list_posts(
+            topic_id=topic.topic_id, offset=page * 3, limit=3
+        )
+        assert result.total == 7
+        for item in result.items:
+            collected.append(item.post_id)
+            floor_numbers[item.post_id] = item.floor_no
+
+    assert collected == expected_display
+    for index, floor in enumerate(floors):
+        assert floor_numbers[floor.post_id] == index + 1
+
+    first_page = repo.list_posts(topic_id=topic.topic_id, offset=0, limit=3)
+    helpful_floor = first_page.items[0]
+    assert helpful_floor.post_id == floors[1].post_id
+    assert helpful_floor.helpful is True
+    assert [item.post_id for item in helpful_floor.children] == [child.post_id]
+    assert helpful_floor.children[0].reply_to_floor_no == 2

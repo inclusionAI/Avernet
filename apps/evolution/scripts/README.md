@@ -35,3 +35,21 @@ python apps/evolution/scripts/poolab_eval_worker.py \
   --run-id "<run_id>" \
   --runner-cmd <benchmark-runner-entrypoint>
 ```
+
+
+## MT-Bench
+
+The [converter](mt_bench_input.py) accepts the unmodified question and GPT-4
+reference files from the [pinned FastChat dataset](https://github.com/lm-sys/FastChat/tree/587d5cfa1609a43d192cedb8441cac3c17db105d/fastchat/llm_judge/data/mt_bench).
+Review upstream terms before use. From the Avernet root, point `DATA` at
+that checkout’s `fastchat/llm_judge/data/mt_bench` directory.
+
+```bash
+python apps/evolution/scripts/mt_bench_input.py "$DATA/question.jsonl" "$DATA/reference_answer/gpt-4.jsonl" > mt-bench.json
+```
+
+The output contains 80 two-turn cases, including 30 with references.
+Send this JSON as the body of `POST /openapi/v1/rsi/bot/benchmarks`.
+The converter verifies both file digests before emitting any JSON.
+See the [Bot evaluation contract](../../backend/src/agentclaw/community/core/evolution_runs/control/README.md#registered-bot-evaluations)
+for scoring and result semantics.

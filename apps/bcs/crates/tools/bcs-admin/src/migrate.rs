@@ -15,6 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::bcs_root;
 
+mod bot_policy;
 mod history;
 mod index;
 use history::*;
@@ -369,26 +370,28 @@ async fn apply_mysql_migration(
     migration: &Migration,
     plan: &MysqlMigrationPlan,
 ) -> Result<()> {
-    let statements = split_sql_statements(&migration.sql);
-    if statements.is_empty() {
-        bail!(
-            "mysql migration {:03} ({}) contains no executable SQL statements",
-            migration.number,
-            migration.name
-        );
-    }
-    for (index, statement) in statements.into_iter().enumerate() {
-        db.execute(DbStatement::new(statement))
-            .await
-            .map_err(|err| {
-                anyhow!(
-                    "apply mysql migration {:03} ({}) statement {}: {}",
-                    migration.number,
-                    migration.name,
-                    index + 1,
-                    err
-                )
-            })?;
+    if migration.number != bot_policy::MIGRATION_VERSION || bot_policy::needs_ddl(db).await? {
+        let statements = split_sql_statements(&migration.sql);
+        if statements.is_empty() {
+            bail!(
+                "mysql migration {:03} ({}) contains no executable SQL statements",
+                migration.number,
+                migration.name
+            );
+        }
+        for (index, statement) in statements.into_iter().enumerate() {
+            db.execute(DbStatement::new(statement))
+                .await
+                .map_err(|err| {
+                    anyhow!(
+                        "apply mysql migration {:03} ({}) statement {}: {}",
+                        migration.number,
+                        migration.name,
+                        index + 1,
+                        err
+                    )
+                })?;
+        }
     }
     ensure_mysql_migration_record(db, plan).await
 }

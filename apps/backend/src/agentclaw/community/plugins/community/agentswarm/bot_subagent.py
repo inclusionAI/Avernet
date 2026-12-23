@@ -117,6 +117,18 @@ class EvalVerdict:
     reason: str = ""
 
 
+#: Rejection for an answer with no content. Fixed rather than judged: nothing
+#: came back, which needs no model to see, and the retry that follows only
+#: needs a reason to act on.
+_EMPTY_ANSWER_VERDICT = EvalVerdict(
+    usable=False,
+    reason=(
+        "The answer was empty: it reported no value, no program and no output. "
+        "Do the work and reply with the result in the required form."
+    ),
+)
+
+
 class EvalExhausted(RuntimeError):
     """The judge never accepted the answer and no retry was left.
 
@@ -385,7 +397,7 @@ class AvernetSubagent:
         """Grade ``text`` and re-prompt until accepted or the budget runs out."""
         retries = 0
         while True:
-            verdict = await self._evaluate(objective, text)
+            verdict = await self._grade(objective, text)
             if verdict.usable:
                 return text
             # Bounded two ways, both checked before the retry is sent. The cap
@@ -400,7 +412,13 @@ class AvernetSubagent:
             text = await self._chat_leg(
                 self._retry_prompt(objective, previous, verdict.reason),
                 session_key=session_key,
-                continue_session=True,
+                # A rejected answer is worth continuing: the conversation that
+                # produced it holds the work to revise. An *empty* one is not —
+                # the session is what returned nothing, and continuing it
+                # returned nothing again 8 times out of 8 (4 of them in ~20 s),
+                # while a fresh session on the same item answered in 36 s. So
+                # emptiness resets the conversation; a bad answer does not.
+                continue_session=bool(previous.strip()),
                 timeout=self._resolved_answer_judge_retry_timeout(),
             )
 
@@ -512,9 +530,21 @@ class AvernetSubagent:
                 AgentSwarmExecutorConfig,
             )
             config = AgentSwarmExecutorConfig().answer_judge_retry_timeout_seconds
-        if options is None:
-            return float(config)
-        return options.resolved_answer_judge_retry_timeout(config)
+        retry = (float(config) if options is None
+                 else options.resolved_answer_judge_retry_timeout(config))
+        # A run that narrows its engine-chat deadline must narrow the
+        # revision leg with it: the two legs are the same attempt, so a
+        # 300 s worker leg followed by a 600 s revision leg means one slow
+        # subtask burns a deadline the caller never asked for (observed:
+        # worker_03 ended FAILED after 767 s on "did not finish within
+        # 600s" while the body had set bot_chat_timeout_seconds=300).
+        # Without a per-run chat deadline the deployment default stands,
+        # which keeps the deliberate 600 < 1800 headroom below the attempt
+        # budget.
+        chat = self._resolved_chat_timeout()
+        if chat is not None:
+            retry = min(retry, chat)
+        return retry
 
     def _eval_session_key(self) -> str:
         """The conversation key this attempt's legs share."""
@@ -557,6 +587,22 @@ class AvernetSubagent:
         """
         options = getattr(self._run, "run_options", None)
         return getattr(options, "model_name", None) or None
+
+    async def _grade(self, objective: str, answer: str) -> EvalVerdict:
+        """One verdict, with the empty answer decided without the judge.
+
+        An empty reply is rejected here and retried immediately: the verdict
+        needs no model, and asking one spent a call to get a model-worded
+        reason for work that had not been done (observed: an attempt FAILED
+        `EvalExhausted` with a judge-written "the answer is empty").
+        """
+        if not answer.strip():
+            logger.info(
+                "[agentswarm][eval] agent=%s usable=False judge=skipped "
+                "reason=empty answer", self.name,
+            )
+            return _EMPTY_ANSWER_VERDICT
+        return await self._evaluate(objective, answer)
 
     async def _evaluate(self, objective: str, answer: str) -> EvalVerdict:
         """Grade one answer against the objective.

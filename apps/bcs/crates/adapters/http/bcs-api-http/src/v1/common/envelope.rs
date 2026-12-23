@@ -53,7 +53,19 @@ impl<T> Envelope<T> {
     }
 }
 
+/// Optional structured error details.
+///
+/// Only protocols that explicitly promise the detail (the V1 Group
+/// update/member-add paths) populate it. The field is omitted entirely when
+/// absent so existing consumers keep the original envelope shape.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockingBotDetails {
+    pub blocking_bot_ids: Vec<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ErrorData {
     pub error_code: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<BlockingBotDetails>,
 }

@@ -1,6 +1,8 @@
 """SQLAlchemy repository for message feedback."""
 from __future__ import annotations
 
+from datetime import datetime, timedelta
+
 from injector import inject
 
 from agentclaw.community.core.bot_message_feedback.models import AcBotMessageFeedback
@@ -37,6 +39,28 @@ class BotMessageFeedbackRepository(BotMessageFeedbackRepositoryProtocol):
             created_at=row.gmt_create,
             updated_at=row.gmt_modified,
         )
+
+    def recent_for_user(
+        self, *, bot_id: str, user_id: str, days: int, limit: int
+    ) -> list[BotMessageFeedbackRecord]:
+        if not bot_id or not user_id or not 1 <= days <= 90 or not 1 <= limit <= 500:
+            raise ValueError("invalid feedback selection")
+        m = self._model
+        now = datetime.now()
+        with self._db.orm_session() as session:
+            rows = (
+                session.query(m)
+                .filter(
+                    m.env == get_current_env(),
+                    m.bot_id == bot_id,
+                    m.user_id == user_id,
+                    m.gmt_modified.between(now - timedelta(days=days), now),
+                )
+                .order_by(m.gmt_modified.desc(), m.id.desc())
+                .limit(limit)
+                .all()
+            )
+            return [self._to_record(row) for row in rows]
 
     def _existing_row(self, session, message_id: str, user_id: str, env: str):
         return (

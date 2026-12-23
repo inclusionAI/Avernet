@@ -13,6 +13,13 @@ class BotMessageFeedbackRepositoryProtocol(Protocol):
     """Persist per-user feedback on individual messages."""
 
     @abstractmethod
+    def recent_for_user(
+        self, *, bot_id: str, user_id: str, days: int, limit: int
+    ) -> list["BotMessageFeedbackRecord"]:
+        """Read this user's feedback for a single Bot in the current environment."""
+        ...
+
+    @abstractmethod
     async def upsert(
         self,
         message_id: str,

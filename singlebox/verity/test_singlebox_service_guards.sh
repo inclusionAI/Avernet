@@ -30,6 +30,25 @@ setup_env() {
   log_error() { printf '[ERROR] %s\n' "$*" >&2; }
 }
 
+test_bcsfuse_setup_resolves_standalone_paths_before_load_env() (
+  setup_env
+  source "${ROOT}/singlebox/modules/bcsfuse.sh"
+  BCSFUSE_DIR="${DEP_DIR}/fuse"
+  BCSFUSE_RUNTIME_DIR="${DEP_DIR}/standalone/bcsfuse"
+  BCSFUSE_PROVIDER_MODE=dev_smoke
+  PYPI_INDEX_URL=unused
+  mkdir -p "$BCSFUSE_DIR"
+  echo 'template' > "$BCSFUSE_DIR/.env.example"
+  check_directory_exists() { [[ -d $1 ]]; }
+  check_uv_installed() { return 0; }
+  uv() { [[ $1 == sync ]]; }
+  bcsfuse_setup
+  assert_eq template "$(cat "$BCSFUSE_RUNTIME_DIR/env/.env.local")" "standalone env created"
+  echo 'custom' > "$BCSFUSE_ENV_FILE"
+  bcsfuse_setup
+  assert_eq custom "$(cat "$BCSFUSE_ENV_FILE")" "existing env preserved"
+)
+
 test_all_start_rolls_back_started_services_on_failure() {
   setup_env
   # shellcheck source=/dev/null
@@ -903,6 +922,7 @@ test_dynamic_bot_gateway_receives_manual_model_credential() (
     "dynamic gateway manual model credential"
 )
 
+test_bcsfuse_setup_resolves_standalone_paths_before_load_env
 test_all_start_rolls_back_started_services_on_failure
 test_bbs_demo_orders_exclude_profile_bots
 test_check_prereqs_preserves_caller_service_variable

@@ -11,6 +11,7 @@ set -e
 #   ./singlebox/singlebox.sh stop [service|group|all]     # Stop target (default: current all group)
 #   ./singlebox/singlebox.sh restart [service|group|all]  # Restart target (default: current all group)
 #   ./singlebox/singlebox.sh clean [service|group|all]    # Clean local runtime data for target
+#   ./singlebox/singlebox.sh purge bots                   # Delete ephemeral bots from BCS, then remove local state
 #   ./singlebox/singlebox.sh status [group|service|all]   # Show status (default: current all group)
 #   ./singlebox/singlebox.sh check [service|group|all]    # Check prerequisites (default: current all group)
 #
@@ -186,6 +187,7 @@ source "${SCRIPT_DIR}/modules/gateway.sh"
 source "${SCRIPT_DIR}/modules/bcs.sh"
 source "${SCRIPT_DIR}/modules/bcsfuse.sh"
 source "${SCRIPT_DIR}/modules/bots.sh"
+source "${SCRIPT_DIR}/modules/bots_cli.sh"
 source "${SCRIPT_DIR}/modules/demo_bot.sh"
 source "${SCRIPT_DIR}/modules/claude_profile.sh"
 source "${SCRIPT_DIR}/modules/claude_relays.sh"
@@ -441,7 +443,11 @@ show_help() {
     echo "  start [service|group|all]      Start target (default: current all group)"
     echo "  stop [service|group|all]       Stop target (default: current all group)"
     echo "  restart [service|group|all]    Restart target (default: current all group)"
-    echo "  clean [service|group|all]      Clean local runtime data for target"
+    echo "  clean [service|group|all]      Clean runtime data; preserve the BCS database and bot identities"
+    echo "  purge bots [--profile-dir DIR] [--bot-profile NAME [--allow-resident]]"
+    echo "                                 Delete ephemeral bots from BCS, then remove only their confirmed-deleted session files"
+    echo "                                 --bot-profile limits deletion to one exact profile (not display name)"
+    echo "                                 --allow-resident explicitly permits deleting that resident identity"
     echo "  status [group|service|all]     Show status (default: current all group)"
     echo "  check [service|group|all]      Check prerequisites (default: current all group)"
     echo ""
@@ -497,8 +503,9 @@ show_help() {
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile"
     echo "  SINGLEBOX_MODEL_CONFIG_MODE=home SINGLEBOX_MODEL_CONFIG_HOME_CONFIRMED=1 $0 start hybrid --profile-dir scripts/4bots_merchant_operations_profile --exclusive-profile-dir platform-data --claude-profile-dir scripts/4bots_merchant_operations_profile_for_claude"
     echo "  $0 restart bcs_bots            Restart BCS + 5 local bot gateways"
-    echo "  $0 clean bcs                   Clean only local BCS runtime data"
-    echo "  $0 clean bots                  Clean only local bot profiles/workspaces"
+    echo "  $0 clean bcs                   Stop BCS and remove generated config, not its database"
+    echo "  $0 clean bots                  Clean runtime files, keeping profiles, workspaces and sessions"
+    echo "  $0 purge bots --profile-dir DIR --bot-profile NAME   Purge one ephemeral bot"
     echo "  $0 check                       Check prerequisites"
     echo "  $0 check                       Check the isolated standalone local stack"
     echo "  $0 status                      Show service status"
@@ -576,6 +583,18 @@ setup_all_and_start() {
 
 # ============ 主函数 ============
 main() {
+    # Keep destructive arguments out of the permissive service parser, even
+    # when a different command would consume them as a value or passthrough.
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            purge|--bot-profile|--bot-profile=*|--allow-resident|--allow-resident=*)
+                bots_purge_cli "$@"
+                return $?
+                ;;
+        esac
+    done
+
     # 加载之前保存的引擎类型
     load_engine_type
 
@@ -928,7 +947,7 @@ main() {
             ;;
         clean)
             for svc in "${services[@]}"; do
-                clean_service "$svc"
+                clean_service "$svc" || return $?
             done
             ;;
         status)

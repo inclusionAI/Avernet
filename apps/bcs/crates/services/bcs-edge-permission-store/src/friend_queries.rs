@@ -65,7 +65,8 @@ pub fn friend_peers_cte(
         )
     };
     let live_edge = "FROM edge_grants g JOIN permission_profiles p ON p.id = g.grant_ref_id
-        AND p.env = g.env AND p.bot_id = g.to_id AND p.is_default = 1 AND p.status = 'active'";
+        AND p.env = g.env AND p.bot_id = g.to_id
+        AND p.name = 'default' AND p.is_default = 1 AND p.status = 'active'";
     let valid = "g.status = 'approved' AND g.grant_kind = 'permission_profile'";
     let human_peer = human_peer_predicate(flavor);
     let outbound = format!("SELECT {outbound_id} AS peer_id, 1 AS outgoing {live_edge}

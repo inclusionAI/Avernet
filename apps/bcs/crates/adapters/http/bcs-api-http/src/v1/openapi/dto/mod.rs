@@ -1,4 +1,5 @@
 pub mod bot;
+pub mod bot_policy;
 pub mod collaboration_template;
 pub mod collaboration_definition;
 pub mod channel;

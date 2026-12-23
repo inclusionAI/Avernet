@@ -24,6 +24,7 @@ import {
   loadGroupSessionsOrBcs as execLoadGroupSessionsOrBcs,
 } from './groupExecuteService';
 import type { DomainError, DomainResult } from './identityService';
+import { publicGroupError } from './publicGroupError';
 import {
   isHumanMentionNotifyMode,
   mapGroupListItem,
@@ -289,6 +290,8 @@ export const groupService = {
       if (status === 403) {
         return { ok: false, error: toDomainError('GROUP_FORBIDDEN', '无权创建') };
       }
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
         return {
           ok: false,
@@ -323,6 +326,8 @@ export const groupService = {
       return this.loadGroupDetail(groupId);
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
         return {
           ok: false,
@@ -342,6 +347,8 @@ export const groupService = {
       return { ok: true, data: null };
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
+      if (admission) return { ok: false, error: admission };
       if (status === 409) {
         return {
           ok: false,

@@ -339,9 +339,17 @@ def list_marketplace_servers(
     return result
 
 
-def list_marketplace_tenants(*, market_service: Any) -> dict[str, Any]:
+def list_marketplace_tenants(
+    *,
+    market_service: Any,
+    tenant_code: str | None = None,
+    arch_domain_code: str | None = None,
+) -> dict[str, Any]:
     """List MCP tenants, raising :class:`McpMarketUnavailableError` on failure."""
-    result = market_service.get_tenant_list()
+    result = market_service.get_tenant_list(
+        tenant_code=tenant_code,
+        arch_domain_code=arch_domain_code,
+    )
     if not result.get("success"):
         raise McpMarketUnavailableError(result.get("message") or "marketplace error")
     return result

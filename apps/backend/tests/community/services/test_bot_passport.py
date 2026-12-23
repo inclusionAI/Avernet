@@ -1254,3 +1254,121 @@ class TestExpertOriginProtection(TestBotServicePassportIntegration):
         record = mock_bot_repository.insert_with_initial_skill_layout.call_args.args[0]
         assert record["ext"] == ext
         assert record["owner_id"] == "u"
+
+
+def _dead_device_batch_error() -> Exception:
+    """Production-shaped verify-binding failure whose every failed device is a
+    confirmed BaaS dead-device 502: the typed batch verdict the device-service
+    chain attaches (built end-to-end by real updater code in
+    test_baas_device_header_updater.py::TestDeadDeviceBatchVerdict)."""
+    from agentclaw.community.core.devices.services.baas_device_header_updater import (
+        BaasDeviceHeaderUpdateError,
+    )
+
+    exc = BaasDeviceHeaderUpdateError(
+        "BaaS 设备 header 更新失败: 全部设备 header 更新失败(1/1): "
+        "paas_device_id=SANDBOX-DEAD@0 error_type=DeviceHeaderUpdateFailure "
+        "error_code=DEVICE_CONNECTION_FAILED"
+    )
+    exc.all_dead_device_connection_failures = True
+    return exc
+
+
+class TestPublishVerifyDeadDeviceSkip(TestServiceBotPassportRefresh):
+    """verify(VALIDATING) 绑定全 confirmed-dead-502 批次的豁免收口(fail-closed)。"""
+
+    def test_publish_verify_all_dead_502_skipped_not_fatal(self, bot_service):
+        """verify 绑定全部失败为 confirmed dead-device 502 → 记 skipped 不再
+        聚合为 BotServiceError(整体 500 + ERROR 巡检签名归零);
+        online 目标照常更新。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                {"binding_id": 21, "devices": [{"device_uuid": "online"}]},
+                _dead_device_batch_error(),
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ):
+            result = bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert {item["type"] for item in result} == {"online"}
+
+    def test_publish_verify_non_dead_error_still_fails_overall(self, bot_service):
+        """verify 绑定失败缺 typed verdict(如 500) → 保持既有聚合失败。"""
+        self._set_publish_records(bot_service, online_id=None, verify_id=22)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=RuntimeError("BaaS API error: 500 - internal")
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ), pytest.raises(BotServiceError) as excinfo:
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert "部分设备热更新失败" in str(excinfo.value)
+        assert "verify" in str(excinfo.value)
+
+    def test_publish_online_all_dead_502_still_fails(self, bot_service):
+        """豁免只收口在 verify: online(SUCCESS) 即便同typed dead-502 也仍失败
+        (生产目标监控不因本次修复弱化)。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=None)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=_dead_device_batch_error(),
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ), pytest.raises(BotServiceError) as excinfo:
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert "部分设备热更新失败" in str(excinfo.value)
+        assert "online" in str(excinfo.value)
+
+    def test_publish_verify_dead_batch_does_not_mask_online_failure(self, bot_service):
+        """verify 死设备豁免不得掩盖同轮 online 真实失败(fail-closed 组合反例)。"""
+        self._set_publish_records(bot_service, online_id=21, verify_id=22)
+        bot_service._hot_update_by_publish_binding = MagicMock(
+            side_effect=[
+                RuntimeError("BaaS API error: 500 - internal"),
+                _dead_device_batch_error(),
+            ]
+        )
+        bot_service._device_binding_repo.list_active_caller_instance_bindings.return_value = []
+
+        with patch(
+            "agentclaw.community.core.bot_management.services.bot_service.get_current_env",
+            return_value="prod",
+        ), pytest.raises(BotServiceError) as excinfo:
+            bot_service._hot_update_service_bot_passport_token(
+                bot_id="service-bot-1",
+                user_id="owner-1",
+                token="test-token",
+                bot={},
+            )
+
+        assert "部分设备热更新失败" in str(excinfo.value)
+        assert "online" in str(excinfo.value)

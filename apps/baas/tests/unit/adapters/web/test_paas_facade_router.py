@@ -464,6 +464,32 @@ class TestExecuteCommandEndpoint:
         result = response.json()
         assert result["detail"]["error_code"] == "DEVICE_NOT_FOUND"
 
+    def test_execute_command_not_implemented_error(self, client, mock_facade):
+        """NotImplementedError from a permanently-unsupported platform returns 501.
+
+        TeClaw devices raise NotImplementedError for execute_command by
+        design; the contract maps that deterministic capability signal to
+        501 NOT_IMPLEMENTED (logging a warning) instead of a 500
+        INTERNAL_ERROR, mirroring invoke-http/ws-info/open-folder/ttl.
+        """
+        mock_facade["execute_command"].side_effect = NotImplementedError(
+            "TeClaw platform does not support execute_command"
+        )
+
+        request_data = {"cmd": "ls"}
+        response = client.post(
+            "/api/v1/paas/devices/device@4/commands",
+            json=request_data,
+        )
+
+        assert response.status_code == 501
+        data = response.json()
+        assert data["detail"]["error"] == "NOT_IMPLEMENTED"
+        assert (
+            data["detail"]["message"]
+            == "TeClaw platform does not support execute_command"
+        )
+
 
 @pytest.mark.unit
 class TestErrorResponseFormat:

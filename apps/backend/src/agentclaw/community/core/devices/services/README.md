@@ -73,12 +73,35 @@ builder 仅算 conn_info，不做权限判断。BaaS builder 会把边界层结�
 `NO_ACTIVE_DEVICES` 转为 provider-neutral `DeviceOfflineError`，并把网络/5xx
 转为 `DeviceConnectionUnavailableError`；不得靠异常字符串识别。
 
+离线与暂态按响应结构和状态码区分：`404 NO_ACTIVE_DEVICES` 或非 2xx 响应中
+携带 `MACHINE_OFFLINE`、`MACHINE_NOT_CONNECTED`、`MACHINE_NOT_FOUND`、
+`INSTANCE_NOT_ASSIGNED`、`DEVICE_OFFLINE` 等离线标记时，BaaS builder 将
+`BaasNoActiveDevicesError` 和 `BaasBotNotFoundError`（Bot 已回收、过期或未
+发布）转为 `DeviceOfflineError`；`503 NO_ACTIVE_DEVICES` 仍是启动窗口内的
+暂态，按网络/5xx 处理，不能判为离线。`DeviceContextResolver.binding_status()` 只读取持久化的绑定状态，不解析连接或访问 provider（记录不存在
+返回 `None`）；健康对账写入的持久化 `OFFLINE` 可供 MCP 投递在解析连接前
+直接短路为 `DeviceOfflineError`。
+
 旧渠道配置生成和资源文件下载/预览使用 `CheckedDeviceFileSystem` 可选能力：
 已确认缺失才返回 `None`，运行时离线或网络暂不可用抛出对应的 typed error，
 由旧 HTTP 适配层返回 503。权限和来源不明的错误不得伪装为文件缺失或暂态。
 未实现该能力的旧 provider 在预览或配置读取时可以返回实际内容，但返回 `None`
 时会失败，因为无法区分缺失与故障；受大小限制的下载则直接失败，避免跳过预检。其他
 `read_file` 调用保留原契约。企业部署需要同时更新公共版本与企业 provider。
+
+`DevicePathIsNotDirectoryError`（`NotADirectoryError` 子类）表示目录列表命中
+已存在的文件路径。已分类 provider 抛出该错误：BaaS 文件系统将引擎列表请求
+的 HTTP 400 转为该错误；404（非 proxy routing）仍表示缺失并返回 `None`，
+其他 HTTP 错误保留原异常。旧 provider 仍可能把未分类失败折叠为 `None`。
+OpenAPI 资源列表将其映射为 HTTP 400 `path must refer to a directory`；通用
+400 只有经额外探测确认路径为文件时才返回该错误，404 返回空列表。
+
+Teclaw 的 `delete_file` 与 `delete_tree` 共用 `/api/v1/file/remove`。每轮最多
+尝试 2 次；只有 `httpx.RequestError` 在 1 秒后重试一次，引擎返回的 HTTP
+状态判定不重放。首次 404 不算成功；重试时若 404 响应体中的 `detail` 是非空
+且不同于通用路由缺失 `Not Found` 的字符串（引擎已指出缺失路径），才视为首次
+删除已生效并成功，其余失败返回 `False`。见
+[文件系统测试](../../../../../../tests/community/plugins/prod/test_teclaw_device_filesystem.py)。
 
 ## 2 个 Dispatcher
 

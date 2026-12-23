@@ -68,7 +68,10 @@ from agentclaw.community.utils.runtime_list_timing import mark
 from agentclaw.community.core.workspace.constants import DEFAULT_ENGINE_TYPE
 from agentclaw.community.core.workspace.engine_sandbox import EngineSandboxRegistry
 
-from agentclaw.community.core.devices.errors import safe_baas_error_code
+from agentclaw.community.core.devices.errors import (
+    DEAD_DEVICE_ERROR_CODE as _DEAD_DEVICE_ERROR_CODE,
+    safe_baas_error_code,
+)
 from agentclaw.community.core.devices.protocols import StoragePathProtocol
 from agentclaw.community.core.service_bot.services.deploy.deploy_config_composer import (
     BotDeployContext,
@@ -465,6 +468,7 @@ class BotConfig:
     auto_approve_publish: bool = False
     deploy_config: Optional[BotDeployConfig] = None
     publish_stage: Optional[str] = None
+    trigger_source: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典格式。"""
@@ -475,6 +479,8 @@ class BotConfig:
         }
         if self.publish_stage is not None:
             result["publish_stage"] = self.publish_stage
+        if self.trigger_source is not None:
+            result["trigger_source"] = self.trigger_source
         if self.deploy_config:
             result["deploy_config"] = self.deploy_config.to_dict()
         return result
@@ -963,6 +969,7 @@ class BaasService:  # pragma: no cover
             auto_approve_publish=auto_approve_publish,
             deploy_config=deploy_config,
             publish_stage=stage,
+            trigger_source=(ext_info or {}).get("trigger_source"),
         )
 
         # 构建请求体
@@ -1525,7 +1532,7 @@ class BaasService:  # pragma: no cover
         code = detail.get("error_code")
         if code in {"TEMPLATE_NOT_FOUND", "CONFIG_INVALID"}:
             return "route_or_tenant"
-        confirmed_loss = (status_code, code) == (502, "DEVICE_CONNECTION_FAILED") or (
+        confirmed_loss = (status_code, code) == (502, _DEAD_DEVICE_ERROR_CODE) or (
             operation == "get_device_info" and (status_code, code) == (404, "DEVICE_NOT_FOUND")
         )
         if (

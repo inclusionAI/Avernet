@@ -2,6 +2,12 @@
 
 list_pending:
     - Returns send_status='pending' AND dry_run=0 rows ordered by gmt_create ASC
+    - Warn rows older than 24h are marked send_status='cancelled' (stale) and
+      not returned.
+    - Respects scan_policy.push_scope ('allowlist' default | 'all') and
+      push_allowlist_owners. When push_scope='allowlist' and allowlist is empty,
+      returns an empty list; non-allowlisted rows remain pending until
+      superseded or stale.
     - For recycle notifications, joins ac_bots and filters out rows whose
       bot.status is no longer 'RECYCLED' (the user already activated). These
       filtered rows are marked send_status='cancelled' in the same call so
@@ -15,18 +21,25 @@ mark_sent:
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional
 
 from injector import inject
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.protocols import BotServiceProtocol
+from agentclaw.community.core.bot_dormant.scan_policy import (
+    DormantScanPolicyService,
+    PUSH_SCOPE_ALL,
+)
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
 from agentclaw.community.plugin_api.database import DatabasePlugin
 from agentclaw.community.plugin_api.models import BotModel
 from agentclaw.community.log import get_logger
 
 logger = get_logger()
+
+WARN_STALE_TTL_HOURS = 24
 
 
 class DormantInternalService:
@@ -38,9 +51,11 @@ class DormantInternalService:
         self,
         db: DatabasePlugin,
         bot_service: BotServiceProtocol,
+        scan_policy: DormantScanPolicyService,
     ) -> None:
         self._db = db
         self._bot_service = bot_service
+        self._scan_policy = scan_policy
 
     def list_pending(
         self,
@@ -51,16 +66,52 @@ class DormantInternalService:
     ) -> list[dict]:
         """Return notify_log rows ready for sending.
 
-        Side effect: recycle rows whose bot is no longer RECYCLED get
-        send_status='cancelled' and are NOT returned. Subsequent calls
-        will not see them.
+        Side effects:
+          - Warn rows older than 24h are marked ``send_status='cancelled'``
+            (``error_msg='stale: warn older than 24h'``) and not returned.
+          - Recycle rows whose bot is no longer RECYCLED get
+            ``send_status='cancelled'`` and are not returned.
 
-        include_dry_run: default False (production behaviour — only real rows
-        are returned so dry-run scans never spam DingTalk). Set True in pre/dev
-        to verify the bot-container loop end-to-end against dry_run=1 rows
-        the morning scan wrote.
+        Grayscale push scope:
+          - Reads ``scan_policy.get_policy()``.
+          - When ``push_scope != 'all'`` (default ``'allowlist'``), only rows
+            whose ``owner_id`` is in ``push_allowlist_owners`` are returned;
+            an empty allowlist returns ``[]``. Non-allowlisted rows remain
+            ``pending`` so newer warns or the 24h TTL converge them naturally.
         """
+        policy = self._scan_policy.get_policy()
+        now = utc_now_naive()
+        stale_cutoff = now - timedelta(hours=WARN_STALE_TTL_HOURS)
+
         with self._db.orm_session() as session:
+            # 1. Converge stale pending warns (> 24h) before push-scope filtering.
+            stale_q = session.query(DormantNotifyLog).filter(
+                DormantNotifyLog.send_status == "pending",
+                DormantNotifyLog.notify_type == "warn",
+                DormantNotifyLog.gmt_create < stale_cutoff,
+            )
+            if not include_dry_run:
+                stale_q = stale_q.filter(DormantNotifyLog.dry_run == 0)
+            if dt:
+                stale_q = stale_q.filter(DormantNotifyLog.dt == dt)
+            stale_rows: list[DormantNotifyLog] = stale_q.all()
+            for stale_row in stale_rows:
+                stale_row.send_status = "cancelled"
+                stale_row.error_msg = "stale: warn older than 24h"
+                logger.info(
+                    "[DormantInternalService.list_pending] cancelled stale warn "
+                    "id=%s bot_id=%s owner_id=%s gmt_create=%s",
+                    stale_row.id,
+                    stale_row.bot_id,
+                    stale_row.owner_id,
+                    stale_row.gmt_create,
+                )
+
+            # 2. Enforce push_scope allowlist (fail-safe: empty allowlist => []).
+            if policy.push_scope != PUSH_SCOPE_ALL and not policy.push_allowlist_owners:
+                session.commit()
+                return []
+
             q = session.query(DormantNotifyLog).filter(
                 DormantNotifyLog.send_status == "pending",
             )
@@ -68,6 +119,10 @@ class DormantInternalService:
                 q = q.filter(DormantNotifyLog.dry_run == 0)
             if dt:
                 q = q.filter(DormantNotifyLog.dt == dt)
+            if policy.push_scope != PUSH_SCOPE_ALL:
+                q = q.filter(
+                    DormantNotifyLog.owner_id.in_(policy.push_allowlist_owners)
+                )
             q = q.order_by(DormantNotifyLog.gmt_create.asc()).limit(limit)
             rows: list[DormantNotifyLog] = q.all()
 

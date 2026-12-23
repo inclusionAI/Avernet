@@ -47,6 +47,7 @@ from secbaas.community.api.health_check.bot import (
 from secbaas.community.api.publish_manage import (
     DEFAULT_CALLBACK_TIMEOUT_SECONDS,
     PublishConfig,
+    PublishResponse,
     PublishService,
     PublishStatus,
     PublishType,
@@ -63,6 +64,7 @@ from secbaas.community.core.utils.env_utils import get_current_env
 from secbaas.community.logger import get_logger
 
 from ._bot_service import bot_record_to_response
+from ._publish_config import create_publish_config, update_publish_config
 
 logger = get_logger("core-service")
 
@@ -284,18 +286,13 @@ class DefaultBotManagementService(BotManageService):
         )
 
         # Create publish via PublishService for device creation
-        publish_config = PublishConfig(
-            bot_name=name,
-            replica_desired=device_count,
-            batch_capacity=min(5, device_count),
-            cooldown_seconds=0,
-            deploy_config=bot_config.deploy_config,
-            callback_timeout_seconds=resolve_callback_timeout(
+        publish_config = create_publish_config(
+            name,
+            device_count,
+            bot_config,
+            resolve_callback_timeout(
                 bot_config.callback_timeout_seconds, self._system_config_repo
             ),
-            auto_approve=bot_config.auto_approve_publish,
-            publish_max_retry_times=bot_config.publish_max_retry_times or 0,
-            publish_stage=bot_config.publish_stage,
         )
         publish = await self._publish_service.create_publish(
             tenant=tenant,
@@ -416,6 +413,47 @@ class DefaultBotManagementService(BotManageService):
                 f"[auto_approve] publish_id={publish_id} background auto-approve failed"
             )
 
+    def _mark_destroy_started(
+        self,
+        bot: BotResponse,
+        publish: PublishResponse,
+        *,
+        tenant: str,
+        env: str,
+        operator: str,
+    ) -> None:
+        """Stamp DESTROYING on the Bot — unless the DESTROY is queued.
+
+        A DELETE that had to be queued behind a publish still running (a
+        CREATE/UPDATE/SCALE) leaves the Bot in its current status: it is still
+        being started/updated, so stamping DESTROYING now would misrepresent it,
+        and the in-flight publish's completion would race this write. The queue
+        release in PublishService stamps DESTROYING right before the teardown
+        actually begins.
+        """
+        queued_behind = getattr(publish.extra_config, "wait_for_publish_id", None)
+        # Strict int check: the config object is optional (absent config means
+        # "not queued"), so a truthiness test would also fire on unrelated or
+        # partially-mocked attributes.
+        if isinstance(queued_behind, int):
+            logger.info(
+                f"[destroy_bot] publish_id={publish.id} queued behind in-flight "
+                f"publish {queued_behind}; bot_id={bot.id} keeps status "
+                f"{bot.status} until the queue releases"
+            )
+            return
+        self._bot_repo.update_status(
+            bot_id=bot.id,
+            tenant=tenant,
+            env=env,
+            status=BotStatus.DESTROYING.value,
+            modifier=operator,
+        )
+        logger.info(
+            f"[destroy_bot] status → DESTROYING: bot_id={bot.id} "
+            f"publish_id={publish.id}"
+        )
+
     async def destroy_bot(
         self,
         tenant: str,
@@ -478,17 +516,8 @@ class DefaultBotManagementService(BotManageService):
             config=destroy_config,
         )
 
-        # Set bot status to DESTROYING immediately after publish creation
-        self._bot_repo.update_status(
-            bot_id=bot.id,
-            tenant=tenant,
-            env=env,
-            status=BotStatus.DESTROYING.value,
-            modifier=operator,
-        )
-        logger.info(
-            f"[destroy_bot] status → DESTROYING: bot_id={bot.id} "
-            f"publish_id={publish.id}"
+        self._mark_destroy_started(
+            bot, publish, tenant=tenant, env=env, operator=operator
         )
 
         # Auto-approve publish stage gates when requested
@@ -1069,21 +1098,12 @@ class DefaultBotManagementService(BotManageService):
                 f"batch_capacity={min(5, device_count) if device_count > 0 else 5}"
             )
 
-            publish_config = PublishConfig(
-                bot_name=bot_name or record.name,
-                replica_desired=device_count,
-                batch_capacity=min(5, device_count) if device_count > 0 else 5,
-                deploy_config=stored_config.deploy_config,
-                callback_timeout_seconds=(
-                    bot_config.callback_timeout_seconds
-                    if bot_config is not None
-                    else None
-                )
-                or DEFAULT_CALLBACK_TIMEOUT_SECONDS,
-                auto_approve=stored_config.auto_approve_publish,
-                publish_max_retry_times=stored_config.publish_max_retry_times or 0,
-                template_uuid=template_uuid,
-                publish_stage=stored_config.publish_stage,
+            publish_config = update_publish_config(
+                bot_name or record.name,
+                device_count,
+                stored_config,
+                bot_config,
+                template_uuid,
             )
 
             publish = await self._publish_service.create_publish(

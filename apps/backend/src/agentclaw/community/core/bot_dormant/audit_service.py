@@ -6,6 +6,7 @@ import uuid
 
 from injector import inject
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantCheckAudit
 from agentclaw.community.log import get_logger
 from agentclaw.community.plugin_api.database import DatabasePlugin
@@ -39,6 +40,7 @@ class DormantAuditService:
                     days_inactive=None,
                     source="openapi",
                     dry_run=0,
+                    gmt_create=utc_now_naive(),
                 )
                 session.add(row)
                 session.commit()

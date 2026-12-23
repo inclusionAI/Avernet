@@ -34,7 +34,7 @@ export const conversationFavoriteService = {
     return { ...sessions, items: sessions.items.map((item) => ({ ...item, favorite: favorites.has(item.sessionId) })) };
   },
 
-  async toggle(bot: ChatBotView, userId: string, sessionId: string, favorite: boolean): Promise<DomainResult<boolean>> {
+  async toggle(bot: ChatBotView, userId: string, sessionId: string, favorite: boolean, range?: ConversationSessionRequestRange): Promise<DomainResult<boolean>> {
     if (!supportsBotSessionFavorites(bot.engine)) {
       return {
         ok: false,
@@ -43,7 +43,8 @@ export const conversationFavoriteService = {
     }
     invalidateConversationFavorites(bot, userId);
     try {
-      return await botSessionService.toggleFavorite(bot, userId, sessionId, favorite);
+      const rangeArgs: [] | [ConversationSessionRequestRange] = range ? [range] : [];
+      return await botSessionService.toggleFavorite(bot, userId, sessionId, favorite, ...rangeArgs);
     } finally {
       invalidateConversationFavorites(bot, userId);
     }

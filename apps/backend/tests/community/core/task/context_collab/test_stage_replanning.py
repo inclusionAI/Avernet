@@ -3,7 +3,6 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from uuid import uuid4
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -14,204 +13,27 @@ from agentclaw.community.core.task.context_collab.l1_interoperate_deliver.openap
 from agentclaw.community.core.task.context_collab.l5_methods.feedback_shutdown import (
     EXPLICIT_STOP_COMMAND,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.replanning_conversation import (
-    ReplanningConversation,
-)
-from agentclaw.community.core.repository.protocols.bot import BotRepository
 from agentclaw.community.core.task.context_collab.errors import (
     ContextCollabValidationError,
-)
-from agentclaw.community.core.task.context_collab.g1_secure_govern.actor_context import (
-    ActorContext,
-)
-from agentclaw.community.core.task.context_collab.l2_agent_network.network_refs import (
-    AgentRef,
-    PrincipalRef,
-)
-from agentclaw.community.core.task.context_collab.l4_context_primitives.acceptance_result import (
-    AcceptanceResult,
-)
-from agentclaw.community.core.task.context_collab.l4_context_primitives.artifact import (
-    Artifact,
-    ArtifactContentText,
-)
-from agentclaw.community.core.task.context_collab.l4_context_primitives.collet import (
-    Collet,
 )
 from agentclaw.community.core.task.context_collab.l4_context_primitives.product_status import (
     AdjustTypeEnum as A,
     StatusEnum as S,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.collet_rollout import (
-    ColletRollout,
-)
 from agentclaw.community.core.task.context_collab.l5_methods.hosted_rollout_capabilities import (
     AdaptiveProductFeedbackInteraction,
-    AdaptiveStageImprovementStrategy,
-    BotRepositoryRolloutIdentity,
-)
-from agentclaw.community.core.task.context_collab.l5_methods.rollout_contracts import (
-    CompiledStage,
-    RuntimeSnapshot,
 )
 from agentclaw.community.core.task.context_collab.l5_methods.stage_replanning import (
     parse_replanning_result,
     render_replanning_request,
 )
-from agentclaw.community.core.task.context_collab.l5_methods.stage_rollout import (
-    StageRollout,
+
+
+from tests.community.core.task.context_collab.stage_replanning_support import (
+    decision,
+    propose,
+    succeeded,
 )
-from agentclaw.community.core.task.task_config.repository_protocol import (
-    TaskConfigRepositoryProtocol,
-)
-
-
-class MemoryConversations:
-    def __init__(self):
-        self.values = {}
-
-    def reserve(self, collet_id, identity, request_digest, context):
-        if collet_id not in self.values:
-            self.values[collet_id] = ReplanningConversation(
-                collet_id, identity, str(uuid4()), request_digest
-            )
-        value = self.values[collet_id]
-        if value.identity != identity:
-            from agentclaw.community.core.task.context_collab.errors import (
-                ContextCollabVersionConflict,
-            )
-
-            raise ContextCollabVersionConflict("configured replanning Bot differs")
-        return value
-
-    def bind(self, conversation, session_id):
-        self.values[conversation.collet_id] = replace(
-            conversation, session_id=session_id
-        )
-
-
-@pytest.fixture
-def replanning():
-    stages = [
-        StageRollout(
-            "design",
-            14,
-            S.ACCEPTANCE_SUCCEED,
-            "bot",
-            "worker",
-            "完善设计",
-            "session-design",
-            [Artifact("text", "设计结果", ArtifactContentText("已确认设计"))],
-            [AcceptanceResult("设计通过", True, "设计符合目标")],
-            "",
-        ),
-        StageRollout(
-            "build",
-            15,
-            S.ACCEPTANCE_FAILED,
-            "bot",
-            "worker",
-            "补齐实现",
-            "session-build",
-            [],
-            [AcceptanceResult("回归测试通过", False, "遗漏边界场景")],
-            "验收未通过",
-        ),
-    ]
-    snapshot = RuntimeSnapshot(
-        collet=Collet(1, 2, "交付待办能力", S.ACCEPTANCE_FAILED),
-        owner=PrincipalRef("human", "creator"),
-        revision=1,
-        current_rollout_id=3,
-        rollouts=[
-            ColletRollout(
-                1, 3, stages, "交付待办能力（含历史修订）", S.ACCEPTANCE_FAILED
-            )
-        ],
-        records=[],
-        specs=(
-            CompiledStage("design", (AgentRef("bot", "worker"),), (), ("设计通过",)),
-            CompiledStage(
-                "build", (AgentRef("bot", "worker"),), ("design",), ("回归测试通过",)
-            ),
-        ),
-        bindings=(),
-        relations=(),
-        execution_ref="openapi-bot/v1",
-        acceptance_ref="trusted-evidence/v1",
-        overall_acceptance="stages",
-    )
-    configs = Mock(spec=TaskConfigRepositoryProtocol)
-    configs.get_by_name.return_value = SimpleNamespace(
-        config_type="single_string", config_value=json.dumps("todo-planner")
-    )
-    bots = Mock(spec=BotRepository)
-    bots.classify_forum_recipient.return_value = ("live", "planner-owner")
-    bot = SimpleNamespace(
-        get_run=AsyncMock(),
-        send_message=AsyncMock(
-            return_value=BotSendResult("planning-run", "planning-session")
-        ),
-    )
-    conversations = MemoryConversations()
-    strategy = AdaptiveStageImprovementStrategy(
-        bot, BotRepositoryRolloutIdentity(bots), configs, "pre", conversations
-    )
-    return SimpleNamespace(
-        snapshot=snapshot,
-        configs=configs,
-        bots=bots,
-        bot=bot,
-        conversations=conversations,
-        strategy=strategy,
-        context=ActorContext(PrincipalRef("human", "creator"), "test"),
-    )
-
-
-def decision(action=A.OPTIMIZE):
-    adjustment = {
-        A.DO_NOTHING: "",
-        A.OPTIMIZE: "补齐边界处理与回归用例后重新提交验收",
-        A.RE_DO: "保持现有指令，因临时故障重新执行 build",
-        A.SHUTDOWN: "按用户明确要求停止待办",
-    }
-    return {
-        "schema_version": "todo-replan@1",
-        "action": action.value,
-        "reason": "依据用户反馈与真实验收结果判断",
-        "adjustment": "保留设计并补齐边界场景" if action is not A.DO_NOTHING else "",
-        "stages": [
-            {"stage": "design", "action": "DO_NOTHING", "adjustment": ""},
-            {
-                "stage": "build",
-                "action": action.value,
-                "adjustment": adjustment[action],
-            },
-        ],
-    }
-
-
-def succeeded(h):
-    current = h.snapshot.current()
-    h.snapshot.rollouts[0] = replace(
-        current,
-        status=S.ACCEPTANCE_SUCCEED,
-        stages=[
-            replace(s, status=S.ACCEPTANCE_SUCCEED, acceptances=[], error_msg="")
-            for s in current.stages
-        ],
-    )
-    h.snapshot.collet = replace(h.snapshot.collet, status=S.ACCEPTANCE_SUCCEED)
-
-
-async def propose(h, payload, feedback="请补齐边界场景"):
-    h.bot.get_run.return_value = {
-        "status": "COMPLETED",
-        "result": {"content": json.dumps(payload)},
-    }
-    return await h.strategy.propose_adjustment(
-        "stage-improvement-agent@1", h.snapshot, feedback, h.context
-    )
 
 
 @pytest.mark.asyncio
@@ -285,20 +107,40 @@ async def test_nonfailed_feedback_calls_planner_and_respects_its_decision(
         "用户互动信息: 请评估是否需要进一步优化"
     )
     assert "status" not in prompt
-    assert result.type is action
-    assert [(s.stage, s.type) for s in result.stage_adjustments] == [
-        ("design", A.DO_NOTHING),
-        ("build", action),
-    ]
-    if action is A.OPTIMIZE:
-        assert result.stages == ("build",)
-        assert "Stage build：" in result.instruction
-        assert "保留设计并补齐边界场景" in result.instruction
-    elif action is A.RE_DO:
-        assert result.stages == ("build",)
-        assert not result.instruction
+    if action is A.DO_NOTHING or status is S.ACCEPTANCE_SUCCEED:
+        # Consultation stays inert, and a carryable rollout keeps the
+        # planner's per-stage verdicts verbatim.
+        assert result.type is action
+        assert [(s.stage, s.type) for s in result.stage_adjustments] == [
+            ("design", A.DO_NOTHING),
+            ("build", action),
+        ]
+        if action is A.OPTIMIZE:
+            assert result.stages == ("build",)
+            assert "Stage build：" in result.instruction
+            assert "保留设计并补齐边界场景" in result.instruction
+        elif action is A.RE_DO:
+            assert result.stages == ("build",)
+            assert not result.instruction
+        else:
+            assert not result.stages and not result.instruction
     else:
-        assert not result.stages and not result.instruction
+        # No stage in this rollout has passed acceptance, so the design
+        # DO_NOTHING verdict cannot be carried forward once the chain is
+        # being changed: both stages are repaired to RE_DO.
+        assert result.type is A.RE_DO
+        assert [(s.stage, s.type, s.adjustment) for s in result.stage_adjustments] == [
+            ("design", A.RE_DO, "重做"),
+            (
+                "build",
+                A.RE_DO,
+                "补齐边界处理与回归用例后重新提交验收"
+                if action is A.OPTIMIZE
+                else "保持现有指令，因临时故障重新执行 build",
+            ),
+        ]
+        assert result.stages == ("design", "build")
+        assert not result.instruction
 
 
 @pytest.mark.asyncio
@@ -438,8 +280,19 @@ def test_adjustment_scope_is_decided_by_skill_not_inferred_from_failure(replanni
         replanning.snapshot,
         feedback="先调整设计，暂不改实现",
     )
-    assert result.rerun == ("design",)
-    assert result.stage_adjustments[1].type is A.DO_NOTHING
+    # The skill decides design needs an OPTIMIZE; failure alone does not invent
+    # one. build, however, cannot carry its failed result past a changed
+    # upstream, so its DO_NOTHING verdict is repaired into a RE_DO while the
+    # overall OPTIMIZE decision stands (only its coverage changes).
+    assert result.type is A.OPTIMIZE
+    assert [(s.stage, s.type, s.adjustment) for s in result.stage_adjustments] == [
+        ("design", A.OPTIMIZE, "只改设计"),
+        ("build", A.RE_DO, "重做"),
+    ]
+    assert result.rerun == ("design", "build")
+    assert [(p.stage, p.instruction) for p in result.patches] == [
+        ("design", "只改设计")
+    ]
 
 
 def test_request_does_not_embed_task_history_evidence_or_decision_prompt(replanning):
@@ -538,30 +391,64 @@ def test_all_stage_action_combinations_keep_typed_intent_and_execution_distinct(
             action=action.value,
             adjustment="方案说明" if action is not A.DO_NOTHING else "",
         )
+    # With every stage carryable, a repair only happens when the downstream
+    # build is weaker than the upstream design under the replanning ranks,
+    # and the repaired build then carries exactly the design's strength.
+    rank = {A.DO_NOTHING: 0, A.OPTIMIZE: 1, A.RE_DO: 2}
+    repaired = overall in {A.OPTIMIZE, A.RE_DO} and rank.get(build, -1) < rank.get(
+        design, -1
+    )
+    build_type = design if repaired else build
+    build_adjustment = (
+        "根据前序依赖的变化调整当前执行和结果"
+        if repaired and design is A.OPTIMIZE
+        else "重做"
+        if repaired and build is A.DO_NOTHING
+        else "方案说明"
+        if build is not A.DO_NOTHING
+        else ""
+    )
+    # Repairs may clear the last OPTIMIZE verdict (design RE_DO, build
+    # OPTIMIZE), recomputing the overall action down to RE_DO.
+    result_type = design if repaired else overall
     result = parse_replanning_result(
         {"result": {"content": payload}}, replanning.snapshot, feedback="停止任务"
     )
-    assert result.type is overall
+    assert result.type is result_type
     assert [(s.stage, s.type, s.adjustment) for s in result.stage_adjustments] == [
-        (s["stage"], A(s["action"]), s["adjustment"]) for s in payload["stages"]
+        ("design", design, "方案说明" if design is not A.DO_NOTHING else ""),
+        ("build", build_type, build_adjustment),
     ]
     active = overall in {A.OPTIMIZE, A.RE_DO}
     assert [p.stage for p in result.patches] == [
         name
-        for name, action in (("design", design), ("build", build))
+        for name, action in (("design", design), ("build", build_type))
         if active and action is A.OPTIMIZE
     ]
     assert result.rerun == tuple(
         name
-        for name, action in (("design", design), ("build", build))
+        for name, action in (("design", design), ("build", build_type))
         if active and action in {A.OPTIMIZE, A.RE_DO}
     )
     validate_proposal(replanning.snapshot, result)
     for action in A:
-        if action is overall:
+        if action is overall and not repaired:
             continue
         payload["action"] = action.value
         payload["adjustment"] = "不一致的总体动作" if action is not A.DO_NOTHING else ""
+        if repaired and action in {A.OPTIMIZE, A.RE_DO}:
+            # Repairs own the overall action: once this decision is repaired,
+            # a forged active overall action is recomputed from the repaired
+            # stages instead of being rejected as a disagreement.
+            assert (
+                parse_replanning_result(
+                    {"result": {"content": payload}},
+                    replanning.snapshot,
+                    feedback="停止任务",
+                ).type
+                is result_type
+            )
+            continue
         with pytest.raises(ContextCollabValidationError, match="actions disagree"):
             parse_replanning_result(
                 {"result": {"content": payload}},
@@ -966,7 +853,6 @@ async def test_planner_failures_use_error_prefix_and_keep_original_semantics(
     assert not any("improvement.parsed" in r.getMessage() for r in caplog.records)
 
 
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("error_code", "expected_token"),
@@ -1002,10 +888,10 @@ async def test_failed_run_result_logs_bounded_machine_code_only(
         if "replanning.bot.result" in record.getMessage()
     ]
     assert results and all(expected_token in m for m in results)
-    if error_code is not None and error_code != expected_token.removeprefix("error_code="):
-        assert all(
-            error_code not in record.getMessage() for record in caplog.records
-        )
+    if error_code is not None and error_code != expected_token.removeprefix(
+        "error_code="
+    ):
+        assert all(error_code not in record.getMessage() for record in caplog.records)
 
 
 @pytest.mark.asyncio
@@ -1035,8 +921,7 @@ async def test_failed_run_logs_machine_code_but_never_provider_prose(
     ]
     assert results and all("error_code=RATE_LIMIT" in m for m in results)
     assert all(
-        "private provider prose" not in record.getMessage()
-        for record in caplog.records
+        "private provider prose" not in record.getMessage() for record in caplog.records
     )
 
 

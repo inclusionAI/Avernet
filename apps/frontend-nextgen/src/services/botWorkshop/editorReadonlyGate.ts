@@ -80,6 +80,7 @@ const botEditorServiceClassification: Record<keyof BotEditorService, EditorServi
   setSkillSetMcp: 'mutating',
   createDirectory: 'mutating',
   listResources: 'readonly',
+  searchResources: 'readonly',
   deleteResource: 'mutating',
   uploadResource: 'mutating',
   previewResource: 'readonly',

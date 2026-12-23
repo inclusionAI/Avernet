@@ -9,9 +9,47 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session
 
+from agentclaw.community.core.bot_dormant.datetime_utils import utc_now_naive
 from agentclaw.community.core.bot_dormant.internal_service import DormantInternalService
+from agentclaw.community.core.bot_dormant.scan_policy import (
+    DormantScanPolicy,
+    DormantScanPolicyService,
+)
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantNotifyLog
 from agentclaw.community.plugin_api.models import Base, BotModel
+
+
+def _make_policy_service(
+    *,
+    push_scope: str = "all",
+    push_allowlist_owners: frozenset[str] = frozenset(),
+) -> DormantScanPolicyService:
+    svc = MagicMock(spec=DormantScanPolicyService)
+    svc.get_policy.return_value = DormantScanPolicy(
+        scheduled_scan_enabled=True,
+        dry_run=False,
+        source="common_config",
+        env="test",
+        push_scope=push_scope,
+        push_allowlist_owners=push_allowlist_owners,
+    )
+    return svc
+
+
+def _make_svc(
+    session: Session,
+    *,
+    push_scope: str = "all",
+    push_allowlist_owners: frozenset[str] = frozenset(),
+) -> DormantInternalService:
+    return DormantInternalService(
+        db=FakeDB(session),
+        bot_service=MagicMock(),
+        scan_policy=_make_policy_service(
+            push_scope=push_scope,
+            push_allowlist_owners=push_allowlist_owners,
+        ),
+    )
 
 
 def _make_session() -> Session:
@@ -48,6 +86,7 @@ def _insert_bot(
 def _insert_notify(
     session, *, bot_id: str, owner_id: str = "ow", notify_type: str = "warn",
     send_status: str = "pending", dry_run: int = 0,
+    gmt_create: datetime | None = None,
 ) -> int:
     row = DormantNotifyLog(
         bot_id=bot_id, owner_id=owner_id, entity_id="123",
@@ -55,6 +94,7 @@ def _insert_notify(
         notify_target="ow_staff", notify_source="internal_scan",
         content=f"hello {bot_id}", dt="20260623",
         send_status=send_status, dry_run=dry_run,
+        gmt_create=gmt_create or utc_now_naive(),
     )
     session.add(row)
     session.commit()
@@ -78,7 +118,7 @@ def test_list_pending_returns_only_pending_non_dryrun():
     _insert_notify(session, bot_id="bot_a3", notify_type="warn",
                    send_status="pending", dry_run=1)  # dry_run skipped
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10)
     assert [r["id"] for r in rows] == [pending_id]
 
@@ -92,7 +132,7 @@ def test_list_pending_include_dry_run_returns_dryrun_rows():
     real_id = _insert_notify(session, bot_id="bot_dr1", dry_run=0)
     dry_id = _insert_notify(session, bot_id="bot_dr2", dry_run=1)
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10, include_dry_run=True)
     ids = sorted(r["id"] for r in rows)
     assert ids == sorted([real_id, dry_id])
@@ -107,7 +147,7 @@ def test_list_pending_filters_recycle_when_bot_not_recycled_anymore():
     nid = _insert_notify(session, bot_id="bot_b", notify_type="recycle",
                          send_status="pending")
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10)
     assert rows == []
     # Row was marked cancelled
@@ -123,7 +163,7 @@ def test_list_pending_returns_recycle_when_bot_is_recycled():
     nid = _insert_notify(session, bot_id="bot_c", notify_type="recycle",
                          send_status="pending")
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10)
     assert [r["id"] for r in rows] == [nid]
 
@@ -135,7 +175,7 @@ def test_list_pending_filters_recycle_when_bot_missing():
     nid = _insert_notify(session, bot_id="ghost", notify_type="recycle",
                          send_status="pending")
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10)
     assert rows == []
     row = (session.query(DormantNotifyLog)
@@ -171,7 +211,7 @@ def test_list_pending_recycle_gate_isolates_default_bot_per_owner():
     b_nid = _insert_notify(session, bot_id="default", owner_id="ownerB",
                            notify_type="recycle", send_status="pending")
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=10)
 
     # Only owner B's recycle notify survives the gate
@@ -194,7 +234,7 @@ def test_list_pending_respects_limit_and_orders_by_gmt_create():
         _insert_bot(session, bid, status="ACTIVE")
     ids = [_insert_notify(session, bot_id=bid) for bid in bot_ids]
 
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     rows = svc.list_pending(limit=3)
     assert [r["id"] for r in rows] == ids[:3]
 
@@ -208,7 +248,7 @@ def test_mark_sent_success_path():
     session = _make_session()
     _insert_bot(session, "bot_e", status="ACTIVE")
     nid = _insert_notify(session, bot_id="bot_e")
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     assert svc.mark_sent(notify_log_id=nid, success=True) == "sent"
     row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == nid).first()
     assert row.send_status == "sent"
@@ -217,8 +257,7 @@ def test_mark_sent_success_path():
 
 @pytest.mark.unit
 def test_mark_sent_failure_requires_error_msg():
-    svc = DormantInternalService(db=FakeDB(_make_session()),
-                                  bot_service=MagicMock())
+    svc = _make_svc(_make_session())
     with pytest.raises(ValueError):
         svc.mark_sent(notify_log_id=1, success=False)
     with pytest.raises(ValueError):
@@ -230,7 +269,7 @@ def test_mark_sent_failure_records_error_msg():
     session = _make_session()
     _insert_bot(session, "bot_f", status="ACTIVE")
     nid = _insert_notify(session, bot_id="bot_f")
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     assert svc.mark_sent(notify_log_id=nid, success=False,
                           error_msg="dingtalk 500") == "failed"
     row = session.query(DormantNotifyLog).filter(DormantNotifyLog.id == nid).first()
@@ -243,12 +282,11 @@ def test_mark_sent_idempotent_on_already_resolved():
     session = _make_session()
     _insert_bot(session, "bot_g", status="ACTIVE")
     nid = _insert_notify(session, bot_id="bot_g", send_status="sent")
-    svc = DormantInternalService(db=FakeDB(session), bot_service=MagicMock())
+    svc = _make_svc(session)
     assert svc.mark_sent(notify_log_id=nid, success=True) == "already_resolved"
 
 
 @pytest.mark.unit
 def test_mark_sent_not_found():
-    svc = DormantInternalService(db=FakeDB(_make_session()),
-                                  bot_service=MagicMock())
+    svc = _make_svc(_make_session())
     assert svc.mark_sent(notify_log_id=999, success=True) == "not_found"

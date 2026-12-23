@@ -6,6 +6,7 @@ import {
 import { friendlyStatusFallback } from '@/utils/requestErrorHandler';
 import { groupService } from './groupService';
 import type { DomainError, DomainResult } from './identityService';
+import { publicGroupError } from './publicGroupError';
 
 function toDomainError(code: string, friendlyMessage: string): DomainError {
   return { code, friendlyMessage, canRetry: false };
@@ -23,15 +24,18 @@ export const groupMemberService = {
       return groupService.loadGroupDetail(groupId);
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      // 增员仅保留本次新增 actor 的阻断详情；公开准入拒绝先于通用 409 冲突。
+      const admission = publicGroupError(err, actorId);
       return {
         ok: false,
         error:
-          status === 409
+          admission ??
+          (status === 409
             ? conflictError()
             : toDomainError(
                 'GROUP_MEMBER_ADD_FAILED',
                 friendlyStatusFallback(status, '添加群成员失败，请稍后重试。'),
-              ),
+              )),
       };
     }
   },
@@ -43,15 +47,17 @@ export const groupMemberService = {
       return groupService.loadGroupDetail(groupId);
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
       return {
         ok: false,
         error:
-          status === 409
+          admission ??
+          (status === 409
             ? conflictError()
             : toDomainError(
                 'GROUP_MEMBER_REMOVE_FAILED',
                 friendlyStatusFallback(status, '移除群成员失败，请稍后重试。'),
-              ),
+              )),
       };
     }
   },
@@ -63,12 +69,14 @@ export const groupMemberService = {
       return { ok: true, data: null };
     } catch (err) {
       const status = (err as { status?: number })?.status;
+      const admission = publicGroupError(err);
       return {
         ok: false,
         error:
-          status === 409
+          admission ??
+          (status === 409
             ? conflictError()
-            : toDomainError('GROUP_LEAVE_FAILED', friendlyStatusFallback(status, '退出协作群失败，请稍后重试。')),
+            : toDomainError('GROUP_LEAVE_FAILED', friendlyStatusFallback(status, '退出协作群失败，请稍后重试。'))),
       };
     }
   },

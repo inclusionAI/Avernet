@@ -59,6 +59,15 @@ class BotTeamNodeSchema(_StrictSchema):
         max_length=4000,
         description="Optional additional execution instruction dispatched with this node.",
     )
+    review_notify_bot_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=256,
+        description=(
+            "Optional single Bot in the same Space to notify when this node "
+            "requires manual review. Empty means no extra notification."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -100,6 +109,7 @@ class BotTeamNodeSchema(_StrictSchema):
             completion_gate=self.completion_gate,
             gate_failure_action=self.gate_failure_action,
             stage_instruction=self.stage_instruction,
+            review_notify_bot_id=self.review_notify_bot_id,
         )
 
     @classmethod
@@ -112,6 +122,7 @@ class BotTeamNodeSchema(_StrictSchema):
             completion_gate=value.completion_gate,
             gate_failure_action=value.gate_failure_action,
             stage_instruction=value.stage_instruction,
+            review_notify_bot_id=value.review_notify_bot_id,
         )
 
 

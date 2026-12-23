@@ -1,9 +1,10 @@
 /** @jest-environment jsdom */
+import { botWorkshopService } from '@/services/botWorkshop';
 import type { ServicePublication } from '@/domain/botEditor';
 import type { BotDomain } from '@/services/botWorkshop';
 import { useBotPublicationMenu, publicationActionLabel } from '@/hooks/useBotPublicationMenu';
 import { botEditorService } from '@/services/botWorkshop/botEditorService';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 
 jest.mock('@/services/botWorkshop/botEditorService', () => ({
@@ -151,4 +152,42 @@ test('并发点击防抖：同一卡片仅发起一次操作', async () => {
     release({ ...failedItem, internalStatus: 'draft' });
     expect(await first).toBe('success');
   });
+});
+
+
+test('草稿容器失败时替换推进操作为容器重试，不调用发布重试', async () => {
+  const bot = makeBot({ rawPublishStatus: 'DRAFT', rawStatus: 'FAILED', actions: ['restart'] });
+  const draft = itemFromApi('draft', ['publish_staging']);
+  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([draft]);
+  const detail = jest.spyOn(botWorkshopService, 'detail').mockResolvedValue(bot);
+  const restart = jest.spyOn(botWorkshopService, 'restart').mockResolvedValue({ status: 'PENDING' });
+  try {
+    const { result } = renderHook(() => useBotPublicationMenu(bot, true));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.items[0].availableActions).toEqual(['retry']);
+    await act(async () => { expect(await result.current.run('retry', draft)).toBe('success'); });
+    expect(restart).toHaveBeenCalledWith(bot);
+    expect(botEditorService.retryLifecycle).not.toHaveBeenCalled();
+    expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
+  } finally { detail.mockRestore(); restart.mockRestore(); }
+});
+
+test('确认前重读发现草稿仍在启动，禁止推进试运行', async () => {
+  const bot = makeBot({ rawPublishStatus: 'DRAFT', rawStatus: 'ACTIVE', actions: ['restart'] });
+  const draft = itemFromApi('draft', ['publish_staging']);
+  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([draft]);
+  const detail = jest.spyOn(botWorkshopService, 'detail').mockResolvedValue({ ...bot, rawStatus: 'PENDING' });
+  try {
+    const { result } = renderHook(() => useBotPublicationMenu(bot, true));
+    await act(async () => { expect(await result.current.run('publish_staging', draft)).toBe('failed'); });
+    expect(botEditorService.advanceLifecycle).not.toHaveBeenCalled();
+  } finally { detail.mockRestore(); }
+});
+
+test('草稿启动中不提供推进或重试动作', async () => {
+  const bot = makeBot({ rawPublishStatus: 'DRAFT', rawStatus: 'PENDING', actions: ['restart'] });
+  (botEditorService.listLifecycle as jest.Mock).mockResolvedValue([itemFromApi('draft', ['publish_staging'])]);
+  const { result } = renderHook(() => useBotPublicationMenu(bot, true));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.items[0].availableActions).toEqual([]);
 });

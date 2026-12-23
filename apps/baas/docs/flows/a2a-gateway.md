@@ -41,6 +41,12 @@ The SDK AgentCard advertises `{public_base_url}/a2a/rpc`.
 1. `A2aRunExecutor` reloads the queued run and emits `A2A_STATUS=WORKING`.
 2. `BotHttpA2aTargetResolver` reuses the bot binding and
    `DefaultBotHttpConnInfoDispatcher` to derive the downstream A2A agent root.
+   It resolves lifecycle stage from the task metadata `tags` (the first tag
+   among `online`, `verify`, `draft`, otherwise `all`, searched in that order)
+   and defaults an empty metadata tenant to `team_claw`. The resolved target
+   metadata carries `device_id`, `engine_type` and `token`; the selected
+   remote client consumes these fields to address and authenticate the
+   downstream agent.
 3. `A2aGatewayService` asks the selected `A2aGatewayPlugin` for an
    `A2aRemoteClient` and iterates `stream()`; the gateway service closes
    client resources when the stream ends.
@@ -61,6 +67,12 @@ then emits the protocol cancel update through its task store. Event-sequence
 allocation retries after a concurrent `(run_id, seq)` insert loses the unique
 claim, and `wait_result` is bounded with exponential polling backoff.
 
+Each event append also publishes a best-effort cache watermark at
+`run:{run_id}:seq` (TTL 120 s). The event chunk table remains the source of
+truth, so a missing or stale watermark only costs extra database reads; SDK
+pollers use the watermark to gate chunk reads and fall back to the table on a
+bounded interval.
+
 ## Evidence
 
 - Plugin API: `src/secbaas/community/spi/a2a/_protocols.py`
@@ -69,6 +81,10 @@ claim, and `wait_result` is bounded with exponential polling backoff.
   `src/secbaas/community/adapters/web/routers/a2a/route_registrar.py`
 - Domain services: `src/secbaas/community/core/service/a2a/`
 - Service assembly: `src/secbaas/community/bootstrap/_core_services.py`
+- Target resolution and event storage:
+  `src/secbaas/community/core/service/a2a/_http_target_resolver.py`,
+  `src/secbaas/community/core/service/a2a/_bot_run_utils.py`,
+  `src/secbaas/community/core/service/a2a/_event_store.py`
 - Enterprise SDK plugin (OCB): `apps/baas/src/secbaas/enterprise/plugins/a2a/`
 - Community tests: `tests/unit/plugins/a2a/`,
   `tests/unit/bootstrap/test_a2a_assembly.py`

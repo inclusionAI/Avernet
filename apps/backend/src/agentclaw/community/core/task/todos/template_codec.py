@@ -156,6 +156,11 @@ class TodoTemplateDefinitionCodec:
                         if stage.stage_instruction
                         else {}
                     ),
+                    **(
+                        {"review_notify_bot_id": stage.review_notify_bot_id}
+                        if stage.review_notify_bot_id is not None
+                        else {}
+                    ),
                 }
                 for stage in definition.stages
             ],
@@ -234,6 +239,7 @@ class TodoTemplateDefinitionCodec:
                 "completion_condition",
                 "gate_failure_action",
                 "stage_instruction",
+                "review_notify_bot_id",
             },
             label=label,
         )
@@ -291,6 +297,10 @@ class TodoTemplateDefinitionCodec:
                 item.get("stage_instruction", ""),
                 f"{label}.stage_instruction",
                 allow_empty=True,
+            ),
+            review_notify_bot_id=cls._optional_string(
+                item.get("review_notify_bot_id"),
+                f"{label}.review_notify_bot_id",
             ),
         )
 

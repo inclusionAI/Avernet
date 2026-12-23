@@ -228,6 +228,17 @@ def _mk_run(goal="swarm goal") -> dm.Run:
     )
 
 
+def _with_policy(run, policy: str):
+    """Name the failure policy a case exercises instead of inheriting it.
+
+    The deployment default is ``continue``, so a case about fail-fast has to
+    ask for fail-fast — and a case about tolerance has to ask for that.
+    """
+    run.run_options = dm.RunOptions(agent_failure_policy=policy)
+    run.run_options.to_metadata(run.request_metadata)
+    return run
+
+
 def _spawn_decision(name, objective, schema=None) -> str:
     agent = {"name": name, "objective": objective}
     if schema is not None:
@@ -300,7 +311,8 @@ def _build_env(db, script: list[str], factory: FakeFactory, *,
                artifact_store: FakeArtifactStore | None = None,
                inline_threshold: int = 16384,
                llm=None,
-               termination: TerminationEvaluator | None = None) -> SimpleNamespace:
+               termination: TerminationEvaluator | None = None,
+               ledger_runtime: bool = False) -> SimpleNamespace:
     cfg = config or _config()
     run_repo = RunRepository(db)
     agent_repo = AgentRepository(db)
@@ -319,6 +331,16 @@ def _build_env(db, script: list[str], factory: FakeFactory, *,
         config=cfg,
     )
     termination = termination or TerminationEvaluator()
+    binding_store = None
+    if ledger_runtime:
+        # Production composition: the pool journal is ledger-backed, so its
+        # reads (lifetime ordinal, spent attempt budget) are live.
+        from agentclaw.community.core.agentswarm.runtime.store import SliceStore
+
+        binding_store = SliceStore(
+            cfg, agent_repo, message_repo, result_repo, round_repo,
+            lost_probe=lambda: False, attempt_repo=attempt_repo,
+        )
     runtime = SubagentRuntime(
         factory=factory,
         artifact_store=artifact_store,
@@ -326,6 +348,7 @@ def _build_env(db, script: list[str], factory: FakeFactory, *,
         max_attempts=cfg.orchestration.agent_max_attempts,
         per_task_timeout=cfg.orchestration.per_attempt_timeout,
         artifact_inline_threshold=inline_threshold,
+        binding_store=binding_store,
     )
     handler = SwarmRunHandler(
         config=cfg, orchestrator=orchestrator, runtime=runtime,
@@ -456,6 +479,63 @@ class TestEndToEndSlice:
         assert outcome == "complete"
         assert env.run_repo.get(run.run_id, TENANT).final_answer == "any done"
 
+    def test_empty_refs_wait_covers_the_whole_in_flight_cohort(self, db):
+        # The reply a wave-based body earns right after its cohort returned:
+        # nothing left to name, so it says "wait" with an empty ref list.
+        # That must wait for every agent still in flight, not for nothing.
+        script = [
+            _spawn_decision("a1", "goal-empty-1"),
+            _spawn_decision("a2", "goal-empty-2"),
+            _wait_decision(),
+            _finish_decision("cohort settled"),
+        ]
+        env = _build_env(db, script, FakeFactory())
+        run = _mk_run()
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "cohort settled"
+        # Both results were routed BEFORE the finish: the wait really blocked.
+        assert len(env.result_repo.list_by_run(run.run_id, TENANT)) == 2
+
+    def test_empty_refs_wait_with_nothing_in_flight_yields_the_turn(self, db):
+        # Nothing to wait for must not abort the run and must not spin: the
+        # turn is yielded so the next decision can spawn or finish, and the
+        # run's own no-progress breaker bounds a body that keeps saying it.
+        script = [
+            _wait_decision(),
+            _spawn_decision("a1", "goal-after-yield"),
+            _wait_decision(),
+            _finish_decision("spawned after the yield"),
+        ]
+        env = _build_env(db, script, FakeFactory())
+        run = _mk_run()
+        claim = _enqueue_and_claim(env, run)
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, claim["claim_epoch"], worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.COMPLETED
+        assert stored.final_answer == "spawned after the yield"
+        decisions = [
+            m.content for m in env.message_repo.list_by_agent(
+                run.run_id, dm.AgentId(run.run_id), TENANT,
+            )
+            if m.role == dm.MessageRole.DECISION
+        ]
+        assert [d["kind"] for d in decisions] == [
+            "wait", "spawn_agent", "wait", "finish",
+        ]
+
 
 def _wait_decision_shorthand_any(*refs) -> str:
     return json.dumps({"kind": "wait", "refs": list(refs), "mode": "any"})
@@ -582,7 +662,7 @@ class TestOutputSchemaValidation:
         # loaded CI runner and turn the expected failure into a reschedule.
         config = _config(agent_max_attempts=2)
         env = _build_env(db, script, factory, config=config)
-        run = _mk_run()
+        run = _with_policy(_mk_run(), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -615,7 +695,7 @@ class TestOutputSchemaValidation:
         factory = FakeFactory(scripts={"a1": [{"anything": 1}]})
         env = _build_env(db, script, factory,
                          config=_config(agent_max_attempts=3))
-        run = _mk_run()
+        run = _with_policy(_mk_run(), "fail_run")
         claim = _enqueue_and_claim(env, run)
 
         outcome = asyncio.run(env.handler.handle_slice(
@@ -741,3 +821,104 @@ class _LateCancelLLM:
             dispatch_repo, run_id, tenant = self._armed
             assert dispatch_repo.request_cancel(run_id, tenant)
         return response
+
+
+class TestLifetimeAttemptBudget:
+    """The attempt budget is per agent per RUN, not per slice.
+
+    This is the PRE shape: a slice dies mid-flight without recording an
+    attempt outcome, the reclaimer starts a new slice, and rehydrate revives
+    the still-RUNNING agent. With the budget counted per slice the agent
+    minted a fresh persona on every claim (six in 70 minutes, all visible as
+    ACTIVE bots). The ledger now carries the spent budget across claims, so
+    the resumed slice fails the agent instead of provisioning again.
+    """
+
+    def test_resumed_agent_with_a_spent_budget_fails_fast(self, db):
+        script = [
+            _spawn_decision("a1", "goal-a1"),
+            _wait_decision("a1"),
+        ]
+        factory = FakeFactory(scripts={"a1": [{"did": "a1"}]})
+        config = _config(agent_max_attempts=3)
+        env = _build_env(db, script, factory, config=config, ledger_runtime=True)
+        run = _with_policy(_mk_run(), "fail_run")
+        claim = _enqueue_and_claim(env, run)
+        epoch = claim["claim_epoch"]
+        # A crashed slice left the agent RUNNING and three provisionings in
+        # the ledger — one of every shape a hard death can leave behind.
+        agent = dm.Agent(
+            agent_id=dm.AgentId(uuid.uuid4().hex), run_id=run.run_id,
+            tenant=run.tenant, parent_agent_id=None, depth=0, name="a1",
+            role="research", kind=dm.AgentKind.BOT,
+            task_spec=dm.TaskEnvelope(
+                name="a1", objective="goal-a1", output_schema={},
+                boundaries="", parent_goal=run.goal,
+            ),
+            spawn_round=0, status=dm.AgentStatus.RUNNING, attempts=0,
+            idempotency_key=dm.IdempotencyKey(uuid.uuid4().hex), output={},
+        )
+        env.agent_repo.create(agent)
+        for index in (1, 2, 3):
+            assert env.attempt_repo.record_agent_attempt_intent(
+                run.run_id, run.tenant, agent.agent_id, epoch, index,
+                dm.AgentKind.BOT.value, f"agent_swarm_spent{index}", "a1",
+            )
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, epoch, worker_id=WORKER,
+        ))
+
+        # No fourth persona: the bound item failed before provisioning, the
+        # blocking wait saw a dead agent, and the run terminalized instead of
+        # being rescheduled for another slice.
+        assert factory.creates == {}
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert [a.agent_id for a in agents] == [agent.agent_id]
+        assert agents[0].status is dm.AgentStatus.FAILED
+        assert agents[0].error == "attempts_exhausted"
+        assert outcome == "fail"
+        stored = env.run_repo.get(run.run_id, TENANT)
+        assert stored.status is dm.RunStatus.FAILED
+        assert stored.termination_reason is dm.TerminationReason.ERROR
+
+    def test_resumed_agent_with_budget_left_mints_exactly_one(self, db):
+        # The counter-check: a resumed agent one persona short of the cap is
+        # still revived, once, under the next ledger ordinal.
+        script = [
+            _spawn_decision("a1", "goal-a1"),
+            _wait_decision("a1"),
+            _finish_decision("done"),
+        ]
+        factory = FakeFactory(scripts={"a1": [{"did": "a1"}]})
+        env = _build_env(db, script, factory, config=_config(agent_max_attempts=3),
+                         ledger_runtime=True)
+        run = _with_policy(_mk_run(), "fail_run")
+        claim = _enqueue_and_claim(env, run)
+        epoch = claim["claim_epoch"]
+        agent = dm.Agent(
+            agent_id=dm.AgentId(uuid.uuid4().hex), run_id=run.run_id,
+            tenant=run.tenant, parent_agent_id=None, depth=0, name="a1",
+            role="research", kind=dm.AgentKind.BOT,
+            task_spec=dm.TaskEnvelope(
+                name="a1", objective="goal-a1", output_schema={},
+                boundaries="", parent_goal=run.goal,
+            ),
+            spawn_round=0, status=dm.AgentStatus.RUNNING, attempts=0,
+            idempotency_key=dm.IdempotencyKey(uuid.uuid4().hex), output={},
+        )
+        env.agent_repo.create(agent)
+        for index in (1, 2):
+            assert env.attempt_repo.record_agent_attempt_intent(
+                run.run_id, run.tenant, agent.agent_id, epoch, index,
+                dm.AgentKind.BOT.value, f"agent_swarm_spent{index}", "a1",
+            )
+
+        outcome = asyncio.run(env.handler.handle_slice(
+            run.run_id, TENANT, epoch, worker_id=WORKER,
+        ))
+
+        assert outcome == "complete"
+        assert factory.creates == {"a1": 1}
+        agents = env.agent_repo.list_by_run(run.run_id, TENANT)
+        assert agents[0].status is dm.AgentStatus.COMPLETED

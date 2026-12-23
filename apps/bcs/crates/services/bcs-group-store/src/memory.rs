@@ -32,6 +32,9 @@ pub struct MemoryGroupRepo {
     message_counts: RwLock<HashMap<String, usize>>,
     event_store: Option<Arc<MemoryEventStore>>,
     event_env: Option<String>,
+    /// Shared Bot policy write gate and pure facts reader. `None` keeps the
+    /// legacy ungated behavior for tests and embedded callers.
+    pub(crate) admission: Option<super::memory_admission::AdmissionGuard>,
 }
 
 impl MemoryGroupRepo {
@@ -48,6 +51,43 @@ impl MemoryGroupRepo {
         self.event_store = Some(event_store);
         self.event_env = Some(env.into());
         self
+    }
+
+    /// Legacy direct member add, expressed through the versioned commit so the
+    /// Bot admission gate applies. Re-adding an existing member stays an
+    /// idempotent no-op, matching the legacy primitive.
+    async fn add_member(
+        &self,
+        id: &str,
+        participant: Participant,
+        actor_is_public: bool,
+    ) -> ServiceResult<()> {
+        let current = {
+            let groups = self.groups.read().await;
+            groups
+                .get(id)
+                .cloned()
+                .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?
+        };
+        if current
+            .participants
+            .iter()
+            .any(|existing| existing.bot_uuid == participant.bot_uuid)
+        {
+            return Ok(());
+        }
+        self.commit_eventful_mutation_with_snapshot(CommitGroupEventfulMutation {
+            group_id: id.to_string(),
+            expected_version: current.version,
+            mutated_at_ms: super::memory_admission::unix_millis(),
+            mutation: GroupEventfulMutation::AddParticipant {
+                participant,
+                actor_is_public,
+            },
+            event: None,
+        })
+        .await
+        .map(|_| ())
     }
 }
 
@@ -172,11 +212,15 @@ impl GroupRepoPort for MemoryGroupRepo {
         &self,
         command: CommitGroupEventfulMutation,
     ) -> ServiceResult<bcs_service_api::types::GroupMutationSnapshot> {
-        let mut groups = self.groups.write().await;
-        let current = groups
-            .get(&command.group_id)
-            .cloned()
-            .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?;
+        // Short read: clone the current Group and release the read lock so the
+        // Bot gate is never taken while holding a Group lock.
+        let current = {
+            let groups = self.groups.read().await;
+            groups
+                .get(&command.group_id)
+                .cloned()
+                .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?
+        };
         if current.version != command.expected_version {
             return Err(ServiceError::Conflict(format!(
                 "Group '{}' expected version {}, found {}",
@@ -193,7 +237,35 @@ impl GroupRepoPort for MemoryGroupRepo {
                 request_id: None,
             });
         }
-        let mut candidate = current;
+        // Build the candidate from the observed snapshot to derive the exact
+        // incremental admission set before touching the Bot gate.
+        let mut preliminary = current.clone();
+        apply_memory_group_mutation(&mut preliminary, &command.mutation, command.mutated_at_ms)?;
+        let ids = super::memory_admission::admission_ids_for(Some(&current), &preliminary);
+        // Take the shared Bot gate, read the facts, then revalidate the
+        // snapshot under the Group write lock. `_held` is declared before
+        // `groups`, so the Bot gate drops after the Group/Card/Event writes.
+        let _held = self.admit(&ids).await?;
+        let mut groups = self.groups.write().await;
+        let locked = groups
+            .get(&command.group_id)
+            .cloned()
+            .ok_or_else(|| ServiceError::GroupNotFound(command.group_id.clone()))?;
+        if locked.version != command.expected_version
+            || locked.visibility != current.visibility
+            || !super::memory_admission::participants_unchanged(
+                &locked.participants,
+                &current.participants,
+            )
+        {
+            return Err(ServiceError::Conflict(format!(
+                "Group '{}' changed concurrently",
+                command.group_id
+            )));
+        }
+        // Apply to the locked state so unrelated columns written while the Bot
+        // gate was held are preserved.
+        let mut candidate = locked;
         apply_memory_group_mutation(&mut candidate, &command.mutation, command.mutated_at_ms)?;
 
         let mut cards = self.card_templates.write().await;
@@ -263,7 +335,44 @@ impl GroupRepoPort for MemoryGroupRepo {
     }
     async fn upsert_with_catalog_labels(&self,group:DomainGroup,labels:Option<bcs_service_api::types::catalog_labels::CatalogLabels>)->ServiceResult<()> {
         super::validate_catalog_labels(&group,labels.as_ref())?;
+        // Short read: full admission for a new Group, incremental for a stored
+        // one, decided from this observed snapshot.
+        let before = {
+            let groups = self.groups.read().await;
+            groups.get(&group.id).cloned()
+        };
+        let ids = super::memory_admission::admission_ids_for(before.as_ref(), &group);
+        let _held = self.admit(&ids).await?;
         let mut groups = self.groups.write().await;
+        match before.as_ref() {
+            Some(before) => {
+                // Revalidate the exact snapshot the incremental ids came from.
+                let Some(current) = groups.get(&group.id) else {
+                    return Err(ServiceError::Conflict(format!(
+                        "Group '{}' changed concurrently",
+                        group.id
+                    )));
+                };
+                if current.version != before.version
+                    || !super::memory_admission::participants_unchanged(
+                        &current.participants,
+                        &before.participants,
+                    )
+                {
+                    return Err(ServiceError::Conflict(format!(
+                        "Group '{}' changed concurrently",
+                        group.id
+                    )));
+                }
+            }
+            None => {
+                if groups.contains_key(&group.id) {
+                    return Err(ServiceError::Conflict(
+                        "Group identity already exists".into(),
+                    ));
+                }
+            }
+        }
         let mut cards = self.card_templates.write().await;
         super::card_template::update_memory_template(&mut cards, &group);
         if let Some(labels)=labels { self.catalog_labels.write().await.insert(group.id.clone(),labels); }
@@ -274,6 +383,14 @@ impl GroupRepoPort for MemoryGroupRepo {
 
     async fn create_with_catalog_labels(&self,group:DomainGroup,labels:Option<bcs_service_api::types::catalog_labels::CatalogLabels>)->ServiceResult<()> {
         super::validate_catalog_labels(&group,labels.as_ref())?;
+        let exists = {
+            let groups = self.groups.read().await;
+            groups.contains_key(&group.id)
+        };
+        if exists { return Err(ServiceError::Conflict("Group identity already exists".into())); }
+        // A create admits the full target set when the new Group is public.
+        let ids = super::memory_admission::admission_ids_for(None, &group);
+        let _held = self.admit(&ids).await?;
         let mut groups=self.groups.write().await;
         if groups.contains_key(&group.id) {return Err(ServiceError::Conflict("Group identity already exists".into()));}
         let mut cards=self.card_templates.write().await;
@@ -288,6 +405,28 @@ impl GroupRepoPort for MemoryGroupRepo {
         id: &str,
         patch: GroupMutableFieldsPatch,
     ) -> ServiceResult<()> {
+        if patch.visibility.is_some() {
+            // Visibility may newly admit Bots, so this patch shares the
+            // versioned commit and its Bot gate. Other patches keep the
+            // legacy direct write.
+            let current = {
+                let groups = self.groups.read().await;
+                groups
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?
+            };
+            return self
+                .commit_eventful_mutation_with_snapshot(CommitGroupEventfulMutation {
+                    group_id: id.to_string(),
+                    expected_version: current.version,
+                    mutated_at_ms: super::memory_admission::unix_millis(),
+                    mutation: GroupEventfulMutation::PatchMutableFields(patch),
+                    event: None,
+                })
+                .await
+                .map(|_| ());
+        }
         let mut groups = self.groups.write().await;
         let group = groups
             .get_mut(id)
@@ -349,24 +488,7 @@ impl GroupRepoPort for MemoryGroupRepo {
     }
 
     async fn add_participant(&self, id: &str, participant: Participant) -> ServiceResult<()> {
-        let mut groups = self.groups.write().await;
-        let group = groups
-            .get_mut(id)
-            .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
-
-        // Check if already a member
-        if !group
-            .participants
-            .iter()
-            .any(|p| p.bot_uuid == participant.bot_uuid)
-        {
-            group.participants.push(participant);
-            group.updated_at = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_millis() as u64)
-                .unwrap_or(0);
-        }
-        Ok(())
+        self.add_member(id, participant, true).await
     }
 
     async fn add_participant_with_visibility_guard(
@@ -375,28 +497,7 @@ impl GroupRepoPort for MemoryGroupRepo {
         participant: Participant,
         actor_is_public: bool,
     ) -> ServiceResult<()> {
-        let mut groups = self.groups.write().await;
-        let group = groups
-            .get_mut(id)
-            .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
-        if group
-            .participants
-            .iter()
-            .any(|existing| existing.bot_uuid == participant.bot_uuid)
-        {
-            return Ok(());
-        }
-        if participant.is_bot() && group.visibility == "public" && !actor_is_public {
-            return Err(ServiceError::ExistNonPublicBots {
-                bots: vec![(participant.bot_uuid, participant.bot_name)],
-            });
-        }
-        group.participants.push(participant);
-        group.updated_at = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as u64)
-            .unwrap_or(0);
-        Ok(())
+        self.add_member(id, participant, actor_is_public).await
     }
 
     async fn remove_participant(&self, group_id: &str, bot_uuid: &str) -> ServiceResult<()> {
@@ -624,12 +725,25 @@ impl GroupRepoPort for MemoryGroupRepo {
     }
 
     async fn update_visibility(&self, id: &str, visibility: &str) -> ServiceResult<()> {
-        let mut groups = self.groups.write().await;
-        let group = groups
-            .get_mut(id)
-            .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?;
-        group.visibility = visibility.to_string();
-        Ok(())
+        let current = {
+            let groups = self.groups.read().await;
+            groups
+                .get(id)
+                .cloned()
+                .ok_or_else(|| ServiceError::GroupNotFound(id.to_string()))?
+        };
+        self.commit_eventful_mutation_with_snapshot(CommitGroupEventfulMutation {
+            group_id: id.to_string(),
+            expected_version: current.version,
+            mutated_at_ms: super::memory_admission::unix_millis(),
+            mutation: GroupEventfulMutation::PatchMutableFields(GroupMutableFieldsPatch {
+                visibility: Some(visibility.to_string()),
+                ..Default::default()
+            }),
+            event: None,
+        })
+        .await
+        .map(|_| ())
     }
 
     async fn count_filtered(

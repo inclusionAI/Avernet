@@ -78,7 +78,7 @@ async fn fixture() -> IsolationFixture {
             updated_by VARCHAR(128), \
             gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
             gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-            UNIQUE (bot_id, env, is_default, status))",
+            UNIQUE (bot_id, env, name, status))",
     ))
     .await
     .expect("create permission_profiles");
@@ -250,6 +250,66 @@ async fn revoking_the_management_edge_does_not_break_runtime_grants() {
     assert_eq!(listed[0].edge_id, profile_edge_id);
     assert!(store.is_authorized(HUMAN, BOT, ENV).await);
     assert_eq!(store.list_friends(HUMAN, ENV).await.unwrap(), vec![BOT.to_string()]);
+}
+
+#[tokio::test]
+async fn bot_policy_is_not_a_runtime_profile() {
+    let f = fixture().await;
+    f.db.execute(bcs_db_api::DbStatement::new("INSERT INTO permission_profiles(id,bot_id,env,name,rules_template,digest,is_default,created_by) VALUES(99,'bot_target','dev','bot_policy','{}','d',0,'alice')")).await.unwrap();
+    let edge = bcs_domain::edge_permission::EdgeGrant {
+        grant_kind: bcs_domain::edge_permission::GrantKind::PermissionProfile,
+        grant_ref_id:99, ..owner_edge(HUMAN, ENV)
+    };
+    assert!(f.store.insert_grant(edge).await.is_err());
+    f.db.execute(bcs_db_api::DbStatement::new("INSERT INTO edge_grants(env,from_id,to_id,grant_kind,grant_ref_id) VALUES('dev','human_operator','bot_target','permission_profile',99)")).await.unwrap();
+    assert!(!f.store.is_authorized(HUMAN,BOT,ENV).await);
+    assert!(f.store.list_active_grants(HUMAN,BOT,ENV).await.is_empty());
+
+    // Positive control: a `rules` edge with the SAME numeric reference is a
+    // legitimate runtime grant and must not be filtered.
+    f.db.execute(bcs_db_api::DbStatement::new("INSERT INTO edge_grants(env,from_id,to_id,grant_kind,grant_ref_id) VALUES('dev','human_operator','bot_target','rules',99)")).await.unwrap();
+    let listed = f.store.list_active_grants(HUMAN, BOT, ENV).await;
+    assert_eq!(listed.len(), 1, "only the rules edge survives");
+    assert_eq!(
+        listed[0].grant_kind,
+        bcs_domain::edge_permission::GrantKind::Rules
+    );
+    assert!(f.store.is_authorized(HUMAN, BOT, ENV).await);
+}
+
+#[tokio::test]
+async fn forged_template_update_cannot_overwrite_the_bot_policy() {
+    let f = fixture().await;
+    f.db.execute(bcs_db_api::DbStatement::new("INSERT INTO permission_profiles(id,bot_id,env,name,rules_template,digest,is_default,created_by) VALUES(99,'bot_target','dev','bot_policy','{}','d',0,'alice')")).await.unwrap();
+    let profiles = DbPermissionProfileStore::sqlite(f.db.clone());
+    // The payload claims to be the ordinary `default` template with empty
+    // rules; classification must use the STORED row's name.
+    let forged = bcs_domain::edge_permission::PermissionProfile {
+        permission_profile_id: 99,
+        bot_id: BOT.to_string(),
+        env: ENV.to_string(),
+        name: "default".to_string(),
+        description: None,
+        rules_template: json!([]),
+        revision: 9,
+        digest: "forged".to_string(),
+        is_default: false,
+        status: bcs_domain::edge_permission::ProfileStatus::Active,
+        created_by: "alice".to_string(),
+        updated_by: Some("mallory".to_string()),
+    };
+    assert!(profiles.upsert_revision(forged).await.is_err());
+    let row = &f
+        .db
+        .query(bcs_db_api::DbStatement::new(
+            "SELECT rules_template, revision, digest, updated_by FROM permission_profiles WHERE id = 99",
+        ))
+        .await
+        .unwrap()[0];
+    assert_eq!(row.get_string("rules_template").unwrap().as_deref(), Some("{}"));
+    assert_eq!(row.get_i64("revision").unwrap(), Some(1));
+    assert_eq!(row.get_string("digest").unwrap().as_deref(), Some("d"));
+    assert_eq!(row.get_string("updated_by").unwrap(), None);
 }
 
 #[tokio::test]

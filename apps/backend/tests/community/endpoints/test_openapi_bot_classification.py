@@ -83,7 +83,13 @@ def _seed_bot(world) -> None:
 
 
 def _assert_minimal_projection(response, _world) -> None:
-    assert response.json()["data"] == {"bot_id": _BOT_ID, "bot_type": "service"}
+    # Minimal projection stays an allowlist; the seeded Bot carries no
+    # publications, so the newest-record stage rule resolves it to draft.
+    assert response.json()["data"] == {
+        "bot_id": _BOT_ID,
+        "bot_type": "service",
+        "stage": "draft",
+    }
 
 
 @endpoint_test(
@@ -127,3 +133,56 @@ def classification_not_found():
 )
 def classification_unauthenticated():
     """The assembled public authentication guard rejects anonymous callers."""
+
+
+# ---------------------------------------------------------------------------
+# Bounded batch: POST /openapi/v1/bots/classifications/queries
+# ---------------------------------------------------------------------------
+_BATCH_PATH = "/openapi/v1/bots/classifications/queries"
+
+
+def _assert_batch_items(response, _world) -> None:
+    items = response.json()["data"]["items"]
+    # 精确命中:复合寻址回显 entity_id,未纳管的第二标识静默省略(缺席≠报错),
+    # 服务 Bot 无发布记录 → stage 落 draft。
+    assert items == [
+        {
+            "bot_id": _BOT_ID,
+            "entity_id": _OWNER_ID,
+            "bot_type": "service",
+            "stage": "draft",
+        }
+    ]
+
+
+@endpoint_test(
+    method="POST",
+    path=_BATCH_PATH,
+    scenario="ok_batch_resolves_and_omits_misses",
+    seed=_seed_bot,
+    input=CaseInput(
+        headers=_headers(),
+        json_body={
+            "bots": [
+                {"bot_id": _BOT_ID, "entity_id": _OWNER_ID},
+                {"bot_id": "classification-missing-bot"},
+            ]
+        },
+    ),
+    expect=ExpectSuccess(status=200, json_contains={"code": 200000}),
+    extra_assertions=(_assert_batch_items,),
+)
+def classification_batch_ok():
+    """The bounded batch classifies the seeded Bot and omits the unknown one."""
+
+
+@endpoint_test(
+    method="POST",
+    path=_BATCH_PATH,
+    scenario="authentication_required",
+    seed=_seed_bot,
+    input=CaseInput(json_body={"bots": [{"bot_id": _BOT_ID}]}),
+    expect=ExpectError(status=401, json_contains={"code": 401000, "data": None}),
+)
+def classification_batch_unauthenticated():
+    """The batch inherits the single lookup's public authentication guard."""

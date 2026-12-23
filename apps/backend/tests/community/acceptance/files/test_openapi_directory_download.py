@@ -126,7 +126,25 @@ def test_workspace_directory_download(live_backend):
 
         public_headers = _principal_headers(user_id)
         download_dir = f"/openapi/v1/bots/{bot_id}/resources/download-dir"
+        search_files = f"/openapi/v1/bots/{bot_id}/resources/search"
         query = {"user_id": user_id}
+
+        # -- recursive file-name search: address stays workspace-relative while
+        # the copy-path field carries the engine-view full path --
+        response = client.get(
+            search_files,
+            params={**query, "path": parent, "keyword": "DEEP"},
+            headers=public_headers,
+        )
+        assert response.status_code == 200, response.text
+        search_data = response.json()["data"]
+        assert search_data["truncated"] is False
+        assert [item["path"] for item in search_data["items"]] == [
+            f"{parent}/nested/deep.txt"
+        ]
+        assert search_data["items"][0]["absolute_path"].endswith(
+            f"/{parent}/nested/deep.txt"
+        )
 
         # -- the directory: one recursive zip, dotfiles filtered --
         response = client.get(

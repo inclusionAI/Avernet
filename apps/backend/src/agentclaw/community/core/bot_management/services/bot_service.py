@@ -153,6 +153,7 @@ from agentclaw.community.core.devices.errors import (
     ResourceInsufficientError,
     DeviceAllocateError,
     DeviceServiceError,
+    batch_all_dead_device_connection_failures,
 )
 from agentclaw.community.core.bot_management.expert_origin import reject_expert_origin_update
 from agentclaw.community.core.devices.models import AllocatedDevice, DeviceAllocationMode, DeviceBindingStatus, OperatorContext, SynlinkMappingInfo
@@ -2936,6 +2937,16 @@ class BotService(BotServiceProtocol):
         When it is omitted, the repository's unique lookup keeps failing closed
         if a tenant contains multiple live records for the same external
         ``bot_id``.
+
+        ``stage`` is the group-participant visibility a classification caller
+        may read without an owner/editor relationship: which of the three
+        runtimes (draft/verify/online) a service Bot is currently serving,
+        resolved by the same newest-record rule the engine runtime and cron
+        targeting use, precedence ``online > verify > draft``. Non-service
+        Bots carry ``None``; a collaboration member seeing the stage of a Bot
+        already routed into their group is weaker information than the
+        routing tags the group detail already shows them, and the value is a
+        bare enum — no publish id, version, or binding detail travels with it.
         """
         bot = (
             self._repository.get_by_id_and_entity(bot_id, entity_id)
@@ -2951,7 +2962,49 @@ class BotService(BotServiceProtocol):
         return {
             "bot_id": str(bot["bot_id"]),
             "bot_type": str(bot.get("bot_type") or "personal"),
+            "stage": self._classification_stage_of(bot),
         }
+
+    def _classification_stage_of(self, bot: Dict[str, Any]) -> Optional[str]:
+        """The three-way stage for one already-fetched Bot row, or ``None``.
+
+        Only ``service`` Bots carry published runtimes, so everything else
+        reads ``None`` — including ``personal``/``desktop`` Bots whose single
+        workspace runtime is the only one they have.
+        """
+        if str(bot.get("bot_type") or "personal") != "service":
+            return None
+        bot_pk = bot.get("id")
+        if not bot_pk:
+            return "draft"
+        stages = self._repository.resolve_bot_stages_by_pks([int(bot_pk)])
+        return stages.get(int(bot_pk), "draft")
+
+    def list_bot_classifications(
+        self, bots: List[Dict[str, str | None]]
+    ) -> List[Dict[str, str]]:
+        """Batch classification for caller-supplied ``(bot_id, entity_id?)`` pairs.
+
+        Pairs are de-duplicated in arrival order; each resolves exactly as
+        the single lookup does (entity pair → exact row; bare bot id → unique
+        live row, ambiguity fails closed as a silent miss, because one
+        batched unreadable identifier must not sink the member list reading
+        beside it). Results follow the de-duplicated request pairs; unknown
+        identifiers are omitted, so callers map by identifier rather than by
+        position.
+
+        The stage resolution runs once for the whole batch, on the same
+        allowlist terms as the single endpoint: the value is the
+        group-participant stage (draft/verify/online, ``None`` off-service),
+        never publish ids, versions, or binding detail.
+        """
+        pairs = list(dict.fromkeys(
+            (str(item.get("bot_id") or ""), item.get("entity_id") or None)
+            for item in bots if item.get("bot_id")
+        ))
+        if not pairs:
+            return []
+        return self._repository.list_bots_by_classification_addresses(pairs)
 
     def list_bots_by_owner_bot_pairs(
         self,
@@ -6892,11 +6945,33 @@ class BotService(BotServiceProtocol):
                 )
                 skipped_targets += 1
             except Exception as e:
-                logger.warning(
-                    f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
-                    f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, error={e}"
-                )
-                errors.append(f"{binding_key}: {e}")
+                if (
+                    binding_key == "verify"
+                    and batch_all_dead_device_connection_failures(e)
+                ):
+                    # Preview (VALIDATING) sandboxes are routinely stopped or
+                    # physically reclaimed while their device entry still
+                    # reports ACTIVE, so every passport refresh used to fail
+                    # the whole callback with a retryable 500 even though the
+                    # live targets rolled out successfully. Mirror the
+                    # BaasBotNotFoundError contract one layer down: a batch
+                    # whose every failed device is a confirmed dead-device
+                    # 502 DEVICE_CONNECTION_FAILED is a skip, not a failure.
+                    # Scope is fail-closed: online/caller/draft targets and
+                    # any other verify error keep the fatal semantics, and
+                    # the lower layers still log their ERROR lines.
+                    logger.warning(
+                        f"[_hot_update_service_bot_passport_token] {binding_key} binding "
+                        f"dead-device batch skipped: bot_id={bot_id}, user_id={user_id}, "
+                        f"binding_id={binding_id}, error_code=DEVICE_CONNECTION_FAILED"
+                    )
+                    skipped_targets += 1
+                else:
+                    logger.warning(
+                        f"[_hot_update_service_bot_passport_token] {binding_key} binding update failed: "
+                        f"bot_id={bot_id}, user_id={user_id}, binding_id={binding_id}, error={e}"
+                    )
+                    errors.append(f"{binding_key}: {e}")
 
         if not has_publish_record:
             logger.info(

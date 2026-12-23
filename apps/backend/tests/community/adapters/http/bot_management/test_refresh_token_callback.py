@@ -202,3 +202,39 @@ def _bot_service_error_with_connect_error() -> BotServiceError:
     err.__cause__ = httpx.ConnectError("connection refused")
     return err
 
+
+
+@pytest.mark.asyncio
+async def test_http_callback_all_dead_verify_skip_returns_success_without_error_log(
+    monkeypatch,
+):
+    """verify 全 confirmed-dead-502 批次被 service 层 skip 后, 回调走成功路径:
+    不再产出 `Bot service error: 部分设备热更新失败` 的 ERROR 行
+    (该行即线上逐轮换波次重复的巡检签名根因, 详见 test_bot_passport 聚合测试)。"""
+    from agentclaw.community.adapters.http.bot_management import router as router_module
+
+    test_logger = MagicMock()
+    monkeypatch.setattr(router_module, "logger", test_logger)
+    request = MagicMock()
+    request.json = AsyncMock(
+        return_value={
+            "bot_id": "service-bot-1",
+            "owner_workno": "owner-1",
+            "token": "tok-test",
+        }
+    )
+    svc = MagicMock()
+    # 判定行为发生在 BotService 聚合层(见 TestPublishVerifyDeadDeviceSkip);
+    # 此处锁定 router 对成功结果的契约: 200 且零 ERROR。
+    svc.hot_update_passport_token_to_device.return_value = {
+        "token_prefix": "tok-test",
+        "bindings": [
+            {"binding_id": 1399888, "type": "draft", "device_count": 1, "devices": []}
+        ],
+    }
+
+    response = await refresh_bot_passport_token(request=request, bot_service=svc)
+
+    assert response.success is True
+    assert response.error_code != 500
+    test_logger.error.assert_not_called()

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from agentclaw.community.core.agentswarm.domain import models as dm
@@ -255,9 +255,13 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                                    agent_id: dm.AgentId) -> int:
         """Lifetime provisioning attempts this agent has already burned:
         one ledger row per (claim epoch, attempt) provisioning start, across
-        every slice of the run. The revive path caps respawns on this count
+        every slice of the run. The pool caps its retry budget on this count
         so a poison agent stops minting personas after the configured
-        budget (the rows themselves are the DB-recorded retry history)."""
+        budget (the rows themselves are the DB-recorded retry history).
+
+        A row left PARKED at the authorization gate is the wait, not a
+        spent try: the next slice adopts the same window.
+        """
         with self._db.orm_session() as session:
             return session.execute(
                 select(func.count()).select_from(
@@ -267,6 +271,11 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                     om.AcAgentSwarmAgentAttemptModel.tenant == tenant,
                     om.AcAgentSwarmAgentAttemptModel.agent_id == agent_id,
                     om.AcAgentSwarmAgentAttemptModel.is_deleted.is_(False),
+                    or_(
+                        om.AcAgentSwarmAgentAttemptModel.result_status.is_(None),
+                        om.AcAgentSwarmAgentAttemptModel.result_status
+                        != dm.PARKED_ATTEMPT_RESULT_STATUS,
+                    ),
                 )
             ).scalar_one()
 
@@ -361,6 +370,57 @@ class AgentAttemptRepository(AgentAttemptRepositoryProtocol):
                     run.is_deleted.is_(False),
                     run.id > after_id,
                     undestroyed,
+                ).order_by(run.id).limit(limit)
+            ).all()
+        return [
+            dm.RunRef(id=int(row.id), run_id=dm.RunId(row.run_id),
+                      tenant=dm.TenantId(row.tenant))
+            for row in rows
+        ]
+
+    def list_runs_with_settled_undestroyed_bindings(
+        self, after_id: int = 0, limit: int = 100,
+    ) -> list[dm.RunRef]:
+        """RUNNING runs still holding a settled attempt that was never destroyed.
+
+        A per-attempt persona is spent the moment its attempt records an
+        outcome: the next attempt mints its own persona (D-J), and a resumed
+        slice reads the settled outcome instead of the bot. Only the run's
+        terminal pass used to destroy those personas, so one whose in-process
+        teardown lost (a failed delete, a pod restart between the result
+        write and the ``finally``) stayed alive — with its device and quota —
+        until the whole run ended, which on PRE is tens of minutes.
+
+        This query names exactly those runs so the maintenance sweep can
+        destroy the spent personas in place, and it returns nothing in the
+        steady state: an in-flight attempt's row has no ``result_status``
+        yet, and a parked one is excluded by its own ledger spelling (its
+        persona must survive the wait). Env-bound and keyset-paged on the run
+        row's id exactly like the terminal query above, so a run whose
+        destroy keeps failing cannot starve the runs behind it.
+        """
+        run = om_run.AcAgentSwarmRunModel
+        attempt = om.AcAgentSwarmAgentAttemptModel
+        env = get_current_env()
+        settled = (
+            select(attempt.id).where(
+                attempt.env == run.env,
+                attempt.tenant == run.tenant,
+                attempt.run_id == run.run_id,
+                attempt.is_deleted.is_(False),
+                attempt.binding_state != BINDING_STATE_DESTROYED,
+                attempt.result_status.is_not(None),
+                attempt.result_status != dm.PARKED_ATTEMPT_RESULT_STATUS,
+            ).exists()
+        )
+        with self._db.orm_session() as session:
+            rows = session.execute(
+                select(run.id, run.run_id, run.tenant).where(
+                    run.env == env,
+                    run.status == dm.RunStatus.RUNNING.value,
+                    run.is_deleted.is_(False),
+                    run.id > after_id,
+                    settled,
                 ).order_by(run.id).limit(limit)
             ).all()
         return [

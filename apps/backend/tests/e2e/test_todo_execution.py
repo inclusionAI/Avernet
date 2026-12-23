@@ -427,3 +427,52 @@ def test_cancel_inflight_interaction_stops_todo(
         (True, None),
     )
     e2e_recorder.expect("Todo cancelled end to end", call("GET", path)["status"], "cancelled")
+
+
+@e2e_case(
+    id="BACKEND-TODO-005",
+    suite="backend-todo-usage-events",
+    layer="service-api",
+    state="draft",
+    covers=[
+        "POST /api/v1/collaboration/tasks/todos/user-action-events",
+        "POST /openapi/v1/collaboration/tasks/todos/user-action-events",
+    ],
+    summary="Record one Todo user-action metrics event idempotently",
+)
+def test_todo_user_action_event_idempotency(
+    signed_api, resource_registry, e2e_recorder
+):
+    call, owner = signed_api
+    spaces = "/openapi/v1/bots/spaces"
+    space = call(
+        "POST", spaces + "/create", 201, body={"space_name": owner, "skipSC": True}
+    )
+    sid = space["space_id"]
+
+    def remove():
+        path = f"{spaces}/{sid}"
+        call("DELETE", path)
+        call("GET", path + "/members", 404)
+
+    resource_registry.register("todo usage-event space", str(sid), remove)
+    body = {
+        "event_id": "todo-user-action-" + e2e_recorder.case_run_id,
+        "event_name": "todo_list_view",
+        "space_id": sid,
+    }
+    openapi_path = "/openapi/v1/collaboration/tasks/todos/user-action-events"
+    internal_path = "/api/v1/collaboration/tasks/todos/user-action-events"
+    first = call("POST", internal_path, body=body)
+    second = call("POST", openapi_path, body=body)
+
+    e2e_recorder.expect(
+        "created event",
+        (first["event_id"], first["event_name"], first["created"]),
+        (body["event_id"], "todo_list_view", True),
+    )
+    e2e_recorder.expect(
+        "retry is idempotent",
+        (second["event_id"], second["event_name"], second["created"]),
+        (body["event_id"], "todo_list_view", False),
+    )

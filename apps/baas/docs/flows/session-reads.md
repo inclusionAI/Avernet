@@ -17,7 +17,9 @@ and then reads session data from the selected binding. These endpoints are
 read-only: they do not change message delivery, message-result polling or
 authentication. Binding lookup goes through the configured `bot_service`
 plugin; the community default is `stub`, and the real plugin forwards the
-selected tag to the backend binding endpoint.
+selected tag to the backend binding endpoint. The real plugin's retry budget,
+cancellation boundary and error attribution are documented in [service-bot
+binding lookup and request resilience](bot-binding-lookup.md).
 
 ## Environment selection
 

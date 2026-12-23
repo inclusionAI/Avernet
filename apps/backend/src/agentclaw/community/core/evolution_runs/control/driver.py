@@ -96,12 +96,15 @@ class ApiMountDriver(MountRunDriver):
         self._check_baseline(spec, frozen)
         if spec.paired_bot_eval:
             parent = segment(p["spec"]["api"]["parent_run_id"])
-            for path in (
+            paths = [
                 "input/parent_genome/manifest.json",
                 "input/parent_genome/owner.json",
-                "input/parent_genome/files/persona/SOUL.md",
                 "output/candidate/genome_patch.json",
-            ):
+            ]
+            # Multi-asset forks load immutable revision bytes and verify the full text manifest.
+            if not p["spec"]["bot_experience"].get("allowed_genes"):
+                paths.append("input/parent_genome/files/persona/SOUL.md")
+            for path in paths:
                 data = self._store.read_bytes(f"rsi/runs/{parent}/{path}")
                 require(data is not None, "missing_candidate", Failure.CONFLICT)
                 if path.startswith("output/"):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -133,15 +134,17 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
         spec_loader: RevisionSpecLoaderProtocol,
         session_api: BotSessionApiClientProtocol,
         scorer: RolloutScorerProtocol,
-        renew_every_n_cases: int = 5,
+        renew_every_n_cases: int | None = 5,
+        on_outcome: Callable[[CaseRolloutOutcome], Awaitable[None]] | None = None,
     ) -> None:
-        if renew_every_n_cases < 1:
+        if renew_every_n_cases is not None and renew_every_n_cases < 1:
             raise ValueError("renew_every_n_cases must be >= 1")
         self._provisioner = provisioner
         self._spec_loader = spec_loader
         self._session_api = session_api
         self._scorer = scorer
         self._renew_every = renew_every_n_cases
+        self._on_outcome = on_outcome
 
     def _checkpoint_path(
         self, checkpoint_dir: Path | None, revision_id: str, case_id: str
@@ -190,7 +193,8 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                 continue
 
             if (
-                executed_since_renew > 0
+                self._renew_every is not None
+                and executed_since_renew > 0
                 and executed_since_renew % self._renew_every == 0
             ):
                 await self._provisioner.renew_environment_ttl(sandbox_id, ttl_minutes)
@@ -241,6 +245,8 @@ class BaasEvalEnvRuntime(EvalTargetRuntimeProtocol):
                     encoding="utf-8",
                 )
             outcomes.append(outcome)
+            if self._on_outcome is not None:
+                await self._on_outcome(outcome)
         return outcomes
 
     async def evaluate(self, request: EvalTargetRequest) -> ComparisonReport:

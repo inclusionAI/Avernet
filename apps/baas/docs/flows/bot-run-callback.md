@@ -18,7 +18,9 @@ establish which revision is deployed.
    The deadline remains queue creation time plus `meta.timeout`, including queue wait.
 2. Execute with a guardian for heartbeat/deadline and an abort-signal poller. A local
    deadline only requests task cancellation; it does not mark the queue DONE or notify.
-3. The executor persists COMPLETED, FAILED, TIME_OUT or ABORTED. `ResultGuardExecutor`
+3. The executor persists COMPLETED, FAILED, TIME_OUT, ABORTED or RATE_LIMIT
+   (the last when upstream admission or an LLM call is rate-limited; see the
+   [rate-limit boundary](rate-limit.md)). `ResultGuardExecutor`
    handles cancellation and preserves a result that has already reached a terminal state.
 4. On executor exit, remove the local cancellation handle, cancel and await both
    watchers **before** finalization or callback. A slow callback must not be cancelled

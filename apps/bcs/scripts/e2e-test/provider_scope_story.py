@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from bot_policy_fixture import set_usage
 from group_session_ws_probe import _read_upgrade_response, _masked_close_frame
 
 
@@ -47,6 +48,11 @@ class Story:
         }, token=provider["provider_admin_token"])
         self.bots.append((provider, result))
         return result["bot_uuid"]
+
+    def authorize(self, bot, owner=None):
+        """Owner-grant public-group usage so the provider denial stays distinct."""
+        assert set_usage(self.base, owner or self.owner, bot, True) is True
+        self.checks += 1
 
     def group(self, driver, members, visibility="private", status=200):
         result = self.request("POST", "/groups", {
@@ -125,6 +131,11 @@ class Story:
         for bot in (local, cloud, outsider):
             self.request("PUT", f"/bots/{bot}/visibility", {"visibility": "public"},
                 owner=self.foreign if bot == outsider else self.owner)
+        # Authorize each Owner's Bots first: a false policy would otherwise mask
+        # the provider-scope denial these transitions are meant to prove.
+        for bot in (local, cloud):
+            self.authorize(bot)
+        self.authorize(outsider, self.foreign)
         group = self.group(cloud, [local, "human_" + self.owner], "public")
         self.request("PATCH", f"/providers/{pid}", {"collaboration_scope": "same_owner", "name": "Rejected rename"}, token=admin, status=409)
         metadata = self.request("GET", f"/providers/{pid}", token=admin)
@@ -136,6 +147,7 @@ class Story:
         # New registration and attachment exercise the current restricted policy.
         third = self.bot(provider, self.owner, "third-" + uuid.uuid4().hex)
         self.request("PUT", f"/bots/{third}/visibility", {"visibility": "public"})
+        self.authorize(third)
         self.request("POST", f"/groups/{group}/members", {"bot_uuid": third})
         self.request("POST", f"/groups/{group}/members", {"bot_uuid": outsider}, status=403)
         self.group(local, [outsider], status=403)

@@ -136,6 +136,7 @@ class PublishConfig(BaseModel):
             "attempt; 0 disables retry"
         ),
     )
+    trigger_source: str | None = Field(default=None, max_length=64)
 
     # Caller-specific keys (injected per publish type)
     bot_name: str | None = None
@@ -165,6 +166,13 @@ class PublishConfig(BaseModel):
     # publish_stage == 'online' to decide ChangeFlow registration. Absent for
     # verify/draft publishes (no CF change created for those).
     publish_stage: str | None = None
+
+    # Queueing: id of the publish whose terminal status must be observed
+    # before this one may execute. Set by the service layer when a DESTROY is
+    # accepted while another publish for the same Bot is still in flight.
+    # Operators cannot choose it (the create path overwrites it), and an
+    # absent key means "no queue" — a plain publish.
+    wait_for_publish_id: int | None = None
 
     @classmethod
     def get_defaults_for_type(cls, publish_type: PublishType) -> dict[str, Any]:

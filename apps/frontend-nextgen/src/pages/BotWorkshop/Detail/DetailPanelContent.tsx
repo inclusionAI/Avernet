@@ -173,6 +173,7 @@ export function DetailPanelContent({
         onCopyPath={editor.copyResourcePath}
         onDownload={editor.downloadResource}
         onLoadDirectory={editor.loadResourceDirectory}
+        onSearch={editor.searchResources}
         loadingPaths={editor.resourceLoadingPaths}
         errors={editor.resourceErrors}
         loadedPaths={editor.resourceLoadedPaths}

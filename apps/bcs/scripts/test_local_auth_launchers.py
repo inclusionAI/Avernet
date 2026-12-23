@@ -55,6 +55,7 @@ import fuse_cards_story  # noqa: E402
 import group_card_story  # noqa: E402
 import sqlite_story_server  # noqa: E402
 import task_cache_story  # noqa: E402
+import task_handle_story  # noqa: E402
 
 # The bailian harness lives outside this directory tree; load it by path so a
 # top-level module named ``e2e`` cannot shadow another suite's launcher.
@@ -197,6 +198,17 @@ class PreLaunchSnapshot(unittest.TestCase):
 
 
 class LocalTemplateLaunchSnapshots(PreLaunchSnapshot):
+    def test_task_handles_use_a_disposable_db_without_the_cache_fixture(self):
+        os.environ.pop("BCS_MOCK_USER_ID", None)  # setUp restores the parent env
+        snapshot = self.launched(task_handle_story, [
+            "task_handle_story.py", "--binary", "/nonexistent/bcs"])
+        config = snapshot["config"]
+        self.assert_paired_env(snapshot["env"], self.source)
+        self.assertEqual(snapshot["env"]["BCS_MOCK_USER_ID"], "001")
+        self.assertNotIn("--cache-fixture-port", snapshot["argv"])
+        self.assertEqual(config["database"]["type"], "sqlite")
+        self.assertEqual(Path(config["database"]["sqlite"]["path"]), snapshot["cwd"] / "bcs.db")
+
     def test_group_card_story(self):
         # group_card delegates its launch to the shared sqlite_story_server
         # helper, so the spawn seam is the helper's Popen.

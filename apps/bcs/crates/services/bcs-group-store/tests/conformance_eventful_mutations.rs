@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bcs_db_api::DbPlugin;
+use bcs_db_api::{db_get_column, DbPlugin, DbStatement, DbValue};
 use bcs_db_local::LocalSqliteDbPlugin;
 use bcs_domain::{
     GroupMessage, GroupMessageType, MessageRole, MessageViewScope, Participant, ParticipantMode,
@@ -26,7 +26,7 @@ use bcs_service_api::types::{
     EVENT_SCHEMA_VERSION_V1, EventActor, EventActorType, EventScope, EventSubject,
 };
 use bcs_service_api::{
-    DefaultDelivery, Group, GroupKind, GroupMutableFieldsPatch, GroupStatus,
+    DefaultDelivery, Group, GroupKind, GroupMutableFieldsPatch, GroupStatus, GroupStrategy,
     HumanMentionNotifyMode, RoutingMode, RoutingPolicy, ServiceError, };
 
 use bcs_db_migrations as bootstrap_migrations;
@@ -870,4 +870,114 @@ async fn message_counters_round_trip() {
         .await
         .expect("reset");
     assert_eq!(store.message_count("crud-messages").await.expect("count"), 0);
+}
+
+// --- Public Group bot_policy admission -------------------------------------
+
+fn admission_store(db: &Arc<dyn DbPlugin>) -> MySqlGroupStore {
+    MySqlGroupStore::sqlite(Arc::clone(db), ENV.to_string()).with_public_group_admission()
+}
+
+#[tokio::test]
+async fn public_group_admission_denial_keeps_version_members_card_event_and_cache() {
+    let db = migrated_db().await;
+    for (id, raw) in [
+        ("driver", r#"{"allow_public_workflow_usage":true}"#),
+        ("consultant", r#"{"allow_public_workflow_usage":false}"#),
+    ] {
+        db.execute(DbStatement::with_params(
+            "INSERT INTO bcs_bots (bot_uuid, env, name, created_by) VALUES (?, ?, ?, 'system')",
+            vec![DbValue::from(id), DbValue::from(ENV), DbValue::from(id)],
+        ))
+        .await
+        .expect("seed bot");
+        db.execute(DbStatement::with_params(
+            "INSERT INTO permission_profiles \
+             (bot_id, env, name, is_default, status, rules_template, revision, digest, created_by) \
+             VALUES (?, ?, 'bot_policy', 0, 'active', ?, 1, 'conformance', 'system')",
+            vec![DbValue::from(id), DbValue::from(ENV), DbValue::from(raw)],
+        ))
+        .await
+        .expect("seed policy");
+    }
+
+    let store = admission_store(&db);
+    let mut group = GroupBuilder::new("driver").id("ev-admission").build();
+    group.visibility = "public".into();
+    group.group_strategy = GroupStrategy::ManagerWorker;
+    group.label = Some("stable".into());
+    group.participants = vec![Participant::bot("driver", ParticipantRole::Driver)];
+    store
+        .create_with_catalog_labels(group, None)
+        .await
+        .expect("seed public manager-worker group");
+
+    let before = sqlite_store(&db, ENV)
+        .try_get("ev-admission")
+        .await
+        .expect("cold read")
+        .expect("group");
+    let card_before = sqlite_store(&db, ENV)
+        .read_card_snapshot("ev-admission")
+        .await
+        .expect("card read")
+        .expect("card")
+        .card_template;
+    store.try_get("ev-admission").await.expect("warm cache");
+
+    let denied = store
+        .commit_eventful_mutation(CommitGroupEventfulMutation {
+            group_id: "ev-admission".to_string(),
+            expected_version: before.version,
+            mutated_at_ms: 1_787_028_000_000,
+            mutation: GroupEventfulMutation::AddParticipant {
+                participant: Participant::bot("consultant", ParticipantRole::Consultant),
+                actor_is_public: true,
+            },
+            event: Some(event_record(ENV, "ev-admission", "evt-admission")),
+        })
+        .await
+        .expect_err("the revoked consultant must be denied");
+    assert!(
+        matches!(denied, ServiceError::ExistNonPublicBots { .. }),
+        "{denied}"
+    );
+
+    let after = sqlite_store(&db, ENV)
+        .try_get("ev-admission")
+        .await
+        .expect("cold read")
+        .expect("group");
+    assert_eq!(after.version, before.version);
+    assert_eq!(after.participants.len(), 1);
+    assert_eq!(after.visibility, "public");
+    assert!(
+        store
+            .try_get("ev-admission")
+            .await
+            .expect("cached read")
+            .expect("group")
+            .get_participant("consultant")
+            .is_none(),
+        "a denied commit never publishes the candidate"
+    );
+    let card_after = sqlite_store(&db, ENV)
+        .read_card_snapshot("ev-admission")
+        .await
+        .expect("card read")
+        .expect("card")
+        .card_template;
+    assert_eq!(card_after, card_before);
+    let events = db
+        .query(DbStatement::with_params(
+            "SELECT COUNT(*) AS count FROM bcs_events WHERE env = ? AND stream_key = ?",
+            vec![DbValue::from(ENV), DbValue::from("group:ev-admission")],
+        ))
+        .await
+        .expect("event count");
+    assert_eq!(
+        db_get_column::<i64>(&events[0], "count").expect("count"),
+        0,
+        "the Event step is in the rolled-back transaction"
+    );
 }

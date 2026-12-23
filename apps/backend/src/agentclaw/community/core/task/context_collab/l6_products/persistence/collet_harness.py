@@ -161,7 +161,17 @@ class SqlColletHarnessRepository:
         if not stages:
             raise Invalid("harness rollout has no stages")
         if rollout.status == S.CREATE.value:
-            if any(stage.status != S.CREATE.value for stage in stages):
+            # A carried Stage still holds its predecessor's accepted evidence,
+            # so it is not a wedged start: only uncarried names must be CREATE.
+            carried = (
+                self._carried_stage_names(session, axes, root, rollout)
+                if any(stage.status != S.CREATE.value for stage in stages)
+                else set()
+            )
+            if any(
+                stage.status != S.CREATE.value and stage.name not in carried
+                for stage in stages
+            ):
                 return None
             stage = stages[-1]
             state_kinds = (
@@ -230,6 +240,29 @@ class SqlColletHarnessRepository:
         return HarnessAction(
             action_id, root.id, rollout.id, stage.id, kind, stage.name, route
         )
+
+    def _carried_stage_names(self, session, axes, root, rollout):
+        """Read the carry names from this rollout's successor audit."""
+        created = (
+            self._repository._query(session, EventRow, axes)
+            .filter(
+                EventRow.collab_context_id == root.collab_context_id,
+                EventRow.collet_rollout_id == rollout.id,
+                EventRow.event_kind == "product_runtime.stage.successor_created",
+            )
+            .order_by(EventRow.id.desc())
+            .first()
+        )
+        if created is None:
+            raise Invalid("mixed CREATE stages have no successor audit")
+        payload = load(created.payload)
+        if (
+            type(payload) is not dict
+            or type(payload.get("carried_stages")) is not list
+            or not all(type(name) is str for name in payload["carried_stages"])
+        ):
+            raise Invalid("successor audit has no carried stage names")
+        return set(payload["carried_stages"])
 
     def _event(self, session, axes, root, event_id):
         return (

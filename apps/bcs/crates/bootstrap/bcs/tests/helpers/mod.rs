@@ -354,6 +354,38 @@ impl MockBot {
         self.send_raw(event).await;
     }
 
+    /// Respond to a `chat.send` request with a terminal `chat.event` error.
+    /// Used by state-machine fixtures that need a genuinely failed run.
+    pub async fn send_chat_error(&mut self, group_id: &str, request_id: &str, message: &str) {
+        // Events must use the same accepted Run identity as their ACK.
+        let run_id = format!("run_{}", uuid_v4());
+        let response = json!({
+            "type": "res",
+            "id": request_id,
+            "ok": true,
+            "payload": { "run_id": &run_id }
+        });
+        self.send_raw(response).await;
+
+        let event = json!({
+            "type": "event",
+            "event": "chat.event",
+            "payload": {
+                "run_id": &run_id,
+                "bcs_group_id": group_id,
+                "state": "error",
+                "errorMessage": message,
+                "message": {
+                    "role": "assistant",
+                    "content": [{ "type": "text", "text": message }],
+                    "timestamp": 0
+                }
+            },
+            "seq": 1
+        });
+        self.send_raw(event).await;
+    }
+
     /// Receive the next non-ping frame (5 s timeout). Returns `None` on timeout.
     pub async fn recv_frame(&mut self) -> Option<Value> {
         loop {

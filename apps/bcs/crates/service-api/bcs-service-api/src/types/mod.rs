@@ -9,6 +9,7 @@ pub mod dist_runtime;
 pub mod bot_authority;
 pub mod bot_control_plane;
 pub mod bot_profile;
+pub mod bot_policy;
 pub mod agent_registration;
 pub mod authorization_snapshot;
 pub mod error;

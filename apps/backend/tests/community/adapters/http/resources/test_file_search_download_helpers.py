@@ -19,6 +19,7 @@ from agentclaw.community.adapters.http.resources.file_search_download_router imp
     _device_fs_for_bot,
     _download_arcname,
     _download_logical,
+    _download_should_descend,
     _passes_search_filter,
     _resolve_walk_device_fs,
     _search_should_descend,
@@ -26,6 +27,9 @@ from agentclaw.community.adapters.http.resources.file_search_download_router imp
     _zip_dir_entry,
     _zip_file_entry,
     download_directory,
+)
+from agentclaw.community.core.services.resource_file_service import (
+    PYCACHE_DIRNAME,
 )
 
 pytestmark = pytest.mark.unit
@@ -709,3 +713,137 @@ class TestDownloadDirectoryFailures:
             await _walk_device_fs(Fs(), "data", None, strict=True)
         assert result.value.status_code == 403
         assert result.value.detail == "forbidden"
+
+
+# ── download_directory: the __pycache__ prune (list-visible, read-refused) ───
+
+
+class _PycRefusingDeviceFs(_RecordingDeviceFs):
+    """Device-fs stand-in whose ``.pyc`` reads fail the way the online baas
+    device treats bytecode caches: the entry is listed, but the read refuses
+    (HTTP 403; any read error aborts the whole zip on the unfixed walk), while
+    every non-cache file in the tree reads 200."""
+
+
+    async def read_file(self, logical, enforce_download_limit=False):
+        self.read_logicals.append(logical)
+        if ".pyc" in logical.rsplit("/", 1)[-1]:
+            raise RuntimeError(f"refused read (mock 403): {logical}")
+        return self._read_payload.get(logical)
+
+
+class TestDownloadDirectorySkipsPycache:
+    """The production bug: a skill folder containing ``scripts/__pycache__``
+    could never be downloaded — the cache directory is listed by the device,
+    its ``.pyc`` read is refused (403), and one refused read failed the whole
+    zip. The download walk now prunes exactly that directory."""
+
+    async def _download(self, fs, tmp_path, *, path="scripts"):
+        # Same harness as TestDownloadDirectoryFailures: patch the resolver
+        # seam directly, arca provider so the desktop-baas check is skipped.
+        from agentclaw.community.adapters.http.resources import file_search_download_router as router
+        with patch.object(router, "_resolve_params", return_value=("u1", "b1", "openclaw")), \
+             patch.object(router, "get_bot_workspace_dir", return_value=tmp_path), \
+             patch.object(router, "_resolve_walk_device_fs", return_value=fs), \
+             patch.object(router.device_info_lookup, "get_device_info", return_value=("arca", "sbx")), \
+             patch.object(router.tempfile, "tempdir", str(tmp_path)):
+            return await download_directory.__wrapped__(
+                path=path, bot_id="b1", engine_type="openclaw", owner_id="u1",
+                publish_id=None, device_uuid=None, ctx=SimpleNamespace(user_id="u1"),
+                bot_repo=MagicMock(), path_factory=MagicMock(), publish_repo=MagicMock(),
+                baas_service=MagicMock(), resolver=MagicMock(), device_fs_dispatcher=MagicMock(),
+            )
+
+    @pytest.mark.asyncio
+    async def test_pycache_pyc_never_read_and_zip_still_delivered(self, tmp_path):
+        list_tree = {
+            "scripts": [
+                _entry("dima_pr_index.py", size=6),
+                _entry(PYCACHE_DIRNAME, is_dir=True),
+            ],
+            f"scripts/{PYCACHE_DIRNAME}": [
+                _entry("dima_pr_index.cpython-312.pyc"),
+            ],
+        }
+        read_payload = {"workspace/scripts/dima_pr_index.py": b"SOURCE\n"}
+        fs = _PycRefusingDeviceFs(list_tree, read_payload)
+
+        resp = await self._download(fs, tmp_path)
+
+        # `.pyc` was never read — and nothing under the cache dir at all.
+        assert fs.read_logicals == ["workspace/scripts/dima_pr_index.py"]
+        with zipfile.ZipFile(resp.path) as zf:
+            names = zf.namelist()
+            assert "scripts/dima_pr_index.py" in names, names
+            assert zf.read("scripts/dima_pr_index.py") == b"SOURCE\n"
+            assert not any(
+                ".pyc" in n or PYCACHE_DIRNAME in n for n in names
+            ), names
+        os.unlink(resp.path)
+
+    @pytest.mark.asyncio
+    async def test_noncache_read_error_still_fails_the_whole_download(self, tmp_path):
+        from fastapi import HTTPException
+        list_tree = {"": [_entry("notes.md", size=2)]}
+
+        class _RefusingAll(_PycRefusingDeviceFs):
+            async def read_file(self, logical, enforce_download_limit=False):
+                self.read_logicals.append(logical)
+                raise RuntimeError("device blew up")
+
+        with pytest.raises(HTTPException) as result:
+            await self._download(_RefusingAll(list_tree, {}), tmp_path, path="")
+        assert result.value.status_code == 502
+
+    @pytest.mark.asyncio
+    async def test_system_named_dirs_inside_request_still_descended(self, tmp_path):
+        """Negative control for the predicate source: the download filter must
+        NOT be modelled on ``_search_should_descend`` (which prunes
+        ``state``/``skills``/``conf`` system dirs) — those stay downloadable."""
+        list_tree = {
+            "scripts": [
+                _entry("run.py", size=2),
+                _entry("state", is_dir=True),
+                _entry("skills", is_dir=True),
+            ],
+            "scripts/state": [_entry("s.db", size=2)],
+            "scripts/skills": [_entry("k.md", size=2)],
+        }
+        read_payload = {
+            "workspace/scripts/run.py": b"RUN",
+            "workspace/scripts/state/s.db": b"DB",
+            "workspace/scripts/skills/k.md": b"K",
+        }
+        fs = _RecordingDeviceFs(list_tree, read_payload)
+
+        resp = await self._download(fs, tmp_path)
+
+        with zipfile.ZipFile(resp.path) as zf:
+            names = zf.namelist()
+            for expected in (
+                "scripts/run.py", "scripts/state/s.db", "scripts/skills/k.md",
+            ):
+                assert expected in names, names
+        os.unlink(resp.path)
+
+
+class TestDownloadShouldDescend:
+    """Unit pins: the predicate prunes exactly ``PYCACHE_DIRNAME`` segments and
+    nothing else — search's hidden-dir rules must not leak in."""
+
+    def test_exact_pycache_segments_are_pruned(self):
+        assert _download_should_descend(PYCACHE_DIRNAME) is False
+        assert _download_should_descend(f"scripts/{PYCACHE_DIRNAME}") is False
+        assert _download_should_descend(f"a/{PYCACHE_DIRNAME}/b") is False
+
+    def test_everything_else_descends(self):
+        assert _download_should_descend("") is True
+        assert _download_should_descend("state") is True
+        assert _download_should_descend("skills") is True
+        assert _download_should_descend("conf") is True
+        assert _download_should_descend("skills/skills-local") is True
+        assert _download_should_descend("docs") is True
+
+    def test_substring_lookalikes_descend(self):
+        assert _download_should_descend(f"pkg/{PYCACHE_DIRNAME}cache") is True
+        assert _download_should_descend("pycache") is True

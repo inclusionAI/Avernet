@@ -43,6 +43,9 @@ from agentclaw.community.core.bot_management.services.bot_service import (
 )
 from agentclaw.community.core.bot_management.engines.restart_contract import RecycleServices, journal
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.core.common_config.models import CommonConfigRecord
 from agentclaw.community.core.common_config.service import CommonConfigService
 from agentclaw.community.core.bot_dormant.service import (
@@ -156,6 +159,35 @@ def _make_candidate(
     )
 
 
+def _insert_sent_warn(
+    session: Session,
+    *,
+    bot_id: str,
+    owner_id: str,
+    gmt_create: datetime,
+    send_status: str = "sent",
+    dry_run: int = 0,
+    notify_source: str = "internal_scan",
+    dt: str | None = None,
+) -> DormantNotifyLog:
+    row = DormantNotifyLog(
+        bot_id=bot_id,
+        owner_id=owner_id,
+        entity_id=owner_id,
+        notify_type="warn",
+        notify_target=owner_id,
+        notify_source=notify_source,
+        content="warn copy",
+        dt=dt or gmt_create.strftime("%Y%m%d"),
+        send_status=send_status,
+        dry_run=dry_run,
+        gmt_create=gmt_create,
+    )
+    session.add(row)
+    session.commit()
+    return row
+
+
 def _make_service(
     session: Session,
     baas_client: BaasDormantClient | None = None,
@@ -164,8 +196,11 @@ def _make_service(
     protected_owner_ids: frozenset[str] = frozenset(),
     common_whitelist_service=None,
     recycle_operations=None,
+    gate_effective_from: datetime | None = datetime(2020, 1, 1),
 ) -> DormantBotService:
     """Build a DormantBotService with all dependencies injected as mocks."""
+    from agentclaw.community.core.bot_dormant.scan_policy import DormantScanPolicy
+
     if baas_client is None:
         baas_client = AsyncMock(spec=BaasDormantClient)
     if bot_service is None:
@@ -184,14 +219,31 @@ def _make_service(
         passport_plugin = MagicMock()
     scan_policy = MagicMock()
     scan_policy.dry_run.return_value = False
+    scan_policy.get_policy.return_value = DormantScanPolicy(
+        scheduled_scan_enabled=True,
+        dry_run=False,
+        source="common_config",
+        env="test",
+        inactive_threshold_days=N,
+        recycle_grace_days=M,
+        gate_effective_from=gate_effective_from,
+    )
     if common_whitelist_service is None:
         common_whitelist_service = MagicMock(spec=CommonWhiteListService)
         common_whitelist_service.get_owner_ids.return_value = protected_owner_ids
-    recycle_services = (
-        RecycleServices(operations=lambda: recycle_operations)
-        if recycle_operations is not None
-        else None
-    )
+    if recycle_operations is None:
+        sync_ops = MagicMock()
+        sync_ops.submit.side_effect = lambda **kw: {
+            "_synchronous": True,
+            "bot_id": kw["bot_id"],
+            "owner_id": kw["owner_id"],
+            "status": "ACTIVE",
+            "changed": True,
+            "operation_id": None,
+            "phase": None,
+        }
+        recycle_operations = sync_ops
+    recycle_services = RecycleServices(operations=lambda: recycle_operations)
     recycle_service = RecycleBotService(
         bot_service=bot_service,
         passport_plugin=passport_plugin,
@@ -204,6 +256,7 @@ def _make_service(
         recycle_service=recycle_service,
         scan_policy=scan_policy,
         common_whitelist_service=common_whitelist_service,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
         N=N,
         M=M,
     )
@@ -962,17 +1015,12 @@ def test_recycle_threshold_calls_stop_and_update_status():
 
     svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
 
-    # New N/M semantics: recycle requires a prior warn with cooldown >= M.
-    # Plant a warn_enqueued audit row that is M+1 days old (> last_active which
-    # equals gmt_create = now - N+M days, so audit.gmt_create > last_active is
-    # satisfied since M+1 < N+M).
-    _insert_audit(
+    # Recycle requires a prior delivered (sent) warn with cooldown >= M.
+    _insert_sent_warn(
         session,
         bot_id=candidate.bot_id,
         owner_id=candidate.owner_id,
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=False))
@@ -1043,16 +1091,12 @@ def test_dry_run_skips_stop_bot_but_writes_audit():
 
     svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
 
-    # New N/M semantics: recycle requires a prior warn with cooldown >= M.
-    # Plant a warn_enqueued audit row that is M+1 days old (satisfies
-    # gmt_create > last_active and cooldown_days >= M).
-    _insert_audit(
+    # Recycle requires a prior delivered (sent) warn with cooldown >= M.
+    _insert_sent_warn(
         session,
         bot_id=candidate.bot_id,
         owner_id=candidate.owner_id,
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=True))
@@ -1117,16 +1161,12 @@ def test_recycle_enqueues_notify_log():
 
     svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
 
-    # New N/M semantics: recycle requires a prior warn with cooldown >= M.
-    # Plant a warn_enqueued audit row that is M+1 days old (satisfies
-    # gmt_create > last_active and cooldown_days >= M).
-    _insert_audit(
+    # Recycle requires a prior delivered (sent) warn with cooldown >= M.
+    _insert_sent_warn(
         session,
         bot_id=candidate.bot_id,
         owner_id=candidate.owner_id,
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=False))
@@ -1134,7 +1174,9 @@ def test_recycle_enqueues_notify_log():
     assert summary.recycled == 1
 
     # A DormantNotifyLog with notify_type='recycle' must be enqueued
-    logs = session.query(DormantNotifyLog).all()
+    logs = session.query(DormantNotifyLog).filter(
+        DormantNotifyLog.notify_type == "recycle"
+    ).all()
     assert len(logs) == 1
     log = logs[0]
     assert log.bot_id == candidate.bot_id
@@ -1206,23 +1248,21 @@ def test_dry_run_still_enqueues_recycle_notify_with_dry_run_flag():
 
     svc = _make_service(session, baas_client=baas, bot_service=bot_svc)
 
-    # New N/M semantics: recycle requires a prior warn with cooldown >= M.
-    # Plant a warn_enqueued audit row that is M+1 days old (satisfies
-    # gmt_create > last_active and cooldown_days >= M).
-    _insert_audit(
+    # Recycle requires a prior delivered (sent) warn with cooldown >= M.
+    _insert_sent_warn(
         session,
         bot_id=candidate.bot_id,
         owner_id=candidate.owner_id,
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=True))
 
     assert summary.recycled == 1
     # dry_run=True → recycle notify log IS inserted, but flagged dry_run=1
-    logs = session.query(DormantNotifyLog).all()
+    logs = session.query(DormantNotifyLog).filter(
+        DormantNotifyLog.notify_type == "recycle"
+    ).all()
     assert len(logs) == 1
     assert logs[0].notify_type == "recycle"
     assert logs[0].dry_run == 1
@@ -1326,7 +1366,7 @@ def test_process_run_continues_after_single_candidate_exception():
         _insert_bot(session, c)
 
     # check_alive: c1 raises; c2 returns true; c3 returns false (recycle path).
-    async def side_effect(*, bot_id, entity_id, minutes):
+    async def side_effect(*, bot_id, entity_id, minutes, env=None):
         if bot_id == "bot1":
             raise RuntimeError("transient BaaS hiccup")
         if bot_id == "bot2":
@@ -1347,13 +1387,11 @@ def test_process_run_continues_after_single_candidate_exception():
     # New N/M semantics: recycle requires a prior warn with cooldown >= M.
     # bot3 has last_active = now - 60 days; plant a warn_enqueued row that is
     # M+1 days old (gmt_create > last_active satisfied; cooldown_days >= M).
-    _insert_audit(
+    _insert_sent_warn(
         session,
         bot_id="bot3",
         owner_id="owner1",
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=False))
@@ -1408,13 +1446,11 @@ def test_recycle_release_failure_does_not_advance_to_recycled():
 
     # New N/M semantics: recycle requires a prior warn with cooldown >= M.
     # bot_release_fail has last_active = now - 60 days; plant a warn row M+1 days old.
-    _insert_audit(
+    _insert_sent_warn(
         session,
         bot_id=c.bot_id,
         owner_id=c.owner_id,
-        action_taken="warn_enqueued",
         gmt_create=_now() - timedelta(days=svc._M + 1),
-        dry_run=0,
     )
 
     summary: RunSummary = _run(svc.process_run(dry_run=False))
@@ -1787,9 +1823,12 @@ async def test_cooldown_satisfied_triggers_recycle(monkeypatch):
     session.add(bot)
     session.commit()
 
-    _insert_audit(session, bot_id="b6", owner_id="o6",
-                  action_taken="warn_enqueued",
-                  gmt_create=datetime(2026, 6, 23), dry_run=0)
+    _insert_sent_warn(
+        session,
+        bot_id="b6",
+        owner_id="o6",
+        gmt_create=datetime(2026, 6, 23),
+    )
 
     baas_client = AsyncMock(spec=BaasDormantClient)
     baas_client.check_alive = AsyncMock(return_value=AliveResult(
@@ -1803,8 +1842,8 @@ async def test_cooldown_satisfied_triggers_recycle(monkeypatch):
     service = _make_service(session, baas_client=baas_client, bot_service=bot_service)
 
     monkeypatch.setattr(
-        "agentclaw.community.core.bot_dormant.service.datetime",
-        _FrozenDateTime(datetime(2026, 6, 26, 11, 30, 0)),
+        "agentclaw.community.core.bot_dormant.service.utc_now_naive",
+        lambda: datetime(2026, 6, 26, 11, 30, 0),
     )
     summary = await service.process_run(dry_run=False)
     assert summary.recycled == 1 and summary.warned == 0

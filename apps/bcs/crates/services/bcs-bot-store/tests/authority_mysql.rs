@@ -96,6 +96,12 @@ async fn provider_lifecycle_mysql_conformance() {
         applied.len()
     );
 
+    // Use the first fresh schema for policy fencing before the authority
+    // inventory resets it. The same scenario also runs on SQLite.
+    lifecycle::provider_reactivation_replaces_registration_and_authority(
+        &new_mysql_fixture(database.plugin.clone()).await,
+    ).await;
+
     // One real scenario run per entry — the exact
     // order of `SCENARIOS`.
     for scenario in SCENARIOS {

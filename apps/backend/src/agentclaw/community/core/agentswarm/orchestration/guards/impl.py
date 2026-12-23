@@ -8,7 +8,9 @@ import uuid
 from agentclaw.community.core.agentswarm.domain.models import (
     EpochMillis, EventId, GuardEvent, GuardKind,
 )
-from agentclaw.community.core.agentswarm.orchestration.state import RunState
+from agentclaw.community.core.agentswarm.orchestration.state import (
+    RunState, normalize_objective,
+)
 
 
 def _now_ms() -> int:
@@ -42,7 +44,16 @@ class GuardService:
         return None
 
     def check_dedup(self, state: RunState, objective: str) -> GuardEvent | None:
-        if objective.strip().lower() in [o.strip().lower() for o in state.last_spawn_objectives]:
+        # Dedup exists to stop a SECOND dispatch of work already in flight (or
+        # already delivered). An agent that failed never dispatched a result
+        # and never will, so its objective is unfinished work, not a
+        # duplicate — re-spawning it is the retry the orchestrator owes the
+        # goal. state.dead_objectives is exactly that retired set.
+        normalized = normalize_objective(objective)
+        if normalized in state.dead_objectives:
+            return None
+        if normalized in [normalize_objective(o)
+                          for o in state.last_spawn_objectives]:
             return GuardEvent(
                 id=EventId(_gen_id()),
                 run_id=state.run.run_id,

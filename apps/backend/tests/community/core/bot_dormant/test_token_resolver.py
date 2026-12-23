@@ -20,6 +20,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.di.config import (
     DormantConfig,
     DormantInternalToken,
@@ -72,25 +75,25 @@ def test_mist_returns_secret_uses_secret_value():
 
 
 @pytest.mark.unit
-def test_mist_returns_none_falls_back_to_singlebox_token():
-    """Configured name but resolver returns None → fallback token."""
+def test_mist_returns_none_fails_closed():
+    """Configured name but resolver returns None → fail-closed (empty token)."""
     resolver = MagicMock()
     resolver.get_secret.return_value = None
 
     result = _resolve(resolver)
 
-    assert result.value == _SINGLEBOX_FALLBACK_TOKEN
+    assert result.value == ""
 
 
 @pytest.mark.unit
-def test_mist_returns_secret_with_empty_value_falls_back():
-    """Edge: the row exists but its secret_value is blank → fallback."""
+def test_mist_returns_secret_with_empty_value_fails_closed():
+    """Edge: the row exists but its secret_value is blank → fail-closed."""
     resolver = MagicMock()
     resolver.get_secret.return_value = SimpleNamespace(secret_user="u", secret_value="")
 
     result = _resolve(resolver)
 
-    assert result.value == _SINGLEBOX_FALLBACK_TOKEN
+    assert result.value == ""
 
 
 @pytest.mark.unit
@@ -109,6 +112,8 @@ def test_dormant_service_provider_passes_common_whitelist_service():
     module = BotDormantModule()
     common_whitelist_service = MagicMock(spec=CommonWhiteListService)
 
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+
     service = module._dormant_bot_service(
         db=MagicMock(),
         baas_client=MagicMock(),
@@ -118,6 +123,8 @@ def test_dormant_service_provider_passes_common_whitelist_service():
         common_whitelist_service=common_whitelist_service,
         config=DormantConfig(),
         notify_config=DormantNotifyConfig(),
+        locks=locks,
     )
 
     assert service._common_whitelist_service is common_whitelist_service
+    assert service._scan_lock_repo is locks

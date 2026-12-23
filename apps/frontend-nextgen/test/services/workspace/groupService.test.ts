@@ -824,6 +824,76 @@ describe('createGroup', () => {
   });
 });
 
+describe('public group admission failure', () => {
+  const admission = (blocking: unknown, status = 409) => ({
+    status,
+    data: { data: { error_code: 'non_public_participant', details: { blocking_bot_ids: blocking } } },
+  });
+
+  it('distinguishes a public admission failure from a stale group version', async () => {
+    gc.updateGroup.mockRejectedValue(admission(['b:1']));
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: ['b:1'] } });
+  });
+
+  it.each(['group_version_conflict', 'some_other_constraint'])('其他 409 (%s) 仍按普通群版本冲突处理', async (code) => {
+    gc.updateGroup.mockRejectedValue({ status: 409, data: { code: 40900, data: { error_code: code } } });
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'GROUP_CONFLICT' } });
+  });
+
+  it('非 409 的同名错误码不从准入路径透出', async () => {
+    gc.updateGroup.mockRejectedValue(admission(['b:1'], 400));
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(result).toMatchObject({ ok: false, error: { code: 'GROUP_UPDATE_FAILED' } });
+  });
+
+  it('过滤空串、重复值与非字符串', async () => {
+    gc.updateGroup.mockRejectedValue(admission(['b:1', 'b:1', '', '  ', 42, null, 'b:2']));
+    const result = await groupService.updateGroup('g', { visibility: 'public' });
+    expect(!result.ok && result.error).toMatchObject({
+      code: 'NON_PUBLIC_PARTICIPANT',
+      blockingBotIds: ['b:1', 'b:2'],
+    });
+  });
+
+  it('新建公开群同样识别准入失败，先于通用 409', async () => {
+    gc.createGroup.mockRejectedValue(admission(['b:1']));
+    const result = await groupService.createGroup({
+      name: '公开群',
+      strategy: 'chat',
+      originator: 'actor-bot',
+      driverBotUuid: 'b:1',
+      participants: [{ actor_id: 'b:1' }],
+    });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'NON_PUBLIC_PARTICIPANT', blockingBotIds: ['b:1'] },
+    });
+  });
+
+  it('PATCH 409 non_public_participant 无详情时提示联系 Owner 检查授权，不沿用旧可见性提示', async () => {
+    gc.updateGroup.mockRejectedValue({
+      status: 409,
+      data: {
+        code: 40900,
+        message: 'All Bot participants must be public before Group visibility is public',
+        data: { error_code: 'non_public_participant' },
+      },
+    });
+
+    const res = await groupService.updateGroup('g9', { visibility: 'public' });
+    expect(res).toMatchObject({
+      ok: false,
+      error: {
+        code: 'NON_PUBLIC_PARTICIPANT',
+        blockingBotIds: [],
+        friendlyMessage: expect.stringMatching(/联系 Bot Owner 检查公开群授权/),
+      },
+    });
+  });
+});
+
 describe('human_mention_notify_mode（@Human 通知来源）', () => {
   const sessionsPage = { code: 20000, message: '', request_id: 'r', data: { items: [], total: 0, offset: 0, limit: 50 } };
   const detailWith = (mode: unknown, omit = false) => ({

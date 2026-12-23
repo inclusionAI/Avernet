@@ -104,12 +104,19 @@ impl MemoryBotRepo {
                     bot.session_token = Some(session_token.clone());
                     bot.last_heartbeat = Instant::now();
                 } else {
+                    // A reconnection restores the matching durable
+                    // registration instead of publishing default
+                    // capabilities (and their default visibility).
+                    let capabilities = self
+                        .load_capabilities_from_disk(&bot_id)
+                        .await
+                        .unwrap_or_default();
                     bots.insert(
                         bot_id.clone(),
                         RegisteredBotInner {
                             bot_id: bot_id.clone(),
                             last_heartbeat: Instant::now(),
-                            capabilities: BotCapabilities::default(),
+                            capabilities,
                             status: bcs_service_api::ActorStatus::Online,
                             actor_kind: bcs_service_api::ActorKind::Bot,
                             created_by: None,
@@ -184,13 +191,19 @@ impl MemoryBotRepo {
             bot.session_token = Some(session_token.clone());
             bot.last_heartbeat = Instant::now();
         } else {
-            // Create new bot entry (will be updated with capabilities on onboard)
+            // Create new bot entry, restoring the matching durable
+            // registration when one exists (the entry is still updated with
+            // capabilities on onboard).
+            let capabilities = self
+                .load_capabilities_from_disk(&bot_id)
+                .await
+                .unwrap_or_default();
             bots.insert(
                 bot_id.clone(),
                 RegisteredBotInner {
                     bot_id: bot_id.clone(),
                     last_heartbeat: Instant::now(),
-                    capabilities: BotCapabilities::default(),
+                    capabilities,
                     ws_connection: Some(BotConnection {
                         session_token: session_token.clone(),
                         connected_at: Instant::now(),
@@ -260,13 +273,18 @@ impl MemoryBotRepo {
             });
             bot.last_heartbeat = Instant::now();
         } else {
-            // Bot not in memory, create entry (capabilities will be loaded from disk)
+            // Bot not in memory: restore the durable registration instead of
+            // creating default capabilities that would hide its visibility.
+            let capabilities = self
+                .load_capabilities_from_disk(&bot_id)
+                .await
+                .unwrap_or_default();
             bots.insert(
                 bot_id.clone(),
                 RegisteredBotInner {
                     bot_id: bot_id.clone(),
                     last_heartbeat: Instant::now(),
-                    capabilities: BotCapabilities::default(),
+                    capabilities,
                     ws_connection: Some(BotConnection {
                         session_token: existing_token.clone(),
                         connected_at: Instant::now(),

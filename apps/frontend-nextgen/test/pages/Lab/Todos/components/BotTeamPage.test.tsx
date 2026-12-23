@@ -15,6 +15,7 @@ jest.mock('@/services/todos/todoService', () => ({
   addBotTeam: jest.fn(),
   saveBotTeam: jest.fn(),
   archiveTodoBotTeam: jest.fn(),
+  reportTodoUserActionInBackground: jest.fn(),
 }));
 
 Element.prototype.hasPointerCapture ??= () => false;

@@ -34,6 +34,11 @@ impl MySqlGroupStore {
 
     /// Create or update a session.
     pub(crate) async fn upsert_sql(&self, group: Group, labels: Option<bcs_service_api::types::catalog_labels::CatalogLabels>, create_only:bool) -> ServiceResult<()> {
+        if self.public_group_admission {
+            // Only the policy-enabled write path changes: full admission on a
+            // strict INSERT, incremental + version-CAS on an existing Group.
+            return self.upsert_admitted_sql(group, labels, create_only).await;
+        }
         validate_catalog_labels(&group,labels.as_ref())?;
         let group_id = group.id.clone();
         let env = self.env.clone();

@@ -2,10 +2,160 @@
 
 use super::*;
 use bcs_db_api::DbTransactionStep;
+use bcs_edge_permission_store::bot_policy_sql::seed_statement;
 use bcs_service_api::bot_provider::{BotConnectionMode, BotProviderRecord};
 use bcs_service_api::port::repo::bot_provider::BotProviderRepoPort;
+use bcs_service_api::types::bot_policy::{initial_usage, merge_policy};
+
+fn sha256_hex(input: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(input.as_bytes()))
+}
+
+/// The policy step of a Provider reactivation.
+enum PolicyRestore {
+    /// No historical row: initialize exactly like a new registration.
+    Seed,
+    /// The retained tombstone row: reuse its id, bump revision and rebuild
+    /// the object from the NEW registration's visibility (old keys never
+    /// come back).
+    Reactivate {
+        id: i64,
+        revision: i64,
+        raw: String,
+        digest: String,
+    },
+}
+
+fn built_policy(visibility: &str) -> ServiceResult<(String, String)> {
+    let raw = merge_policy(None, initial_usage(visibility))?
+        .ok_or_else(|| ServiceError::InternalError("invalid bot_policy seed".into()))?;
+    let digest = sha256_hex(&raw);
+    Ok((raw, digest))
+}
 
 impl DbProviderStore {
+    /// Read the SAME-KEY historical policy of a restorable tombstone.
+    ///
+    /// A residual ACTIVE row is never adopted (that would resurrect an old
+    /// value); more than one retained row is corrupt state. Both refuse the
+    /// whole transaction.
+    async fn read_policy_restore(
+        &self,
+        env: &str,
+        bot_id: &str,
+        visibility: &str,
+    ) -> ServiceResult<PolicyRestore> {
+        let (sql, params) = match self.flavor {
+            DbSqlFlavor::Sqlite => (
+                "SELECT id, revision, status FROM permission_profiles \
+                 WHERE env = ? AND bot_id = ? AND name = 'bot_policy' \
+                   AND is_default = 0 ORDER BY id",
+                vec![DbValue::from(env), DbValue::from(bot_id)],
+            ),
+            DbSqlFlavor::Mysql => (
+                "SELECT id, revision, status FROM permission_profiles \
+                 WHERE env = ? AND bot_id = ? \
+                   AND CAST(env AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(bot_id AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) \
+                   AND is_default = 0 ORDER BY id",
+                vec![
+                    DbValue::from(env),
+                    DbValue::from(bot_id),
+                    DbValue::from(env),
+                    DbValue::from(bot_id),
+                ],
+            ),
+        };
+        let rows = self
+            .db
+            .query(DbStatement::with_params(sql, params))
+            .await
+            .map_err(bot_storage::storage_error)?;
+        match rows.as_slice() {
+            [] => Ok(PolicyRestore::Seed),
+            [row] => {
+                let status: String = bcs_db_api::db_get_column(row, "status")
+                    .map_err(bot_storage::storage_error)?;
+                if status != "deleted" {
+                    return Err(ServiceError::Conflict(
+                        "same-ID reactivation cannot adopt a residual active bot_policy"
+                            .into(),
+                    ));
+                }
+                let (raw, digest) = built_policy(visibility)?;
+                Ok(PolicyRestore::Reactivate {
+                    id: bcs_db_api::db_get_column(row, "id")
+                        .map_err(bot_storage::storage_error)?,
+                    revision: bcs_db_api::db_get_column(row, "revision")
+                        .map_err(bot_storage::storage_error)?,
+                    raw,
+                    digest,
+                })
+            }
+            _ => Err(ServiceError::Conflict(
+                "multiple retained bot_policy rows block same-ID reactivation"
+                    .into(),
+            )),
+        }
+    }
+
+    /// Conditional reactivation of the retained policy row: same id, active
+    /// again only while it is STILL deleted at the observed revision.
+    fn reactivate_policy_statement(
+        &self,
+        env: &str,
+        bot_id: &str,
+        id: i64,
+        revision: i64,
+        raw: &str,
+        digest: &str,
+    ) -> DbStatement {
+        match self.flavor {
+            DbSqlFlavor::Sqlite => DbStatement::with_params(
+                "UPDATE permission_profiles \
+                 SET status='active',rules_template=?,digest=?,\
+                     revision=revision+1,updated_by='system',\
+                     gmt_modified=CURRENT_TIMESTAMP \
+                 WHERE id=? AND env=? AND bot_id=? AND name='bot_policy' \
+                   AND is_default=0 AND status='deleted' AND revision=?",
+                vec![
+                    DbValue::from(raw),
+                    DbValue::from(digest),
+                    DbValue::from(id),
+                    DbValue::from(env),
+                    DbValue::from(bot_id),
+                    DbValue::from(revision),
+                ],
+            ),
+            DbSqlFlavor::Mysql => DbStatement::with_params(
+                "UPDATE permission_profiles \
+                 SET status='active',rules_template=?,digest=?,\
+                     revision=revision+1,updated_by='system',\
+                     gmt_modified=CURRENT_TIMESTAMP \
+                 WHERE id=? AND env=? AND bot_id=? \
+                   AND CAST(env AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(bot_id AS BINARY)=CAST(? AS BINARY) \
+                   AND CAST(name AS BINARY)=CAST('bot_policy' AS BINARY) \
+                   AND is_default=0 \
+                   AND CAST(status AS BINARY)=CAST('deleted' AS BINARY) \
+                   AND revision=?",
+                vec![
+                    DbValue::from(raw),
+                    DbValue::from(digest),
+                    DbValue::from(id),
+                    DbValue::from(env),
+                    DbValue::from(bot_id),
+                    DbValue::from(env),
+                    DbValue::from(bot_id),
+                    DbValue::from(revision),
+                ],
+            ),
+        }
+    }
+
+
     pub(crate) async fn restore_provider_bot_composite(
         &self,
         record: BotProviderRecord,
@@ -64,6 +214,12 @@ impl DbProviderStore {
         .await?;
         let info = serde_json::to_string(&capabilities)
             .map_err(|_| ServiceError::InternalError("Bot capability serialization failed".into()))?;
+        // Reactivation is a NEW registration for policy purposes: the old
+        // value is never inherited. Pre-read only prepares the conditional
+        // statement; the same-key deleted row is re-checked in-transaction.
+        let policy_restore =
+            self.read_policy_restore(&env, &record.bot_uuid, &capabilities.visibility)
+                .await?;
         let mode = record.connection_mode.as_str();
         let mut steps = vec![DbTransactionStep::Execute(DbStatement::with_params(
             "DELETE FROM bcs_provider_bot_bindings \
@@ -111,6 +267,33 @@ impl DbProviderStore {
                     env.as_str().into(),
                 ],
             ),
+            expected_affected_rows: 1,
+        });
+        // Rebuild the policy in the SAME registration transaction: reuse the
+        // retained deleted row ID when present, otherwise seed from the new
+        // registration's visibility. A mismatch (residual active row or a
+        // changed revision) rolls the whole reactivation back.
+        steps.push(DbTransactionStep::ExecuteChecked {
+            statement: match &policy_restore {
+                PolicyRestore::Seed => seed_statement(
+                    self.flavor,
+                    &env,
+                    &[record.bot_uuid.clone()],
+                ),
+                PolicyRestore::Reactivate {
+                    id,
+                    revision,
+                    raw,
+                    digest,
+                } => self.reactivate_policy_statement(
+                    &env,
+                    &record.bot_uuid,
+                    *id,
+                    *revision,
+                    raw,
+                    digest,
+                ),
+            },
             expected_affected_rows: 1,
         });
         if let Some(generated) = generated {

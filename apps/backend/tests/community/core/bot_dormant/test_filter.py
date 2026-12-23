@@ -151,10 +151,10 @@ def test_filter_candidates_returns_only_qualifying_bots():
 
     session.add_all([bot_wl, bot_default, bot_nondigit, bot_fresh, bot_survive])
 
-    # Add bot_wl to whitelist
+    # Add bot_wl to whitelist (matched by (bot_id, owner_id))
     wl_entry = DormantWhitelist(
         bot_id="bot_wl",
-        owner_id="111",
+        owner_id="owner1",
         reason="manual whitelist",
     )
     session.add(wl_entry)
@@ -335,7 +335,7 @@ def test_filter_candidates_empty_when_all_excluded():
     )
     session.add(bot_wl)
 
-    wl = DormantWhitelist(bot_id="only_wl", owner_id="999")
+    wl = DormantWhitelist(bot_id="only_wl", owner_id="owner1")
     session.add(wl)
     session.commit()
 

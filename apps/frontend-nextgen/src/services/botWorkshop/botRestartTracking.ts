@@ -1,3 +1,4 @@
+import { draftRuntimeState } from './draftRuntimeState';
 import type { BotDomain } from '@/domain/botWorkshop';
 import type { BotRestartStatusDto } from '@/services/backendApi/bots/botController';
 import { useBotWorkshopStore } from '@/stores/botWorkshopStore';
@@ -103,6 +104,6 @@ export function reconcileRestartPins(previous: BotDomain[], fresh: BotDomain[]):
 export function needsFastInventorySync(bot: BotDomain): boolean {
   return (
     Boolean(bot.pendingRestart && bot.pendingRestart.status !== 'FAILED') ||
-    bot.rawStatus?.toUpperCase() === 'REACTIVATING'
+    bot.rawStatus?.toUpperCase() === 'REACTIVATING' || draftRuntimeState(bot) === 'deploying'
   );
 }

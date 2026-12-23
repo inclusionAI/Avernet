@@ -25,6 +25,9 @@ class AgentAttemptRepositoryProtocol(Protocol):
         self, statuses: tuple[RunStatus, ...], after_id: int = 0,
         limit: int = 100,
     ) -> list[RunRef]: ...
+    def list_runs_with_settled_undestroyed_bindings(
+        self, after_id: int = 0, limit: int = 100,
+    ) -> list[RunRef]: ...
     def count_agent_provisionings(self, run_id: RunId, tenant: TenantId,
                                    agent_id: AgentId) -> int: ...
     def max_agent_attempt_ordinal(self, run_id: RunId, tenant: TenantId,

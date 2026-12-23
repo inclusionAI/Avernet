@@ -489,7 +489,12 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
     ) -> Mapping[str, str]:
         owners: dict[str, str] = {}
         for node in nodes:
-            for bot_id in node.bot_ids:
+            bot_ids = (
+                (*node.bot_ids, node.review_notify_bot_id)
+                if node.review_notify_bot_id
+                else node.bot_ids
+            )
+            for bot_id in bot_ids:
                 bot = resolve_todo_bot(
                     bot_repository=self._bot_repository,
                     space=space,
@@ -537,6 +542,11 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                     completion_condition=node.completion_gate,
                     gate_failure_action=node.gate_failure_action.value,
                     stage_instruction=node.stage_instruction,
+                    review_notify_bot_id=(
+                        node.review_notify_bot_id.strip()
+                        if node.review_notify_bot_id
+                        else None
+                    ),
                 )
             )
             if node.approval_required:
@@ -629,6 +639,24 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
             if len(node.stage_instruction) > 4000:
                 raise TodoTemplateValidationError(
                     "Bot team node stage_instruction must not exceed 4000 characters"
+                )
+            review_notify_bot_id = node.review_notify_bot_id
+            if review_notify_bot_id is not None:
+                if not isinstance(review_notify_bot_id, str):
+                    raise TodoTemplateValidationError(
+                        f"Bot team node {node.code!r} review_notify_bot_id must be text"
+                    )
+                if not review_notify_bot_id.strip():
+                    raise TodoTemplateValidationError(
+                        f"Bot team node {node.code!r} review_notify_bot_id must not be empty"
+                    )
+                if len(review_notify_bot_id) > 256:
+                    raise TodoTemplateValidationError(
+                        "Bot team node review_notify_bot_id must not exceed 256 characters"
+                    )
+            if not node.approval_required and review_notify_bot_id:
+                raise TodoTemplateValidationError(
+                    f"Bot team node {node.code!r} review_notify_bot_id requires approval"
                 )
 
     @classmethod
@@ -741,6 +769,7 @@ class TodoBotTeamService(TodoBotTeamServiceProtocol):
                         stage.gate_failure_action
                     ),
                     stage_instruction=stage.stage_instruction,
+                    review_notify_bot_id=stage.review_notify_bot_id,
                 )
             )
             index += 1

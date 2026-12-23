@@ -905,3 +905,24 @@ describe('extractSessionUuidFromSessionId', () => {
     expect(extractSessionUuidFromSessionId(undefined)).toBeNull();
   });
 });
+
+it.each([true, false])('pins service Bot favorite=%s to the selected online instance', async (favorite) => {
+  const bot = {
+    botId: 'service:owner', realBotId: 'service', ownerId: 'owner', displayName: 'Service',
+    chatable: true, online: true, botType: 'service' as const, runtimeStage: 'online' as const,
+  };
+  mocked.favoriteBotSession.mockResolvedValue({ data: { favorited: favorite } });
+  mocked.unfavoriteBotSession.mockResolvedValue({ data: { favorited: favorite } });
+  const range = { deviceUuid: 'instance-b', stage: 'online' as const };
+  const result = await botSessionService.toggleFavorite(bot, 'human_900003', 'agent:main:bcs_grp_dingtalk_dm_example', favorite, range);
+  const mutation = favorite ? mocked.favoriteBotSession : mocked.unfavoriteBotSession;
+  expect(mutation).toHaveBeenLastCalledWith('service', 'agent:main:bcs_grp_dingtalk_dm_example', {
+    user_id: '900003', f_user_id: '900003', device_uuid: 'instance-b', stage: 'online',
+  });
+  await botSessionService.listFavoriteSessionsPage(bot, 'human_900003', 1, 10, range);
+  expect(mocked.listFavoriteSessions).toHaveBeenLastCalledWith('service', {
+    user_id: '900003', f_user_id: '900003', owner_id: 'owner',
+    device_uuid: 'instance-b', stage: 'online', page: 1, page_size: 10,
+  });
+  expect(result).toEqual({ ok: true, data: favorite });
+});

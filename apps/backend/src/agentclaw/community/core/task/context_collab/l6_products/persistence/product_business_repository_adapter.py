@@ -135,7 +135,7 @@ class ProductBusinessRepositoryAdapter:
         if not complete_assignee and (stage.assignee_type or stage.assignee_uuid):
             raise Invalid("stored stage has an incomplete assignee")
         if continuation is not None:
-            if stage.session_id != continuation.session_id:
+            if stage.session_id and stage.session_id != continuation.session_id:
                 raise Invalid("inherited session differs from the predecessor")
             if complete_assignee and (
                 stage.assignee_type != "bot"
@@ -240,6 +240,15 @@ class ProductBusinessRepositoryAdapter:
                         raise Invalid(
                             "stored session has no corresponding predecessor route"
                         )
+                elif (
+                    stage.status is S.CREATE
+                    and iteration is not None
+                    and iteration.reuses_session(stage.name)
+                ):
+                    # Carried rows store no execution binding for old readers.
+                    # Their validated route remains the next OPTIMIZE target.
+                    prior = records_by_stage[previous[stage.name].stage_rollout_id]
+                    continuation = prior.route or prior.continuation
                 record = self._stage_record(
                     stage, history.provider_routes, continuation
                 )

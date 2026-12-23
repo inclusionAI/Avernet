@@ -1,0 +1,218 @@
+BotPolicyPath:
+  get:
+    operationId: get_bot_policy
+    tags: ["Collaboration / Bots"]
+    summary: >-
+      Get the current Owner's public-group usage policy for one physical Bot.
+    description: >-
+      Human control-plane operation restricted to the current Owner of the
+      target physical Bot. A manager, group manager, Bot, or Provider
+      credential never qualifies. The request is authorized against the shared
+      authority interface exactly once at request start, including when a
+      policy record already exists, so an earlier panel authorization is never
+      reused. When the Bot has no policy record yet, this read initializes it
+      atomically exactly once from the current stored registration visibility:
+      public seeds allow_public_workflow_usage=true and every other visibility
+      seeds false. A saved value is never recalculated. The response carries
+      only the full Bot ID and the saved boolean; it never exposes an
+      effective value, reason, visibility, profile metadata, or the underlying
+      JSON. Ordinary Bot GET, PATCH, and mine operations neither read nor
+      initialize this policy.
+    x-avernet-security:
+      user: required
+      app: required
+    x-avernet-behavior:
+      authorization: current_owner
+      initialize_missing: once_from_registration_visibility
+      response_fields:
+        - bot_id
+        - allow_public_workflow_usage
+    parameters:
+      - $ref: ../shared.yaml#/BotIdPath
+    responses:
+      "200":
+        description: >-
+          The saved public-group usage policy for the requested full Bot ID.
+        content:
+          application/json:
+            schema:
+              $ref: "#/BotPolicyEnvelope"
+      "400":
+        description: >-
+          Invalid Bot identifier encoding, or the target is a Human Actor
+          rather than a physical Bot.
+        x-error-codes:
+          - invalid_request
+          - invalid_bot_kind
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "401":
+        description: Gateway Human Principal is missing or invalid.
+        x-error-codes:
+          - unauthenticated
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "403":
+        description: >-
+          The authenticated Human is not the current Owner of the target Bot.
+        x-error-codes:
+          - forbidden
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "404":
+        description: The target Bot is missing, deleted, or unonboarded.
+        x-error-codes:
+          - bot_not_found
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "409":
+        description: >-
+          The policy row changed between the authorization snapshot and the
+          read; the caller retries the request.
+        x-error-codes:
+          - conflict
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "500":
+        $ref: ../shared.yaml#/InternalErrorResponse
+  patch:
+    operationId: patch_bot_policy
+    tags: ["Collaboration / Bots"]
+    summary: >-
+      Explicitly set the current Owner's public-group usage policy for one
+      physical Bot.
+    description: >-
+      Human control-plane operation restricted to the current Owner of the
+      target physical Bot. The request is authorized against the shared
+      authority interface exactly once at request start. The body is exactly
+      one object carrying the known boolean allow_public_workflow_usage; any
+      other shape, duplicate key, or unknown field is rejected before the
+      application service runs. The write is the first explicit value: it never
+      reinitializes from visibility, keeps the policy record ID, preserves
+      unknown future keys, and never enables an effective/derived fallback.
+      The response carries only the full Bot ID and the saved boolean.
+    x-avernet-security:
+      user: required
+      app: required
+    x-avernet-behavior:
+      authorization: current_owner
+      write_explicit: true
+      response_fields:
+        - bot_id
+        - allow_public_workflow_usage
+    parameters:
+      - $ref: ../shared.yaml#/BotIdPath
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "#/PatchBotPolicyRequest"
+    responses:
+      "200":
+        description: >-
+          The saved public-group usage policy for the requested full Bot ID.
+        content:
+          application/json:
+            schema:
+              $ref: "#/BotPolicyEnvelope"
+      "400":
+        description: >-
+          Invalid Bot identifier encoding, an invalid request body, or a Human
+          Actor target rather than a physical Bot.
+        x-error-codes:
+          - invalid_request
+          - invalid_bot_kind
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "401":
+        description: Gateway Human Principal is missing or invalid.
+        x-error-codes:
+          - unauthenticated
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "403":
+        description: >-
+          The authenticated Human is not the current Owner of the target Bot.
+        x-error-codes:
+          - forbidden
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "404":
+        description: The target Bot is missing, deleted, or unonboarded.
+        x-error-codes:
+          - bot_not_found
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "409":
+        description: >-
+          The policy row changed between the authorization snapshot and the
+          write; persistent concurrent conflicts surface as a conflict.
+        x-error-codes:
+          - conflict
+        content:
+          application/json:
+            schema:
+              $ref: ../shared.yaml#/ErrorEnvelope
+      "500":
+        $ref: ../shared.yaml#/InternalErrorResponse
+
+BotPolicy:
+  type: object
+  additionalProperties: false
+  required:
+    - bot_id
+    - allow_public_workflow_usage
+  properties:
+    bot_id:
+      type: string
+      minLength: 1
+      description: The requested full Bot ID; never a short or truncated form.
+    allow_public_workflow_usage:
+      type: boolean
+      description: >-
+        Whether this Bot may join public Groups as a workflow participant.
+
+BotPolicyEnvelope:
+  type: object
+  additionalProperties: false
+  required:
+    - code
+    - message
+    - data
+    - request_id
+  properties:
+    code:
+      const: 20000
+    message:
+      type: string
+    data:
+      $ref: "#/BotPolicy"
+    traceId: {$ref: '../shared.yaml#/TraceId'}
+    request_id:
+      type: string
+
+PatchBotPolicyRequest:
+  type: object
+  additionalProperties: false
+  required: [allow_public_workflow_usage]
+  properties:
+    allow_public_workflow_usage: {type: boolean}
