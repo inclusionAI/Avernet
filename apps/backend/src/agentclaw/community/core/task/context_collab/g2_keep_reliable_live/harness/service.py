@@ -192,9 +192,11 @@ class ColletHarness:
         attempts = _HISTORY_QUERY_RETRIES + 1
         for attempt in range(1, attempts + 1):
             try:
+                # BaaS applies a prefix limit; do not reduce the provider's
+                # recent history window to only its first message.
                 messages = await self._delivery.get_session_messages(
                     route.session_id,
-                    limit=1,
+                    limit=1000,
                     bot_id=f"{route.bot_id}:{route.owner_id}",
                     lifecycle_stage=route.lifecycle_stage,
                 )

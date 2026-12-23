@@ -73,6 +73,50 @@ async def test_recent_message_is_neither_stale_nor_missing(supervised):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "recent_index",
+    [0, 99, 199, None],
+    ids=["newest-first", "newest-middle", "newest-last", "all-stale"],
+)
+async def test_history_window_uses_newest_timestamp_not_prefix_or_order(
+    supervised, recent_index
+):
+    h = supervised
+    age_state(h, timedelta(hours=1, minutes=5))
+    history = [
+        {
+            "role": "assistant",
+            "content": "working",
+            "created_at": (NOW - timedelta(minutes=45)).isoformat(),
+        }
+        for _ in range(200)
+    ]
+    if recent_index is not None:
+        history[recent_index] = messages_aged(timedelta(minutes=1))[0]
+
+    async def read_history(_session_id, *, limit, **_kwargs):
+        # BaaS applies the caller's limit to the provider's history prefix.
+        return history[:limit]
+
+    h.bot.get_session_messages.side_effect = read_history
+
+    stale = recent_index is None
+    assert await h.harness.run_once() == {
+        "scanned": 1,
+        "sent": int(stale),
+        "skipped": int(not stale),
+        "errors": 0,
+    }
+    if stale:
+        h.interactive.assert_awaited_once()
+        claim = json.loads(audit(h, "product_runtime.harness.claimed")[0][1])
+        assert claim["action"]["kind"] == K.STALE_WORK_INTERVENTION.value
+    else:
+        h.interactive.assert_not_awaited()
+        assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
 async def test_stage_running_under_an_hour_is_not_stale(supervised):
     h = supervised
     age_state(h, timedelta(minutes=55))

@@ -136,13 +136,17 @@ old. This is Stage runtime age, not time since human input: later human input
 does not restart the 10-minute grace period. No startup receipt, engine change,
 BaaS change or additional database table is required.
 
-The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1` and
-the committed dispatch route's session, actual Bot/owner and lifecycle. Any
-returned message counts; the harness does not filter by role or infer work from
-message text. Nonempty history consumes no intervention claim and remains
-eligible for inspection on later ticks. A successful empty response immediately
-qualifies for recovery. A failed query is retried at most **three times after the
-initial attempt** (four attempts total), with a one-second wait between failures.
+The query uses `OpenApiBotDeliveryPort.get_session_messages` with `limit=1000`
+and the committed dispatch route's session, actual Bot/owner and lifecycle.
+BaaS applies a prefix limit to the provider's returned history, so the harness
+requests the supported maximum rather than assuming the first entry is newest.
+This does not expand the provider's own history window or guarantee a full
+session history. Any returned message counts; the harness does not filter by role
+or infer work from message text. Nonempty history consumes no intervention claim
+and remains eligible for inspection on later ticks. A successful empty response
+immediately qualifies for recovery. A failed query is retried at most **three
+times after the initial attempt** (four attempts total), with a one-second wait
+between failures.
 A later successful response wins, whether empty or nonempty. If all attempts
 fail, the Stage also qualifies. Cancellation propagates without retry or recovery.
 Missing delivery configuration or an untrustworthy persisted route fails closed
@@ -182,10 +186,12 @@ Neither message bodies nor provider exception text are logged or persisted.
 A missing startup receipt is not the only silent failure. The Stage may have
 produced some work and then gone quiet. For the same latest actually RUNNING
 Stage, once the session history is nonempty the harness also parses the newest
-message timestamp. When the Stage has run for **strictly more than one hour**
-since its committed dispatch audit and that newest message is **strictly more
-than thirty minutes old**, it reserves a `stale_work_intervention` and calls the
-same Product `interactive` API with this fixed template:
+message timestamp by taking the maximum parsed instant across the returned
+messages, independent of their order. When the Stage has run for **strictly more
+than one hour** since its committed dispatch audit and that newest message is
+**strictly more than thirty minutes old**, it reserves a
+`stale_work_intervention` and calls the same Product `interactive` API with this
+fixed template:
 
 ```text
 检测发现任务执行异常，请整体重试RE_DO
@@ -268,6 +274,9 @@ Offline consumer/SQL/DI tests:
 `tests/community/repository/task/context_collab/product_relational/test_collet_harness.py`.
 The missing-work rule's SQL/consumer tests are in
 `tests/community/repository/task/context_collab/product_relational/test_harness_work_messages.py`.
+Stale-work checks, including prefix-limited multi-message history and message
+ordering, are covered in
+`tests/community/repository/task/context_collab/product_relational/test_harness_stale_work.py`.
 Together they exercise the 12-hour creation window (including expiry before
 delivery), thresholds, input receipt timing, persisted identity routing,
 concurrent claims, restart behavior, scope isolation, history-query retry bounds,
