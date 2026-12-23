@@ -24,6 +24,7 @@ function fail(status: number, message: string): never { throw new SessionRecover
 import { RuntimeAgent, type RuntimeAgentDeps } from "../common/runtime-agent.js";
 import type { RecoveryEffectResumeConfig } from "./task-contracts.js";
 type RecoveryDeps = Omit<RuntimeAgentDeps<RecoveryStoredTask, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig>, "business" | "tasks"> & {
+  planObserver?: import("./plan-notification.js").PlanNotificationObserver;
   tasks: RecoveryTaskStore; business: () => SessionRecoveryTaskApi;
 };
 export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask, RecoveryEffectConfigCheck, RecoveryEffectResumeConfig> implements RecoveryAgentExecutor, SessionRecoveryAgentApi {
@@ -109,7 +110,8 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
   }
   async bootstrap(task: RecoveryStoredTask, assessmentHint = false) {
     const context = recoveryBootstrap(task, this.executions, this.latestDeliveryKey(task), this.recovery, assessmentHint);
-    return context;
+    const planNotificationCandidates = await this.recovery.planObserver?.candidates(task);
+    return planNotificationCandidates ? { ...context, planNotificationCandidates } : context;
   }
   async report(task: RecoveryStoredTask, body: Record<string, unknown>) {
     if (task.execution?.effectRecheck) {
@@ -154,9 +156,13 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
       this.validateDeliveryResponse(task, judgment.delivery, judgment.response);
       await this.recovery.business().observe(task.taskId, task.version, judgment, [], body.final_summary, source);
     } else if (body.kind === "plan") {
-      const plan = body.plan as RecoveryPlan;
+      const input = body.plan as RecoveryPlan & { notification?: unknown };
+      // A misplaced suggestion must neither authorize a merge nor change the approved plan digest.
+      const misplaced = !!input && typeof input === "object" && Object.hasOwn(input, "notification");
+      const plan = misplaced ? { ...input } : input;
+      if (misplaced) delete plan.notification;
       validatePlanTransport(task,plan);
-      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source);
+      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source, misplaced ? null : body.notification);
     }
     else if (body.kind === "apply") {
       if (typeof body.applicable !== "boolean" || typeof body.success !== "boolean" || typeof body.summary !== "string") fail(422, "执行回报格式无效");
