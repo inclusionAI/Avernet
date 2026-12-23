@@ -70,7 +70,9 @@ The [client contract](tests/conformance_dist_agent_client.rs) and
 [loopback tests](tests/dist_agent.rs) cover classification, continuation,
 stream recovery, cancellation and negotiated tool events.
 
-The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
+An unspecified update does not establish progress. A task read without a
+state is inconclusive, so the Connector keeps any existing wait or pending
+reply for a later read. The [event mapper](src/dist_agent/events.rs) extracts negotiated tool
 observations from status messages before forwarding the actual task state.
 This applies to streamed updates, whole Tasks and `GetTask` recovery. Queries
 return the observations separately in `QueryOutcome::Found` so the Connector

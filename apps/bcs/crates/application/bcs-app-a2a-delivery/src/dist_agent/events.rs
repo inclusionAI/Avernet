@@ -35,8 +35,8 @@ pub(super) fn message_payload(message: &a2a::Message) -> Option<Value> {
 }
 
 /// Kind and payload a task state implies; `None` for a state without content
-/// of its own (submitted, working, unspecified). `artifacts` is kept only for
-/// `completed`.
+/// of its own (submitted, working, unspecified). Full tasks can supply artifacts
+/// with a suspension or a terminal state.
 fn state_event(state: &TaskState, message: Option<Value>, artifacts: Option<Value>) -> Option<(AgentEventKind, Value)> {
     let mut payload = json!({});
     if let Some(message) = message {
@@ -89,17 +89,18 @@ pub(super) fn task_event(task: &Task) -> (AgentEventKind, Value) {
 }
 
 /// Our task status for a remote state.
-pub(super) fn status_of(state: &TaskState) -> TaskStatus {
-    match state {
+pub(super) fn status_of(state: &TaskState) -> Option<TaskStatus> {
+    Some(match state {
         TaskState::Submitted => TaskStatus::Submitted,
-        TaskState::Working | TaskState::Unspecified => TaskStatus::Working,
+        TaskState::Working => TaskStatus::Working,
+        TaskState::Unspecified => return None,
         TaskState::InputRequired => TaskStatus::InputRequired,
         TaskState::AuthRequired => TaskStatus::AuthRequired,
         TaskState::Completed => TaskStatus::Completed,
         TaskState::Failed => TaskStatus::Failed,
         TaskState::Canceled => TaskStatus::Canceled,
         TaskState::Rejected => TaskStatus::Rejected,
-    }
+    })
 }
 
 /// The remote task reference; an empty context id is no context id.
@@ -180,7 +181,9 @@ impl Mapper {
                 let had_message = update.status.message.is_some();
                 let mut tools = self.take_tools(&mut update.status.message);
                 let mut event = state_event(&update.status.state, message_of(&update.status), None);
-                if event.is_none() && (!had_message || update.status.message.is_some()) {
+                if matches!(update.status.state, TaskState::Submitted | TaskState::Working)
+                    && (!had_message || update.status.message.is_some())
+                {
                     let mut payload = json!({"state": if matches!(update.status.state, TaskState::Submitted) {"submitted"} else {"working"}});
                     let thinking = update.status.message.as_ref().and_then(|m|m.extensions.as_ref())
                         .is_some_and(|uris| uris.iter().any(|e| e == bcs_dist_model::THINKING_V1));

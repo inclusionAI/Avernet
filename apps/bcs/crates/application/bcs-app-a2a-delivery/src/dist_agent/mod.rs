@@ -648,6 +648,10 @@ impl DistAgentClientPort for A2aDistAgentClient {
         let context = self.outbound(target, None, mode, &required);
         match context.scope(self.task(&client, &remote.task_id)).await {
             Ok(mut task) => {
+                // A default state cannot acknowledge an uncertain reply or end a wait.
+                let Some(status) = events::status_of(&task.status.state) else {
+                    return QueryOutcome::Unavailable { code: "task_state_unspecified".into() };
+                };
                 let had_message = task.status.message.is_some();
                 let tool_observations = Mapper::new(tools.v1, tools.v2).take_tools(&mut task.status.message);
                 let (kind, mut snapshot) = events::task_event(&task);
@@ -656,7 +660,7 @@ impl DistAgentClientPort for A2aDistAgentClient {
                 }
                 QueryOutcome::Found {
                     remote: RemoteTaskRef { hitl: remote.hitl, ..events::remote_of(&task.id, &task.context_id) },
-                    status: events::status_of(&task.status.state),
+                    status,
                     tool_observations,
                     // The payload of the event this state stands for.
                     snapshot: Payload::Inline(snapshot),

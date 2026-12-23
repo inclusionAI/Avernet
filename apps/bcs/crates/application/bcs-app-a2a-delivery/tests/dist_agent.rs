@@ -695,6 +695,22 @@ async fn a_request_that_cannot_be_expressed_is_rejected_without_a_call() {
 }
 
 #[tokio::test]
+async fn unspecified_state_is_not_evidence_that_a_wait_has_ended() {
+    let (client, agent) = fixture().await;
+    agent.on("SubscribeToTask", Answer::Sse(vec![
+        json!({"task":task("TASK_STATE_INPUT_REQUIRED")}),
+        status("TASK_STATE_UNSPECIFIED", None),
+        status("TASK_STATE_UNSPECIFIED", Some(agent_message("unknown"))),
+        status("TASK_STATE_WORKING", None),
+    ]));
+    let events = client.subscribe(&target(), &remote(), None).await.unwrap();
+    assert_eq!(kinds(&collect(events).await), ["input_required", "progress"]);
+    agent.on("GetTask", Answer::Result(task("TASK_STATE_UNSPECIFIED")));
+    assert!(matches!(client.query(&target(), RemoteQuery::ByTask(remote())).await,
+        QueryOutcome::Unavailable { code } if code == "task_state_unspecified"));
+}
+
+#[tokio::test]
 async fn a_task_query_returns_the_state_and_the_payload_it_stands_for() {
     let (client, agent) = fixture().await;
     agent.on("GetTask", Answer::Result(task("TASK_STATE_WORKING")));
