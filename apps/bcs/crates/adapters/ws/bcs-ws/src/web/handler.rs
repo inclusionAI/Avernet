@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
 use crate::shared::OutboundFrame;
+use crate::shared::is_connection_reset_without_closing_handshake;
 use crate::web::{
     dispatch_client_frame, WebClientConnectionState, WebDispatchOutcome, WebDispatchState,
     WebWsDispatchError, WorkbenchConnectionAuth,
@@ -235,15 +236,30 @@ pub async fn handle_client_connection(
                         break;
                     }
                     Err(e) => {
-                        close_reason = WsCloseReason::ProtocolError;
-                        error!(request_id = %bcs_observability::CurrentRequestId, client_id = client_id, error = %e, "WebSocket error");
-                        metrics_hook
-                            .error(
-                                WsPeer::Frontend,
-                                crate::web::FRONTEND_WS_ENDPOINT,
-                                WsErrorKind::ProtocolError,
-                            )
-                            .await;
+                        // An abrupt peer TCP reset (page unload / network
+                        // switch) never carries a close handshake; that is
+                        // an expected client lifecycle event, not a server
+                        // fault — classify it like the bot handler does
+                        // instead of feeding ERROR-level alarm noise.
+                        if is_connection_reset_without_closing_handshake(&e) {
+                            close_reason = WsCloseReason::ClientClose;
+                            debug!(
+                                request_id = %bcs_observability::CurrentRequestId,
+                                client_id = client_id,
+                                error = %e,
+                                "WebSocket connection reset without close frame"
+                            );
+                        } else {
+                            close_reason = WsCloseReason::ProtocolError;
+                            error!(request_id = %bcs_observability::CurrentRequestId, client_id = client_id, error = %e, "WebSocket error");
+                            metrics_hook
+                                .error(
+                                    WsPeer::Frontend,
+                                    crate::web::FRONTEND_WS_ENDPOINT,
+                                    WsErrorKind::ProtocolError,
+                                )
+                                .await;
+                        }
                         break;
                     }
                 }
