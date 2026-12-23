@@ -120,12 +120,16 @@ async fn encoded_byte_policy_externalizes_large_append_and_publishes_before_coun
 }
 
 #[tokio::test(start_paused = true)]
-async fn quiet_tail_deadline_survives_takeover_and_trim_preserves_text_delta_receipts() {
+async fn quiet_tail_deadline_and_delta_replay_survive_takeover() {
+    use futures::StreamExt;
+
     let runner = Runner::new(Mode::Stream);
     let f = Fixture::new(runner.clone()).await;
     let tid = f.admit_for(session(), "quiet").await;
     f.warm().await;
     until_status(&f, &f.processor, &tid, TaskStatus::Working).await;
+    let Some(RestoredTask::Live { cursor, .. }) = f.feed.restore(&session().scope, &tid).await.unwrap()
+        else { panic!("expected live task") };
     append_and_settle(&f, &f.processor, &tid, 1, " quiet").await;
     append_and_settle(&f, &f.processor, &tid, 2, " tail").await;
     let before = f.checkpoint().await;
@@ -139,14 +143,7 @@ async fn quiet_tail_deadline_survives_takeover_and_trim_preserves_text_delta_rec
             .at,
         TimestampMillis(2000)
     );
-    let retention = RetentionRequest {
-        sid: session().sid,
-        keep_from: last,
-    };
-    assert_eq!(
-        f.feed.trim(retention.clone()).await.unwrap(),
-        TrimOutcome::NotCovered
-    );
+    assert_ne!(f.snapshot(&tid).await.snapshot_event_id, Some(last));
     f.model.advance(Duration::from_secs(10));
     let (replacement, p) = f.replacement(runner.clone()).await;
     for _ in 0..4 {
@@ -177,10 +174,16 @@ async fn quiet_tail_deadline_survives_takeover_and_trim_preserves_text_delta_rec
     }
     assert_eq!(f.snapshot(&tid).await.snapshot_event_id, Some(last));
     assert_eq!(runner.calls(), 3, "snapshot timeout is not a Runner input");
-    assert_eq!(
-        f.feed.trim(retention).await.unwrap(), TrimOutcome::NotCovered,
-        "the published snapshot covers the text, but the stream row holds its exact replay receipt"
-    );
+    assert_eq!(f.feed.validate_resume(&session().scope, &cursor).await.unwrap(), ResumeCheck::Valid);
+    let mut replay = f.feed.follow(session().scope, cursor);
+    for expected in [" quiet", " tail"] {
+        let Some(Ok(FollowItem::Events { items, .. })) =
+            tokio::time::timeout(Duration::from_secs(1), replay.next()).await.unwrap()
+        else { panic!("expected a retained delta") };
+        let [OutputEvent { body: OutputBody::Artifact { update: ArtifactUpdate::AppendText { delta }, .. }, .. }] =
+            items.as_slice() else { panic!("expected one text delta") };
+        assert_eq!(delta, &Payload::Inline(serde_json::json!(expected)));
+    }
     let Some(RestoredTask::Live { view, .. }) =
         f.feed.restore(&session().scope, &tid).await.unwrap()
     else {

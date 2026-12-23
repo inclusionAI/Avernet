@@ -1,5 +1,16 @@
 # bcs-service-api Context
 
+## Version 19.0.0 — append-only Session output
+
+The [TaskFeed contract](src/port/repo/distributed/README.md#snapshot-follow-and-retention)
+removes `TaskPublisherPort::trim`, `RetentionRequest`, `TrimOutcome`,
+`AppendOutcome::Compacted` and `CompletionCertificate`. Publishers keep all
+events and their replay evidence until Session expiry. Update publisher
+implementations and Worker outcome handling together. Reader `Gap` variants,
+cursor encoding and the external A2A protocol stay unchanged.
+Deploy matching Gateway, Worker, Connector and store versions in a clean
+namespace. Previously shortened streams and mixed writers are unsupported.
+
 ## Version 18.0.0 — distributed Worker checkpoint recovery
 
 [Distributed coordination](src/port/repo/distributed/README.md#worker-failure-and-recovery)

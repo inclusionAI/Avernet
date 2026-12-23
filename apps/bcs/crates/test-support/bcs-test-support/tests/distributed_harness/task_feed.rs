@@ -108,7 +108,7 @@ async fn reader_checks_consistent_cut_and_gap_at_delivery() -> ContractResult {
             )
             .expect("TaskReaderPort::follow", (scope(), &expired), follow);
         let scope = scope();
-        let test = task_reader_port_contract_tests(&script, &scope, &expected, expired.clone());
+        let test = task_reader_port_contract_tests(&script, &scope, &expected, expired.clone(), ExpectedResume::Gap);
         if gap {
             test.await?;
         } else {

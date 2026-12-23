@@ -38,7 +38,7 @@ async fn conformance_publish_and_restore() {
     let append = AppendCommittedEvents {
         source: sources[0].clone(),
         previous: None,
-        events,
+        events: events.clone(),
     };
     let publish = PublishCommittedSnapshot {
         source: sources[1].clone(),
@@ -65,13 +65,7 @@ async fn conformance_publish_and_restore() {
     else {
         panic!()
     };
-    port.trim(RetentionRequest {
-        sid: Sid(SID.into()),
-        keep_from: event_id(1, 2),
-    })
-    .await
-    .unwrap();
-    task_reader_port_contract_tests(port, &scope(), &view, cursor)
+    task_reader_port_contract_tests(&f.reopen(), &scope(), &view, cursor, ExpectedResume::History(&events))
         .await
         .unwrap();
 }

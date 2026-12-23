@@ -445,20 +445,15 @@ async fn direct_rounds(seconds: u32) {
         let rejected = send(&restarted, "too late", Some(sid), None).await;
         assert!(rejected.get("error").is_some(), "{rejected}");
         assert_eq!(f.model.key_deadlines(), deadlines);
-        use bcs_service_api::port::repo::distributed::task_feed::*;
         f.model.advance(Duration::from_millis(deadline - 1));
         let session = Sid(sid.into());
         let events = f.model.range(&f.layout.ev(&session).unwrap(), std::ops::Bound::Unbounded,
             std::ops::Bound::Unbounded, std::num::NonZeroU32::new(2).unwrap(), false).await.unwrap();
-        let second: OutputEvent = serde_json::from_slice(&events.entries[1].fields["event"]).unwrap();
-        let request = RetentionRequest { sid: session, keep_from: second.id };
-        assert_eq!(f.feed.trim(request).await.unwrap(), TrimOutcome::Trimmed);
-        let deadlines = f.model.key_deadlines();
-        for kind in ["task-retention", "output-trim"] {
-            assert!(deadlines.keys().any(|key| key.contains(&format!(":{kind}:"))), "{kind}");
-            assert!(deadlines.iter().filter(|(key, _)| key.contains(&format!(":{kind}:")))
-                .all(|(_, at)| *at == expected), "{kind}");
-        }
+        assert_eq!(events.entries.len(), 2);
+        let earliest: OutputEvent = serde_json::from_slice(&events.entries[0].fields["event"]).unwrap();
+        assert_eq!(earliest.tid.0, tid);
+        assert!(matches!(earliest.body, OutputBody::Status { status: TaskStatus::Working, .. }));
+        assert_eq!(f.model.key_deadlines(), deadlines);
         f.model.advance(Duration::from_millis(1));
         f.clock.0.store(deadline as i64, Ordering::SeqCst);
         assert!(rpc(&app, "GetTask", json!({"id":tid})).await.get("error").is_some());

@@ -62,13 +62,6 @@ pub struct EffectSource {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CompletionCertificate {
-    pub sid: Sid,
-    pub covered_commit: CommitSeq,
-    pub proof: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageRequest {
     pub after: Option<PageToken>,
     pub limit: NonZeroU32,

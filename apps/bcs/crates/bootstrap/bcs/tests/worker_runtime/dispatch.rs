@@ -283,15 +283,6 @@ impl Host {
                     self.feed.validate_resume(&actor, &cursor).await?
                 )))
             }
-            "trim" => Ok(json!(format!(
-                "{:?}",
-                self.feed
-                    .trim(RetentionRequest {
-                        sid: Sid(field(request, "sid")?.into()),
-                        keep_from: serde_json::from_value(request["keep_from"].clone())?
-                    })
-                    .await?
-            ))),
             other => anyhow::bail!("unknown dispatch action {other}"),
         }
     }

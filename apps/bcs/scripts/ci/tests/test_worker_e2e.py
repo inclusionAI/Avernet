@@ -43,7 +43,7 @@ def valid_report():
             'cancel_independent_of_runner', 'invalid_runner_decision_fails_only_current_task',
             'unsupported_runner_state_does_not_isolate_or_consume', 'memory_store_worker_takeover',
             'graceful_handoff_preserves_pending_task', 'human_reply_dispatch_input_once',
-            'holder_input_acceptance_and_cancel_unknown', 'live_follow_snapshot_trim_gap_restore',
+            'holder_input_acceptance_and_cancel_unknown', 'live_follow_snapshot_full_history_replay',
             'sending_unknown_late_evidence_without_rerun',
             'terminal_checkpoint_diagnostics_are_payload_free',
         ],

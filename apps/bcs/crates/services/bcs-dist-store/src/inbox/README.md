@@ -22,7 +22,8 @@ the creator stops before publishing the spec. Matching retries use the
 original record. New tasks must have their entire frozen task timeout left.
 Reading, continuing, cancelling, settling and taking over never extend the deadline.
 
-The [key layout](../layout.rs) retains the `bcn:v1` prefix. The table covers
+The [key layout](../layout.rs) retains the `bcn:v1` prefix and defines 22 key
+families, counting shard and partition owners separately. The table covers
 the primary runtime paths, including helper writes during recovery.
 
 | Key family | Roles and operations | Lifetime |
@@ -32,7 +33,6 @@ the primary runtime paths, including helper writes during recovery.
 | `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
 | `ckpt` | Worker seals the owner, commits state and outbox by CAS, and loads takeover evidence. | Session |
 | `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
-| `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
 | `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
 | `cell-gen`, shard and partition `owner`, `dispatch-scan` | Cell writers, Worker and Connector coordinate ownership and scan progress. | Persistent |
 | `member` per instance, `members` per role | Worker and Connector maintain membership. | 30-day lease retention per instance, persistent index with member cleanup |
@@ -50,6 +50,9 @@ Immutable SQL Result and Blob storage keeps its own lifecycle. The
 and expiring checkpoints.
 
 Session keys use [fixed expiry](../../../../plugin-api/bcs-store-api/README.md#fixed-expiry).
+The complete `ev` history and replay receipts share this deadline. Only
+`cmd` and `wake` use length limits. Independent deletion or early eviction
+of output can break reconnect and Worker recovery.
 The Worker shares the acquired spec with the processor. Composed stores
 share a bounded deadline cache and can reload the spec on a cold access.
 Use `CoordinationStore::require_session_spec()` in a session-backed host.

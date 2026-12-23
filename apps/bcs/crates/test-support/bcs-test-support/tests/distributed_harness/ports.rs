@@ -250,10 +250,6 @@ impl TaskPublisherPort for Script {
     ) -> Result<PublishOutcome, StoreError> {
         self.call("TaskPublisherPort::publish", (request,))
     }
-
-    async fn trim(&self, request: RetentionRequest) -> Result<TrimOutcome, StoreError> {
-        self.call("TaskPublisherPort::trim", (request,))
-    }
 }
 
 #[async_trait]

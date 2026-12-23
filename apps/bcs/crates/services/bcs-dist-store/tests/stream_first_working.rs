@@ -158,7 +158,7 @@ async fn stale_cached_version_never_overwrites_another_write() {
 }
 
 #[tokio::test]
-async fn later_snapshot_and_trim_retain_exact_working_receipt() {
+async fn later_snapshot_retains_exact_working_receipt() {
     let f = Fixture::new().await;
     let feed = f.reopen();
     let r = working(&f).await;
@@ -184,15 +184,6 @@ async fn later_snapshot_and_trim_retain_exact_working_receipt() {
         .await
         .unwrap(),
         PublishOutcome::Published
-    );
-    assert_eq!(
-        feed.trim(RetentionRequest {
-            sid: r.snapshot.sid.clone(),
-            keep_from: event_id(4, 1)
-        })
-        .await
-        .unwrap(),
-        TrimOutcome::Trimmed
     );
     assert_eq!(
         f.reopen().publish_working(r.clone()).await.unwrap(),
@@ -347,7 +338,7 @@ async fn terminal_snapshot_requires_its_own_terminal_event_to_be_durable() {
 
 #[tokio::test]
 async fn paused_worker_cannot_republish_working_after_a_different_worker_finishes() {
-    for trim in [false, true] {
+    for restart in [false, true] {
         let f = Fixture::new().await;
         let slow = f.reopen();
         let fast = f.reopen();
@@ -379,18 +370,8 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
         let (append, publication) = terminal_requests(&f, &r).await;
         let terminal = publication.snapshot.snapshot_event_id.unwrap();
         fast.append(append).await.unwrap();
-        fast.publish(publication).await.unwrap();
-        if trim {
-            assert_eq!(
-                fast.trim(RetentionRequest {
-                    sid: r.snapshot.sid.clone(),
-                    keep_from: terminal
-                })
-                .await
-                .unwrap(),
-                TrimOutcome::Trimmed
-            );
-        }
+        let publisher = if restart { f.reopen() } else { fast };
+        assert_eq!(publisher.publish(publication).await.unwrap(), PublishOutcome::Published);
         paused.resume();
         assert_eq!(
             writer.await.unwrap().unwrap(),
@@ -424,12 +405,7 @@ async fn paused_worker_cannot_republish_working_after_a_different_worker_finishe
                     .id
             })
             .collect();
-        let expected = if trim {
-            vec![terminal]
-        } else {
-            vec![r.event.id, event_id(5, 1), terminal]
-        };
-        assert_eq!(ids, expected);
+        assert_eq!(ids, [r.event.id, event_id(5, 1), terminal]);
     }
 }
 

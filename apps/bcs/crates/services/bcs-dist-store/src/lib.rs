@@ -2,7 +2,7 @@
 //! Worker), written against public `bcs-store-api` / `bcs-db-api` plugins.
 //!
 //! - [`archive`]: immutable Result/Blob persistence and committed-effect evidence.
-//! - [`task_feed`]: committed output, snapshot publication and logical retention.
+//! - [`task_feed`]: append-only Session output, snapshot publication and replay.
 //! - [`layout`]: every key name; no shard hash tag (TBase replicates writes
 //!   synchronously, so a shard's keys need not share a slot).
 //! - [`version`]: the conditional-write versions ("ts") of the design.

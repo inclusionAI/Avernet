@@ -350,8 +350,8 @@ The [lifecycle](tests/processor_lifecycle.rs),
 [quota lifecycle](tests/processor_lifecycle/quota.rs) integration tests compose the
 public Worker and storage providers with the conformance model and SQLite. They
 verify consumed control inputs, frozen archive retries, committed cancellation,
-remote Unknown supervision after local termination, publication coverage during
-trim, and preserved output followed by a healthy task after action-count failure. The
+remote Unknown supervision after local termination, replay across delayed snapshot
+publication, and preserved output followed by a healthy task after action-count failure. The
 publication race counts actual full snapshot Blob arguments separately as unique
 content, fault retry bytes, and other idempotent writes; these are logical port
 bytes, not database physical writes or a production capacity measurement.

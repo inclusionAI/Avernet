@@ -35,7 +35,7 @@ REQUIRED_CHECKS = {
     'graceful_handoff_preserves_pending_task',
     'human_reply_dispatch_input_once',
     'holder_input_acceptance_and_cancel_unknown',
-    'live_follow_snapshot_trim_gap_restore',
+    'live_follow_snapshot_full_history_replay',
     'sending_unknown_late_evidence_without_rerun',
 }
 

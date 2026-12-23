@@ -178,9 +178,6 @@ impl KeyLayout {
         ))
     }
 
-    pub fn task_retention(&self, tid: &Tid) -> Result<String, StoreError> {
-        self.by_prefixed_id("task-retention", &tid.0)
-    }
     pub fn effect_completion(
         &self,
         effect: &bcs_dist_model::EffectId,
@@ -191,9 +188,6 @@ impl KeyLayout {
             effect.commit.0,
             effect.index
         ))
-    }
-    pub fn output_trim(&self, sid: &Sid) -> Result<String, StoreError> {
-        self.by_session("output-trim", sid)
     }
 
     pub fn schedule(&self, sid: &Sid) -> Result<String, StoreError> {
