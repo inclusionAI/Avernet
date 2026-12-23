@@ -29,7 +29,7 @@ from ._ws_failure import (
     WsFrame,
     event_dict,
     event_error_code,
-    event_matches_ack,
+    frame_claim_owners,
 )
 
 logger = get_logger("core-bot-run")
@@ -149,13 +149,16 @@ class AsyncChatEvents:
         state: SessionState,
         *,
         pending: bool = False,
+        withhold_code: bool = False,
     ) -> None:
+        """Deliver a WS terminal error; ``pending`` defers the code, ``withhold_code`` keeps it None."""
+        error_code = None if (pending or withhold_code) else event_error_code(frame)
         raw_code = frame.get("errorCode", "") if source != "error" else ""
         failure = ChatFailure.from_error(
             frame.get("errorMessage", ""),
             source=source,
             raw_error_code=raw_code if isinstance(raw_code, str) else "",
-            error_code=None if pending else event_error_code(frame),
+            error_code=error_code,
         )
         apply_terminal_failure(
             state,
@@ -172,24 +175,36 @@ class AsyncChatEvents:
         source: str,
         legacy: tuple[str, SessionState] | None,
     ) -> bool:
-        # COSEC: prefer proof of the owning run over the legacy (fuzzy) route.
-        # Do not attach a code if more than one live request claims the frame.
-        owner = None
-        for key, state in self._sessions.items():
-            if event_matches_ack(frame, state.ws_ack, key):
-                if owner is not None:
-                    return False
-                owner = state
-        if owner is not None:
+        # COSEC: prefer proof of the owning run over the legacy (fuzzy) route;
+        # never attach a code when more than one live request claims the frame.
+        owner, ambiguous = frame_claim_owners(frame, self._sessions)
+        if owner is not None and not ambiguous:
             self._deliver_ws_error(frame, source, owner)
             return True
 
         if legacy is not None:
             key, state = legacy
-            if key in frame.awaiting_ack:
+            if key in frame.awaiting_ack and not ambiguous:
                 # Deliver now; only the code waits for this session's ACK.
                 self._deliver_ws_error(frame, source, state, pending=True)
                 return True
+            # Withheld (COSEC), decided at delivery: for an ambiguous claim
+            # no session may take the code, and re-running the identical
+            # event_matches_ack predicate at resolve time cannot revive an
+            # unproven settled ACK — a pending frame could only ever match a
+            # later attempt's ACK (cross-run misattribution).
+            logger.warning(
+                "[ws-error] error_code withheld (%s), COSEC: sessionKey=%s, "
+                "source=%s, event_run_id=%s, ack_settled=%s, registry_key=%s",
+                "ambiguous claim" if ambiguous else "not proven vs settled ACK",
+                frame.get("sessionKey", ""),
+                source,
+                frame.get("runId", frame.get("run_id")),
+                state.ws_ack is not None,
+                key,
+            )
+            self._deliver_ws_error(frame, source, state, withhold_code=True)
+            return True
         return False
 
     def _on_ws_send_ack(self, session_key: str, ack: WsFrame) -> None:
@@ -203,33 +218,17 @@ class AsyncChatEvents:
             state.stream_queue.put_nowait(chunk)
 
     @staticmethod
-    def _terminal_error_from_payload(
-        state: SessionState, session_key: str, payload: dict[str, Any], source: str
-    ) -> None:
-        """Deliver a terminal ``state=error`` event through the validated chain."""
-        AsyncChatEvents._handle_terminal_error(
-            state,
-            session_key,
-            payload.get("errorMessage", ""),
-            source,
-            error_code=payload.get("errorCode", ""),
-            frame=payload if isinstance(payload, WsFrame) else None,
-        )
-
-    @staticmethod
     def _handle_terminal_error(
         state: SessionState,
         session_key: str,
         error_msg: str,
         source: str,
         error_code: str = "",
-        *,
-        frame: WsFrame | None = None,
     ) -> None:
         """Apply a terminal engine error without fabricating an unverified code.
 
-        COSEC: the pending frame's code is attached by ``resolve_terminal_failure``
-        only after the frame is proven against this session's ACK.
+        Plain (non-WsFrame) payloads carry no ACK provenance, so the raw code
+        only enriches the message; ``_route_ws_error`` decides WS frames' code.
         """
         failure = ChatFailure.from_error(
             error_msg,
@@ -242,7 +241,6 @@ class AsyncChatEvents:
             failure,
             AsyncChatEvents._emit_stream_chunk,
             tracer=get_tracer_plugin(),
-            pending_frame=frame,
         )
 
     @staticmethod
@@ -331,7 +329,13 @@ class AsyncChatEvents:
         elif chat_state == "rate_limit":
             self._handle_terminal_rate_limit(state, session_key, payload)
         elif chat_state == "error":
-            self._terminal_error_from_payload(state, session_key, payload, "chat")
+            self._handle_terminal_error(
+                state,
+                session_key,
+                payload.get("errorMessage", ""),
+                "chat",
+                error_code=payload.get("errorCode", ""),
+            )
         elif self.verbose:
             logger.info(f"[chat] ignored: sessionKey={session_key}, state={chat_state}")
 
@@ -361,7 +365,13 @@ class AsyncChatEvents:
         stream = payload.get("stream", "")
         agent_state = payload.get("state", "")
         if agent_state and agent_state == "error":
-            self._terminal_error_from_payload(state, session_key, payload, "agent")
+            self._handle_terminal_error(
+                state,
+                session_key,
+                payload.get("errorMessage", ""),
+                "agent",
+                error_code=payload.get("errorCode", ""),
+            )
             return
 
         if agent_state and agent_state == "final":
@@ -689,7 +699,12 @@ class AsyncChatEvents:
             return
         agent_state = payload.get("state", "")
         if agent_state and agent_state == "error":
-            self._terminal_error_from_payload(state, session_key, payload, "error")
+            self._handle_terminal_error(
+                state,
+                session_key,
+                payload.get("errorMessage", ""),
+                "error",
+            )
             return
 
     @_with_session_trace("_log_event")

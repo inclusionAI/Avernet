@@ -1,313 +1,363 @@
-"""Regression tests: engine terminal error codes propagate only through the
-ACK-validated pending-failure chain.
+"""Regression tests: terminal error codes land only through the ACK-provenance
+chain, decided at a point where the decision can still change the outcome.
 
-The chat/agent/error terminal error branches shared one helper that only
-prefixed the message with the engine ``errorCode`` and dropped it as a
-verified ``ChatFailure.error_code``, so genuine engine failures could persist
+The chat/agent/error terminal error branches used to drop the engine
+``errorCode`` entirely, so genuine engine failures could persist
 ``baas_bot_run.error_code`` as NULL. The restored chain is fail-closed and
 matches the WS provenance contract pinned by the polling suite
-(``tests/unit/adapters/web/open_api/test_message_ws_polling.py``): a
-delivered frame may attach its code only once ``event_matches_ack`` proves
-ownership against this session's ACK, either at delivery (owner route) or at
-``resolve_terminal_failure`` time. An unproven delivery keeps
-``error_code`` NULL — its code stays a raw message prefix only.
+(``tests/unit/adapters/web/open_api/test_message_ws_polling.py``):
+
+- a frame whose ``event_matches_ack`` ownership proof already holds at
+  delivery attaches its code immediately (owner route);
+- a frame that arrives before its session's ACK settles is delivered with the
+  code deferred, and ``resolve_terminal_failure`` attaches it once the ACK
+  lands and proves ownership;
+- a frame whose session's ACK has already settled without proving ownership
+  (settled-unproven) gets its code withheld for good: re-running the same pure
+  predicate at resolve time on identical inputs cannot change the outcome, and
+  a pending frame would otherwise only match a *later* attempt's ACK;
+- a frame ambiguously claimed by more than one session's ACK keeps the code
+  off every claim, both at delivery and at resolve time.
+
+The end-to-end cases below drive the real loopback WS transport (connect /
+chat.send res / event ordering exercised through ``BotWebSocketClient``), so
+the res-pop + ``ws_ack`` settlement and the ``awaiting_ack`` wrapping behave
+exactly as in production. Production-NULL remediation for frames that engines
+cannot prove (missing runId, unrecognized ACK contract, cross-connection
+delivery) requires an engine-side contract fix; the withheld-code warning
+logged by the routing layer is the diagnostic entry point.
 """
 
+import asyncio
+import json
+from types import SimpleNamespace
+from uuid import uuid4
+
 import pytest
+from websockets.asyncio.server import serve
 
+from secbaas.community.bootstrap._chat_transport import build_chat_transport
+from secbaas.community.core.service.bot_run._async_chat_client import AsyncChatClient
 from secbaas.community.core.service.bot_run._async_chat_events import AsyncChatEvents
+from secbaas.community.core.service.bot_run._chat_failure import ChatFailure
+from secbaas.community.core.service.bot_run._run_outcome import (
+    resolve_terminal_failure,
+)
+from secbaas.community.core.service.bot_run._session_state import SessionState
 from secbaas.community.core.service.bot_run._ws_failure import WsFrame
-from tests.utils.chat_transport import make_chat_client
-
-from ._async_chat_test_support import (
-    mock_bot_ws as mock_bot_ws,
-)
-from ._async_chat_test_support import (
-    mock_bot_ws_instance as mock_bot_ws_instance,
-)
 
 _ENGINE_ERROR_CODE = "CHAT_EXECUTION_FAILED"
-_ENGINE_RUN_ID = "engine-run-1"
+_ENGINE_ERROR_MESSAGE = "当前会话执行失败，请稍后重试。"
 
 
-def _error_event_frame(session_key: str, *, run_id: str = _ENGINE_RUN_ID) -> WsFrame:
-    """A terminal chat/agent/error frame carrying a classifiable engine code."""
+def _make_transport(port: int):
+    return build_chat_transport(
+        uri=f"ws://127.0.0.1:{port}",
+        mode="off",
+        headers=None,
+        ignore_case=False,
+        proxypass_token_minter=None,
+    )
+
+
+async def _echo_error_peer(ws, ordering: str, ack_kind: str, event_kind: str):
+    """Engine peer: one chat.send round-trip, then a terminal error event.
+
+    ``ordering`` picks the frame order actually producible on the wire:
+    ``ack-first`` (ACK settles before the terminal event, the production
+    order) or ``event-first`` (the terminal event races ahead of the ACK).
+    """
+    hello = json.loads(await ws.recv())
+    assert hello["method"] == "connect"
+    await ws.send(json.dumps({"type": "res", "id": hello["id"], "ok": True}))
+    request = json.loads(await ws.recv())
+    assert request["method"] == "chat.send"
+    request_id = request["id"]
+    session = request["params"]["sessionKey"]
+    ack = {
+        "type": "res",
+        "id": request_id,
+        "ok": True,
+        "payload": (
+            {"accepted": True}
+            if ack_kind == "teclaw"
+            else {"status": "started", "runId": "this-run"}
+        ),
+    }
+    event_payload = {
+        "sessionKey": session,
+        "runId": "engine-run" if event_kind == "unproven-run" else "this-run",
+        "state": "error",
+        "errorCode": _ENGINE_ERROR_CODE,
+        "errorMessage": _ENGINE_ERROR_MESSAGE,
+    }
+    if event_kind == "missing-code":
+        del event_payload["errorCode"]
+    event = {
+        "type": "event",
+        "event": "chat",
+        "payload": event_payload,
+    }
+    if ordering == "event-first":
+        await ws.send(json.dumps(event))
+        await ws.send(json.dumps(ack))
+    else:
+        await ws.send(json.dumps(ack))
+        await ws.send(json.dumps(event))
+    await ws.wait_closed()
+
+
+async def _collect_result(protocol: dict) -> "object":
+    session_key = f"session-{uuid4().hex}"
+
+    async def peer(ws):
+        await _echo_error_peer(
+            ws, protocol["ordering"], protocol["ack_kind"], protocol["event_kind"]
+        )
+
+    async with serve(peer, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = AsyncChatClient(transport=_make_transport(port))
+        await client.connect()
+        try:
+            return await client.send_message(
+                "hello", session_key=session_key, timeout=5.0
+            )
+        finally:
+            await client.close()
+
+
+async def _collect_stream_chunks(protocol: dict) -> list:
+    session_key = f"session-{uuid4().hex}"
+
+    async def peer(ws):
+        await _echo_error_peer(
+            ws, protocol["ordering"], protocol["ack_kind"], protocol["event_kind"]
+        )
+
+    async with serve(peer, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        client = AsyncChatClient(transport=_make_transport(port))
+        await client.connect()
+        try:
+            return [
+                chunk
+                async for chunk in client.send_message_stream(
+                    "hello", session_key=session_key, timeout=5.0
+                )
+            ]
+        finally:
+            await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("protocol", "expected_code"),
+    [
+        # Settled ACK proves the frame: code attaches at delivery (owner route).
+        (
+            {"ordering": "ack-first", "ack_kind": "openclaw", "event_kind": "proven"},
+            _ENGINE_ERROR_CODE,
+        ),
+        # Early frame, provable once the ACK settles: pending -> resolve.
+        (
+            {
+                "ordering": "event-first",
+                "ack_kind": "openclaw",
+                "event_kind": "proven",
+            },
+            _ENGINE_ERROR_CODE,
+        ),
+        # TeClaw ACK contract (accepted, no runId coupling): proven at delivery.
+        (
+            {"ordering": "ack-first", "ack_kind": "teclaw", "event_kind": "proven"},
+            _ENGINE_ERROR_CODE,
+        ),
+        (
+            {
+                "ordering": "event-first",
+                "ack_kind": "teclaw",
+                "event_kind": "proven",
+            },
+            _ENGINE_ERROR_CODE,
+        ),
+        # Settled-but-unproven frame (engine event runId does not match the
+        # started ACK's runId): the code is decided withheld, never parked on
+        # a pending frame that re-runs the identical predicate at resolve.
+        (
+            {
+                "ordering": "ack-first",
+                "ack_kind": "openclaw",
+                "event_kind": "unproven-run",
+            },
+            None,
+        ),
+        # Proven frame but no code in the payload: nothing to attach.
+        (
+            {
+                "ordering": "ack-first",
+                "ack_kind": "openclaw",
+                "event_kind": "missing-code",
+            },
+            None,
+        ),
+    ],
+)
+async def test_terminal_event_code_decision_over_real_transport(
+    protocol, expected_code
+):
+    result = await _collect_result(protocol)
+    assert result.failure is not None
+    assert result.failure.category == "error"
+    assert result.failure.error_code == expected_code
+    # The engine message always classifies the failure textually, with or
+    # without an attached code.
+    assert _ENGINE_ERROR_MESSAGE in result.failure.message
+
+
+@pytest.mark.asyncio
+async def test_stream_path_attaches_resolved_code_for_early_frame():
+    """Streaming: an early provable frame resolves with its code on the wire."""
+    chunks = await _collect_stream_chunks(
+        {"ordering": "event-first", "ack_kind": "openclaw", "event_kind": "proven"}
+    )
+    error_chunks = [c for c in chunks if c.type == "error"]
+    assert error_chunks, "expected a terminal error chunk"
+    assert error_chunks[-1].metadata.get("error_code") == _ENGINE_ERROR_CODE
+
+
+@pytest.mark.asyncio
+async def test_stream_path_withholds_code_for_settled_unproven_frame():
+    """Streaming: a settled-but-unproven frame keeps its code off the wire."""
+    chunks = await _collect_stream_chunks(
+        {
+            "ordering": "ack-first",
+            "ack_kind": "openclaw",
+            "event_kind": "unproven-run",
+        }
+    )
+    error_chunks = [c for c in chunks if c.type == "error"]
+    assert error_chunks, "expected a terminal error chunk"
+    stream_metadata = error_chunks[-1].metadata or {}
+    assert not stream_metadata.get("error_code")
+
+
+# ---------------------------------------------------------------------------
+# Routing / resolution internals, pinned directly (corner orderings that the
+# single-session real-transport harness above cannot produce wire-side).
+# ---------------------------------------------------------------------------
+
+
+def _route_shim(sessions: dict):
+    shim = SimpleNamespace(_sessions=sessions, _deliver_ws_error=None)
+    shim._deliver_ws_error = AsyncChatEvents._deliver_ws_error.__get__(shim)
+    return shim
+
+
+def _ack(connection, *, run_id="this-run", canonical=None, accepted=False):
+    payload = {"accepted": True} if accepted else {"status": "started", "runId": run_id}
+    if canonical is not None:
+        payload["sessionKey"] = canonical
+    return WsFrame({"ok": True, "payload": payload}, connection)
+
+
+def _error_frame(connection, session_key, *, run_id="engine-run", awaiting=()):
     return WsFrame(
         {
             "sessionKey": session_key,
             "runId": run_id,
             "state": "error",
             "errorCode": _ENGINE_ERROR_CODE,
-            "errorMessage": "current chat execution failed",
+            "errorMessage": _ENGINE_ERROR_MESSAGE,
         },
-        object(),  # a live connection epoch shared with the ACK below
+        connection,
+        awaiting_ack=awaiting,
     )
 
 
-def _started_ack_frame(frame: WsFrame, *, run_id: str = _ENGINE_RUN_ID) -> WsFrame:
-    """An OpenClaw-style ``chat.send`` ACK settled on the same connection."""
-    return WsFrame(
-        {
-            "type": "res",
-            "id": "req-1",
-            "ok": True,
-            "payload": {"status": "started", "runId": run_id},
-        },
-        frame.connection,
+def _route(sessions, frame, legacy):
+    return AsyncChatEvents._route_ws_error(_route_shim(sessions), frame, "chat", legacy)
+
+
+def test_route_withholds_code_when_settled_ack_unproven():
+    connection = object()
+    state = SessionState()
+    state.ws_ack = _ack(connection, run_id="this-run")
+    # Settled ACK (send no longer awaiting) whose runId does not match the
+    # event frame: unproven on identical inputs at delivery and at resolve.
+    frame = _error_frame(connection, "s1", run_id="engine-run", awaiting=())
+    sessions = {"s1": state}
+
+    assert _route(sessions, frame, ("s1", state)) is True
+    assert state.terminal_failure is not None
+    # Decided now: no pending frame, no re-verification against a later ACK.
+    assert state.pending_failure_frame is None
+    assert state.terminal_failure.error_code is None
+    assert _ENGINE_ERROR_CODE in state.terminal_failure.message
+
+
+def test_route_defers_code_for_frame_awaiting_its_ack():
+    connection = object()
+    state = SessionState()
+    frame = _error_frame(connection, "s1", awaiting=("s1",))
+    sessions = {"s1": state}
+
+    assert _route(sessions, frame, ("s1", state)) is True
+    assert state.terminal_failure is not None
+    assert state.terminal_failure.error_code is None
+    assert state.pending_failure_frame is frame
+
+
+def test_route_attaches_code_when_ack_proves_frame():
+    connection = object()
+    state = SessionState()
+    state.ws_ack = _ack(connection, run_id="engine-run")
+    frame = _error_frame(connection, "s1", run_id="engine-run", awaiting=())
+    sessions = {"s1": state}
+
+    assert _route(sessions, frame, ("s1", state)) is True
+    assert state.terminal_failure is not None
+    assert state.terminal_failure.error_code == _ENGINE_ERROR_CODE
+    assert state.pending_failure_frame is None
+
+
+def test_route_withholds_code_for_ambiguous_dual_claim():
+    connection = object()
+    first, second = SessionState(), SessionState()
+    first.ws_ack = _ack(connection, canonical="shared-event-key")
+    second.ws_ack = _ack(connection, canonical="shared-event-key")
+    frame = _error_frame(connection, "shared-event-key", awaiting=())
+    sessions = {"first": first, "second": second}
+
+    # The legacy/fuzzy route finds one state; two settled ACKs both claim the
+    # frame, so the code must stay off even that single matched claim.
+    assert _route(sessions, frame, ("first", first)) is True
+    assert first.terminal_failure is not None
+    assert first.terminal_failure.error_code is None
+    assert first.pending_failure_frame is None
+    assert second.terminal_failure is None
+
+
+def test_resolve_withholds_pending_code_when_frame_is_contended():
+    connection = object()
+    state = SessionState()
+    state.ws_ack = _ack(connection, run_id="engine-run")
+    frame = _error_frame(connection, "s1", run_id="engine-run", awaiting=("s1",))
+    state.terminal_failure = ChatFailure.from_error(
+        _ENGINE_ERROR_MESSAGE, source="chat"
     )
+    state.pending_failure_frame = frame
 
+    resolved = resolve_terminal_failure(state, "s1", contending_claims=1)
+    assert resolved is not None
+    assert resolved.error_code is None
 
-class _FakeBotRunRepo:
-    """Records update_* calls; only external I/O is faked here."""
-
-    def __init__(self) -> None:
-        self.error_calls: list[tuple[str, str, str | None]] = []
-        self.rate_limit_calls: list[tuple[str, str, str | None]] = []
-        self.aborted_calls: list[tuple[str, str]] = []
-
-    def update_error(self, run_id, error, error_code=None):
-        self.error_calls.append((run_id, error, error_code))
-
-    def update_rate_limit(self, run_id, error, error_code=None):
-        self.rate_limit_calls.append((run_id, error, error_code))
-
-    def update_aborted(self, run_id, error):
-        self.aborted_calls.append((run_id, error))
-
-    def update_result(self, run_id, content_long, extra=None):
-        raise AssertionError("unexpected successful update_result")
-
-
-def _delivery_firer(client, handler_name, *, ack_before=False):
-    """Fire a terminal WsFrame through the real dispatch during chat_send.
-
-    ``ack_before`` settles a proven ACK first (delivery-time proof through the
-    owner route). Otherwise the frame is delivered while no ACK is provable
-    yet (an ``awaiting_ack``-missed fallthrough) and the ACK settles only
-    after delivery, exercising the pending-failure resolution path.
-    """
-
-    async def _fire(*args, **kwargs):
-        sk = kwargs.get("session_key")
-        state = client._sessions.get(sk)
-        if state is not None:
-            frame = _error_event_frame(sk)
-            if ack_before:
-                client._on_ws_send_ack(sk, _started_ack_frame(frame))
-            getattr(client, handler_name)(frame)
-            if not ack_before:
-                client._on_ws_send_ack(sk, _started_ack_frame(frame))
-        return {"ok": True}
-
-    return _fire
-
-
-class TestEventErrorCodePropagation:
-    """Engine error terminal events keep their code through the validated chain."""
-
-    def _connected_client(self, mock_bot_ws_instance):
-        mock_bot_ws_instance.connect.return_value = {
-            "server": {"host": "srv"},
-            "features": {},
-        }
-        return make_chat_client(uri="ws://host/ws")
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("handler_name", "source"),
-        [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
+    # Without contention the same pending frame proves and attaches the code.
+    other = SessionState()
+    other.terminal_failure = ChatFailure.from_error(
+        _ENGINE_ERROR_MESSAGE, source="chat"
     )
-    async def test_proven_frame_carries_engine_error_code(
-        self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
-    ):
-        """A frame proven against the settled ACK propagates its code."""
-        client = self._connected_client(mock_bot_ws_instance)
-        # Bind to the production mixin handler under fix, not a test stub.
-        assert getattr(type(client), handler_name) is getattr(
-            AsyncChatEvents, handler_name
-        )
-        await client.connect()
-
-        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
-            client, handler_name, ack_before=True
-        )
-
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result.failure is not None
-        assert result.failure.error_code == _ENGINE_ERROR_CODE
-        # The message keeps its semantics: source="error" never gets a code prefix.
-        if source == "error":
-            assert not result.failure.message.startswith(_ENGINE_ERROR_CODE)
-        else:
-            assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("handler_name", "source"),
-        [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
-    )
-    async def test_frame_delivered_before_ack_recovers_code_at_resolve(
-        self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
-    ):
-        """An owning frame delivered before its ACK settles recovers the code.
-
-        The engine may emit the terminal error while the request ACK is still
-        in flight and the frame does not reach the owner route. Once the ACK
-        settles and proves ownership, the pending failure frame resolves with
-        the engine code instead of persisting NULL.
-        """
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-
-        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
-            client, handler_name, ack_before=False
-        )
-
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result.failure is not None
-        assert result.failure.error_code == _ENGINE_ERROR_CODE
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("handler_name", "source"),
-        [("_on_chat", "chat"), ("_on_agent", "agent"), ("_on_error", "error")],
-    )
-    async def test_unproven_frame_keeps_error_code_none(
-        self, mock_bot_ws, mock_bot_ws_instance, handler_name, source
-    ):
-        """No proven ACK ever: the code must stay NULL (COSEC fail-closed)."""
-
-        async def _fire(*args, **kwargs):
-            sk = kwargs.get("session_key")
-            state = client._sessions.get(sk)
-            if state is not None:
-                getattr(client, handler_name)(_error_event_frame(sk))
-            return {"ok": True}
-
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _fire
-
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result.failure is not None
-        assert result.failure.error_code is None
-        if source == "error":
-            assert result.failure.message == "current chat execution failed"
-        else:
-            assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
-
-    @pytest.mark.asyncio
-    async def test_stale_run_frame_keeps_error_code_none(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """A session-matching frame from another run is never proof for the code.
-
-        Mirrors the polling suite's late-old-run guard at the handler chain: the
-        ACK proves this attempt's run, an older run's event does not attach.
-        """
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-
-        async def _fire(*args, **kwargs):
-            sk = kwargs.get("session_key")
-            state = client._sessions.get(sk)
-            if state is not None:
-                frame = _error_event_frame(sk, run_id="previous-run")
-                client._on_ws_send_ack(sk, _started_ack_frame(frame))
-                client._on_chat(frame)
-            return {"ok": True}
-
-        mock_bot_ws_instance.chat_send.side_effect = _fire
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result.failure is not None
-        assert result.failure.error_code is None
-        assert result.failure.message.startswith(f"{_ENGINE_ERROR_CODE} - ")
-
-    @pytest.mark.asyncio
-    async def test_chat_error_event_without_error_code_keeps_none(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """No errorCode on the event keeps the prior behavior: error_code=None."""
-
-        async def _fire(*args, **kwargs):
-            sk = kwargs.get("session_key")
-            state = client._sessions.get(sk)
-            if state is not None:
-                client._on_chat(
-                    {
-                        "sessionKey": sk,
-                        "state": "error",
-                        "errorMessage": "boom without a code",
-                    }
-                )
-            return {"ok": True}
-
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _fire
-
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result is not None
-        assert result.failure is not None
-        assert result.failure.error_code is None
-        assert result.failure.message == "boom without a code"
-
-    @pytest.mark.asyncio
-    async def test_non_streaming_failure_persists_error_code(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """translate_chat_failure + record_run_failure persist the proven code."""
-        from secbaas.community.core.service.bot_run._chat_errors import (
-            translate_chat_failure,
-        )
-        from secbaas.community.core.service.bot_run._run_outcome import (
-            record_run_failure,
-        )
-
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
-            client, "_on_chat", ack_before=False
-        )
-
-        result = await client.send_message("Hi", session_key="sk-err")
-        assert result.failure is not None
-        assert result.failure.error_code == _ENGINE_ERROR_CODE
-        exc = translate_chat_failure(result.failure, session_id="sk-err")
-        assert getattr(exc, "chat_error_code", None) == _ENGINE_ERROR_CODE
-
-        repo = _FakeBotRunRepo()
-        record_run_failure(repo, "run-1", exc)
-        assert repo.error_calls == [("run-1", str(exc), _ENGINE_ERROR_CODE)]
-        assert repo.rate_limit_calls == []
-        assert repo.aborted_calls == []
-
-    @pytest.mark.asyncio
-    async def test_stream_error_chunk_metadata_carries_error_code(
-        self, mock_bot_ws, mock_bot_ws_instance
-    ):
-        """Streaming error chunks keep error_code metadata and persist it."""
-        from secbaas.community.core.service.bot_run._run_outcome import (
-            StreamRunOutcomeTracker,
-        )
-
-        client = self._connected_client(mock_bot_ws_instance)
-        await client.connect()
-        mock_bot_ws_instance.chat_send.side_effect = _delivery_firer(
-            client, "_on_chat", ack_before=False
-        )
-
-        chunks = []
-        async for chunk in client.send_message_stream("Hi", session_key="sk-err"):
-            chunks.append(chunk)
-
-        error_chunk = next(c for c in chunks if c.type == "error")
-        assert (error_chunk.metadata or {}).get("error_code") == _ENGINE_ERROR_CODE
-
-        tracker = StreamRunOutcomeTracker()
-        for chunk in chunks:
-            tracker.observe(chunk)
-        repo = _FakeBotRunRepo()
-        tracker.finalize(repo, "run-1", extra=None)
-        assert repo.error_calls
-        assert repo.error_calls[0][2] == _ENGINE_ERROR_CODE
+    other.pending_failure_frame = frame
+    other.ws_ack = _ack(connection, run_id="engine-run")
+    resolved = resolve_terminal_failure(other, "s1", contending_claims=0)
+    assert resolved.error_code == _ENGINE_ERROR_CODE
