@@ -103,7 +103,18 @@ impl BcsChannelService {
     ) -> Result<Option<Session>, ChannelUseCaseError> {
         let Some(session) = self.sessions.try_get(&map.bcs_session_id).await? else { return Ok(None) };
         let Some(group) = self.groups.try_get(&session.group_id).await? else { return Ok(None) };
-        Ok(self.route_allowed(binding, map, &session, &group)?.then_some(session))
+        if !self.route_allowed(binding, map, &session, &group)? { return Ok(None); }
+        if self.channel_route_from_session_meta(&session).is_none() {
+            // web_send projects the Session's members before checking Caller.
+            // Collaboration routes cannot carry a single Bot's Caller identity.
+            let mut bots: Vec<_> = session.participants.iter().filter(|p| p.is_bot())
+                .map(|p| p.bot_uuid.clone()).collect();
+            if !bots.contains(&group.driver_bot) { bots.push(group.driver_bot.clone()); }
+            if !self.message_flow.supports_channel_collaboration(&bots).await? {
+                return Ok(None);
+            }
+        }
+        Ok(Some(session))
     }
 
     pub(super) async fn select_route(

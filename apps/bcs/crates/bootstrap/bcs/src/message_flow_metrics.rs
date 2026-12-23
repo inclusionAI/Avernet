@@ -26,6 +26,10 @@ impl InstrumentedMessageFlowService {
 #[cfg(feature = "prometheus-metrics")]
 #[async_trait::async_trait]
 impl MessageFlowService for InstrumentedMessageFlowService {
+    async fn supports_channel_collaboration(&self, bot_ids: &[String]) -> ServiceResult<bool> {
+        self.inner.supports_channel_collaboration(bot_ids).await
+    }
+
     async fn task_status(&self, refs: Vec<String>) -> ServiceResult<Vec<bcs_service_api::TaskHandleView>> {
         self.inner.task_status(refs).await
     }

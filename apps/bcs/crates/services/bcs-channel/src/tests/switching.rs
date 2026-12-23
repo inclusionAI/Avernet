@@ -1,5 +1,25 @@
 use super::*;
 
+#[tokio::test]
+async fn caller_member_blocks_collaboration_before_switch_and_on_later_sends() -> TestResult {
+    let h = fixture(GroupChatScope::PerSender).await?;
+    *h.message_flow.caller_bot.lock().await = Some("consultant_bot".into());
+    h.service.handle_inbound(verified_message("conv", "u1", "reject", "/switch target")).await?;
+    assert!(h.conversation_repo.route_for_session("target").await?.is_none());
+    h.service.handle_inbound(verified_message("conv", "u1", "default", "hello")).await?;
+    assert_ne!(h.message_flow.web_sends.lock().await[0].session_id.as_deref(), Some("target"));
+
+    *h.message_flow.caller_bot.lock().await = None;
+    h.service.handle_inbound(verified_message("conv", "u1", "select", "/switch target")).await?;
+    assert!(h.conversation_repo.route_for_session("target").await?.is_some());
+    *h.message_flow.caller_bot.lock().await = Some("driver_bot".into());
+    h.service.handle_inbound(verified_message("conv", "u1", "blocked", "secret")).await?;
+    assert_eq!(h.message_flow.web_sends.lock().await.len(), 1);
+    h.service.handle_inbound(verified_message("conv", "u1", "restore", "/switch default")).await?;
+    assert!(h.conversation_repo.route_for_session("target").await?.is_none());
+    Ok(())
+}
+
 fn verified_message(conv: &str, user: &str, id: &str, text: &str) -> InboundMessage {
     use bcs_domain::caller_identity_material::{
         AuthenticatedHumanCallerIngress, HumanActor, HumanCallerAuthSource,

@@ -100,7 +100,10 @@ original calling principal. The bound Bot must belong to the Group and Session.
 For a historical channel Session, use its managed Group ID and the same
 binding, conversation, scope and sender. Channel metadata alone cannot grant
 access. Direct, state-machine, legacy Caller and new-per-message routes are
-ineligible. A target cannot be borrowed by two destinations.
+ineligible. Collaboration Sessions with a Caller-enabled Bot are also
+ineligible because group ingress lacks the required identity and speaking
+lease. The service checks all Session Bots before switching and again on
+subsequent sends. A target cannot be borrowed by two destinations.
 
 All subsequent senders must already be present in the selected Session.
 Responses visible under the binding's outbound policy can reach **everyone in
