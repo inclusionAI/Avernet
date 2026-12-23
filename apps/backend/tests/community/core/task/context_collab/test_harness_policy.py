@@ -76,6 +76,88 @@ def test_missing_work_never_targets_nonrunning_execution(status):
     )
 
 
+@pytest.mark.parametrize("seconds", [599, 600, 601])
+def test_empty_history_keeps_the_strict_ten_minute_missing_work_grace(seconds):
+    assert due_action(
+        S.RUNNING,
+        now=NOW,
+        state_entered_at=NOW - timedelta(seconds=seconds),
+        last_human_at=None,
+        history_check=True,
+        has_messages=False,
+    ) is (K.MISSING_WORK_INTERVENTION if seconds > 600 else None)
+
+
+@pytest.mark.parametrize(
+    ("run_seconds", "message_seconds", "expected"),
+    [
+        (3600, 1800, None),
+        (3600, 1801, None),
+        (3601, 1800, None),
+        (3601, 1801, K.STALE_WORK_INTERVENTION),
+        (7200, 1801, K.STALE_WORK_INTERVENTION),
+    ],
+)
+def test_stale_work_needs_over_an_hour_and_an_old_newest_message(
+    run_seconds, message_seconds, expected
+):
+    assert due_action(
+        S.RUNNING,
+        now=NOW,
+        state_entered_at=NOW - timedelta(seconds=run_seconds),
+        last_human_at=None,
+        history_check=True,
+        has_messages=True,
+        last_message_at=NOW - timedelta(seconds=message_seconds),
+    ) is expected
+
+
+def test_recent_nonempty_history_is_not_treated_as_missing_work():
+    assert (
+        due_action(
+            S.RUNNING,
+            now=NOW,
+            state_entered_at=NOW - timedelta(hours=2),
+            last_human_at=None,
+            history_check=True,
+            has_messages=True,
+            last_message_at=NOW - timedelta(minutes=1),
+        )
+        is None
+    )
+
+
+def test_undated_nonempty_history_never_falls_back_to_missing_work():
+    assert (
+        due_action(
+            S.RUNNING,
+            now=NOW,
+            state_entered_at=NOW - timedelta(hours=2),
+            last_human_at=None,
+            history_check=True,
+            has_messages=True,
+            last_message_at=None,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("status", [S.CREATE, S.REVIEWING, S.RUN_FINISHED])
+def test_stale_work_never_targets_nonrunning_execution(status):
+    assert (
+        due_action(
+            status,
+            now=NOW,
+            state_entered_at=NOW - timedelta(hours=7),
+            last_human_at=None,
+            history_check=True,
+            has_messages=True,
+            last_message_at=NOW - timedelta(hours=1),
+        )
+        is None
+    )
+
+
 @pytest.mark.parametrize("recent", ["dispatch", "human"])
 def test_ordinary_idle_clock_uses_later_dispatch_or_human_input(recent):
     old, new = NOW - timedelta(hours=7), NOW - timedelta(minutes=1)

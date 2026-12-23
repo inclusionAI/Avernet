@@ -112,6 +112,7 @@ Missing state-entry evidence fails closed rather than guessing a historical age.
 | --- | --- | --- |
 | CREATE / CREATE | >15 minutes | `ProductProfileService.interactive(..., "任务一直没有开始运行，请重试")` |
 | RUNNING / RUNNING | >10 minutes since Stage dispatch, and history empty/unavailable | Request `RE_DO` through `ProductProfileService.interactive` (see below) |
+| RUNNING / RUNNING | >1 hour since Stage dispatch, and newest history message >30 minutes old | `ProductProfileService.interactive(..., "检测发现任务执行异常，请整体重试RE_DO")` (see below) |
 | RUNNING / RUNNING | >2 hours idle, at most 6 hours | Send a progress question to the Stage's existing working session |
 | RUNNING / RUNNING | >6 hours idle | `ProductProfileService.interactive(..., "任务为什么运行这么久还不结束")` |
 
@@ -175,6 +176,39 @@ Diagnostics include `harness.history_checked` (message presence and attempt
 count) and `harness.history_query_failed` (attempt, maximum attempts and exception
 type), in addition to the existing claim/result audit and send/failure logs.
 Neither message bodies nor provider exception text are logged or persisted.
+
+## Stale nonempty-session retry
+
+A missing startup receipt is not the only silent failure. The Stage may have
+produced some work and then gone quiet. For the same latest actually RUNNING
+Stage, once the session history is nonempty the harness also parses the newest
+message timestamp. When the Stage has run for **strictly more than one hour**
+since its committed dispatch audit and that newest message is **strictly more
+than thirty minutes old**, it reserves a `stale_work_intervention` and calls the
+same Product `interactive` API with this fixed template:
+
+```text
+检测发现任务执行异常，请整体重试RE_DO
+```
+
+The two clocks are independent on purpose: the one-hour gate is Stage runtime
+(not time since human input), and the thirty-minute gate is the age of the newest
+work message. A session with recent traffic yields no history action and keeps
+the ordinary two-hour/six-hour rules. A message without a parseable timestamp
+counts as present (so it never masquerades as an empty session) but cannot prove
+staleness, so no stale retry is sent. The timestamp is read from the provider
+message (`created_at`, with legacy `gmt_created`/`timestamp` tolerated) and
+normalized to UTC; an offset-less value is treated as UTC rather than guessing a
+host timezone.
+
+The stale claim reuses the same probe-then-reserve fencing as missing work: a
+short SQL transaction re-checks the exact execution and human-activity epoch
+before reserving, and the runner revalidates eligibility immediately before the
+send. The action kind is `stale_work_intervention`; it does not send a worker
+progress question, redispatch, force a failure state or bypass planner/budget/
+CAS/cancellation authority. A given execution/human epoch gets at most one
+reserved stale retry, and it is never automatically resent after a timeout or
+crash.
 
 ## Human activity and trusted identity
 
