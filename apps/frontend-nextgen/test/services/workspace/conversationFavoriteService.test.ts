@@ -118,3 +118,10 @@ it('invalidates reads around mutations; late old reads cannot mark stale favorit
   expect((await conversationFavoriteService.hydrate(bot, 'user', input)).items[0].favorite).toBe(true);
   expect(list).toHaveBeenCalledTimes(2);
 });
+
+it('forwards the selected instance and stage for favorite writes', async () => {
+  toggle.mockResolvedValue({ ok: true, data: false });
+  const range = { deviceUuid: 'instance-a', stage: 'verify' as const };
+  await conversationFavoriteService.toggle(bot, 'user', 's1', false, range);
+  expect(toggle).toHaveBeenCalledWith(bot, 'user', 's1', false, range);
+});

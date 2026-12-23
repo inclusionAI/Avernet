@@ -6,6 +6,7 @@ import { getCapabilities } from '@/capabilities';
 import { useConversationStore } from '@/stores/conversationStore';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { filterRevisionOf } from './conversationSessionCache';
 
 export interface ConversationFavoritesModel {
   toggleFavorite(botId: string, section: ConversationBotSection, sessionId: string): Promise<boolean>;
@@ -93,6 +94,17 @@ export function useConversationFavorites(options: {
         favoriteListLoading(botId, section, allowSharedOrigins)
       )
         return false;
+      // 与列表共用实例范围；Coding Bot 继续使用宿主收藏协议。
+      const instanceScope = !view.bot.isAgentCodingBot
+        ? getCapabilities().getConversationInstanceScope().value : null;
+      const selectedRange = instanceScope?.getSessionRange(view.bot);
+      const range = selectedRange ? { ...selectedRange } : undefined;
+      const revision = filterRevisionOf(botId, useConversationStore.getState());
+      const isRangeCurrent = () => {
+        const latest = instanceScope?.getSessionRange(view.bot);
+        return latest?.deviceUuid === range?.deviceUuid && latest?.stage === range?.stage &&
+          (!range || filterRevisionOf(botId, useConversationStore.getState()) === revision);
+      };
       const request = Symbol(key);
       const started = generation.current;
       const isCurrent = () => generation.current === started && contextRef.current.userId === userId;
@@ -124,8 +136,9 @@ export function useConversationFavorites(options: {
             userId,
             sessionId,
             favoriteState,
+            ...(range ? [range] as const : []),
           );
-          if (!isCurrent()) return false;
+          if (!isCurrent() || !isRangeCurrent()) return false;
           if (!result.ok) {
             toast.error(result.error.friendlyMessage);
             return false;
