@@ -967,3 +967,33 @@ The shared request error formatter translates `Edit lock required` using the
 optional `data.holder_name`: “该 Bot 正由 <花名> 编辑中”. Missing or blank names
 (including older Backend responses) use “该 Bot 正由其他成员编辑中,需要编辑锁”.
 This adds no frontend request or polling.
+
+## Draft container readiness
+
+Service drafts retain their publication phase while PENDING, PROVISIONING and
+REACTIVATING source runtimes display deployment progress. The editor refreshes
+transitional detail every five seconds without replacing the panel with a loader.
+Debug session creation is disabled during those transitions and on failed draft
+runtimes. Draft-container failures expose container retry only when the Bot's
+existing restart permission permits it; they do not invoke publication retry.
+Confirmation rechecks current draft status before trial submission or restart.
+Actual failed publications keep their existing retry, progress and reset actions;
+reset drafts remain editable even when the source runtime has failed. Published
+online and trial versions retain their independent lifecycle.
+
+## Public-group Bot usage policy
+
+The Owner-only “允许在公开群中使用” row targets the complete Bot ID and uses the
+dedicated `GET/PATCH /openapi/v1/collaboration/bots/{bot_id}/policy` resource;
+it never reads or derives the value from visibility, organization scope or
+friend approval, and ordinary Bot PATCH and `mine` stay unchanged. The switch
+renders only after the independent GET resolves; a failed read offers a GET-only
+retry instead of a fabricated `false`, and PATCH failures keep the last
+confirmed value. Group conflicts (`409 non_public_participant`) show only the
+Bot names visible in the current group. Unit coverage lives in
+[`botPolicy.test.ts`](test/services/collaborationPrivacy/botPolicy.test.ts),
+[`useBotPolicy.test.tsx`](test/hooks/useBotPolicy.test.tsx) and the workspace
+group tests. Deploy the compatible BCS and Gateway changes from
+[PR #5487](https://github.com/inclusionAI/Avernet/pull/5487) before enabling
+the frontend. See the [BCS verification record](../bcs/specs/2026-12-16-public-group-bot-usage/verification.md)
+for the storage checks and remaining cross-service validation gaps.

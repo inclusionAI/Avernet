@@ -927,6 +927,91 @@ async fn list_public_groups_parses_query() {
 }
 
 #[tokio::test]
+async fn patch_non_public_participant_serializes_the_visible_blocking_details() {
+    let service = Arc::new(FakeGroupService::default());
+    *service.update_error.lock().expect("update error lock") =
+        Some(ApplicationError::non_public_participants(vec!["d:2".into()]));
+    let response = test_router(service)
+        .oneshot(authenticated_request(
+            "PATCH",
+            "/openapi/v1/collaboration/groups/group-1",
+            json!({ "visibility": "public" }),
+        ))
+        .await
+        .expect("non-public patch response");
+
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = response_json(response).await;
+    assert_eq!(body["code"], 40_900);
+    assert_eq!(body["message"], "Bot is not eligible for this public group");
+    assert_eq!(body["request_id"], "request-123");
+    assert_eq!(body["data"]["error_code"], "non_public_participant");
+    assert_eq!(
+        body["data"]["details"]["blocking_bot_ids"],
+        json!(["d:2"])
+    );
+}
+
+#[tokio::test]
+async fn add_participant_non_public_participant_serializes_the_visible_blocking_details() {
+    let service = Arc::new(FakeGroupService::default());
+    *service
+        .add_participant_error
+        .lock()
+        .expect("add participant error lock") =
+        Some(ApplicationError::non_public_participants(vec!["d:2".into()]));
+    let response = test_router(service)
+        .oneshot(authenticated_request(
+            "POST",
+            "/openapi/v1/collaboration/groups/group-1/participants",
+            json!({ "actor_id": "d:2" }),
+        ))
+        .await
+        .expect("non-public participant response");
+
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = response_json(response).await;
+    assert_eq!(body["code"], 40_900);
+    assert_eq!(body["data"]["error_code"], "non_public_participant");
+    assert_eq!(
+        body["data"]["details"]["blocking_bot_ids"],
+        json!(["d:2"])
+    );
+}
+
+#[tokio::test]
+async fn generic_conflict_keeps_the_old_envelope_without_details() {
+    let service = Arc::new(FakeGroupService::default());
+    *service.update_error.lock().expect("update error lock") = Some(
+        ApplicationError::conflict(
+            "non_public_participant",
+            "Bot is not eligible for this public group",
+        ),
+    );
+    let response = test_router(service)
+        .oneshot(authenticated_request(
+            "PATCH",
+            "/openapi/v1/collaboration/groups/group-1",
+            json!({ "visibility": "public" }),
+        ))
+        .await
+        .expect("generic conflict response");
+
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = response_json(response).await;
+    assert_eq!(body["code"], 40_900);
+    assert_eq!(body["data"]["error_code"], "non_public_participant");
+    assert!(
+        body["data"]
+            .as_object()
+            .expect("ErrorData object")
+            .get("details")
+            .is_none(),
+        "a generic conflict must keep the original envelope shape"
+    );
+}
+
+#[tokio::test]
 async fn list_public_groups_applies_default_limit_and_rejects_unknown_fields() {
     let service = Arc::new(FakeGroupService::default());
     let app = test_router(service.clone());

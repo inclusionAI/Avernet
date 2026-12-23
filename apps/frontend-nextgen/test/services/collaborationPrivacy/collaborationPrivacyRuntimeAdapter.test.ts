@@ -629,6 +629,140 @@ describe('collaborationPrivacyRuntimeAdapter.externalBotPublication', () => {
   });
 });
 
+describe('collaborationPrivacyRuntimeAdapter 完整 ID 解析与消歧', () => {
+  const page = (items: CollaborationBotDto[], overrides: { total?: number; offset?: number; limit?: number } = {}) => ({
+    code: 20000,
+    message: 'OK',
+    data: {
+      items,
+      total: overrides.total ?? items.length,
+      offset: overrides.offset ?? 0,
+      limit: overrides.limit ?? 20,
+    },
+  });
+
+  it('跨页同短 ID 只命中完整 ID 精确目标，并沿原分页参数续页', async () => {
+    const { adapter, listMyBots, getWorkerConfig, listOrgDepts } = createExternalAdapter();
+    const decoy = createExternalBotDto({ bot_id: 'bot-1:900005' });
+    const target = createExternalBotDto({ bot_id: 'bot-1:900004' });
+    listMyBots
+      .mockResolvedValueOnce(page([decoy], { total: 2, offset: 0, limit: 1 }))
+      .mockResolvedValueOnce(page([target], { total: 2, offset: 1, limit: 1 }));
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'bot-1:900004',
+    });
+
+    expect(overview.bots.map((bot) => bot.id)).toEqual(['bot-1:900004']);
+    expect(listMyBots).toHaveBeenNthCalledWith(1, { kind: 'bot' }, undefined);
+    expect(listMyBots).toHaveBeenNthCalledWith(2, { kind: 'bot', offset: 1, limit: 1 }, undefined);
+    expect(getWorkerConfig).toHaveBeenCalledTimes(1);
+    expect(listOrgDepts).not.toHaveBeenCalled();
+  });
+
+  it('短 ID 在完整列表中不唯一时不做任何选择，也不发起 hydrate 请求', async () => {
+    const { adapter, listMyBots, getWorkerConfig, listOrgDepts } = createExternalAdapter();
+    listMyBots.mockResolvedValue(
+      page([
+        createExternalBotDto({ bot_id: 'bot-1' }),
+        createExternalBotDto({ bot_id: 'bot-1:900005' }),
+      ]),
+    );
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'bot-1:900004',
+    });
+
+    expect(overview.bots).toEqual([]);
+    expect(listMyBots).toHaveBeenCalledTimes(1);
+    expect(getWorkerConfig).not.toHaveBeenCalled();
+    expect(listOrgDepts).not.toHaveBeenCalled();
+  });
+
+  it('无创建锚点的旧平台行只有在短 ID 唯一时才接受回退匹配', async () => {
+    const { adapter, listMyBots } = createExternalAdapter();
+    listMyBots.mockResolvedValue(page([createExternalBotDto({ bot_id: 'legacy-bot' })]));
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'legacy-bot:900004',
+    });
+
+    expect(overview.bots.map((bot) => bot.id)).toEqual(['legacy-bot']);
+  });
+
+  it('exactOnly 时外部 Bot 不再按短 ID 回退匹配', async () => {
+    const { adapter, listMyBots, getWorkerConfig } = createExternalAdapter();
+    listMyBots.mockResolvedValue(page([createExternalBotDto({ bot_id: 'external-1' })]));
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'external-1:900004',
+      external: true,
+      exactOnly: true,
+    });
+
+    expect(overview.bots).toEqual([]);
+    expect(getWorkerConfig).not.toHaveBeenCalled();
+  });
+
+  it('带创建锚点的平台行不被裸短 ID 命中（精确匹配优先）', async () => {
+    const { adapter, listMyBots } = createExternalAdapter();
+    listMyBots.mockResolvedValue(page([createExternalBotDto({ bot_id: 'bot-1:900004' })]));
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'bot-1',
+    });
+
+    expect(overview.bots).toEqual([]);
+  });
+
+  it('服务端分页无进展时立即终止，不无限轮询', async () => {
+    const { adapter, listMyBots, getWorkerConfig } = createExternalAdapter();
+    const stalled = page([createExternalBotDto({ bot_id: 'other-bot' })], { total: 100, offset: 0, limit: 20 });
+    listMyBots.mockResolvedValue(stalled);
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'bot-1:900004',
+    });
+
+    expect(overview.bots).toEqual([]);
+    expect(listMyBots).toHaveBeenCalledTimes(2);
+    expect(getWorkerConfig).not.toHaveBeenCalled();
+  });
+
+  it('首屏命中完整 ID 后不再继续翻页', async () => {
+    const { adapter, listMyBots } = createExternalAdapter();
+    listMyBots.mockResolvedValue(
+      page([createExternalBotDto({ bot_id: 'bot-1:900004' })], { total: 100, offset: 0, limit: 20 }),
+    );
+
+    const overview = await adapter.loadOverview('900004', undefined, {
+      target: 'activeBot',
+      botId: 'bot-1:900004',
+    });
+
+    expect(overview.bots.map((bot) => bot.id)).toEqual(['bot-1:900004']);
+    expect(listMyBots).toHaveBeenCalledTimes(1);
+  });
+
+  it('全量列表维持单页读取，不因找不到目标而续页', async () => {
+    const { adapter, listMyBots } = createExternalAdapter();
+    listMyBots.mockResolvedValue(
+      page([createExternalBotDto({ bot_id: 'bot-1' })], { total: 100, offset: 0, limit: 20 }),
+    );
+
+    const overview = await adapter.loadOverview('900004');
+
+    expect(overview.bots).toHaveLength(1);
+    expect(listMyBots).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('collaborationPrivacyRuntimeAdapter 外部 Bot 加载展示', () => {
   it('public 即使响应保留陈旧部门范围也展示全部可见，审批类字段不生成 pending/链接', async () => {
     const { adapter, listMyBots, listOrgDepts } = createExternalAdapter();

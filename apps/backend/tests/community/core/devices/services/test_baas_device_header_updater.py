@@ -554,3 +554,193 @@ class TestBaasDeviceHeaderUpdaterActiveOnlyFilter:
             call.args and "Skip non-active device" in str(call.args[0])
             for call in test_logger.info.call_args_list
         )
+
+
+def _http_status_failure(
+    status_code: int,
+    error_code: str | None,
+    *,
+    json_body: bool = True,
+) -> BaasServiceError:
+    """Build a production-shaped BaasServiceError chained from one HTTPStatusError."""
+    request = httpx.Request("PUT", "http://baas.test/api/v1/paas/devices/x/outbound-rule")
+    response = MagicMock()
+    response.status_code = status_code
+    if json_body:
+        if error_code is not None:
+            body = (
+                '{"detail":{"error_code":"' + error_code + '",'
+                '"message":"provider said no: rule-echo"}}'
+            )
+        else:
+            body = '{"detail":{"message":"provider said no: rule-echo"}}'
+
+        detail = (
+            {"error_code": error_code, "message": "provider said no: rule-echo"}
+            if error_code is not None
+            else {"message": "provider said no: rule-echo"}
+        )
+        response.json.return_value = {"detail": detail}
+    else:
+        # Bare gateway-style 502 body that does not parse as JSON.
+        body = "<html>502 Bad Gateway</html>"
+        response.json.side_effect = ValueError("not json")
+    response.text = body
+    try:
+        raise httpx.HTTPStatusError(f"{status_code} error", request=request, response=response)
+    except httpx.HTTPStatusError as exc:
+        failure = BaasServiceError(f"BaaS API error: {status_code} - {body}")
+        failure.__cause__ = exc
+        return failure
+
+
+@pytest.mark.unit
+class TestDeadDeviceConnectionClassifier:
+    """Positive-match (fail-closed) classifier for BaaS dead-device 502s."""
+
+    def test_confirmed_dead_502_matches(self):
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        assert is_dead_device_connection_failure(_dead_connection_failure()) is True
+
+    def test_502_with_other_error_code_is_not_dead(self):
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        assert (
+            is_dead_device_connection_failure(_http_status_failure(502, "INTERNAL_ERROR"))
+            is False
+        )
+
+    def test_404_device_not_found_is_not_dead(self):
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        assert (
+            is_dead_device_connection_failure(_http_status_failure(404, "DEVICE_NOT_FOUND"))
+            is False
+        )
+
+    def test_502_without_json_body_is_not_dead_fail_closed(self):
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        # A bare gateway 502 page carries no typed provider signal; it must
+        # stay fatal rather than be skipped (fail-closed).
+        assert (
+            is_dead_device_connection_failure(_http_status_failure(502, None, json_body=False))
+            is False
+        )
+
+    def test_transport_error_is_not_dead(self):
+        from agentclaw.community.core.devices.errors import (
+            is_dead_device_connection_failure,
+        )
+
+        try:
+            raise httpx.ConnectError("connection refused")
+        except httpx.ConnectError as exc:
+            assert is_dead_device_connection_failure(exc) is False
+
+
+@pytest.mark.unit
+class TestDeadDeviceBatchVerdict:
+    """Typed batch verdict: every failed device confirmed dead → skippable."""
+
+    def test_all_dead_batch_carries_typed_verdict(self, monkeypatch):
+        """两台设备均为 confirmed dead-502 → 批摘要异常与包装层都带 verdict True。"""
+        from agentclaw.community.core.devices.errors import (
+            batch_all_dead_device_connection_failures,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("DEAD-A@0", "DEAD-B@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _dead_connection_failure(),
+            _dead_connection_failure(),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_connection_failures is True
+        assert batch_all_dead_device_connection_failures(excinfo.value) is True
+
+    def test_mixed_dead_and_500_batch_never_gets_verdict(self, monkeypatch):
+        """混合批次(一 dead-502 + 一 500)不得豁免 → verdict 必须 False(fail-closed)。"""
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("DEAD@0", "SICK@1")
+        baas.update_device_outbound_rule.side_effect = [
+            _dead_connection_failure(),
+            _http_status_failure(500, "INTERNAL_ERROR"),
+        ]
+
+        with pytest.raises(BaasDeviceHeaderUpdateError) as excinfo:
+            updater.update(device=_device())
+
+        assert excinfo.value.all_dead_device_connection_failures is False
+
+    def test_verdict_survives_device_service_rewrap_chain(self, monkeypatch):
+        """端到端: 真实 updater 批处理 → 真实 BaasDeviceService.update_device_headers
+        二次包装 → bot_service 视角的异常上 verdict 经 cause 链仍可取到。
+
+        覆盖 baas_device_service.update_device_headers 的
+        ``raise BaasDeviceServiceError(str(e)) from e`` 再包层: 自定属性不迁移,
+        判定必须走 __cause__ 链。
+        """
+        from agentclaw.community.core.devices.errors import (
+            batch_all_dead_device_connection_failures,
+        )
+        from agentclaw.community.core.devices.services.baas_device_service import (
+            BaasDeviceService,
+            BaasDeviceServiceError,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("DEAD@0")
+        baas.update_device_outbound_rule.side_effect = [_dead_connection_failure()]
+
+        device_service = BaasDeviceService.__new__(BaasDeviceService)
+        device_service._header_updater = updater
+
+        with pytest.raises(BaasDeviceServiceError) as excinfo:
+            device_service.update_device_headers(device=_device(), agent_pass_token="tok")
+
+        assert batch_all_dead_device_connection_failures(excinfo.value) is True
+
+    def test_non_dead_batch_has_no_verdict_through_rewrap(self, monkeypatch):
+        """端到端负例: 纯 500 批次穿过同一再包链后不可被误判为 dead-dead(豁免假阳性)。"""
+        from agentclaw.community.core.devices.errors import (
+            batch_all_dead_device_connection_failures,
+        )
+        from agentclaw.community.core.devices.services.baas_device_service import (
+            BaasDeviceService,
+            BaasDeviceServiceError,
+        )
+
+        test_logger = MagicMock()
+        monkeypatch.setattr(baas_device_header_updater, "logger", test_logger)
+        updater, baas = _updater()
+        baas.list_devices_by_bot_uuid.return_value = _devices("SICK@0")
+        baas.update_device_outbound_rule.side_effect = [
+            _http_status_failure(500, "INTERNAL_ERROR"),
+        ]
+
+        device_service = BaasDeviceService.__new__(BaasDeviceService)
+        device_service._header_updater = updater
+
+        with pytest.raises(BaasDeviceServiceError) as excinfo:
+            device_service.update_device_headers(device=_device(), agent_pass_token="tok")
+
+        assert batch_all_dead_device_connection_failures(excinfo.value) is False

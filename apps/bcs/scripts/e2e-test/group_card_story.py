@@ -16,6 +16,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from bot_policy_fixture import set_usage
+
 
 def assert_card(card: dict, group_id: str, name: str, strategy: str, context: str) -> None:
     assert card["name"] == name, "Card name differs from the Group label"
@@ -119,7 +121,7 @@ class Story:
         self.patch_snapshot(group_id, {"catalog_labels": {"lifecycle": []}},
                             name="omitted-labels", labels={}, version=restored["version"] + 1)
 
-    def run(self) -> None:
+    def run(self, signing_key: str) -> None:
         self.request("POST", "/me/ensure-human", {})
         token = self.request("GET", "/register/token")["token"]
         query = urllib.parse.urlencode({"token": token, "bot-name": "Group Card driver"})
@@ -127,6 +129,8 @@ class Story:
         self.bot, self.token = registered["bot_uuid"], registered["bot_token"]
         self.request("POST", "/bots/onboard", {"name": "Group Card driver", "summary": "Card lifecycle E2E"})
         self.request("PUT", f"/bots/{self.bot}/visibility", {"visibility": "public"})
+        # Publishing the state-machine Group requires separate Owner consent.
+        set_usage(self.base_url, self.owner, self.bot, True, signing_key=signing_key)
         for strategy, visibility in (("manager_worker", "private"), ("state_machine", "public"), ("chat", "private")):
             body = {"driver_bot": self.bot, "participants": [{"bot_uuid": self.bot}],
                     "group_strategy": strategy, "visibility": visibility, "label": "初始群", "context": "初始目标与背景"}
@@ -194,8 +198,8 @@ def main() -> None:
     parser.add_argument("--binary", required=True)
     args = parser.parse_args()
     from sqlite_story_server import sqlite_server
-    with sqlite_server(args.binary) as (base_url, db_path, _):
-        Story(base_url, db_path).run()
+    with sqlite_server(args.binary) as (base_url, db_path, signing_key):
+        Story(base_url, db_path).run(signing_key)
 
 
 if __name__ == "__main__":

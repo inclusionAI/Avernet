@@ -1,8 +1,10 @@
+import { useVisibleInterval } from '@/hooks/useVisibleInterval';
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import { botWorkshopService, type BotDomain } from '@/services/botWorkshop';
 import { getCapabilities } from '@/capabilities';
 import { history } from '@umijs/max';
 import { markRequestReady } from '@/tracking/perf';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 export function useBotWorkshopDetail(
@@ -16,22 +18,27 @@ export function useBotWorkshopDetail(
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
-  const load = useCallback(async () => {
+  const requestSequence = useRef(0);
+  const load = useCallback(async (silent = false) => {
     if (!id || !enabled) return;
-    setLoading(true);
+    const sequence = ++requestSequence.current;
+    if (!silent) setLoading(true);
     setError(undefined);
     try {
-      setBot(await botWorkshopService.detail(id, ownerId, currentUserId));
+      const next = await botWorkshopService.detail(id, ownerId, currentUserId);
+      if (sequence === requestSequence.current) setBot(next);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Bot 详情加载失败');
+      if (!silent && sequence === requestSequence.current) setError(reason instanceof Error ? reason.message : 'Bot 详情加载失败');
     } finally {
-      setLoading(false);
+      if (sequence === requestSequence.current) setLoading(false);
       markRequestReady('workshop/bot-detail'); // 成败均回执：page_ready 终态可观测
     }
   }, [currentUserId, enabled, id, ownerId]);
   useEffect(() => {
     void load();
+    return () => { requestSequence.current += 1; };
   }, [load]);
+  useVisibleInterval(() => { void load(true); }, 5_000, Boolean(bot && draftRuntimeState(bot) === 'deploying'));
   const save = useCallback(
     async (values: { name: string; description: string }) => {
       if (!id || !editable) return;
@@ -71,5 +78,5 @@ export function useBotWorkshopDetail(
     },
     [currentUserId, editable, id, ownerId],
   );
-  return { bot, loading, saving, error, retry: load, save, back: () => history.push('/bot-workshop') };
+  return { bot, loading, saving, error, retry: () => load(), save, back: () => history.push('/bot-workshop') };
 }

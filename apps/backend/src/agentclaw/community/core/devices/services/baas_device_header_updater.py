@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from agentclaw.community.core.devices.errors import (
     DeviceHeaderUpdateFailure,
     DeviceServiceError,
+    is_dead_device_connection_failure,
     safe_baas_error_code,
 )
 from agentclaw.community.core.devices.models import AllocatedDevice
@@ -35,7 +36,23 @@ class BaasDeviceHeaderUpdateError(DeviceServiceError):
 
 
 class _BatchDeviceHeaderUpdateFailure(DeviceHeaderUpdateFailure):
-    """Bot-level fan-out failure summary, already logged by the batch loop."""
+    """Bot-level fan-out failure summary, already logged by the batch loop.
+
+    Carries the structured per-device failure records and the typed verdict
+    ``all_dead_device_connection_failures``: True only when every failed
+    device in the batch was a confirmed BaaS dead-device connection loss
+    (HTTP 502 ``DEVICE_CONNECTION_FAILED``). This verdict drives the caller's
+    skip-or-fail decision for non-critical targets (preview bindings); it
+    never affects log levels — the batch stays ERROR-visible for live
+    sandbox outages.
+    """
+
+    def __init__(self, message: str, *, sandbox_id: str, failures: list[dict]) -> None:
+        super().__init__(message, sandbox_id=sandbox_id)
+        self.failures = failures
+        self.all_dead_device_connection_failures = bool(failures) and all(
+            bool(f.get("dead_device_connection")) for f in failures
+        )
 
 
 class BaasDeviceHeaderUpdater:
@@ -181,7 +198,15 @@ class BaasDeviceHeaderUpdater:
                     f"[BaasDeviceHeaderUpdater.update] BaaS API error: "
                     f"device_id={device.device_id}, bolt_id={bolt_id}, owner_id={owner_id}, error={e}"
                 )
-            raise BaasDeviceHeaderUpdateError(f"BaaS 设备 header 更新失败: {e}") from e
+            wrapper = BaasDeviceHeaderUpdateError(f"BaaS 设备 header 更新失败: {e}")
+            # Preserve the typed batch verdict on the wrapper (and, through the
+            # __cause__ chain, on every later re-wrap) so callers can apply
+            # their skip-or-fail policy for confirmed dead-device batches. Log
+            # levels above are untouched on purpose.
+            wrapper.all_dead_device_connection_failures = bool(
+                getattr(e, "all_dead_device_connection_failures", False)
+            )
+            raise wrapper from e
 
     def _update_single_device(
         self,
@@ -238,7 +263,7 @@ class BaasDeviceHeaderUpdater:
             return []
 
         updated_devices: list[dict] = []
-        failures: list[str] = []
+        failures: list[dict] = []
         first_failure: DeviceHeaderUpdateFailure | None = None
         for physical_device in devices:
             paas_device_id = physical_device.get("provider_device_id")
@@ -262,8 +287,12 @@ class BaasDeviceHeaderUpdater:
                 if first_failure is None:
                     first_failure = exc
                 failures.append(
-                    f"paas_device_id={paas_device_id} error_type={type(exc).__name__} "
-                    f"error_code={safe_baas_error_code(exc)}"
+                    {
+                        "paas_device_id": paas_device_id,
+                        "error_type": type(exc).__name__,
+                        "error_code": safe_baas_error_code(exc),
+                        "dead_device_connection": is_dead_device_connection_failure(exc),
+                    }
                 )
                 continue
             updated_devices.append(
@@ -279,7 +308,11 @@ class BaasDeviceHeaderUpdater:
             )
         if not failures:
             return updated_devices
-        summary = "; ".join(failures)
+        summary = "; ".join(
+            f"paas_device_id={f['paas_device_id']} error_type={f['error_type']} "
+            f"error_code={f['error_code']}"
+            for f in failures
+        )
         logger.error(
             f"[BaasDeviceHeaderUpdater.update] device_batch_failures: "
             f"device_id={device.device_id}, bot_uuid={bot_uuid}, "
@@ -290,6 +323,7 @@ class BaasDeviceHeaderUpdater:
         raise _BatchDeviceHeaderUpdateFailure(
             f"{outcome} header 更新失败({len(failures)}/{len(devices)}): {summary}",
             sandbox_id=first_failure.sandbox_id if first_failure is not None else "",
+            failures=failures,
         ) from first_failure
 
     def _update_physical_device(

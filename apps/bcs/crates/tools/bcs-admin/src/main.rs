@@ -1,4 +1,5 @@
 mod bot_authority;
+mod bot_policy;
 mod migrate;
 mod seed;
 mod seed_loader;
@@ -58,6 +59,13 @@ enum Commands {
     BotAuthority {
         #[command(subcommand)]
         command: bot_authority::BotAuthorityCommand,
+    },
+
+    /// Bot public-group policy maintenance (missing-policy backfill).
+    #[command(name = "bot-policy")]
+    BotPolicy {
+        #[command(subcommand)]
+        command: bot_policy::BotPolicyCommand,
     },
 }
 
@@ -121,6 +129,15 @@ async fn main() -> Result<()> {
                 sqlite_path: None,
             };
             bot_authority::run_bot_authority(&command, &env_args).await
+        }
+
+        Commands::BotPolicy { command } => {
+            let env_args = bot_authority::BotAuthorityEnvArgs {
+                config_dir: cli.global.config_dir.clone(),
+                config_file: cli.global.config.clone(),
+                sqlite_path: None,
+            };
+            bot_policy::run_bot_policy(&command, &env_args).await
         }
     }
 }

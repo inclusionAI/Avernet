@@ -19,12 +19,14 @@ polling handler:
 
 | Run status | `data.error_code` |
 | --- | --- |
-| `FAILED` with a stored code | The original string, without conversion or trimming (for example, `"007"`). |
-| `FAILED` without a code (including historical runs) | `"DEFAULT"`. |
+| `FAILED` or `RATE_LIMIT` with a stored code | The original string, without conversion or trimming (for example, `"007"`). |
+| `FAILED` or `RATE_LIMIT` without a code (including historical runs) | `"DEFAULT"`. |
 | Any other status, including `TIME_OUT` and `ABORTED` | `null`. |
 
-The existing `status` and `error` fields keep their meanings. The field does
-not change Gateway polling, POST delivery, SSE, or completion callbacks.
+`RATE_LIMIT` is a terminal run status written when upstream admission or an LLM
+call is rate-limited; see the [rate-limit boundary](rate-limit.md). The existing
+`status` and `error` fields keep their meanings. The field does not change
+Gateway polling, POST delivery, SSE, or completion callbacks.
 
 ## BaaS persistence and producer boundary
 

@@ -14,7 +14,8 @@ use tracing::{info, warn};
 
 use bcs_config::resolve_env_str as resolve_env;
 use bcs_db_api::{
-    DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbValue as Value, db_get_column, db_get_column_opt,
+    DbPlugin, DbRow, DbSqlFlavor, DbStatement, DbTransactionStep,
+    DbTransactionStepResult, DbValue as Value, db_get_column, db_get_column_opt,
 };
 #[cfg(test)]
 use bcs_service_api::port::repo::BotRepoPort;
@@ -255,8 +256,8 @@ impl PersistentBotRepo {
     /// and update it inside the same short transaction).
     async fn db_transaction(
         &self,
-        steps: Vec<bcs_db_api::DbTransactionStep>,
-    ) -> bcs_db_api::DbResult<Vec<bcs_db_api::DbTransactionStepResult>> {
+        steps: Vec<DbTransactionStep>,
+    ) -> bcs_db_api::DbResult<Vec<DbTransactionStepResult>> {
         self.db.transaction(steps).await
     }
 
@@ -592,14 +593,38 @@ impl PersistentBotRepo {
     }
 
     /// Soft-delete bot from the configured database.
-    async fn soft_delete_in_db(&self, bot_uuid: &str) -> bool {
+    ///
+    /// The Bot tombstone and the dedicated-policy invalidation commit in ONE
+    /// transaction. The returned flag reports whether THIS call moved the
+    /// live row; callers must not clear runtime mappings on an error.
+    async fn soft_delete_in_db(
+        &self,
+        bot_uuid: &str,
+    ) -> bcs_db_api::DbResult<bool> {
         let env = resolve_env();
-        let sql = "UPDATE bcs_bots SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE bot_uuid = ? AND env = ? AND COALESCE(is_deleted, 0) = 0";
-
-        self.db_execute_affected(sql, vec![Value::from(bot_uuid), Value::from(env.as_str())])
-            .await
-            .map(|n| n > 0)
-            .unwrap_or(false)
+        let steps = vec![
+            DbTransactionStep::Execute(DbStatement::with_params(
+                "UPDATE bcs_bots SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP \
+                 WHERE bot_uuid = ? AND env = ? AND COALESCE(is_deleted, 0) = 0",
+                vec![
+                    Value::from(bot_uuid),
+                    Value::from(env.as_str()),
+                ],
+            )),
+            DbTransactionStep::Execute(
+                bcs_edge_permission_store::lifecycle::retire_bot_policy_statement(
+                    self.flavor,
+                    &env,
+                    bot_uuid,
+                ),
+            ),
+        ];
+        let results = self.db.transaction(steps).await?;
+        Ok(matches!(
+            results.first(),
+            Some(DbTransactionStepResult::Executed(result))
+                if result.affected_rows > 0
+        ))
     }
 
     /// Sync binding channel index for a bot.

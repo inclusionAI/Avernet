@@ -1,17 +1,19 @@
 /** @jest-environment jsdom */
+import type { GroupView } from '@/domain/collaboration';
 import { useGroupManagement } from '@/pages/Workspace/hooks/useGroupManagement';
 import { channelBindingService } from '@/services/workspace/channelBindingService';
 import { groupService } from '@/services/workspace/groupService';
 import { groupMemberService } from '@/services/workspace/groupMemberService';
 import { useWorkspaceStore } from '@/stores/workspaceStore';
-import { expect, it, jest } from '@jest/globals';
+import { expect, it } from '@jest/globals';
 import { act, renderHook, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 
 jest.mock('@/services/workspace/channelBindingService');
 jest.mock('@/services/workspace/groupService');
 jest.mock('@/services/workspace/groupMemberService');
 jest.mock('@/services/workspace/invitationService');
-jest.mock('sonner', () => ({ toast: { error: () => undefined, success: () => undefined } }));
+jest.mock('sonner', () => ({ toast: { error: jest.fn(), success: jest.fn() } }));
 
 const channelBinding = channelBindingService as unknown as Record<string, jest.Mock>;
 const groupSvc = groupService as unknown as Record<string, jest.Mock>;
@@ -98,4 +100,81 @@ it('updateGroup 失败：toast 报错、不触发 onMutated、返回 null（面�
 
   expect(res).toBeNull();
   expect(onMutated).not.toHaveBeenCalled();
+});
+
+// ===== 公开群准入失败：只映射同群可见 Bot 名称 =====
+
+const publicGroup = (participants: unknown[]) =>
+  ({
+    groupId: 'group-1',
+    participants,
+  }) as unknown as GroupView;
+
+const admission = (blockingBotIds?: string[]) => ({
+  ok: false as const,
+  error: {
+    code: 'NON_PUBLIC_PARTICIPANT',
+    friendlyMessage: '有 Bot 暂不能在公开群中使用，请联系 Bot Owner 检查公开群授权。',
+    canRetry: false,
+    ...(blockingBotIds ? { blockingBotIds } : {}),
+  },
+});
+
+it('公开群准入失败按同群可见 Bot 名称提示，且不写成功、不触发 onMutated', async () => {
+  jest.clearAllMocks();
+  groupSvc.updateGroup.mockResolvedValue(admission(['b:1', 'unknown:9']));
+  const onMutated = jest.fn(async () => undefined);
+  const group = publicGroup([
+    { actorId: 'b:1', kind: 'bot', name: 'Alpha' },
+    { actorId: 'b:2', kind: 'bot', name: 'Beta' },
+    { actorId: 'h:1', kind: 'human', name: '人类' },
+  ]);
+
+  const { result } = renderHook(() => useGroupManagement('group-1', onMutated, false, group));
+  let res: unknown;
+  await act(async () => {
+    res = await result.current.updateGroup({ visibility: 'public' });
+  });
+
+  expect(res).toBeNull();
+  expect(onMutated).not.toHaveBeenCalled();
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledTimes(1);
+  expect(toast.error).toHaveBeenCalledWith('Alpha 暂不能在公开群中使用，请联系 Bot Owner 检查公开群授权。');
+});
+
+it('缺少阻断详情或名称为空时使用通用文案，不展示其他 ID', async () => {
+  jest.clearAllMocks();
+  groupSvc.updateGroup.mockResolvedValue(admission(undefined));
+  const group = publicGroup([
+    { actorId: 'b:1', kind: 'bot', name: '' },
+    { actorId: 'b:2', kind: 'bot', name: 'Beta' },
+  ]);
+
+  const { result } = renderHook(() => useGroupManagement('group-1', jest.fn(), false, group));
+  await act(async () => {
+    await result.current.updateGroup({ visibility: 'public' });
+  });
+
+  expect(toast.error).toHaveBeenCalledWith(
+    '有 Bot 暂不能在公开群中使用，请联系 Bot Owner 检查公开群授权。',
+  );
+});
+
+it('群对象不属于当前 groupId 时不借用其成员名单', async () => {
+  jest.clearAllMocks();
+  groupSvc.updateGroup.mockResolvedValue(admission(['b:1']));
+  const group = { ...publicGroup([{ actorId: 'b:1', kind: 'bot', name: 'Alpha' }]), groupId: 'other-group' };
+
+  const { result } = renderHook(() => useGroupManagement('group-1', jest.fn(), false, group));
+  await act(async () => {
+    await result.current.updateGroup({ visibility: 'public' });
+  });
+
+  expect(toast.error).toHaveBeenCalledWith(
+    '有 Bot 暂不能在公开群中使用，请联系 Bot Owner 检查公开群授权。',
+  );
+  expect(toast.error).not.toHaveBeenCalledWith(
+    expect.stringContaining('Alpha'),
+  );
 });

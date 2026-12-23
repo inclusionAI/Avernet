@@ -171,6 +171,19 @@ impl PersistentBotRepo {
         let mut steps = vec![self.owned_bot_insert_statement(
             &bot_id, &capabilities, created_by, token, &env,
         )?];
+        // The registration's OWN visibility seeds exactly one policy row in
+        // the same transaction, immediately after the physical Bot insert.
+        // ExecuteChecked makes a residual active (or historical) row fail the
+        // whole registration instead of silently adopting its value.
+        steps.push(DbTransactionStep::ExecuteChecked {
+            statement:
+                bcs_edge_permission_store::bot_policy_sql::seed_statement(
+                    self.flavor,
+                    &env,
+                    &[bot_id.clone()],
+                ),
+            expected_affected_rows: 1,
+        });
         let ownership_steps = ownership::ownership_authorization_steps(
             self.flavor,
             &env,

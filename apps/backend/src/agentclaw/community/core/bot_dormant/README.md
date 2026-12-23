@@ -19,10 +19,10 @@ provides:
 consumes:
   - PassportPlugin
   - DatabasePlugin
-  - CachePlugin
   - HttpClient
   - BotRepository
   - BotRecycleRepositoryProtocol
+  - BotRestartLockRepositoryProtocol
   - EngineProvisioningStrategy
   - RecycleServices
   - TaskQueueService
@@ -117,8 +117,10 @@ worker cannot trigger duplicate allocations or overwrite a newer claim.
   on a unified naive UTC clock. When `gate_effective_from` is missing or invalid,
   auto-recycle fails safe (enqueues warn only). `ac_bot_dormant_check_audit` is
   audit-only and no longer participates in recycle gating.
-- `POST /api/internal/dormant/trigger-scan` shares the distributed scan lock
-  (`bot_dormant_scan_lock:{env}`, renewed via `CachePlugin.renew_lock_strict`)
+- `POST /api/internal/dormant/trigger-scan` shares the database-backed
+  distributed scan lock in `ac_bot_restart_lock` (`(__system__, dormant_scan)`,
+  acquired, renewed via `BotRestartLockRepositoryProtocol.renew`, and reclaimed
+  on stale `gmt_modified` via `get_if_stale(..., use_modified=True)`)
   with the 03:00 cron and returns `409` if a scan is already in progress. When
   `dry_run` is omitted, it reads dynamic `scan_policy.dry_run` from `ac_common_config`.
 - Manual and scheduled-scan async success audits and recycle notifications are

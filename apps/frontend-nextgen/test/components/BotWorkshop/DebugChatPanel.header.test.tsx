@@ -241,3 +241,14 @@ test('只读查看不能删除会话', async () => {
   await waitFor(() => expect(screen.getByLabelText('历史会话')).toHaveTextContent('钉钉会话'));
   expect(screen.getByLabelText('删除当前会话')).toBeDisabled();
 });
+
+
+test.each(['PENDING', 'PROVISIONING', 'FAILED'])('草稿容器 %s 时不加载会话或允许创建，ACTIVE 后恢复', async (rawStatus) => {
+  const draft = { ...bot, serviceMode: 'service' as const, rawPublishStatus: 'DRAFT', rawStatus };
+  const view = render(<DebugChatPanel bot={draft} authenticatedUserId="197262" />);
+  await waitFor(() => expect(screen.getByLabelText('新建会话')).toBeDisabled());
+  expect(botSessionService.listSessions).not.toHaveBeenCalled();
+  view.rerender(<DebugChatPanel bot={{ ...draft, rawStatus: 'ACTIVE' }} authenticatedUserId="197262" />);
+  await waitFor(() => expect(botSessionService.listSessions).toHaveBeenCalled());
+  expect(screen.getByLabelText('新建会话')).toBeEnabled();
+});

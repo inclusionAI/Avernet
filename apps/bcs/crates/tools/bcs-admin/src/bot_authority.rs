@@ -128,14 +128,14 @@ impl GovernanceDb {
         GovernanceDb::Sqlite(db)
     }
 
-    fn plugin(&self) -> Arc<dyn DbPlugin> {
+    pub(crate) fn plugin(&self) -> Arc<dyn DbPlugin> {
         match self {
             GovernanceDb::Sqlite(db) => db.clone(),
             GovernanceDb::MySql { plugin, .. } => plugin.clone(),
         }
     }
 
-    fn flavor(&self) -> DbSqlFlavor {
+    pub(crate) fn flavor(&self) -> DbSqlFlavor {
         match self {
             GovernanceDb::Sqlite(_) => DbSqlFlavor::Sqlite,
             GovernanceDb::MySql { .. } => DbSqlFlavor::Mysql,
@@ -352,7 +352,7 @@ pub(crate) fn normalize_ids(raw: &[String]) -> Result<Vec<String>> {
     Ok(ids)
 }
 
-async fn open_governance_db(
+pub(crate) async fn open_governance_db(
     args: &BotAuthorityEnvArgs,
 ) -> Result<GovernanceDb> {
     if let Some(path) = args.sqlite_path.as_ref() {

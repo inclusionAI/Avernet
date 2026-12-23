@@ -87,7 +87,7 @@ async fn sqlite_store() -> DbEdgeGrantStore {
             updated_by VARCHAR(128), \
             gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
             gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-            UNIQUE (bot_id, env, is_default, status))",
+            UNIQUE (bot_id, env, name, status))",
     ))
     .await
     .expect("create permission_profiles");

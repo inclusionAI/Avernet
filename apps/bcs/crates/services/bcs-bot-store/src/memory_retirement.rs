@@ -95,6 +95,8 @@ impl MemoryBotRepo {
         // The write guard fences retirement against registration/restore. A cold
         // profile establishes only identity; permission is rechecked below.
         let mut state_guard = self.authority.write().await;
+        // Lock order (T5): record gate -> profiles -> bots -> deleted.
+        let mut profiles_guard = self.profiles.write().await;
         let warm_kind = self.bots.read().await.get(bot_id).map(|bot| bot.actor_kind);
         if warm_kind == Some(bcs_service_api::ActorKind::Human) {
             return Err(ServiceError::Forbidden("Bot retirement cannot delete a Human actor".into()));
@@ -105,6 +107,11 @@ impl MemoryBotRepo {
             return Err(ServiceError::BotNotFound(bot_id.into()));
         }
         let mut staged = state_guard.clone();
+        let mut staged_profiles = profiles_guard.clone();
+        // Stage the inert policy marker on the CLONE: the row keeps its ID,
+        // becomes status deleted with the empty-object rules and a real
+        // digest. Nothing publishes until the durable revocation succeeds.
+        staged_profiles.stage_policy_retire(&env, bot_id)?;
 
         // 事务内复验 Bot liveness: two racing retirements
         // serialize on THIS guard; the loser re-reads the
@@ -274,6 +281,8 @@ impl MemoryBotRepo {
             tokens.retain(|_, value| value != bot_id);
             deleted.insert(bot_id.to_string());
         }
+        // Publish only after the durable revocation (if any) succeeded.
+        *profiles_guard = staged_profiles;
         *state_guard = staged;
         Ok(changed)
     }

@@ -21,13 +21,15 @@ from injector import inject
 
 from agentclaw.community.kernel.lifecycle import LifecycleBase
 from agentclaw.community.core.bot_dormant.scan_lock import (
-    SCAN_LOCK_TTL as _LOCK_TTL,
+    acquire_dormant_scan_lock,
+    release_dormant_scan_lock,
     run_with_scan_lock_renewal,
-    scan_lock_key,
 )
 from agentclaw.community.core.bot_dormant.scan_policy import DormantScanPolicyService
 from agentclaw.community.core.bot_dormant.service import DormantBotService
-from agentclaw.community.plugin_api.cache import CachePlugin
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.log import get_logger
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -43,17 +45,15 @@ class DormantBotLifecycle(LifecycleBase):
     def __init__(
         self,
         service: DormantBotService,
-        cache: CachePlugin,
+        scan_lock_repo: BotRestartLockRepositoryProtocol,
         scan_policy: DormantScanPolicyService,
     ) -> None:
         self._service = service
-        self._cache = cache
+        self._scan_lock_repo = scan_lock_repo
         self._scan_policy = scan_policy
         self._stop_event = threading.Event()
         self._scan_thread: threading.Thread | None = None
-        env = get_current_env()
-        self._env = env
-        self._scan_lock = scan_lock_key(env)
+        self._env = get_current_env()
 
     async def startup(self) -> None:
         self._stop_event.clear()
@@ -97,15 +97,25 @@ class DormantBotLifecycle(LifecycleBase):
             )
             return
 
-        token = self._cache.acquire_lock(self._scan_lock, ttl=_LOCK_TTL)
-        if not token:
+        lease_id = acquire_dormant_scan_lock(
+            self._scan_lock_repo, self._env, "dormant_scan:scheduled"
+        )
+        if lease_id is None:
             logger.info("[dormant] scan lock not acquired, skip")
             return
-        asyncio.run(
-            run_with_scan_lock_renewal(
-                self._cache,
-                self._scan_lock,
-                token,
-                lambda: self._service.process_run(dry_run=policy.dry_run),
-            )
-        )
+        entered = False
+        try:
+            async def _runner() -> None:
+                nonlocal entered
+                entered = True
+                await run_with_scan_lock_renewal(
+                    self._scan_lock_repo,
+                    self._env,
+                    lease_id,
+                    lambda: self._service.process_run(dry_run=policy.dry_run),
+                )
+
+            asyncio.run(_runner())
+        finally:
+            if not entered:
+                release_dormant_scan_lock(self._scan_lock_repo, self._env, lease_id)

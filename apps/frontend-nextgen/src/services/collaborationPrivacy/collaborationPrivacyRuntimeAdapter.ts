@@ -1,6 +1,6 @@
 import type { HumanIdentity, UserProfilePresentation } from '@/capabilities';
 import { getCapabilities } from '@/capabilities';
-import { matchesBotIdentity } from '@/domain/collaborationPrivacy/loadScope';
+import { selectBotCandidate } from '@/domain/collaborationPrivacy/loadScope';
 import type {
   CollaborationBot,
   CollaborationPrivacyOverview,
@@ -27,7 +27,11 @@ import {
 } from '@/services/backendApi';
 import { isEnvelopeFailure, type BackendApiEnvelope } from '@/services/backendApi/types';
 import { normalizeEmployeeNumber } from '@/utils/employeeNumber';
-import { collaborationPrivacyApiAdapter, type CollaborationPrivacyApiAdapter } from './collaborationPrivacyApiAdapter';
+import {
+  collaborationPrivacyApiAdapter,
+  type CollaborationPrivacyApiAdapter,
+  type ManagedBotListParams,
+} from './collaborationPrivacyApiAdapter';
 import {
   type CollaborationPrivacyGateway,
   type DirectSettingCommand,
@@ -333,6 +337,51 @@ async function hydrateProfilePublic(
   });
 }
 
+/**
+ * 按调用方最初的分页参数逐页收集 mine 实体 Bot 候选（按完整 bot_id 去重）。
+ * 首屏参数保持原样；后续页仅沿用返回的 offset/limit 推进。服务端未推进 offset/limit
+ * （或返回空页/零页长）时立即终止，绝不为寻找目标而无进展轮询。
+ */
+async function loadManagedBotCandidates(
+  apiAdapter: CollaborationPrivacyApiAdapter,
+  params: ManagedBotListParams,
+  signal?: AbortSignal,
+  stopWhen?: (rows: readonly CollaborationBotDto[]) => boolean,
+): Promise<CollaborationBotDto[]> {
+  const rows: CollaborationBotDto[] = [];
+  const seen = new Set<string>();
+  const collect = (items: CollaborationBotDto[]) => {
+    items.forEach((item) => {
+      if (seen.has(item.bot_id)) return;
+      seen.add(item.bot_id);
+      rows.push(item);
+    });
+  };
+
+  let isFirstPage = true;
+  let offset = params.offset ?? 0;
+  let limit = params.limit;
+  for (;;) {
+    // 首屏必须沿用调用方原参数（mine 的既有首屏口径），续页才显式带上 offset/limit。
+    const page = await apiAdapter.listManagedBots(
+      isFirstPage ? params : { ...params, offset, ...(limit !== undefined ? { limit } : {}) },
+      signal,
+    );
+    isFirstPage = false;
+    collect(page.items);
+    if (stopWhen?.(rows)) break;
+
+    const pageLimit = limit ?? page.limit;
+    if (pageLimit <= 0 || page.items.length === 0) break;
+    const nextOffset = page.offset + pageLimit;
+    // 服务端忽略分页参数（返回同一 offset）时 nextOffset 不会前进，直接终止。
+    if (nextOffset <= offset || nextOffset >= page.total) break;
+    offset = nextOffset;
+    limit = pageLimit;
+  }
+  return rows;
+}
+
 function assertFriendApprovalPatchResponse(
   bot: CollaborationBotDto,
   expectedPatch: ReturnType<typeof buildFriendApprovalAttributesPatch>,
@@ -408,17 +457,34 @@ export function createCollaborationPrivacyRuntimeAdapter(
         }
         return structuredClone(userScopedOverview);
       }
-      const managedBots = await dependencies.apiAdapter.listManagedBots({ kind: 'bot', user_id: rawUserId }, signal);
-      const physicalBots = managedBots.items.filter((item) => item.kind === 'bot');
+      const managedBotParams: ManagedBotListParams = { kind: 'bot', user_id: rawUserId };
+      // activeBot 目标可能不在 mine 首屏：沿原分页参数精确查找；其余范围维持既有单页读取。
+      const managedBots =
+        loadScope.target === 'activeBot'
+          ? await loadManagedBotCandidates(
+              dependencies.apiAdapter,
+              managedBotParams,
+              signal,
+              (rows) => rows.some((row) => row.bot_id === loadScope.botId),
+            )
+          : (await dependencies.apiAdapter.listManagedBots(managedBotParams, signal)).items;
+      const physicalBots = managedBots.filter((item) => item.kind === 'bot');
       // 外部 Bot 通用配置弹窗：对 Bot 可见性按外部合同归一（名称字符串、无审批态），由 loadScope 显式声明。
       const isExternalLoad = loadScope.target === 'activeBot' && loadScope.external === true;
       // Bot 身份入口只渲染命中的那一张卡，故 hydrate 前先收敛读取范围：避免为不渲染的 Bot 付部门搜索与
       // config 调用（慢 Bot 会拖长当前卡首屏，非 404 失败还会为无关 Bot 弹 toast）。命中不到时按空列表处理，
       // 页面沿用既有局部空态，不升级为整页加载失败。
-      const hydratableBots =
+      // 完整 ID 精确命中优先；只有无创建锚点的旧平台行才允许短 ID 回退，且必须唯一。
+      // 无法唯一确定目标时返回空列表：不 hydrate、不读取任何 Policy，页面沿用局部空态。
+      const selectedActiveBot =
         loadScope.target === 'activeBot'
-          ? physicalBots.filter((item) => matchesBotIdentity(item.bot_id, loadScope.botId))
-          : physicalBots;
+          ? selectBotCandidate(physicalBots, loadScope.botId, loadScope.exactOnly === true)
+          : undefined;
+      const hydratableBots = loadScope.target === 'activeBot'
+        ? selectedActiveBot
+          ? [selectedActiveBot]
+          : []
+        : physicalBots;
       // 部门回显和画像公开配置是两条独立链路；并行启动，避免部门搜索慢/失败时看不到 BCSFuse 请求。
       const baseBots = hydratableBots.map(mapBotDtoToDomain);
       const [botsWithDepartments, botsWithProfile] = await Promise.all([

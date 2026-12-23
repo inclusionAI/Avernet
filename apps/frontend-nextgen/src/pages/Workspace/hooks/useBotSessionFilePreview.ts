@@ -2,6 +2,7 @@
 import type { BotRuntimeStage } from '@/domain/botWorkshop';
 import type { BotSessionFileView } from '@/services/workspace/botSessionFileService';
 import { botSessionFileService } from '@/services/workspace/botSessionFileService';
+import { renderPptxHTML } from '@/utils/pptxPreview';
 import {
   getFileExt,
   getPreviewKind,
@@ -20,6 +21,8 @@ export interface BotSessionFilePreviewState {
   text: string | null;
   /** 文本超出截断上限（提示下载查看全文）。 */
   truncated: boolean;
+  /** pptx 客户端解析出的 HTML 文档串（喂 <iframe srcDoc>）；仅 kind='pptx' 时非 null。 */
+  pptxHtml: string | null;
   errorMessage: string | null;
 }
 
@@ -29,6 +32,7 @@ const initialState: BotSessionFilePreviewState = {
   contentUrl: null,
   text: null,
   truncated: false,
+  pptxHtml: null,
   errorMessage: null,
 };
 
@@ -99,6 +103,7 @@ export function useBotSessionFilePreview(
               kind,
               status: 'error',
               contentUrl,
+              pptxHtml: null,
               errorMessage: result.error.friendlyMessage,
             });
             return;
@@ -109,7 +114,57 @@ export function useBotSessionFilePreview(
           if (cancelled) return;
           // JSON 自动美化缩进（清单 §一）；截断后的半截内容解析失败则回退原文。
           const text = getFileExt(name) === 'json' ? prettifyJsonText(raw) : raw;
-          setState({ kind, status: 'ready', contentUrl, text, truncated, errorMessage: null });
+          setState({ kind, status: 'ready', contentUrl, text, truncated, pptxHtml: null, errorMessage: null });
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    if (kind === 'pptx') {
+      // .pptx 客户端解析渲染：fetch 全量字节（解 ZIP 不可截断）→ renderPptxHTML 组 HTML →
+      // 共享面板 iframe srcDoc。取消守卫/错误态与 text 分支同构；解析抛错沿同一 catch 显式
+      // 错误态 + 下载兜底。
+      let cancelled = false;
+      setState({ ...initialState, kind, status: 'loading', contentUrl });
+      void botSessionFileService
+        .fetchBlob(
+          botId,
+          sessionId,
+          resourceId,
+          userId,
+          ownerId,
+          'inline',
+          stage,
+          deviceUuid,
+          friendUserId,
+        )
+        .then(async (result) => {
+          if (cancelled) return;
+          if (!result.ok) {
+            setState({
+              ...initialState,
+              kind,
+              status: 'error',
+              contentUrl,
+              pptxHtml: null,
+              errorMessage: result.error.friendlyMessage,
+            });
+            return;
+          }
+          const html = await renderPptxHTML(result.data, name);
+          if (cancelled) return;
+          setState({ kind, status: 'ready', contentUrl, text: null, truncated: false, pptxHtml: html, errorMessage: null });
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setState({
+            ...initialState,
+            kind,
+            status: 'error',
+            contentUrl,
+            pptxHtml: null,
+            errorMessage: '预览解析失败，请下载后查看。',
+          });
         });
       return () => {
         cancelled = true;

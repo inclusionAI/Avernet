@@ -27,6 +27,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from bot_policy_fixture import set_usage  # noqa: E402
 from local_principal_env import isolated_principal_env  # noqa: E402
 
 
@@ -132,8 +133,9 @@ class Catalog:
 
 
 class Story:
-    def __init__(self, base, catalog):
+    def __init__(self, base, catalog, signing_key):
         self.base, self.catalog = base, catalog
+        self.signing_key = signing_key
         self.owner = "fusecards" + uuid.uuid4().hex
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.checks = 0
@@ -253,8 +255,12 @@ class Story:
         self.catalog.fail("/api/v2/search", None)
 
         # Group publication follows resource visibility, not conversation status.
-        # The public Group API requires its member Bots to be public too.
+        # The public Group API requires its member Bots to be public too, and
+        # the Owner must separately grant public-group usage.
         self.request("PUT", f"/bots/{target}/visibility", {"visibility": "public"})
+        assert set_usage(self.base, self.owner, target, True,
+                         signing_key=self.signing_key) is True
+        self.checks += 1
         group = self.request("POST", "/groups", {"driver_bot": target,
             "participants": [{"bot_uuid": target, "role": "manager"}], "group_strategy": "manager_worker",
             "label": "Private group", "visibility": "private"})["id"]
@@ -329,7 +335,7 @@ def bcs_process(binary, root, config, catalog, principal_key):
     with (root / "server.log").open("w") as log:
         process = subprocess.Popen([binary, "-c", str(path)], cwd=root, env=env, stdout=log, stderr=log)
         try:
-            story = Story(f"http://127.0.0.1:{config['port']}", catalog)
+            story = Story(f"http://127.0.0.1:{config['port']}", catalog, principal_key)
             def ready():
                 assert process.poll() is None, "BCS exited during startup"
                 try:

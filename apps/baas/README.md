@@ -47,38 +47,6 @@ python src/secbaas/community/main.py --config configs/ --mode sofa
 The community package lives under `src/secbaas/community/`; the enterprise
 overlay adds `src/secbaas/enterprise/` in the OCB monorepo.
 
-```
-src/secbaas/community/
-├── api/            # HTTP API layer — route definitions & request models
-│   ├── api_gateway/    # API key management & access control
-│   ├── auth/           # Authentication endpoints
-│   ├── bcn/            # BCN downlink protocol
-│   ├── bot_manage/     # Bot CRUD
-│   ├── bot_qpm/        # Bot QPM configuration
-│   ├── bot_runtime/    # Bot runtime status
-│   ├── config_manage/  # System configuration API
-│   ├── device_manage/  # Device lifecycle API
-│   ├── health_check/   # Health check endpoints
-│   ├── open_api/       # Public REST API
-│   ├── paas/           # Sandbox PaaS API
-│   ├── publish_manage/ # Bot publishing API
-│   ├── sse/            # Server-sent events
-│   ├── template_manage/# Bot template API
-│   └── tenant_manage/  # Multi-tenant management
-├── adapters/       # Transport adapters (FastAPI web app)
-├── bootstrap/      # DI container wiring, cron jobs, startup
-├── config/         # Config loader & models
-├── core/           # Domain logic — services, repositories, DB
-│   ├── service/        # Business services (23 domains)
-│   ├── repository/     # Data access layer
-│   ├── database/       # Database adapters
-│   └── utils/          # Shared utilities
-├── logger/         # Structured logging
-├── plugins/        # Pluggable backends (auth, crypto, cache, DB, sandbox, scheduler, etc.)
-├── spi/            # Service Provider Interface — abstract plugin contracts
-└── main.py         # Unified entry point
-```
-
 ### Layers
 
 | Layer | Responsibility |

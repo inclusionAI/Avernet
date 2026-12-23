@@ -708,8 +708,11 @@ async fn update_group_public_still_rejects_private_bot_alongside_legacy_human() 
         })
         .await
         .expect_err("the protected Bot must still block publishing");
+    assert_eq!(error.code(), "non_public_participant");
     assert!(
-        matches!(error, ApplicationError::Conflict { ref code, .. } if code == "non_public_participant"),
-        "expected non_public_participant conflict, got {error:?}"
+        matches!(error, ApplicationError::NonPublicParticipants { ref blocking_bot_ids }
+            if blocking_bot_ids == &["bot_private"]),
+        "only the denied Bot may be disclosed, got {error:?}"
     );
+    assert_eq!(fixture.groups.try_get("group-under-test").await.unwrap().unwrap().visibility, "private");
 }

@@ -18,7 +18,7 @@ async fn profile_store() -> DbPermissionProfileStore {
             updated_by VARCHAR(128), \
             gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
             gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
-            UNIQUE (bot_id, env, is_default, status))",
+            UNIQUE (bot_id, env, name, status))",
     ))
     .await
     .expect("create permission_profiles");
@@ -175,6 +175,28 @@ async fn upsert_revision_keeps_profile_id_bumps_revision() {
 /// `permission_requests` schema (mirrors 014_edge_permission.sql).
 async fn request_store() -> DbPermissionRequestStore {
     let db = LocalSqliteDbPlugin::new().expect("local sqlite");
+    // `insert` classifies a Profile application's target in the same
+    // transaction; the trimmed request-only fixture now carries the profile
+    // structure it reads. Connect/Rules inserts never query it.
+    db.execute(DbStatement::new(
+        "CREATE TABLE permission_profiles (\
+            id INTEGER PRIMARY KEY AUTOINCREMENT, \
+            bot_id VARCHAR(128) NOT NULL, \
+            env VARCHAR(32) NOT NULL, \
+            name VARCHAR(128) NOT NULL DEFAULT 'default', \
+            description VARCHAR(512), \
+            rules_template TEXT NOT NULL, \
+            revision INTEGER NOT NULL DEFAULT 1, \
+            digest VARCHAR(128) NOT NULL, \
+            is_default INTEGER NOT NULL DEFAULT 0, \
+            status VARCHAR(16) NOT NULL DEFAULT 'active', \
+            created_by VARCHAR(128) NOT NULL, \
+            updated_by VARCHAR(128), \
+            gmt_create TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, \
+            gmt_modified TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)",
+    ))
+    .await
+    .expect("create permission_profiles");
     db.execute(DbStatement::new(
         "CREATE TABLE permission_requests (\
             id INTEGER PRIMARY KEY AUTOINCREMENT, \
@@ -647,4 +669,52 @@ async fn request_lists_propagate_sql_and_row_decoding_failures() {
         assert!(store.list_inbox("bot_b", "dev", status).await.is_err());
         assert!(store.list_sent("human_a", "dev", status).await.is_err());
     }
+}
+
+#[tokio::test]
+async fn profile_application_targeting_the_bot_policy_is_rejected() {
+    let store = request_store().await;
+    store
+        .db
+        .execute(DbStatement::new(
+            "INSERT INTO permission_profiles \
+             (id,bot_id,env,name,rules_template,digest,is_default,created_by) \
+             VALUES (700,'bot_b','dev','bot_policy','{}','d',0,'alice')",
+        ))
+        .await
+        .unwrap();
+    let profile_request = |id: &str, ref_id: Option<u64>| PermissionRequest {
+        request_id: id.to_string(),
+        edge_id: None,
+        env: "dev".to_string(),
+        from_id: "human_a".to_string(),
+        to_id: "bot_b".to_string(),
+        request_kind: RequestKind::PermissionProfile,
+        requested_ref_id: ref_id,
+        requested_rules: None,
+        message: None,
+        status: RequestStatus::Pending,
+        decision_reason: None,
+        created_by: "human_a".to_string(),
+        decided_by: None,
+        decided_at: None,
+        created_at: 0,
+        updated_at: 0,
+    };
+
+    let rejected = store
+        .insert(profile_request("policy", Some(700)))
+        .await;
+    assert!(rejected.is_err(), "policy applications are rejected");
+    assert!(
+        store.get("policy", "dev").await.is_none(),
+        "rejection writes no request row"
+    );
+
+    // A reference that is not the reserved policy keeps the previous behavior,
+    // and Rules requests are never classified.
+    store.insert(profile_request("ordinary", Some(701))).await.unwrap();
+    let mut rules = profile_request("rules", Some(700));
+    rules.request_kind = RequestKind::Rules;
+    store.insert(rules).await.unwrap();
 }

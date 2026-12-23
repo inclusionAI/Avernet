@@ -56,7 +56,7 @@ def _build_app(
     if bot_svc is None:
         bot_svc = MagicMock(spec=DormantBotService)
         bot_svc.is_dry_run = MagicMock(return_value=True)
-        bot_svc.acquire_scan_lock = MagicMock(return_value=("bot_dormant_scan_lock:test", "tok"))
+        bot_svc.acquire_scan_lock = MagicMock(return_value=("test", "tok"))
         bot_svc.process_run_with_lock = AsyncMock()
         bot_svc.process_run = AsyncMock()
     injector.binder.bind(
@@ -196,7 +196,7 @@ def test_trigger_scan_returns_immediately_with_run_id():
     Tengine's 60s gateway timeout doesn't fire on long scans (5000+ candidates)."""
     bot_svc = MagicMock(spec=DormantBotService)
     bot_svc.is_dry_run = MagicMock(return_value=True)
-    bot_svc.acquire_scan_lock = MagicMock(return_value=("lock", "tok"))
+    bot_svc.acquire_scan_lock = MagicMock(return_value=("test", "tok"))
     bot_svc.process_run_with_lock = AsyncMock()
     bot_svc.process_run = AsyncMock()
 
@@ -221,7 +221,7 @@ def test_trigger_scan_explicit_dry_run_override():
     """Query param dry_run=false should override service.is_dry_run() default."""
     bot_svc = MagicMock(spec=DormantBotService)
     bot_svc.is_dry_run = MagicMock(return_value=True)  # config says dry_run=True
-    bot_svc.acquire_scan_lock = MagicMock(return_value=("lock", "tok"))
+    bot_svc.acquire_scan_lock = MagicMock(return_value=("test", "tok"))
     bot_svc.process_run_with_lock = AsyncMock()
     bot_svc.process_run = AsyncMock()
 
@@ -242,7 +242,7 @@ def test_trigger_scan_background_crash_does_not_propagate():
     _run_in_background swallows + logs the exception."""
     bot_svc = MagicMock(spec=DormantBotService)
     bot_svc.is_dry_run = MagicMock(return_value=True)
-    bot_svc.acquire_scan_lock = MagicMock(return_value=("lock", "tok"))
+    bot_svc.acquire_scan_lock = MagicMock(return_value=("test", "tok"))
     bot_svc.process_run_with_lock = AsyncMock(side_effect=RuntimeError("simulated"))
     bot_svc.process_run = AsyncMock(side_effect=RuntimeError("simulated"))
 

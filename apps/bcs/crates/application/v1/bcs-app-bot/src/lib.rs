@@ -2,11 +2,13 @@
 
 pub mod authority;
 pub mod authority_policy;
+mod bot_policy;
 mod bot_self;
 mod candidate_friends;
 mod candidate_search;
 mod mine;
 pub use authority::BotAuthorityServiceImpl;
+pub use bot_policy::BotPolicyServiceImpl;
 pub use bot_self::BotSelfServiceImpl;
 
 use std::collections::{HashMap, HashSet};

@@ -539,3 +539,37 @@ or invalid runtime records retain their existing error semantics. Successful
 receipts and personal/draft recovery observations retain their existing shape;
 this admission check does not add recovery observations to published/caller paths.
 See the [lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
+
+During Passport hot-update, a structured 404 `BOT_NOT_FOUND` from BaaS becomes
+`BaasBotNotFoundError`. Personal refresh catches it and returns a skipped target
+with reason `personal baas bot deleted`. Service refresh treats it as an
+inactive target at WARNING across draft, published online/verify and caller
+binding updates, counting each skip in `skipped_targets` instead of failing the
+whole refresh; other target failures still aggregate into an error. If all
+discovered targets were skipped and none updated, the public result is
+`skipped: true` with reason `all runtime targets are inactive` rather than a
+missing-binding error. See the
+[Passport lifecycle tests](../../../../../tests/community/services/test_passport_lifecycle.py).
+
+## BCN A2A capability advertisement
+
+`bcn_engine_capabilities.resolve_bcn_a2a_supported(active_engine)` is the only
+engine-to-capability rule for BCN: `openclaw` (trimmed, case-insensitive) is
+`True`; every other or missing engine is `False`. `BcnService.register_provider_bot`
+and `onboard_bot` take optional `a2a_supported: bool | None = None`. `None` omits
+the field and preserves legacy payloads; explicit `False` is sent rather than
+advertised by omission. Lifecycle paths pass the resolved value through
+`_register_bot_to_bcn_as_provider` for create, start, BaaS restart, Aicoding
+restart preparation and desktop registration; update sync resolves it from the
+saved `active_engine`, and daily collaboration repair loads it into
+`ProfileSnapshot.a2a_supported` (default `False`) for the metadata adapter's
+`onboard_bot`. When `a2a_supported=True`, BCS stores an explicit summary
+verbatim and regenerates the AgentCard, so blank or whitespace-only summaries
+are omitted to keep the stored BCS summary; without opt-in, blank summaries are
+sent unchanged. BCS AgentCard generation requires `[agent_card_template]`
+configured beside BCS config in any environment receiving `a2a_supported=True`
+Bots (including pre/prod); public BCS configs omit it, and singlebox writes
+loopback template endpoints unless a local `agent-card-template-<env>.toml`
+exists or `SINGLEBOX_AGENT_CARD_BCN_URL` / `SINGLEBOX_AGENT_CARD_RPC_URL`
+override them. See `tests/community/core/bot_management/services/test_bcn_a2a_supported.py`
+and `singlebox/modules/bcs_runtime_config.sh`.

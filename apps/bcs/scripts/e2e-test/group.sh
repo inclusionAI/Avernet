@@ -174,19 +174,85 @@ test_update_group_label() {
     assert_eq "label is updated" "$label" "e2e-test-label"
 }
 
+# Set/read the owner-only public-group policy through the dedicated V1
+# resource (PATCH then GET, or GET only). Isolated E2E only; it never writes
+# the database and never uses a legacy protocol entry.
+_bot_policy() {
+    local bot="$1"; shift
+    python3 "$SCRIPT_DIR/bot_policy_fixture.py" \
+        --base-url "$BCS_API_BASE_URL" --owner "$BCS_MOCK_USER_ID" \
+        --bot-id "$bot" "$@"
+}
+
 test_update_group_visibility() {
     info "Group: update group visibility"
-    _create_ceo_group "{\"driver_bot\":\"$BOT_CEO_UUID\"}"
-    local group_id
-    group_id=$(json_field "$RESPONSE" "id")
-    # Update visibility
-    api_put "/groups/$group_id/visibility" "{\"visibility\":\"public\"}"
+    # Keep the upstream, dedicated owner identity: a shared demo Bot's policy
+    # would leak into other stories. Track both case-owned resources so EXIT
+    # cleanup owns this test's Bot and group, including on interrupted runs.
+    local bot_name="visibility-owner-$$-$(date +%s)"
+    local owner_bot group_id=''
+    if ! bot_fixture_create "$bot_name"; then
+        fail "visibility test cannot register its Owner Bot"
+        TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
+        return
+    fi
+    owner_bot="$BOT_FIXTURE_UUID"
+
+    _bot_mutating=true
+    api_post "/groups" "{\"driver_bot\":\"$owner_bot\"}"
+    if [[ "$HTTP_STATUS" == 200 ]]; then
+        group_id=$(json_field "$RESPONSE" "id")
+        group_fixture_track "$group_id" "$owner_bot" || group_id=''
+    fi
+    _bot_finish_mutation
+    if [ -z "$group_id" ]; then
+        fail "visibility test cannot create its private group (HTTP $HTTP_STATUS)"
+        TESTS_FAILED=$((TESTS_FAILED + 1)); TESTS_TOTAL=$((TESTS_TOTAL + 1))
+        return
+    fi
+
+    if _bot_policy "$owner_bot" --value false >/dev/null 2>&1; then
+        pass "owner disables public-group usage"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "owner cannot disable public-group usage"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+    # A visibility change alone must not grant public admission.
+    api_put "/groups/$group_id/visibility" '{"visibility":"public"}'
+    assert_eq "public visibility is denied while usage is false" "$HTTP_STATUS" "400"
+    assert_json_eq "denial reports the policy-blocking Bot" \
+        "$RESPONSE" "params.code" "exist_none_public_bots"
+    api_get "/groups/$group_id"
+    assert_eq "denied visibility change leaves the group private" \
+        "$(json_field "$RESPONSE" "visibility")" "private"
+
+    # The failed publish attempt must not rewrite the saved boolean.
+    local policy_readback
+    policy_readback=$(_bot_policy "$owner_bot" --get-only 2>/dev/null) || true
+    assert_json_eq "public-group usage stays false after the visibility attempt" \
+        "$policy_readback" "allow_public_workflow_usage" "false"
+
+    if _bot_policy "$owner_bot" --value true >/dev/null 2>&1; then
+        pass "owner explicitly enables public-group usage"
+        TESTS_PASSED=$((TESTS_PASSED + 1))
+    else
+        fail "owner cannot enable public-group usage"
+        TESTS_FAILED=$((TESTS_FAILED + 1))
+    fi
+    TESTS_TOTAL=$((TESTS_TOTAL + 1))
+
+    # Update visibility; original assertions are preserved.
+    api_put "/groups/$group_id/visibility" '{"visibility":"public"}'
     assert_eq "update visibility returns 200" "$HTTP_STATUS" "200"
     # Verify
     api_get "/groups/$group_id"
     local vis
     vis=$(json_field "$RESPONSE" "visibility")
     assert_eq "visibility is public" "$vis" "public"
+
 }
 
 # ============================================================================

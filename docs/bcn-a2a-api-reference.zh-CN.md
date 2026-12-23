@@ -905,7 +905,7 @@ Agent 接受请求后，尽早输出含有效 id 的 Task，再继续长时间�
 - [Provider 管理注册约定](specs/a2a/provider-admin-registration-v1.md)、[最小 Card 注册与刷新约定](specs/a2a/minimal-card-registration-v1.md)。
 - [BCS 工具观察扩展 v1](specs/a2a/extensions/tools/v1.md)、[BCS 工具观察扩展 v2](specs/a2a/extensions/tools/v2.md)、[Structured Input exec profile v1](specs/a2a/structured-input-exec/v1.md)。
 - BCN 实现合同：[Provider HTTP DTO](../apps/bcs/crates/contracts/bcs-protocol/src/http/provider.rs)、[聊天运行 HTTP DTO](../apps/bcs/crates/contracts/bcs-protocol/src/http/chat_run.rs)。
-- 当前 A2A 下行绑定与文本规则：[REST client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/client.rs)、[gRPC client](../apps/bcs/crates/external-clients/bcs-a2a-http/src/grpc_client.rs)、[Artifact 文本转换](../apps/bcs/crates/external-clients/bcs-a2a-http/src/text.rs)。
+- 当前 A2A 下行绑定与文本规则：[binding adapter contract](../apps/bcs/crates/plugin-api/bcs-a2a-binding-api/src/lib.rs)（`Client`/`Binding` 协议；具体传输由部署侧绑定实现）、[delivery binding client](../apps/bcs/crates/application/bcs-app-a2a-delivery/src/binding_client.rs)、[Artifact 文本投影](../apps/bcs/crates/application/bcs-app-a2a-delivery/src/text.rs)。
 
 
 ### Provider Bot 名称校验

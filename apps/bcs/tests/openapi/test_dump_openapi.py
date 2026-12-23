@@ -67,8 +67,9 @@ class DumpOpenApiTests(unittest.TestCase):
             for method in path_item
             if method.lower() in HTTP_METHODS
         ]
-        # 81 minus the six retired V1 friendship operations (retire-legacy-friendship spec §2.1).
-        self.assertEqual(len(operations), 75)
+        # 83 minus the six retired V1 friendship operations (retire-legacy-friendship spec §2.1),
+        # including the two dedicated Owner-only bot policy sub-resource operations.
+        self.assertEqual(len(operations), 77)
         collection = contract["paths"][
             "/openapi/v1/collaboration/sessions/{session_id}/collect"
         ]

@@ -74,6 +74,8 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from bot_policy_fixture import set_usage
+
 
 def segment(value: str) -> str:
     return urllib.parse.quote(value, safe="")
@@ -220,6 +222,11 @@ class Story:
 
         group = self.create_group(self.manager, driver, "Session edge chat group")
         self.set_visibility(self.manager, f"/groups/{group}/visibility", "private")
+        # The Manager Human is the registered Driver's Owner. Authorize the Bot
+        # as that Owner (the Manager role alone cannot grant policy) before the
+        # group is made public; private group creation needs no policy.
+        assert set_usage(self.base_url, self.manager, driver, True) is True
+        self.checks += 1
         public_group = self.create_group(
             self.manager, driver, "Session edge public group")
         self.set_visibility(

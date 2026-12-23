@@ -20,10 +20,12 @@ use std::io::ErrorKind;
 use std::io::Write;
 use std::time::Instant;
 
+use bcs_domain::edge_permission::{PermissionProfile, ProfileStatus};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 use tracing::info;
 
+use bcs_service_api::types::bot_policy::POLICY_NAME;
 use bcs_service_api::types::bot_profile::{
     AvatarChange, BotAvatarMap, ExistingProfileUpdate, ProfileWrite,
 };
@@ -48,9 +50,69 @@ pub(super) struct StoredBotProfile {
     pub(super) agent_card: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "is_zero_revision")]
     pub(super) agent_card_revision: u64,
+    /// The dedicated public-group policy owned by this registration.
+    ///
+    /// Read through [`read_policy`] so only a missing field means "no
+    /// policy": explicit null, duplicate keys and corrupt text are errors and
+    /// are never silently rewritten.
+    #[serde(default, deserialize_with = "read_policy", skip_serializing_if = "Option::is_none")]
+    pub(super) bot_policy: Option<PermissionProfile>,
 }
 
 fn is_zero_revision(value: &u64) -> bool { *value == 0 }
+
+#[derive(Deserialize)]
+struct PolicyRulesOnly {
+    #[serde(rename = "rules_template")]
+    rules_template: Box<serde_json::value::RawValue>,
+}
+
+/// Deserializes the stored `bot_policy` profile from its original JSON text.
+///
+/// The rules object is parsed by the T1 `policy_value` helper first, so
+/// duplicate or non-boolean usage keys fail here exactly as the SQL store
+/// rejects them. The full [`PermissionProfile`] is then parsed from the SAME
+/// bytes; the intermediate text is never re-serialized.
+fn read_policy<'de, D>(deserializer: D) -> Result<Option<PermissionProfile>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::de::Error as DeError;
+    let raw = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+    let rules: PolicyRulesOnly = serde_json::from_str(raw.get())
+        .map_err(|error| D::Error::custom(format!("invalid bot_policy rules: {error}")))?;
+    let value = bcs_service_api::types::bot_policy::policy_value(Some(rules.rules_template.get()))
+        .map_err(|_| D::Error::custom("invalid bot_policy rules"))?;
+    if value.is_none() {
+        return Err(D::Error::custom("invalid bot_policy rules"));
+    }
+    let profile: PermissionProfile = serde_json::from_str(raw.get())
+        .map_err(|error| D::Error::custom(format!("invalid bot_policy profile: {error}")))?;
+    Ok(Some(profile))
+}
+
+/// Validates the policy carried by a stored registration.
+///
+/// The `bot_policy` profile must belong to the same Bot and environment as the
+/// owning registration, must stay non-default and active, and must hold a
+/// valid usage boolean.
+pub(super) fn validate_stored_policy(
+    record: &PersistedCapabilities,
+    profile: &PermissionProfile,
+) -> ServiceResult<()> {
+    if profile.bot_id != record.bot_id
+        || profile.name != POLICY_NAME
+        || profile.is_default
+        || profile.status != ProfileStatus::Active
+        || record.registration_env.as_deref() != Some(profile.env.as_str())
+    {
+        return Err(ServiceError::InternalError(
+            "invalid persisted bot_policy".into(),
+        ));
+    }
+    super::permission_profile::policy_usage(profile)?;
+    Ok(())
+}
 
 /// Live registry projection used by the profile writes and reads.
 /// Tombstone and file-backed identities have no snapshot.
@@ -83,6 +145,9 @@ impl MemoryBotRepo {
                 "persisted Bot record identity mismatch".into(),
             ));
         }
+        if let Some(policy) = &stored.bot_policy {
+            validate_stored_policy(&stored.record, policy)?;
+        }
         Ok(Some(stored))
     }
 
@@ -102,7 +167,10 @@ impl MemoryBotRepo {
         let Ok(serde_json::Value::Object(mut fields)) = serde_json::from_slice(&bytes) else { return Ok(()); };
         if fields.get("bot_id").and_then(|v| v.as_str()) == Some(id)
             && fields.get("registration_env").and_then(|v| v.as_str()) == Some(&super::resolve_env()) {
+            // Revocation removes the routing proof and the policy owned by it
+            // in the same atomic replacement.
             fields.remove("registration_env");
+            fields.remove("bot_policy");
             self.write_profile_bytes(id, serde_json::to_vec_pretty(&fields)?).await?;
         }
         Ok(())
@@ -167,6 +235,17 @@ impl MemoryBotRepo {
         self.write_profile_bytes(bot_id, serde_json::to_vec_pretty(stored)?).await
     }
 
+    /// Ordinary writes may be the first durable save of a plain registration.
+    /// The record gate is held, but no profile lock is held by these callers.
+    pub(super) async fn write_profile_preserving_policy(
+        &self, bot_id: &str, mut stored: StoredBotProfile,
+    ) -> ServiceResult<()> {
+        if stored.bot_policy.is_none() && let Some(env) = &stored.record.registration_env {
+            stored.bot_policy = self.profiles.read().await.policy_record(env, bot_id)?.cloned();
+        }
+        self.write_stored_profile(bot_id, &stored).await
+    }
+
     async fn write_profile_bytes(&self, bot_id: &str, content: Vec<u8>) -> ServiceResult<()> {
         let path = self.bot_info_path(bot_id);
         let dir = path.parent().ok_or_else(|| {
@@ -221,8 +300,9 @@ impl MemoryBotRepo {
             avatar_url,
             agent_card: existing.as_ref().and_then(|stored| stored.agent_card.clone()),
             agent_card_revision: existing.as_ref().map_or(0, |stored| stored.agent_card_revision),
+            bot_policy: existing.as_ref().and_then(|stored| stored.bot_policy.clone()),
         };
-        self.write_stored_profile(bot_id, &stored).await
+        self.write_profile_preserving_policy(bot_id, stored).await
     }
 
     /// Existing-only profile write. Tombstoned or unknown targets are
@@ -302,10 +382,11 @@ impl MemoryBotRepo {
         let agent_card_revision = if update.agent_card.is_some() {
             revision.checked_add(1).ok_or_else(|| ServiceError::InternalError("Card revision overflow".into()))?
         } else { revision };
-        let stored = StoredBotProfile { record, avatar_url, agent_card, agent_card_revision };
+        let stored = StoredBotProfile { record, avatar_url, agent_card, agent_card_revision,
+            bot_policy: stored_existing.as_ref().and_then(|stored| stored.bot_policy.clone()) };
 
         // 先完成可失败的文件写入，再发布内存值。
-        self.write_stored_profile(bot_id, &stored).await?;
+        self.write_profile_preserving_policy(bot_id, stored).await?;
 
         self.sync_binding_channel_index(bot_id, &update.capabilities)
             .await;
@@ -366,12 +447,12 @@ impl MemoryBotRepo {
                         snapshot.registration_env)
                     .await?,
                 avatar_url: None,
-                agent_card: None, agent_card_revision: 0,
+                agent_card: None, agent_card_revision: 0, bot_policy: None,
             },
             (None, None) => return Ok(ProfileWrite::Missing),
         };
         stored.avatar_url = avatar_url;
-        self.write_stored_profile(bot_id, &stored).await?;
+        self.write_profile_preserving_policy(bot_id, stored).await?;
         Ok(ProfileWrite::Updated)
     }
 
@@ -445,6 +526,54 @@ impl MemoryBotRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const POLICY_BODY: &str = r#""permission_profile_id":7,"bot_id":"bot","env":"dev","name":"bot_policy","rules_template":{"allow_public_workflow_usage":false,"future_key":"kept"},"revision":2,"digest":"digest","is_default":false,"status":"active","created_by":"system""#;
+
+    #[test]
+    fn stored_policy_missing_field_is_absent() {
+        // A real legacy bot.json without the policy sibling.
+        let stored: StoredBotProfile =
+            serde_json::from_str(r#"{"bot_id":"bot","registered_at":1,"token":"t","visibility":"public"}"#)
+                .unwrap();
+        assert!(stored.bot_policy.is_none());
+    }
+
+    #[test]
+    fn stored_policy_null_duplicate_and_corrupt_text_are_errors() {
+        for text in [
+            // Explicit null is not "missing".
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":null}"#.to_string(),
+            // Duplicate usage key (including escape-aliased duplicates).
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{"permission_profile_id":1,"bot_id":"bot","env":"dev","name":"bot_policy","rules_template":{"allow_public_workflow_usage":true,"allow_public_workflow_usage":false},"digest":"d","status":"active","created_by":"system"}}"#.to_string(),
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{"permission_profile_id":1,"bot_id":"bot","env":"dev","name":"bot_policy","rules_template":{"allow_public_workflow_usage":false,"allow_public_workflow_\u0075sage":true},"digest":"d","status":"active","created_by":"system"}}"#.to_string(),
+            // Wrong value type and a non-object rules template.
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{"permission_profile_id":1,"bot_id":"bot","env":"dev","name":"bot_policy","rules_template":{"allow_public_workflow_usage":"yes"},"digest":"d","status":"active","created_by":"system"}}"#.to_string(),
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{"permission_profile_id":1,"bot_id":"bot","env":"dev","name":"bot_policy","rules_template":[],"digest":"d","status":"active","created_by":"system"}}"#.to_string(),
+            // Truncated text.
+            r#"{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{"bot_id":"bot""#.to_string(),
+        ] {
+            assert!(
+                serde_json::from_str::<StoredBotProfile>(&text).is_err(),
+                "must reject: {text}"
+            );
+        }
+    }
+
+    #[test]
+    fn stored_policy_parses_the_original_text_with_unknown_keys() {
+        let text = format!(
+            r#"{{"bot_id":"bot","registered_at":1,"registration_env":"dev","bot_policy":{{{POLICY_BODY}}}}}"#
+        );
+        let stored: StoredBotProfile = serde_json::from_str(&text).unwrap();
+        let policy = stored.bot_policy.expect("present policy");
+        assert_eq!(policy.permission_profile_id, 7);
+        assert_eq!(policy.revision, 2);
+        assert_eq!(
+            policy.rules_template["future_key"],
+            serde_json::json!("kept")
+        );
+        assert!(!super::super::permission_profile::policy_usage(&policy).unwrap());
+    }
 
     #[test]
     fn cancelled_preparation_never_publishes_a_late_record() {

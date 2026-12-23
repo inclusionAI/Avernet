@@ -45,6 +45,8 @@ EXPECTED_OPERATIONS = GROUP_CONTEXT_OPERATIONS | {
     ("get", "/openapi/v1/collaboration/bots/{bot_id}/candidates"),
     ("get", "/openapi/v1/collaboration/bots/{bot_id}/eligible-candidates"),
     ("patch", "/openapi/v1/collaboration/bots/{bot_id}"),
+    ("get", "/openapi/v1/collaboration/bots/{bot_id}/policy"),
+    ("patch", "/openapi/v1/collaboration/bots/{bot_id}/policy"),
     ("get", "/openapi/v1/collaboration/bots/mine"),
     ("get", "/openapi/v1/collaboration/groups"),
     ("post", "/openapi/v1/collaboration/groups"),

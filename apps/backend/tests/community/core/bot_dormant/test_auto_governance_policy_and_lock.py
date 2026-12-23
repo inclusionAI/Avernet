@@ -14,6 +14,7 @@ from fastapi_injector import attach_injector
 from injector import Injector, InstanceProvider, singleton
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from agentclaw.community.adapters.http.bot_dormant import router as dormant_router_module
 from agentclaw.community.adapters.http.bot_dormant.auth import verify_dormant_internal_token
@@ -28,6 +29,12 @@ from agentclaw.community.core.bot_dormant.scan_policy import (
 from agentclaw.community.core.bot_dormant.service import DormantBotService
 from agentclaw.community.core.bot_dormant.sqlite_models import DormantWhitelist
 from agentclaw.community.core.common_config import CommonWhiteListService
+from agentclaw.community.core.repository.implementations.bot.restart_lock import (
+    BotRestartLockRepository,
+)
+from agentclaw.community.core.repository.protocols.bot import (
+    BotRestartLockRepositoryProtocol,
+)
 from agentclaw.community.plugin_api.models import Base, BotModel
 from agentclaw.community.utils.env_utils import get_current_env
 
@@ -50,7 +57,11 @@ class _FakeDB:
 
 
 def _make_db():
-    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     return _FakeDB(factory), factory
@@ -142,6 +153,7 @@ async def test_scan_passes_n_times_1440_and_env_and_preserves_singleton_defaults
         recycle_service=MagicMock(spec=RecycleBotService),
         scan_policy=_make_policy(N=14, M=3),
         common_whitelist_service=wl,
+        scan_lock_repo=MagicMock(spec=BotRestartLockRepositoryProtocol),
         N=7,
         M=2,
     )
@@ -269,17 +281,27 @@ async def test_baas_client_forwards_env_query_param():
 
 @pytest.mark.unit
 @pytest.mark.asyncio
-async def test_scan_lock_acquire_renew_and_release(monkeypatch):
-    """Exercise DormantBotService scan lock lifecycle and periodic renewal."""
+async def test_scan_lock_acquire_renew_stale_takeover_and_release(monkeypatch):
+    """Exercise DB-backed scan lock lifecycle, periodic renewal, and stale takeover."""
     from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+    from agentclaw.community.core.bot_management.repository.models import (
+        BotRestartLockModel,
+    )
 
     monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.01)
 
-    cache = MagicMock()
-    cache.acquire_lock.side_effect = ["tok-1", None]
-    cache.renew_lock_strict.return_value = True
+    db, factory = _make_db()
+    locks = BotRestartLockRepository(db)
+    renew_calls = 0
+    orig_renew = locks.renew
 
-    db, _ = _make_db()
+    def _counting_renew(*args, **kwargs):
+        nonlocal renew_calls
+        renew_calls += 1
+        return orig_renew(*args, **kwargs)
+
+    monkeypatch.setattr(locks, "renew", _counting_renew)
+
     wl = MagicMock(spec=CommonWhiteListService)
     wl.get_owner_ids.return_value = frozenset()
     svc = DormantBotService(
@@ -289,14 +311,16 @@ async def test_scan_lock_acquire_renew_and_release(monkeypatch):
         recycle_service=MagicMock(spec=RecycleBotService),
         scan_policy=_make_policy(),
         common_whitelist_service=wl,
-        cache=cache,
+        scan_lock_repo=locks,
     )
 
-    acquired = svc.acquire_scan_lock()
+    acquired = svc.acquire_scan_lock(holder="dormant_scan:manual")
     assert acquired is not None
-    lock_key, token = acquired
-    assert token == "tok-1"
-    assert svc.acquire_scan_lock() is None
+    lock_env, token = acquired
+    assert lock_env == get_current_env()
+    assert token
+    # Second concurrent caller is blocked while the lock is fresh.
+    assert svc.acquire_scan_lock(holder="dormant_scan:scheduled") is None
 
     async def _slow_run(**_kw):
         await asyncio.sleep(0.03)
@@ -304,13 +328,58 @@ async def test_scan_lock_acquire_renew_and_release(monkeypatch):
 
     svc.process_run = AsyncMock(side_effect=_slow_run)
     await svc.process_run_with_lock(
-        lock_key=lock_key, lock_token=token, dry_run=True, run_id="r1"
+        env=lock_env, lock_token=token, dry_run=True, run_id="r1"
     )
-    assert cache.renew_lock_strict.call_count >= 1
-    cache.release_lock.assert_called_once_with(lock_key, "tok-1")
+    assert renew_calls >= 1
+    assert (
+        locks.get(
+            lock_env,
+            scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+            scan_lock_mod.SCAN_LOCK_BOT_ID,
+        )
+        is None
+    )
 
-    cache.release_lock.side_effect = RuntimeError("redis down")
-    svc.release_scan_lock(lock_key, "tok-1")
+    # Stale lock takeover: backdate gmt_modified past SCAN_LOCK_TTL.
+    crashed = locks.acquire(
+        lock_env,
+        scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+        scan_lock_mod.SCAN_LOCK_BOT_ID,
+        "dormant_scan:crashed",
+    )
+    assert crashed is not None
+    with factory() as s:
+        row = s.query(BotRestartLockModel).filter_by(id=crashed.id).one()
+        row.gmt_modified = datetime(2020, 1, 1, 0, 0, 0)
+        s.commit()
+
+    taken = svc.acquire_scan_lock(holder="dormant_scan:manual")
+    assert taken is not None
+    taken_env, taken_token = taken
+    assert taken_token != crashed.lock_token
+    svc.release_scan_lock(taken_env, taken_token)
+    assert (
+        locks.get(
+            taken_env,
+            scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+            scan_lock_mod.SCAN_LOCK_BOT_ID,
+        )
+        is None
+    )
+
+    # release_scan_lock swallows unexpected DB errors safely.
+    broken_locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+    broken_locks.release.side_effect = RuntimeError("db down")
+    svc_broken = DormantBotService(
+        db=db,
+        baas_client=AsyncMock(spec=BaasDormantClient),
+        bot_service=MagicMock(),
+        recycle_service=MagicMock(spec=RecycleBotService),
+        scan_policy=_make_policy(),
+        common_whitelist_service=wl,
+        scan_lock_repo=broken_locks,
+    )
+    svc_broken.release_scan_lock(lock_env, "tok-1")
 
 
 @pytest.mark.unit
@@ -319,7 +388,7 @@ async def test_scan_lock_acquire_renew_and_release(monkeypatch):
     "renew_effect",
     [
         [False],
-        [RuntimeError("redis timeout")],
+        [RuntimeError("db timeout")],
     ],
 )
 async def test_scan_aborts_immediately_when_lease_renewal_fails(
@@ -331,8 +400,8 @@ async def test_scan_aborts_immediately_when_lease_renewal_fails(
 
     monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 0.01)
 
-    cache = MagicMock()
-    cache.renew_lock_strict.side_effect = renew_effect
+    locks = MagicMock(spec=BotRestartLockRepositoryProtocol)
+    locks.renew.side_effect = renew_effect
 
     db, factory = _make_db()
     now = datetime(2026, 12, 21, 10, 0, 0)
@@ -403,29 +472,53 @@ async def test_scan_aborts_immediately_when_lease_renewal_fails(
         recycle_service=recycle_svc,
         scan_policy=_make_policy(dry_run=False),
         common_whitelist_service=wl,
-        cache=cache,
+        scan_lock_repo=locks,
     )
 
     with pytest.raises(scan_lock_mod.ScanLeaseLostError):
         await svc.process_run_with_lock(
-            lock_key="bot_dormant_scan_lock:test",
+            env="test",
             lock_token="tok-lost",
             dry_run=False,
             run_id="r-lost",
         )
 
     recycle_svc.submit.assert_not_called()
-    cache.release_lock.assert_called_once_with(
-        "bot_dormant_scan_lock:test", "tok-lost"
+    locks.release.assert_called_once_with(
+        "test",
+        scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+        scan_lock_mod.SCAN_LOCK_BOT_ID,
+        "tok-lost",
     )
 
 
 @pytest.mark.unit
 def test_trigger_scan_returns_409_when_scan_lock_busy():
-    """D.5: trigger-scan shares bot_dormant_scan_lock:{env} and returns 409 when busy."""
-    bot_svc = MagicMock(spec=DormantBotService)
-    bot_svc.is_dry_run.return_value = True
-    bot_svc.acquire_scan_lock.return_value = None
+    """D.5: trigger-scan shares the DB scan lock with scheduled cron and returns 409 when busy."""
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+
+    db, _ = _make_db()
+    locks = BotRestartLockRepository(db)
+    # Simulate scheduled cron already holding the shared DB lock.
+    held = locks.acquire(
+        get_current_env(),
+        scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+        scan_lock_mod.SCAN_LOCK_BOT_ID,
+        "dormant_scan:scheduled",
+    )
+    assert held is not None
+
+    wl = MagicMock(spec=CommonWhiteListService)
+    wl.get_owner_ids.return_value = frozenset()
+    bot_svc = DormantBotService(
+        db=db,
+        baas_client=AsyncMock(spec=BaasDormantClient),
+        bot_service=MagicMock(),
+        recycle_service=MagicMock(spec=RecycleBotService),
+        scan_policy=_make_policy(dry_run=True),
+        common_whitelist_service=wl,
+        scan_lock_repo=locks,
+    )
     client = _make_trigger_scan_client(bot_svc)
 
     resp = client.post(
@@ -456,7 +549,7 @@ def test_trigger_scan_thread_start_failure_releases_lock(monkeypatch):
     """If starting the background scan thread fails, release_scan_lock() is called immediately."""
     bot_svc = MagicMock(spec=DormantBotService)
     bot_svc.is_dry_run.return_value = True
-    bot_svc.acquire_scan_lock.return_value = ("bot_dormant_scan_lock:dev", "tok-fail")
+    bot_svc.acquire_scan_lock.return_value = ("dev", "tok-fail")
 
     orig_start = threading.Thread.start
 
@@ -473,23 +566,29 @@ def test_trigger_scan_thread_start_failure_releases_lock(monkeypatch):
         headers={"Authorization": "Bearer tok"},
     )
     assert resp.status_code == 500
-    bot_svc.release_scan_lock.assert_called_once_with(
-        "bot_dormant_scan_lock:dev", "tok-fail"
-    )
+    bot_svc.release_scan_lock.assert_called_once_with("dev", "tok-fail")
 
 
 @pytest.mark.unit
 def test_trigger_scan_runs_in_daemon_thread_and_releases_lock_on_completion():
-    """trigger-scan runs on a dedicated daemon thread and releases the cache lock when finished."""
+    """trigger-scan runs on a dedicated daemon thread and releases the DB lock when finished."""
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+
     done = threading.Event()
     worker_thread_names: list[str] = []
 
-    cache = MagicMock()
-    cache.acquire_lock.return_value = "tok-bg"
-    cache.renew_lock_strict.return_value = True
-    cache.release_lock.side_effect = lambda *_a, **_kw: done.set()
-
     db, _ = _make_db()
+    locks = BotRestartLockRepository(db)
+    orig_release = locks.release
+
+    def _release_and_signal(*args, **kwargs):
+        try:
+            return orig_release(*args, **kwargs)
+        finally:
+            done.set()
+
+    locks.release = _release_and_signal
+
     wl = MagicMock(spec=CommonWhiteListService)
     wl.get_owner_ids.return_value = frozenset()
     svc = DormantBotService(
@@ -499,7 +598,7 @@ def test_trigger_scan_runs_in_daemon_thread_and_releases_lock_on_completion():
         recycle_service=MagicMock(spec=RecycleBotService),
         scan_policy=_make_policy(dry_run=True),
         common_whitelist_service=wl,
-        cache=cache,
+        scan_lock_repo=locks,
     )
 
     async def _fake_run(**_kw):
@@ -517,4 +616,47 @@ def test_trigger_scan_runs_in_daemon_thread_and_releases_lock_on_completion():
     assert done.wait(timeout=5), "background scan thread did not release lock in time"
     assert len(worker_thread_names) == 1
     assert worker_thread_names[0].startswith("dormant-trigger-scan-")
-    cache.release_lock.assert_called_once()
+    assert (
+        locks.get(
+            get_current_env(),
+            scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+            scan_lock_mod.SCAN_LOCK_BOT_ID,
+        )
+        is None
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+async def test_run_with_scan_lock_renewal_releases_lock_on_external_cancel(monkeypatch):
+    """External cancellation must still cancel renew_task and release the DB lock."""
+    from agentclaw.community.core.bot_dormant import scan_lock as scan_lock_mod
+
+    monkeypatch.setattr(scan_lock_mod, "SCAN_LOCK_RENEW_INTERVAL", 60.0)
+    db, _ = _make_db()
+    locks = BotRestartLockRepository(db)
+    lease_id = scan_lock_mod.acquire_dormant_scan_lock(locks, "dev", "dormant_scan:manual")
+    assert lease_id is not None
+
+    started = asyncio.Event()
+
+    async def _hang() -> None:
+        started.set()
+        await asyncio.sleep(60)
+
+    outer = asyncio.create_task(
+        scan_lock_mod.run_with_scan_lock_renewal(locks, "dev", lease_id, _hang)
+    )
+    await started.wait()
+    outer.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await outer
+
+    assert (
+        locks.get(
+            "dev",
+            scan_lock_mod.SCAN_LOCK_ENTITY_ID,
+            scan_lock_mod.SCAN_LOCK_BOT_ID,
+        )
+        is None
+    )

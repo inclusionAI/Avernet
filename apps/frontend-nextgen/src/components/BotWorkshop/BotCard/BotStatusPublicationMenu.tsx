@@ -1,3 +1,4 @@
+import { draftRuntimeState } from '@/services/botWorkshop/draftRuntimeState';
 import { Button } from '@/components/ui/Button';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/Popover';
@@ -215,7 +216,9 @@ export function BotStatusPublicationMenu({
         title={selection ? publicationActionLabel[selection.action] : '确认操作'}
         description={
           selection
-            ? selection.action === 'reset_to_draft'
+            ? selection.action === 'retry' && selection.item.internalStatus?.toUpperCase() === 'DRAFT' && draftRuntimeState(bot) === 'failed'
+              ? '将重启草稿环境，现有会话可能丢失。确认重试？'
+              : selection.action === 'reset_to_draft'
               ? `确认将「${bot.name}」V${selection.item.version} 退回草稿？退回后可继续编辑，并按草稿流程重新发布。${
                   selection.item.liveVersion
                     ? `该 Bot 已有正式运行版本 V${selection.item.liveVersion}，退回期间该版本会继续服务。`

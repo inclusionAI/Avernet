@@ -274,3 +274,63 @@ async fn memory_registration_refuses_tombstoned_or_miskinded_owner() {
         "tombstoned Human was not resurrected by the refused registration"
     );
 }
+
+/// A restart restores only the policy owned by the registration. The durable
+/// profile is not an authority source: no owner/manager edge comes back.
+#[tokio::test]
+async fn restart_restores_the_policy_but_never_management_edges() {
+    use bcs_service_api::port::repo::bot_policy::BotPolicyRepoPort;
+    use bcs_service_api::types::bot_authority::{
+        AuthorityActor, AuthorityMutation, BotAccessRelation, OwnershipInitialization,
+    };
+    use bcs_service_api::types::bot_policy::{PolicyChange, PolicyWrite};
+
+    let dir = tempfile::tempdir().unwrap();
+    let repo = MemoryBotRepo::with_base_dir(dir.path().to_path_buf());
+    repo.create_registration_if_absent_with_ownership(
+        "owned".into(),
+        bcs_service_api::BotCapabilities {
+            visibility: "public".into(),
+            ..Default::default()
+        },
+        "alice",
+        "owned-token",
+        OwnershipInitialization {
+            owner_user_id: "alice".into(),
+            initial_manager_user_ids: Vec::new(),
+            mutation: AuthorityMutation {
+                mutation_id: "restart-policy".into(),
+                actor: AuthorityActor::Human { user_id: "alice".into() },
+            },
+        },
+    )
+    .await
+    .expect("trusted registration");
+    assert_eq!(
+        repo.role("human_alice", "owned").await.expect("role"),
+        Some(BotAccessRelation::Owner),
+    );
+    assert_eq!(
+        repo.save(&PolicyChange {
+            id: "owned".into(),
+            actor: "alice".into(),
+            value: false,
+        })
+        .await
+        .expect("policy save"),
+        PolicyWrite::Saved(false),
+    );
+    drop(repo);
+
+    let restarted = MemoryBotRepo::with_base_dir(dir.path().to_path_buf());
+    assert_eq!(
+        restarted.role("human_alice", "owned").await.expect("role"),
+        None,
+        "a persisted profile never restores a management edge",
+    );
+    assert_eq!(
+        restarted.ensure("owned").await.expect("policy"),
+        PolicyWrite::Saved(false),
+        "the same registration's policy survives the restart",
+    );
+}
