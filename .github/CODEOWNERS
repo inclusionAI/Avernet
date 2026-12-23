@@ -188,3 +188,4 @@
 
 # Declarative Verifier auto-merge policy files (protected by respective module owners)
 /.github/auto-merge/backend.yml @totalfrank @xianmuyq @FreddieSun
+/.github/auto-merge/baas.yml @cassiuscai @pfmiles @phoenixliu @xxxxpenny @EVASHINJI

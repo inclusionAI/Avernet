@@ -1,0 +1,32 @@
+# Declarative auto-merge policy for BaaS (apps/baas/**).
+# Protected by .github/CODEOWNERS — changes require BaaS CODEOWNER approval.
+module: baas
+enabled: true
+owner: "@cassiuscai"
+allowed_authors:
+  - "avernet-bot"
+allowed_base_branches:
+  - "dev"
+paths:
+  - "apps/baas/**"
+qr_author: "iParadox-ant"
+block_risk_flags:
+  - "security_or_concurrency_core"
+  - "semantic_risk_escalation"
+  - "weakened_gate"
+  - "gate_weakening"
+  - "schema_or_migration"
+rules:
+  - name: "t1-high-score"
+    tiers:
+      - "T1"
+    min_score: 90
+    require_ci_pass: true
+    require_e2e_pass: false
+  - name: "t1-t2-e2e-regression"
+    tiers:
+      - "T1"
+      - "T2"
+    min_score: 85
+    require_ci_pass: true
+    require_e2e_pass: true
