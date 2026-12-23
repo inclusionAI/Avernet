@@ -6,6 +6,8 @@ export type DingTalkNotificationConfig = {
   publicBaseUrl: string;
 };
 
+type BeforeCardDispatch = () => Promise<void>;
+
 type DingTalkTokenResponse = {
   accessToken?: string;
   access_token?: string;
@@ -82,7 +84,7 @@ export class DingTalkNotificationSender {
   }
 
   /** Standard native card API; uses the same robot credentials and token cache. */
-  async sendCard(input: { recipientUserId: string; outTrackId: string; templateId: string; callbackRouteKey?: string; cardParamMap: Record<string, string> }): Promise<void> {
+  async sendCard(input: { recipientUserId: string; outTrackId: string; templateId: string; callbackRouteKey?: string; cardParamMap: Record<string, string>; beforeDispatch?: BeforeCardDispatch }): Promise<void> {
     if (![input.recipientUserId, input.outTrackId, input.templateId].every(value => typeof value === "string" && value.trim())) throw new Error("DingTalk card configuration is incomplete");
     if (input.callbackRouteKey !== undefined && (typeof input.callbackRouteKey !== "string" || !input.callbackRouteKey.trim())) throw new Error("DingTalk callback route is empty");
     const body = await this.cardRequest("POST", "/v1.0/card/instances/createAndDeliver", {
@@ -91,25 +93,37 @@ export class DingTalkNotificationSender {
       openSpaceId: `dtv1.card//IM_ROBOT.${this.normalizeUserId(input.recipientUserId)}`,
       imRobotOpenDeliverModel: { robotCode: this.config.robotCode },
       imRobotOpenSpaceModel: { supportForward: false }, cardData: { cardParamMap: input.cardParamMap },
-    }, input.cardParamMap);
+    }, input.cardParamMap, input.beforeDispatch);
     const deliveries = (body.result as { deliverResults?: Array<{ success?: boolean }> } | undefined)?.deliverResults;
     if (!deliveries?.length || deliveries.some(item => item.success !== true)) throw new Error("DingTalk card delivery is unconfirmed");
   }
 
-  async updateCard(input: { outTrackId: string; cardParamMap: Record<string, string> }): Promise<void> {
+  async updateCard(input: { outTrackId: string; cardParamMap: Record<string, string>;
+    beforeDispatch?: BeforeCardDispatch; confirmUpdate?: (body: Record<string, unknown>) => void }): Promise<void> {
     if (!input.outTrackId?.trim()) throw new Error("DingTalk card identity missing");
-    await this.cardRequest("PUT", "/v1.0/card/instances", { outTrackId: input.outTrackId,
-      cardData: { cardParamMap: input.cardParamMap }, cardUpdateOptions: { updateCardDataByKey: true }, userIdType: 1 }, input.cardParamMap);
+    const body = await this.cardRequest("PUT", "/v1.0/card/instances", { outTrackId: input.outTrackId,
+      cardData: { cardParamMap: input.cardParamMap }, cardUpdateOptions: { updateCardDataByKey: true }, userIdType: 1 }, input.cardParamMap, input.beforeDispatch);
+    input.confirmUpdate?.(body);
   }
 
-  private async cardRequest(method: string, path: string, input: Record<string, unknown>, params: Record<string, string>): Promise<Record<string, unknown>> {
+  private async cardRequest(method: string, path: string, input: Record<string, unknown>, params: Record<string, string>,
+    beforeDispatch?: BeforeCardDispatch): Promise<Record<string, unknown>> {
     let token: string;
     let payload: string;
     try {
       if (!this.enabled) throw new Error("DingTalk notification is not configured");
-      if (Object.entries(params).some(([key, value]) => Buffer.byteLength(key) > 100 || typeof value !== "string" || Buffer.byteLength(value) > 1024)) throw new Error("DingTalk card parameters exceed platform limits");
-      payload = JSON.stringify(input);
+      const serialize = () => {
+        if (Object.entries(params).some(([key, value]) => Buffer.byteLength(key) > 100 ||
+            typeof value !== "string" || Buffer.byteLength(value) > 1024)) throw new Error("DingTalk card parameters exceed platform limits");
+        return JSON.stringify(input);
+      };
+      payload = serialize();
       token = await this.getAccessToken();
+      if (beforeDispatch) {
+        await beforeDispatch();
+        // The sender must validate and serialize the final content if eligibility changed while fetching a token.
+        payload = serialize();
+      }
     } catch (error) {
       throw new DingTalkCardNotDispatchedError(error);
     }

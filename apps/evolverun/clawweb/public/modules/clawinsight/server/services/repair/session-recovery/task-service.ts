@@ -43,6 +43,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     tasks: RecoveryTaskStore;
     agent: RecoveryAgentExecutor;
     notifier: RecoveryTaskNotifier;
+    planObserver?: import("./plan-notification.js").PlanNotificationObserver;
     actionNotifier?: RecoveryActionNotifier;
     reporter: RecoveryTaskReporter;
     observationMs: number;
@@ -283,12 +284,14 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
     if (["completed", "failed"].includes(task.status)) this.notifyGroup(task, "result");
   }
 
-  async plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown, source?: RecoveryReportSource): Promise<void> {
+  async plan(taskId: string, version: number, plan: RecoveryPlan, finalSummary?: unknown, source?: RecoveryReportSource, notification?: unknown): Promise<void> {
     const task = await this.mutate(taskId, version, value => ({ ...value, ...submitRecoveryPlan(value, plan, this.now()),
       timeline: [...value.timeline, this.event("plan", "agent", plan.summary, { plan })] }), finalSummary, source);
     this.notifyGroup(task, "plan");
-    if (task.status === "waiting_owner") this.logTask(task, "session_recovery_notification", "skipped", {
-      channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" });
+    if (task.status === "waiting_owner") {
+      if (this.deps.planObserver) void this.deps.planObserver.observe(task, notification);
+      else this.logTask(task, "session_recovery_notification", "skipped", { channel: "owner_text", notificationKind: "plan", reason: "plan_notifications_paused" });
+    }
     if (task.status === "completed") await this.deps.agent.release(task);
     if (task.status === "completed") this.notifyGroup(task, "result");
   }
@@ -477,6 +480,7 @@ export class SessionRecoveryTaskService implements SessionRecoveryTaskApi {
       this.fail(403, "权限不足，请联系任务 Owner 开启分享");
     }
     const { execution: _execution, authorizationScopeDigest: _scope, aisExecution: _ais, interventionStatus, interventionAuditComplete: _auditCoverage, effectWait, effectResumeSlot, trajectoryIndexReads: _indexReads, noRecoveryReadFacts: _reasonFacts, ...view } = task;
+    if (!canOperate) view.timeline = view.timeline.filter(event => event.payload.channel !== "plan_card");
     const executions = await this.deps.agent.listExecutions(taskId);
     const botName = await this.deps.resolveBotName?.(task.request.target).catch(error => {
       logRepairEvent("session-recovery", "session_recovery_bot_name", "unavailable", { taskId, ...repairLogError(error) });
