@@ -318,6 +318,12 @@ class RoutineRun(BaseModel):
         "across a routine's history — treat the list positionally."
     )
     routine_id: str = Field(description="The routine that ran.")
+    reason: str | None = Field(
+        default=None,
+        description="Safe reason for a declined trigger attempt, such as already-running, "
+        "not-due or invalid-spec. Unknown reasons become cron_api_failed. Null when "
+        "the trigger succeeded or no reason was reported; history does not populate this field.",
+    )
     input: str | None = Field(default=None, description="Historical run input, or the enclosing history response input; null when unreported.")
     output: str | None = Field(default=None, description="Reported execution output; null when unreported.")
     error: str | None = Field(default=None, description="Reported execution error; null when unreported.")
