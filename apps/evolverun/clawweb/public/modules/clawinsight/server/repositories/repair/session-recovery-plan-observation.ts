@@ -27,7 +27,7 @@ export type PlanRecord = {
   operation: "create" | "append" | "merge";
 };
 type PendingRow = Pick<PlanRecord, "task_id" | "issue_id"> & {
-  artifact_ref: string; sessions: number;
+  id: number | string; artifact_ref: string; sessions: number;
 };
 
 function pendingSql(db: IDatabase) {
@@ -46,18 +46,19 @@ export class SessionRecoveryPlanObservations {
     this.locks = new DistributedLockService(new DistributedLockRepository(db));
   }
 
-  async candidates(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode) {
+  async candidates(task: RecoveryStoredTask, at: number, mode: PlanNotificationMode, before: PendingRow["id"] | undefined) {
     const { card, bot, env } = scope(task, at, mode);
     // One pending representative per issue. Closed members still count towards historical impact.
     return this.db.query<PendingRow>(
-      `SELECT o.task_id, o.issue_id, o.artifact_ref, issues.sessions
+      `SELECT o.id, o.task_id, o.issue_id, o.artifact_ref, issues.sessions
        FROM (SELECT MAX(CASE WHEN ${pendingSql(this.db)} THEN m.id END) AS representative,
                     COUNT(DISTINCT m.session_hash) AS sessions
              FROM ${table} m JOIN ce_tasks t ON t.task_id = m.task_id AND t.task_type = 'session_recovery'
              WHERE m.card_id = ? AND m.bot_id = ? AND m.target_env = ?
              GROUP BY m.issue_id) issues
        JOIN ${table} o ON o.id = issues.representative
-       ORDER BY o.id DESC LIMIT 8`, [at, card, bot, env]);
+       ${before === undefined ? "" : "WHERE o.id < ?"}
+       ORDER BY o.id DESC LIMIT 8`, before === undefined ? [at, card, bot, env] : [at, card, bot, env, before]);
   }
 
   // Serialize delivery across service instances. No DB transaction spans a network call.
