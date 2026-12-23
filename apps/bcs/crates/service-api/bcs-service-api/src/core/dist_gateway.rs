@@ -19,8 +19,6 @@ pub enum DistGatewayCoreError {
     InvalidTransition,
     #[error("input content conflict")]
     ContentConflict,
-    #[error("session quarantined")]
-    Quarantined,
     #[error("dependency unavailable: {code}")]
     Unavailable { code: String },
     #[error("input outcome unknown")]

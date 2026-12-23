@@ -1,5 +1,4 @@
 use super::*;
-use bcs_service_api::port::repo::distributed::control::ControlSnapshot;
 use async_trait::async_trait;
 
 // Dropping an acquire future during the provider write is also an unknown
@@ -218,9 +217,6 @@ impl SessionStorePort for CoordinationStore {
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError> {
         Ok(self.checkpoint(sid).await?.map(|x| x.value.envelope))
     }
-    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
-        Ok(self.checkpoint(sid).await?.map(|row| RecoveryRead { envelope: row.value.envelope, control_mode: Some(row.value.control.mode) }))
-    }
     async fn commit(&self, mut request: CommitRequest) -> Result<CommitOutcome, StoreError> {
         owner_valid(&request.owner)?;
         if request.expected_commit_seq.0.checked_add(1) != Some(request.candidate.commit_seq.0)
@@ -246,7 +242,6 @@ impl SessionStorePort for CoordinationStore {
         let sid = &request.owner.sid;
         let key = self.layout.ckpt(sid)?;
         let cached = self.cached(sid)?;
-        let mut from_cache = cached.is_some();
         let mut old = match cached {
             Some(v) => Some(v),
             None => self.checkpoint(sid).await?,
@@ -258,7 +253,6 @@ impl SessionStorePort for CoordinationStore {
             .is_some_and(|v| v.value.checkpoint.commit_seq >= request.candidate.commit_seq)
         {
             old = self.checkpoint(sid).await?;
-            from_cache = false;
         }
         for _ in 0..RETRIES {
             let Some(current) = old else {
@@ -292,29 +286,6 @@ impl SessionStorePort for CoordinationStore {
             if current.value.checkpoint.commit_seq != request.expected_commit_seq {
                 return Ok(CommitOutcome::CommitSeqConflict);
             }
-            let allowed = match (&current.value.control.mode, &request.purpose) {
-                (
-                    bcs_service_api::port::repo::distributed::control::ControlMode::Normal,
-                    CommitPurpose::Ordinary { control_revision },
-                ) => current.value.control.revision == *control_revision,
-                (
-                    bcs_service_api::port::repo::distributed::control::ControlMode::Quarantined {
-                        isolation,
-                    },
-                    CommitPurpose::Isolation { operation_id },
-                ) => isolation.operation_id == *operation_id,
-                _ => false,
-            };
-            if !allowed {
-                // A control facade may use another provider instance. Cached
-                // disagreement is not authoritative proof that this guard lost.
-                if from_cache {
-                    old = self.checkpoint(sid).await?;
-                    from_cache = false;
-                    continue;
-                }
-                return Err(not_applied("session_control_paused"));
-            }
             validate_output_sequence(&current.value.checkpoint, &request.candidate)?;
             preserve_frozen_results(&current.value.checkpoint, &request.candidate)?;
             let progress = business_progress(&current.value.checkpoint, &request.candidate);
@@ -324,7 +295,6 @@ impl SessionStorePort for CoordinationStore {
                 value.recovery_attempts.clear();
                 value.recovery.takeover_streak = 0;
                 value.recovery.last_attempt = None;
-                value.control.last_business_progress = request.candidate.commit_seq;
             }
             value.recovery.last_active_at = now();
             if let Some(version) = self
@@ -332,24 +302,12 @@ impl SessionStorePort for CoordinationStore {
                 .await?
             {
                 let proof = receipt(sid, &value).ok_or_else(|| invalid("commit_receipt"))?;
-                let ordinary = matches!(request.purpose, CommitPurpose::Ordinary { .. });
-                self.remember_checkpoint(sid, Versioned { value, version }, ordinary)?;
+                self.remember_checkpoint(sid, Versioned { value, version }, true)?;
                 return Ok(CommitOutcome::Committed(proof));
             }
             old = self.checkpoint(sid).await?;
-            from_cache = false;
         }
         Err(not_applied("commit_contention"))
-    }
-    fn committed_control(&self, proof: &CommitReceipt) -> Option<ControlSnapshot> {
-        let stored = self.cached(&proof.sid).ok()??.value;
-        if receipt(&proof.sid, &stored).as_ref() != Some(proof) { return None; }
-        Some(ControlSnapshot {
-            owner: SessionOwnership { sid: proof.sid.clone(), shard: KeyLayout::shard_of(&proof.sid).ok()?, owner: stored.owner.clone() },
-            head: stored.checkpoint.commit_seq,
-            checkpoint_digest: crate::identity::digest_json(&serde_json::to_value(&stored.checkpoint).ok()?),
-            control: stored.control,
-        })
     }
     async fn resolve_commit(
         &self,
@@ -446,17 +404,14 @@ impl CoordinationStore {
     /// The initial Working status and a freshly committed text Delta may use
     /// this receipt. Acquire and commit resolution do not seed it.
     pub(crate) fn has_local_output_commit(&self, source: &EffectSource, kind: &EffectKind) -> bool {
-        let Some(revision) = source.control_revision else { return false };
+        if !source.require_current_owner { return false; }
         let Ok(cache) = self.cache.lock() else { return false };
         cache.get(&source.commit.sid.0)
             .filter(|entry| entry.locally_committed && entry.holder == source.commit.owner)
             .and_then(|entry| entry.checkpoint.as_ref())
             .is_some_and(|cached| {
                 let saved = &cached.value;
-                saved.control.revision == revision
-                    && matches!(saved.control.mode, bcs_service_api::port::repo::distributed::control::ControlMode::Normal)
-                    && saved.control.active_attempt.is_none()
-                    && receipt(&source.commit.sid, saved).as_ref() == Some(&source.commit)
+                receipt(&source.commit.sid, saved).as_ref() == Some(&source.commit)
                     && crate::evidence::verify_outbox(source, kind, &saved.checkpoint).is_ok()
             })
     }
@@ -473,7 +428,7 @@ impl CoordinationStore {
             return false;
         }
         let Some(checkpoint) = &entry.checkpoint else { return false };
-        if source.control_revision != Some(checkpoint.value.control.revision)
+        if !source.require_current_owner
             || receipt(&source.commit.sid, &checkpoint.value).as_ref() != Some(&source.commit) {
             return false;
         }
@@ -481,7 +436,7 @@ impl CoordinationStore {
         true
     }
 
-    /// Reuse proven outbox content only. A control or owner change may follow
+    /// Reuse proven outbox content only. An owner change may follow
     /// the observation without revoking a committed CreateDispatch.
     pub(crate) fn has_committed_dispatch(&self, source: &EffectSource, kind: &EffectKind) -> bool {
         let Ok(cache) = self.cache.lock() else { return false };
@@ -540,12 +495,10 @@ impl CoordinationStore {
                         recovery: RecoveryMetadata {
                             takeover_streak: 0,
                             last_attempt: None,
-                            quarantined: false,
                             last_active_at: now(),
                         },
                     },
                     recovery_attempts: vec![],
-                    control: Default::default(),
                 }
             };
             if old
@@ -615,8 +568,8 @@ fn business_progress(before: &Checkpoint, after: &Checkpoint) -> bool {
         })
 }
 
-// Both ordinary execution and independent isolation finalization must preserve
-// the first committed result. Done tasks may retire after effect confirmation;
+// Every commit preserves the first committed result.
+// Done tasks may retire after effect confirmation, but
 // a still-present task can never acquire a different immutable result.
 fn preserve_frozen_results(before: &Checkpoint, after: &Checkpoint) -> Result<(), StoreError> {
     for prior in &before.tasks {

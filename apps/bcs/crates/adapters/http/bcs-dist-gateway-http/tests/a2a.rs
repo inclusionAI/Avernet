@@ -658,7 +658,6 @@ async fn every_gateway_error_maps_to_its_code() {
         (GatewayError::AccessDenied, -32600, false),
         (GatewayError::Conflict, -32602, false),
         (GatewayError::Invalid { code: "interaction_not_open".into() }, -32602, false),
-        (GatewayError::Quarantined, -32603, false),
         (unavailable, -32603, true),
         (unknown, -32603, true),
     ];
@@ -671,8 +670,6 @@ async fn every_gateway_error_maps_to_its_code() {
             assert_eq!(details.iter().any(|d| d["retryable"] == true), retryable, "{error:?}: {response}");
         }
     }
-    let quarantined = json_of(&app_over(Arc::new(Failing(GatewayError::Quarantined))), rpc("GetTask", json!({ "id": "x" }))).await;
-    assert_eq!(quarantined["error"]["message"], "session unavailable");
 }
 
 #[test]

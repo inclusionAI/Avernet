@@ -151,7 +151,7 @@ impl StoreTaskFeed {
     }
 
     fn take_first_output_attempt(&self, source: &EffectSource) -> bool {
-        source.control_revision.is_some()
+        source.require_current_owner
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.take_first_output_attempt(source))
     }
 
@@ -221,7 +221,7 @@ struct SessionTrimCut {
 
 #[async_trait]
 impl TaskPublisherPort for StoreTaskFeed {
-    fn verifies_live_control(&self) -> bool { true }
+    fn verifies_current_owner(&self) -> bool { true }
 
     async fn publish_working(&self, request: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
         self.first_working(request).await

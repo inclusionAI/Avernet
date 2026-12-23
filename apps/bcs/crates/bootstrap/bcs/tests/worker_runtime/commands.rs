@@ -1,36 +1,21 @@
 //! JSON-lines driver; assertions live in the external process story.
 use super::{assembly::Host, workload::*};
-use async_trait::async_trait;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::{Clock, SystemClock};
 use bcs_dist_worker::WorkerTaskAdmission;
 use bcs_service_api::{
-    application::dist_runtime::DistWorkerIsolationService,
     core::dist_admission::{TaskAdmissionCommand, TaskAdmissionCoreService},
     port::{
         dist_agent::FrozenSessionProposal,
         dist_runtime::*,
-        repo::distributed::{control::*, inbox::*, result::*, session::*, task_feed::*},
+        repo::distributed::{inbox::*, result::*, session::*, task_feed::*},
     },
-    types::dist_runtime::*,
 };
 use serde_json::{Value, json};
 use std::{
     sync::{Arc, atomic::Ordering},
     time::Duration,
 };
-struct Authorizer;
-#[async_trait]
-impl DistWorkerControlAuthorizerPort for Authorizer {
-    async fn authorize(
-        &self,
-        actor: &TaskScope,
-        target: &TaskScope,
-        _: WorkerControlAction,
-    ) -> Result<bool, RuntimeError> {
-        Ok(actor == target)
-    }
-}
 fn field<'a>(v: &'a Value, key: &str) -> anyhow::Result<&'a str> {
     v[key]
         .as_str()
@@ -213,30 +198,6 @@ impl Host {
                     .drain(Duration::from_millis(20))
                     .await?
             ))),
-            "isolation" | "resume" => {
-                let facade = bcs_app_dist_runtime::WorkerIsolationApplication::new(
-                    self.workers.last().unwrap().processor.clone(),
-                    Arc::new(Authorizer),
-                );
-                let mut actor = scope();
-                if request["wrong_actor"].as_bool().unwrap_or(false) {
-                    actor.principal = PrincipalId("unauthorized".into());
-                }
-                if request["op"] == "isolation" {
-                    Ok(serde_json::to_value(
-                        facade
-                            .isolation(actor, scope(), Sid(field(&request, "sid")?.into()))
-                            .await?,
-                    )?)
-                } else {
-                    let authorization: RecoveryAuthorization =
-                        serde_json::from_value(request["authorization"].clone())?;
-                    Ok(json!(format!(
-                        "{:?}",
-                        facade.resume(actor, scope(), authorization).await?
-                    )))
-                }
-            }
             other => anyhow::bail!("unknown command {other}"),
         }
     }

@@ -522,7 +522,6 @@ async fn checkpoint_after(store: &Recorder, first: &InboxPos) -> SessionOwnershi
         recovery: RecoveryMetadata {
             takeover_streak: 0,
             last_attempt: None,
-            quarantined: false,
             last_active_at: TimestampMillis(100),
         },
     };

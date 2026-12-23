@@ -1,12 +1,12 @@
 #![allow(clippy::unwrap_used, reason = "actual Inbox provider conformance")]
 mod common;
-mod control_support;
+mod inbox_support;
 use bcs_dist_model::*;
 use bcs_dist_store::inbox::StoreInboxProducer;
 use bcs_service_api::port::repo::distributed::inbox::*;
 use bcs_test_support::contract::distributed::inbox::*;
 use common::*;
-use control_support::Fixture;
+use inbox_support::Fixture;
 fn request(id: &str) -> AdmitRequest {
     AdmitRequest {
         scope: scope(),

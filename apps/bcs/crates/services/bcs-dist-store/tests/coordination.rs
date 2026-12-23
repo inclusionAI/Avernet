@@ -109,9 +109,6 @@ fn commit(session: &AcquiredSession, seq: u64) -> CommitRequest {
         effects: vec![],
     });
     CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner: session.ownership.clone(),
         expected_commit_seq: CommitSeq(seq - 1),
         commit_id: id,
@@ -897,10 +894,7 @@ async fn deferred_observations_do_not_fill_receiver_cache() {
 }
 
 #[tokio::test]
-async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity() {
-    use bcs_service_api::port::repo::distributed::control::{
-        ControlAcquireOutcome, SessionControlPort,
-    };
+async fn deferred_and_fenced_observations_do_not_consume_receiver_capacity() {
     let (m, s) = setup();
     register(&s, "a").await;
     register(&s, "b").await;
@@ -942,10 +936,10 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
     for n in 0..2 {
         assert!(matches!(
             receiver
-                .acquire_control(&Sid(format!("s0042.protected{n}")), &record.claim)
+                .acquire(&Sid(format!("s0042.protected{n}")), &record.claim, initial())
                 .await
                 .unwrap(),
-            ControlAcquireOutcome::Deferred { .. }
+            AcquireOutcome::Deferred { .. }
         ));
     }
     let mut future = source.envelope.clone();
@@ -959,8 +953,8 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
         .await
         .unwrap();
         assert!(matches!(
-            receiver.acquire_control(&sid, &record.claim).await.unwrap(),
-            ControlAcquireOutcome::Fenced
+            receiver.acquire(&sid, &record.claim, initial()).await.unwrap(),
+            AcquireOutcome::Fenced
         ));
     }
     assert!(matches!(
@@ -970,4 +964,24 @@ async fn raw_deferred_and_fenced_observations_do_not_consume_receiver_capacity()
             .unwrap(),
         AcquireOutcome::Acquired(_)
     ));
+}
+
+#[tokio::test]
+async fn retired_control_headers_cannot_be_loaded_or_sealed_as_ordinary_work() {
+    let (model, store) = setup();
+    register(&store, "a").await;
+    let claim = claim(&store, "a", None).await;
+    acquire(&store, &claim).await;
+    let key = KeyLayout::new("test", "worker").unwrap().ckpt(&sid()).unwrap();
+    let row = model.read_document(&key).await.unwrap().unwrap();
+    assert!(row.value.get("control").is_none());
+    assert!(row.value["recovery"].get("quarantined").is_none());
+    let mut legacy = row.value;
+    legacy["control"] = json!({"mode":{"kind":"quarantined"}});
+    model.replace_document(&key, row.version, &legacy).await.unwrap();
+    let before = model.read_document(&key).await.unwrap();
+    assert!(matches!(store.load(&sid()).await, Err(StoreError::UnsupportedFormat { .. })));
+    assert!(matches!(store.acquire(&sid(), &claim, initial()).await,
+        Err(StoreError::UnsupportedFormat { .. })));
+    assert_eq!(model.read_document(&key).await.unwrap(), before);
 }

@@ -13,13 +13,11 @@ impl StoreInboxProducer {
         &self,
         request: AdmitRequest,
         expires_at_ms: bcs_dist_model::TimestampMillis,
-        generation: u64,
         connector: Option<bcs_service_api::port::repo::distributed::inbox::ConnectorEventIdentity>,
     ) -> Result<AdmissionRecord, StoreError> {
         let record = AdmissionRecord {
             expires_at_ms,
             schema_version: 1,
-            generation,
             connector,
             request,
             created_at: self.inner.clock.now(),

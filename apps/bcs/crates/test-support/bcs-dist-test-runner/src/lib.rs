@@ -74,7 +74,7 @@ impl DistRunnerCoreService for Runner {
                             actions.push(show(tid, Payload::Inline(serde_json::json!("seed"))));
                         }
                     }
-                    "quarantine" => actions.push(ActionIntent::FinishTask {
+                    "invalid-decision" => actions.push(ActionIntent::FinishTask {
                         tid: Tid("not-the-running-task".into()),
                         status: TerminalStatus::Completed,
                         result: Payload::Inline(serde_json::Value::Null),
@@ -84,7 +84,7 @@ impl DistRunnerCoreService for Runner {
                         status: TerminalStatus::Failed,
                         result: Payload::Inline(value["result"].clone()),
                     }),
-                    "blocked" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
+                    "unsupported-format" => return Err(RunnerError::UnsupportedFormat { format: 99 }),
                     "hold" => actions.push(ActionIntent::SetStatus {
                         tid: tid.clone(),
                         status: TaskStatus::Working,

@@ -116,7 +116,7 @@ impl StoreTaskFeed {
             },
         };
         let terminal = terminal_status(snapshot.content.status).is_some();
-        let verified = source.control_revision.is_some();
+        let verified = source.require_current_owner;
         if verified {
             self.io(self.verifier.verify(source, &kind)).await?;
         }

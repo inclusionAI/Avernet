@@ -30,7 +30,7 @@ the primary runtime paths, including helper writes during recovery.
 | [`external-session`](#external-session-directory) | Gateway reserves a caller-provided context before Cell routing. | Session |
 | `spec`, `schedule` | Gateway creates the spec and activates input. Worker reads the spec and updates scheduling. Connector reads the spec and activates callbacks. | Session |
 | `admission`, `inbox` | Gateway submits caller input. Connector reports agent input. Worker consumes, repairs and can submit supervision results. | Session |
-| `ckpt`, `control-attempt` including `isolation` and `recovery`, `closure` including `certificate` | Worker owns checkpoint CAS, control and recovery evidence. Admission can consult checkpoint state. | Session |
+| `ckpt` | Worker seals the owner, commits state and outbox by CAS, and loads takeover evidence. | Session |
 | `task`, `ev`, `task-terminal-append`, `effect-completion` | Gateway creates initial tasks and reads output. Admission reads the `ev` tail once per new task and stores it as the task's [output baseline](../task_feed/README.md). Worker publishes and replays. Connector validates callback tasks. | Session |
 | `task-retention`, `output-trim` | TaskFeed persists trim progress and consults it for replay. | Session |
 | `disp` | Worker creates and supervises dispatches. Connector claims and updates execution. | Session |
@@ -60,7 +60,10 @@ At expiry, execution, recovery, replay and deduplication may all become
 unavailable. Use a fresh `messageId` for a new session. Reusing the first
 message can yield the same identifiers and has no success guarantee.
 Upgrade Gateway, Worker, Connector and providers together in a clean namespace.
-This layout has no old-record reader or migration, even with expiry disabled.
+Drain outstanding work before switching. The store rejects old schedules and
+admission records with gate generations, and checkpoints with isolation metadata.
+Rollback requires matching binaries and a compatible namespace. There is no
+in-place migration or automatic deletion of historical records, even with expiry disabled.
 The [Direct chain tests](../../../bcs-dist-worker/tests/direct_a2a_chain.rs)
 exercise admission, streaming, continuation, cancellation, expiry and index cleanup.
 
@@ -95,7 +98,7 @@ cover these counts, races, timeout recovery, scope isolation and expiry.
 1. Validate the authenticated scope, session/task identity, request digest and
    physical encoded-size limits.
 2. Create the admission document with document CAS. The document stores the
-   request, generation, phase, schedule registration, append attempts, Inbox
+   request, phase, schedule registration, append attempts, Inbox
    position and final decision. There is no shard-wide admission root, sequence
    journal, intent document or canonical document.
 3. Register the admission key in the Session schedule, then create the frozen
@@ -138,8 +141,7 @@ background completion. No later accepted input may depend on that retry:
   capacity. Further attempts rotate through eligible slots. A confirmed conflict
   with an existing SessionSpec or Task identity records `ContentConflict` in the
   slot before copying the decision to the admission document and releasing the
-  slot. It does not append or activate the input. Only the closure provider may
-  release a closed-generation Start; capacity pressure is never proof of completion.
+  slot. It does not append or activate the input.
 
 Neither path scans other Sessions or requires a shard journal.
 
@@ -299,24 +301,6 @@ The [producer tests](../../tests/streaming_wake.rs) cover a stale settle, idle
 retirement followed by new input, and ordered recovery from a committed cursor
 with all later wakes lost. The [Connector return test](../../../bcs-dist-connector/tests/streaming_return.rs)
 checks that durable terminal admission and its wake attempt precede dispatch finish.
-
-## Closure and recovery
-
-Closure checks Session-local schedule/checkpoint state, settles closed-generation
-Start slots and scans the Inbox through a fixed tail beyond the consumed
-checkpoint prefix. Accepted Starts and checkpoint tasks require verified terminal
-evidence. The Store rechecks the checkpoint before persisting a certificate
-bound to the Session, closed generation and isolation operation. Recovery
-requires the exact stored certificate before reopening at the next generation.
-
-There is no shard-wide admission journal, maintenance round or retained-history
-observation.
-
-Closure progress and certificate documents no longer carry journal state. The
-active index now uses revision-qualified members instead of plain Session IDs.
-Use a fresh distributed namespace and rebuild consumers and providers together;
-rolling mixed versions and migration of old closure or active-index state are
-not supported.
 
 ## Retained limits
 

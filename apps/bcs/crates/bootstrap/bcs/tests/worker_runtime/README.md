@@ -14,8 +14,7 @@ without logging arbitrary Runner result codes or messages. The story also checks
 document CAS/projection, normal and large-AppendText archive/restore, duplicate
 admission with a frozen deadline, late Cancel, independent cancellation,
 task-local invalid Runner failure, unsupported Runner state without Inbox
-consumption or automatic Session
-isolation, control-query authorization, takeover by a second Worker incarnation
+consumption, takeover by a second Worker incarnation
 sharing the same memory Store, and graceful handoff with a pending task.
 An isolated Inbox scenario forces an explicit ID collision and drops the reply
 to the replacement append. It checks the returned positions against the two
@@ -48,7 +47,7 @@ absence; the supervisor may have already consumed the current round prefix.
 It is a bounded functional suite, not a load or capacity benchmark. Test-only
 Group-scenario runner workloads from [bcs-dist-test-runner](../../../../test-support/bcs-dist-test-runner/README.md)
 provide decisions; all admission, checkpoint, projection,
-archival, isolation and ownership behavior comes from production services.
+archival, diagnostic and ownership behavior comes from production services.
 
 The same story starts a second companion with `--direct` and a loopback HTTP
 A2A agent. It sends external JSON-RPC requests through the Direct Gateway,

@@ -8,7 +8,7 @@ mod processor_support;
 mod support;
 use bcs_dist_model::*;
 use bcs_service_api::port::repo::distributed::{
-    control::*, dispatch::DispatchControlPort, inbox::*, result::*,
+    dispatch::DispatchControlPort, inbox::*, result::*,
 };
 use lifecycle_support::*;
 use processor_support::Fixture;
@@ -308,16 +308,6 @@ async fn task_timeout_finalizes_without_isolation_and_allows_next_task() {
             .cancel
             .is_some()
     );
-    assert!(matches!(
-        f.coordination
-            .load_control(&session().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Normal
-    ));
 }
 
 #[tokio::test(start_paused = true)]

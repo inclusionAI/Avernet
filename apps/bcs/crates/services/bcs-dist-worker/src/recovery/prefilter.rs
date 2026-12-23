@@ -2,12 +2,10 @@
 //! these reads acquire an owner, open a reader, acknowledge, help, or settle.
 use super::*;
 use crate::scan_resources::ScanVisit;
-use bcs_service_api::port::repo::distributed::control::ControlMode;
 use std::sync::Arc;
 
 enum Probe {
     Work,
-    LegacyControl,
     Quiet(Option<TimestampMillis>),
 }
 
@@ -55,7 +53,6 @@ impl WorkerRuntime {
     async fn probe(
         &self,
         sid: &Sid,
-        claim: &ShardClaim,
         resident: bool,
     ) -> Result<Probe, RuntimeError> {
         let now = self.recovery_now();
@@ -75,31 +72,8 @@ impl WorkerRuntime {
                 None,
             )
         } else {
-            match self.bounded(self.sessions.load_for_recovery(sid)).await {
-                Ok(Some(RecoveryRead {
-                    envelope,
-                    control_mode: control,
-                })) => {
-                    let needs_control = match control {
-                        Some(ControlMode::Blocked { isolation }) => {
-                            Some(isolation.closure.is_none())
-                        }
-                        Some(ControlMode::Quarantined { isolation }) => {
-                            Some(isolation.completion.is_none())
-                        }
-                        Some(ControlMode::Recovering { .. }) => Some(false), // explicit admin continuation
-                        None if envelope.recovery.quarantined => return Ok(Probe::LegacyControl),
-                        _ => None,
-                    };
-                    if let Some(unfinished) = needs_control {
-                        // A successor still needs to seal the new owner before an admin
-                        // can resume; a completed closure on this owner stays parked.
-                        return Ok(if unfinished || envelope.owner != claim.owner {
-                            Probe::Work
-                        } else {
-                            Probe::Quiet(None)
-                        });
-                    }
+            match self.bounded(self.sessions.load(sid)).await {
+                Ok(Some(envelope)) => {
                     let c = &envelope.checkpoint;
                     if c.outbox.as_ref().map_or(c.commit_seq != CommitSeq(0), |b| {
                         b.source_commit != c.commit_seq
@@ -168,7 +142,7 @@ impl WorkerRuntime {
             state.recovery_timers.remove(sid);
             state.sessions.contains_key(sid)
         };
-        let probe = match self.probe(sid, claim, resident).await {
+        let probe = match self.probe(sid, resident).await {
             Ok(result) => result,
             Err(error) => {
                 tracing::warn!(sid=%sid.0, code=%error.code, "recovery prefilter deferred");

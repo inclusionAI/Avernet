@@ -130,26 +130,14 @@ async fn shared_budget_denial_keeps_pending_work_for_a_later_visit() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn blocked_session_still_accepts_terminal_supervision_without_business_recovery() {
-    use bcs_service_api::port::repo::distributed::control::*;
+async fn terminal_supervision_does_not_advance_the_business_checkpoint() {
     let h = Harness::new().await;
     h.finish(FinalDispatchOutcome::Completed).await;
-    h.block().await;
     let before = h.f.checkpoint().await;
     let mut s = h.supervisor();
     h.drive(&mut s, 16).await;
     assert_eq!(h.inbox.requests.lock().unwrap().len(), 1);
     assert_eq!(before, h.f.checkpoint().await);
-    assert!(matches!(
-        h.f.coordination
-            .load_control(&processor_support::spec().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Blocked { .. }
-    ));
 }
 #[tokio::test(start_paused = true)]
 async fn completed_task_keeps_its_archive_when_late_dispatch_evidence_arrives() {

@@ -62,7 +62,6 @@ async fn large_output_is_archived_and_published_before_starting_the_next_task() 
         let record = f.archive.get_final(&spec().scope, &tid).await.unwrap().unwrap();
         assert_eq!(record.result, Payload::Inline(serde_json::json!({"finished":true})));
     }
-    assert!(!f.coordination.load(&spec().sid).await.unwrap().unwrap().recovery.quarantined);
 }
 
 #[tokio::test(start_paused = true)]

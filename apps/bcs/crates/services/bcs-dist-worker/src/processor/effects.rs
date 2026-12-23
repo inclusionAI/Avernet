@@ -103,13 +103,13 @@ pub(super) fn committed_dispatch_prefix(batch: &CommittedBatch) -> usize {
 }
 
 impl EffectPorts {
-    pub(super) fn can_verify_control(&self, effect: &Effect) -> bool {
+    pub(super) fn can_verify_owner(&self, effect: &Effect) -> bool {
         match effect.kind {
             EffectKind::AppendEvents { .. } | EffectKind::PublishSnapshot { .. }
-            | EffectKind::PublishWorking { .. } => self.output.verifies_live_control(),
+            | EffectKind::PublishWorking { .. } => self.output.verifies_current_owner(),
             EffectKind::CreateDispatch { .. } | EffectKind::RequestCancel { .. }
-            | EffectKind::PushInput { .. } => self.dispatch.verifies_live_control(),
-            EffectKind::SaveResult { .. } => self.results.verifies_live_control(),
+            | EffectKind::PushInput { .. } => self.dispatch.verifies_current_owner(),
+            EffectKind::SaveResult { .. } => self.results.verifies_current_owner(),
         }
     }
 
@@ -123,7 +123,7 @@ impl EffectPorts {
         progress: &mut Option<ReplayProgress>,
         dispatch_specs: &mut BTreeMap<Did, DispatchSpec>,
         last_publication: &mut Option<(Tid, CommitSeq)>,
-        control_revision: Option<u64>,
+        verify_at_provider: bool,
         delta_tid: Option<&Tid>,
         may_continue: impl Fn() -> bool,
     ) -> Result<(Option<CompletedEffects>, Option<Publication>), EffectFailure> {
@@ -150,11 +150,7 @@ impl EffectPorts {
             let source = EffectSource {
                 // The initial dispatches need no preceding effect to run.
                 // A creation later in the batch can depend on a cancel or input.
-                control_revision: if progress.next < committed_dispatch_prefix(batch) {
-                    None
-                } else {
-                    control_revision
-                },
+                require_current_owner: verify_at_provider && progress.next >= committed_dispatch_prefix(batch),
                 commit: receipt.clone(),
                 effect_id: effect.id.clone(),
                 content_digest: effect.content_digest.clone(),
@@ -216,7 +212,7 @@ impl EffectPorts {
                 // Only a fresh live publication proves the version written on this path.
                 // Recovery, duplicate receipts and superseded snapshots use current storage.
                 *last_publication = None;
-                let live = source.control_revision.is_some();
+                let live = source.require_current_owner;
                 let outcome = self.output.publish_working(PublishCommittedWorking {
                     source, previous: *previous, event: event.clone(), snapshot: snapshot.clone(),
                 }).await?;
@@ -250,7 +246,7 @@ impl EffectPorts {
             }
             EffectKind::PublishSnapshot { snapshot } => {
                 *last_publication = None;
-                let live = source.control_revision.is_some();
+                let live = source.require_current_owner;
                 let outcome = self.output.publish(PublishCommittedSnapshot {
                     source,
                     snapshot: snapshot.clone(),

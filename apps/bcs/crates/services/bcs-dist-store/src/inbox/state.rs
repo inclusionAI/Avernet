@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 /// no separate intent or canonical record: retries read this document and
 /// advance it with JSON CAS until a decision is durable.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct AdmissionRecord {
     pub expires_at_ms: TimestampMillis,
     pub schema_version: u32,
-    pub generation: u64,
     pub request: AdmitRequest,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connector: Option<bcs_service_api::port::repo::distributed::inbox::ConnectorEventIdentity>,
@@ -23,10 +23,16 @@ pub(super) struct AdmissionRecord {
     pub append_attempts: u64,
     // Older v1 readers require a number here. Always emit zero and ignore old
     // values; no admission or retry decision depends on this field anymore.
-    #[serde(rename = "append_credits", skip_deserializing)]
+    #[serde(rename = "append_credits", default, deserialize_with = "discard_credits")]
     pub legacy_append_credits: u64,
     pub phase: Phase,
 }
+
+fn discard_credits<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u64, D::Error> {
+    serde::de::IgnoredAny::deserialize(input)?;
+    Ok(0)
+}
+
 impl AdmissionRecord {
     pub fn start(&self) -> bool {
         self.request.create_task.is_some()
@@ -50,32 +56,20 @@ pub(super) enum Phase {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Decision {
     Accepted,
-    Rejected,
     ContentConflict,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Slot {
-    pub generation: u64,
     pub start: bool,
     pub decision: Option<Decision>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct ClosedGate {
-    pub operation: RequestId,
-    pub generation: u64,
-}
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Schedule {
     pub expires_at_ms: TimestampMillis,
     pub schema_version: u32,
-    pub generation: u64,
-    /// Monotonic checkpoint control revision fences cross-document transitions.
-    #[serde(default)]
-    pub control_revision: u64,
-    pub closed: Option<ClosedGate>,
-    #[serde(default)]
-    pub recovered: Option<bcs_service_api::port::repo::distributed::admission::GateRecoveryReceipt>,
     pub owner: Option<ShardOwner>,
     /// Monotonic scheduling revision; settlement also consumes a revision.
     pub activation: u64,
@@ -93,10 +87,6 @@ impl Default for Schedule {
         Self {
             expires_at_ms: TimestampMillis(0),
             schema_version: 1,
-            generation: 1,
-            control_revision: 0,
-            closed: None,
-            recovered: None,
             owner: None,
             activation: 0,
             retire_before: 0,

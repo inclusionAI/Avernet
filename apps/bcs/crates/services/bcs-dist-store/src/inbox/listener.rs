@@ -8,10 +8,9 @@ use bcs_store_api::document::DocumentStorePlugin;
 pub enum ListenerState {
     Listening,
     NotListening,
-    Quarantined,
 }
 /// Listener state is persisted in the same authority document as activation and
-/// owner fencing. The quarantined gate rejects Starts only, never critical input.
+/// owner fencing.
 pub async fn read_listener(
     documents: &dyn DocumentStorePlugin,
     layout: &KeyLayout,
@@ -25,9 +24,7 @@ pub async fn read_listener(
         return Ok(ListenerState::NotListening);
     };
     let s: Schedule = decode_json(doc.value)?;
-    Ok(if s.closed.is_some() {
-        ListenerState::Quarantined
-    } else if s.listening {
+    Ok(if s.listening {
         ListenerState::Listening
     } else {
         ListenerState::NotListening

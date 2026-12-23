@@ -155,10 +155,10 @@ impl Checkpoint {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RecoveryMetadata {
     pub takeover_streak: u32,
     pub last_attempt: Option<RequestId>,
-    pub quarantined: bool,
     pub last_active_at: TimestampMillis,
 }
 
@@ -169,12 +169,6 @@ pub struct CheckpointEnvelope {
     pub owner: ShardOwner,
     pub checkpoint: Checkpoint,
     pub recovery: RecoveryMetadata,
-}
-
-/// Checkpoint and its independently fenced control state from one read, without ownership.
-pub struct RecoveryRead {
-    pub envelope: CheckpointEnvelope,
-    pub control_mode: Option<super::control::ControlMode>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -202,16 +196,8 @@ pub enum SessionTransferOutcome {
     Fenced,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum CommitPurpose {
-    Ordinary { control_revision: u64 },
-    Isolation { operation_id: RequestId },
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommitRequest {
-    pub purpose: CommitPurpose,
     pub owner: SessionOwnership,
     /// Exact current business sequence; candidate must advance it by one.
     pub expected_commit_seq: CommitSeq,
@@ -307,13 +293,8 @@ pub trait SessionStorePort: Send + Sync {
         target: &ShardClaim,
         request_id: &RequestId,
     ) -> Result<SessionTransferOutcome, StoreError>;
+    /// Read the durable owner and checkpoint without acquiring the session.
     async fn load(&self, sid: &Sid) -> Result<Option<CheckpointEnvelope>, StoreError>;
-    /// Read-only recovery snapshot. Providers that colocate the control fence can
-    /// distinguish unfinished isolation from an intentionally parked session in one read.
-    /// None for the control mode means the adapter only exposes legacy recovery metadata.
-    async fn load_for_recovery(&self, sid: &Sid) -> Result<Option<RecoveryRead>, StoreError> {
-        Ok(self.load(sid).await?.map(|envelope| RecoveryRead { envelope, control_mode: None }))
-    }
     /// Atomically validate sid-to-shard membership, the sealed owner's exact
     /// node/incarnation/epoch, and expected_commit_seq AND
     /// write the full candidate with commit_seq=expected_commit_seq+1 (no overflow).
@@ -323,9 +304,6 @@ pub trait SessionStorePort: Send + Sync {
     /// proof of success. Preserve independently updated recovery metadata, except
     /// for an atomic failure-streak reset when this commit makes business progress.
     async fn commit(&self, request: CommitRequest) -> Result<CommitOutcome, StoreError>;
-    /// Optional local observation of this exact ordinary commit. Suitable for
-    /// speculative computation guarded by commit CAS, never for authorizing effects.
-    fn committed_control(&self, _proof: &CommitReceipt) -> Option<super::control::ControlSnapshot> { None }
     async fn resolve_commit(
         &self,
         owner: &SessionOwnership,
@@ -335,7 +313,7 @@ pub trait SessionStorePort: Send + Sync {
     /// Before risky replay, atomically validate the sealed owner and business head
     /// and record the attempt once. Repeated attempt IDs do not increment again;
     /// an advanced business head returns Conflict, a lost owner Fenced.
-    /// Update only control metadata, never owner/commit_seq/checkpoint/outbox.
+    /// Update only recovery metadata, never owner/commit_seq/checkpoint/outbox.
     /// Providers serialize metadata updates without exposing another revision;
     /// stale attempts cannot undo a progress reset. Metadata writes are not progress.
     async fn record_recovery_attempt(

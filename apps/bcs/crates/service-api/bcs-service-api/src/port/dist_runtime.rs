@@ -67,29 +67,3 @@ pub trait DistWorkerPeerPort: DistPeerPort {
         request_id: RequestId,
     ) -> Result<bool, RuntimeError>;
 }
-
-/// Mandatory host policy. Actor identity is supplied by authentication, never
-/// copied from request JSON; target scope is separately authorized on every call.
-#[async_trait]
-pub trait DistWorkerControlAuthorizerPort: Send + Sync {
-    async fn authorize(
-        &self,
-        actor: &bcs_dist_model::TaskScope,
-        target: &bcs_dist_model::TaskScope,
-        action: crate::types::dist_runtime::WorkerControlAction,
-    ) -> Result<bool, RuntimeError>;
-}
-/// Engine operations behind the application authorization boundary.
-#[async_trait]
-pub trait DistWorkerIsolationControlPort: Send + Sync {
-    async fn isolation(
-        &self,
-        scope: &bcs_dist_model::TaskScope,
-        sid: &bcs_dist_model::Sid,
-    ) -> Result<Option<crate::port::repo::distributed::control::ControlSnapshot>, RuntimeError>;
-    async fn resume(
-        &self,
-        scope: &bcs_dist_model::TaskScope,
-        request: crate::port::repo::distributed::control::RecoveryAuthorization,
-    ) -> Result<crate::port::repo::distributed::control::ControlOutcome, RuntimeError>;
-}

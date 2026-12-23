@@ -7,21 +7,18 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 pub struct FaultPublisher {
-    pub combined_control: AtomicBool,
+    pub combined_owner_check: AtomicBool,
     pub inner: Arc<StoreTaskFeed>,
     pub lose_append: AtomicBool,
     pub append_calls: AtomicUsize,
     /// The bool injects lost responses after applying, otherwise NotApplied.
     pub fail_session: std::sync::Mutex<Option<(Sid, bool)>>,
     pub append_requests: std::sync::Mutex<Vec<AppendCommittedEvents>>,
-    pub pause_failure: AtomicBool,
-    pub failure_entered: tokio::sync::Notify,
-    pub failure_resume: tokio::sync::Notify,
 }
 #[async_trait]
 impl TaskPublisherPort for FaultPublisher {
-    fn verifies_live_control(&self) -> bool {
-        self.combined_control.load(Ordering::SeqCst) && self.inner.verifies_live_control()
+    fn verifies_current_owner(&self) -> bool {
+        self.combined_owner_check.load(Ordering::SeqCst) && self.inner.verifies_current_owner()
     }
 
     async fn publish_working(&self, r: PublishCommittedWorking) -> Result<IdempotentWrite, StoreError> {
@@ -55,10 +52,6 @@ impl FaultPublisher {
         let id = r.source.commit.commit_id.0.clone();
         let result = if from_delta { self.inner.append_delta(r).await? } else { self.inner.append(r).await? };
         if failure.is_some() || self.lose_append.swap(false, Ordering::SeqCst) {
-            if self.pause_failure.swap(false, Ordering::SeqCst) {
-                self.failure_entered.notify_one();
-                self.failure_resume.notified().await;
-            }
             Err(StoreError::OutcomeUnknown { operation_id: id })
         } else {
             Ok(result)

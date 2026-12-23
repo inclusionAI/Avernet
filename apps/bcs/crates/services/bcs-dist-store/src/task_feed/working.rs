@@ -39,7 +39,7 @@ impl StoreTaskFeed {
                 IdempotentWrite::ContentConflict
             }
         };
-        let verified = source.control_revision.is_some();
+        let verified = source.require_current_owner;
         if verified && !self.working_commits.as_ref().is_some_and(|sessions| {
             sessions.has_local_output_commit(source, &kind)
         }) {

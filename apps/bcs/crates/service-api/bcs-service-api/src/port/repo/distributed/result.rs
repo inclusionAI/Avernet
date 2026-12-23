@@ -11,9 +11,9 @@ pub enum SavedResult {
 
 #[async_trait]
 pub trait ResultStorePort: Send + Sync {
-    /// Provider validates the optional live control revision before applying
+    /// Provider validates the current owner and head when requested before applying
     /// or repairing an effect, using the same read as outbox verification.
-    fn verifies_live_control(&self) -> bool { false }
+    fn verifies_current_owner(&self) -> bool { false }
 
     /// Save complete authorized final record before terminal publication.
     /// Same identity with different content is NOT successful save-if-absent.

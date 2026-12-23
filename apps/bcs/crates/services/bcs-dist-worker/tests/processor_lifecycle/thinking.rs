@@ -1,7 +1,7 @@
 use crate::lifecycle_support::{Mode, Runner, control, dispatch_id, drive, session};
 use crate::processor_support::{Fixture, metadata};
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::{control::*, dispatch::*, inbox::*, task_feed::*};
+use bcs_service_api::port::repo::distributed::{dispatch::*, inbox::*, task_feed::*};
 use futures::StreamExt;
 use std::time::Duration;
 
@@ -88,6 +88,4 @@ async fn thinking_advances_sequence_without_changing_durable_output_or_blocking_
         panic!("Thinking must leave the task live");
     };
     assert_eq!(view.content.snapshot, snapshot.content.snapshot);
-    let state = f.coordination.load_control(&session().sid).await.unwrap().unwrap();
-    assert!(matches!(state.control.mode, ControlMode::Normal));
 }

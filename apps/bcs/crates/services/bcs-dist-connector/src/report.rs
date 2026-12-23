@@ -46,7 +46,7 @@ use sha2::{Digest as _, Sha256};
 /// How an admission ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Admitted {
-    /// Landed (or was there already), or the session is quarantined: the
+    /// Landed (or was there already). The
     /// caller may go on, e.g. finish the call after a terminal event.
     Yes,
     /// Another content was admitted under the same identity. Cannot happen
@@ -127,11 +127,8 @@ impl Call {
 
     /// Ends the dispatch in `disp` (phase `ended`) with `outcome` and an
     /// evidence code saying why, then stops following the call. Called only
-    /// after the terminal event was admitted, or after its session turned out
-    /// to be quarantined (the event was then not delivered, so an ended call
-    /// does not always have its terminal event in the inbox). Finishing twice
-    /// with the same outcome is harmless; another outcome already stored is
-    /// only logged.
+    /// after the terminal event was admitted. Finishing twice with the same
+    /// outcome is harmless. Another stored outcome is logged.
     pub async fn finish(&mut self, outcome: FinalDispatchOutcome, evidence: &str) -> Flow {
         let written = held_write!(self, "finish", self.held.finish(outcome, evidence.to_owned()));
         observer::result(match (written == IdempotentWrite::ContentConflict, evidence) {
@@ -170,12 +167,6 @@ impl Call {
                     self.conflicted = true;
                     self.status.pending_effect.store(true, std::sync::atomic::Ordering::SeqCst);
                     return Ok(Admitted::Conflict);
-                }
-                // The session is quarantined: retrying cannot help, and the
-                // call is still allowed to end.
-                Ok(AdmitOutcome::Quarantined) => {
-                    tracing::warn!(did = %self.did().0, "session quarantined; key event not delivered");
-                    return Ok(Admitted::Yes);
                 }
                 // Every other answer is success: `Accepted` and `Duplicate`
                 // (admitted earlier) are deliberately not told apart, because

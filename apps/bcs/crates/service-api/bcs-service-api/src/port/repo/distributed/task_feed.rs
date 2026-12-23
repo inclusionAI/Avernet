@@ -56,11 +56,11 @@ pub enum TrimOutcome {
 
 #[async_trait]
 pub trait TaskPublisherPort: Send + Sync {
-    /// Verify effect provenance and the optional control revision. For initial Working,
+    /// Verify effect provenance and the current owner when requested. For initial Working,
     /// a Worker may finish the exact locally confirmed effect, including a retry after
     /// handoff. Its event ID and task snapshot CAS also apply on retry. A text Delta
     /// may use local confirmation only on its first attempt. Cold replay uses durable evidence.
-    fn verifies_live_control(&self) -> bool { false }
+    fn verifies_current_owner(&self) -> bool { false }
 
     /// Append the initial Working event after its committed predecessor, then
     /// publish its covering task snapshot. A retry can finish either write

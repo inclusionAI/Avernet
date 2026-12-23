@@ -38,12 +38,6 @@ impl WorkerRuntime {
         }
         Ok(())
     }
-    /// Called only after a durable control fence and closed admission gate.
-    /// Removing local cache/watch state never acknowledges committed effects or
-    /// changes the retained checkpoint, isolation evidence or pending index.
-    pub(crate) async fn park_isolated(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
-        self.park_local(owner).await
-    }
     /// The processor has verified this exact committed head and retained no
     /// unconfirmed candidate. Replay is idempotent from the durable outbox;
     /// releasing its cache/watch is neither effect completion nor Inbox ack.
@@ -122,24 +116,6 @@ impl WorkerRuntime {
         self.close_unused_feeds()?;
         Ok(())
     }
-    pub(crate) fn control_fenced_round(
-        &self,
-        owner: &SessionOwnership,
-    ) -> Result<(), RuntimeError> {
-        let mut state = self.state()?;
-        let session = state
-            .sessions
-            .get_mut(&owner.sid)
-            .ok_or_else(|| err("session_not_active"))?;
-        if session.acquired.ownership != *owner
-            || !matches!(session.phase, Phase::Running | Phase::Unknown)
-        {
-            return Err(err("session_round_state"));
-        }
-        session.phase = Phase::Idle;
-        Ok(())
-    }
-
     pub(crate) fn round_aborted(&self, owner: &SessionOwnership) -> Result<(), RuntimeError> {
         let mut state = self.state()?;
         let session = state

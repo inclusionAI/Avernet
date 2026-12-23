@@ -2,7 +2,7 @@
 use super::engine::WorkerProcessor;
 use bcs_dist_model::{Sid, TimestampMillis};
 use bcs_service_api::{
-    port::repo::distributed::{control::ControlMode, session::{Checkpoint, TaskPhase}},
+    port::repo::distributed::session::{Checkpoint, TaskPhase},
     types::dist_runtime::RuntimeError,
 };
 use std::sync::atomic::Ordering;
@@ -23,10 +23,6 @@ pub struct ProcessorObservations {
     pub outboxes_without_timestamp: usize,
     pub awaiting_results: usize,
     pub oldest_archive_wait_millis: Option<u64>,
-    /// Counts only resident evidence. Parked durable isolation is queried through
-    /// the authorized isolation facade, never inferred absent from these gauges.
-    pub resident_quarantined: usize,
-    pub resident_blocked: usize,
     pub cached_dispatch_specs: usize,
     pub cached_reader_handles: usize,
     pub reader_restarts: u64,
@@ -101,11 +97,6 @@ impl WorkerProcessor {
                         );
                     }
                 }
-            }
-            match slot.control.as_ref().map(|c| &c.control.mode) {
-                Some(ControlMode::Quarantined { .. }) => result.resident_quarantined += 1,
-                Some(ControlMode::Blocked { .. }) => result.resident_blocked += 1,
-                _ => {}
             }
         }
         Ok(result)

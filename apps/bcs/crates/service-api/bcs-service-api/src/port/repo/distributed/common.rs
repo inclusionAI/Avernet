@@ -53,9 +53,9 @@ pub struct CommitReceipt {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectSource {
-    /// A live Worker may require the publisher to verify current normal-mode
-    /// authority together with the durable effect. Never part of provenance.
-    pub control_revision: Option<u64>,
+    /// Verify the sealed owner and current head alongside the committed effect.
+    /// Recovery checks ownership separately and may replay an earlier commit.
+    pub require_current_owner: bool,
     pub commit: CommitReceipt,
     pub effect_id: EffectId,
     pub content_digest: Digest,

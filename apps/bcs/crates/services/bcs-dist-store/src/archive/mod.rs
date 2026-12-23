@@ -93,7 +93,7 @@ impl BlobStorePort for DbArchiveStore {
 
 #[async_trait]
 impl ResultStorePort for DbArchiveStore {
-    fn verifies_live_control(&self) -> bool { true }
+    fn verifies_current_owner(&self) -> bool { true }
 
     async fn save_final(
         &self,
@@ -120,7 +120,7 @@ impl ResultStorePort for DbArchiveStore {
             bytes,
         };
         let kind = EffectKind::SaveResult { record: record.clone() };
-        let guarded = source.control_revision.is_some();
+        let guarded = source.require_current_owner;
         if guarded {
             self.verifier.verify(&source, &kind).await?;
         }

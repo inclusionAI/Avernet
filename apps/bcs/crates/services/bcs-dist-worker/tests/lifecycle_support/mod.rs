@@ -9,7 +9,7 @@ use bcs_dist_model::*;
 use bcs_dist_projection::OutputProjectionService;
 use bcs_dist_store::{
     archive::DbArchiveStore,
-    inbox::{Clock, StoreAdmissionControl},
+    inbox::Clock,
     task_feed::StoreTaskFeed,
 };
 use bcs_dist_worker::*;
@@ -317,11 +317,6 @@ pub fn processor_in_pool(
         f.runtime.clone(),
         ProcessorPorts {
             scan_budget: f.scan_budget.clone(),
-            control: f.control.clone(),
-            admission: Arc::new(StoreAdmissionControl::new(
-                (*f.inbox).clone(),
-                f.feed.clone(),
-            )),
             runner,
             projection: Arc::new(OutputProjectionService),
             tasks: f.feed.clone(),

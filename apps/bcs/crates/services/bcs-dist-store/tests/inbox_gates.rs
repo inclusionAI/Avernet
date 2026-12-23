@@ -3,7 +3,7 @@ mod common;
 use bcs_dist_model::*;
 use bcs_dist_store::{inbox::*, layout::KeyLayout};
 use bcs_service_api::port::repo::distributed::{
-    admission::*, common::*, control::*, inbox::*, session::*,
+    common::*, inbox::*, session::*,
 };
 use bcs_store_api::document::DocumentStorePlugin;
 use common::*;
@@ -69,26 +69,10 @@ async fn owner(store: &Recorder, p: &StoreInboxProducer) -> SessionOwnership {
         recovery: RecoveryMetadata {
             takeover_streak: 0,
             last_attempt: None,
-            quarantined: false,
             last_active_at: TimestampMillis(100),
         },
     };
-    let mut raw = serde_json::to_value(envelope).unwrap();
-    let mut control = SessionControl {
-        revision: 1,
-        ..Default::default()
-    };
-    control.mode = ControlMode::Quarantined {
-        isolation: IsolationRecord {
-            operation_id: RequestId("isolate".into()),
-            reason: "test".into(),
-            head: CommitSeq(0),
-            failed_attempt: RequestId("attempt".into()),
-            closure: None,
-            completion: None,
-        },
-    };
-    raw["control"] = serde_json::to_value(control).unwrap();
+    let raw = serde_json::to_value(envelope).unwrap();
     store
         .create_document(&layout().ckpt(&owner.sid).unwrap(), &raw)
         .await
@@ -99,31 +83,11 @@ async fn owner(store: &Recorder, p: &StoreInboxProducer) -> SessionOwnership {
     ));
     owner
 }
-async fn close(p: &StoreInboxProducer, owner: &SessionOwnership) -> AdmissionClosure {
-    match p
-        .close_gate(
-            ControlGuard {
-                owner: owner.clone(),
-                expected_head: CommitSeq(0),
-                expected_revision: 1,
-            },
-            1,
-            RequestId("isolate".into()),
-        )
-        .await
-        .unwrap()
-    {
-        GateCloseOutcome::Closed(c) => c,
-        x => panic!("{x:?}"),
-    }
-}
 #[tokio::test]
-async fn critical_event_is_stable_across_holders_and_survives_a_closed_gate() {
+async fn critical_event_is_stable_across_holders() {
     let store = Arc::new(Recorder::default());
     let p = provider(store.clone());
     p.admit(request("start")).await.unwrap();
-    let o = owner(&store, &p).await;
-    close(&p, &o).await;
     let mut r = request("remote-final");
     r.create_session = None;
     r.create_task = None;
@@ -195,64 +159,6 @@ async fn forged_owner_and_old_activation_tokens_do_not_authorize_settle() {
         p.observe(&forged).await.unwrap(),
         ScheduleObservation::Fenced
     );
-}
-
-#[tokio::test]
-async fn reader_help_rejects_abandoned_start_and_leaves_its_closed_slot() {
-    let store = Arc::new(Recorder::default());
-    let p = provider(store.clone());
-    p.admit(request("a")).await.unwrap();
-    let o = owner(&store, &p).await;
-    let mut b = request("b");
-    b.input.tid = Tid(format!("{SID}.b"));
-    b.create_task.as_mut().unwrap().tid = b.input.tid.clone();
-    let pause = store.pause_after("stream.append", &layout().inbox(&o.sid).unwrap(), 1);
-    {
-        let admission = p.admit(b.clone());
-        tokio::pin!(admission);
-        tokio::select! {
-            _ = pause.reached() => (),
-            result = &mut admission => panic!("admission finished before crash: {result:?}"),
-        }
-    }
-    close(&p, &o).await;
-    let mut feed = p.open(o.shard).await.unwrap();
-    feed.watch(o.sid.clone(), None).await.unwrap();
-    let mut delivered = Vec::new();
-    for _ in 0..6 {
-        let batch = feed
-            .next(
-                ReadLimits {
-                    max_sessions: std::num::NonZeroU32::MIN,
-                    max_entries: std::num::NonZeroU32::new(8).unwrap(),
-                    max_bytes: std::num::NonZeroU32::new(1024 * 1024).unwrap(),
-                },
-                std::time::Duration::ZERO,
-            )
-            .await
-            .unwrap();
-        assert!(batch.failures.is_empty());
-        delivered.extend(
-            batch
-                .sessions
-                .into_iter()
-                .flat_map(|s| s.entries.into_iter().map(|e| e.input_id.0)),
-        );
-    }
-    assert_eq!(delivered, ["a"]);
-    assert_eq!(
-        p.admission_decision(&b.scope, &b.input.input_id)
-            .await
-            .unwrap(),
-        Some(AdmitOutcome::Quarantined)
-    );
-    let schedule = store
-        .read_document(&layout().schedule(&o.sid).unwrap())
-        .await
-        .unwrap()
-        .unwrap();
-    let key = layout().admission(&b.scope, &b.input.input_id).unwrap();
-    assert!(schedule.value["slots"].get(&key).is_some());
 }
 
 async fn late_settle_cannot_hide_new_admission(next_check: Option<TimestampMillis>) {

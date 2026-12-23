@@ -961,9 +961,6 @@ pub(crate) fn err(code: &str) -> RuntimeError {
 pub(crate) fn store_error(error: StoreError) -> RuntimeError {
     err(match error {
         StoreError::OutcomeUnknown { .. } => "store_outcome_unknown",
-        StoreError::NotApplied { ref code } if code == "session_control_paused" => {
-            "session_control_paused"
-        }
         StoreError::NotApplied { .. } => "store_not_applied",
         StoreError::Invalid { .. } => "store_invalid",
         StoreError::UnsupportedFormat { .. } => "store_format",

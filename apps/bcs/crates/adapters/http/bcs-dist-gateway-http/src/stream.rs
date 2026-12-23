@@ -178,14 +178,14 @@ mod tests {
         let observer = GatewayObserver::new(move |item| {
             sink.lock().unwrap().push(match item {
                 GatewayEvent::StreamOpened => "opened",
-                GatewayEvent::ServiceError(GatewayError::Quarantined) => "error",
+                GatewayEvent::ServiceError(GatewayError::Unavailable { .. }) => "error",
                 _ => "unexpected",
             });
         });
         let response = response(
             JsonRpcId::Null,
             "public".into(),
-            vec![Err(GatewayError::Quarantined)],
+            vec![Err(GatewayError::Unavailable { code: "stream_read".into() })],
             futures::stream::empty().boxed(),
             &GatewayHttpConfig::new("http://localhost"),
             observer,

@@ -6,7 +6,7 @@ mod lifecycle_support;
 mod processor_support;
 mod support;
 use bcs_dist_model::*;
-use bcs_service_api::port::repo::distributed::{control::*, dispatch::*, session::*};
+use bcs_service_api::port::repo::distributed::{dispatch::*, session::*};
 use lifecycle_support::*;
 use processor_support::Fixture;
 use std::sync::atomic::Ordering;
@@ -66,20 +66,11 @@ async fn first_receipt_budget_can_expire_before_the_first_worker_turn() {
 async fn normal_runner_and_outbox_leave_no_attempt_history() {
     let runner = Runner::new(Mode::Finish);
     let f = Fixture::new(runner).await;
+    f.model.measure_io.store(true, Ordering::Relaxed);
     let tid = f.admit_for(session(), "ordinary").await;
     f.warm().await;
     until_status(&f, &f.processor, &tid, TaskStatus::Completed).await;
-    let c = f
-        .coordination
-        .load_control(&session().sid)
-        .await
-        .unwrap()
-        .unwrap()
-        .control;
-    assert!(matches!(c.mode, ControlMode::Normal));
-    assert!(
-        c.active_attempt.is_none() && c.completed_replay.is_none() && c.suspended_runner.is_none()
-    );
+    f.assert_no_isolation_io();
 }
 
 #[tokio::test(start_paused = true)]
@@ -179,14 +170,4 @@ async fn a_recoverable_pure_panic_retries_from_the_same_unconsumed_head() {
     tokio::time::advance(std::time::Duration::from_secs(31)).await;
     until_status(&f, &f.processor, &tid, TaskStatus::Completed).await;
     assert_eq!(runner.1.calls.load(Ordering::SeqCst), 1);
-    assert!(matches!(
-        f.coordination
-            .load_control(&session().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Normal
-    ));
 }

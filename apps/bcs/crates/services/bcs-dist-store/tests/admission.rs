@@ -101,6 +101,8 @@ async fn writes_happen_in_the_fixed_order_without_a_journal_root() {
         .position(|c| c.starts_with("stream.append") && c.contains(":inbox:"))
         .unwrap();
     assert!(admission < slot && slot < task_create && task_create < inbox);
+    assert_eq!(calls[..slot].iter().filter(|op| op.contains(":schedule:")).count(), 1,
+        "new admission reads the schedule only to register its slot");
     assert_eq!(calls[..task_create].iter().filter(|call| {
         call.starts_with("document.replace") && call.contains(":admission:")
     }).count(), 2);
@@ -598,4 +600,32 @@ async fn takeover_enumerates_active_sessions_without_an_admission_journal() {
         .unwrap();
     assert_eq!(page.items, vec![Sid(SID.into())]);
     assert!(store.calls().iter().all(|c| !c.contains(":admission-root")));
+}
+
+#[tokio::test]
+async fn retired_closed_schedules_never_accept_another_start() {
+    let store = Arc::new(Recorder::default());
+    let p = producer(&store);
+    let first = new_task_request("first", "hello");
+    let layout = KeyLayout::new("c01", "main").unwrap();
+    let key = layout.schedule(&first.input.sid).unwrap();
+    let admission = layout.admission(&first.scope, &first.input.input_id).unwrap();
+    assert!(matches!(p.admit(first).await.unwrap(), AdmitOutcome::Accepted(_)));
+    let record = store.read_document(&admission).await.unwrap().unwrap();
+    assert!(record.value.get("generation").is_none());
+    let mut row = store.read_document(&key).await.unwrap().unwrap();
+    for field in ["closed", "generation", "control_revision", "recovered"] {
+        assert!(row.value.get(field).is_none());
+    }
+    row.value["closed"] = serde_json::json!({"operation":"legacy","generation":1});
+    store.replace_document(&key, row.version, &row.value).await.unwrap();
+    let before = store.read_document(&key).await.unwrap();
+    let mut next = new_task_request("next", "hello");
+    next.input.tid = Tid(format!("{SID}.next"));
+    next.create_task.as_mut().unwrap().tid = next.input.tid.clone();
+    let task_key = layout.task(&next.input.tid).unwrap();
+    assert!(p.admit(next).await.is_err());
+    assert_eq!(store.read_document(&key).await.unwrap(), before);
+    assert!(store.read_document(&task_key).await.unwrap().is_none());
+    assert_eq!(inbox_len(&store).await, 1);
 }

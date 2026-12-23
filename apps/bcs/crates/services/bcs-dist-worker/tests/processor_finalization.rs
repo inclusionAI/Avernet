@@ -11,7 +11,6 @@ use bcs_dist_model::*;
 use bcs_dist_worker::supervisor::*;
 use bcs_service_api::port::repo::distributed::{
     common::*,
-    control::{ControlMode, SessionControlPort},
     dispatch::*,
     ownership::*,
     result::*,
@@ -163,8 +162,6 @@ async fn conflicting_cancel_effect_pauses_only_this_sid_without_publishing_a_fal
         reported |= p.tick().await.is_err_and(|e| e.code == "dispatch_control_conflict");
     }
     assert!(reported);
-    let control = f.coordination.load_control(&session().sid).await.unwrap().unwrap().control;
-    assert!(matches!(control.mode, ControlMode::Normal) && control.active_attempt.is_none());
     assert!(f.checkpoint().await.outbox.unwrap().effects.iter().any(|e| matches!(&e.kind, EffectKind::RequestCancel { .. })));
     assert_eq!(f.snapshot(&tid).await.content.status, TaskStatus::Working);
     assert!(

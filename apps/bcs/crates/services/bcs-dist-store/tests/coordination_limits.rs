@@ -686,7 +686,7 @@ async fn uncertain_liveness_does_not_turn_claim_or_handoff_retries_into_definite
 }
 
 #[tokio::test]
-async fn recovery_attempt_bytes_preserve_room_for_control_and_retries() {
+async fn recovery_attempt_bytes_preserve_room_for_retries() {
     use bcs_store_api::document::DocumentStorePlugin;
     let (model, store) = setup();
     register(&store, "a").await;

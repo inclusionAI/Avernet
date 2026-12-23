@@ -45,9 +45,9 @@ pub struct DispatchRecord {
 
 #[async_trait]
 pub trait DispatchControlPort: Send + Sync {
-    /// Provider validates the optional live control revision before applying
+    /// Provider validates the current owner and head when requested before applying
     /// or repairing an effect, using the same read as outbox verification.
-    fn verifies_live_control(&self) -> bool { false }
+    fn verifies_current_owner(&self) -> bool { false }
 
     /// True if the last partial page has no outstanding IO on this shard.
     /// A supervisor may then visit another shard before fetching its continuation.

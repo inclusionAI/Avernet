@@ -42,7 +42,7 @@ impl TerminalMarker {
     }
 
     // The task CAS stores only the receipt. Its immutable snapshot supplies the
-    // exact effect body for digest verification and the closure evidence.
+    // exact effect body for digest verification and terminal evidence.
     pub(super) fn publication(task: &StoredTask) -> Option<Self> {
         let receipt = task.terminal_publication.as_ref()?;
         Some(Self {

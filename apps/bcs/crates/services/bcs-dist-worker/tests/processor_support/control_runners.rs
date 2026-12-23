@@ -1,5 +1,4 @@
 use super::*;
-use bcs_service_api::port::repo::distributed::control::*;
 pub struct InvalidRunner {
     pub calls: AtomicUsize,
     pub corrupt: bool,
@@ -175,41 +174,4 @@ impl DistRunnerCoreService for RefRunner {
             }],
         })
     }
-}
-
-pub async fn quarantine(f: &Fixture, id: &str) {
-    let c = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    let guard = ControlGuard {
-        owner: c.owner.clone(),
-        expected_head: c.head,
-        expected_revision: c.control.revision,
-    };
-    let attempt = AttemptIdentity {
-        id: RequestId(format!("failure-{id}")),
-        head: c.head,
-        state_digest: c.checkpoint_digest,
-        input_digest: Digest("i".into()),
-        context_digest: Digest("c".into()),
-        frozen_now: TimestampMillis(1000),
-    };
-    assert!(matches!(
-        f.coordination
-            .isolate(
-                guard,
-                attempt,
-                AttemptOutcome::Deterministic {
-                    code: "diagnostic".into(),
-                    isolation_id: RequestId(id.into()),
-                    safe_to_finalize: true
-                }
-            )
-            .await
-            .unwrap(),
-        ControlOutcome::Applied(_)
-    ));
 }
