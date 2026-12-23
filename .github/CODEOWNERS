@@ -189,3 +189,5 @@
 # Declarative Verifier auto-merge policy files (protected by respective module owners)
 /.github/auto-merge/backend.yml @totalfrank @xianmuyq @FreddieSun
 /.github/auto-merge/baas.yml @cassiuscai @pfmiles @phoenixliu @xxxxpenny @EVASHINJI
+/.github/auto-merge/bcsfuse.yml @archer910517-ctrl @wienyang @xianmuyq @3h-william @ZhaosenLin @XIEAN99
+/.github/auto-merge/clawweb.yml @archer910517-ctrl @wienyang @fudp @3h-william @ZhaosenLin @XIEAN99
