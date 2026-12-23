@@ -14,6 +14,7 @@ import { useAgentComputePanelStore } from '@/stores/agentComputePanelStore';
 import { ChatPanel } from '@/components/Workspace/ChatPanel';
 import { BotModelSelectorContainer } from '@/components/Workspace/ChatPanel/BotModelSelector';
 import { ComposerCapabilitiesMenu } from '@/components/Workspace/TaskComposerMenu';
+import { useBotModelUploadGate } from '@/pages/Workspace/hooks/useBotModelUploadGate';
 import type { PanelHandle } from '@tc-chat/core';
 import type { SenderRef } from '@tc-chat/ui/es/Sender';
 import type { ReactNode, RefObject } from 'react';
@@ -56,6 +57,16 @@ export function ConversationInteractiveStage(props: {
     ? model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null
     : null;
   const composerSession = presentation.composerExtensions ? model.selectedSession : null;
+  // 上传入口的模型能力门控：按钮由 filesSupported 常驻，点击时按当前模型能力决定直传或推荐切换。
+  const uploadGateBot = presentation.fileFeatures
+    ? model.chatBots.find((bot) => bot.botId === model.selectedSession?.botId) ?? null
+    : null;
+  const modelUploadGate = useBotModelUploadGate(
+    uploadGateBot,
+    presentation.fileFeatures ? model.selectedSession : null,
+    model.requesterIdentityId,
+    model.onSessionModelChange,
+  );
   // 点赞/点踩反馈上下文（wire-bot-message-feedback）：Bot 单聊选中会话即装配；
   // botId 用拆分后的真实 ID + ownerId 组成后端 `${botId}:${ownerId}` 复合键（同老前端口径）。
   // 会话未选中（客服/演示）或找不到 Bot 时为 null，消息列表不渲染反馈按钮。
@@ -168,7 +179,9 @@ export function ConversationInteractiveStage(props: {
                   onOpened={() => Tracert.click(Points.workspaceChat.openWorkflowMenu)}
                   execution={taskExecution}
                   enableWorkflow
-                  onUpload={fileFeature.filesSupported ? fileFeature.openUpload : undefined}
+                  onUpload={fileFeature.filesSupported
+                    ? () => modelUploadGate.requestUpload(fileFeature.openUpload)
+                    : undefined}
                   disabled={model.taskComposerDisabled}
                   disabledReason={model.taskComposerDisabledReason}
                   selections={taskExecution.selections}
@@ -207,6 +220,7 @@ export function ConversationInteractiveStage(props: {
       />
       <RsiPanel scope={rsiScope} enabled={rsiEnabled} />
       {presentation.fileFeatures ? fileFeature.featureNode : null}
+      {modelUploadGate.panelNode}
       {headerRightPanels}
     </div>
   );
