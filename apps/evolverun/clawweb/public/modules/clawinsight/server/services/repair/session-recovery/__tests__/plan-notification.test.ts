@@ -129,11 +129,11 @@ it("keeps the first link while any member still needs confirmation", async () =>
   await observer.observe(a, independent);
   const issueId = (await record(a)).issue_id;
   const merge = { problem, mergeInto: issueId, reason: "same corrective action" };
-  await observer.observe(b, { ...merge, problem: { ...problem, summary: "调整模型输出上限" } });
+  await observer.observe(b, { ...merge, problem: { ...problem, summary: "修正配置" } });
   const close = (id: string) => db.exec("UPDATE ce_tasks SET status = 'failed' WHERE task_id = ?", [id]);
   await close("a");
   expect(await observer.candidates(planning(c))).toEqual([expect.objectContaining({
-    issueId, summary: "调整模型输出上限", affectedSessions: 2,
+    issueId, summary: "修正配置", affectedSessions: 2,
   })]);
   await observer.observe(c, merge);
   expect(await record(c)).toMatchObject({ first_task_id: "a", operation: "merge", issue_id: issueId });
@@ -153,6 +153,28 @@ it("does not forward raw dialogue, commands, configuration or credentials as can
   }
   const b = await waiting("b");
   expect(await observer.candidates(planning(b))).toEqual([]);
+});
+
+it.each(["basis", "summary", "scope"])("rejects unmarked dialogue and business data in %s", async field => {
+  const first = await waiting("first");
+  await observer.observe(first, independent);
+  const mergeInto = (await record(first)).issue_id;
+  for (const value of ["请把样例订单交给小明", "华东渠道订单尾款八万元", "Send the invoice to Alice", "当前模型 客户甲"]) {
+    const task = await waiting(String(objects.size));
+    await observer.observe(task, { ...independent, mergeInto, problem: { ...problem, [field]: value } });
+    expect((await record(task)).operation).toBe("append");
+  }
+  const candidates = await observer.candidates(planning(first));
+  expect(candidates).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 1 }]);
+});
+
+it("validates stored summaries again before crossing a session boundary", async () => {
+  const task = await waiting("first");
+  await observer.observe(task, independent);
+  vi.spyOn(tasks.planObservations, "get").mockResolvedValueOnce({
+    advice: { ...independent, problem: { ...problem, summary: "请把样例订单交给小明" } },
+  });
+  expect(await observer.candidates(planning(await waiting("next")))).toEqual([]);
 });
 
 it("limits both candidate reads and prompt size", async () => {
@@ -181,7 +203,8 @@ it("uses only dedicated descriptions, including model limits, and rejects unsafe
   task.plan!.basis = "请把样例订单交给小明";
   task.plan!.summary = '执行 `cat /config/file` 查看 {"value":"private"}';
   const summary = "将当前模型 max_output_tokens 从 8192 调整到 16384";
-  await observer.observe(task, { ...independent, problem: { ...problem, summary } });
+  task.plan!.actions[0].operationScope = { operation: "model.output_limit", target: Array(8).fill("a".repeat(8)).join("-"), from: 8192, to: 16384 };
+  await observer.observe(task, independent);
   const next = await waiting("next");
   await observer.observe(next, { ...independent, problem: { ...problem, summary: task.plan!.summary } });
   expect(await observer.candidates(planning(next))).toEqual([{ issueId: (await record(task)).issue_id,
@@ -194,9 +217,9 @@ it("uses the plan time for a delayed observation without extending its approval 
   now += 1000;
   await observer.observe(first, independent);
   const next = await waiting("next");
-  await observer.observe(next, { ...independent, problem: { ...problem, summary: "提高当前模型输出上限（8192 → 16384）" } });
+  await observer.observe(next, { ...independent, problem: { ...problem, scope: "子 Agent 模型" } });
   expect((await record(next)).operation).toBe("create");
   expect(await observer.candidates(planning(next))).toEqual([
-    expect.objectContaining({ summary: "提高当前模型输出上限（8192 → 16384）" }),
+    expect.objectContaining({ ...problem, scope: "子 Agent 模型" }),
   ]);
 });
