@@ -13,6 +13,7 @@ function textPreview(overrides: Partial<SessionFilePreviewState> = {}): SessionF
     contentUrl: null,
     text: null,
     truncated: false,
+    pptxHtml: null,
     errorMessage: null,
     ...overrides,
   };
@@ -88,6 +89,7 @@ describe('SessionFilesPreviewPane（预览体渲染）', () => {
           contentUrl: 'https://gw.example/file.pdf',
           text: null,
           truncated: false,
+          pptxHtml: null,
           errorMessage: null,
         }}
         onDownload={jest.fn()}
@@ -108,6 +110,7 @@ describe('SessionFilesPreviewPane（预览体渲染）', () => {
           contentUrl: 'https://gw.example/file.mp4',
           text: null,
           truncated: false,
+          pptxHtml: null,
           errorMessage: null,
         }}
         onDownload={jest.fn()}
@@ -132,6 +135,7 @@ describe('SessionFilesPreviewPane（预览体渲染）', () => {
           contentUrl: 'https://gw.example/page.html',
           text: null,
           truncated: false,
+          pptxHtml: null,
           errorMessage: null,
         }}
         onDownload={jest.fn()}
@@ -143,6 +147,59 @@ describe('SessionFilesPreviewPane（预览体渲染）', () => {
     expect(iframe).toHaveAttribute('src', 'https://gw.example/page.html');
     expect(iframe).toHaveAttribute('sandbox', '');
     expect(screen.getByText('网页')).toBeInTheDocument();
+  });
+
+  it('pptx 类型：客户端解析 HTML 走 srcDoc 沙箱 iframe 渲染 + PPT 徽标', () => {
+    const html = '<!doctype html><html><body><div>第一页内容</div></body></html>';
+    const { container } = render(
+      <PreviewPane
+        file={{ name: '汇报.pptx', size: 512 * 1024 }}
+        filesStateEmpty={false}
+        preview={{
+          kind: 'pptx',
+          status: 'ready',
+          contentUrl: 'https://gw.example/file.pptx',
+          text: null,
+          truncated: false,
+          pptxHtml: html,
+          errorMessage: null,
+        }}
+        onDownload={jest.fn()}
+        onBack={jest.fn()}
+      />,
+    );
+    const iframe = container.querySelector('iframe');
+    expect(iframe).toBeInTheDocument();
+    expect(iframe).toHaveAttribute('srcdoc', html);
+    expect(iframe).toHaveAttribute('sandbox', '');
+    expect(iframe).not.toHaveAttribute('src', 'https://gw.example/file.pptx');
+    expect(screen.getByText('PPT')).toBeInTheDocument();
+    expect(screen.queryByText('该文件类型暂不支持预览')).not.toBeInTheDocument();
+  });
+
+  it('pptx 解析失败：显式错误态且下载按钮兜底（不落不支持占位）', () => {
+    const onDownload = jest.fn();
+    render(
+      <PreviewPane
+        file={{ name: '坏文件.pptx', size: 128 }}
+        filesStateEmpty={false}
+        preview={{
+          kind: 'pptx',
+          status: 'error',
+          contentUrl: 'https://gw.example/broken.pptx',
+          text: null,
+          truncated: false,
+          pptxHtml: null,
+          errorMessage: '预览解析失败，请下载后查看。',
+        }}
+        onDownload={onDownload}
+        onBack={jest.fn()}
+      />,
+    );
+    expect(screen.getByText('预览加载失败')).toBeInTheDocument();
+    expect(screen.getByText('预览解析失败，请下载后查看。')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    expect(onDownload).toHaveBeenCalledTimes(1);
   });
 
   it('引用按钮可选：传 onReference 渲染并透传，不传不渲染（群聊侧零影响）', () => {

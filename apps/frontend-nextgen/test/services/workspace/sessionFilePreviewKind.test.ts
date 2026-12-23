@@ -27,6 +27,15 @@ describe('sessionFileUtils 预览类型判定（对齐会话文件预览类型�
     expect(getPreviewKind('文档.docx')).toBe('other');
   });
 
+  it('pptx 判定为 pptx（客户端解析渲染），大小写扩展名同判；.ppt 与其余 office 二进制退 other', () => {
+    expect(getPreviewKind('汇报.pptx')).toBe('pptx');
+    expect(getPreviewKind('大写扩展.PPTX')).toBe('pptx');
+    // .ppt 为 OLE 二进制，浏览器无法客户端解析，保持退下载。
+    expect(getPreviewKind('旧版.ppt')).toBe('other');
+    expect(getPreviewKind('文档.doc')).toBe('other');
+    expect(getPreviewKind('表格.xlsx')).toBe('other');
+  });
+
   it('JSON 美化：合法 JSON 缩进重排，非法 JSON 原样返回', () => {
     expect(prettifyJsonText('{"a":1,"b":[2,3]}')).toBe(JSON.stringify({ a: 1, b: [2, 3] }, null, 2));
     // 非法 JSON（如截断后的半截内容）回退原文，不抛错。
@@ -129,7 +138,6 @@ describe('extended textual file recognition', () => {
     '打包.tar.gz',
     '文档.docx',
     '表格.xlsx',
-    '演示.pptx',
     '数据.bin',
     '数据.dat',
     '未知文件',

@@ -19,6 +19,7 @@ const KIND_META: Record<
   image: { label: '图片', tone: 'primary' },
   video: { label: '视频', tone: 'primary' },
   html: { label: '网页', tone: 'primary' },
+  pptx: { label: 'PPT', tone: 'primary' },
 };
 
 interface UnsupportedPreviewProps {
@@ -138,6 +139,21 @@ function PreviewBody({ file, preview, onDownload }: PreviewBodyProps) {
       /* 平直铺满：去掉圆角与边框（副屏内部为平直分区风格），iframe 拿到全部可用高度。 */
       <div className="flex min-h-0 flex-1 flex-col">
         <iframe title={file.name} src={preview.contentUrl} className="min-h-0 w-full flex-1 bg-background" />
+      </div>
+    );
+  }
+
+  if (preview.kind === 'pptx' && preview.pptxHtml !== null) {
+    /* Office(.pptx)：hook 侧客户端解析出的 HTML 文档串喂 srcDoc;sandbox 空值禁脚本/
+       同源权限/弹窗/下载(文档内图片均为 data URL,无外部请求),对齐老版 iframe 口径。 */
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <iframe
+          title={file.name}
+          srcDoc={preview.pptxHtml}
+          sandbox=""
+          className="min-h-0 w-full flex-1 bg-background"
+        />
       </div>
     );
   }
