@@ -54,6 +54,10 @@ function optionalNumber(value: unknown): number | undefined {
   return value === undefined || value === null ? undefined : numberValue(value);
 }
 
+function optionalBoolean(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
+}
+
 function recordValue(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
 }
@@ -380,10 +384,6 @@ const TODO_PROGRESS_RUNTIME_KINDS = new Set<TodoProgress['runtimeKind']>([
 function optionalString(value: unknown): string | undefined {
   const result = stringValue(value);
   return result || undefined;
-}
-
-function optionalBoolean(value: unknown): boolean | undefined {
-  return typeof value === 'boolean' ? value : undefined;
 }
 
 function progressStatus(value: unknown): TodoProgressStageStatus {

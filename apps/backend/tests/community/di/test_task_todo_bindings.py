@@ -20,6 +20,9 @@ from agentclaw.community.core.repository.protocols.task.todo_bot_team_review_not
 from agentclaw.community.core.repository.protocols.task.todo_templates import (
     TodoTemplateRepositoryProtocol,
 )
+from agentclaw.community.core.repository.protocols.task.todo_followers import (
+    TodoFollowerRepositoryProtocol,
+)
 from agentclaw.community.core.spaces.protocols import SpaceAccessServiceProtocol
 from agentclaw.community.core.task.context_collab.l6_products.operations.collaboration_creation import (
     ContextCollabService,
@@ -552,6 +555,7 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
     """The targeted Product route must receive a fully constructed sync service."""
     todos, product_profiles, notifications = object(), object(), object()
     bot_teams, interactions = object(), object()
+    followers, space_access = object(), object()
     injector = Injector(
         [
             TaskTodoBindings(),
@@ -562,6 +566,8 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
                     TodoNotificationPublisherProtocol: notifications,
                     TodoBotTeamServiceProtocol: bot_teams,
                     TodoProductInteractionServiceProtocol: interactions,
+                    TodoFollowerRepositoryProtocol: followers,
+                    SpaceAccessServiceProtocol: space_access,
                 }
             ),
         ]
@@ -575,6 +581,8 @@ def test_task_todo_bindings_resolve_product_state_sync_service():
     assert service._notifications is notifications
     assert service._bot_teams is bot_teams
     assert service._interactions is interactions
+    assert service._followers is followers
+    assert service._space_access is space_access
 
 
 def test_task_todo_bindings_resolve_product_cancellation_scheduler():
