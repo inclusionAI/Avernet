@@ -316,8 +316,8 @@ it("does not count environment-plan approval as a confirmed permission-handling 
   expect((await current(task.taskId)).interventionStatus).toBe("none");
 });
 
-it("carries controlled problem descriptions from a top-level suggestion through a muted merge", async () => {
-  const problem = { basis: "配置异常", summary: "写入文件", scope: "工作区文件" };
+it("carries agent-written problem summaries from a top-level suggestion through a muted merge", async () => {
+  const problem = { basis: "工作区缺少项目索引", summary: "重新生成项目索引文件", scope: "当前工作区的搜索索引" };
   let mergeInto: string | null = null;
   for (const event_id of ["first", "repeat"]) {
     const task = await create("approval", { event_id, delivery_key: event_id });
@@ -327,7 +327,7 @@ it("carries controlled problem descriptions from a top-level suggestion through 
     const planning = await current(task.taskId);
     const context = await agent.bootstrap(planning);
     expect(context.planProtocol).toStrictEqual(planProtocol);
-    expect(context).toMatchObject({ planNotificationProtocol: { problem: { summary: expect.arrayContaining([problem.summary]) } } });
+    expect(context).not.toHaveProperty("planNotificationProtocol");
     expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
     await agent.report(planning, { kind: "plan", phase: "plan", plan,
       notification: { mergeInto, reason: "核实相同修改范围", problem } });
