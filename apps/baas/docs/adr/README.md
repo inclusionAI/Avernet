@@ -53,6 +53,8 @@ a maintainer resolves the numbering.
 
 ## Writing the next ADR
 
+Next number: 0024
+
 1. Run `python3 scripts/check_adr_docs.py`: it reports the next unused number
    (currently **0024**) and enforces `NNNN-kebab-title.md`, the seven ordered
    sections (`# ADR-NNNN: <Title>`, `## Status`, `## Date`, `## Applies to`,
