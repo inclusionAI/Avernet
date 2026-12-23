@@ -91,21 +91,26 @@ def test_empty_history_keeps_the_strict_ten_minute_missing_work_grace(seconds):
 @pytest.mark.parametrize(
     ("run_seconds", "message_seconds", "expected"),
     [
-        (3600, 1800, None),
-        (3600, 1801, None),
-        (3601, 1800, None),
-        (3601, 1801, K.STALE_WORK_INTERVENTION),
-        (7200, 1801, K.STALE_WORK_INTERVENTION),
+        (1199, 601, None),
+        (1200, 600, None),
+        (1200, 601, None),
+        (1201, 599, None),
+        (1201, 600, None),
+        (1201, 601, K.STALE_WORK_INTERVENTION),
+        (3600, 601, K.STALE_WORK_INTERVENTION),
     ],
 )
-def test_stale_work_needs_over_an_hour_and_an_old_newest_message(
-    run_seconds, message_seconds, expected
+@pytest.mark.parametrize("human_seconds", [None, 1])
+def test_stale_work_needs_over_twenty_minutes_and_a_message_over_ten_minutes_old(
+    run_seconds, message_seconds, expected, human_seconds
 ):
     assert due_action(
         S.RUNNING,
         now=NOW,
         state_entered_at=NOW - timedelta(seconds=run_seconds),
-        last_human_at=None,
+        last_human_at=(
+            NOW - timedelta(seconds=human_seconds) if human_seconds is not None else None
+        ),
         history_check=True,
         has_messages=True,
         last_message_at=NOW - timedelta(seconds=message_seconds),

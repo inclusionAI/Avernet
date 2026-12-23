@@ -1,7 +1,7 @@
 """Real SQL/DI coverage for the stale nonempty-session retry rule.
 
 A RUNNING Stage whose session history exists but whose newest message is over
-half an hour old (and that has itself run for over an hour) must request a
+ten minutes old (and that has itself run for over twenty minutes) must request a
 whole-task retry through the existing Product ``interactive`` authority.
 """
 
@@ -40,8 +40,8 @@ def messages_aged(age):
 @pytest.mark.asyncio
 async def test_stale_work_intervenes_through_interactive(supervised):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
-    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=35))
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
 
     result = await h.harness.run_once()
 
@@ -63,8 +63,8 @@ async def test_stale_work_intervenes_through_interactive(supervised):
 @pytest.mark.asyncio
 async def test_recent_message_is_neither_stale_nor_missing(supervised):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
-    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=25))
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=9))
 
     assert (await h.harness.run_once())["sent"] == 0
 
@@ -82,12 +82,12 @@ async def test_history_window_uses_newest_timestamp_not_prefix_or_order(
     supervised, recent_index
 ):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
+    age_state(h, timedelta(minutes=21))
     history = [
         {
             "role": "assistant",
             "content": "working",
-            "created_at": (NOW - timedelta(minutes=45)).isoformat(),
+            "created_at": (NOW - timedelta(minutes=15)).isoformat(),
         }
         for _ in range(200)
     ]
@@ -117,10 +117,10 @@ async def test_history_window_uses_newest_timestamp_not_prefix_or_order(
 
 
 @pytest.mark.asyncio
-async def test_stage_running_under_an_hour_is_not_stale(supervised):
+async def test_stage_running_under_twenty_minutes_is_not_stale(supervised):
     h = supervised
-    age_state(h, timedelta(minutes=55))
-    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=35))
+    age_state(h, timedelta(minutes=19))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
 
     assert (await h.harness.run_once())["sent"] == 0
 
@@ -129,9 +129,44 @@ async def test_stage_running_under_an_hour_is_not_stale(supervised):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("run_seconds", "message_seconds", "stale"),
+    [
+        (1199, 601, False),
+        (1200, 601, False),
+        (1201, 599, False),
+        (1201, 600, False),
+        (1201, 601, True),
+    ],
+)
+async def test_stale_work_requires_both_strict_thresholds(
+    supervised, run_seconds, message_seconds, stale
+):
+    h = supervised
+    age_state(h, timedelta(seconds=run_seconds))
+    h.bot.get_session_messages.return_value = messages_aged(
+        timedelta(seconds=message_seconds)
+    )
+
+    assert await h.harness.run_once() == {
+        "scanned": 1,
+        "sent": int(stale),
+        "skipped": int(not stale),
+        "errors": 0,
+    }
+    if stale:
+        h.interactive.assert_awaited_once()
+        claim = json.loads(audit(h, "product_runtime.harness.claimed")[0][1])
+        assert claim["action"]["kind"] == K.STALE_WORK_INTERVENTION.value
+    else:
+        h.interactive.assert_not_awaited()
+        assert not audit(h, "product_runtime.harness.claimed")
+
+
+@pytest.mark.asyncio
 async def test_empty_history_still_uses_missing_work(supervised):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
+    age_state(h, timedelta(minutes=21))
     h.bot.get_session_messages.return_value = []
 
     assert (await h.harness.run_once())["sent"] == 1
@@ -144,7 +179,7 @@ async def test_empty_history_still_uses_missing_work(supervised):
 @pytest.mark.asyncio
 async def test_undated_message_does_not_trigger_stale_or_missing(supervised):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
+    age_state(h, timedelta(minutes=21))
     h.bot.get_session_messages.return_value = [
         {"role": "assistant", "content": "working"}
     ]
@@ -158,8 +193,8 @@ async def test_undated_message_does_not_trigger_stale_or_missing(supervised):
 @pytest.mark.asyncio
 async def test_stale_work_is_not_resent_on_the_next_tick(supervised):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
-    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=35))
+    age_state(h, timedelta(minutes=21))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
 
     assert (await h.harness.run_once())["sent"] == 1
     assert (await h.harness.run_once())["sent"] == 0
@@ -173,12 +208,12 @@ async def test_stale_work_is_fenced_when_a_human_epoch_arrives_during_read(
     supervised,
 ):
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
+    age_state(h, timedelta(minutes=21))
 
     async def read_history(*args, **kwargs):
         with actor_context_scope(h.owner):
             await h.products.interactive(h.rollout.rollout_id, "fresh", "progress?")
-        return messages_aged(timedelta(minutes=35))
+        return messages_aged(timedelta(minutes=11))
 
     h.bot.get_session_messages.side_effect = read_history
 
@@ -196,9 +231,9 @@ async def test_settled_or_reviewing_stage_never_triggers_stale(supervised, statu
     )
 
     h = supervised
-    age_state(h, timedelta(hours=1, minutes=5))
+    age_state(h, timedelta(minutes=21))
     set_status(h, getattr(S, status))
-    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=35))
+    h.bot.get_session_messages.return_value = messages_aged(timedelta(minutes=11))
 
     assert (await h.harness.run_once())["sent"] == 0
 

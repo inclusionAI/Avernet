@@ -12,10 +12,10 @@ from .contracts import HarnessActionKind
 COLLET_MAX_AGE = timedelta(hours=12)
 WORK_MESSAGES_GRACE = timedelta(minutes=10)
 # A nonempty session that has itself gone quiet: the Stage must have been
-# RUNNING for over an hour and its newest message must be over half an hour
-# old before the stale-work retry rule applies.
-STALE_WORK_RUN_AGE = timedelta(hours=1)
-STALE_WORK_MESSAGE_AGE = timedelta(minutes=30)
+# RUNNING for over twenty minutes and its newest message must be over ten
+# minutes old before the stale-work retry rule applies.
+STALE_WORK_RUN_AGE = timedelta(minutes=20)
+STALE_WORK_MESSAGE_AGE = timedelta(minutes=10)
 
 
 def creation_window(now: datetime) -> tuple[datetime, datetime]:
@@ -60,7 +60,7 @@ def due_action(
                 return HarnessActionKind.MISSING_WORK_INTERVENTION
             return None
         # Nonempty history only qualifies when the whole Stage has run for over
-        # an hour and the newest work message is itself over half an hour old.
+        # twenty minutes and the newest work message is itself over ten minutes old.
         if (
             last_message_at is not None
             and now - state_entered_at > STALE_WORK_RUN_AGE

@@ -20,7 +20,7 @@ class HarnessActionKind(StrEnum):
     LONG_RUN_INTERVENTION = "long_run_intervention"
     MISSING_WORK_INTERVENTION = "missing_work_intervention"
     # Nonempty history that has itself gone quiet: the Stage is still RUNNING
-    # after an hour but its newest work message is already half an hour old.
+    # after twenty minutes but its newest work message is over ten minutes old.
     STALE_WORK_INTERVENTION = "stale_work_intervention"
 
 
@@ -98,8 +98,8 @@ class ColletHarnessRepository(Protocol):
         """Reserve the stale-work action after the remote session read.
 
         Re-verifies the pre-read probe under the Collet lock, then claims only
-        when the Stage has run for over an hour and the newest work message is
-        over half an hour old. Recent sessions return None so the caller keeps
+        when the Stage has run for over twenty minutes and the newest work message
+        is over ten minutes old. Recent sessions return None so the caller keeps
         the ordinary idle fall-through; a changed execution epoch also returns
         None rather than authorizing work from stale facts.
         """
