@@ -420,3 +420,32 @@ async fn final_chunk_artifact_fields_survive_confirmation_and_terminal_archive()
     assert_eq!(task["status"]["message"]["messageId"], "done");
     assert_eq!(task["artifacts"], json!([last]));
 }
+
+#[tokio::test(start_paused = true)]
+async fn takeover_repeating_an_open_baseline_does_not_publish_a_second_initial_chunk() {
+    let (f, app, tid) = setup().await;
+    for (seq, text) in [(1, "one"), (2, "two")] {
+        report(&f, &tid, seq, AgentEventKind::Delta, json!({
+            "artifact":{"artifactId":"a","parts":[{"text":text}]}, "append":seq>1, "last_chunk":false
+        })).await;
+    }
+    report_from(&f, &tid, HolderEpoch(2), 1, AgentEventKind::Snapshot, json!({"task":{"artifacts":[
+        {"artifactId":"a","parts":[{"text":"onetwo"}]}, {"artifactId":"data","parts":[{"data":{"n":1}}]}
+    ]}})).await;
+    report_from(&f, &tid, HolderEpoch(2), 2, AgentEventKind::Delta, json!({
+        "artifact":{"artifactId":"a","parts":[{"text":"three"}]}, "append":true, "last_chunk":true
+    })).await;
+    report_from(&f, &tid, HolderEpoch(2), 3, AgentEventKind::Final, json!({"state":"completed"})).await;
+    let task = terminal(&f, &app, &tid).await;
+    assert_eq!(task["status"]["state"], "TASK_STATE_COMPLETED");
+    assert_eq!(task["artifacts"][0]["parts"][0]["text"], "onetwothree");
+    assert_eq!(task["artifacts"][1], json!({"artifactId":"data","parts":[{"data":{"n":1}}]}));
+    let requests = f.publisher.append_requests.lock().unwrap();
+    let events = || requests.iter().flat_map(|r| &r.events).filter_map(|event| match &event.body {
+        OutputBody::Artifact { artifact_id, update, .. } => Some((&artifact_id.0, update)),
+        _ => None,
+    });
+    assert_eq!(events().filter(|(id, _)| *id == "a").count(), 3);
+    assert!(events().any(|(id, update)| id == "data" && matches!(update,
+        ArtifactUpdate::Document { content: Payload::Inline(v), .. } if v["snapshot"] == true)));
+}

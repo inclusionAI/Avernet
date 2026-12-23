@@ -173,7 +173,16 @@ impl Artifacts {
                 {
                     continue;
                 }
-                if let Some(action) = self.artifact(tid, slot.clone(), artifact, None, false, completion) {
+                if let Some(mut action) = self.artifact(tid, slot.clone(), artifact, None, false, completion) {
+                    // A Task supplies a baseline, not an explicit open chunk. Keep
+                    // that provenance outside the agent's artifact and metadata.
+                    if completion == ArtifactCompletion::InProgress
+                        && let ActionIntent::Show { update: ArtifactUpdate::Document {
+                            content: Payload::Inline(document), ..
+                        }, .. } = &mut action
+                    {
+                        document["snapshot"] = Value::Bool(true);
+                    }
                     match completion {
                         ArtifactCompletion::InProgress => { self.origins.entry(slot).or_insert(Origin::Snapshot); }
                         ArtifactCompletion::Completed => { self.origins.remove(&slot); }

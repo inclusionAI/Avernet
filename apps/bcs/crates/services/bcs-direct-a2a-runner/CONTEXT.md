@@ -26,6 +26,10 @@ input sequence number. Waiting for input or authorization preserves open units.
 The checkpoint records each output slot’s origin.
 A working Snapshot can establish a baseline or refresh an open slot. It cannot
 reopen a completed slot or clear the obligation to finish an explicit Delta.
+The Worker skips an unchanged in-progress snapshot after a wait or handoff.
+A new snapshot baseline carries an internal `snapshot` flag so streaming
+adapters can distinguish it from an explicit chunk. It stays outside the
+artifact and its metadata.
 When the Connector [reattaches](../bcs-dist-connector/src/send.rs), it has no
 remote replay cursor. A new holder epoch or a subsequent working Snapshot lets
 each previously completed slot receive one complete replacement for comparison.
