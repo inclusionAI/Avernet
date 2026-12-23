@@ -15,7 +15,7 @@ interface SharedInfoSidebarProps {
 export function SharedInfoSidebar({ open, view, viewerId, names, onClose }: SharedInfoSidebarProps) {
   return (
     <ResizableWorkspaceSidebar
-      ariaLabel="共享信息"
+      ariaLabel="群上下文"
       side="right"
       open={open}
       onDismiss={open ? onClose : undefined}
@@ -24,7 +24,7 @@ export function SharedInfoSidebar({ open, view, viewerId, names, onClose }: Shar
     >
       {open && (
         <div className="flex h-full flex-col">
-          <ManagePanelHeader title="共享信息" subtitle="仅展示您有权查看的共享信息" closeLabel="关闭共享信息" onClose={onClose} />
+          <ManagePanelHeader title="群上下文" subtitle="仅展示您有权查看的群上下文" closeLabel="关闭群上下文" onClose={onClose} />
           <div className="app-scrollbar flex-1 overflow-y-auto p-4">
             <SharedInfoList view={view} viewerId={viewerId} names={names} />
           </div>
