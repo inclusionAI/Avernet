@@ -127,7 +127,7 @@ export function createSessionRecoveryRouter(supplied?: SessionRecoveryRouterOpti
   const worker = () => { if (!supplied?.agent) throw new SessionRecoveryError(503, "recovery_not_ready", "自愈执行服务未配置"); return supplied.agent; };
   mountAgentExecutions(router, "/internal/monitoring/session-recoveries", worker, {
     invalidCode: "invalid_session_recovery", rateLimitCode: "recovery_bootstrap_rate_limited", label: "自愈",
-    bootstrap: (agent, task, req) => agent.bootstrap(task, req.query.assessment_hint === "1"),
+    bootstrap: (_agent, task, req) => worker().bootstrap(task, req.query.assessment_hint === "1", req.query.plan_candidates === "1"),
   });
   router.use((error: unknown, req: Request, res: import("express").Response, next: import("express").NextFunction) => {
     if (!/^\/(?:internal\/)?monitoring\/session-recoveries(?:\/|$)/.test(req.path)) { next(error); return; }

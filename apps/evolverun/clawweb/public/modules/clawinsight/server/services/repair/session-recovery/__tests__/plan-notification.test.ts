@@ -178,16 +178,38 @@ it.each([
   ]);
 });
 
-it.each(["basis", "summary", "scope"])("keeps invalid %s fields out of candidates", async field => {
+it.each(["basis", "summary", "scope"])("uses the previous pending summary when a merged suggestion lacks %s", async field => {
   const first = await waiting("first");
   await observer.observe(first, independent);
   const mergeInto = (await record(first)).issue_id;
   for (const value of ["  ", null, ["nested"], 42]) {
     const task = await waiting(String(objects.size));
     await observer.observe(task, { ...independent, mergeInto, problem: { ...problem, [field]: value } });
-    expect((await record(task)).operation).toBe("append");
+    expect(await record(task)).toMatchObject({ operation: "merge", issue_id: mergeInto });
   }
-  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 1 }]);
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 5 }]);
+});
+
+it("honors the selected issue without requiring a reason or a new problem description", async () => {
+  const first = await waiting("first");
+  await observer.observe(first, independent);
+  const mergeInto = (await record(first)).issue_id;
+  await observer.observe(await waiting("empty-reason"), { mergeInto, reason: "", problem });
+  for (let i = 0; i < 8; i++) {
+    const task = await waiting("repeat-" + i);
+    await observer.observe(task, { mergeInto });
+    expect(await record(task)).toMatchObject({ operation: "merge", issue_id: mergeInto });
+  }
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 10 }]);
+});
+
+it("checks the issue against pending records without imposing an ID pattern", async () => {
+  const a = await waiting("first"), b = await waiting("repeat");
+  await observer.observe(a, independent);
+  const mergeInto = "agent-selected-issue";
+  await db.exec("UPDATE insight_session_recovery_plan_observation SET issue_id = ? WHERE task_id = ?", [mergeInto, a.taskId]);
+  await observer.observe(b, { mergeInto, reason: "", problem });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: mergeInto });
 });
 
 it("skips malformed stored summary fields", async () => {
@@ -302,6 +324,18 @@ it("logs an invalid candidate on send when the selected issue closed", async () 
   await observer.observe(b, { ...independent, mergeInto });
   expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_plan_observation", "delivered",
     expect.objectContaining({ taskId: b.taskId, operation: "append", reason: "invalid_candidate", dispatched: true }));
+});
+
+it("skips already represented issues on subsequent pages", async () => {
+  const first = await waiting("first");
+  await observer.observe(first, independent);
+  const mergeInto = (await record(first)).issue_id;
+  for (let i = 0; i < 24; i++) await observer.observe(await waiting(String(i)), { ...independent, mergeInto });
+  const list = vi.spyOn(tasks.planObservations, "candidates");
+  const reads = vi.spyOn(tasks.planObservations, "get");
+  expect(await observer.candidates(planning(first))).toEqual([{ ...problem, issueId: mergeInto, affectedSessions: 25 }]);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(reads).toHaveBeenCalledOnce();
 });
 
 it("limits candidate reads to the eight latest issues", async () => {

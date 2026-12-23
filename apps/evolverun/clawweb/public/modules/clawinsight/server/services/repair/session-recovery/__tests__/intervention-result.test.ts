@@ -325,7 +325,13 @@ it("carries agent-written problem summaries from a top-level suggestion through 
     await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
       summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
     const planning = await current(task.taskId);
-    const context = await agent.bootstrap(planning);
+    const reads = vi.spyOn(tasks.planObservations, "candidates");
+    reads.mockClear();
+    expect(await agent.bootstrap(planning)).not.toHaveProperty("planNotificationCandidates");
+    expect(await agent.bootstrap(planning, true)).not.toHaveProperty("planNotificationCandidates");
+    expect(reads).not.toHaveBeenCalled();
+    const context = await agent.bootstrap(planning, true, true);
+    expect(reads).toHaveBeenCalledTimes(1);
     expect(context.planProtocol).toStrictEqual(planProtocol);
     expect(context).not.toHaveProperty("planNotificationProtocol");
     expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
@@ -348,8 +354,8 @@ it("keeps misplaced notification advice out of the approval digest and only simu
   await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
     summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
   const planning = await current(task.taskId);
-  expect(await agent.bootstrap(planning)).toMatchObject({ planNotificationCandidates: [] });
-  const notification = { mergeInto: null, reason: "mistaken nesting" };
+  expect(await agent.bootstrap(planning, true, true)).toMatchObject({ planNotificationCandidates: [] });
+  const notification = { mergeInto: {}, reason: "mistaken nesting" };
   await agent.report(planning, { kind: "plan", phase: "plan", plan: { ...plan, notification }, notification });
   await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject({ operation: "create" }));
   const saved = await current(task.taskId);
