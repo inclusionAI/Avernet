@@ -92,7 +92,7 @@ means the leg was cancelled, not an empty answer.
 
 | Transport | Module | Path |
 | --- | --- | --- |
-| `engine_ws` (default) | `chat/engine_ws.py` | Engine WebSocket. Fresh legs reset the session. Named continuations can resume an acknowledged run after a disconnect. |
+| `engine_ws` (default) | `chat/engine_ws.py` | engine WebSocket, moved verbatim out of `host_chat.py`; resets the session before each send. `host_chat` re-exports the names so existing imports resolve. |
 | `baas_gateway` | `chat/baas_gateway.py` | one authenticated `POST` to BaaS `/openapi/v1/chat/stream`, then consume its SSE `DefaultStreamConverter` frames (`delta` / `final` / `error` / `aborted`); the platform owns bot resolution, session bookkeeping and the engine conversation. A stream that ends without `final` is a failure. |
 
 Selection is the `user_config.agentswarm.chat` block: `transport` is
@@ -121,24 +121,6 @@ and [ADR 0016 wildcard mapping](../../../../../../baas/docs/adr/0016-wildcard-bo
 `host.py` delegates `BotPlatform.chat` to the injected transport with
 `SessionMode.FRESH`; with no transport injected (the default) it runs the
 engine leg with the pre-seam behavior.
-
-### Recovering a disconnected engine conversation
-
-For a named `CONTINUE` leg, the worker holds the accepted `chat.send`
-response's server-assigned `runId` and `resumeTicket` in memory. On disconnect
-it refreshes the connection and uses the adapter's
-[session recovery protocol](../../../../../../../engine/adapter/docs/openclaw-session-resume.md).
-It sends only `chat.resume` with the same session and ticket. A matching
-acknowledgement and terminal event are both required, in either order.
-Transient connection failures back off within the original deadline.
-Cancellation also stops reconnection.
-
-Look for `[agentswarm][chat] resuming` followed by `resumed` and the usual
-`[chat][leg]` outcome. Neither a close frame nor a successful attachment
-indicates completion. If the send was never acknowledged, the ticket is
-missing, or the adapter lost its replay cache, the caller receives a failure.
-The worker never resends the prompt or guesses from the last history entry.
-Process restart recovery and fresh legs remain outside this path.
 
 ## Swarm model
 
