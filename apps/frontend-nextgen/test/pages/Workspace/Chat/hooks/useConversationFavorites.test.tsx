@@ -295,3 +295,64 @@ it('好友 favorite 取消收藏清空选中时按好友语义写 all 范围', a
   expect(after.selectedScope).toBe('all');
   expect(after.friendBotSessionsByBotId[view.bot.botId].items).toEqual([]);
 });
+
+function installInstanceScope() {
+  let range = { deviceUuid: 'device-a', stage: 'online' as const };
+  extendCapabilities({ getConversationInstanceScope: () => ({ status: 'available', value: {
+    InstancePicker: () => null,
+    getState: () => ({ service: true, multiInstance: true, ready: true }),
+    subscribe: () => () => {},
+    ensureInstancesLoaded: () => {},
+    getSessionRange: () => range,
+  } }) });
+  return { select: (deviceUuid: string) => { range = { ...range, deviceUuid }; } };
+}
+
+it.each([false, true])('uses the displayed instance for favorite mutations (previous favorite=%s)', async (favorite) => {
+  installInstanceScope();
+  seed('all', favorite);
+  toggle.mockResolvedValue({ ok: true, data: !favorite });
+  const { result } = renderFavorites();
+  await act(async () => { await result.current.toggleFavorite(view.bot.botId, 'managed', 's1'); });
+  expect(toggle).toHaveBeenCalledWith(view.bot, 'user', 's1', !favorite, {
+    deviceUuid: 'device-a', stage: 'online',
+  });
+  expect(useConversationStore.getState().sessionsByBotId[view.bot.botId].sessions.items[0].favorite).toBe(!favorite);
+});
+
+it('does not patch another instance and clears pending after the old instance write completes', async () => {
+  const scope = installInstanceScope();
+  const response = deferred();
+  toggle.mockReturnValueOnce(response.promise);
+  const { result } = renderFavorites();
+  let writing!: Promise<boolean>;
+  act(() => { writing = result.current.toggleFavorite(view.bot.botId, 'managed', 's1'); });
+  act(() => { scope.select('device-b'); seed(); });
+  await act(async () => { response.resolve({ ok: true, data: true }); await writing; });
+  expect(useConversationStore.getState().sessionsByBotId[view.bot.botId].sessions.items[0].favorite).toBe(false);
+  expect(result.current.isPending(view.bot.botId, 'managed', 's1')).toBe(false);
+  await act(async () => { await result.current.toggleFavorite(view.bot.botId, 'managed', 's1'); });
+  expect(toggle).toHaveBeenLastCalledWith(view.bot, 'user', 's1', true, {
+    deviceUuid: 'device-b', stage: 'online',
+  });
+});
+
+it('ignores the old response after switching instances away and back', async () => {
+  installInstanceScope();
+  const store = useConversationStore.getState();
+  store.setBotInstanceSelection(view.bot.botId, 'device-a');
+  seed();
+  const response = deferred();
+  toggle.mockReturnValueOnce(response.promise);
+  const { result } = renderFavorites();
+  let writing!: Promise<boolean>;
+  act(() => { writing = result.current.toggleFavorite(view.bot.botId, 'managed', 's1'); });
+  act(() => {
+    store.setBotInstanceSelection(view.bot.botId, 'device-b');
+    store.setBotInstanceSelection(view.bot.botId, 'device-a');
+    seed();
+  });
+  await act(async () => { response.resolve({ ok: true, data: true }); await writing; });
+  expect(useConversationStore.getState().sessionsByBotId[view.bot.botId].sessions.items[0].favorite).toBe(false);
+  expect(result.current.isPending(view.bot.botId, 'managed', 's1')).toBe(false);
+});

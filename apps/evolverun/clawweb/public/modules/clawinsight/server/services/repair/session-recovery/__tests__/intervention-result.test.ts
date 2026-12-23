@@ -12,6 +12,8 @@ import { EvolveRepository } from "@avernet/clawevolve/server/repositories/evolve
 import type { BotRuntime, ResolvedBotTarget } from "@avernet/clawweb-shared/server/services/bot-runtime";
 import { SessionRecoveryTaskRepository } from "../../../../repositories/repair/session-recovery-task-repository.js";
 import { AgentToolCallRepository } from "../../../../repositories/repair/agent-tool-call-repository.js";
+import { planProtocol } from "../../common/bootstrap-context.js";
+import { PlanNotificationObserver } from "../plan-notification.js";
 import { SessionRecoveryTaskService } from "../task-service.js";
 import { SessionRecoveryAgentService, recoveryTargetSnapshot } from "../agent-service.js";
 import type { RecoveryTaskResult, RecoveryPlan, RecoveryStoredTask } from "../task-contracts.js";
@@ -27,6 +29,8 @@ const plan: RecoveryPlan = { summary: "修正局部配置并重试", basis: "原
   actions: [{ actionId: "fix", type: "container_command", operationScope: { operation: "file.write", target: "/workspace/memory.md" }, command: "printf repaired", summary: "修正配置", risk: "局部修改", rollback: "恢复原值", verification: "读取配置确认" }], owner_cooperation: [] };
 let db: SqliteDatabase, repo: EvolveRepository, tasks: SessionRecoveryTaskRepository, service: SessionRecoveryTaskService, agent: SessionRecoveryAgentService,
   runtime: BotRuntime, directory: string, sessionFile: string, now: number, target: ResolvedBotTarget, submissions: any[], callbacks: RecoveryTaskResult[], ais: any, notifier: any, actionNotifier: { after: ReturnType<typeof vi.fn> }, reporter: { report: (result: RecoveryTaskResult) => Promise<void> };
+const planSender = { sendNotification: vi.fn(), sendCard: vi.fn(), updateCard: vi.fn() };
+const planConfig = { findByKey: vi.fn<(key: string) => Promise<{enabled: number; config_json: string} | null>>() };
 let artifactStore: ConstructorParameters<typeof SessionRecoveryTaskRepository>[2];
 const current = async (id: string): Promise<RecoveryStoredTask> => (await tasks.find(id))!;
 async function create(level = "approval", patch = {}) {
@@ -57,9 +61,15 @@ beforeEach(async () => {
   const targets = { resolve: vi.fn(async () => target) };
   ais = { execute: vi.fn(async (_owner, params) => { submissions.push(JSON.parse(params["${clawevolve_params}"])); return `job-${submissions.length}`; }), getJobStatusDetail: vi.fn(async () => ({ status: "running", rawStatus: "RUNNING", errorMessage: null })), stopExecution: vi.fn(), getJobStatus: vi.fn() }; notifier = { notify: vi.fn() };
   actionNotifier = { after: vi.fn() };
-  agent = new SessionRecoveryAgentService({ controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
+  planConfig.findByKey.mockReset().mockResolvedValue(null);
+  planSender.sendCard.mockClear();
+  planSender.updateCard.mockClear();
+  const planObserver = new PlanNotificationObserver(tasks.planObservations, {
+    environment: "pre", tasks, config: planConfig, sender: planSender, enabled: async () => true, taskPageUrl: "https://service.invalid/tasks", now: () => now,
+  });
+  agent = new SessionRecoveryAgentService({ planObserver, controlPlaneEnvironment: "pre", tasks, repo, audit: new AgentToolCallRepository(db, "session_recovery"), ais, runtime, targets, business: () => service, publicBaseUrl: "https://service.invalid", snapshotId: 1, nasRoots: [directory], leaseSeconds: 120, launchGraceSeconds: 1800, observationMs: 3600000, now: () => now, actionNotifier });
   reporter = { report: async result => { callbacks.push(result); } };
-  service = new SessionRecoveryTaskService({ controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
+  service = new SessionRecoveryTaskService({ planObserver, controlPlaneEnvironment: "pre", tasks, agent, notifier, reporter, observationMs: 3600000, now: () => now, resolveTarget: async () => recoveryTargetSnapshot(target), actionNotifier });
 });
 afterEach(async () => { await service?.dispose(); await db.close(); await rm(directory, { recursive: true, force: true }); vi.restoreAllMocks(); });
 
@@ -304,4 +314,78 @@ it("does not count environment-plan approval as a confirmed permission-handling 
   await service.decide(task.taskId, task.plan!.digest!, true, actor);
   expect((await current(task.taskId)).timeline.some(event => event.kind === "owner_decision")).toBe(true);
   expect((await current(task.taskId)).interventionStatus).toBe("none");
+});
+
+it("carries controlled problem descriptions from a top-level suggestion through a muted merge", async () => {
+  const problem = { basis: "配置异常", summary: "写入文件", scope: "工作区文件" };
+  let mergeInto: string | null = null;
+  for (const event_id of ["first", "repeat"]) {
+    const task = await create("approval", { event_id, delivery_key: event_id });
+    const read = await inspect(task);
+    await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
+      summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
+    const planning = await current(task.taskId);
+    const context = await agent.bootstrap(planning);
+    expect(context.planProtocol).toStrictEqual(planProtocol);
+    expect(context).toMatchObject({ planNotificationProtocol: { problem: { summary: expect.arrayContaining([problem.summary]) } } });
+    expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
+    await agent.report(planning, { kind: "plan", phase: "plan", plan,
+      notification: { mergeInto, reason: "核实相同修改范围", problem } });
+    await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject(
+      mergeInto ? { operation: "merge", issue_id: mergeInto } : { operation: "create" }));
+    const stored = await current(task.taskId);
+    expect(stored.status).toBe("waiting_owner");
+    expect((await service.detail(task.taskId, actor)).timeline).toStrictEqual(stored.timeline);
+    expect(stored.timeline.some(event => event.kind === "notification")).toBe(false);
+    mergeInto = (await tasks.planObservations.find(task.taskId)).issue_id;
+  }
+  expect(notifier.notify).not.toHaveBeenCalled();
+});
+
+it("keeps misplaced notification advice out of the approval digest and only simulates the owner notification", async () => {
+  const task = await create();
+  const read = await inspect(task);
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
+    summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
+  const planning = await current(task.taskId);
+  expect(await agent.bootstrap(planning)).toMatchObject({ planNotificationCandidates: [] });
+  const notification = { mergeInto: null, reason: "mistaken nesting" };
+  await agent.report(planning, { kind: "plan", phase: "plan", plan: { ...plan, notification }, notification });
+  await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject({ operation: "create" }));
+  const saved = await current(task.taskId);
+  const digest = createHash("sha256").update(JSON.stringify(plan)).digest("hex");
+  expect(saved).toMatchObject({ status: "waiting_owner", version: planning.version + 1, plan: { digest } });
+  expect(saved.plan).not.toHaveProperty("notification");
+  expect(saved.timeline.some(event => event.kind === "notification")).toBe(false);
+  expect(logRepairEvent).toHaveBeenCalledWith("session-recovery", "session_recovery_plan_observation", "observed",
+    expect.objectContaining({ reason: "invalid_suggestion", dispatched: false }));
+  expect(notifier.notify).not.toHaveBeenCalled();
+  expect(actionNotifier.after).toHaveBeenCalledWith(expect.objectContaining({ kind: "plan", taskId: task.taskId }));
+  const detail = await service.detail(task.taskId, actor);
+  expect(detail.timeline).toStrictEqual(saved.timeline);
+  vi.spyOn(agent, "start").mockResolvedValue();
+  await service.decide(task.taskId, digest, true, actor);
+  expect((await current(task.taskId)).plan?.approvedAt).toBe(now);
+});
+
+it("exposes only confirmed card history in send mode without changing the plan, approval or Agent context", async () => {
+  planConfig.findByKey.mockImplementation(async (key?: string) => ({ enabled: 1, config_json:
+    key === "session_recovery_plan_notifications" ? '{"pre":{"mode":"send"}}' : '{"pre":{"template_id":"plan"}}' }));
+  const task = await create();
+  const read = await inspect(task);
+  await agent.report(await current(task.taskId), { kind: "assessment", phase: "assess", decision: "environment",
+    summary: "需要获批环境动作", evidence_ids: [read.evidenceId] });
+  const planning = await current(task.taskId);
+  await agent.report(planning, { kind: "plan", phase: "plan", plan });
+  await vi.waitFor(async () => expect((await service.detail(task.taskId, actor)).timeline).toContainEqual(
+    expect.objectContaining({ payload: expect.objectContaining({ channel: "plan_card", sent: true, operation: "create" }) })));
+  expect(planSender.sendCard).toHaveBeenCalledTimes(1);
+  expect(planSender.sendNotification).not.toHaveBeenCalled();
+  expect(notifier.notify).not.toHaveBeenCalled();
+  const saved = await current(task.taskId);
+  expect(saved.version).toBe(planning.version + 1);
+  expect(saved.status).toBe("waiting_owner");
+  expect(saved.plan!.digest).toBe(createHash("sha256").update(JSON.stringify(plan)).digest("hex"));
+  expect((await agent.bootstrap({ ...planning, timeline: saved.timeline })).task.timeline
+    .some(event => event.payload.channel === "plan_card")).toBe(false);
 });

@@ -383,7 +383,19 @@ Owner 卡片资源独立保存在既有 `ce_app_config` 表的 `session_recovery
 { "pre": { "template_id": "已发布模板ID", "callback_route_key": "已注册预发路由键" } }
 ```
 
-通知启用状态从 Bot 诊断自愈配置的 `config_json.notifications.owner.enabled` 读取；旧 enabled 和 Bot override 仅在 Bot 没有新表记录时由统一配置边界兼容。新卡片配置整条不存在时才读取旧 `session_recovery_owner_notifications.card`；新条目禁用、内容错误、缺少当前环境或读取失败均停止发卡，不回退旧值。迁移时原样复制已有 `.card`，不补造未配置环境。普通 Markdown 方案通知不依赖卡片配置。按CW控制面选择配置，绝不按目标Bot环境选择回调。Agent不提供模板ID或机器人凭据，完整环境方案审批通知沿用现有方式；普通转交使用同一模板，隐藏确认操作且不配置事件回调。`<env>.callback_route_key` 对普通转交可省略，权限待办发送时必须具备。未配置、失败及未知回执在CW可见，页面仍可确认，不假报已通知。卡片创建及更新复用同一发送器、令牌缓存和现有通知审计；相同待办状态最多三次尝试。创建请求确定未发出时可以重试创建；请求可能已经发出时，后续只更新固定 outTrackId。未知创建之后的成功更新不独立证明Owner已收到卡片。
+通知启用状态从 Bot 诊断自愈配置的 `config_json.notifications.owner.enabled` 读取；旧 enabled 和 Bot override 仅在 Bot 没有新表记录时由统一配置边界兼容。新卡片配置整条不存在时才读取旧 `session_recovery_owner_notifications.card`；新条目禁用、内容错误、缺少当前环境或读取失败均停止发卡，不回退旧值。迁移时原样复制已有 `.card`，不补造未配置环境。按CW控制面选择配置，绝不按目标Bot环境选择回调。Agent不提供模板ID或机器人凭据，普通转交使用同一模板，隐藏确认操作且不配置事件回调。`<env>.callback_route_key` 对普通转交可省略，权限待办发送时必须具备。未配置、失败及未知回执在CW可见，页面仍可确认，不假报已通知。卡片创建及更新复用同一发送器、令牌缓存和现有通知审计；相同待办状态最多三次尝试。创建请求确定未发出时可以重试创建；请求可能已经发出时，后续只更新固定 outTrackId。未知创建之后的成功更新不独立证明Owner已收到卡片。
+
+会话自愈的个人方案通知使用独立配置 `ce_app_config.session_recovery_plan_notifications`，按自愈服务环境读取。
+
+```json
+{ "pre": { "mode": "observe" }, "prod": { "mode": "observe" } }
+```
+
+- 默认 `observe`，配置缺失、禁用、格式错误或读取失败时保持静默。仅后台记录方案通知判断，不生成任务详情事件，不发送或更新卡片。
+- 只有环境明确选择 `send`、Bot 已启用 Owner 通知且卡片资源有效时，才向等待完整方案审批的任务负责人发送通知。复用已发布的卡片模板，不注册权限回调。每位负责人每天最多创建一张卡片，追加和归并更新同一张。以真实投递回执生成 `kind=plan`、`channel=plan_card` 的通知事件，观察记录不占真实发卡名额。
+- 发卡模式复用已有分布式锁，按服务环境、负责人、北京时间自然日串行处理同一张卡片。以发送请求时的日期为准，跨日时重新判断。确定未发出时撤销预留，创建结果未知时不再次创建。更新时排除已关闭通知的 Bot 和没有成功回执的历史任务。重复问题的入口指向该问题首次确认通知成功的任务。
+- 仅在规划阶段提供 `planNotificationCandidates` 和 `planNotificationProtocol`。可选的顶层 `notification` 建议不计入方案审批摘要。原任务的确认、执行、转交、权限待办、结果通知和群通知不变。
+- 新增通知记录表 `insight_session_recovery_plan_observation`，按任务去重。MySQL 和 ZDAS 使用 `apps/evolverun/clawweb/scripts/sql/session-recovery-plan-observation-v176.mysql.sql`，SQLite 由迁移 v176 创建。审批状态仍读取原任务。卡片草稿和建议通过现有私有对象存储保存。
 
 内部DingTalk适配由OCB组合：现有Gateway验证x-one-id并签名User，CW忽略原始userId／IAM正文与未签名身份头；校验Owner、当前requestId、固定card ID及控制面环境后快速确认，AIS续接异步进行。权限申请显示“已获取权限，继续任务”，普通转交不显示确认按钮；平台模板、应用互动卡片写权限和HTTP回调路由需按OCB接入说明准备，代码提交不代表已发布或真实发卡。新后端在bootstrap声明 `ownerCooperationProtocol=session-recovery-owner/v1`。新包仅在收到该声明时产出owner_request；旧服务未声明时仍用纯转交，并在wrapper解析层拒绝新字段，避免旧服务静默忽略。手册与runtime共包，可先提供新增手册资产，再部署引用它的后端候选。
 

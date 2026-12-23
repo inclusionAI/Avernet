@@ -997,3 +997,13 @@ group tests. Deploy the compatible BCS and Gateway changes from
 [PR #5487](https://github.com/inclusionAI/Avernet/pull/5487) before enabling
 the frontend. See the [BCS verification record](../bcs/specs/2026-12-16-public-group-bot-usage/verification.md)
 for the storage checks and remaining cross-service validation gaps.
+
+## Conversation favorites across instances
+
+Conversation favorite and unfavorite requests use the same selected instance and
+runtime stage as the session list. A response from an earlier instance selection
+does not update the current list, including after switching away and back.
+Without an instance range, requests retain the existing default routing. Coding
+Bot favorites continue through the host action bridge. Regression coverage is in
+[the favorite hook tests](test/pages/Workspace/Chat/hooks/useConversationFavorites.test.tsx)
+and [session service tests](test/services/workspace/botSessionService.test.ts).
