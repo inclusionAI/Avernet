@@ -241,6 +241,40 @@ default tenant) and deployment environment; it does not bypass tenant guards to
 enumerate other tenants. Hosts scheduling another tenant must call `run_once`
 inside that tenant's trusted scope. A request cannot supply scope or actor data.
 
+## Environment-wide scheduling
+
+The [deployment policy](../../../task_config/scheduler_owner.py) controls **all**
+Collet supervision, pending-mode predictions and DSL workers in an environment,
+including Todo, other products and existing Collets. It does not route HTTP,
+change Product task ownership, expand tenant access or transfer notification jobs.
+Both applications keep the loop running for readiness. Each tick checks admission
+before scanning; every new reservation rechecks inside its short SQL transaction.
+Work already claimed may settle under its original fence. No provider I/O holds
+the configuration lock. Switching does not restart terminal work, bypass review,
+or authorize a resend of an unknown operation.
+
+Deploy the gate to **both** applications and drain older binaries before switching.
+Verify the same database, tenant scope, frozen definition support and provider
+capabilities. Manually maintain `task_config` key `context_collab_scheduler_owner`
+with type `single_string`. Only `pre` (including `prepub`) and the exact value
+`agentclawengine` select the alternate application. Set `agentclaw` to switch
+back. The configuration API takes a plain string; the stored value is JSON
+string text including quotes. Outside `pre`, including `prod`/`gray`, the
+scheduler is always `agentclaw`.
+
+Missing, empty, malformed or unreadable configuration defaults to `agentclaw`.
+Check `scheduler.owner_fallback` on read or validation errors. A scan fallback
+does not bypass the in-transaction check. If only one application cannot read
+the configuration even at claim time, the two can disagree on the owner. Per-work
+reservations still apply, but the switch is not an exclusive distributed lock.
+A failed transaction cannot authorize an external send. Configuration write
+access is unchanged.
+
+No restart is needed. Check the next minute ticks and claim events on the target;
+recovery still observes pagination, leases and existing timing rules. Direct
+`platform_auto` creation on a non-owner persists `PENDING_MODE` but must wait
+for the owner's strict >5 minute recovery window unless retried on the owner.
+
 ## Deduplication, races and delivery uncertainty
 
 A short transaction locks the Collet, re-evaluates eligibility and appends one

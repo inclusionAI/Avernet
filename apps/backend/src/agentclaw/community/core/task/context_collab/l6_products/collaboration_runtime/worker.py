@@ -34,10 +34,16 @@ class CollaborationWorker:
         self.store, self.host = store, host
         self.candidate_scopes = candidate_scopes or CandidateScopePolicy({})
         self.worker_id = uuid4().hex
+        self.can_schedule = None
+
+    async def _admitted(self):
+        return self.can_schedule is None or await asyncio.to_thread(self.can_schedule)
 
     @runtime_logged
     async def run_once(self, limit=20):
         """Explicit scheduler entry point; no hidden threads or owner impersonation."""
+        if not await self._admitted():
+            return 0
         identities = await asyncio.to_thread(self.store.pending, limit)
         actor = ActorContext(
             PrincipalRef("system", "collaboration-dsl-worker"), "collaboration_worker"
@@ -51,11 +57,13 @@ class CollaborationWorker:
     async def drive(self, collet_id, actor, limit=20):
         if type(limit) is not int or not 1 <= limit <= 100:
             raise Invalid("invalid collaboration worker batch limit")
+        if not await self._admitted():
+            return 0
         await self.recover_unknown(collet_id, actor, limit)
         processed = 0
         for _ in range(limit):
             work = await asyncio.to_thread(
-                self.store.mutate, collet_id, actor, "dispatch", self._claim_scoped
+                self.store.mutate, collet_id, actor, "claim", self._claim_scoped
             )
             if work is None:
                 break
@@ -585,6 +593,8 @@ class CollaborationWorker:
         member = dispatch["members"][bot]
         if member["status"] not in {"UNKNOWN", "SENDING"}:
             raise Conflict("delivery does not require reconciliation")
+        if not await self._admitted():
+            return {"resolved": False}
         result = await self.host.execute(
             "reconcile",
             member["operation_id"],
@@ -623,6 +633,8 @@ class CollaborationWorker:
         op = record.get("op") if record else None
         if op is None or op["status"] not in {"UNKNOWN", "SENDING"}:
             raise Conflict("operation does not require reconciliation")
+        if not await self._admitted():
+            return {"resolved": False}
         host = self.candidate_scopes.host(
             self.host, state.snapshot, state.collet["owner"]
         )
@@ -663,6 +675,8 @@ class CollaborationWorker:
         member = dispatch["members"].get(bot) if dispatch else None
         if member is None or member.get("cancel_status") not in {"UNKNOWN", "SENDING"}:
             raise Conflict("cancel does not require reconciliation")
+        if not await self._admitted():
+            return {"resolved": False}
         host = self.candidate_scopes.host(
             self.host, state.snapshot, state.collet["owner"]
         )
