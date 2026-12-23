@@ -53,7 +53,6 @@ impl Agent {
     fn handle_stream(&self, bearer: Option<&str>, extensions: &str, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
         assert_eq!(bearer, Some("test-a2a-bearer"));
         let body = serde_json::to_value(request).unwrap();
-        assert_eq!(body["configuration"]["acceptedOutputModes"], json!(["text/plain"]));
         self.requests.lock().unwrap().push(body);
         let sequence = self.sequence.fetch_add(1, Ordering::SeqCst) + 1;
         if let Mode::HttpError(status) = self.mode {
@@ -146,6 +145,7 @@ impl HttpDeliveryPeer for Agent {
     async fn send_streaming_message(&self, target: &HttpCallTarget, request: &a2a::SendMessageRequest) -> Result<Events, a2a::A2AError> {
         let headers = self.check_headers(target)?;
         assert!(!headers.contains_key("x-bcs-secret"));
+        assert_eq!(serde_json::to_value(request).unwrap()["configuration"]["acceptedOutputModes"], json!(["text/plain"]));
         self.handle_stream(target.bearer.as_ref().map(RedactedToken::expose_secret), &target.extensions, request)
     }
     async fn get_task(&self, target: &HttpCallTarget, request: &a2a::GetTaskRequest) -> Result<a2a::Task, a2a::A2AError> {

@@ -549,7 +549,9 @@ fn build_message(
             message["extensions"] = json!([HITL_V1]);
         }
     }
-    let mut configuration = json!({ "acceptedOutputModes": ["text/plain"] });
+    // Direct delivery accepts text, data, files and mixed parts. Restricting
+    // acceptedOutputModes here would reject valid structured answers upstream.
+    let mut configuration = json!({});
     if return_immediately {
         configuration["returnImmediately"] = json!(true);
     }

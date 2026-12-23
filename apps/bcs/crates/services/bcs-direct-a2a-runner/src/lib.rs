@@ -22,6 +22,7 @@ pub struct DirectA2aState {
     has_description: bool,
     batch: Option<Digest>,
     waiting_message: Option<Digest>,
+    waiting_message_id: Option<String>,
     awaiting: Option<WaitingState>,
     #[serde(default)]
     seen: std::collections::BTreeSet<Digest>,
@@ -135,7 +136,10 @@ impl CollaborationModeRunnerService for DirectA2aRunner {
                         return Err(invalid("stale_hitl_reply"));
                     }
                     let mut delivery = message.clone();
-                    if structured { delivery["waitingDigest"] = json!(state.waiting_message); }
+                    if structured {
+                        delivery["waitingDigest"] = json!(state.waiting_message);
+                        delivery["waitingMessageId"] = json!(state.waiting_message_id.take());
+                    }
                     state.batch = None;
                     state.awaiting = None;
                     state.replies = state
@@ -290,6 +294,7 @@ impl DirectA2aState {
         if msg["extensions"].as_array().is_some_and(|a| a.iter().any(|v| v == HITL_V1)) {
             if auth { return Err(invalid("hitl_auth")); }
             if msg["messageId"].as_str().is_none_or(|id| id.trim().is_empty()) { return Err(invalid("hitl_message_id")); }
+            self.waiting_message_id = msg["messageId"].as_str().map(str::to_owned);
             let fingerprint = digest_json(msg);
             let reopened = value["retryRefused"] == true && self.waiting_message.as_ref() == Some(&fingerprint);
             self.waiting_message = Some(fingerprint);
