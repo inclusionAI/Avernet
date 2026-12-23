@@ -275,6 +275,7 @@ export function useConversationSessions(options: {
     selectFriendBotSession: (botId, sessionId) => selectSession('friend', botId, sessionId),
     createSession: sessionCreation.createSession,
     isCreatingSession: sessionCreation.isCreatingSession,
+    creationErrorFor: sessionCreation.creationErrorFor,
     retrySessions,
     loadMoreSessions,
   };

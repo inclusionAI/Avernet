@@ -70,6 +70,8 @@ export interface BotDomain {
   /** Stable Bot resource identity, independent of its current Owner. */
   entityId?: string;
   ownerName?: string;
+  /** Caller 模式标记（'caller'），来自目录接口下发的 call_type；缺省按 owner 处理。 */
+  callType?: string;
   entityKey: string;
   name: string;
   description?: string;

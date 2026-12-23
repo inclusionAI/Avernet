@@ -148,6 +148,7 @@ export function ManagedItem({ view, props }: { view: ConversationBotView; props:
         }
       }}
       createSessionPending={sessions.isCreatingSession(botId)}
+      createSessionError={sessions.creationErrorFor(botId)}
       onCreateSession={() => void sessions.createSession(botId, view.section)}
       onSelectSession={(sessionId) =>
         sessions.selectMineSession(botId, sessionId, view.section === 'team' ? 'team' : 'managed')

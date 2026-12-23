@@ -148,6 +148,11 @@ export const BotItem = React.memo(function BotItem({
                   {botTypeLabel}
                 </Badge>
               )}
+              {bot.callType?.toLowerCase() === 'caller' && (
+                <Badge tone="outline" className={SIDEBAR_TAG_CLASS}>
+                  Caller
+                </Badge>
+              )}
               {isUnavailable && (
                 <Badge tone="neutral" className={SIDEBAR_TAG_CLASS}>
                   状态异常

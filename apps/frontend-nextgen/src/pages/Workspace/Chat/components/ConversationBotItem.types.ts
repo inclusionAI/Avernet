@@ -68,4 +68,6 @@ export interface ConversationBotItemProps {
   sessionActions?: ConversationSessionListActions;
   /** Bot 级“新建会话”在途标记；行尾 + 与主舞台空态共享，防止重复提交。 */
   createSessionPending?: boolean;
+  /** Bot 级最近一次“新建会话”失败原因；供 Caller 首次会话引导显示失败态与重试。 */
+  createSessionError?: string;
 }

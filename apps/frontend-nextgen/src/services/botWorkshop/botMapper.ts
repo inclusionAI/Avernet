@@ -205,6 +205,7 @@ export function mapBotDto(dto: BackendUnknownRecord, addressedBotId?: string, cu
     ownerId,
     entityId: asString(dto.entity_id),
     ownerName: asString(dto.owner_name),
+    callType: asString(dto.call_type),
     entityKey: asString(dto.card_id) ?? `${spaceId ?? 'unknown'}:${botType}:${id}`,
     name: asString(dto.bot_name) ?? asString(dto.name) ?? '未命名 Bot',
     description: asString(dto.bot_desc) ?? asString(dto.description),

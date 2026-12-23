@@ -22,6 +22,7 @@ import { ConversationSessionIdSearchInput } from './ConversationSessionIdSearchI
 import { archiveShortcutCount } from './ConversationSessionArchivePresentation';
 import { ConversationSessionArchives } from './ConversationSessionArchives';
 import { ConversationSessionList } from './ConversationSessionList';
+import { CallerModeNotice } from './CallerModeNotice';
 
 export const ConversationBotItem = React.memo(function ConversationBotItem({
   bot,
@@ -52,6 +53,7 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
   onRemoveFriend,
   replyingSessionId,
   createSessionPending = false,
+  createSessionError,
   sessionActions,
 }: ConversationBotItemProps) {
   const isManaged = isManagedConversationSection(section);
@@ -306,6 +308,14 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               onPreview={sessionArchiveActions.onPreview}
             />
           ) : (
+            <>
+              {bot.callType?.toLowerCase() === 'caller' && (
+                <CallerModeNotice
+                  pending={createSessionPending}
+                  error={createSessionError}
+                  onRetry={onCreateSession}
+                />
+              )}
             <ConversationSessionList
               actions={isOthers && !allowCodingSharedOriginActions ? undefined : sessionActions}
               sessions={visibleSessions}
@@ -323,9 +333,11 @@ export const ConversationBotItem = React.memo(function ConversationBotItem({
               emptyMoreTitle={localSearchKey ? '未在已加载会话中找到匹配的 SessionKey' : undefined}
               showCreateHint={!isOthers && !localSearchKey && !suggestArchive}
               showInitiator={isOthers}
+              callerMode={bot.callType?.toLowerCase() === 'caller'}
               allowActionsWithInitiator={allowCodingActionsWithInitiator}
               showFullTitleTooltip={isAgentCoding}
             />
+            </>
           )}
           {showArchiveEntry && (
             <div className={cn(

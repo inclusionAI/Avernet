@@ -35,6 +35,8 @@ export interface ConversationSessionRowProps {
   selected: boolean;
   showInitiator?: boolean;
   initiator?: SessionInitiator;
+  /** Caller 模式：无发起人证据时徽标显示「身份未知」而非「用户」。 */
+  callerMode?: boolean;
   /** 只读会话(他人发起 / 好友视角):仅打开历史,无任何写操作。 */
   readOnly?: boolean;
   onSelect(): void;
@@ -53,6 +55,7 @@ export const ConversationSessionRow = React.memo(function ConversationSessionRow
   selected,
   showInitiator,
   initiator,
+  callerMode,
   readOnly = false,
   onSelect,
   onToggleFavorite,
@@ -146,7 +149,7 @@ export const ConversationSessionRow = React.memo(function ConversationSessionRow
               )}
             >
               {titleNode}
-              {showInitiator && <ConversationInitiatorBadge initiator={initiator} />}
+              {showInitiator && <ConversationInitiatorBadge initiator={initiator} callerMode={callerMode} />}
             </span>
           );
         })()}

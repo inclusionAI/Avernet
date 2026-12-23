@@ -67,6 +67,11 @@ const BotInfoCell: React.FC<BotInfoCellProps> = ({
               </TooltipTrigger>
               <TooltipContent>{bot.name}</TooltipContent>
             </Tooltip>
+            {bot.callType?.toLowerCase() === 'caller' && (
+              <Badge tone="outline" className="shrink-0 whitespace-nowrap">
+                Caller
+              </Badge>
+            )}
             {onOpenEngineUpdate && engineUpdatable ? (
               <Tooltip>
                 <TooltipTrigger asChild>

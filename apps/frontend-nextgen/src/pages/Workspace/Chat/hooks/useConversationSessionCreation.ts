@@ -11,6 +11,8 @@ export interface ConversationSessionCreationModel {
   createSession(botId: string, section?: ConversationBotSection): Promise<void>;
   /** 行尾 + 与空态创建按钮共享的 Bot 级在途标记。 */
   isCreatingSession(botId: string): boolean;
+  /** Bot 级最近一次会话创建失败原因；无失败或重新创建时为 undefined。 */
+  creationErrorFor(botId: string): string | undefined;
 }
 
 /** 从列表 Hook 提取既有创建链路：仍调用同一服务、缓存及选中合同。 */
@@ -43,6 +45,8 @@ export function useConversationSessionCreation(
 
   const userIdRef = useRef(userId);
   userIdRef.current = userId;
+  /** 最近一次会话创建失败的可读原因（按 Bot）；重新创建时清空，供首次会话引导显示失败态。 */
+  const creationErrorsRef = useRef(new Map<string, string>());
 
   const effectiveScopeOf = (botId: string): ConversationSessionScope =>
     useConversationStore.getState().effectiveScopeByManagedBotId[botId] ?? 'all';
@@ -53,6 +57,7 @@ export function useConversationSessionCreation(
       const userIdNow = userIdRef.current;
       if (!userIdNow || !view?.bot.chatable) return;
       if (pendingBotIdsRef.current.has(botId)) return;
+      creationErrorsRef.current.delete(botId);
 
       const storeBeforeCreate = useConversationStore.getState();
       if (
@@ -164,6 +169,10 @@ export function useConversationSessionCreation(
           if (!createError.error?.alreadyHandled) {
             toast.error(createError.error?.friendlyMessage || createError.message || '创建会话失败');
           }
+          creationErrorsRef.current.set(
+            botId,
+            createError.error?.friendlyMessage || createError.message || '创建会话失败',
+          );
           if (perfOp) perf.actionEnd(perfOp, 'failed', 'request');
           return;
         }
@@ -241,6 +250,10 @@ export function useConversationSessionCreation(
   );
 
   const isCreatingSession = useCallback((botId: string): boolean => pendingBotIdsRef.current.has(botId), []);
+  const creationErrorFor = useCallback(
+    (botId: string): string | undefined => creationErrorsRef.current.get(botId),
+    [],
+  );
 
-  return { createSession, isCreatingSession };
+  return { createSession, isCreatingSession, creationErrorFor };
 }

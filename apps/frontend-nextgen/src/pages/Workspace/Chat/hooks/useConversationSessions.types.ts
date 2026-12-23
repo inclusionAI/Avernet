@@ -17,5 +17,7 @@ export interface ConversationSessionsModel {
   createSession(botId: string, section?: ConversationBotSection): Promise<void>;
   /** Bot 级会话创建在途标记；用于行尾 + 与空态创建按钮共享同一 pending。 */
   isCreatingSession(botId: string): boolean;
+  /** Bot 级最近一次会话创建失败原因；无失败或重新创建时为 undefined。 */
+  creationErrorFor(botId: string): string | undefined;
   loadMoreSessions(botId: string, section: ConversationBotSection, scope: ConversationSessionScope): Promise<void>;
 }

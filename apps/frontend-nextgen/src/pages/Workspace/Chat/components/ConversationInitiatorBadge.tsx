@@ -2,8 +2,21 @@ import { Avatar, Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from
 import type { SessionInitiator } from '@/domain/conversation/sessionInitiator';
 import { UserRound } from 'lucide-react';
 
-export function ConversationInitiatorBadge({ initiator }: { initiator?: SessionInitiator }) {
-  const name = initiator?.displayName || initiator?.userId || '用户';
+export function ConversationInitiatorBadge({
+  initiator,
+  callerMode = false,
+}: {
+  initiator?: SessionInitiator;
+  /** Caller 模式下后端只返回当前用户发起的会话；无发起人证据时显示「身份未知」。 */
+  callerMode?: boolean;
+}) {
+  const knownName = initiator?.displayName || initiator?.userId;
+  const name = knownName ?? (callerMode ? '身份未知' : '用户');
+  const tooltip = knownName
+    ? `发起人：${name}${initiator?.displayName ? `（${initiator.userId}）` : ''}`
+    : callerMode
+      ? 'Caller 模式下无法识别该会话的发起人身份'
+      : `发起人：${name}`;
   return (
     <TooltipProvider>
       <Tooltip>
@@ -20,10 +33,7 @@ export function ConversationInitiatorBadge({ initiator }: { initiator?: SessionI
             <span className="truncate">{name}</span>
           </span>
         </TooltipTrigger>
-        <TooltipContent>
-          发起人：{name}
-          {initiator?.displayName ? `（${initiator.userId}）` : ''}
-        </TooltipContent>
+        <TooltipContent>{tooltip}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

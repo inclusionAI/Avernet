@@ -25,6 +25,8 @@ interface ConversationSessionListProps {
   emptyMoreTitle?: string;
   showCreateHint?: boolean;
   showInitiator?: boolean;
+  /** Caller 模式：透传给行组件，决定无发起人证据时的徽标文案。 */
+  callerMode?: boolean;
   /** Caller opt-in for the AgentCoding exception: initiator rows stay actionable. */
   allowActionsWithInitiator?: boolean;
   /** Caller opt-in for Coding Bot full-title hover. */
@@ -47,6 +49,7 @@ function ConversationSessionListContent(props: ConversationSessionListProps & {
     emptyMoreTitle = '当前范围尚未找到匹配会话，可继续加载',
     showCreateHint = true,
     showInitiator = false,
+    callerMode = false,
     allowActionsWithInitiator = false,
     showFullTitleTooltip = false,
     initiatorFor,
@@ -89,6 +92,7 @@ function ConversationSessionListContent(props: ConversationSessionListProps & {
               session={session}
               selected={selected}
               showInitiator={showInitiator}
+              callerMode={callerMode}
               readOnly={showInitiator && !allowActionsWithInitiator}
               showFullTitleTooltip={showFullTitleTooltip}
               initiator={initiatorFor?.(session.sessionId)}

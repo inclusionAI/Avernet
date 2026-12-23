@@ -75,6 +75,7 @@ export const sessionsModel = (over: Partial<ConversationSessionsModel> = {}): Co
   selectFriendBotSession: jest.fn(),
   createSession: jest.fn(),
   isCreatingSession: jest.fn(() => false),
+  creationErrorFor: jest.fn(() => undefined),
   retrySessions: jest.fn(),
   loadMoreSessions: jest.fn(),
   ...over,
