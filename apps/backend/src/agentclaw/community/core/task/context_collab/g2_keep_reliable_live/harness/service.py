@@ -1,7 +1,7 @@
 """Bounded Collet supervision; ordinary Product APIs retain transition authority."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 
 from agentclaw.community.log import get_logger
@@ -21,12 +21,57 @@ from .contracts import (
     ColletHarnessRepository,
     HarnessAction,
     HarnessActionKind,
+    WorkHistory,
 )
 
 logger = get_logger()
 
 _HISTORY_QUERY_RETRIES = 3
 _HISTORY_RETRY_DELAY = 1.0
+
+
+def _parse_instant(value) -> datetime | None:
+    """Normalize a provider message timestamp to an aware UTC instant."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        seconds = float(value)
+        if seconds > 1e12:  # epoch milliseconds
+            seconds /= 1000.0
+        try:
+            return datetime.fromtimestamp(seconds, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            # The provider omitted an offset; do not guess the host timezone.
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    return None
+
+
+def _message_instant(message) -> datetime | None:
+    if not isinstance(message, Mapping):
+        return None
+    for key in ("created_at", "gmt_created", "gmt_create", "timestamp", "created"):
+        if key in message:
+            instant = _parse_instant(message.get(key))
+            if instant is not None:
+                return instant
+    return None
+
+
+def _latest_message_instant(messages) -> datetime | None:
+    instants = [
+        instant
+        for message in (messages or ())
+        if (instant := _message_instant(message)) is not None
+    ]
+    return max(instants) if instants else None
 
 
 class ColletHarness:
@@ -112,27 +157,46 @@ class ColletHarness:
                 return result
 
     async def _next_action(self, collet_id: int) -> HarnessAction | None:
-        candidate = await asyncio.to_thread(
+        probe = await asyncio.to_thread(
             self._repository.history_candidate, collet_id, self._clock()
         )
-        if candidate is not None and not await self._has_work_messages(candidate):
-            # Remote reads hold no SQL lock. Reserve only if the exact execution
-            # and human-activity epoch still match after all query attempts.
-            return await asyncio.to_thread(
-                self._repository.claim, collet_id, self._clock(), expected=candidate
-            )
+        if probe is not None:
+            history = await self._read_work_history(probe)
+            if not history.has_messages:
+                # Remote reads hold no SQL lock. Reserve only if the exact
+                # execution and human-activity epoch still match.
+                return await asyncio.to_thread(
+                    self._repository.claim,
+                    collet_id,
+                    self._clock(),
+                    expected=probe,
+                )
+            if history.last_message_at is not None:
+                # Nonempty session: try the stale-work rule first, then fall
+                # through to the ordinary idle rules when the messages are fresh.
+                stale = await asyncio.to_thread(
+                    self._repository.claim_stale,
+                    collet_id,
+                    self._clock(),
+                    expected=probe,
+                    last_message_at=history.last_message_at,
+                )
+                if stale is not None:
+                    return stale
         return await asyncio.to_thread(self._repository.claim, collet_id, self._clock())
 
-    async def _has_work_messages(self, action: HarnessAction) -> bool:
+    async def _read_work_history(self, action: HarnessAction) -> WorkHistory:
         route = action.route
         if self._delivery is None or route is None or route.provider != "openapi_bot":
             raise RuntimeError("harness history delivery is unavailable")
         attempts = _HISTORY_QUERY_RETRIES + 1
         for attempt in range(1, attempts + 1):
             try:
+                # BaaS applies a prefix limit; do not reduce the provider's
+                # recent history window to only its first message.
                 messages = await self._delivery.get_session_messages(
                     route.session_id,
-                    limit=1,
+                    limit=1000,
                     bot_id=f"{route.bot_id}:{route.owner_id}",
                     lifecycle_stage=route.lifecycle_stage,
                 )
@@ -151,18 +215,21 @@ class ColletHarness:
                 if attempt < attempts:
                     await asyncio.sleep(_HISTORY_RETRY_DELAY)
             else:
+                last_message_at = _latest_message_instant(messages)
                 logger.info(
                     "CONTEXT_COLLAB harness.history_checked collet_id=%d "
-                    "rollout_id=%d stage_id=%d has_messages=%s attempts=%d",
+                    "rollout_id=%d stage_id=%d has_messages=%s "
+                    "has_timestamp=%s attempts=%d",
                     action.collet_id,
                     action.rollout_id,
                     action.stage_id,
                     bool(messages),
+                    last_message_at is not None,
                     attempt,
                 )
-                return bool(messages)
+                return WorkHistory(bool(messages), last_message_at)
         # This is a configured recovery heuristic, not proof of engine failure.
-        return False
+        return WorkHistory(False, None)
 
     async def _send(self, action: HarnessAction) -> None:
         try:
