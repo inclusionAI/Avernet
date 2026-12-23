@@ -181,7 +181,7 @@ describe("workflow route exception logging without response changes", () => {
     const error = persistenceFailureOrigin();
     const relation = { kind: "subworkflow.v1", parent_flow_id: "parent-1", parent_node_id: "node-1", parent_attempt: 1 };
     const repo = { registerParentRelatedRun: vi.fn().mockResolvedValue({ created, relation }),
-      findFullByFlowId: vi.fn().mockRejectedValue(error) };
+      findFullByFlowIdForResponse: vi.fn().mockRejectedValue(error) };
     const router = Router();
     router.use("/api/internal/runs", createInternalRunsRouter(repo as unknown as FlowRunRepository));
     const base = await listen(router);
@@ -189,7 +189,7 @@ describe("workflow route exception logging without response changes", () => {
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ success: false, error: "Service Unavailable" });
     expect(repo.registerParentRelatedRun).toHaveBeenCalledOnce();
-    expect(repo.findFullByFlowId).toHaveBeenCalledExactlyOnceWith("child-1");
+    expect(repo.findFullByFlowIdForResponse).toHaveBeenCalledExactlyOnceWith("child-1");
     expect(console.error).toHaveBeenCalledWith("[internal-runs] registered run readback failed:", error.stack);
     expect(console.error).toHaveBeenCalledWith("[internal-runs] parent registration failed:", error.stack);
     expect(console.error).toHaveBeenCalledWith("%s %s", "[internal-api] WRITE /runs 503", error.stack);

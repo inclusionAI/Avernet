@@ -1,4 +1,6 @@
-import type { KeyObject } from 'node:crypto';
+import { insertFlowRunWithOutcome, insertTrustedEngineLaunch, syncReadyForBooleanWrite, ReadySyncFailure, type FlowRunLaunchInsertConfig } from './flow-run-engine-launch.js';
+import type { EngineLaunchOutcome } from './engine-launch-reconciliation.js';
+export type { EngineLaunchOutcome } from './engine-launch-reconciliation.js';
 import { approvalReadyFlowSql } from './approval-ready-sql.js';
 import { syncReadyForFlow } from './approval-ready-write.js';
 import { matchesRetryEpoch, withLegacyRetryEpochWrite, withRetryEpochRead } from './flow-run-write-fence.js';
@@ -10,12 +12,9 @@ import type { RecoveryRetryAdmission } from './run-recovery-retry-admission.js';
 import { writeRunStatus } from './flow-run-status.js';
 import { completeFlowRun } from './flow-run-completion.js';
 import { writeTimeoutFailure, type CompletionOutcome } from './flow-run-timeout-write.js';
-import { normalizeFlowRunLineage } from '../services/flow-run-lineage.js';
-import { captureRecoveryLaunchOrigin, recoveryLaunchOriginDigest, RunRecoveryError } from '../services/run-recovery-provenance.js';
-import { insertRunRecoveryLaunchEvidence, readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
-import { normalizeFlowRunMarkers } from '../services/flow-run-markers.js';
+import { RunRecoveryError } from '../services/run-recovery-provenance.js';
+import { readRunRecoveryLaunchEvidence } from './run-recovery-launch-evidence.js';
 import { OrdinaryRunRequestService } from '../services/ordinary-run-request.js';
-import { WorkflowSnapshotRepository } from '@avernet/clawweb-shared/server/services/workflow-snapshot';
 import { registerRunRequest } from '../services/run-request-registration.js';
 import { registerBoundWorkflowRun } from '../services/bound-run-registration.js';
 import type { AdmitInput, WorkflowLaunchHost } from '../contracts/workflow-launch.js';
@@ -33,23 +32,12 @@ import { registerParentRelatedRun, type ParentRelation } from '../services/paren
 
 // Legacy boolean writes catch storage errors. A ready failure after the parent
 // mutation must instead escape even when the caller owns the transaction.
-class ReadySyncFailure extends Error {}
-async function syncReadyForBooleanWrite(tx: IDatabase, flowId: string): Promise<void> {
-  try { await syncReadyForFlow(tx, flowId); }
-  catch (cause) { throw new ReadySyncFailure('Approval ready sync failed', { cause }); }
-}
+// (ReadySyncFailure and syncReadyForBooleanWrite live in flow-run-engine-launch.js.)
 
 function isMissingEvolutionAnalysisStatusColumn(message: string): boolean {
   const normalized = message.toLowerCase();
   return normalized.includes("unknown column 'evolution_analysis_status'")
     || normalized.includes("no such column: evolution_analysis_status");
-}
-
-function isMissingLaunchOriginColumn(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  const { code, errno } = error as Error & { code?: string; errno?: number };
-  if (code === 'SQLITE_ERROR') return /\bhas no column named launch_origin_json$/i.test(error.message);
-  return (code === 'ER_BAD_FIELD_ERROR' || errno === 1054) && /Unknown column 'launch_origin_json' in 'field list'/i.test(error.message);
 }
 
 /** Internal selection for execution-record guards; state is never part of the callback DTO. */
@@ -200,13 +188,7 @@ export class FlowRunRepository {
   readonly ordinaryRequests: OrdinaryRunRequestService;
   readonly runLogs: RunLogRepository;
 
-  constructor(private db: IDatabase, private readonly config?: {
-    captureLaunchOrigin: false;
-    /** Enable only on the trusted, signature-protected engine registration mount. */
-    recordLaunchOriginEvent?: true;
-    /** Opt into authenticated journal reads/writes with no legacy fallback. */
-    launchEvidenceKey?: KeyObject;
-  }) {
+  constructor(private db: IDatabase, private readonly config?: FlowRunLaunchInsertConfig) {
     this.fanoutState = new FanoutStateRepository(db);
     this.runLogs = new RunLogRepository(db);
     this.ordinaryRequests = new OrdinaryRunRequestService(db, async (tx, run) => {
@@ -318,6 +300,16 @@ export class FlowRunRepository {
       console.warn(`[db] FlowRunRepository.findFullByFlowId failed: ${msg}`);
       return null;
     }
+  }
+
+  /** Internal run registration's response read-back: storage failures propagate
+   * so the route can answer a retryable 503 instead of confirming with an empty
+   * payload, and the launch-evidence column never reaches a response. */
+  async findFullByFlowIdForResponse(flowId: string): Promise<FlowRunRow | null> {
+    const row = await this.readFullByFlowId(flowId);
+    if (!row) return null;
+    const { launch_origin_json: _launchOrigin, ...run } = row;
+    return run;
   }
 
   /** Keep storage failures distinct from missing runs. Chat delivery also reads launch evidence. */
@@ -494,85 +486,16 @@ export class FlowRunRepository {
   // ── Write methods ──
 
   async insert(run: FlowRunInsert, options?: { engineLaunch: true }): Promise<boolean> {
-    try {
-      const markers = normalizeFlowRunMarkers(run);
-      const lineage = normalizeFlowRunLineage(run);
-      const columnMode = this.config?.captureLaunchOrigin !== false;
-      const recordEvent = !columnMode && this.config?.recordLaunchOriginEvent === true
-        && (!this.config.launchEvidenceKey || run.engine === 'openclaw');
-      // The OpenClaw mirror registers normal launches as pending before native
-      // promotion. Capture the routing tuple at the original insert, not on updates.
-      const initialLaunch = run.status === 'running' || (recordEvent && run.status === 'pending' && run.engine === 'openclaw');
-      const launchOrigin = (columnMode || recordEvent) && options?.engineLaunch && lineage.parent_flow_id === null && lineage.root_flow_id === null
-        && initialLaunch && (run.triggeredBy === 'workflow' || /^facade:[a-z0-9_][a-z0-9_-]*$/.test(run.triggeredBy ?? ''))
-        ? captureRecoveryLaunchOrigin(run) : null;
-      // The run must not survive a failed snapshot read/write. Transaction-bound
-      // repositories reuse their caller's transaction for purpose registration.
-      return await this.db.transaction(async tx => {
-        const now = tx.dialect.now();
-        const insert = (origin: string | null) => tx.exec(
-          `INSERT INTO flow_runs (flow_id, workflow_id, workflow_title, status, state_json, params_json, input_json, node_count, triggered_by, identity_key, current_phase, started_at, credentials_json, origin_session_key, origin_session_id, origin_bot_id, user_id, plugin_version, engine, workflow_version, workflow_deploy_number, env, tag, parent_flow_id, root_flow_id, gmt_create, gmt_modified${origin === null ? '' : ', launch_origin_json'})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${origin === null ? '' : ', ?'})`,
-          [
-            run.flowId,
-            run.workflowId,
-            run.workflowTitle ?? null,
-            run.status,
-            run.stateJson ?? null,
-            run.paramsJson ?? null,
-            run.inputJson ?? null,
-            run.nodeCount ?? 0,
-            run.triggeredBy ?? null,
-            run.identityKey ?? null,
-            run.currentPhase ?? null,
-            run.startedAt,
-            run.credentialsJson ?? null,
-            run.originSessionKey ?? null,
-            run.originSessionId ?? null,
-            run.originBotId ?? null,
-            run.userId ?? null,
-            run.pluginVersion ?? null,
-            run.engine ?? null,
-            run.workflowVersion ?? null,
-            run.workflowDeployNumber ?? null,
-            markers.env,
-            markers.tag,
-            lineage.parent_flow_id,
-            lineage.root_flow_id,
-            now,
-            now,
-            ...(origin === null ? [] : [origin]),
-          ],
-        );
-        const columnOrigin = columnMode ? launchOrigin : null;
-        let inserted;
-        try { inserted = await insert(columnOrigin); }
-        catch (error) {
-          if (columnOrigin === null || !isMissingLaunchOriginColumn(error)) throw error;
-          // An unprovisioned managed DB must not interrupt ordinary launches.
-          // Do not manufacture evidence later from the changeable routing columns.
-          console.warn('[db] Run recovery launch origin unavailable: apply the flow_runs migration');
-          inserted = await insert(null);
-        }
-        if (inserted.affectedRows !== 1) throw new Error('Expected to insert exactly one flow run');
-        if (!columnMode && launchOrigin !== null) {
-          const id = inserted.insertId;
-          if (id === undefined || !Number.isSafeInteger(id) || id < 1) {
-            throw new Error('Run recovery registration identity was not confirmed');
-          }
-          await insertRunRecoveryLaunchEvidence(tx, { id, flow_id: run.flowId, workflow_id: run.workflowId },
-            recoveryLaunchOriginDigest(launchOrigin), this.config?.launchEvidenceKey);
-        }
-        await new WorkflowSnapshotRepository(tx).associateRun(run.flowId);
-        await syncReadyForBooleanWrite(tx, run.flowId);
-        return true;
-      });
-    } catch (error) {
-      if (error instanceof ReadySyncFailure) throw error.cause;
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[db] FlowRunRepository.insert failed: ${msg}`);
-      return false;
-    }
+    return (await insertFlowRunWithOutcome(this.db, this.config, run, options)).status === 'created';
+  }
+
+  /** Trusted-engine root launches must tolerate at-least-once delivery, matching
+   * the registration transaction's documented idempotence: a duplicate native
+   * flow reconciles the existing row; a competing root identity is rejected;
+   * only a genuine write failure reports itself as failed. */
+  async insertEngineLaunch(run: FlowRunInsert): Promise<EngineLaunchOutcome> {
+    return insertTrustedEngineLaunch(this.db, this.config, run,
+      flowId => this.findFullByFlowIdForResponse(flowId));
   }
 
   async incrementNodeCount(flowId: string, field: "succeeded_count" | "failed_count"): Promise<boolean> {

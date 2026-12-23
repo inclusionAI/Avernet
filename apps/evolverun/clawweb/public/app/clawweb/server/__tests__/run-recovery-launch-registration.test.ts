@@ -191,7 +191,19 @@ it.each(['legacy', 'record'] as const)('cannot create or change trusted launch e
   const payload = { flow_id: FLOW, workflow_id: WORKFLOW, data_json: '{"digest":"forged"}' };
   expect((await f.request('POST', '/events', { ...payload, event_id: 'generic', event_type: RECOVERY_LAUNCH_EVENT })).ok).toBe(false);
   expect((await f.request('POST', '/events', { ...payload, event_id: 'CORTEX-LAUNCH-ORIGIN:V1:forged', event_type: 'node_progress' })).ok).toBe(false);
-  expect((await f.register({ origin_session_id: forgedKey, origin_session_key: forgedKey })).ok).toBe(false);
+  // A replayed registration reconciles the existing row as a read-back: it reconciles
+  // the row as it exists after the ordinary session rewrite instead of failing the
+  // duplicate, and it must stay a no-op for launch evidence. The evidence equality
+  // below owns that invariant; the reconciliation writes neither row nor event.
+  const replay = await f.register({ origin_session_id: forgedKey, origin_session_key: forgedKey });
+  expect(replay.status).toBe(200);
+  expect(await f.evidence()).toEqual(before);
+  // The ORIGINAL registration message re-delivered after the session rewrite
+  // reconciles the same way: its origin tuple drifted from the rewritten
+  // columns, but origin is mutable state, never replay identity.
+  const originalReplay = await f.register();
+  expect(originalReplay.status).toBe(200);
+  expect(await f.evidence()).toEqual(before);
   expect((await f.failedNode()).status).toBe(201);
   expect((await f.complete()).status).toBe(200);
   expect(await f.evidence()).toEqual(before);
@@ -207,6 +219,23 @@ it('fails registration atomically if its event cannot be written', async () => {
   expect(await f.runs.findFullByFlowId(FLOW)).toBeNull();
   expect(await f.evidence()).toEqual([]);
   await f.db.exec('DROP TRIGGER reject_launch_record');
+  expect((await f.register()).status).toBe(201);
+  expect(await f.evidence()).toHaveLength(1);
+});
+
+it('keeps a unique violation from the launch evidence write a write failure, not a replay', async () => {
+  const f = await fixture();
+  await f.db.exec('CREATE TABLE dup_probe (k TEXT UNIQUE)');
+  await f.db.exec(`INSERT INTO dup_probe VALUES ('taken')`);
+  // A unique-key error raised INSIDE the registration transaction but not by
+  // the flow_runs INSERT must keep the write-failure classification: only
+  // the flow_runs INSERT is the duplicate-registration idempotence point.
+  await f.db.exec(`CREATE TRIGGER evidence_unique_probe BEFORE INSERT ON flow_events
+    WHEN NEW.event_type = '${RECOVERY_LAUNCH_EVENT}' BEGIN INSERT INTO dup_probe VALUES ('taken'); END`);
+  expect((await f.register()).status).toBe(500);
+  expect(await f.runs.findFullByFlowId(FLOW)).toBeNull();
+  expect(await f.evidence()).toEqual([]);
+  await f.db.exec('DROP TRIGGER evidence_unique_probe');
   expect((await f.register()).status).toBe(201);
   expect(await f.evidence()).toHaveLength(1);
 });
