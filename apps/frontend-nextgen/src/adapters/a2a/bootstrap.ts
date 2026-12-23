@@ -33,6 +33,13 @@
  *
  * 【已知边界（页级缓存命中率先行）】首个会话在探测落定前构造必然落 v3；
  * 探测落定后新开会话（Chat 新建/重建）即走 A2A。页面刷新重新探测（缓存不持久化）。
+ *
+ * 【A2A_DIALECT 子开关分叉（BCN 0.2，spec D6 任务组 6.3）】主开关
+ * isA2aClientEnabled 之下增设方言位（bcn/dialect.ts 读取口，默认 off）。
+ * 方言位点名 'bcn' 时两入口均在灰度否决门之后分叉到 BCN 同步六态接线
+ * （合成卡声明面校验取代 fetchCard 探测——无网络探测即无 prewarm 两段式），
+ * 选择缓存/锁定/灰度否决/页级键与本文件老路同源复用（见 bcn/transport.ts
+ * 头注的刻意差异清单）。存量老路逐字不动，方言位 off 时零行为变化。
  */
 import {
   A2AProvider, TransportChoiceCache, createSendBanRegistry,
@@ -45,6 +52,14 @@ import {
 // 本文件是 nextgen 宿主 glue：app 单例 + 开关注入 + SDK 工厂组装。
 import { isA2aClientEnabled } from './switch';
 import { createTcChatParserFactory } from './tcChatParser';
+// BCN 0.2 方言分叉消费面(spec D6,任务组 6.3):只经 bcn/ 出口(index.ts)
+// 取用,两入口共用同一分叉参数——六态接线实体在 bcn/transport.ts。
+import {
+  buildBcnTransportChoice,
+  isBcnDialectRequested,
+  type BcnA2AProvider,
+  type BcnTransportParams,
+} from './bcn';
 // ─── 包符号 re-export（保消费面：botChatProvider/useBotChat/seam 钉板零改动） ──
 
 // review R2-4：这组成员曾是本文件内联定义——index.ts 经 re-export 转出时把
@@ -61,6 +76,8 @@ export interface A2aBootstrapDeps {
   fetchImpl?: typeof fetch;
   choiceCache?: TransportChoiceCache;
   switchOn?: () => boolean;
+  /** 方言位读数注入（A2A_DIALECT，任务组 6.1；缺省走 bcn/dialect.ts 读取口） */
+  dialectOn?: () => boolean;
   /** 选择缓存会话键（缺省页级 'default'，见文件头决策） */
   sessionKey?: string;
 }
@@ -79,6 +96,27 @@ const appSendBan = createSendBanRegistry();
  */
 export function getSendBanRegistry(): SendBanRegistry {
   return appSendBan;
+}
+
+// ─── A2A_DIALECT 子开关分叉（spec D6，任务组 6.3：唯一新增存量改动面） ─────
+
+/** 两入口共用的分叉参数：宿主单例（choiceCache/sendBan）+ parser 工厂注入。 */
+function bcnChoiceParams(
+  providerConfig: A2aBootstrapConfig,
+  deps: A2aBootstrapDeps,
+): BcnTransportParams {
+  return {
+    providerConfig,
+    choiceCache: deps.choiceCache ?? appChoiceCache,
+    sessionKey: deps.sessionKey ?? A2A_CHOICE_SESSION_KEY,
+    parserFactory: createTcChatParserFactory(),
+    sendBan: getSendBanRegistry(),
+  };
+}
+
+/** 方言位读数（缺省走 bcn/dialect.ts 读取口；deps.dialectOn 为测试注入口）。 */
+function bcnDialectOn(deps: A2aBootstrapDeps): boolean {
+  return (deps.dialectOn ?? isBcnDialectRequested)();
 }
 
 // ─── 构造 + 运行期锁定订阅 ────────────────────────────────────────────────
@@ -132,7 +170,7 @@ function buildA2AProvider(
 export async function maybeBuildA2AProvider(
   providerConfig: A2aBootstrapConfig,
   deps: A2aBootstrapDeps = {},
-): Promise<A2AProvider | null> {
+): Promise<A2AProvider | BcnA2AProvider | null> {
   const switchOn = deps.switchOn ?? isA2aClientEnabled;
   const choiceCache = deps.choiceCache ?? appChoiceCache;
   const sessionKey = deps.sessionKey ?? A2A_CHOICE_SESSION_KEY;
@@ -142,6 +180,9 @@ export async function maybeBuildA2AProvider(
   // 动（refused 不是 v3 的探测结论；配置翻绿后缓存无病可用）。send-ban
   // 遗留键查询不走此门（isSendBannedForSession 另读注册表）。
   if (providerConfig.a2aWithheld) return null;
+  // 方言位分叉（文件头决策）：BCN 是同步六态面（合成卡声明面校验），本
+  // 异步正路对它只是同一结论的等待包装——不 fetchCard、不写缓存以外的面。
+  if (bcnDialectOn(deps)) return buildBcnTransportChoice(bcnChoiceParams(providerConfig, deps));
   let urls: A2aUrls;
   try {
     urls = resolveA2aUrls(providerConfig);
@@ -225,7 +266,7 @@ export function revertA2AChoice(
 export function takeCachedA2AProvider(
   providerConfig: A2aBootstrapConfig,
   deps: A2aBootstrapDeps = {},
-): A2AProvider | null {
+): A2AProvider | BcnA2AProvider | null {
   const switchOn = deps.switchOn ?? isA2aClientEnabled;
   const choiceCache = deps.choiceCache ?? appChoiceCache;
   const sessionKey = deps.sessionKey ?? A2A_CHOICE_SESSION_KEY;
@@ -234,6 +275,9 @@ export function takeCachedA2AProvider(
   // 明确拒绝覆盖一切：缓存命中的 'a2a' 也不构造成 provider——灰度回滚后
   // 在途页面曾有的 A2A choice 不得让名单外用户继续用 A2A。
   if (providerConfig.a2aWithheld) return null;
+  // 方言位分叉（文件头决策）：BCN 决策是同步面——不 prewarm 后台预热
+  //（那是 fetchCard 异步探测的两段式产物），本轮即完成校验+构造。
+  if (bcnDialectOn(deps)) return buildBcnTransportChoice(bcnChoiceParams(providerConfig, deps));
   let urls: A2aUrls;
   try {
     urls = resolveA2aUrls(providerConfig);

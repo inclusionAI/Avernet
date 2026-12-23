@@ -26,6 +26,9 @@ import { TransportChoiceCache } from '@avernet/a2a-chat-client';
 import { createSendBanRegistry, isSessionBanned, scopedSendBanContext } from '@avernet/a2a-chat-client';
 import { a2aUrlsFromBaseUrl, a2aUrlsFromWsUrl } from '@avernet/a2a-chat-client';
 import { makeEngineCard } from './helpers';
+// BCN 0.2 方言分叉消费面(任务组 6 组合矩阵):注册缝注入假 port
+import { registerBcnPortFactory } from '@/adapters/a2a/bcn';
+import { FakeBcnPort } from './bcn/helpers';
 
 // ─── 通用件 ───────────────────────────────────────────────────────────────
 
@@ -576,5 +579,87 @@ describe('服务端明确拒绝（a2aWithheld = 用户灰度未命中）', () =>
       { choiceCache: cache, switchOn: () => true },
     );
     expect(result).toBeInstanceOf(A2AProvider);
+  });
+});
+
+// ─── A2A_DIALECT 子开关组合矩阵（任务组 6.1/6.3：分叉缝隙的端到端驱动） ────
+// 方言位单层读数优先级在 bcn/dialect.test.ts 钉板；此处钉「主开关 × 方言位」
+// 组合经工厂缝隙（takeCachedA2AProvider/maybeBuildA2AProvider）的真实分叉：
+// 主开关关 → v3（方言位无权独立开门）；开 + 方言 bcn → BCN 同步六态；开 +
+// 方言 off → 老路逐字原语义。BCN 侧需要 port factory 注册缝（开源核默认无）。
+
+describe('A2A_DIALECT 组合矩阵（bootstrap 工厂缝隙分叉）', () => {
+  const BCN_CONFIG: A2aBootstrapConfig = {
+    ...CONFIG,
+    a2aBaseUrl: 'https://bcn.example.com',
+  };
+
+  afterEach(() => {
+    registerBcnPortFactory(null);
+  });
+
+  it('主开关关 × 方言位 bcn → v3：方言位无权独立开门（缓存不动 + 零 fetch）', async () => {
+    registerBcnPortFactory(() => new FakeBcnPort([]));
+    const cache = new TransportChoiceCache();
+    const result = await maybeBuildA2AProvider(BCN_CONFIG, {
+      choiceCache: cache,
+      switchOn: () => false,
+      dialectOn: () => true,
+      fetchImpl: mustNotFetch,
+    });
+    expect(result).toBeNull();
+    expect(
+      cache.get(A2A_CHOICE_SESSION_KEY, 'https://bcn.example.com/rpc'),
+    ).toBeUndefined();
+  });
+
+  it('主开关开 × 方言位 off → 老路原语义（分叉不劫持：返回 A2AProvider）', async () => {
+    const cache = new TransportChoiceCache();
+    const result = await maybeBuildA2AProvider(BCN_CONFIG, {
+      choiceCache: cache,
+      switchOn: () => true,
+      dialectOn: () => false,
+      fetchImpl: async () => okCardResponse(),
+    });
+    expect(result).toBeInstanceOf(A2AProvider);
+  });
+
+  it('主开关开 × 方言位 bcn × 注册缝缺位 → null（开源核 fail-closed）', async () => {
+    const cache = new TransportChoiceCache();
+    const result = await maybeBuildA2AProvider(BCN_CONFIG, {
+      choiceCache: cache,
+      switchOn: () => true,
+      dialectOn: () => true,
+      fetchImpl: mustNotFetch,
+    });
+    expect(result).toBeNull();
+    expect(
+      cache.get(A2A_CHOICE_SESSION_KEY, 'https://bcn.example.com/rpc'),
+    ).toBeUndefined();
+  });
+
+  it('主开关开 × 方言位 bcn × port factory 已注册 → BcnA2AProvider + a2a 落账', async () => {
+    registerBcnPortFactory(() => new FakeBcnPort([]));
+    const cache = new TransportChoiceCache();
+    const asyncResult = await maybeBuildA2AProvider(BCN_CONFIG, {
+      choiceCache: cache,
+      switchOn: () => true,
+      dialectOn: () => true,
+      fetchImpl: mustNotFetch,
+    });
+    expect(asyncResult).not.toBeNull();
+    expect(asyncResult).not.toBeInstanceOf(A2AProvider); // 新方言,非老类
+    expect((asyncResult as { isA2aProvider?: boolean }).isA2aProvider).toBe(true);
+    expect(
+      cache.get(A2A_CHOICE_SESSION_KEY, 'https://bcn.example.com/rpc')?.kind,
+    ).toBe('a2a');
+    // 同步入口同口径分叉（bcn 无探测两段式：本轮即构造,不落 prewarm 空转）
+    const syncResult = takeCachedA2AProvider(BCN_CONFIG, {
+      choiceCache: new TransportChoiceCache(),
+      switchOn: () => true,
+      dialectOn: () => true,
+    });
+    expect(syncResult).not.toBeNull();
+    expect(syncResult).not.toBeInstanceOf(A2AProvider);
   });
 });
