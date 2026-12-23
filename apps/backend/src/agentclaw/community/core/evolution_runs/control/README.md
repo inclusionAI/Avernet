@@ -55,6 +55,17 @@ An execution Bot is distinct from the source identity and target Bot.
 under the scope lease. A deployment owns its template builder, credentials,
 evaluation notification destination and authorized repository scope.
 
+[Strategy session recovery](strategy_resume.py) is scoped to a mounted
+strategy slot with a fresh, verified session and a single permitted send.
+After a stream disconnect, the host can reconnect to the same binding and
+request `chat.resume` by session key. The adapter must confirm the run began
+within the original send window (allowing 15 seconds of clock skew).
+Subsequent attachments must match that run ID and start time. Only the matching terminal
+event can settle the slot. An expired cache, ambiguous session or missing
+identity fails closed. Recovery never sends the prompt again. The host keeps
+the original deadline, cancellation checks and lease throughout recovery.
+This covers a disconnected worker socket, not a lost worker process.
+
 Run the [control tests](../../../../../../tests/community/core/evolution_runs/)
 and [mounted lifecycle tests](../../../../../../tests/community/contracts/test_mount_v1_e2e_driver.py)
 when changing persistence, dispatch or recovery.
