@@ -329,8 +329,8 @@ it("carries agent-written problem summaries from a top-level suggestion through 
     expect(context.planProtocol).toStrictEqual(planProtocol);
     expect(context).not.toHaveProperty("planNotificationProtocol");
     expect(context).toMatchObject({ planNotificationCandidates: mergeInto ? [{ ...problem, issueId: mergeInto }] : [] });
-    await agent.report(planning, { kind: "plan", phase: "plan", plan,
-      notification: { mergeInto, reason: "核实相同修改范围", problem } });
+    const notification = { mergeInto, reason: "核实相同修改范围", problem };
+    await agent.report(planning, { kind: "plan", phase: "plan", plan: mergeInto ? { ...plan, notification } : plan, notification });
     await vi.waitFor(async () => expect(await tasks.planObservations.find(task.taskId)).toMatchObject(
       mergeInto ? { operation: "merge", issue_id: mergeInto } : { operation: "create" }));
     const stored = await current(task.taskId);

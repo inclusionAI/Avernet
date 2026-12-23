@@ -209,6 +209,48 @@ it("keeps shared redaction without rejecting a valid merge", async () => {
   expect(candidates![0].summary).not.toContain("13800000000");
 });
 
+it.each(["notification", "problem"])("ignores extra %s fields without storing them or losing the merge", async level => {
+  const a = await waiting("first"), b = await waiting("again");
+  await observer.observe(a, independent);
+  const issueId = (await record(a)).issue_id;
+  const advice = { ...independent, mergeInto: issueId };
+  const extra = { note: "not part of the contract" };
+  await observer.observe(b, level === "notification" ? { ...advice, ...extra } :
+    { ...advice, problem: { ...problem, ...extra } });
+  expect(await record(b)).toMatchObject({ operation: "merge", issue_id: issueId });
+  expect(JSON.parse([...objects.values()].at(-1)!.toString()).advice).toEqual(advice);
+  expect(await observer.candidates(planning(await waiting("next")))).toEqual([
+    { ...problem, issueId, affectedSessions: 2 },
+  ]);
+});
+
+it("counts only usable summaries towards the eight most recent issues", async () => {
+  const valid: string[] = [];
+  for (let i = 0; i < 9; i++) {
+    const task = await waiting("valid-" + i);
+    await observer.observe(task, independent);
+    valid.unshift((await record(task)).issue_id);
+  }
+  for (let i = 0; i < 8; i++) await observer.observe(await waiting("missing-" + i), undefined);
+  const candidates = await observer.candidates(planning(await waiting("next")));
+  expect(candidates?.map(row => row.issueId)).toEqual(valid.slice(0, 8));
+});
+
+it.each(["database", "storage", "timeout"])("keeps usable candidates when a later page fails: %s", async failure => {
+  for (let i = 0; i < 9; i++) await observer.observe(await waiting(String(i)), i === 1 ? undefined : independent);
+  const records = tasks.planObservations;
+  const list = records.candidates.bind(records);
+  vi.spyOn(records, "candidates").mockImplementation(async (...args) => {
+    if (args[3] !== undefined) {
+      if (failure === "database") throw new Error("unavailable");
+      if (failure === "storage") vi.spyOn(records, "get").mockRejectedValueOnce(new Error("unavailable"));
+      if (failure === "timeout") return new Promise<never>(() => {});
+    }
+    return list(...args);
+  });
+  expect(await observer.candidates(planning(await waiting("next")))).toHaveLength(7);
+});
+
 it("limits candidate reads to the eight latest issues", async () => {
   for (let i = 0; i < 10; i++) await observer.observe(await waiting(String(i)), independent);
   const reads = vi.spyOn(tasks.planObservations, "get");

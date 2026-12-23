@@ -163,7 +163,7 @@ export class SessionRecoveryAgentService extends RuntimeAgent<RecoveryStoredTask
       const plan = misplaced ? { ...input } : input;
       if (misplaced) delete plan.notification;
       validatePlanTransport(task,plan);
-      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source, misplaced ? null : body.notification);
+      await this.recovery.business().plan(task.taskId, task.version, plan, body.final_summary, source, body.notification);
     }
     else if (body.kind === "apply") {
       if (typeof body.applicable !== "boolean" || typeof body.success !== "boolean" || typeof body.summary !== "string") fail(422, "执行回报格式无效");

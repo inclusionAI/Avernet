@@ -12,7 +12,7 @@ type Suggestion = { mergeInto: string | null; reason: string; problem?: Problem;
 // The agent supplies independent summaries and the merge decision. Apply the
 // shared persistence redaction without using wording to veto that decision.
 function readProblem(value: unknown): Problem | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 3) return;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return;
   const { basis, summary, scope } = value as Partial<Problem>;
   if (typeof basis !== "string" || !basis.trim() || typeof summary !== "string" || !summary.trim()
     || typeof scope !== "string" || !scope.trim()) return;
@@ -22,7 +22,7 @@ function readProblem(value: unknown): Problem | undefined {
 function suggestion(raw: unknown): Suggestion {
   const value = raw as Partial<Suggestion> | null;
   const problem = readProblem(value?.problem);
-  if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).length !== 3
+  if (!value || typeof value !== "object" || Array.isArray(value)
     || typeof value.reason !== "string" || !value.reason.trim()
     || !(value.mergeInto === null || (typeof value.mergeInto === "string" && /^[a-f0-9-]{36}$/.test(value.mergeInto)))
     || !problem) {
@@ -50,35 +50,44 @@ export class PlanNotificationObserver {
   async candidates(task: RecoveryStoredTask): Promise<Candidate[] | undefined> {
     if (task.phase !== "plan" || task.status !== "running" || !this.eligible(task)) return;
     const signal = AbortSignal.timeout(1000);
+    const collected: Candidate[] = [];
     try {
       const result = await Promise.race([
-        this.readCandidates(task, signal),
+        this.readCandidates(task, signal, collected),
         new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
       ]);
       if (result) this.log(task, "candidates", { count: result.length });
       return result;
     } catch {
       this.log(task, "candidates_failed", { reason: signal.aborted ? "timeout" : "unavailable" });
+      if (collected.length) return collected;
     }
   }
 
-  private async readCandidates(task: RecoveryStoredTask, signal: AbortSignal) {
+  private async readCandidates(task: RecoveryStoredTask, signal: AbortSignal, result: Candidate[]) {
     if (!await this.deps.enabled(task)) return;
     signal.throwIfAborted();
     const mode = await planNotificationMode(this.deps);
     signal.throwIfAborted();
-    const rows = await this.records.candidates(task, this.deps.now(), mode);
-    signal.throwIfAborted();
-    // Eight issues at most. Bound both the additional context and concurrent artifact reads.
-    const result: Candidate[] = [];
-    for (const row of rows.slice(0, 8)) {
+    const at = this.deps.now();
+    let before: number | string | undefined;
+    // A pending issue can lack a summary. Keep paging only until eight usable issues are found.
+    for (;;) {
       signal.throwIfAborted();
-      const { advice } = await this.records.get(JSON.parse(row.artifact_ref)) as { advice: Suggestion };
-      const problem = readProblem(advice?.problem);
-      if (!problem) continue;
-      result.push({ issueId: row.issue_id, ...problem, affectedSessions: Number(row.sessions) });
+      const rows = await this.records.candidates(task, at, mode, before);
+      for (const row of rows) {
+        signal.throwIfAborted();
+        if (result.some(issue => issue.issueId === row.issue_id)) continue;
+        const { advice } = await this.records.get(JSON.parse(row.artifact_ref)) as { advice: Suggestion };
+        signal.throwIfAborted();
+        const problem = readProblem(advice?.problem);
+        if (!problem) continue;
+        result.push({ issueId: row.issue_id, ...problem, affectedSessions: Number(row.sessions) });
+        if (result.length === 8) return result;
+      }
+      if (rows.length < 8) return result;
+      before = rows[rows.length - 1].id;
     }
-    return result;
   }
 
   async observe(task: RecoveryStoredTask, raw: unknown) {
