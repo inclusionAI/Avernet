@@ -17,8 +17,8 @@ The [Direct A2A lifetime](../bcs-dist-store/src/inbox/README.md#direct-a2a-sessi
 starts at admission. The processor reuses the immutable spec loaded for acquisition,
 including during replay. A waiting session wakes by its fixed deadline, and the
 Worker releases expired local ownership even before the first processor visit.
-The [takeover tests](tests/processor_execution.rs) and [control tests](tests/processor_control.rs)
-cover replay, isolation and recovery with expiry enabled.
+The [takeover tests](tests/processor_execution.rs) and [failure tests](tests/processor_control.rs)
+cover replay, diagnostic deferral and recovery.
 
 The [admission conformance suite](tests/conformance_admission.rs) runs the
 shared contract against `WorkerTaskAdmission` and covers concurrent missing
@@ -193,21 +193,12 @@ before returning `Drained`.
 
 ## Control boundary
 
-A previously committed `CreateDispatch` at the start of an outbox may finish
-creating its Dispatch record while a Session is `Blocked`, once admission is
-closed. Validate the original checkpoint and effect. Stop at the first other
-kind of effect so a dispatch cannot pass a pending cancel or input. Replay
-reuses the original DID, pool and payload. All other effects stay paused and
-no ordinary commit or Runner execution occurs on this path. The Dispatch store
-can reuse a locally confirmed checkpoint from the same coordination store to
-verify exact effect content. A cache miss uses the durable checkpoint.
-
-The MVP Working publisher can also reuse the exact outbox of a normal commit
-confirmed by its local coordination store. Normal Worker diagnostics defer
-unreadable Sessions and preserve their durable state. Existing isolation modes
-still use the compatibility path on recovery. This optimization assumes the MVP
-namespace uses deferred diagnostics. A legacy control writer in another process
-can change the control revision before the local Working projection is published.
+Worker replay uses the original dispatch identity, pool and payload.
+The Dispatch store can verify a committed CreateDispatch against the locally
+confirmed checkpoint of the same coordination store. A cache miss uses
+the durable checkpoint. Initial Working publication can also reuse the exact
+locally confirmed outbox. See [failure handling](src/processor/README.md#failure-handling)
+for owner checks, task-local failures and diagnostic deferral.
 
 The application facade compares the caller's bound source and target incarnations.
 The runtime checks `source_done` against the exact persisted handoff source.

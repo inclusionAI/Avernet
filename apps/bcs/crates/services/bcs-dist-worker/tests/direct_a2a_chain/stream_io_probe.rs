@@ -127,7 +127,7 @@ async fn run_probe(count: usize, lose_append: bool) {
     )
     .await;
     f.model.measure_io.store(true, Ordering::Relaxed);
-    f.publisher.combined_control.store(true, Ordering::SeqCst);
+    f.publisher.combined_owner_check.store(true, Ordering::SeqCst);
     let app = gateway(&f, Arc::new(Directory(AtomicBool::new(true))));
     let gate = Arc::new(Notify::new());
     let client = A2aDistAgentClient::new(

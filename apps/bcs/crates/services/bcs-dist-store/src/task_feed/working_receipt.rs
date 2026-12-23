@@ -117,7 +117,7 @@ impl StoreTaskFeed {
     pub(super) fn prior_published_task(
         &self, source: &EffectSource, tid: &Tid,
     ) -> Option<Versioned<StoredTask>> {
-        source.control_revision?;
+        if !source.require_current_owner { return None; }
         self.cached_publication(&source.commit.owner, &source.commit.sid, tid, |task| {
             task.source_commit < source.commit.sequence
         })

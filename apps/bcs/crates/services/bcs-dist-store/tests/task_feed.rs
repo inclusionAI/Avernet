@@ -131,34 +131,25 @@ async fn append_unknown_at_each_write_resumes_same_ids_without_double_delta() {
 }
 
 #[tokio::test]
-async fn live_control_fences_old_owner_even_with_a_completed_effect() {
+async fn completed_effect_rejects_a_stale_live_owner() {
     use bcs_service_api::port::repo::distributed::common::StoreError;
     use bcs_store_api::document::DocumentStorePlugin;
 
     let f = Fixture::new().await;
     let mut request = f.append_request(1, None, text_events(1)).await;
-    request.source.control_revision = Some(0);
+    request.source.require_current_owner = true;
     assert_eq!(f.feed.append(request.clone()).await.unwrap(), AppendOutcome::Appended);
     let key = f.layout.ckpt(&request.source.commit.sid).unwrap();
     let row = f.storage.read_document(&key).await.unwrap().unwrap();
-    for change in ["owner", "control"] {
-        let mut value = row.value.clone();
-        if change == "owner" {
-            value["owner"]["epoch"] = serde_json::json!(2);
-        } else {
-            let mut control = bcs_service_api::port::repo::distributed::control::SessionControl::default();
-            control.revision = 1;
-            value["control"] = serde_json::to_value(control).unwrap();
-        }
-        let present = f.storage.read_document(&key).await.unwrap().unwrap();
-        f.storage.replace_document(&key, present.version, &value).await.unwrap();
-        let before = f.storage.calls().len();
-        assert!(matches!(f.feed.append(request.clone()).await,
-            Err(StoreError::NotApplied { code }) if code == "effect_control_changed"));
-        assert_eq!(&f.storage.calls()[before..], &[format!("document.read {key}")]);
-    }
-    // A replay without a live control revision uses retained completion evidence.
-    request.source.control_revision = None;
+    let mut value = row.value;
+    value["owner"]["epoch"] = serde_json::json!(2);
+    f.storage.replace_document(&key, row.version, &value).await.unwrap();
+    let before = f.storage.calls().len();
+    assert!(matches!(f.feed.append(request.clone()).await,
+        Err(StoreError::NotApplied { code }) if code == "effect_owner_changed"));
+    assert_eq!(&f.storage.calls()[before..], &[format!("document.read {key}")]);
+    // A replay without a live owner check uses retained completion evidence.
+    request.source.require_current_owner = false;
     assert_eq!(f.feed.append(request).await.unwrap(), AppendOutcome::AlreadyApplied);
 }
 

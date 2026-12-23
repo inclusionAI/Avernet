@@ -66,53 +66,6 @@ impl KeyLayout {
     pub fn ckpt(&self, sid: &Sid) -> Result<String, StoreError> {
         self.by_session("ckpt", sid)
     }
-    pub fn control_attempt(
-        &self,
-        sid: &Sid,
-        id: &bcs_dist_model::RequestId,
-    ) -> Result<String, StoreError> {
-        segment(&id.0)?;
-        let digest = crate::identity::digest_fields(&[sid.0.as_bytes(), id.0.as_bytes()]);
-        Ok(format!(
-            "{}:control-attempt:{}",
-            self.shard_prefix(Self::shard_of(sid)?),
-            crate::identity::hex_of(&digest)
-        ))
-    }
-    pub fn control_isolation(
-        &self,
-        sid: &Sid,
-        id: &bcs_dist_model::RequestId,
-    ) -> Result<String, StoreError> {
-        Ok(format!("{}:isolation", self.control_attempt(sid, id)?))
-    }
-    pub fn control_recovery(
-        &self,
-        sid: &Sid,
-        id: &bcs_dist_model::RequestId,
-    ) -> Result<String, StoreError> {
-        Ok(format!("{}:recovery", self.control_attempt(sid, id)?))
-    }
-    pub fn closure_progress(
-        &self,
-        sid: &Sid,
-        id: &bcs_dist_model::RequestId,
-    ) -> Result<String, StoreError> {
-        segment(&id.0)?;
-        let digest = crate::identity::digest_fields(&[sid.0.as_bytes(), id.0.as_bytes()]);
-        Ok(format!(
-            "{}:closure:{}",
-            self.shard_prefix(Self::shard_of(sid)?),
-            crate::identity::hex_of(&digest)
-        ))
-    }
-    pub fn closure_certificate(
-        &self,
-        sid: &Sid,
-        id: &bcs_dist_model::RequestId,
-    ) -> Result<String, StoreError> {
-        Ok(format!("{}:certificate", self.closure_progress(sid, id)?))
-    }
     pub fn inbox(&self, sid: &Sid) -> Result<String, StoreError> {
         self.by_session("inbox", sid)
     }

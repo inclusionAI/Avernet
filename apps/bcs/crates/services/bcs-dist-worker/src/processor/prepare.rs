@@ -16,7 +16,6 @@ pub(super) enum FrozenDecision {
     Paused(&'static str),
 }
 pub(super) struct Evaluation {
-    purpose: CommitPurpose,
     base: Checkpoint,
     metadata: TaskSnapshot,
     decision: Decision,
@@ -393,7 +392,7 @@ impl WorkerProcessor {
         tid: &Tid,
     ) -> Result<TaskSnapshot, RuntimeError> {
         let cached = slot.last_publication.as_ref()
-            .filter(|(published_tid, _)| published_tid == tid && !slot.recovering && Self::has_normal_control(slot))
+            .filter(|(published_tid, _)| published_tid == tid && !slot.recovering && slot.head_verified)
             .and_then(|(_, seq)| self.ports.tasks.locally_published_snapshot(
                 &spec.scope, tid, &slot.acquired.ownership, *seq,
             ));
@@ -474,7 +473,6 @@ impl WorkerProcessor {
             .ok_or_else(|| err("runner_task_missing"))?;
         // A Runner evaluation may only relay a stream update. Count it for diagnostics.
         task.steps = task.steps.saturating_add(1);
-        let purpose = self.ordinary_purpose(slot)?;
         let config = if let Some(config) = &slot.mode_config {
             config.clone()
         } else {
@@ -520,14 +518,13 @@ impl WorkerProcessor {
                 let candidate = finalize_independently(&base, &metadata, TerminalStatus::Failed,
                     "RunnerInvalidWorkflow", now, slot.completed.as_ref()).map_err(store_error)?;
                 slot.prepared = Some(Prepared { candidate, finalizing: true,
-                    id: CommitId(uuid::Uuid::new_v4().to_string()), purpose });
+                    id: CommitId(uuid::Uuid::new_v4().to_string()) });
                 return Ok(());
             }
             Err(error) => return pause_runner(slot, runner_code(error)),
         };
         // Freeze before any asynchronous reference validation/Blob externalization.
         slot.evaluation = Some(FrozenDecision::Ready(Box::new(Evaluation {
-            purpose,
             base,
             metadata,
             decision,
@@ -541,14 +538,9 @@ impl WorkerProcessor {
         if let Some(prepared) = slot.prepared.take() {
             return Ok((prepared.candidate, prepared.finalizing));
         }
-        let purpose = self.ordinary_purpose(slot)?;
         let frozen = match slot.evaluation.as_mut().ok_or_else(|| err("evaluation_missing"))? {
             FrozenDecision::Paused(code) => return Err(err(code)),
-            FrozenDecision::Ready(frozen) if frozen.purpose == purpose => frozen,
-            FrozenDecision::Ready(_) => {
-                slot.evaluation = None;
-                return Err(err("processor_preparing"));
-            }
+            FrozenDecision::Ready(frozen) => frozen,
         };
         if frozen.decision.actions.len() <= frozen.metadata.output_limits.max_actions as usize {
             for action in &mut frozen.decision.actions {

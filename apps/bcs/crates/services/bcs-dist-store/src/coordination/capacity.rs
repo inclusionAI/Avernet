@@ -1,9 +1,7 @@
-//! The control plane cannot consume the business checkpoint's reserved frame.
+//! The storage envelope cannot consume the business checkpoint's reserved frame.
 use super::*;
-use bcs_service_api::port::repo::distributed::control::SessionControl;
 use serde_json::{Value, json};
 
-pub(super) const MAX_CONTROL_BYTES: usize = 48 * 1024;
 pub(super) const MAX_RECOVERY_ATTEMPTS_BYTES: usize = 8 * 1024;
 pub(super) const MAX_RECOVERY_ID_BYTES: usize = 256;
 
@@ -14,7 +12,7 @@ pub(super) fn encoded_bytes(value: &impl Serialize) -> Result<usize, StoreError>
 }
 
 /// Serialize the actual provider row, substituting the separately enforced
-/// aggregate byte bounds for control and retained legacy attempt identities.
+/// aggregate byte bound for retained takeover attempt identities.
 /// Owner key segments allow quotes/backslashes, so their encoded maximum is
 /// twice the 256-byte raw segment allowance, plus the string delimiters.
 pub(super) fn maximum_envelope_bytes() -> Result<usize, StoreError> {
@@ -45,15 +43,12 @@ pub(super) fn maximum_envelope_bytes() -> Result<usize, StoreError> {
             recovery: RecoveryMetadata {
                 takeover_streak: u32::MAX,
                 last_attempt: Some(RequestId("x".repeat(MAX_RECOVERY_ID_BYTES - 2))),
-                quarantined: false,
                 last_active_at: TimestampMillis(i64::MIN),
             },
         },
         recovery_attempts: vec![],
-        control: SessionControl::default(),
     };
     let mut encoded = encode_json(&row)?;
-    encoded["control"] = json!("x".repeat(MAX_CONTROL_BYTES - 2));
     encoded["recovery_attempts"] = json!(["x".repeat(MAX_RECOVERY_ATTEMPTS_BYTES - 4)]);
     Ok(encoded_bytes(&encoded)?.saturating_sub(encoded_bytes(&encoded["checkpoint"])?))
 }
@@ -83,14 +78,6 @@ pub(super) fn validate_row(
             > config.checkpoint_capacity.max_envelope_bytes
         {
             return Err(invalid("checkpoint_envelope_byte_budget"));
-        }
-        if data
-            .get("control")
-            .map(encoded_bytes)
-            .transpose()?
-            .is_some_and(|n| n > MAX_CONTROL_BYTES)
-        {
-            return Err(invalid("control_byte_budget"));
         }
         if data
             .get("recovery_attempts")

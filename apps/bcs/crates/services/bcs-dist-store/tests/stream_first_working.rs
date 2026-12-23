@@ -470,7 +470,7 @@ async fn writer_hint_requires_exact_publication_owner_and_preserves_current_read
     next.source_commit = CommitSeq(5);
     let mut source = f.commit(5, vec![EffectKind::PublishSnapshot { snapshot: next.clone() }])
         .await.remove(0);
-    source.control_revision = Some(0);
+    source.require_current_owner = true;
     let key = f.layout.task(tid).unwrap();
     f.storage.clear();
     assert_eq!(writer.publish(PublishCommittedSnapshot { source, snapshot: next.clone() }).await.unwrap(),
@@ -497,7 +497,7 @@ async fn ambiguous_snapshot_cas_discards_local_hint_until_a_known_publication() 
     next.source_commit = CommitSeq(4);
     let mut source = f.commit(4, vec![EffectKind::PublishSnapshot { snapshot: next.clone() }])
         .await.remove(0);
-    source.control_revision = Some(0);
+    source.require_current_owner = true;
     let request = PublishCommittedSnapshot { source, snapshot: next.clone() };
     f.storage.lose_write(1);
     assert!(writer.publish(request.clone()).await.is_err());

@@ -71,19 +71,21 @@ async fn individual_text_deltas_replay_from_the_stream_without_completion_docume
 }
 
 #[tokio::test]
-async fn a_cold_delta_publisher_checks_the_checkpoint_and_rejects_a_stale_control_revision() {
+async fn a_cold_delta_publisher_checks_the_checkpoint_and_rejects_a_stale_owner() {
     let f = Fixture::new().await;
     let mut delta = f.append_request(1, None, vec![text_events(1).remove(0)]).await;
     let checkpoint_read = format!("document.read {}", f.layout.ckpt(&delta.source.commit.sid).unwrap());
-    delta.source.control_revision = Some(1);
+    delta.source.require_current_owner = true;
+    let owner = delta.source.commit.owner.clone();
+    delta.source.commit.owner.epoch.0 += 1;
     f.storage.clear();
     assert!(matches!(f.reopen().append_delta(delta.clone()).await,
         Err(bcs_service_api::port::repo::distributed::common::StoreError::NotApplied { code })
-            if code == "effect_control_changed"));
+            if code == "effect_owner_changed"));
     assert!(f.storage.calls().iter().any(|op| op == &checkpoint_read));
     assert!(f.storage.calls().iter().all(|op| !op.starts_with("stream.append ")));
 
-    delta.source.control_revision = Some(0);
+    delta.source.commit.owner = owner;
     f.storage.clear();
     assert_eq!(f.reopen().append_delta(delta).await.unwrap(), AppendOutcome::Appended);
     assert!(f.storage.calls().iter().any(|op| op == &checkpoint_read));

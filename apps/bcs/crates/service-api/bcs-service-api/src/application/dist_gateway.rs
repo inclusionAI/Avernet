@@ -95,8 +95,6 @@ pub enum GatewayError {
     Conflict,
     #[error("task is finished and cannot be canceled")]
     NotCancelable,
-    #[error("session quarantined")]
-    Quarantined,
     #[error("invalid input: {code}")]
     Invalid { code: String },
     #[error("dependency unavailable: {code}")]

@@ -89,7 +89,6 @@ pub(super) fn finalize_independently(
 
 /// Same-sequence, local-only view. A quiescent visit may discard this view;
 /// only a subsequent business transition advances the sequence and persists it.
-/// Isolation keeps its explicit retirement step under its original protocol.
 pub(super) fn business_base<'a>(
     before: &'a Checkpoint,
     completed: Option<&CompletedEffects>,
@@ -143,6 +142,7 @@ pub(super) fn business_base<'a>(
     Ok(std::borrow::Cow::Owned(candidate))
 }
 
+#[cfg(test)]
 pub(super) fn retire_published(
     before: &Checkpoint, completed: Option<&CompletedEffects>,
 ) -> Result<Checkpoint, StoreError> {

@@ -6,7 +6,7 @@ use bcs_service_api::port::repo::distributed::{budget::*, session::*};
 use bcs_service_api::port::repo::distributed::{common::StoreError, inbox::*};
 use bcs_service_api::{
     core::dist_runner::*,
-    port::repo::distributed::{control::*, task_feed::*},
+    port::repo::distributed::task_feed::*,
 };
 use processor_support::*;
 use std::sync::Arc;
@@ -62,16 +62,6 @@ async fn unavailable_outbox_yields_the_only_slot(unknown: bool) {
         TaskStatus::Completed
     );
     assert_eq!(runner.calls.load(std::sync::atomic::Ordering::SeqCst), 2);
-    assert!(matches!(
-        f.coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Normal
-    ));
     // Reacquisition enters Recovering; another failure must yield that slot too.
     for _ in 0..240 {
         let _ = f.step().await;
@@ -201,109 +191,6 @@ async fn canceled_replay_parking_finishes_cleanup_before_retrying_effects() {
     assert_eq!(runner.calls.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test(start_paused = true)]
-async fn isolation_racing_failed_replay_parking_closes_the_gate_and_yields() {
-    use std::sync::atomic::Ordering;
-    use std::time::Duration;
-    let f =
-        Arc::new(Fixture::with_reader_limits(Arc::new(FinishingRunner::default()), 1, 1, 4).await);
-    f.admit("isolated-replay").await;
-    f.warm().await;
-    *f.publisher.fail_session.lock().unwrap() = Some((spec().sid, true));
-    f.publisher.pause_failure.store(true, Ordering::SeqCst);
-    let running = tokio::spawn({
-        let f = f.clone();
-        async move {
-            for _ in 0..40 {
-                let _ = f.processor.tick().await;
-            }
-        }
-    });
-    tokio::time::timeout(
-        Duration::from_secs(2),
-        f.publisher.failure_entered.notified(),
-    )
-    .await
-    .unwrap();
-    let current = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    let attempt = AttemptIdentity {
-        id: RequestId("isolate-during-output-failure".into()),
-        head: current.head,
-        state_digest: current.checkpoint_digest,
-        input_digest: Digest("race".into()),
-        context_digest: Digest("race".into()),
-        frozen_now: TimestampMillis(1000),
-    };
-    assert!(matches!(
-        f.coordination
-            .isolate(
-                ControlGuard {
-                    owner: current.owner,
-                    expected_head: current.head,
-                    expected_revision: current.control.revision,
-                },
-                attempt,
-                AttemptOutcome::Uninterpretable {
-                    code: "injected_racing_isolation".into(),
-                    isolation_id: RequestId("isolate-output".into()),
-                },
-            )
-            .await
-            .unwrap(),
-        ControlOutcome::Applied(_)
-    ));
-    f.publisher.failure_resume.notify_one();
-    running.await.unwrap();
-    let retained = f.checkpoint().await;
-    let appends = f.publisher.append_calls.load(Ordering::SeqCst);
-    let mut sibling = spec();
-    sibling.sid = Sid("s0001.healthy".into());
-    let second = f.admit_for(sibling, "after-racing-isolation").await;
-    for _ in 0..360 {
-        let _ = f.step().await;
-        let control = f
-            .coordination
-            .load_control(&spec().sid)
-            .await
-            .unwrap()
-            .unwrap();
-        if matches!(control.control.mode, ControlMode::Blocked { isolation }
-            if isolation.closure.is_some())
-            && f.snapshot(&second).await.content.status == TaskStatus::Completed
-        {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(5)).await;
-    }
-    let control = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        matches!(control.control.mode, ControlMode::Blocked { isolation }
-        if isolation.closure.is_some()),
-        "parking must observe the replacing control attempt"
-    );
-    assert_eq!(
-        f.snapshot(&second).await.content.status,
-        TaskStatus::Completed
-    );
-    assert_eq!(f.checkpoint().await, retained);
-    let requests = f.publisher.append_requests.lock().unwrap();
-    assert!(
-        requests[appends..]
-            .iter()
-            .all(|request| request.source.commit.sid != spec().sid)
-    );
-}
-
 struct SelectiveRunner {
     bad: InvalidRunner,
     good: FinishingRunner,
@@ -336,12 +223,13 @@ impl DistRunnerCoreService for SelectiveRunner {
     }
 }
 
-async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
+#[tokio::test(start_paused = true)]
+async fn unsupported_state_releases_capacity_without_discarding_durable_evidence() {
     let f = Fixture::with_reader_limits(
         Arc::new(SelectiveRunner {
             bad: InvalidRunner {
                 calls: AtomicUsize::new(0),
-                corrupt: blocked,
+                corrupt: true,
             },
             good: FinishingRunner::default(),
         }),
@@ -350,33 +238,16 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
         8,
     )
     .await;
-    f.admit("isolated").await;
+    f.admit("unsupported").await;
     f.warm().await;
-    if !blocked { quarantine(&f, "legacy-isolation").await; }
     for _ in 0..150 {
         let _ = f.step().await;
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        if let Some(c) = f.coordination.load_control(&spec().sid).await.unwrap()
-            && match c.control.mode {
-                ControlMode::Normal if blocked => f.sessions.release_calls.load(std::sync::atomic::Ordering::SeqCst) > 0,
-                ControlMode::Quarantined { isolation } => isolation.completion.is_some(),
-                _ => false,
-            }
-        {
+        if f.sessions.release_calls.load(std::sync::atomic::Ordering::SeqCst) > 0 {
             break;
         }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
     }
-    let isolated = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(matches!(
-        isolated.control.mode,
-        ControlMode::Normal if blocked
-    ) || matches!(isolated.control.mode, ControlMode::Quarantined { .. } if !blocked
-    ));
+    assert!(f.sessions.release_calls.load(std::sync::atomic::Ordering::SeqCst) > 0);
     let retained = f.checkpoint().await;
     let mut sibling = spec();
     sibling.sid = Sid("s0001.healthy".into());
@@ -407,22 +278,6 @@ async fn isolated_session_yields_the_only_local_slot(blocked: bool) {
         TaskStatus::Completed
     );
     assert_eq!(f.checkpoint().await, retained);
-    let after = f
-        .coordination
-        .load_control(&spec().sid)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(after.control.mode, isolated.control.mode);
-}
-
-#[tokio::test(start_paused = true)]
-async fn blocked_session_releases_capacity_without_discarding_durable_evidence() {
-    isolated_session_yields_the_only_local_slot(true).await;
-}
-#[tokio::test(start_paused = true)]
-async fn completed_quarantine_releases_capacity_without_automatic_resume() {
-    isolated_session_yields_the_only_local_slot(false).await;
 }
 
 #[tokio::test(start_paused = true)]

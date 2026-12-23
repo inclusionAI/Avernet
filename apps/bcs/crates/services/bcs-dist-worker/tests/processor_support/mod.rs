@@ -5,11 +5,9 @@
     reason = "real-provider processor fixtures"
 )]
 mod blob;
-mod control;
 mod control_runners;
 mod feed;
 pub use blob::FaultBlob;
-pub use control::FaultControl;
 #[allow(
     unused_imports,
     reason = "shared fixture runners used by separate integration targets"
@@ -195,9 +193,6 @@ impl SessionStorePort for FaultSessions {
             Ok(result)
         }
     }
-    fn committed_control(&self, proof: &CommitReceipt) -> Option<bcs_service_api::port::repo::distributed::control::ControlSnapshot> {
-        self.inner.committed_control(proof)
-    }
     async fn resolve_commit(
         &self,
         o: &SessionOwnership,
@@ -219,7 +214,6 @@ pub struct Fixture {
     pub model: Arc<Model>,
     pub scan_budget: Arc<bcs_dist_store::budget::SharedScanBudget>,
     pub coordination: Arc<CoordinationStore>,
-    pub control: Arc<FaultControl>,
     pub sessions: Arc<FaultSessions>,
     pub inbox: Arc<StoreInboxProducer>,
     pub consumer: Arc<FaultConsumer>,
@@ -237,6 +231,12 @@ pub struct Fixture {
     pub layout: KeyLayout,
 }
 impl Fixture {
+    pub fn assert_no_isolation_io(&self) {
+        let ops = self.model.store_operations.lock().unwrap();
+        assert!(ops.iter().any(|row| row.contains(":ckpt:")));
+        assert!(!ops.iter().any(|row| row.contains(":control-attempt:") || row.contains(":closure:")));
+    }
+
     pub async fn new(runner: Arc<dyn DistRunnerCoreService>) -> Self {
         Self::with_reader_limits(runner, 64, 128, 256).await
     }
@@ -282,12 +282,6 @@ impl Fixture {
             CoordinationStore::new(coordination_documents, model.clone(), model.clone(), layout.clone())
                 .unwrap(),
         );
-        let control = Arc::new(FaultControl {
-            inner: coordination.clone(),
-            isolate_after_runner_success: AtomicBool::new(false),
-            isolate_after_begin: AtomicBool::new(false),
-            block_after_replay_begin: AtomicBool::new(false),
-        });
         let sessions = Arc::new(FaultSessions {
             inner: coordination.clone(),
             capacity: std::sync::Mutex::new(coordination.checkpoint_capacity()),
@@ -349,15 +343,12 @@ impl Fixture {
             feed
         });
         let publisher = Arc::new(FaultPublisher {
-            combined_control: AtomicBool::new(false),
+            combined_owner_check: AtomicBool::new(false),
             inner: feed.clone(),
             lose_append: AtomicBool::new(false),
             append_calls: AtomicUsize::new(0),
             fail_session: Default::default(),
             append_requests: Default::default(),
-            pause_failure: AtomicBool::new(false),
-            failure_entered: tokio::sync::Notify::new(),
-            failure_resume: tokio::sync::Notify::new(),
         });
         let partitions = Arc::new(
             CoordinationStore::new(model.clone(), model.clone(), model.clone(), layout.clone())
@@ -430,8 +421,6 @@ impl Fixture {
             runtime.clone(),
             ProcessorPorts {
                 scan_budget: scan_budget.clone(),
-                control: control.clone(),
-                admission: Arc::new(StoreAdmissionControl::new((*inbox).clone(), feed.clone())),
                 runner,
                 projection: Arc::new(OutputProjectionService),
                 tasks: feed.clone(),
@@ -452,7 +441,6 @@ impl Fixture {
             model,
             scan_budget,
             coordination,
-            control,
             sessions,
             inbox,
             consumer,
@@ -624,11 +612,6 @@ impl Fixture {
             runtime.clone(),
             ProcessorPorts {
                 scan_budget: self.scan_budget.clone(),
-                control: self.control.clone(),
-                admission: Arc::new(StoreAdmissionControl::new(
-                    (*self.inbox).clone(),
-                    self.feed.clone(),
-                )),
                 runner,
                 projection: Arc::new(OutputProjectionService),
                 tasks: self.feed.clone(),

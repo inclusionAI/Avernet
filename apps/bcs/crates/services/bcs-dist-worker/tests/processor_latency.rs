@@ -41,7 +41,7 @@ impl DocumentStorePlugin for Documents {
     }
 }
 
-// This isolates persisted ownership/control/checkpoint IO. Inbox/TaskFeed and
+// This isolates persisted ownership/checkpoint IO. Inbox/TaskFeed and
 // archive remain fast; FinishingRunner has no network dispatch. These timings
 // are NOT fixture-chain acceptance, nor an estimate of every native round trip.
 #[tokio::test(start_paused = true)]

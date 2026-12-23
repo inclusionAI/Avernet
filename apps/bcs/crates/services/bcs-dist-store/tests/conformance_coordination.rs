@@ -84,9 +84,6 @@ async fn conformance_membership_shard_and_checkpoint() {
     session_store_port_contract_tests(
         &port,
         CommitRequest {
-            purpose: CommitPurpose::Ordinary {
-                control_revision: 0,
-            },
             owner: acquired.ownership,
             expected_commit_seq: CommitSeq(0),
             commit_id: id,

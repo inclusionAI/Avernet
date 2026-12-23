@@ -30,7 +30,6 @@ pub enum AdmitOutcome {
     Accepted(AdmissionReceipt),
     Duplicate(AdmissionReceipt),
     ContentConflict,
-    Quarantined,
 }
 
 #[derive(Debug, Clone, PartialEq)]

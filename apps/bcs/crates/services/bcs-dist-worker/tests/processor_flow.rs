@@ -66,9 +66,6 @@ fn next_commit(session: &AcquiredSession) -> CommitRequest {
         }],
     });
     CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner: session.ownership.clone(),
         expected_commit_seq: session.envelope.checkpoint.commit_seq,
         commit_id,

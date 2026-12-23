@@ -97,25 +97,10 @@ impl StoreInboxProducer {
                 return Err(invalid("schedule_expiry_conflict"));
             }
             if let Some(slot) = s.slots.get(key) {
-                if slot.generation != c.generation {
+                if slot.start != c.start() {
                     return Err(invalid("admission_slot_mismatch"));
                 }
-                if slot.decision.is_some() {
-                    return Ok(Registration::Ready(slot.decision.clone()));
-                }
-                if slot.start && (s.closed.is_some() || s.generation != slot.generation) {
-                    if let Some(slot) = s.slots.get_mut(key) {
-                        slot.decision = Some(Decision::Rejected);
-                    }
-                    if budget.io(key, self.save(&sk, v, &s, key)).await? {
-                        return Ok(Registration::Ready(Some(Decision::Rejected)));
-                    }
-                    continue;
-                }
-                return Ok(Registration::Ready(None));
-            }
-            if c.start() && (s.closed.is_some() || s.generation != c.generation) {
-                return Ok(Registration::Ready(Some(Decision::Rejected)));
+                return Ok(Registration::Ready(slot.decision.clone()));
             }
             let starts_full = c.start() && s.slots.values().filter(|s| s.start).count() >= 56;
             if s.slots.len() >= 64 || starts_full {
@@ -124,7 +109,6 @@ impl StoreInboxProducer {
             s.slots.insert(
                 key.into(),
                 Slot {
-                    generation: c.generation,
                     start: c.start(),
                     decision: None,
                 },
@@ -151,9 +135,7 @@ impl StoreInboxProducer {
         let eligible: Vec<_> = schedule
             .slots
             .iter()
-            .filter(|(_, slot)| {
-                (!starts_only || slot.start) && !(slot.start && schedule.closed.is_some())
-            })
+            .filter(|(_, slot)| !starts_only || slot.start)
             .collect();
         if eligible.is_empty() {
             return Err(unknown(op));
@@ -179,7 +161,6 @@ impl StoreInboxProducer {
                 .await?
                 .ok_or_else(|| invalid("slot_admission_missing"))?;
             if c.sid() != &occupied.sid
-                || c.generation != occupied.slot.generation
                 || c.start() != occupied.slot.start
             {
                 return Err(invalid("admission_slot_mismatch"));
@@ -231,11 +212,7 @@ impl StoreInboxProducer {
             if let Some(d) = &slot.decision {
                 return Ok(d.clone());
             }
-            let decision = if slot.start && (s.closed.is_some() || s.generation != slot.generation) {
-                Decision::Rejected
-            } else {
-                proposed.clone()
-            };
+            let decision = proposed.clone();
             slot.decision = Some(decision.clone());
             if decision == Decision::Accepted {
                 if c.position.is_none() {
@@ -261,17 +238,6 @@ impl StoreInboxProducer {
         loop {
             budget.attempt(key).await?;
             let (v, mut s) = budget.io(key, self.schedule(c.sid())).await?;
-            if c.start()
-                && s.closed
-                    .as_ref()
-                    .is_some_and(|closed| closed.generation == c.generation)
-                && s.slots.contains_key(key)
-            {
-                // A canonical decision is not a terminal publication proof.
-                // The independent closure provider verifies that proof and then
-                // releases this closed-generation working slot.
-                return Ok(());
-            }
             if s.slots.remove(key).is_none() {
                 return Ok(());
             }

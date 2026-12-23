@@ -34,7 +34,7 @@ impl StoreDispatch {
         if bytes(&intent)? > 80 * 1024 {
             return Err(invalid("dispatch_effect_size"));
         }
-        if source.control_revision.is_some() {
+        if source.require_current_owner {
             self.io(self.verifier.verified_checkpoint(source, &mut intent.kind), false, "dispatch_effect_verify").await?;
             return Ok((intent, None));
         }

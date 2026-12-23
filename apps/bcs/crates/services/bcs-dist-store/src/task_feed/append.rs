@@ -37,7 +37,7 @@ impl StoreTaskFeed {
                 last,
             },
         };
-        let verified = request.source.control_revision.is_some();
+        let verified = request.source.require_current_owner;
         let local_delta = from_delta && Self::single_text_output(&request.events)
             && self.working_commits.as_ref().is_some_and(|sessions| sessions.has_local_output_commit(&request.source, &kind))
             && self.take_first_output_attempt(&request.source);

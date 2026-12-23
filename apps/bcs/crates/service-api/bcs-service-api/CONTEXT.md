@@ -1,5 +1,16 @@
 # bcs-service-api Context
 
+## Version 18.0.0 — distributed Worker checkpoint recovery
+
+[Distributed coordination](src/port/repo/distributed/README.md#worker-failure-and-recovery)
+retires Session isolation and administrative resume. Embedders remove the
+control and closure dependencies from `ProcessorPorts`, omit commit purpose
+and the recovery quarantine flag, and handle the remaining admission and
+Gateway outcomes. Effect publishers declare `verifies_current_owner` and
+check `EffectSource.require_current_owner` alongside committed provenance.
+Rebuild Gateway, Worker, Connector and stores together. Use a fresh namespace
+for rollout and a matching namespace for rollback.
+
 ## Version 17.0.0 — public-group Bot policy contracts
 
 The dedicated [`bot_policy` profile](src/types/bot_policy.rs) lets a Bot's

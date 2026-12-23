@@ -1,7 +1,8 @@
 # Generic Worker processor
 
-The [phase-one SPEC](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md)
-owns the protocol. `WorkerProcessor` keeps business policy in a pure injected
+The original [phase-one SPEC](../../../../../specs/2026-11-18-worker-runtime-phase1/spec.md)
+records the initial design. The [current contracts](../../../../service-api/bcs-service-api/src/port/repo/distributed/README.md#worker-failure-and-recovery) govern recovery.
+`WorkerProcessor` keeps business policy in a pure injected
 Runner and persistence in repository providers. OCB may select storage adapters,
 credentials and test composition; it does not implement this state machine.
 
@@ -85,7 +86,7 @@ conflicting assignment attempts (`context_conflicts`) and confirmed grace
 expirations (`cancel_grace_expirations`). These counters reset on restart.
 See the [takeover and stale report tests](../../tests/direct_a2a_chain/context.rs).
 
-## Isolation and control
+## Failure handling
 
 Ordinary pure evaluation and receipt-verified replay have no standalone
 successful attempt writes. A Start received while Running adds the task and
@@ -93,24 +94,17 @@ consumed position in one fenced commit; an eligible idle Start commits its
 Running state and Dispatch effect together. Task deadlines are absolute from
 the first admitted request, including time spent queued. The local candidate
 survives unknown commit results; only durable proof permits effect replay.
-A confirmed ordinary commit supplies the local control observation for the
-next pure step. The next commit still checks owner, sequence and control
-revision by CAS. TaskFeed, Dispatch and Archive verify current normal-mode
-authority and the committed effect body from the same checkpoint read. Recovery
-and providers without that capability use a separate live control read. A
-rejected revision returns to live control reconciliation.
+A fresh commit verifies the head for subsequent pure computation. The next
+commit still checks owner and sequence by CAS. TaskFeed, Dispatch and Archive
+can check the owner, head and effect body from the same checkpoint read.
+Recovery and providers without this capability use a separate checkpoint read.
 
-Previously isolated Sessions retain their legacy control/replay protocol. A
-new pure computation failure must not automatically close a Session or count
-ordinary takeovers as failure evidence. Contradictory durable evidence retains
-its input and pending obligations for diagnosis. Process-wide crash attribution
-is outside this MVP.
-`WorkerIsolationApplication` requires an injected authorizer. Recovery checks
-scope, owner, head, revision, isolation and closure certificate, advances the gate
-generation and confirms recovery. A new diagnostic does not write a control header or close admission. It reports
-SID and cause, releases reconstructible local state and backs off rediscovery;
-an unknown commit retains its identity for readback. Previously blocked or
-quarantined Sessions retain their original recovery rules.
+Invalid Runner decisions fail the current task through the independent finalizer.
+An unsupported state or contradictory durable evidence leaves the input and
+pending effects in place. The processor reports the SID and cause, releases
+reconstructible state and backs off rediscovery. Unknown commits retain their
+identity for readback. A subsequent task can still be admitted. The Worker
+has no administrative isolation or resume protocol.
 
 ## Resource profile
 
@@ -172,10 +166,8 @@ the published snapshot. Exceeding this limit fails the task with an output
 quota error. Retry delay must be between 5 ms and 5 seconds.
 
 `observations()` exposes body-free local gauges: unknown commits/age, persisted
-outbox age (None for older unstamped batches), archive wait, resident isolation,
-reader restarts, cached resources and shared scan IO. Parked isolation remains
-queryable through the authorized facade; a zero resident count does not mean no
-durable isolated Sessions. Supervisor pending/reserved bytes complement these
+outbox age (None for older unstamped batches), archive wait, reader restarts,
+cached resources and shared scan IO. Supervisor pending/reserved bytes complement these
 host diagnostics. No metric exporter is imposed.
 
 ## Timing diagnostics

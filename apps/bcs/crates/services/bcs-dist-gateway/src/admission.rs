@@ -29,7 +29,6 @@ pub(crate) async fn admit(
         Ok(AdmitOutcome::Accepted(receipt)) => Ok(admitted(receipt, kind, "accepted", new_session)),
         Ok(AdmitOutcome::Duplicate(receipt)) => Ok(admitted(receipt, kind, "duplicate", new_session)),
         Ok(AdmitOutcome::ContentConflict) => Err(DistGatewayCoreError::ContentConflict),
-        Ok(AdmitOutcome::Quarantined) => Err(DistGatewayCoreError::Quarantined),
         Err(error) => Err(admit_error(error, &input_id)),
     }
 }

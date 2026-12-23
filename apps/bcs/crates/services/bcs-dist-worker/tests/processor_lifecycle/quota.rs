@@ -1,7 +1,7 @@
 use bcs_dist_model::*;
 use bcs_service_api::{
     core::dist_runner::*,
-    port::repo::distributed::{control::*, dispatch::DispatchControlPort, result::*, task_feed::*},
+    port::repo::distributed::{dispatch::DispatchControlPort, result::*, task_feed::*},
 };
 use crate::lifecycle_support::*;
 use crate::processor_support::{FinishingRunner, Fixture};
@@ -131,16 +131,6 @@ async fn action_quota_failure_preserves_confirmed_output_rejects_entire_decision
         3,
         "Start, rejected reduction, then fresh healthy Start"
     );
-    assert!(matches!(
-        f.coordination
-            .load_control(&session().sid)
-            .await
-            .unwrap()
-            .unwrap()
-            .control
-            .mode,
-        ControlMode::Normal
-    ));
     let Some(RestoredTask::Final(view)) = f.feed.restore(&session().scope, &healthy).await.unwrap()
     else {
         panic!()

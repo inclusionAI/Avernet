@@ -33,7 +33,7 @@ Public BCS owns coordination contracts, services, adapters and reusable plugins;
 - [Distributed Gateway HTTP observations](crates/adapters/http/bcs-dist-gateway-http/README.md) — optional request, routing, service, stream and forwarding callbacks
 - [Distributed Connector engine](crates/services/bcs-dist-connector/src/lib.rs) — command processing, independent membership renewal and per-call actors
 - [Connector A2A delivery](crates/application/bcs-app-a2a-delivery/CONTEXT.md#distributed-connector) — host-injected bindings, [registry resolution](crates/auxiliary/bcs-a2a-client-support/CONTEXT.md) and first-event classification
-- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, isolation and bounded recovery
+- [Distributed Worker runtime](crates/services/bcs-dist-worker/README.md) — generic processor, ownership, task failure handling and bounded recovery
 - [Distributed Cell routing and supervision](crates/services/bcs-cell-runtime/README.md) — versioned routing, per-Cell write grants and scoped runtime lifecycle
 - [Dispatch supervision](crates/services/bcs-dist-worker/src/supervisor/README.md) — durable remote obligations independent of Task termination
 - [Reliable distributed Inbox](crates/services/bcs-dist-store/src/inbox/README.md) — durable admission, consumption, scheduling and takeover enumeration

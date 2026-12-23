@@ -318,11 +318,6 @@ impl Host {
             runtime.clone(),
             ProcessorPorts {
                 scan_budget: self.budget.clone(),
-                control: coordination,
-                admission: Arc::new(StoreAdmissionControl::new(
-                    (*inbox).clone(),
-                    feed.clone(),
-                )),
                 runner: self.runner.clone(),
                 projection: Arc::new(OutputProjectionService),
                 tasks: feed.clone(),

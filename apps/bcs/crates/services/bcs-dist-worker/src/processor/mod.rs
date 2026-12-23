@@ -20,8 +20,6 @@ mod reference_tests;
 mod tests;
 
 mod acquisition;
-mod admin;
-mod control;
 mod diagnostics;
 mod drive;
 mod engine;
@@ -30,7 +28,6 @@ mod observations;
 mod timing;
 mod prepare;
 mod replay;
-mod risk;
 mod thinking;
 pub use engine::{ProcessorConfig, ProcessorPorts, WorkerProcessor};
 pub use observations::ProcessorObservations;

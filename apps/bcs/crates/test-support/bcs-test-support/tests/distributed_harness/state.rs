@@ -3,9 +3,6 @@ use harness::state::*;
 
 fn commit_script() -> (Script, CommitRequest) {
     let request = CommitRequest {
-        purpose: CommitPurpose::Ordinary {
-            control_revision: 0,
-        },
         owner: owner(),
         expected_commit_seq: CommitSeq(7),
         commit_id: proof().commit_id,
@@ -44,7 +41,6 @@ fn commit_script() -> (Script, CommitRequest) {
                 recovery: RecoveryMetadata {
                     takeover_streak: 0,
                     last_attempt: None,
-                    quarantined: false,
                     last_active_at: TimestampMillis(100),
                 },
             })),

@@ -4,7 +4,6 @@
 //! Also exports the Connector's boundary, `ConnectorRuntimeFacade`
 //! (snapshot, drain and partition handoff over the Connector engine; see
 //! `connector.rs`). The Connector engine is built elsewhere with its ports.
-mod isolation;
 use async_trait::async_trait;
 use bcs_dist_model::{Instance, RequestId, ShardId};
 use bcs_service_api::{
@@ -15,7 +14,6 @@ use bcs_service_api::{
     },
     types::dist_runtime::*,
 };
-pub use isolation::WorkerIsolationApplication;
 use std::{sync::Arc, time::Duration};
 
 mod connector;

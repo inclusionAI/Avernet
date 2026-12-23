@@ -8,7 +8,7 @@ use bcs_service_api::{
     core::{dist_projection::OutputProjectionCoreService, dist_runner::DistRunnerCoreService},
     port::{
         repo::distributed::{
-            admission::*, budget::*, common::*, control::*, dispatch::*, inbox::*, result::*,
+            budget::*, common::*, dispatch::*, inbox::*, result::*,
             session::*, task_feed::*,
         },
     },
@@ -23,8 +23,6 @@ use tokio::sync::Mutex;
 /// belongs to the Worker processor. `run` also owns coordination/heartbeat loops.
 pub struct ProcessorPorts {
     pub scan_budget: Arc<dyn ScanBudgetPort>,
-    pub control: Arc<dyn SessionControlPort>,
-    pub admission: Arc<dyn AdmissionClosurePort>,
     pub runner: Arc<dyn DistRunnerCoreService>,
     pub projection: Arc<dyn OutputProjectionCoreService>,
     pub tasks: Arc<dyn TaskReaderPort>,
@@ -45,7 +43,7 @@ pub struct ProcessorConfig {
     /// Temporary remote Thinking is lossy above this per-Worker token rate.
     pub thinking_events_per_second: u32,
     pub max_commits_per_turn: u32,
-    /// Reserved for the actual provider envelope/control metadata, above the
+    /// Reserved for the actual provider envelope metadata, above the
     /// Task's separate finalization reserve. Checked again after digest encoding.
     pub envelope_reserve_bytes: usize,
 }
@@ -68,15 +66,12 @@ pub(super) struct Prepared {
     pub candidate: Checkpoint,
     pub finalizing: bool,
     pub id: CommitId,
-    pub purpose: CommitPurpose,
 }
 pub(super) struct Slot {
     pub timing: super::timing::SlotTiming,
     pub acquired: AcquiredSession,
     pub commits_since_yield: u32,
-    pub control: Option<ControlSnapshot>,
-    pub risk_outcome: Option<(AttemptIdentity, AttemptOutcome)>,
-    pub risk_begin: Option<(AttemptIdentity, ReplayIdentity, u64)>,
+    pub head_verified: bool,
     pub spec: Arc<SessionSpec>,
     pub mode_config: Option<Arc<dyn std::any::Any + Send + Sync>>,
     pub dispatch_specs: BTreeMap<Did, DispatchSpec>,
@@ -86,7 +81,6 @@ pub(super) struct Slot {
     /// Last Task snapshot publication observed by this slot; recovery starts cold.
     pub last_publication: Option<(Tid, CommitSeq)>,
     pub replay: Option<ReplayProgress>,
-    pub blocked_dispatch_next: usize,
     pub input: Option<SessionBatch>,
     pub delivery_valid: bool,
     pub reader_paused: bool,
@@ -113,9 +107,7 @@ impl Slot {
             effects_pending: acquired.envelope.checkpoint.outbox.is_some(),
             acquired,
             commits_since_yield: 0,
-            control: None,
-            risk_outcome: None,
-            risk_begin: None,
+            head_verified: false,
             spec: session.spec.clone(),
             mode_config: None,
             dispatch_specs: BTreeMap::new(),
@@ -123,7 +115,6 @@ impl Slot {
             completed: None,
             last_publication: None,
             replay: None,
-            blocked_dispatch_next: 0,
             input: None,
             delivery_valid: false,
             reader_paused: false,

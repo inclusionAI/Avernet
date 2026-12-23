@@ -10,7 +10,7 @@ for retained layout, cold-start health, resource bounds and validation limits.
 
 | Boundary | Traits | Responsibility |
 | --- | --- | --- |
-| SessionInbox | `InboxProducerPort`, `InboxConsumerPort`, `ShardFeedPort`, `InboxSchedulingPort`, `AdmissionControlPort`, `AdmissionClosurePort` | Durable admission, replayable per-session input, acknowledgements and recoverable activation |
+| SessionInbox | `InboxProducerPort`, `InboxConsumerPort`, `ShardFeedPort`, `InboxSchedulingPort` | Durable admission, replayable per-session input, acknowledgements and recoverable activation |
 | TaskFeed | `TaskPublisherPort`, `TaskReaderPort` | Committed output, task snapshots, consistent restore and resumable subscriptions |
 | DispatchBoard | `DispatchControlPort`, `DispatchQueuePort`, `HeldDispatchPort`, `CommandFeedPort` | Worker intent, Connector ownership, remote progress and notification hints |
 | Session state | `SessionStorePort` | Frozen spec reads, per-session owner seal, atomic business commit, unknown-result resolution and recovery metadata |
@@ -133,13 +133,6 @@ old or repeated events.
 `ShardFeedPort` allows batching multiple Sessions. It does not require one queue
 per Session, one connection per Session, or one global commit barrier.
 
-Closure verifies Session-local progress, including a fixed Inbox tail, and
-persists a certificate scoped to the Session, generation and isolation operation.
-Recovery requires that exact durable certificate. No shard-wide maintenance
-round or journal sequence is part of the contract. Workspace consumers must
-rebuild together; the unpublished closure progress and certificate shapes
-require a fresh distributed namespace, with no rolling migration.
-
 ## Shard identity and session ownership
 
 `ShardOwner { instance, epoch }` is the identity assigned by shard acquisition.
@@ -239,8 +232,8 @@ has been overtaken; it is not a generic response to any higher timestamp.
 Result finalization uses two business commits: first AwaitingResult + SaveResult;
 then, after confirmed immutable archival, publish the terminal result reference.
 If the process dies between them, replaying SaveResult recovers the same reference.
-Ownership and recovery metadata writes must not clear that batch. Recovery
-attempts are persisted idempotently before risky replay. The control write
+Ownership and recovery metadata writes must not clear that batch. The optional
+takeover counter is maintained by `record_recovery_attempt`. This write
 validates the sealed owner and `expected_commit_seq`, updates recovery metadata
 only, and never advances the business sequence or replaces checkpoint/outbox.
 Repeating an attempt ID cannot increment the count again; an advanced head
@@ -251,11 +244,9 @@ metadata, not a field copied into the next business candidate. Only actual
 business progress resets the failure streak.
 
 Owner records, checkpoint envelopes and commit receipts expose no storage
-revision. `SessionControl.revision` is a logical control fence used by admission
-closure and recovery; it is not a backend CAS version. Storage adapters may use native versions or
-transactions internally. Phase one uses opaque DocumentCAS versions shared by
-sealing, business commits and recovery control. It does not encode a version as
-`epoch * 10^9 + commit_seq`. Control writes preserve business sequence and outbox.
+revision. Sealing, business commits and takeover metadata updates use opaque
+DocumentCAS versions. Recovery metadata writes preserve the business sequence
+and outbox.
 Concrete backend atomicity and fencing remain provider acceptance obligations.
 
 Dispatch recheck `Revision` and inbox `ScheduleToken` remain: concurrent control
@@ -349,18 +340,20 @@ quiescent local cache; it cannot delete durable state. Peer controls bind exact
 instances through the application boundary. See the Worker coordination SPEC and
 its implementation record for provider prerequisites and initialization scheme A.
 
-## Session isolation control
+## Worker failure and recovery
 
-[`SessionControlPort`](control.rs) persists frozen risk attempts and separates
-Normal/Quarantined/Blocked/Recovering from business state. Ordinary commits bind
-the control revision; independent finalization binds the isolation operation.
-[`AdmissionClosurePort`](admission.rs) owns recoverable close/cut scanning and
-conditional reopen, with actual `TerminalTaskEvidencePort` evidence. Application
-authorization must precede `RecoveryAuthorization`; neither an owner token nor a
-caller-created completion digest grants recovery rights. See the
-[control provider](../../../../../../services/bcs-dist-store/src/coordination/README.md)
-and [closure provider](../../../../../../services/bcs-dist-store/src/inbox/README.md)
-for retained evidence, IO budgets and validation limits.
+The Worker commits by sealed owner and expected checkpoint sequence.
+A successor uses the committed outbox, verifies the effect identity and body,
+and resumes Inbox consumption from the committed cursor. Providers that
+support a combined owner check validate the live owner and sequence with the
+outbox. Otherwise the Worker checks the current checkpoint before replay.
+The [terminal evidence port](admission.rs) still verifies archive and publication.
+
+Service API 18 retires standalone risk attempts, Session quarantine, admission
+closure and administrative resume. A bad Runner decision fails the affected task.
+Uninterpretable durable state stays available for diagnosis with its input and
+outbox intact. See the [processor](../../../../../../services/bcs-dist-worker/src/processor/README.md#failure-handling)
+and [rollout requirements](../../../../../../services/bcs-dist-store/src/inbox/README.md#direct-a2a-session-lifetime).
 
 ## Gateway/Worker integration amendment (2026-11-19)
 

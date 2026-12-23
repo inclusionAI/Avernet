@@ -166,18 +166,6 @@ impl InboxProducerPort for FailingInbox {
     }
 }
 
-struct QuarantinedInbox;
-#[async_trait::async_trait]
-impl InboxProducerPort for QuarantinedInbox {
-    async fn lookup(&self, _: &TaskScope, _: &InputId) -> Result<Option<AdmitRequest>, StoreError> { Ok(None) }
-    async fn admit(&self, _request: AdmitRequest) -> Result<AdmitOutcome, StoreError> {
-        Ok(AdmitOutcome::Quarantined)
-    }
-    async fn append_stream(&self, _request: AppendAgentEvent) -> Result<InboxPos, StoreError> {
-        unreachable!("not used by the Gateway")
-    }
-}
-
 #[tokio::test]
 async fn provider_outcomes_map_to_core_errors() {
     let p = ports();
@@ -201,10 +189,6 @@ async fn provider_outcomes_map_to_core_errors() {
         Err(DistGatewayCoreError::Unavailable {
             code: "store_not_applied".into()
         })
-    );
-    assert_eq!(
-        with(Arc::new(QuarantinedInbox)).admit(&scope(), new_session("in-1", "hello")).await,
-        Err(DistGatewayCoreError::Quarantined)
     );
 }
 
